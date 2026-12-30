@@ -1,4 +1,5 @@
 import json
+import os
 import resource
 import subprocess
 import sys
@@ -21,6 +22,9 @@ def measure(session: str, source: Path, first: bool, profiled: bool) -> dict[str
 
     code = flush_once(session, str(source))
     elapsed = time.perf_counter() - started
+    if first:
+        fields = Path("/proc/self/stat").read_text().rpartition(")")[2].split()
+        elapsed = time.clock_gettime(time.CLOCK_BOOTTIME) - int(fields[19]) / os.sysconf("SC_CLK_TCK")
     usage = resource.getrusage(resource.RUSAGE_SELF)
     cpu = usage.ru_utime + usage.ru_stime - before
     sys.setprofile(None)

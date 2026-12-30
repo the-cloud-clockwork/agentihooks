@@ -25,6 +25,11 @@ def test_trace_workers_are_in_complete_action_cpu() -> None:
             assert row["detached_cpu"] > 0
             assert row["detached_count"] > 0
             assert row["uploads"] > 0
+            assert row["trace_cpu"] > 0 and row["trace_count"] > 0
+    assert {(row["target"], row["isolated_event"]) for row in report["event_traces"]} == {
+        (target, event) for target in ("claude", "codex") for event in report["request_events"]
+    }
+    assert all(row["trace_cpu"] > 0 and row["uploads"] > 0 for row in report["event_traces"])
     assert report["uploader"]
     assert all(row["cpu_seconds"] > 0 for row in report["uploader"])
     assert (folder / "raw.json").is_file()

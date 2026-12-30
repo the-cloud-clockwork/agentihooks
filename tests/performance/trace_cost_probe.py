@@ -89,6 +89,8 @@ def actor(folder: Path, target: str) -> None:
         + [event for _ in range(TOOLS) for event in ("PreToolUse", "PostToolUse")]
         + ["Stop", "SessionEnd"]
     )
+    if only := os.environ.get("TRACE_PROBE_ONLY_EVENT"):
+        events = [only]
     rows = []
     for index, event in enumerate(events):
         if event == "PreToolUse":
@@ -119,6 +121,19 @@ def actor(folder: Path, target: str) -> None:
     (folder / "events.json").write_text(json.dumps(rows))
 
 
+def monitor_children(done: threading.Event, roles: dict[int, str]) -> None:
+    children = Path(f"/proc/self/task/{os.getpid()}/children")
+    while not done.wait(0.01):
+        for value in children.read_text().split():
+            try:
+                parts = (Path("/proc") / value / "cmdline").read_bytes().split(b"\0")
+                role = parts[-2].decode(errors="replace") if len(parts) > 1 else ""
+            except (OSError, ValueError):
+                continue
+            if role in ("trace_flush", "trace_recovery"):
+                roles[int(value)] = role
+
+
 def stop_children() -> None:
     children = Path(f"/proc/self/task/{os.getpid()}/children")
     deadline = time.monotonic() + 10
@@ -138,7 +153,7 @@ def stop_children() -> None:
         time.sleep(0.01)
 
 
-def drain() -> list[dict[str, Any]]:
+def drain(roles: dict[int, str]) -> list[dict[str, Any]]:
     rows = []
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
@@ -150,6 +165,7 @@ def drain() -> list[dict[str, Any]]:
             rows.append(
                 {
                     "pid": pid,
+                    "role": roles.get(pid, "unclassified"),
                     "exit_code": os.waitstatus_to_exitcode(status),
                     "cpu_seconds": usage.ru_utime + usage.ru_stime,
                 }
@@ -162,6 +178,10 @@ def drain() -> list[dict[str, Any]]:
 def session(folder: Path, target: str) -> None:
     assert ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) == 0
     started = time.perf_counter()
+    done = threading.Event()
+    roles: dict[int, str] = {}
+    watcher = threading.Thread(target=monitor_children, args=(done, roles), daemon=True)
+    watcher.start()
     try:
         result = subprocess.run(
             [sys.executable, "-m", "tests.performance.trace_cost_probe", "actor", str(folder), target],
@@ -171,7 +191,7 @@ def session(folder: Path, target: str) -> None:
             timeout=120,
             check=False,
         )
-        detached = drain()
+        detached = drain(roles)
         assert result.returncode == 0, result.stderr[-3000:]
         rows = json.loads((folder / "events.json").read_text())
         usage = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -180,22 +200,43 @@ def session(folder: Path, target: str) -> None:
         detached_cpu = sum(row["cpu_seconds"] for row in detached)
         report = {
             "target": target,
-            "tools": TOOLS,
+            "tools": sum(row["event"] == "PreToolUse" for row in rows),
             "events": rows,
             "exit_code": result.returncode,
             "whole_cpu": whole,
             "hook_cpu": hook_cpu,
             "detached_cpu": detached_cpu,
+            "trace_cpu": sum(
+                row["cpu_seconds"] for row in detached if row.get("role") in ("trace_flush", "trace_recovery")
+            ),
+            "trace_count": sum(row.get("role") in ("trace_flush", "trace_recovery") for row in detached),
             "driver_cpu": whole - hook_cpu - detached_cpu,
             "detached_count": len(detached),
             "detached": detached,
             "wall_seconds": time.perf_counter() - started,
             "tool_pair_cpu": sum(row["cpu_seconds"] for row in rows if row["event"] in ("PreToolUse", "PostToolUse"))
-            / TOOLS,
+            / max(1, sum(row["event"] == "PreToolUse" for row in rows)),
         }
         (folder / "session.json").write_text(json.dumps(report))
     finally:
         stop_children()
+        done.set()
+        watcher.join(5)
+
+
+def session_case(folder: Path, target: str, endpoint: str, enabled: bool, only: str = "") -> dict[str, Any]:
+    case = folder.parent.parent / f"trace-session-{target}-{enabled}-{only or 'all'}"
+    env = trace_environment(case / "home", target, endpoint if enabled else "")
+    if only:
+        env["TRACE_PROBE_ONLY_EVENT"] = only
+    case.mkdir(parents=True, exist_ok=True)
+    before = Sink.uploads
+    call = [sys.executable, "-m", "tests.performance.trace_cost_probe", "session", str(case), target]
+    result = subprocess.run(call, cwd=ROOT, env=env, text=True, capture_output=True, timeout=220, check=False)
+    assert result.returncode == 0, result.stderr[-4000:]
+    row = json.loads((case / "session.json").read_text())
+    row.update(trace_enabled=enabled, uploads=Sink.uploads - before, isolated_event=only)
+    return row
 
 
 def replay(folder: Path) -> dict[str, Any]:
@@ -206,26 +247,21 @@ def replay(folder: Path) -> dict[str, Any]:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     endpoint = f"http://127.0.0.1:{server.server_port}"
-    sessions = []
     try:
-        for target in ("claude", "codex"):
-            for enabled in (False, True):
-                case = folder.parent.parent / f"trace-session-{target}-{enabled}"
-                env = trace_environment(case / "home", target, endpoint if enabled else "")
-                case.mkdir(parents=True, exist_ok=True)
-                before = Sink.uploads
-                call = [sys.executable, "-m", "tests.performance.trace_cost_probe", "session", str(case), target]
-                result = subprocess.run(
-                    call, cwd=ROOT, env=env, text=True, capture_output=True, timeout=220, check=False
-                )
-                assert result.returncode == 0, result.stderr[-4000:]
-                row = json.loads((case / "session.json").read_text())
-                row.update(trace_enabled=enabled, uploads=Sink.uploads - before)
-                sessions.append(row)
-        uploader = uploads(folder, endpoint)
+        sessions = [
+            session_case(folder, target, endpoint, enabled)
+            for target in ("claude", "codex")
+            for enabled in (False, True)
+        ]
+        event_traces = [
+            session_case(folder, target, endpoint, True, event)
+            for target in ("claude", "codex")
+            for event in REQUEST_EVENTS
+        ]
         report = {
             "sessions": sessions,
-            "uploader": uploader,
+            "event_traces": event_traces,
+            "uploader": uploads(folder, endpoint),
             "source_commit": os.environ.get("GITHUB_SHA", "unknown"),
             "request_events": REQUEST_EVENTS,
         }
@@ -238,6 +274,31 @@ def replay(folder: Path) -> dict[str, Any]:
         thread.join(5)
 
 
+def event_table(lines: list[str], report: dict[str, Any]) -> None:
+    lines += [
+        "",
+        "Isolated event owners exit after one event, so each row includes its final exporter drain.",
+        "The coherent session table above measures coalesced requests across a realistic tool sequence.",
+        "",
+        "| Harness | Event | Hook CPU s | Detached CPU s | Trace CPU s | Other detached CPU s | Driver CPU s | Whole CPU s | HTTP batches |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in report["event_traces"]:
+        values = [
+            row["hook_cpu"],
+            row["detached_cpu"],
+            row["trace_cpu"],
+            row["detached_cpu"] - row["trace_cpu"],
+            row["driver_cpu"],
+            row["whole_cpu"],
+        ]
+        lines.append(
+            f"| {row['target']} | {row['isolated_event']} | "
+            + " | ".join(f"{v:.6f}" for v in values)
+            + f" | {row['uploads']} |"
+        )
+
+
 def table(report: dict[str, Any], folder: Path) -> None:
     lines = [
         "# Complete action CPU including detached trace workers",
@@ -247,7 +308,7 @@ def table(report: dict[str, Any], folder: Path) -> None:
         "CPU includes all waited descendants; the loopback collector CPU is excluded. "
         "No workstation sample is added. No direct uploader request occurs in the tool events.",
         "",
-        "| Harness | Trace enabled | Tool pair CPU | All hook CPU/action | Detached CPU/action | Driver CPU/action | Whole CPU/action | Session wall | Uploads |",
+        "| Harness | Trace enabled | Tool pair CPU | All hook CPU/action | Detached CPU/action | Driver CPU/action | Whole CPU/action | Session wall | HTTP batches |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for row in report["sessions"]:
@@ -276,6 +337,7 @@ def table(report: dict[str, Any], folder: Path) -> None:
         "The default attempt deadline stays in force. Repeat stages with backlog are not no-change fast path measurements. "
         "The raw report retains CPU attribution for the instrumented uploader pass.",
     ]
+    event_table(lines, report)
     (folder / "table.md").write_text("\n".join(lines) + "\n")
 
 
