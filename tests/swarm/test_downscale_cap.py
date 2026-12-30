@@ -29,6 +29,7 @@ def leave_handoff(rig: SimpleNamespace, task: str, at: int) -> None:
 
 
 @pytest.mark.parametrize("cap", [1, 2])
+@pytest.mark.feature("downscale-cap-counts-everyone")
 def test_dispatcher_waits_below_live_total_without_changing_running_agents(cap: int) -> None:
     found, runtime = swarm(), FakeRuntime()
     found.update(SLUG, max_agents=cap)
@@ -41,6 +42,7 @@ def test_dispatcher_waits_below_live_total_without_changing_running_agents(cap: 
     assert found.agents(SLUG) == before
 
 
+@pytest.mark.feature("downscale-cap-counts-everyone")
 def test_expert_successor_keeps_its_transfer_until_total_room_opens(store: RedisStore) -> None:
     started(store)
     store.update("sw", max_agents=10)
@@ -59,6 +61,7 @@ def test_expert_successor_keeps_its_transfer_until_total_room_opens(store: Redis
 
 
 @pytest.mark.parametrize("lane", ["eng", "ci", "plan", "dispatch", "expert"])
+@pytest.mark.feature("downscale-cap-counts-everyone")
 def test_successor_limits_count_masters_and_slaves_and_zero(lane: str, store: RedisStore) -> None:
     records = [("sw", row) for row in store.agents("sw")]
     store.update("sw", max_agents=2)
@@ -71,6 +74,7 @@ def test_successor_limits_count_masters_and_slaves_and_zero(lane: str, store: Re
     assert total_budget.members == frozenset(row.name for _, row in records)
 
 
+@pytest.mark.feature("downscale-cap-counts-everyone")
 def test_nonterminal_agents_count_and_predecessor_is_excluded(store: RedisStore) -> None:
     store.update("sw", max_agents=3)
     found = store.agents("sw")
@@ -78,6 +82,7 @@ def test_nonterminal_agents_count_and_predecessor_is_excluded(store: RedisStore)
     assert lanes.swarm_room(store, "sw", found[0].name) == (len(found) - 1, 3)
 
 
+@pytest.mark.feature("downscale-cap-counts-everyone")
 def test_oldest_claimable_handoff_gets_the_first_cross_lane_place(rig: SimpleNamespace) -> None:
     rig.store.update(SLUG, max_agents=1)
     offered(rig, "younger", "plan")
@@ -91,6 +96,7 @@ def test_oldest_claimable_handoff_gets_the_first_cross_lane_place(rig: SimpleNam
 
 
 @pytest.mark.parametrize("state", ["blocked", "done"])
+@pytest.mark.feature("downscale-cap-counts-everyone")
 def test_unclaimable_handoffs_do_not_hold_a_place(rig: SimpleNamespace, state: str) -> None:
     rig.store.update(SLUG, max_agents=1)
     leave_handoff(rig, "t1", 1)
@@ -98,6 +104,7 @@ def test_unclaimable_handoffs_do_not_hold_a_place(rig: SimpleNamespace, state: s
     assert rig.admitter.admit(SLUG, ask("t2"))["task"]["id"] == "t2"
 
 
+@pytest.mark.feature("downscale-cap-counts-everyone")
 def test_hub_counts_a_pending_successor_before_claiming_the_last_place(rig: SimpleNamespace) -> None:
     rig.store.update(SLUG, max_agents=1)
     rig.store.redis.hset(
@@ -107,6 +114,7 @@ def test_hub_counts_a_pending_successor_before_claiming_the_last_place(rig: Simp
 
 
 @pytest.mark.parametrize("lane", ["dispatch", "expert"])
+@pytest.mark.feature("downscale-cap-counts-everyone")
 def test_final_seat_launch_rechecks_total_before_recording_or_spawning(store: RedisStore, lane: str) -> None:
     store.update("sw", max_agents=2)
     runtime = FakeRuntime()
@@ -118,6 +126,7 @@ def test_final_seat_launch_rechecks_total_before_recording_or_spawning(store: Re
     assert runtime.spawned == []
 
 
+@pytest.mark.feature("downscale-cap-counts-everyone")
 def test_hub_counts_master_and_slave_against_lowered_cap(rig: SimpleNamespace) -> None:
     rig.store.update(SLUG, max_agents=2)
     execution(rig, "master", "working", "hive-b")

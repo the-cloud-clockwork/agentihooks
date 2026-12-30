@@ -13,5 +13,8 @@
     "tests/swarm/test_downscale_cap.py::test_hub_counts_a_pending_successor_before_claiming_the_last_place",
     "tests/swarm/test_downscale_cap.py::test_final_seat_launch_rechecks_total_before_recording_or_spawning",
     "tests/swarm/test_downscale_cap.py::test_hub_counts_master_and_slave_against_lowered_cap"
-  ]
+  ],
+  "operator_words": "a downscale means if we have 60 agents these finish but no new agents pick anything if we donwslaed to 20",
+  "ordered_at": "2026-12-29",
+  "ledger_item": "tasks/t-downscale-cap-counts-everyone"
 }
