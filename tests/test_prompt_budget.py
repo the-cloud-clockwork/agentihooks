@@ -414,13 +414,18 @@ class _Recorder:
         return self._typed if name == "operator_words" else None
 
 
+@pytest.mark.feature("connector-hook-host-only")
 @pytest.mark.parametrize("typed", [False, True])
-def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.MonkeyPatch, typed: bool) -> None:
+@pytest.mark.parametrize("active", [False, True])
+def test_the_prompt_steps_run_in_order_under_their_names(
+    monkeypatch: pytest.MonkeyPatch, typed: bool, active: bool
+) -> None:
     from hooks import hook_manager as hm
     from hooks.context import swarm_gates
 
     payload = {"session_id": "s", "prompt": "p", "cwd": "/w"}
     budget = _Recorder(typed)
+    monkeypatch.setattr(hm.connectors, "active", Mock(return_value=active))
     monkeypatch.setattr(hm, "_prompt_secrets", Mock())
     monkeypatch.setattr(hm, "_operator_words", Mock(return_value=typed))
     monkeypatch.setattr(hm, "_keep_typed_time", Mock(return_value=typed))
@@ -444,7 +449,7 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
         ("claude_md_cap", hm._prompt_claude_md_cap, (payload, "s", typed)),
         ("enforcements", hm._prompt_enforcements, (payload, "s")),
         ("rules_refresh", hm._prompt_rules_refresh, ("s",)),
-        ("connectors", hm.connectors.prompt, (payload, "s")),
+        *([("connectors_prompt", hm.connectors.prompt, (payload, "s"))] if active else []),
         ("voice", hm._prompt_voice, (payload, "s", typed)),
         ("controls", hm._prompt_controls, (payload, "s", typed)),
         ("refocus", hm._inject_refocus, ("s", "prompt")),

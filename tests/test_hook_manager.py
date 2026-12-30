@@ -180,35 +180,39 @@ def test_brain_writer_skips_dispatch(event, enabled, transcript_path, last_messa
     assert not any(c.args[0] is write_markers for c in brain_dispatch.call_args_list)
 
 
+@pytest.mark.feature("connector-hook-host-only")
 @pytest.mark.parametrize("enabled", [True, False])
-def test_brain_reader_session_start_dispatch(enabled, brain_dispatch, monkeypatch, tmp_path):
+@pytest.mark.parametrize("event", ["SessionStart", "SubagentStart", "SessionEnd"])
+def test_connector_lifecycle_replaces_the_brain_adapter(
+    enabled: bool,
+    event: str,
+    brain_dispatch: object,
+    quiet_session_start: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     from unittest.mock import Mock
 
-    from hooks import config
-    from hooks.hook_manager import EVENT_HANDLERS
+    from hooks import config, hook_manager
 
     monkeypatch.setattr(config, "BRAIN_ENABLED", enabled)
-    for flag in (
-        "PROJECT_BRIDGE_ENABLED",
-        "MCP_SESSION_ID_BANNER_ENABLED",
-        "AGENTIHOOKS_FORCE_DEV_BRANCH",
-        "CI_MANIFESTO_ENABLED",
-    ):
-        monkeypatch.setattr(config, flag, False)
-    monkeypatch.setattr("hooks.lifecycle.guard.session_event", Mock())
-    monkeypatch.setattr("hooks.lifecycle.deps_kick.kick", Mock())
-    codex_refresh_kick = Mock()
-    monkeypatch.setattr("hooks.lifecycle.codex_refresh_kick.kick", codex_refresh_kick)
-    monkeypatch.setattr("hooks.lifecycle.herdr_resume.kick", Mock())
-    monkeypatch.setattr("hooks.context.injection_trace.record_session_start", Mock())
-    monkeypatch.setattr("hooks.context.enforcement.get_session_start_enforcements", Mock(return_value=""))
-    monkeypatch.setattr("hooks.context.voice_output.cleanup_stale_flags", Mock(return_value=0))
-    inject = Mock()
-    monkeypatch.setattr("hooks.context.brain_adapter.inject_on_session_start", inject)
-    EVENT_HANDLERS["SessionStart"]({"session_id": "session", "cwd": str(tmp_path)})
+    adapter_start = Mock()
+    adapter_end = Mock()
+    monkeypatch.setattr("hooks.context.brain_adapter.inject_on_session_start", adapter_start)
+    monkeypatch.setattr("hooks.context.brain_adapter.clear_session_state", adapter_end)
+    lifecycle_step = Mock()
+    step = "end" if event == "SessionEnd" else "start"
+    monkeypatch.setattr(hook_manager.connectors, step, lifecycle_step)
+    payload = {"session_id": "session", "agent_id": "helper", "cwd": str(tmp_path)}
+    hook_manager.EVENT_HANDLERS[event](payload)
 
-    codex_refresh_kick.assert_called_once_with()
-    inject.assert_called_once_with("session", str(tmp_path))
+    if event == "SessionEnd":
+        lifecycle_step.assert_called_once_with("session")
+    else:
+        identity = "helper" if event == "SubagentStart" else "session"
+        lifecycle_step.assert_called_once_with(identity, str(tmp_path))
+    adapter_start.assert_not_called()
+    adapter_end.assert_not_called()
 
 
 _START_PAYLOADS = {
