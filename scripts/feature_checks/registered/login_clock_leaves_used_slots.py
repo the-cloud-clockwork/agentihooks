@@ -22,22 +22,29 @@ def check() -> bool:
     observed = [holders.Snapshot({}, {2: ("",)}, ())]
     collect = holders.snapshot
     shared = memory.open_bus(BusConfig(backend="memory")).state("clock")
+
+    def used(number: int) -> bool:
+        return number in observed[0].readers
+
+    def current() -> holders.Snapshot:
+        return observed[0]
+
     with TemporaryDirectory() as folder, ExitStack() as stack:
-        for target, name, value in (
-            (login.hooks_config, "AGENTIHOOKS_HOME", folder),
-            (login, "logins", lambda: {1: "first", 2: "second"}),
-            (login, "refresh_expires", lambda number: ends),
-            (login, "refused", lambda number: False),
-            (login, "dead", lambda number: False),
-            (login, "in_use", lambda number: number in observed[0].readers),
-            (renewal, "last_try", lambda number: None),
-            (typed_time, "last_any", lambda: None),
-            (holders, "snapshot", lambda: observed[0]),
-            (state, "refused_since", lambda number, at: False),
-            (state.swarm_store, "connect", lambda environ: SimpleNamespace(redis=None)),
-            (state.hive_state, "records", lambda redis, identity: shared),
+        for context in (
+            patch.object(login.hooks_config, "AGENTIHOOKS_HOME", folder),
+            patch.object(login, "logins", return_value={1: "first", 2: "second"}),
+            patch.object(login, "refresh_expires", return_value=ends),
+            patch.object(login, "refused", return_value=False),
+            patch.object(login, "dead", return_value=False),
+            patch.object(login, "in_use", side_effect=used),
+            patch.object(renewal, "last_try", return_value=None),
+            patch.object(typed_time, "last_any", return_value=None),
+            patch.object(holders, "snapshot", side_effect=current),
+            patch.object(state, "refused_since", return_value=False),
+            patch.object(state.swarm_store, "connect", return_value=SimpleNamespace(redis=None)),
+            patch.object(state.hive_state, "records", return_value=shared),
         ):
-            stack.enter_context(patch.object(target, name, value))
+            stack.enter_context(context)
         return _guards(now, folder, observed, collect)
 
 

@@ -2,7 +2,7 @@ import fcntl
 import json
 import os
 import tempfile
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -40,7 +40,7 @@ def _shared(number: int, change: Callable[[Attempt | None], Attempt] | None = No
 
 
 @contextmanager
-def _locked() -> Iterator[tuple[Path, State]]:
+def _locked() -> Generator[tuple[Path, State]]:
     home = Path(login.hooks_config.AGENTIHOOKS_HOME)
     home.mkdir(parents=True, exist_ok=True)
     path = home / "login-clock-state.json"
@@ -109,8 +109,7 @@ def blocked(number: int) -> bool:
 
 
 def clear(number: int, actor: str) -> None:
-    parsed = naming.parse(actor)
-    if actor != "master" and (parsed is None or parsed.kind != "master"):
+    if actor != "master" and (not actor.startswith("master@") or not naming.master_lane(actor)):
         raise PermissionError("a master must clear a stopped clock attempt")
     shared = _shared(number)
     if shared is not None:
