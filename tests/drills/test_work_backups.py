@@ -59,6 +59,7 @@ def timed_snapshot(*, changed: int | None = 50) -> dict[str, Any]:
     return result
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_offline_records_decode_latest_compressed_and_split_values_without_mutation(tmp_path: Path) -> None:
     module = importlib.import_module("scripts.drills.work_backups")
     split = "agentihooks:inbox:item:split"
@@ -89,6 +90,7 @@ def test_offline_records_decode_latest_compressed_and_split_values_without_mutat
     assert path.read_bytes() == original
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_records_reader_stops_before_reading_any_login_header_or_body(tmp_path: Path) -> None:
     module = importlib.import_module("scripts.drills.work_backups")
     allowed = frame({"bucket": BUCKET, "config": {}})
@@ -107,6 +109,7 @@ def test_records_reader_stops_before_reading_any_login_header_or_body(tmp_path: 
 
 
 @pytest.mark.parametrize("broken", ["missing_end", "login_first", "short_body", "missing_part"])
+@pytest.mark.feature("drill-work-ledger")
 def test_records_reader_refuses_incomplete_or_login_sources(tmp_path: Path, broken: str) -> None:
     module = importlib.import_module("scripts.drills.work_backups")
     content = record("split", {"t": "string", "x": 0, "g": "absent", "n": 2})
@@ -122,6 +125,7 @@ def test_records_reader_refuses_incomplete_or_login_sources(tmp_path: Path, brok
         store.get("split")
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_set_selection_uses_completion_before_and_start_after(tmp_path: Path) -> None:
     module = importlib.import_module("scripts.drills.work_backups")
     before = made_set(tmp_path, b"")
@@ -138,6 +142,7 @@ def test_set_selection_uses_completion_before_and_start_after(tmp_path: Path) ->
 
 
 @pytest.mark.parametrize("changed", [250, None, -1, 999999])
+@pytest.mark.feature("drill-work-ledger")
 def test_between_readings_or_unknown_time_is_never_lost_or_fine(changed: int | None) -> None:
     before = timed_snapshot(changed=changed)
     after = copy.deepcopy(before)
@@ -149,6 +154,7 @@ def test_between_readings_or_unknown_time_is_never_lost_or_fine(changed: int | N
     assert result["unproven"][0]["reason"]
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_mixed_copy_names_stable_lost_duplicate_and_dead_letter() -> None:
     before = timed_snapshot()
     after = copy.deepcopy(before)
@@ -166,6 +172,7 @@ def test_mixed_copy_names_stable_lost_duplicate_and_dead_letter() -> None:
     assert result["unproven"] == []
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_unknown_start_or_dead_letter_time_is_unproven() -> None:
     before = timed_snapshot()
     after = copy.deepcopy(before)
@@ -178,6 +185,7 @@ def test_unknown_start_or_dead_letter_time_is_unproven() -> None:
     assert {row["kind"] for row in result["unproven"]} == {"duplicate", "dead-letter"}
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_mixed_compare_refuses_one_sided_or_invalid_reading_times() -> None:
     before = timed_snapshot()
     after = copy.deepcopy(before)
@@ -190,6 +198,7 @@ def test_mixed_compare_refuses_one_sided_or_invalid_reading_times() -> None:
         compare_snapshots(before, after)
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_unproven_cli_cannot_report_success(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     before, after = tmp_path / "before.json", tmp_path / "after.json"
     before.write_text(json.dumps(timed_snapshot(changed=None)))
@@ -199,6 +208,7 @@ def test_unproven_cli_cannot_report_success(tmp_path: Path, capsys: pytest.Captu
 
 
 @pytest.mark.asyncio
+@pytest.mark.feature("drill-work-ledger")
 async def test_mixed_snapshot_reads_heavy_sources_only_from_the_set(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -226,6 +236,7 @@ async def test_mixed_snapshot_reads_heavy_sources_only_from_the_set(
 
 
 @pytest.mark.asyncio
+@pytest.mark.feature("drill-work-ledger")
 async def test_batch_reads_keep_broker_change_times_without_additional_requests() -> None:
     from scripts.events import nats_batch
 
