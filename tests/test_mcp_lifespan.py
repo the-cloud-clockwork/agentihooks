@@ -133,7 +133,7 @@ async def test_source_watcher_polls_only_served_inputs_with_a_five_second_delay(
     layers = (package, bundle, profile, external)
     expected: set[Path] = set()
     for layer in layers:
-        for name in ("manifestos", "templates", "skills", ".claude/skills", ".claude/rules"):
+        for name in ("manifestos", "templates", "skills", "rules", ".claude/skills", ".claude/rules"):
             folder = layer / name
             folder.mkdir(parents=True, exist_ok=True)
             expected.add(folder)
@@ -269,6 +269,7 @@ async def test_source_watcher_reloads_an_atomically_replaced_doctrine_file(
         ".claude/skills/one/SKILL.md",
         "skills/one/SKILL.md",
         ".claude/rules/one.md",
+        "rules/one.md",
     ],
 )
 @pytest.mark.parametrize("existing", [True, False])

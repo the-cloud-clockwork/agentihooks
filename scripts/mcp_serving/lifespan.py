@@ -247,6 +247,7 @@ def _inputs(change: Change, file: str) -> bool:
         parts[-1] in ("doctrine.yaml", ".claude")
         or "manifestos" in parts
         or "templates" in parts
+        or "rules" in parts
         or "skills" in parts
         or any(
             parts[position] == ".claude" and parts[position + 1] in ("skills", "rules")
@@ -262,7 +263,7 @@ def _belongs(file: str, layer: Path) -> bool:
     parts = path.relative_to(layer).parts
     return bool(parts) and (
         parts == ("doctrine.yaml",)
-        or parts[0] in ("manifestos", "templates", "skills")
+        or parts[0] in ("manifestos", "templates", "skills", "rules")
         or (len(parts) > 1 and parts[0] == ".claude" and parts[1] in ("skills", "rules"))
         or parts == (".claude",)
     )
@@ -278,7 +279,7 @@ def _watch_paths(members: dict[Path, tuple[Path, ...]]) -> tuple[Path, ...]:
         dict.fromkeys(
             path
             for layer in layers
-            for name in ("doctrine.yaml", "manifestos", "templates", "skills", ".claude/skills", ".claude/rules")
+            for name in ("doctrine.yaml", "manifestos", "templates", "skills", "rules", ".claude/skills", ".claude/rules")
             if (path := layer / name).exists()
         )
     )
