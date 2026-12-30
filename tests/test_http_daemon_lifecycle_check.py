@@ -35,8 +35,8 @@ def children() -> Iterator[list[subprocess.Popen[bytes]]]:
                     child.wait(timeout=2)
 
 
-def spawn(children: list[subprocess.Popen[bytes]]) -> int:
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+def spawn(children: list[subprocess.Popen[bytes]], *, start_new_session: bool = True) -> int:
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=start_new_session)
     children.append(child)
     return child.pid
 
@@ -57,7 +57,7 @@ def test_probe_ends_every_server_it_started(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, children: list[subprocess.Popen[bytes]], mode: str
 ) -> None:
     monkeypatch.setattr(mcp_daemon, "state_dir", lambda: tmp_path / "daemon")
-    monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *args: spawn(children))
+    monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *args, **kwargs: spawn(children, **kwargs))
     monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: any(c.pid == pid and c.poll() is None for c in children))
     monkeypatch.setattr(mcp_daemon, "_start_age", lambda backend: 999.0)
     monkeypatch.setattr(mcp_daemon, "PORT_WAIT_SECONDS", 0.1)
@@ -118,8 +118,9 @@ def test_cleanup_preserves_processes_without_matching_launch_identity(
 
 
 @pytest.mark.feature("http-daemon-proof-cleanup")
+@pytest.mark.parametrize("stage", ["before_record", "after_record"])
 def test_runner_timeout_ends_the_server_before_removing_its_launch_record(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str
 ) -> None:
     observed = tmp_path / "observed.json"
     source = f"""
@@ -132,12 +133,15 @@ sys.path.insert(0, {str(runner.ROOT)!r})
 from hooks.proc import _process
 from scripts import mcp_daemon
 from scripts.feature_checks import http_daemon_lifecycle as check
-def spawn(*args):
-    return subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True).pid
+def spawn(*args, **kwargs):
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=kwargs.get('start_new_session', True))
+    row = _process(child.pid, Path('/proc'))
+    Path({str(observed)!r}).write_text(json.dumps({{'pid': child.pid, 'start_time': row.start_time}}))
+    if {stage!r} == 'before_record':
+        time.sleep(60)
+    return child.pid
 def ensure(*args, **kwargs):
-    pid = mcp_daemon._spawn_detached(*args)
-    row = _process(pid, Path('/proc'))
-    Path({str(observed)!r}).write_text(json.dumps({{'pid': pid, 'start_time': row.start_time}}))
+    mcp_daemon._spawn_detached(*args)
     time.sleep(60)
 mcp_daemon._spawn_detached = spawn
 mcp_daemon.ensure_running = ensure
@@ -155,7 +159,10 @@ check.probe(Path(sys.argv[1]))
     assert check.read() is False
     identity = json.loads(observed.read_text())
     pid = identity["pid"]
-    handle = os.pidfd_open(pid)
+    try:
+        handle = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return
     try:
         assert dead(pid), "timed out proof discarded its only launch record while leaving the server alive"
     finally:
