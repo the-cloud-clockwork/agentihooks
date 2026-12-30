@@ -108,6 +108,10 @@ def _load_entries(path: Path) -> Iterator[object]:
         return
 
 
+def iter_transcript_entries(path: Path) -> Iterator[object]:
+    yield from _load_entries(path)
+
+
 def iter_transcript_records(path: str | Path) -> Iterator[TranscriptRecord]:
     p = Path(path)
     if p.exists():

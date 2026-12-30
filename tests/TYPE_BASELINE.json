@@ -137,7 +137,6 @@
   "hooks/memory/api/records.py": 262,
   "hooks/memory/api/search.py": 38,
   "hooks/memory/archive.py": 91,
-  "hooks/memory/auto_save.py": 31,
   "hooks/memory/catalog.py": 150,
   "hooks/memory/chunking.py": 243,
   "hooks/memory/collector.py": 9,

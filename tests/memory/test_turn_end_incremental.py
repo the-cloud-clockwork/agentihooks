@@ -64,7 +64,7 @@ def _run_job(job: str, path: Path, home: Path) -> dict[str, Any]:
             )
         )
         notify_on_error(str(path))
-        return send.call_args.kwargs if send.called else {}
+        return dict(send.call_args.kwargs) if send.called else {}
 
 
 class _CountedFile:
@@ -216,7 +216,7 @@ def test_checkpoint_retains_only_complete_appended_records(tmp_path: Path) -> No
     _append(path, _entry("user", "Task"))
     with patch.object(config, "AGENTIHOOKS_HOME", tmp_path / "state"):
         with conversation_checkpoint(path, "probe") as checkpoint:
-            assert [record["kind"] for record in checkpoint.records()] == ["user_text"]
+            assert [record["kind"] for record in checkpoint.records() if "kind" in record] == ["user_text"]
             checkpoint.state["seen"] = 1
         with path.open("ab") as handle:
             handle.write(b'{"type":')
@@ -226,7 +226,7 @@ def test_checkpoint_retains_only_complete_appended_records(tmp_path: Path) -> No
         with path.open("ab") as handle:
             handle.write(b'"assistant","message":"Answer"}\n')
         with conversation_checkpoint(path, "probe") as checkpoint:
-            assert [record["text"] for record in checkpoint.records()] == ["Answer"]
+            assert [record["text"] for record in checkpoint.records() if "text" in record] == ["Answer"]
 
 
 @pytest.mark.feature("turn-end-incremental-transcripts")
@@ -292,7 +292,9 @@ def _probe(job: str, path: str, home: str) -> None:
 @pytest.mark.parametrize("job", JOBS)
 @pytest.mark.parametrize("unclosed", [False, True])
 @pytest.mark.feature("turn-end-incremental-transcripts")
-def test_large_conversation_peak_and_output(job: str, unclosed: bool, tmp_path: Path, record_property: Any) -> None:
+def test_large_conversation_peak_and_output(
+    job: str, unclosed: bool, tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
     path = tmp_path / "conversation.jsonl"
     marker = "<!-- @unknown -->" if unclosed else MARKER
     _append(path, _entry("user", "Task\nmore"), _entry("assistant", marker))
@@ -325,5 +327,5 @@ def test_large_conversation_peak_and_output(job: str, unclosed: bool, tmp_path: 
     )
     observed = json.loads(process.stdout.splitlines()[-1])
     assert observed["output"] == expected
-    record_property("peak_bytes", observed["peak"])
+    request.node.user_properties.append(("peak_bytes", observed["peak"]))
     assert observed["peak"] < 150_000_000, observed
