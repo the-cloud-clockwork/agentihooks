@@ -65,7 +65,7 @@ async def snapshot(
             with reading(f"claims and reclaims of {swarm}"):
                 claims, reclaimed = redis_tasks(redis, swarm, rows)
             records.extend(claims)
-            claims_by_owner = {}
+            claims_by_owner: dict[tuple[str | None, str | None], dict[str, Any]] = {}
             for claim in claims:
                 claims_by_owner.setdefault((claim["key"], claim.get("owner")), claim)
             for row in registry[swarm]:
