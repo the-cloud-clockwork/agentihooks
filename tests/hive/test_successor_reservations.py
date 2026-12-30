@@ -50,6 +50,7 @@ def test_attempt_preserves_result_arguments_and_releases_only_failed_claims(
 def test_total_cap_limits_mixed_lanes_and_credits_the_verified_worker(old_lane: str) -> None:
     store = Mock()
     store.redis = StoreDouble()
+    store.key.side_effect = lambda slug, name: f"{slug}:{name}"
     store.config.return_value = SimpleNamespace(max_eng=5, max_agents=3)
     records = [
         ("mine", AgentRecord("old", old_lane, "prior")),
