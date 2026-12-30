@@ -124,6 +124,7 @@ spec:
           command: [/opt/venv/bin/python, /run/proof/seed.py]
           env:
             - {name: AGENTIHOOKS_SWARM_STORE, value: records}
+            - {name: AGENTIHOOKS_SWARM_STORE_CREATE, value: "1"}
             - {name: AGENTIHOOKS_BUS, value: nats}
             - name: AGENTIHOOKS_BUS_URL
               valueFrom:
