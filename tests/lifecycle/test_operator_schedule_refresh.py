@@ -11,6 +11,7 @@ from scripts.scheduler import Scheduler
 from scripts.swarm_v2.herdr import operator_setup
 from tests.store_double import StoreDouble
 
+
 @pytest.mark.feature("operator-watch-schedule-upgrades")
 def test_successful_reinstall_reconciles_existing_operator_jobs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
