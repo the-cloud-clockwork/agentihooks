@@ -158,8 +158,9 @@ def _resume(store: RedisStore, slug: str, runtime: Any, at: int, previous: Previ
         profile=previous.agent.profile or _profile(config),
     )
     text = RESUMED.format(slug=slug, name=agent.name, ledger=ledger_source(slug))
-    placed = runtime.resume(config, agent, text)
+    placed = None
     try:
+        placed = runtime.resume(config, agent, text)
         store.seats.occupy(seat, agent.name, at)
         record = replace(
             placed_record(agent, placed),
@@ -176,7 +177,8 @@ def _resume(store: RedisStore, slug: str, runtime: Any, at: int, previous: Previ
     except Exception as exc:
         from scripts.swarm import lease
 
-        runtime.retire(replace(agent, pane_id=placed.pane_id))
+        if placed is not None:
+            runtime.retire(replace(agent, pane_id=placed.pane_id))
         current = seat_spawn.admitted_record(store, slug, agent)
         if not seat_spawn.may_live(store, slug, runtime, current, exc, False, lease.now_ms(store)):
             store.seats.record_exit(agent.name, seat, "its resumed record was refused")
