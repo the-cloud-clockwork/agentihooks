@@ -44,9 +44,10 @@ def seed(
     members.create(hive_state.INDEX, json.dumps(identities).encode())
     for identity in identities:
         credentials.create(f"member.{identity}", json.dumps({"id": identity, "joined_at": 1}).encode())
-    name = "master@heartbeat-fixture" if aliased else TARGET
+    name = "heartbeat-fixture" if aliased else TARGET
     if aliased:
         names.create(name_state.state_key("alias", name), json.dumps(TARGET).encode())
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "hosted")
     monkeypatch.setenv("AGENTIHOOKS_SWARM", SLUG)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
     monkeypatch.setenv("HERDR_PANE_ID", "heartbeat-fixture")
@@ -95,7 +96,7 @@ def test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values(
             monkeypatch.setattr(hook_redis, "client", lambda environ=None: client)
             at = time.time_ns() // 1_000_000
             typed_time.keep(SLUG, name, at)
-            typed_time.keep_word(SLUG, name, (idle.KEEP, at))
+            typed_time.keep_word(SLUG, name, (at, idle.KEEP))
             swarm_heartbeat.keep_typed("keep going", now_ms=at, typed=True)
             counts: Counter[str] = Counter()
             one = StoreClient._one
@@ -134,6 +135,6 @@ def test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values(
             assert int(client.get(idle.key(SLUG, "turn", TARGET, prefix))) == 1
             assert int(client.get(idle.key(SLUG, "turn-at", TARGET, prefix))) == at
             assert int(client.get(idle.key(SLUG, "prompt", TARGET, prefix))) == at
-            assert idle.said(client.get(idle.key(SLUG, "word", TARGET, prefix))) == (idle.KEEP, at)
+            assert idle.said(client.get(idle.key(SLUG, "word", TARGET, prefix))) == (at, idle.KEEP)
         finally:
             bus.close()
