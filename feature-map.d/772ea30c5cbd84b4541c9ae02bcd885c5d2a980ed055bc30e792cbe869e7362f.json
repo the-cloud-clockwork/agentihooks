@@ -18,6 +18,11 @@
     "tests/lifecycle/test_owned.py::test_term_is_durable_and_kill_waits_for_a_later_sweep",
     "tests/lifecycle/test_owned.py::test_reviewed_receipt_cannot_cross_boot_or_changed_audit",
     "tests/lifecycle/test_owned.py::test_owner_or_client_reappearance_prevents_force",
-    "tests/lifecycle/test_owned.py::test_client_absence_requires_fresh_server_evidence"
+    "tests/lifecycle/test_owned.py::test_client_absence_requires_fresh_server_evidence",
+    "tests/lifecycle/test_owned.py::test_existing_sweep_calls_owned_collector_with_the_same_snapshot",
+    "tests/lifecycle/test_owned.py::test_grace_starts_at_confirmed_owner_loss",
+    "tests/lifecycle/test_owned.py::test_changed_review_evidence_does_not_authorize_signal",
+    "tests/lifecycle/test_owned.py::test_pidfd_is_pinned_before_fresh_client_recheck",
+    "tests/lifecycle/test_owned.py::test_failed_term_cannot_skip_straight_to_force"
   ]
 }

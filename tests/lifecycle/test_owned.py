@@ -38,6 +38,10 @@ def owned() -> ModuleType:
 def process(proc: Path, pid: int, start: int, command: str = "helper") -> None:
     entry = proc / str(pid)
     entry.mkdir(parents=True, exist_ok=True)
+    (entry / "fd").mkdir(exist_ok=True)
+    task = entry / "task" / str(pid)
+    task.mkdir(parents=True, exist_ok=True)
+    (task / "children").write_text("")
     fields = ["S", "1", str(pid), str(pid)] + ["0"] * 15 + [str(start), "0"]
     (entry / "stat").write_text(f"{pid} ({command}) " + " ".join(fields))
     (entry / "comm").write_text(command)
@@ -56,7 +60,7 @@ def machine(tmp_path: Path) -> tuple[Path, Path]:
 
 
 def snapshot(proc: Path, now: float = 1000) -> Snapshot:
-    return Snapshot("boot-one", 1000, now, processes(proc))
+    return Snapshot("boot-one", now, now, processes(proc))
 
 
 def register(machine: tuple[Path, Path], kind: str = "hook-helper") -> str:
@@ -117,12 +121,13 @@ def test_every_process_policy_reports_dead_owner_before_activation(
     monkeypatch.setattr(owned(), "clients", lambda *_: False)
     send = Mock()
     monkeypatch.setattr(owned(), "send_signal", send)
+    owned().sweep_owned(snapshot(proc, 100), home, act=True, proc=proc)
     report = owned().sweep_owned(snapshot(proc, 1000000), home, act=True, proc=proc)
     assert report["records"][0]["action"] == "would terminate"
     assert "owner gone" in report["records"][0]["reason"]
     send.assert_not_called()
     assert report["cpu_ns"] >= 0 and report["child_cpu_ns"] >= 0
-    assert len((home / "gc-owned.jsonl").read_text().splitlines()) == 1
+    assert len((home / "gc-owned.jsonl").read_text().splitlines()) == 2
 
 
 @pytest.mark.feature("owned-resource-provenance")
@@ -200,11 +205,12 @@ def test_term_is_durable_and_kill_waits_for_a_later_sweep(
     record_id = register(machine)
     end_owner(proc)
     monkeypatch.setattr(owned(), "clients", lambda *_: False)
+    owned().sweep_owned(snapshot(proc, 100), home, act=True, proc=proc)
     initial = owned().sweep_owned(snapshot(proc), home, act=True, proc=proc)
     owned().approve_audit(home, initial["audit_id"], {record_id: "independent owner and client comparison"}, proc=proc)
     events: list[int] = []
 
-    def send(record: dict, sig: int, proc: Path) -> None:
+    def send(record: dict, sig: int, proc: Path, *, home: Path, snap: Snapshot) -> None:
         pending = owned().read_records(home)[0]
         assert pending["phase"] == "terminating"
         audit = json.loads((home / "gc-owned.jsonl").read_text().splitlines()[-1])
@@ -229,6 +235,7 @@ def test_reviewed_receipt_cannot_cross_boot_or_changed_audit(
     record_id = register(machine)
     end_owner(proc)
     monkeypatch.setattr(owned(), "clients", lambda *_: False)
+    owned().sweep_owned(snapshot(proc, 100), home, act=True, proc=proc)
     initial = owned().sweep_owned(snapshot(proc), home, act=True, proc=proc)
     with pytest.raises(ValueError, match="comparison"):
         owned().approve_audit(home, initial["audit_id"], {}, proc=proc)
@@ -247,6 +254,7 @@ def test_owner_or_client_reappearance_prevents_force(
     record_id = register(machine)
     end_owner(proc)
     monkeypatch.setattr(owned(), "clients", lambda *_: False)
+    owned().sweep_owned(snapshot(proc, 100), home, act=True, proc=proc)
     report = owned().sweep_owned(snapshot(proc), home, act=True, proc=proc)
     owned().approve_audit(home, report["audit_id"], {record_id: "compared"}, proc=proc)
     send = Mock()
@@ -290,3 +298,102 @@ def test_current_sweep_shares_snapshot_scope_and_report_only(tmp_path: Path, mon
     codex.assert_called_once_with(snap, tmp_path, "/isolated", False)
     login.assert_called_once_with(snap, tmp_path, "/isolated", False)
     assert report["ledger_servers"] == []
+
+
+@pytest.mark.feature("owned-resource-provenance")
+def test_existing_sweep_calls_owned_collector_with_the_same_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.lifecycle import run
+
+    snap = snapshot(tmp_path)
+    collector = Mock(return_value={"records": [], "cpu_ns": 17, "child_cpu_ns": 0})
+    monkeypatch.setattr(run, "sweep_owned", collector)
+    report = run.sweep([], snap, tmp_path / "state", scope="/isolated")
+    collector.assert_called_once_with(snap, tmp_path / "state", "/isolated", False)
+    assert report["owned_resources"]["cpu_ns"] == 17
+    assert report["cpu_ns"] >= 0
+
+
+@pytest.mark.feature("owned-resource-provenance")
+def test_grace_starts_at_confirmed_owner_loss(machine: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    proc, home = machine
+    register(machine)
+    end_owner(proc)
+    monkeypatch.setattr(owned(), "clients", lambda *_: False)
+    first = owned().sweep_owned(snapshot(proc, 1000000), home, act=True, proc=proc)
+    assert first["records"][0]["action"] == "keep"
+    assert "grace" in first["records"][0]["reason"]
+    restarted = owned().sweep_owned(snapshot(proc, 1000001), home, act=True, proc=proc)
+    assert restarted["records"][0]["action"] == "keep"
+    expired = owned().sweep_owned(snapshot(proc, 1000100), home, act=True, proc=proc)
+    assert expired["records"][0]["action"] == "would terminate"
+
+
+@pytest.mark.feature("owned-resource-provenance")
+def test_changed_review_evidence_does_not_authorize_signal(
+    machine: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proc, home = machine
+    record_id = register(machine)
+    end_owner(proc)
+    monkeypatch.setattr(owned(), "clients", lambda *_: False)
+    owned().sweep_owned(snapshot(proc, 100), home, act=True, proc=proc)
+    report = owned().sweep_owned(snapshot(proc), home, act=True, proc=proc)
+    owned().approve_audit(home, report["audit_id"], {record_id: "compared"}, proc=proc)
+    original = home / "gc-owned-reviewed-audit.json"
+    changed = json.loads(original.read_text())
+    changed["boot_id"] = "changed"
+    original.write_text(json.dumps(changed))
+    send = Mock()
+    monkeypatch.setattr(owned(), "send_signal", send)
+    report = owned().sweep_owned(snapshot(proc, 1001), home, act=True, proc=proc)
+    assert report["records"][0]["action"] == "would terminate"
+    send.assert_not_called()
+
+
+@pytest.mark.feature("owned-resource-provenance")
+def test_pidfd_is_pinned_before_fresh_client_recheck(
+    machine: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proc, home = machine
+    record_id = register(machine)
+    end_owner(proc)
+    monkeypatch.setattr(owned(), "clients", lambda *_: False)
+    owned().sweep_owned(snapshot(proc, 100), home, act=True, proc=proc)
+    events: list[str] = []
+
+    def opened(pid: int) -> int:
+        assert pid == 101
+        events.append("pinned")
+        monkeypatch.setattr(owned(), "clients", lambda *_: True)
+        return 999
+
+    monkeypatch.setattr(owned().os, "pidfd_open", opened)
+    closed = Mock()
+    sent = Mock()
+    monkeypatch.setattr(owned().os, "close", closed)
+    monkeypatch.setattr(owned().signal, "pidfd_send_signal", sent)
+    record = next(row for row in owned().read_records(home) if row["id"] == record_id)
+    with pytest.raises(ProcessLookupError, match="client"):
+        owned().send_signal(record, signal.SIGTERM, proc, home=home, snap=snapshot(proc))
+    assert events == ["pinned"]
+    sent.assert_not_called()
+    closed.assert_called_once_with(999)
+
+
+@pytest.mark.feature("owned-resource-provenance")
+def test_failed_term_cannot_skip_straight_to_force(machine: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    proc, home = machine
+    record_id = register(machine)
+    end_owner(proc)
+    monkeypatch.setattr(owned(), "clients", lambda *_: False)
+    owned().sweep_owned(snapshot(proc, 100), home, act=True, proc=proc)
+    initial = owned().sweep_owned(snapshot(proc), home, act=True, proc=proc)
+    owned().approve_audit(home, initial["audit_id"], {record_id: "compared"}, proc=proc)
+    sent = Mock(side_effect=PermissionError)
+    monkeypatch.setattr(owned(), "send_signal", sent)
+    owned().sweep_owned(snapshot(proc, 1001), home, act=True, proc=proc)
+    sent.side_effect = None
+    owned().sweep_owned(snapshot(proc, 2000), home, act=True, proc=proc)
+    assert [call.args[1] for call in sent.call_args_list] == [signal.SIGTERM, signal.SIGTERM]

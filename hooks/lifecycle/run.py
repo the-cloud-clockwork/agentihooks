@@ -1,5 +1,6 @@
 import json
 import subprocess
+import time
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Callable
@@ -17,6 +18,7 @@ from hooks.lifecycle.locks import removing
 from hooks.lifecycle.login_folders import sweep_login_folders
 from hooks.lifecycle.maintenance import maintain, primaries
 from hooks.lifecycle.model import ACTIONABLE, Finding, Root
+from hooks.lifecycle.owned import sweep_owned
 from hooks.lifecycle.scratch import classify_scratch, walk_stats
 from hooks.lifecycle.state import confirm
 from hooks.lifecycle.worktrees import classify, discover
@@ -104,6 +106,7 @@ def sweep(
     act: bool = False,
     fresh: Callable[[], Snapshot] = take_snapshot,
 ) -> dict:
+    started = time.process_time_ns()
     home = home or state_home()
     home.mkdir(parents=True, exist_ok=True)
     with open(home / "gc.lock", "a+") as lock:
@@ -121,10 +124,12 @@ def sweep(
             findings = enforce(findings, roots, home, fresh)
         report = summarize(findings, snap)
         report["ledger_servers"] = sweep_servers(snap.table, home, scope, act)
+        report["owned_resources"] = sweep_owned(snap, home, scope, act)
         report["codex_homes"] = sweep_codex_homes(snap, home, scope, act)
         report["login_folders"] = sweep_login_folders(snap, home, scope, act)
         report["inbox_mail"] = {} if scope else sweep_mail(act)
         checkouts = [path for path in checkouts if not scope or _within(str(path), scope)]
         report["git_maintenance"] = maintain(checkouts, act)
+        report["cpu_ns"] = time.process_time_ns() - started
         (home / "gc-last.json").write_text(json.dumps(report), encoding="utf-8")
         return report

@@ -1,0 +1,276 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import signal
+import time
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from hooks.lifecycle.liveness import Snapshot
+from hooks.lifecycle.owned_clients import clients as clients
+from hooks.lifecycle.owned_clients import publish_clients as publish_clients
+from hooks.lifecycle.owned_records import POLICIES as POLICIES
+from hooks.lifecycle.owned_records import atomic, boot_id, read_records, record_path, valid_identity
+from hooks.lifecycle.owned_records import record_process as record_process
+from hooks.proc import find
+
+
+def observation(value: Any, proc: Path) -> str:
+    if not valid_identity(value) or boot_id(proc) != value["boot_id"]:
+        return "unknown"
+    row = find(value["pid"], proc)
+    if row is not None:
+        return "alive" if row.start_time == value["start_time"] and row.state != "Z" else "gone"
+    try:
+        (proc / str(value["pid"])).stat()
+    except FileNotFoundError:
+        return "gone"
+    except OSError:
+        return "unknown"
+    return "unknown"
+
+
+def protected_agent(pid: int, snap: Snapshot, proc: Path) -> bool:
+    pending = [pid]
+    seen: set[int] = set()
+    while pending:
+        child = pending.pop()
+        if child in seen or len(seen) >= 1024:
+            return True
+        seen.add(child)
+        row = find(child, proc)
+        if row is None:
+            return True
+        if row.state == "Z":
+            continue
+        if child in snap.sessions:
+            return True
+        commands = {Path(arg).name for arg in row.argv[:3]}
+        if commands & {"claude", "codex", "copilot", "claude.exe", "codex.exe"}:
+            return True
+        try:
+            children = (proc / str(child) / "task" / str(child) / "children").read_text().split()
+            pending.extend(int(value) for value in children)
+        except (OSError, ValueError):
+            return True
+    return False
+
+
+def fingerprint(record: dict[str, Any]) -> str:
+    value = {key: record.get(key) for key in ("id", "kind", "identity", "owner", "protected", "created_at", "scope")}
+    policy = POLICIES.get(record.get("kind", ""))
+    value["policy"] = asdict(policy) if policy is not None else None
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tuple[bool, str]:
+    policy = POLICIES.get(record.get("kind", ""))
+    if record.get("error") or not valid_identity(record.get("identity")):
+        return False, "unproven launch identity"
+    if policy is None or policy.resource != "process":
+        return False, "resource adapter unavailable"
+    if record.get("protected"):
+        return False, "operator or protected service"
+    target = record["identity"]
+    if not snap.boot_id or boot_id(proc) != snap.boot_id or target["boot_id"] != snap.boot_id:
+        return False, "boot identity uncertain or changed"
+    status = observation(target, proc)
+    row = find(target["pid"], proc)
+    if row is not None and row.start_time != target["start_time"]:
+        return False, "resource identity changed"
+    if status != "alive":
+        return False, "resource gone" if status == "gone" else "resource identity uncertain"
+    owner = observation(record.get("owner"), proc)
+    if owner != "gone":
+        return False, "owner alive" if owner == "alive" else "owner uncertain"
+    if protected_agent(target["pid"], snap, proc):
+        return False, "live agent or uncertain descendant in resource tree"
+    connected = clients(record, snap, home, proc)
+    if connected is not False:
+        return False, "client connected" if connected is True else "client state uncertain"
+    since = record.get("orphaned_at")
+    if since is None or not math.isfinite(float(since)) or not math.isfinite(snap.uptime):
+        return False, "owner gone, confirmation grace remains"
+    if snap.uptime - float(since) < policy.grace_seconds:
+        return False, "owner gone, confirmation grace remains"
+    return True, "owner gone and no client"
+
+
+def audit(home: Path, report: dict[str, Any]) -> None:
+    home.mkdir(parents=True, exist_ok=True)
+    path = home / "gc-owned.jsonl"
+    if path.exists() and path.stat().st_size >= 8 * 1024 * 1024:
+        path.replace(home / "gc-owned.previous.jsonl")
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(report, sort_keys=True) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def approve_audit(home: Path, audit_id: str, comparisons: dict[str, str], *, proc: Path = Path("/proc")) -> None:
+    report = None
+    for line in (home / "gc-owned.jsonl").read_text().splitlines():
+        entry = json.loads(line)
+        if entry.get("audit_id") == audit_id and "records" in entry:
+            report = entry
+    if report is None or not report["boot_id"] or report["boot_id"] != boot_id(proc):
+        raise ValueError("audit boot or identity does not match this machine")
+    candidates = {row["id"]: row["fingerprint"] for row in report["records"] if row["action"] == "would terminate"}
+    if not candidates or set(candidates) != set(comparisons) or not all(text.strip() for text in comparisons.values()):
+        raise ValueError("independent comparison is required for every audited candidate")
+    atomic(home / "gc-owned-reviewed-audit.json", report)
+    atomic(
+        home / "gc-owned-reviewed.json",
+        {
+            "boot_id": report["boot_id"],
+            "audit_id": audit_id,
+            "digest": hashlib.sha256(json.dumps(report, sort_keys=True).encode()).hexdigest(),
+            "candidates": candidates,
+            "comparisons": comparisons,
+        },
+    )
+
+
+def reviewed(home: Path, record: dict[str, Any], boot: str) -> bool:
+    try:
+        receipt = json.loads((home / "gc-owned-reviewed.json").read_text())
+        original = json.loads((home / "gc-owned-reviewed-audit.json").read_text())
+        digest = hashlib.sha256(json.dumps(original, sort_keys=True).encode()).hexdigest()
+        return (
+            receipt["digest"] == digest
+            and receipt["audit_id"] == original["audit_id"]
+            and receipt["boot_id"] == original["boot_id"] == boot
+            and receipt["candidates"].get(record["id"]) == fingerprint(record)
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def send_signal(record: dict[str, Any], sig: int, proc: Path, *, home: Path, snap: Snapshot) -> None:
+    target = record["identity"]
+    handle = os.pidfd_open(target["pid"])
+    try:
+        safe, why = reason(record, snap, home, proc)
+        if not safe:
+            raise ProcessLookupError(why)
+        signal.pidfd_send_signal(handle, sig)
+    finally:
+        os.close(handle)
+
+
+def sweep_owned(
+    snap: Snapshot,
+    home: Path,
+    scope: str = "",
+    act: bool = False,
+    *,
+    proc: Path = Path("/proc"),
+) -> dict[str, Any]:
+    started = time.process_time_ns()
+    children = os.times()
+    report: dict[str, Any] = {
+        "audit_id": uuid4().hex,
+        "boot_id": snap.boot_id,
+        "records": [],
+        "cpu_ns": 0,
+        "child_cpu_ns": 0,
+    }
+    pending: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    retired: list[dict[str, Any]] = []
+    for record in read_records(home):
+        row: dict[str, Any] = {
+            "id": record["id"],
+            "fingerprint": fingerprint(record),
+            "action": "keep",
+            "kind": record.get("kind"),
+            "identity": record.get("identity"),
+            "owner": record.get("owner"),
+        }
+        try:
+            if scope and (not record.get("scope") or not Path(record["scope"]).is_relative_to(scope)):
+                continue
+            candidate, row["reason"] = reason(record, snap, home, proc)
+            if row["reason"] == "owner gone, confirmation grace remains" and "orphaned_at" not in record:
+                record["orphaned_at"] = snap.uptime
+                atomic(record_path(home, record["id"]), record)
+            elif (
+                row["reason"] in {"owner alive", "owner uncertain", "client connected", "client state uncertain"}
+                and "orphaned_at" in record
+            ):
+                record.pop("orphaned_at")
+                record.update(phase="running", term_sent=False)
+                atomic(record_path(home, record["id"]), record)
+            if row["reason"] == "resource gone":
+                retired.append(record)
+            if candidate:
+                row["action"] = "would terminate"
+                if act and reviewed(home, record, snap.boot_id):
+                    if record.get("phase") == "terminating" and record.get("term_sent") is True:
+                        if snap.uptime >= record["deadline"]:
+                            row["action"] = "kill"
+                    else:
+                        policy = POLICIES[record["kind"]]
+                        record.update(
+                            phase="terminating", term_sent=False, deadline=snap.uptime + policy.force_after_seconds
+                        )
+                        atomic(record_path(home, record["id"]), record)
+                        row["action"] = "term"
+                    if row["action"] in {"term", "kill"}:
+                        pending.append((record, row))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            row.update(action="keep", reason=f"uncertain record: {type(exc).__name__}")
+        report["records"].append(row)
+    report["cpu_ns"] = time.process_time_ns() - started
+    audit(home, report)
+    for record in retired:
+        try:
+            if observation(record["identity"], proc) == "gone":
+                record_path(home, record["id"]).unlink(missing_ok=True)
+                (home / "owned-clients" / f"{record['id']}.json").unlink(missing_ok=True)
+        except OSError:
+            pass
+    for record, row in pending:
+        try:
+            send_signal(
+                record, signal.SIGTERM if row["action"] == "term" else signal.SIGKILL, proc, home=home, snap=snap
+            )
+            if row["action"] == "term":
+                record["term_sent"] = True
+                atomic(record_path(home, record["id"]), record)
+            audit(
+                home,
+                {
+                    "audit_id": report["audit_id"],
+                    "id": record["id"],
+                    "action": f"{row['action']} sent",
+                    "reason": row["reason"],
+                },
+            )
+        except (OSError, ValueError, AttributeError) as exc:
+            row.update(action="keep", reason=f"signal refused: {type(exc).__name__}")
+            audit(
+                home,
+                {
+                    "audit_id": report["audit_id"],
+                    "id": record["id"],
+                    "action": "kept after refusal",
+                    "reason": row["reason"],
+                },
+            )
+    current_children = os.times()
+    report["child_cpu_ns"] = int(
+        (
+            current_children.children_user
+            + current_children.children_system
+            - children.children_user
+            - children.children_system
+        )
+        * 1_000_000_000
+    )
+    report["cpu_ns"] = time.process_time_ns() - started
+    return report
