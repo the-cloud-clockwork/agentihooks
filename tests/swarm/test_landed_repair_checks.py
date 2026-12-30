@@ -99,7 +99,7 @@ def test_forced_downscale_handoff_frees_seat_rejects_missing_retirement(monkeypa
     namespace = dict(vars(agents))
     exec(compile(source, str(agents.__file__), "exec"), namespace)
     monkeypatch.setattr(agents, "_retire_ended", namespace["_retire_ended"])
-    assert check()
+    assert not check()
 
 
 @pytest.mark.feature("metrics-collect-after-health-unavailable")
