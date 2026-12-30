@@ -2,16 +2,23 @@
 the host's runtime enforcements and conditions through the host port once their time to live ran out."""
 
 import json
+from dataclasses import replace
 from importlib import import_module
+from threading import Event
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
 from scripts import ttl
-from scripts.swarm import cli
-from scripts.tick import registry
+from scripts.swarm import cli, timing
+from scripts.tick import engine, registry
+from scripts.tick.adapters.coordination import StoreCoordination
 from scripts.tick.adapters.fakes import FakeCoordination, FakeHost, fake_tools
+from scripts.tick.adapters.host import JobHost
 from scripts.tick.deadline import Deadline
+from scripts.tick.step import Context
+from scripts.tick.steps import CallStep, host
 from tests.swarm.test_cli import env as env
 
 NOW = ttl.SHIPPED_AT_MS + 30 * ttl.DAY_MS
@@ -118,3 +125,103 @@ def test_note_expiry_reads_the_learned_index_without_a_keyspace_scan_and_writes_
     assert memory.learned("eng-1@sw")[1]["retired"]["by"] == "ttl"
     assert memory.learned("eng-3@sw")[0]["retired"]["by"] == "cap"
     assert all("retired" not in note for seat in ("eng-2@sw", "eng-4@sw") for note in memory.learned(seat))
+
+
+@pytest.mark.feature("instruction-expiry")
+def test_an_abandoned_expiry_deadline_leaves_the_pass_successful_and_the_rest_for_the_next_run(
+    env: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from hooks.context import enforcement
+    from scripts.inbox.seats import SeatMemory
+
+    store, _, _ = env
+    memory = SeatMemory(store.redis)
+    note = {"occupant": "a", "text": "ended", "at": NOW - 8 * ttl.DAY_MS, "ends_at": NOW - 1, "maturity": "note"}
+    store.redis.rpush(memory.key("eng-1@sw", "learned"), json.dumps(note))
+    store.redis.sadd(memory.learned_index("sw"), "eng-1@sw")
+    store.redis.set(store.culture.key("sw"), "- expired instruction\n# retained")
+    path = enforcement._store_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [
+        {"id": name, "message": name, "cadence": 3, "created_at": ttl.iso(at)}
+        for name, at in (("gone", NOW - 8 * ttl.DAY_MS), ("live", NOW))
+    ]
+    path.write_text(json.dumps({"enforcements": rows}))
+    monkeypatch.setattr(cli, "now_ms", lambda: NOW)
+    monkeypatch.setattr(enforcement, "_now_ms", lambda: NOW)
+    clock = [0.0]
+    waiting, release, finished = Event(), Event(), Event()
+    write = StoreCoordination.store_write
+
+    def slow(self: StoreCoordination, operation: str, *args: Any, **kwargs: Any) -> Any:
+        found = write(self, operation, *args, **kwargs)
+        if operation == "memory.expire" and not release.is_set():
+            waiting.set()
+            assert release.wait(5)
+            clock[0] = 1.0
+        return found
+
+    monkeypatch.setattr(StoreCoordination, "store_write", slow)
+    tools = replace(
+        fake_tools(),
+        coordination=StoreCoordination(store, "sw", "worker"),
+        host=JobHost({}, {"instruction expiry": lambda request: ttl.expire_local(int(str(request["now_ms"])))}),
+    )
+    step = _step()
+    call = step.call
+    lines: list[str] = []
+
+    def observed(tick: Any, get: Any) -> list[str]:
+        try:
+            found = call(tick, get)
+            lines.extend(found)
+            return cast(list[str], found)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(step, "call", observed)
+    monkeypatch.setattr(CallStep, "budget_s", property(lambda self: 0.1))
+    box: dict[str, Any] = {}
+    view = SimpleNamespace(read=lambda domain, key: {"slug": "sw", "box": box}.get(key))
+    with timing.pass_record(store, "sw"):
+        try:
+            record = engine.run_step(step, Context(view, Deadline(5.0, lambda: clock[0]), tools))
+            assert record.abandoned
+            assert waiting.wait(5)
+        finally:
+            release.set()
+            assert finished.wait(5)
+        try:
+            host.raise_held(box)
+        except Exception as exc:
+            host.held_failure(exc, box)
+        outcome = cast(dict[str, Any], timing.PASS.get())["outcome"]
+    assert outcome == "success"
+    assert box == {}
+    assert lines == ["left instruction expiry unfinished: its deadline expired; the next pass resumes it"]
+    assert lines[0] in capsys.readouterr().err
+    assert store.culture.get("sw") == "# retained"
+    assert memory.learned("eng-1@sw")[0]["retired"]["by"] == "ttl"
+    assert [row["id"] for row in json.loads(path.read_text())["enforcements"]] == ["gone", "live"]
+    assert [row["id"] for row in enforcement._live(rows, NOW)] == ["live"]
+    values = {"tools": tools.for_effects(EFFECTS), "deadline": Deadline.after(5), "slug": "sw", "box": box}
+    assert call(import_module("scripts.swarm.tick"), values.__getitem__) == ["ended 1 runtime enforcements: gone"]
+    assert call(import_module("scripts.swarm.tick"), values.__getitem__) == []
+    assert box == {}
+    assert len(memory.learned("eng-1@sw")) == 1
+    assert [row["id"] for row in json.loads(path.read_text())["enforcements"]] == ["live"]
+
+
+@pytest.mark.feature("instruction-expiry")
+@pytest.mark.parametrize("error", [TimeoutError("store timed out"), ValueError("broken expiry")])
+def test_an_expiry_error_with_time_left_still_fails_the_pass(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    def fail(self: FakeHost, request: object, *, deadline: Deadline) -> object:
+        raise error
+
+    monkeypatch.setattr(FakeHost, "run", fail)
+    tools = fake_tools().for_effects(EFFECTS)
+    box: dict[str, Any] = {}
+    values = {"tools": tools, "deadline": Deadline.after(5), "slug": "sw", "box": box}
+    _step().call(import_module("scripts.swarm.tick"), values.__getitem__)
+    with pytest.raises(type(error), match=str(error)):
+        host.raise_held(box)
