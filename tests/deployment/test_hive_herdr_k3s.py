@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [pytest.mark.docker, pytest.mark.feature("hive-herdr-pod")]
 
 
+@pytest.mark.feature("hive-herdr-pod")
 def test_one_worker_and_herdr_start_in_k3s_with_stable_ssh(tmp_path: Path) -> None:
     result = subprocess.run(
         ["bash", str(ROOT / "deploy/helm/agentihooks-swarm/ci/hive-herdr-proof.sh")],
