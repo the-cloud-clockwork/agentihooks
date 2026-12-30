@@ -10,6 +10,7 @@
     "tests/swarm/test_master_wait_cleanup.py::test_seating_the_front_door_clears_earlier_attempts_only",
     "tests/swarm/test_master_wait_cleanup.py::test_only_a_definitively_refused_master_drops_its_wait",
     "tests/swarm/test_master_wait_cleanup.py::test_tick_final_refusal_clears_the_failed_attempt",
+    "tests/swarm/test_master_wait_cleanup.py::test_old_cleanup_keeps_the_successor_wait",
     "tests/swarm/test_master_wait_cleanup.py::test_the_fresh_check_rejects_reserving_every_free_place"
   ]
 }
