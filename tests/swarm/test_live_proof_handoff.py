@@ -3,6 +3,8 @@ from typing import Any
 
 import pytest
 
+from scripts.inbox.store import InboxStore
+from scripts.swarm import claim_hold, readiness, ready
 from tests.swarm.test_cli import _handoff_doc, env, run, started
 
 _fixture = env
@@ -25,3 +27,100 @@ def test_ordinary_handoff_preserves_the_existing_proof_state(
     assert not ledger.rows["t1"].get("done")
     assert store.handoff("sw", "t1") == doc.read_text()
     assert store.handoff_envelope("sw", "t1")["claims"] == ["t1"]
+
+
+@pytest.mark.feature("declared-live-proof-handoff")
+@pytest.mark.parametrize("awaiting", ["", "fix"])
+def test_declared_live_proof_goes_to_its_closing_seat_but_failed_repairs_go_to_builders(
+    env: Any, seat: Any, tmp_path: Path, awaiting: str
+) -> None:
+    store, ledger, _ = env
+    run("sw", "create", "--repo", "/repo")
+    agent = started(env, seat)[0]
+    ledger.rows["t1"].update(
+        awaiting=awaiting,
+        proof={"fix": "https://github.com/o/r/commit/" + "a" * 40},
+        contract={"must": "Live observation", "proof_seat": "slave-2@sw"},
+    )
+    doc = _handoff_doc(tmp_path)
+
+    assert run("sw", "--as", agent.name, "handoff", str(doc), "--proof-seat", "slave-2@sw") == 0
+
+    row = ledger.rows["t1"]
+    assert row["state"] == "open" and not row["claimed_by"]
+    assert not row.get("done")
+    assert store.claimant("sw", "t1") == ""
+    assert store.handoff("sw", "t1") == doc.read_text()
+    assert row["contract"]["must"] == "Live observation"
+    items = [item for item in InboxStore(store.redis).inbox("slave-2@sw") if item.task == "t1"]
+    if awaiting == "fix":
+        assert row["awaiting"] == "fix"
+        assert not items
+        assert readiness.ready(row, ledger.rows, ledger.state("sw"), {}, "", slug="sw")
+    else:
+        assert row["awaiting"] == "live"
+        assert row["contract"]["proof_seat"] == "slave-2@sw"
+        assert len(items) == 1 and not items[0].fyi
+        assert "t1" in items[0].text and "Live observation" in items[0].text
+        assert claim_hold.hold(row, ledger.rows, ledger.state("sw"), {}, "", "sw")
+        assert not readiness.ready(row, ledger.rows, ledger.state("sw"), {}, "", slug="sw")
+        assert store.handoff_envelope("sw", "t1")["live_proof"] == {"awaiting": "live", "seat": "slave-2@sw"}
+
+
+@pytest.mark.feature("declared-live-proof-handoff")
+def test_a_later_handoff_keeps_the_live_declaration_and_its_single_message(env: Any, seat: Any, tmp_path: Path) -> None:
+    store, ledger, _ = env
+    run("sw", "create", "--repo", "/repo")
+    agent = started(env, seat)[0]
+    ledger.rows["t1"].update(
+        awaiting="live",
+        proof={"fix": "https://github.com/o/r/commit/" + "a" * 40},
+        contract={"proof_seat": "slave-2@sw"},
+    )
+    doc = _handoff_doc(tmp_path)
+
+    assert run("sw", "--as", agent.name, "handoff", str(doc)) == 0
+
+    row = ledger.rows["t1"]
+    assert row["state"] == "open" and not row["claimed_by"]
+    assert row["awaiting"] == "live" and not row.get("done")
+    assert not readiness.ready(row, ledger.rows, ledger.state("sw"), {}, "", slug="sw")
+    assert store.handoff_envelope("sw", "t1")["live_proof"]["seat"] == "slave-2@sw"
+    assert len([item for item in InboxStore(store.redis).inbox("slave-2@sw") if item.task == "t1"]) == 1
+
+
+@pytest.mark.feature("declared-live-proof-handoff")
+def test_the_merge_pass_does_not_close_a_manual_live_proof(env: Any) -> None:
+    store, ledger, _ = env
+    row = ledger.rows["t1"]
+    row.update(state="pr", awaiting="live", pr_url="https://github.com/o/r/pull/7")
+
+    def unexpected(*args: object) -> None:
+        pytest.fail("A manual live proof must stay with its closing seat")
+
+    check = ready.Pass(store, "sw", ledger, unexpected, unexpected, 1)
+    assert ready.merge_pass(check, {"t1": row}) == []
+    assert row["awaiting"] == "live" and not row.get("done")
+
+
+@pytest.mark.feature("declared-live-proof-handoff")
+def test_a_repair_arriving_at_the_declaration_write_is_not_hidden(
+    env: Any, seat: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, ledger, _ = env
+    run("sw", "create", "--repo", "/repo")
+    agent = started(env, seat)[0]
+    ledger.rows["t1"]["proof"] = {"fix": "https://github.com/o/r/commit/" + "a" * 40}
+    update = ledger.update_task
+
+    def repair(slug: str, task_id: str, fields: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        ledger.rows[task_id]["awaiting"] = "fix"
+        return update(slug, task_id, fields, **kwargs)
+
+    monkeypatch.setattr(ledger, "update_task", repair)
+
+    assert run("sw", "--as", agent.name, "handoff", str(_handoff_doc(tmp_path)), "--proof-seat", "slave-2@sw") == 1
+    assert ledger.rows["t1"]["awaiting"] == "fix"
+    assert ledger.rows["t1"]["claimed_by"] == agent.name
+    assert not store.handoff("sw", "t1")
+    assert not InboxStore(store.redis).inbox("slave-2@sw")
