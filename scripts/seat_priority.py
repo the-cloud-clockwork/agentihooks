@@ -120,7 +120,7 @@ def check(redis: StoreClient, request: Request, room: Room, *, dry_run: bool = F
             return decide(request, replace(room, waits=(*room.waits, *_read(commands, room.resource))))
         return judge(commands, request, room)
 
-    return step(redis, body, (key(room.resource),))
+    return step(redis, body, wait_keys(request, room.resource))
 
 
 def forget(redis: StoreClient, resource: str, member: str) -> None:

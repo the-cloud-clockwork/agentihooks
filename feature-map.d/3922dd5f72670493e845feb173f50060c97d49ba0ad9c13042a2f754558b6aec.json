@@ -19,7 +19,8 @@
     "tests/swarm/test_downscale_cap.py::test_a_dispatcher_cannot_take_the_place_of_waiting_higher_priority_work",
     "tests/swarm/test_downscale_cap.py::test_native_admission_keys_are_granted_and_the_ready_index_is_read_only",
     "tests/swarm/test_downscale_cap.py::test_a_dry_successor_check_does_not_create_a_wait",
-    "tests/swarm/test_downscale_cap.py::test_an_ended_expert_wait_is_removed_from_global_priority"
+    "tests/swarm/test_downscale_cap.py::test_an_ended_expert_wait_is_removed_from_global_priority",
+    "tests/swarm/test_downscale_cap.py::test_a_denied_priority_change_declares_both_records"
   ],
   "operator_words": "a downscale means if we have 60 agents these finish but no new agents pick anything if we donwslaed to 20",
   "ordered_at": "2026-12-29",
