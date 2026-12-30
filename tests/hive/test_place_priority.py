@@ -101,3 +101,28 @@ def test_a_master_reservation_obeys_the_operator_hive_cap(setup: SimpleNamespace
     master = SimpleNamespace(name="master", lane="master", task={"id": "master"})
     assert setup.launcher.reserve_room(master, selected)
     assert admission.pending(setup.store.redis, "remote") == 0
+
+
+@pytest.mark.feature("one-kept-place-per-waiting-seat")
+@pytest.mark.parametrize(("taken", "experts", "allowed"), [(10, 1, True), (19, 1, False), (18, 2, False)])
+def test_each_waiting_expert_keeps_only_one_of_twenty_places(taken: int, experts: int, allowed: bool) -> None:
+    from scripts import seat_priority as p
+
+    redis = StoreDouble()
+    for index in range(experts):
+        p.remember(redis, "swarm:fixture", p.Request(f"fixture/expert-{index}", "expert"), "full")
+    room = p.Room("swarm:fixture", 20, taken)
+    assert p.check(redis, p.Request("fixture/worker", "eng"), room).allowed is allowed
+    assert p.check(redis, p.Request("fixture/expert-0", "expert"), room).allowed
+
+
+@pytest.mark.feature("one-kept-place-per-waiting-seat")
+def test_supplied_and_stored_waits_of_one_seat_keep_one_place() -> None:
+    from scripts import seat_priority as p
+
+    redis = StoreDouble()
+    first = p.Request("fixture/attempt-one", "expert", owner="fixture/lineage")
+    retry = p.Request("fixture/attempt-two", "expert", owner=first.owner)
+    p.remember(redis, "hive:remote", first, "full")
+    room = p.Room("hive:remote", 20, 18, waits=(p.Wait(retry, 1, "full"),))
+    assert p.check(redis, p.Request("fixture/worker", "eng"), room).allowed
