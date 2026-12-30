@@ -1,6 +1,7 @@
 import json
 from collections.abc import Iterator
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -8,7 +9,7 @@ import pytest
 from scripts import seat_priority
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.hive import account_slots
+from scripts.hive import account_slots, registry
 from scripts.hub import preemption
 from scripts.inbox.store import InboxStore
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -28,10 +29,12 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     now = SimpleNamespace(ms=1_000)
     bus = open_bus(BusConfig(backend="memory"))
     bucket = bus.state("account-slots")
-    slots = Mock(return_value=bucket)
-    monkeypatch.setattr(preemption, "_Slots", lambda: slots)
-    reactor = preemption.Preemption(store, ledger, clock=lambda: now.ms)
-    yield SimpleNamespace(store=store, reactor=reactor, now=now, bucket=bucket)
+    monkeypatch.setattr(
+        preemption.factory, "open_bus", Mock(return_value=SimpleNamespace(state=bus.state, close=Mock()))
+    )
+    registry.register(store.redis, "one", "one", ["/repo"])
+    reactor = preemption.Preemption(store, cast(Any, ledger), clock=lambda: now.ms)
+    yield SimpleNamespace(store=store, reactor=reactor, now=now, bus=bus, bucket=bucket)
     bus.close()
     store.redis.close()
 
@@ -143,23 +146,11 @@ def test_a_paused_swarm_is_not_reported_as_a_failed_high_class_launch(rig: Simpl
 @pytest.mark.feature("seat-priority-overdue")
 def test_account_and_quota_waits_use_the_same_two_minute_notice(rig: SimpleNamespace) -> None:
     request = seat_priority.Request(f"{SLUG}/empty-seat", "expert")
-    rig.bucket.put(
-        account_slots.key("codex", "account"),
-        json.dumps(
-            {
-                "holders": {},
-                "waits": {
-                    request.identity: {
-                        "request": {"member": request.member, "lane": request.lane},
-                        "since": rig.now.ms,
-                        "reason": "the account quota refusing line",
-                        "hive": "one",
-                        "execution": "next",
-                    }
-                },
-            }
-        ).encode(),
-    )
+    slots = account_slots.Slots(rig.bus, "one", lambda: {"slots": []}, clock=lambda: rig.now.ms)
+    slots.wait("next", "codex", "account", request, "the account quota refusing line")
+    entry = rig.bucket.get(account_slots.key("codex", "account"))
+    assert entry is not None
+    assert request.identity in json.loads(entry.value)["waits"]
     rig.now.ms += 120_000
     rig.reactor.poll()
     assert len(notices(rig)) == 1
