@@ -132,8 +132,8 @@ class Services:
         return json.loads(self.records[f"/v1/secret/data/{login.CREDS}"][0]["grant"])
 
 
-def _until(met: Callable[[], bool]) -> None:
-    ends = time.monotonic() + LIMIT_S
+def _until(met: Callable[[], bool], seconds: float = LIMIT_S) -> None:
+    ends = time.monotonic() + seconds
     while not met():
         assert time.monotonic() < ends
         time.sleep(0.02)
@@ -264,11 +264,11 @@ with patch.object(daemon, "publish_headroom", pulse), patch.object(daemon, "publ
     running = subprocess.Popen([sys.executable, "-c", program, str(tmp_path)], cwd=REPO, start_new_session=True)
     try:
         agent = tmp_path / "agent"
-        _until(lambda: agent.exists() and len(list(tmp_path.glob("helper-*"))) == 2)
+        _until(lambda: agent.exists() and len(list(tmp_path.glob("helper-*"))) == 2, 10)
         _stop_as_its_unit_says(running)
         last_agent = agent.read_bytes()
         helpers = {path: path.read_bytes() for path in tmp_path.glob("helper-*")}
-        _until(lambda: agent.read_bytes() != last_agent)
+        _until(lambda: agent.read_bytes() != last_agent, 10)
         assert running.poll() is not None
         assert all(path.read_bytes() == kept for path, kept in helpers.items())
     finally:

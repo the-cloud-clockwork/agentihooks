@@ -620,7 +620,7 @@ def unit(binary: str) -> str:
         "EnvironmentFile=-%h/.agentihooks/hive.env\n"
         "EnvironmentFile=-%h/.agentihooks/root-bus/bus.env\n"
         f'ExecStart="{binary}" hive run\n'
-        "KillMode=mixed\nTimeoutStopSec=90\nRestart=always\nRestartSec=5\n\n"
+        "KillMode=process\nTimeoutStopSec=90\nRestart=always\nRestartSec=5\n\n"
         "[Install]\nWantedBy=default.target\n"
     )
 
