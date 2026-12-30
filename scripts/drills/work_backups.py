@@ -157,9 +157,9 @@ class Pipeline:
     def __getattr__(self, name: str) -> Callable[..., Self]:
         if name not in record_commands.READS:
             raise AttributeError(f"read only pipeline: {name}")
-        return partial(self.queue, name)
+        return partial(self._queue, name)
 
-    def queue(self, name: str, *args: Any, **kwargs: Any) -> Self:
+    def _queue(self, name: str, *args: Any, **kwargs: Any) -> Self:
         self.calls.append((name, args, kwargs))
         return self
 
@@ -190,9 +190,9 @@ class RecordsSet:
     def __getattr__(self, name: str) -> Callable[..., Any]:
         if name not in record_commands.READS:
             raise AttributeError(f"read only backup: {name}")
-        return partial(self.command, name)
+        return partial(self._command, name)
 
-    def command(self, name: str, *args: Any, **kwargs: Any) -> Any:
+    def _command(self, name: str, *args: Any, **kwargs: Any) -> Any:
         for key in record_commands.keys_in(name, args, kwargs):
             self.read_keys.add(key)
             self.validate_parts(key)
