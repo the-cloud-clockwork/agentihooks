@@ -110,7 +110,9 @@ def save(store: RedisStore, slug: str, agent: AgentRecord, row: dict[str, Any], 
 
         lineage = expert_lineage.get(store, slug, agent.task)
         text = cast(Any, expert_seat)._recovery(slug, store, lineage, agent.name)
-    built: dict[str, Any] = cast(Any, envelope).build(store, slug, agent, "operator", [row], at)
+    built: dict[str, Any] = cast(Any, envelope).build(
+        store, slug, agent, "operator", [row] if row.get("id") else None, at
+    )
     built.update({key: kept[key] for key in ("worktree", "branch") if kept.get(key)})
     if kept.get("host") or kept.get("source") == "none":
         built.update(remote_branch="unknown", remote_head="unknown", continue_from="unknown")
