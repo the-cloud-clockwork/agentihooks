@@ -201,6 +201,46 @@ def run_one(
     return row
 
 
+def function_table(report: dict[str, Any], folder: Path) -> None:
+    import csv
+
+    groups: dict[tuple[str, str, int], list[dict[str, Any]]] = defaultdict(list)
+    for row in report["runs"]:
+        if row["profiled"]:
+            groups[row["target"], row["event"], row["concurrency"]].append(row)
+    report["function_groups"] = [list(key) for key in groups]
+    with (folder / "functions.tsv").open("w") as stream:
+        writer = csv.writer(stream, delimiter="\t")
+        writer.writerow(
+            (
+                "target",
+                "event",
+                "sessions",
+                "function",
+                "calls_mean",
+                "self_cpu_mean",
+                "inclusive_cpu_mean",
+                "inclusive_wall_mean",
+                "child_cpu_mean",
+                "cpu_share_percent",
+            )
+        )
+        for key, runs in groups.items():
+            totals: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+            denominator = sum(row["cpu_seconds"] for row in runs)
+            for row in runs:
+                for name, values in row["functions"].items():
+                    for metric, value in values.items():
+                        totals[name][metric] += value
+            for name, values in sorted(totals.items()):
+                metrics = [
+                    values[metric] / len(runs)
+                    for metric in ("calls", "self_cpu", "inclusive_cpu", "inclusive_wall", "child_cpu")
+                ]
+                share = (values["self_cpu"] + values["child_cpu"]) / denominator * 100
+                writer.writerow((*key, name, *metrics, share))
+
+
 def table(report: dict[str, Any], folder: Path) -> None:
     text = [
         "# Hook cost controlled replay",
@@ -254,6 +294,11 @@ def table(report: dict[str, Any], folder: Path) -> None:
         "|---|---:|---:|",
     ]
     text += [f"| {r['part']} | {r['cpu_seconds']:.6f} | {r['share_percent']:.2f}% |" for r in report["summary"]]
+    text += [
+        "",
+        "Per handler and per guard, grouped by target, event and replay load: [functions.tsv](functions.tsv).",
+        "The function table retains all observed hook and script functions; a guard that did not run has no row.",
+    ]
     (folder / "table.md").write_text("\n".join(text) + "\n")
 
 
@@ -284,6 +329,7 @@ def replay(folder: Path) -> dict[str, Any]:
         ],
         "source_commit": os.environ.get("GITHUB_SHA", "unknown"),
     }
+    function_table(report, folder)
     table(report, folder)
     (folder / "raw.json").write_text(json.dumps(report, sort_keys=True))
     return report
