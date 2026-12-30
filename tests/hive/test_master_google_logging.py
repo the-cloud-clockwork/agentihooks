@@ -19,7 +19,7 @@ def test_failed_renewals_leave_the_terminal_and_its_unsent_input_empty(tmp_path:
     script = """
 from scripts import openbao_kv
 from scripts.hive import master_google
-def refuse(*args, **kwargs):
+def refuse(*args: object, **kwargs: object) -> None:
     raise openbao_kv.OpenBaoError(403, "must-never-reach-a-log")
 holder = master_google.Holder()
 holder._bao = openbao_kv.OpenBao("http://unused", "fixture", refuse)
