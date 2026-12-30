@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from hooks.lifecycle.liveness import Snapshot
-from hooks.lifecycle.owned_records import POLICIES, atomic, identity, record_path, state_home
+from hooks.lifecycle.owned_records import POLICIES, atomic, identity, record_path, state_home, valid_identity
 
 
 def publish_clients(
@@ -71,7 +71,7 @@ def kernel_clients(pid: int, snap: Snapshot, proc: Path) -> bool | None:
 
 def clients(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> bool | None:
     target = record.get("identity")
-    if not isinstance(target, dict):
+    if not valid_identity(target):
         return None
     connected = kernel_clients(target["pid"], snap, proc)
     if connected is not False:

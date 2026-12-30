@@ -376,7 +376,15 @@ def test_pidfd_is_pinned_before_fresh_client_recheck(
     monkeypatch.setattr(owned().os, "pidfd_open", opened)
     closed = Mock()
     sent = Mock()
-    monkeypatch.setattr(owned().os, "close", closed)
+    original_close = owned().os.close
+
+    def close(handle: int) -> None:
+        if handle == 999:
+            closed(handle)
+        else:
+            original_close(handle)
+
+    monkeypatch.setattr(owned().os, "close", close)
     monkeypatch.setattr(owned().signal, "pidfd_send_signal", sent)
     record = next(row for row in owned().read_records(home) if row["id"] == record_id)
     with pytest.raises(ProcessLookupError, match="client"):

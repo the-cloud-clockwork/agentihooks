@@ -5,10 +5,16 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard, TypedDict, cast
 from uuid import uuid4
 
 from hooks.proc import find
+
+
+class ProcessIdentity(TypedDict):
+    boot_id: str
+    pid: int
+    start_time: int
 
 
 @dataclass(frozen=True)
@@ -98,16 +104,12 @@ def identity(pid: int | None, proc: Path) -> dict[str, Any] | None:
     return {"boot_id": boot, "pid": row.pid, "start_time": row.start_time}
 
 
-def valid_identity(value: Any) -> bool:
-    return (
-        isinstance(value, dict)
-        and isinstance(value.get("boot_id"), str)
-        and bool(value["boot_id"])
-        and type(value.get("pid")) is int
-        and value["pid"] > 0
-        and type(value.get("start_time")) is int
-        and value["start_time"] > 0
-    )
+def valid_identity(value: Any) -> TypeGuard[ProcessIdentity]:
+    if not isinstance(value, dict):
+        return False
+    item = cast(dict[str, Any], value)
+    boot, pid, start = item.get("boot_id"), item.get("pid"), item.get("start_time")
+    return isinstance(boot, str) and bool(boot) and type(pid) is int and pid > 0 and type(start) is int and start > 0
 
 
 def atomic(path: Path, value: dict[str, Any]) -> None:
@@ -142,8 +144,11 @@ def record_process(
     now: float | None = None,
     context: LaunchContext = LaunchContext(),
 ) -> str:
-    if kind not in POLICIES or POLICIES[kind].resource != "process":
+    policy = POLICIES.get(kind)
+    if policy is None or policy.resource != "process":
         raise ValueError(f"unregistered process kind: {kind}")
+    if not all((policy.owner, policy.liveness, policy.graceful, policy.forced)):
+        raise ValueError(f"incomplete ownership policy kind: {kind}")
     record_id = uuid4().hex
     record = {
         "id": record_id,
@@ -160,15 +165,19 @@ def record_process(
 
 
 def read_records(home: Path) -> list[dict[str, Any]]:
-    records = []
+    records: list[dict[str, Any]] = []
     for path in sorted((home / "owned-launches").glob("*.json")):
         try:
             if path.is_symlink():
                 raise ValueError("ownership record is a symbolic link")
             value = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(value, dict) or path != record_path(home, value["id"]):
+            if not isinstance(value, dict):
+                raise ValueError("ownership record must be an object")
+            record = cast(dict[str, Any], value)
+            record_id = record.get("id")
+            if not isinstance(record_id, str) or path != record_path(home, record_id):
                 raise ValueError("ownership record identity differs from its file")
-            records.append(value)
+            records.append(record)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             records.append({"id": path.stem, "error": f"unreadable launch record: {type(exc).__name__}"})
     return records

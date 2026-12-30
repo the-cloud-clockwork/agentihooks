@@ -19,6 +19,8 @@ from hooks.lifecycle.owned_records import atomic, boot_id, read_records, record_
 from hooks.lifecycle.owned_records import record_process as record_process
 from hooks.proc import find
 
+__all__ = ["POLICIES", "approve_audit", "publish_clients", "read_records", "record_process", "sweep_owned"]
+
 
 def observation(value: Any, proc: Path) -> str:
     if not valid_identity(value) or boot_id(proc) != value["boot_id"]:
