@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import sys
 from contextlib import AbstractAsyncContextManager
@@ -101,7 +102,8 @@ async def inspect(root: Path) -> bool:
     from fastmcp.utilities.tests import asgi_client
 
     from hooks.mcp import build_server
-    from hooks.mcp._session import header, set_env_fallback_allowed
+    from hooks.mcp.__main__ import caller_headers
+    from hooks.mcp._session import set_env_fallback_allowed
 
     prepare(root)
     repo = root.parent / "repo"
@@ -111,11 +113,14 @@ async def inspect(root: Path) -> bool:
         "### Verify\ncheck its version\n## Other\nunrelated trailing text\n"
     )
     set_env_fallback_allowed(False)
+    os.environ["CLAUDE_CONFIG_DIR"] = str(root)
+    os.environ["PWD"] = str(root)
+    os.chdir(repo)
     connection = cast(
         "AbstractAsyncContextManager[Client[Any]]",
         asgi_client(
             build_server(["doctrine", "disclosure"]),
-            headers={header("CLAUDE_CONFIG_DIR"): str(root), header("PWD"): str(repo)},
+            headers=caller_headers(),
             cache=False,
         ),
     )

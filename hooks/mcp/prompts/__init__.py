@@ -72,7 +72,10 @@ def heading(line: str) -> tuple[int, str]:
 def release_section() -> str:
     from fastmcp.exceptions import PromptError
 
-    file = Path(_session.caller_folder()) / "CLAUDE.md"
+    try:
+        file = Path(_session.caller_folder()) / "CLAUDE.md"
+    except ValueError as exc:
+        raise PromptError(str(exc)) from exc
     try:
         text = file.read_text()
     except OSError as exc:

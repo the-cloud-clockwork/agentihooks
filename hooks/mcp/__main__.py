@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+from pathlib import Path
 
 from hooks.mcp import serve
 
@@ -13,6 +14,7 @@ def caller_headers() -> dict[str, str]:
 
     result = {"x-agentihooks-target": os.environ.get("AGENTIHOOKS_TARGET", "claude")}
     result.update({header(name): os.environ[name] for name in CALLER_VARIABLES if os.environ.get(name)})
+    result[header("PWD")] = str(Path.cwd())
     if agent := os.environ.get("AGENTIHOOKS_AGENT_NAME"):
         result["x-agentihooks-agent"] = agent
     if session := next((os.environ[name] for name in SESSION_VARIABLES if os.environ.get(name)), ""):
