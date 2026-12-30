@@ -84,6 +84,10 @@ def test_nonterminal_agents_count_and_predecessor_is_excluded(store: RedisStore)
 
 @pytest.mark.feature("downscale-cap-counts-everyone")
 def test_oldest_claimable_handoff_gets_the_first_cross_lane_place(rig: SimpleNamespace) -> None:
+    from scripts import seat_priority
+
+    request = seat_priority.Request(f"{SLUG}/t1", "eng")
+    seat_priority.remember(rig.store.redis, f"swarm:{SLUG}", request, "waiting for the cap")
     rig.store.update(SLUG, max_agents=1)
     offered(rig, "younger", "plan")
     leave_handoff(rig, "t1", 1)
@@ -92,6 +96,7 @@ def test_oldest_claimable_handoff_gets_the_first_cross_lane_place(rig: SimpleNam
     assert "waiting handoff t1" in rig.admitter.admit(SLUG, ask(task="younger", lane="plan"))["held"]
     admitted = rig.admitter.admit(SLUG, ask())
     assert admitted["task"]["id"] == "t1"
+    assert rig.store.redis.hget(seat_priority.key(f"swarm:{SLUG}"), request.identity) is None
     assert rig.store.claimant(SLUG, "t2") is None
 
 

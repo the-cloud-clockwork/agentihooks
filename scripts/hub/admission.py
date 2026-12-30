@@ -423,7 +423,10 @@ class Admission:
                         seat_priority.Request(f"{slug}/{name}", "expert"),
                         "expert awaiting a place",
                     )
-        return swarm_priority.hold(self.store, slug, request, self.clock(), task)
+        held = swarm_priority.hold(self.store, slug, request, self.clock(), task)
+        if not held:
+            swarm_priority.started(self.store, slug, request)
+        return held
 
     def _expert_rooms_kept(self) -> dict[str, bool]:
         from scripts.hive import registry
