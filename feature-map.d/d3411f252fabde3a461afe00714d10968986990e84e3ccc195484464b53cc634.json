@@ -15,6 +15,9 @@
     "tests/routing/test_login_clock_holders.py::test_a_failed_fleet_read_keeps_slots_protected",
     "tests/routing/test_login_clock_state.py::test_clock_success_waits_for_each_old_reader_answer_and_rejects_refusal",
     "tests/routing/test_login_clock_state.py::test_no_reader_or_incomplete_reader_observation_never_proves_safety",
-    "tests/routing/test_login_clock_state.py::test_an_interrupted_clock_attempt_requires_an_explicit_master_clearance"
+    "tests/routing/test_login_clock_state.py::test_an_interrupted_clock_attempt_requires_an_explicit_master_clearance",
+    "tests/routing/test_login_clock.py::test_a_protected_slot_shows_why_and_when_it_expires",
+    "tests/routing/test_login_clock.py::test_the_front_door_gets_one_move_notice_for_a_protected_expiry",
+    "tests/routing/test_login_clock.py::test_the_clock_rechecks_holders_after_sync_before_any_sign_in"
   ]
 }
