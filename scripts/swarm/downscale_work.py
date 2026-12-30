@@ -105,7 +105,7 @@ def save(store: RedisStore, slug: str, agent: AgentRecord, row: dict[str, Any], 
         and written >= max(agent.started_at, request.get("at", at))
     ):
         text = existing
-    if agent.lane == "expert":
+    elif agent.lane == "expert":
         from scripts.swarm import expert_lineage, expert_seat
 
         lineage = expert_lineage.get(store, slug, agent.task)

@@ -28,7 +28,8 @@
     "tests/swarm/test_downscale_work.py::test_failed_registry_retirement_keeps_the_claim_and_replacement",
     "tests/swarm/test_downscale_work.py::test_forced_departures_refund_the_started_claim",
     "tests/swarm/test_downscale_work.py::test_a_reserved_but_unsent_departure_is_delivered_once_on_retry",
-    "tests/swarm/test_downscale_work.py::test_same_cap_cancellation_during_selection_sends_no_departure"
+    "tests/swarm/test_downscale_work.py::test_same_cap_cancellation_during_selection_sends_no_departure",
+    "tests/swarm/test_downscale_work.py::test_expert_recovery_retains_the_mission_and_transfer"
   ],
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-downscale-forced"
 }
