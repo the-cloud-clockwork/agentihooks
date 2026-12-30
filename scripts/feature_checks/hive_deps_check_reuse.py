@@ -2,6 +2,7 @@ import json
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any, cast
 from unittest.mock import patch
 
 from scripts import deps_preflight
@@ -32,7 +33,7 @@ def holds() -> bool:
         ):
             for minute in range(60):
                 now[0] = 100_000.0 + minute * 60
-                if config._deps() != ["healthy"]:
+                if cast(Any, config)._deps() != ["healthy"]:
                     return False
-            stamp = json.loads(deps_preflight._stamp().read_text())
+            stamp = json.loads((root / "deps.stamp").read_text())
             return calls == ["healthy", "failing", "failing"] and stamp["ok_at"] == 100_000.0

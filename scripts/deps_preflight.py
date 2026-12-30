@@ -20,6 +20,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from hooks.context.profile_chain import layer_root
 from scripts import dependency_environment, mcp_daemon, tool_deps
@@ -140,10 +141,19 @@ def _sha(*paths: Path) -> str:
         digest.update(str(path).encode())
         digest.update(path.read_bytes())
     search_path = dependency_environment.environment().get("PATH", "")
-    commands = {argv[0] for dep in declared(list(paths)) for argv in (dep.check, dep.install) if argv}
+    deps = declared(list(paths))
+    commands = {argv[0] for dep in deps for argv in (dep.check, dep.install) if argv}
     commands.add(sys.executable)
-    for command in sorted(commands):
-        resolved = shutil.which(command, path=search_path)
+    files: set[str] = set()
+    for dep in deps:
+        for arg in (*dep.check[1:], *dep.install[1:]):
+            try:
+                if Path(arg).is_file():
+                    files.add(arg)
+            except OSError:
+                continue
+    for command in sorted(commands | files):
+        resolved = command if command in files else shutil.which(command, path=search_path)
         identity: tuple[object, ...] = (command, resolved)
         if resolved:
             try:
@@ -324,8 +334,8 @@ def _checked(*, install: bool = False, quiet: bool = True, force: bool = False) 
     with _lock():
         deps = declared(paths)
         fresh = not force and stamp_fresh(*paths)
-        stamp = json.loads(_stamp().read_text()) if fresh else {}
-        failed = set(stamp.get("failed", []))
+        stamp: dict[str, Any] = json.loads(_stamp().read_text()) if fresh else {}
+        failed: set[str] = set(stamp.get("failed", []))
         now = time.time()
         if fresh and (not failed or now - stamp.get("retry_at", stamp["ok_at"]) < FAILED_RETRY_SECONDS):
             return [dep for dep in deps if dep.id in failed]
