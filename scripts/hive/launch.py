@@ -563,12 +563,16 @@ class HiveLaunch:
         available: list[dict[str, Any]] = []
         refused: list[str] = []
         for hive in hives:
+            room = hive.get(placement.FIRST_ROOM if placement.first(lane, hive) else "room", 0)
+            if room < 1:
+                available.append(hive)
+                continue
             result = seat_priority.check(
                 self.store.redis,
                 request,
                 seat_priority.Room(
                     f"hive:{hive['id']}",
-                    hive[placement.FIRST_ROOM if placement.first(lane, hive) else "room"],
+                    room,
                     0,
                     waits=admitter._priority_waits(hive["id"]),
                 ),
