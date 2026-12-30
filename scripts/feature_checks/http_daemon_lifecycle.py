@@ -11,7 +11,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from hooks.lifecycle.ledger_servers import terminate
-from hooks.proc import _process
+from hooks.proc import find as _process
 from scripts.feature_checks.mcp_template_resources import ROOT, home, run
 
 
@@ -92,7 +92,7 @@ def probe(root: Path) -> bool:
             "MCP_CATEGORIES": "doctrine,disclosure",
         }
     )
-    launch = mcp_daemon._spawn_detached
+    launch = cast(Callable[..., int], getattr(mcp_daemon, "_spawn_detached"))
 
     def start(python: str, transport: str, cwd: str) -> int:
         pid = launch(python, transport, cwd, start_new_session=False)
