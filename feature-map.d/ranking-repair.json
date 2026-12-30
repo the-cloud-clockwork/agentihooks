@@ -1,0 +1,16 @@
+{
+  "id": "ranking-reactor-integration",
+  "origin": "regression",
+  "behaviour": "The ranking reactor has its exact controller reader grant and documented subject, accepts injected readiness sources at import, and its optional kept handoff ordering is measured and can retire without lifting physical capacity or expert class priority. Admission continues to read kept ranks without ranking ledger requests.",
+  "seam": "HandoffRanking; swarm_priority.hold; nats_grant.HUB_READERS",
+  "tests": [
+    "tests/test_ci_hive_nats_grants.py::test_the_controller_grant_deletes_exactly_the_lasting_readers_of_the_hub",
+    "tests/swarm/test_event_docs.py::test_modes_page_names_each_reactor_with_its_subject",
+    "tests/swarm/test_hold_registry.py::test_every_hold_of_a_path_is_registered_or_on_the_list_that_only_shrinks",
+    "tests/swarm/test_hold_registry.py::test_every_registered_hold_asks_whether_it_was_retired_before_it_holds",
+    "tests/hub/test_handoff_ranking.py::test_retiring_kept_handoff_ordering_preserves_capacity_and_class_priority",
+    "tests/hub/test_handoff_ranking.py::test_ranking_import_accepts_an_injected_readiness_source",
+    "tests/hub/test_handoff_ranking.py::test_admission_with_two_thousand_tasks_and_eighteen_hundred_handoffs_reads_only_kept_ranks",
+    "tests/hub/test_readiness.py::test_configured_readiness_publishes_through_its_bus_and_clock"
+  ]
+}

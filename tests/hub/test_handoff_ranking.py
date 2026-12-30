@@ -8,7 +8,7 @@ import pytest
 from scripts.hub import registry
 from scripts.swarm import swarm_priority
 from tests.hub.test_admission import SLUG, ask, rig, task
-from tests.hub.test_admission_swarm_cap import refuse_long_replies, waiting_handoffs
+from tests.hub.test_admission_swarm_cap import execution, refuse_long_replies, waiting_handoffs
 
 pytestmark = pytest.mark.feature("hub-admission-swarm-max-agents")
 _fixtures = rig
@@ -167,3 +167,46 @@ def test_the_ranking_reactor_has_singleton_ownership() -> None:
         assert reactor.name in configured.detached
     finally:
         bus.close()
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
+@pytest.mark.parametrize("blocked_by", ["", "capacity", "expert"])
+def test_retiring_kept_handoff_ordering_preserves_capacity_and_class_priority(
+    rig: SimpleNamespace, blocked_by: str
+) -> None:
+    from scripts import seat_priority
+    from scripts.swarm import hold_expiry
+
+    rig.store.update(SLUG, max_agents=4)
+    waiting_handoffs(rig, 1)
+    swarm_priority.publish(rig.store, SLUG, [{"task": "h000", "lane": "eng", "at": 5_000}], 7_000)
+    spec = hold_expiry.HOLDS["swarm_priority.hold"]
+    assert (spec.metric, spec.direction, spec.read) == ("median_hours_open", hold_expiry.DOWN, hold_expiry.GITHUB)
+    hold_expiry.evaluate(rig.store.redis, 0, lambda metric, since, until: 1.0, {spec.name: spec})
+    hold_expiry.evaluate(rig.store.redis, hold_expiry.WINDOW_MS, lambda metric, since, until: 1.0, {spec.name: spec})
+    assert not hold_expiry.live(rig.store.redis, spec.name)
+    if blocked_by == "capacity":
+        rig.store.update(SLUG, max_agents=1)
+        execution(rig, "eng", "working", "hive-b")
+    if blocked_by == "expert":
+        seat_priority.remember(
+            rig.store.redis, f"swarm:{SLUG}", seat_priority.Request("expert", "expert"), "expert awaiting a place"
+        )
+    held = swarm_priority.hold(rig.store, SLUG, seat_priority.Request("worker", "eng"), 7_000, "t1")
+    if blocked_by == "expert":
+        assert "waiting expert" in held
+    elif blocked_by == "capacity":
+        assert held == "1 of 1 agents in the swarm"
+    else:
+        assert held == ""
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
+def test_ranking_import_accepts_an_injected_readiness_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    import runpy
+
+    from scripts.swarm import readiness
+
+    monkeypatch.setattr(readiness, "Source", lambda: None)
+    loaded = runpy.run_module("scripts.hub.handoff_ranking")
+    assert loaded["HandoffRanking"]().reactor().name == "handoff-ranking"
