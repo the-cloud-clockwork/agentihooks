@@ -202,6 +202,10 @@ spec:
       {{- with $workers.priorityClassName }}
       priorityClassName: {{ . | quote }}
       {{- end }}
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
       {{- with $workers.hostAliases }}
       hostAliases:
         {{- toYaml . | nindent 8 }}

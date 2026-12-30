@@ -104,7 +104,9 @@ def test_masters_off_preserves_the_whole_original_render(tmp_path: Path, members
     original, current = render(config, baseline), render(config)
     assert original.returncode == 0, original.stderr
     assert current.returncode == 0, current.stderr
-    assert current.stdout == original.stdout
+    expected_dns = '      dnsConfig:\n        options:\n          - name: ndots\n            value: "1"\n'
+    assert current.stdout.count(expected_dns) == 1
+    assert current.stdout.replace(expected_dns, "", 1) == original.stdout
 
 
 @pytest.mark.parametrize("members", [1, 2])
