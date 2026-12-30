@@ -1,0 +1,10 @@
+{
+  "id": "hive-join-smoke-report-times",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-join-smoke-observation-time",
+  "behaviour": "The hive join smoke fixture carries observation and process start times from the same sources as a real hive report, so its empty execution report passes the strict report sorter.",
+  "seam": "The hive join smoke execution report fixture through scripts.hive.reports.joined",
+  "tests": [
+    "tests/packaging/test_hive_join_report.py::test_hive_join_fixture_passes_the_real_report_sorter"
+  ]
+}
