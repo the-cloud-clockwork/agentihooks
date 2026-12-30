@@ -2464,7 +2464,6 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
     inject_at_start(payload)
     connectors.start(agent_id, payload.get("cwd", ""))
 
-
     if agent_id:
         _register_broadcast_session(payload, agent_id, subagent=True)
 
