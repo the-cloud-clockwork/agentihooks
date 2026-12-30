@@ -1065,16 +1065,18 @@ def _swarm_heartbeat(
         _quick_grace("answered" if state == "idle" else "worked", payload)
     try:
         from hooks.context.swarm_heartbeat import beat, follow_limit, heard, report
+        from scripts.hive import scope
         from scripts.swarm.safety_nudge import record
 
-        record(os.environ)
-        beat(state, session=session)
-        if prompt is not None:
-            heard(prompt, session=session, typed=typed)
-        if payload is not None and not payload.get("agent_id"):
-            report(payload.get("model", ""))
-        if payload is not None:
-            follow_limit(payload.get("session_id", ""))
+        with scope.one_pass():
+            record(os.environ)
+            beat(state, session=session)
+            if prompt is not None:
+                heard(prompt, session=session, typed=typed)
+            if payload is not None and not payload.get("agent_id"):
+                report(payload.get("model", ""))
+            if payload is not None:
+                follow_limit(payload.get("session_id", ""))
     except Exception as e:
         agent = os.environ.get("AGENTIHOOKS_AGENT_NAME", "")
         log("swarm heartbeat failed", {"agent": agent, "session_id": session, "error": str(e)})
