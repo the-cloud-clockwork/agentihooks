@@ -24,7 +24,7 @@ class Eligibility:
         profile = task["profile"]
         held = seat_classes.settings(config, lane, profile)
         candidates = placement.of_class(
-            launch.hosting(launch._by_origin(self.hives, config.repo), profile, self.advertised),
+            launch.hosting(launch.by_origin(self.hives, config.repo), profile, self.advertised),
             seat_classes.tied(held),
         )
         candidates = [
