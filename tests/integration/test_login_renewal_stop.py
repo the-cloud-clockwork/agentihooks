@@ -193,14 +193,14 @@ def _kill(process: subprocess.Popen[bytes]) -> None:
 
 
 def _stop_as_its_unit_says(process: subprocess.Popen[bytes]) -> None:
-    """What systemd does at a stop: the signal goes to the service alone in mixed mode, else to all it started, and
-    whatever is left once the service ended is killed."""
-    if "KillMode=mixed\n" in daemon.unit("/bin/agentihooks"):
+    unit = daemon.unit("/bin/agentihooks")
+    if any(f"KillMode={mode}\n" in unit for mode in ("mixed", "process")):
         process.send_signal(signal.SIGTERM)
     else:
         os.killpg(process.pid, signal.SIGTERM)
     process.wait(LIMIT_S)
-    _kill(process)
+    if "KillMode=process\n" not in unit:
+        _kill(process)
 
 
 def _held(tmp_path: Path) -> dict[str, object]:
@@ -235,3 +235,41 @@ def test_a_renewal_that_is_killed_loses_the_login_and_its_key_is_sent_once_more_
     _until(lambda: _held(tmp_path).get("accessToken") == "made-up-access-0")
     assert services.sent == ["made-up-renewal-0"] * 2
     assert login.RENEWAL not in _held(tmp_path)
+
+
+@pytest.mark.feature("hive-agents-outlive-service")
+def test_hive_unit_stop_keeps_agent_server_and_ends_daemon_helpers(tmp_path: Path) -> None:
+    agent_code = (
+        "from pathlib import Path; import sys, time; marker=Path(sys.argv[1])\n"
+        "while True:\n marker.write_text(str(time.monotonic_ns())); time.sleep(0.02)\n"
+    )
+    program = f"""
+import subprocess, sys, threading, time
+from pathlib import Path
+from unittest.mock import patch
+from scripts.hive import daemon, master_login_recovery
+root = Path(sys.argv[1])
+subprocess.Popen([sys.executable, "-c", {agent_code!r}, str(root / "agent")])
+def pulse(*_given: object) -> None:
+    marker = root / f"helper-{{threading.get_ident()}}"
+    while True:
+        marker.write_text(str(time.monotonic_ns()))
+        time.sleep(0.02)
+with patch.object(daemon, "publish_headroom", pulse), patch.object(daemon, "publish_herdr_stats", lambda *given: pulse(*given)):
+    daemon._keep_helpers({{}}, (None, None, None, None))
+    master_login_recovery.outlive_stop()
+    while True:
+        time.sleep(0.02)
+"""
+    running = subprocess.Popen([sys.executable, "-c", program, str(tmp_path)], cwd=REPO, start_new_session=True)
+    try:
+        agent = tmp_path / "agent"
+        _until(lambda: agent.exists() and len(list(tmp_path.glob("helper-*"))) == 2)
+        _stop_as_its_unit_says(running)
+        last_agent = agent.read_bytes()
+        helpers = {path: path.read_bytes() for path in tmp_path.glob("helper-*")}
+        _until(lambda: agent.read_bytes() != last_agent)
+        assert running.poll() is not None
+        assert all(path.read_bytes() == kept for path, kept in helpers.items())
+    finally:
+        _kill(running)

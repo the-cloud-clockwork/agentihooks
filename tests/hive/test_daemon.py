@@ -1327,6 +1327,7 @@ def test_missing_claude_binary_is_not_an_interactive_login(monkeypatch):
     assert daemon.claude_signed_in() is False
 
 
+@pytest.mark.feature("hive-agents-outlive-service")
 def test_service_contract(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(daemon.dependency_environment, "executable_path", lambda: "/managed/bin:/usr/bin")
     assert daemon.unit("/bin/agentihooks") == (
