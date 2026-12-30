@@ -91,7 +91,11 @@ def _store(
         get=get or (lambda key: None),
         pexpire=calls.fn("pexpire"),
     )
-    seats = SimpleNamespace(occupant=lambda seat: SimpleNamespace(occupant=occupant), occupy=calls.fn("occupy"))
+    seats = SimpleNamespace(
+        occupant=lambda seat: SimpleNamespace(occupant=occupant),
+        occupy=calls.fn("occupy"),
+        left=lambda name, seat: False,
+    )
     return SimpleNamespace(
         redis=redis,
         seats=seats,
