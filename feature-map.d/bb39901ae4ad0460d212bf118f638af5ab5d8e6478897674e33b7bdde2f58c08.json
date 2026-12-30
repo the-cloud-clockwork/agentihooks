@@ -4,5 +4,5 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-mail-send-compares-picture-link",
   "behaviour": "A progress mail refused while reading its input files prints the specific validation reason and reaches no transport.",
   "seam": "scripts.swarm.progress_email.main send command",
-  "tests": ["tests/swarm/test_progress_email_refusal_reason.py"]
+  "tests": ["tests/swarm/test_progress_email_refusal_reason.py::test_send_prints_the_input_refusal_reason_without_transport"]
 }
