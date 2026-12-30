@@ -27,7 +27,7 @@ for artifact in k3d-linux-amd64 checksums.txt; do
   curl --fail --silent --show-error --location --retry 2 \
     "https://github.com/k3d-io/k3d/releases/download/v5.8.3/$artifact" -o "$proof/$artifact"
 done
-(cd "$proof" && awk '$2 == "k3d-linux-amd64"' checksums.txt | sha256sum -c -)
+(cd "$proof" && awk '$2 == "_dist/k3d-linux-amd64" {print $1 "  k3d-linux-amd64"}' checksums.txt | sha256sum -c -)
 chmod 0755 "$k3d"
 test -f "$root/scripts/swarm_v2/herdr/hive_session.py"
 cp -a "$root/scripts" "$root/hooks" "$proof/build/"
