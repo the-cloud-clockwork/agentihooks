@@ -11,18 +11,18 @@
     "tests/hive/test_herdr_hive_session.py::test_restart_reuses_live_views_and_server_loss_rebuilds_without_stopping_source_agents",
     "tests/hive/test_herdr_hive_session.py::test_numeric_suffixes_behind_hive_codes_are_refused_before_any_entry_write",
     "tests/hive/test_herdr_hive_session.py::test_unavailable_pod_retains_its_viewer_but_an_explicitly_ended_agent_does_not",
-    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_legacy_retirement_without_live_pod_targets_runs_no_herdr_command",
+    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_reported_pod_targets_do_not_mutate_operator_entries",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_live_heartbeat_does_not_enable_a_disabled_unreachable_address",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_only_the_disabled_pod_whose_own_address_answers_is_enabled",
-    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_live_pod_addresses_are_discovered_once_with_the_same_hives_trusted_key",
+    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_live_pod_reports_never_create_numbered_operator_entries",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_discovery_never_uses_another_machines_host_key",
-    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_the_old_terminal_is_retired_only_after_a_live_pod_address_answers",
+    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_the_hive_entry_is_retained_even_when_a_pod_address_answers",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_removed_hive_is_not_discovered_again_from_live_pod_reports",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_pod_heartbeat_carries_its_explicit_terminal_target",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_only_an_explicit_chart_target_is_advertised",
     "tests/hive/test_daemon.py::test_each_pod_beat_reports_its_charted_terminal_address",
-    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_live_pod_is_discovered_from_its_siblings_trusted_entry",
-    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_an_existing_pod_follows_its_changed_address_only_after_the_new_address_answers",
+    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_siblings_trusted_entry_does_not_create_another_numbered_entry",
+    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_operator_pod_entries_stay_unchanged_until_the_separate_switch",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_reachable_entry_of_another_hive_never_retires_the_legacy_entry"
   ]
 }

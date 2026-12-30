@@ -134,116 +134,6 @@ def replaced(label: str, targets: dict[str, str], live: dict[str, dict[str, Any]
     )
 
 
-def pod_targets(hive: dict[str, Any], now_ms: int) -> dict[str, str]:
-    members = hive.get("members", {})
-    return {
-        f"{hive['name']}-{ordinal}": target
-        for member in registry.live_members(hive, now_ms)
-        if (ordinal := machine.pod_ordinal(member))
-        and (target := machine.terminal_target(members[member].get("terminal_target")))
-    }
-
-
-def discover(
-    live: dict[str, dict[str, Any]],
-    retired: dict[str, str],
-    saved: dict[str, SavedMachine],
-    known_hosts: Path,
-    now_ms: int,
-) -> None:
-    for hive in list(live.values()):
-        if hive["name"] in retired or hive.get("draining") == "yes":
-            continue
-        keys = {
-            " ".join(line.split()[1:3])
-            for label, entry in saved.items()
-            if live.get(label, {}).get("id") == hive["id"] and label not in retired
-            for line in entry.host_keys
-            if len(line.split()) >= 3 and not line.startswith("@")
-        }
-        if not keys:
-            continue
-        for label, target in pod_targets(hive, now_ms).items():
-            if label in retired or label in live and live[label]["id"] != hive["id"]:
-                continue
-            existing = {" ".join(line.split()[1:3]) for line in host_keys(known_hosts, target)}
-            if existing - keys:
-                continue
-            previous = saved.get(label)
-            if previous is None or previous.target != target or not previous.host_keys:
-                rebound = tuple(f"{machine.known_host(target)} {key}" for key in sorted(keys))
-                saved[label] = SavedMachine(target, rebound, None)
-            live[label] = hive
-
-
-def retarget(
-    live: dict[str, dict[str, Any]],
-    targets: dict[str, str],
-    saved: dict[str, SavedMachine],
-    known_hosts: Path,
-    run: Callable[..., subprocess.CompletedProcess[str]],
-    now_ms: int,
-) -> list[str]:
-    lines: list[str] = []
-    for label in sorted(targets.keys() & saved.keys() & live.keys()):
-        entry = saved[label]
-        if targets[label] == entry.target or pod_targets(live[label], now_ms).get(label) != entry.target:
-            continue
-        trust(known_hosts, entry.host_keys)
-        try:
-            machine.run_checked(
-                run,
-                [
-                    "ssh",
-                    "-o",
-                    "BatchMode=yes",
-                    "-o",
-                    "StrictHostKeyChecking=yes",
-                    entry.target,
-                    "herdr",
-                    *STATUS_SERVER,
-                ],
-                None,
-                machine.SSH_TIMEOUT_S,
-            )
-        except HiveError:
-            continue
-        listed = machine.saved_machines(run)
-        machine.run_checked(run, ["herdr", "machine", "remove", listed[label]["id"]], None, machine.HERDR_TIMEOUT_S)
-        del targets[label]
-        lines.append(f"moved herdr machine {label} from its old address")
-    return lines
-
-
-def retire_legacy(
-    live: dict[str, dict[str, Any]],
-    targets: dict[str, str],
-    saved: dict[str, SavedMachine],
-    outages: dict[str, Outage],
-    run: Callable[..., subprocess.CompletedProcess[str]],
-    now_ms: int,
-) -> list[str]:
-    lines: list[str] = []
-    if not any(pod_targets(hive, now_ms) for hive in live.values()):
-        return lines
-    listed = machine.saved_machines(run)
-    for label in sorted(listed):
-        hive = live.get(label)
-        if hive is None or machine.pod_hive(label) == hive["name"]:
-            continue
-        pods = pod_targets(hive, now_ms)
-        if not any(
-            targets.get(pod) == target and live.get(pod, {}).get("id") == hive["id"] and reachable(pod, run)
-            for pod, target in pods.items()
-        ):
-            continue
-        machine.run_checked(run, ["herdr", "machine", "remove", listed[label]["id"]], None, machine.HERDR_TIMEOUT_S)
-        saved.pop(label, None)
-        outages.pop(label, None)
-        lines.append(f"removed herdr machine {label}: live pod terminal reachable")
-    return lines
-
-
 def restore(
     live: dict[str, dict[str, Any]],
     targets: dict[str, str],
@@ -256,6 +146,8 @@ def restore(
     held = {machine.endpoint(target) for target in targets.values()}
     lines: list[str] = []
     for label in sorted((live.keys() & saved.keys()) - targets.keys() - retired.keys()):
+        if machine.pod_hive(label) and names.valid(machine.pod_hive(label) or ""):
+            continue
         entry = saved[label]
         endpoint = machine.endpoint(entry.target)
         if live[label].get("draining") == "yes" or endpoint in held or waiting(entry, now_ms):
@@ -308,8 +200,5 @@ def reconcile(
             if why and label not in live:
                 lines.extend(machine.switch(entry, False, run, why))
                 outages.pop(label, None)
-    discover(live, retired, saved, known_hosts, now_ms)
-    lines.extend(retarget(live, targets, saved, known_hosts, run, now_ms))
     lines.extend(restore(live, targets, retired, saved, known_hosts, run, now_ms))
-    lines.extend(retire_legacy(live, targets, saved, outages, run, now_ms))
     return lines

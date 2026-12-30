@@ -137,6 +137,13 @@ def pod_target(member: str) -> str:
     return terminal_target(targets.get(ordinal)) if ordinal and isinstance(targets, dict) else ""
 
 
+def check_entry_label(label: str) -> None:
+    # Important operator order. Do not change. A random code everywhere, never a number or a count.
+    hive = pod_hive(label)
+    if hive is not None and names.valid(hive):
+        raise auth.HiveError("a herdr entry uses the hive code alone, without a number")
+
+
 def add(
     redis: "StoreClient",
     local_id: str,
@@ -145,6 +152,7 @@ def add(
     delivery: Delivery,
     run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
 ) -> dict:
+    check_entry_label(label)
     check_ui(redis, local_id)
     listed = _listed(run)
     _one_per_machine(listed, target, label)
@@ -215,6 +223,7 @@ def label_member(redis: "StoreClient", label: str) -> str | None:
 def save(
     redis: "StoreClient", local_id: str, target: str, label: str, run: Callable[..., subprocess.CompletedProcess]
 ) -> None:
+    check_entry_label(label)
     check_ui(redis, local_id)
     _keep(_listed(run), target, label, run)
     removal(redis, label, None)
@@ -227,6 +236,7 @@ def check_ui(redis: "StoreClient", local_id: str) -> None:
 
 
 def _keep(listed: list[dict], target: str, label: str, run: Callable[..., subprocess.CompletedProcess]) -> None:
+    check_entry_label(label)
     if not any(saved.get("target") == target or saved.get("label") == label for saved in listed):
         run_checked(
             run,
@@ -305,6 +315,7 @@ def switch(
 
 def relabel(saved: dict[str, Any], label: str, run: Callable[..., subprocess.CompletedProcess[str]]) -> None:
     """Renames a saved herdr machine in place, keeping its id, target and host key."""
+    check_entry_label(label)
     run_checked(run, ["herdr", "machine", "rename", saved["id"], "--label", label], None, HERDR_TIMEOUT_S)
 
 

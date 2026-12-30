@@ -780,7 +780,7 @@ def test_neither_pod_terminal_of_a_live_hive_is_disabled(tmp_path: Path) -> None
 
 
 @pytest.mark.feature("herdr-hive-pod-terminals")
-def test_both_pod_terminals_of_a_live_hive_are_restored_on_their_shared_address(tmp_path: Path) -> None:
+def test_missing_numbered_pod_entries_are_not_restored(tmp_path: Path) -> None:
     service, client, _ = two_pods(tmp_path, NOW)
     service.run_pass()
     del client.machines[:2]
@@ -788,9 +788,8 @@ def test_both_pod_terminals_of_a_live_hive_are_restored_on_their_shared_address(
     service.run_pass()
     service.run_pass()
 
-    assert labels(client) == ["devbox", *PODS]
-    assert {entry["label"]: entry["target"] for entry in client.machines if entry["label"] in PODS} == PODS
-    assert [client.adds(label) for label in PODS] == [1, 1]
+    assert labels(client) == ["devbox"]
+    assert [client.adds(label) for label in PODS] == [0, 0]
 
 
 @pytest.mark.feature("herdr-hive-pod-terminals")
@@ -909,25 +908,24 @@ def test_only_the_disabled_pod_whose_own_address_answers_is_enabled(tmp_path: Pa
 
 
 @pytest.mark.feature("herdr-follows-hive-pods")
-def test_live_pod_addresses_are_discovered_once_with_the_same_hives_trusted_key(tmp_path: Path) -> None:
+def test_live_pod_reports_never_create_numbered_operator_entries(tmp_path: Path) -> None:
     service, client, store = setup(tmp_path, NOW)
     reported_pods(store)
     client.ready.update(PODS.values())
+    known = tmp_path / ".ssh" / "known_hosts"
+    before = known.read_text()
 
     service.run_pass()
     service.run_pass()
 
-    assert {entry["label"]: entry["target"] for entry in client.machines if entry["label"] in PODS} == PODS
-    assert [client.adds(label) for label in PODS] == [1, 1]
-    known = (tmp_path / ".ssh" / "known_hosts").read_text()
-    assert "[10.10.30.207]:2230 ssh-ed25519 fixture\n" in known
-    assert "[10.10.30.207]:2231 ssh-ed25519 fixture\n" in known
-    assert LABEL in labels(client)
-    assert not any("restart" in command or "kill" in command for command in client.commands)
+    assert labels(client) == ["devbox", LABEL]
+    assert [client.adds(label) for label in PODS] == [0, 0]
+    assert known.read_text() == before
+    assert not client.mutating()
 
 
 @pytest.mark.feature("herdr-follows-hive-pods")
-def test_a_live_pod_is_discovered_from_its_siblings_trusted_entry(tmp_path: Path) -> None:
+def test_a_siblings_trusted_entry_does_not_create_another_numbered_entry(tmp_path: Path) -> None:
     service, client, store = setup(tmp_path, NOW)
     reported_pods(store)
     client.machines[0].update(label=f"{LABEL}-1", target=PODS[f"{LABEL}-1"])
@@ -938,16 +936,14 @@ def test_a_live_pod_is_discovered_from_its_siblings_trusted_entry(tmp_path: Path
     service.run_pass()
     service.run_pass()
 
-    assert labels(client) == ["devbox", *PODS]
-    assert [client.adds(label) for label in PODS] == [1, 0]
-    assert "[10.10.30.207]:2230 ssh-ed25519 fixture\n" in known.read_text()
+    assert labels(client) == ["devbox", f"{LABEL}-1"]
+    assert [client.adds(label) for label in PODS] == [0, 0]
+    assert known.read_text() == "[10.10.30.207]:2231 ssh-ed25519 fixture\n"
 
 
 @pytest.mark.feature("herdr-follows-hive-pods")
 @pytest.mark.parametrize("answers", [False, True])
-def test_an_existing_pod_follows_its_changed_address_only_after_the_new_address_answers(
-    tmp_path: Path, answers: bool
-) -> None:
+def test_operator_pod_entries_stay_unchanged_until_the_separate_switch(tmp_path: Path, answers: bool) -> None:
     service, client, store = two_pods(tmp_path, NOW)
     known = tmp_path / ".ssh" / "known_hosts"
     known.write_text("[10.10.30.207]:2230 ssh-ed25519 fixture\n")
@@ -967,12 +963,10 @@ def test_an_existing_pod_follows_its_changed_address_only_after_the_new_address_
     service.run_pass()
 
     target = next(entry["target"] for entry in client.machines if entry["label"] == f"{LABEL}-0")
-    assert target == ("ssh://worker@192.0.2.10:2250" if answers else PODS[f"{LABEL}-0"])
-    assert client.adds(f"{LABEL}-0") == (1 if answers else 0)
+    assert target == PODS[f"{LABEL}-0"]
+    assert client.adds(f"{LABEL}-0") == 0
     assert not any("restart" in command or "kill" in command for command in client.commands)
-    if answers:
-        probe = next(command for command in client.commands if command[0] == "ssh")
-        assert probe[1:5] == ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes"]
+    assert not any(command[0] == "ssh" for command in client.commands)
 
 
 @pytest.mark.feature("herdr-follows-hive-pods")
@@ -1008,7 +1002,7 @@ def test_discovery_never_uses_another_machines_host_key(tmp_path: Path) -> None:
 
 @pytest.mark.feature("herdr-follows-hive-pods")
 @pytest.mark.parametrize("answers", [False, True])
-def test_the_old_terminal_is_retired_only_after_a_live_pod_address_answers(tmp_path: Path, answers: bool) -> None:
+def test_the_hive_entry_is_retained_even_when_a_pod_address_answers(tmp_path: Path, answers: bool) -> None:
     service, client, store = setup(tmp_path, NOW)
     reported_pods(store)
     client.machines.append({"id": "pod-zero", "label": f"{LABEL}-0", "target": PODS[f"{LABEL}-0"], "enabled": True})
@@ -1018,29 +1012,21 @@ def test_the_old_terminal_is_retired_only_after_a_live_pod_address_answers(tmp_p
     service.run_pass()
     service.run_pass()
 
-    assert (LABEL in labels(client)) is not answers
+    assert LABEL in labels(client)
     assert "devbox" in labels(client)
     assert not any("restart" in command or "kill" in command for command in client.commands)
 
 
 @pytest.mark.feature("herdr-follows-hive-pods")
-@pytest.mark.parametrize("has_live_hive", [False, True])
-@pytest.mark.parametrize("target", [None, "", "invalid"])
-def test_legacy_retirement_without_live_pod_targets_runs_no_herdr_command(
-    tmp_path: Path, has_live_hive: bool, target: str | None
-) -> None:
-    from subprocess import CompletedProcess
-    from unittest.mock import Mock
-
-    from scripts.swarm_v2.herdr import hive_lifecycle
-
-    _, _, store = setup(tmp_path, NOW)
-    hive = registry.hives(store.redis)[0]
-    hive["members"] = {"worker-0": {"heartbeat_at": NOW, "terminal_target": target}}
-    run = Mock(return_value=CompletedProcess([], 0, "[]", ""))
-
-    assert hive_lifecycle.retire_legacy({LABEL: hive} if has_live_hive else {}, {}, {}, {}, run, NOW) == []
-    run.assert_not_called()
+@pytest.mark.parametrize("target", [None, "", "invalid", "ssh://worker@192.0.2.10:2222"])
+def test_reported_pod_targets_do_not_mutate_operator_entries(tmp_path: Path, target: str | None) -> None:
+    service, client, store = setup(tmp_path, NOW)
+    registry.beat(
+        store.redis, "hive-three", {"members": {"worker-0": {"heartbeat_at": NOW, "terminal_target": target}}}
+    )
+    service.run_pass()
+    assert labels(client) == ["devbox", LABEL]
+    assert not client.mutating()
 
 
 @pytest.mark.feature("herdr-follows-hive-pods")
