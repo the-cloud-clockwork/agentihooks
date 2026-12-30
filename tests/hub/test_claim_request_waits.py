@@ -188,14 +188,15 @@ def test_short_requests_report_their_phase_waits_without_counting_copied_workers
     assert "private-" not in line
     assert len(reads) == 5
     assert record_waits.CLAIM.get() is None
+    assert record_waits.TOTALS.get() is None
     assert not [record for record in caplog.records if record.message.startswith("claim-record-request ")]
     assert " request_waits=" in line
     phases = json.loads(line.split(" request_waits=", 1)[1])
     assert phases["release"] == {
-        "wall": [1000, 2],
-        "queue": [250, 2],
-        "coroutine": [500, 2],
-        "resume": [250, 2],
+        "wall": [1000, 4],
+        "queue": [250, 4],
+        "coroutine": [500, 4],
+        "resume": [250, 4],
         "leader_reply": [500, 2],
         "unclassified_ms": 750,
     }
