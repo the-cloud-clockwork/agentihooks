@@ -218,3 +218,21 @@ def test_the_fresh_session_probe_checks_installed_prompt_sharing(monkeypatch: py
     assert prompt_ledger_one_read.check()
     monkeypatch.setattr(prompt_read, "one_prompt", lambda pending: nullcontext())
     assert not prompt_ledger_one_read.check()
+
+
+@pytest.mark.feature("prompt-ledger-one-read")
+def test_due_refocus_reuses_the_operator_target_rows(prompt: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    fetched = sqlite.fetched
+    keys: list[tuple[list[Any], ...]] = []
+
+    def named(connection: Any, slug: str, parts: tuple[list[Any], ...]) -> Any:
+        keys.append(parts)
+        return fetched(connection, slug, parts)
+
+    monkeypatch.setattr(sqlite, "fetched", named)
+    submit()
+    targets = [part for request in keys for part in request if part and part[0] == "tasks"]
+    assert len(prompt["snapshots"]) == 1
+    assert targets == [sqlite.key_parts("tasks/task")]
+    assert any("Keep the guard" in context for context in prompt["contexts"])
+    assert any("Current swarm intent" in context for context in prompt["contexts"])

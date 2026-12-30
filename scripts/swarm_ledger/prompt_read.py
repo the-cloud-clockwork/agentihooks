@@ -17,12 +17,20 @@ _GATE = cast(Any, ledger_gate)
 Focus = tuple[Path, str, tuple[str, ...]]
 
 
-def _named(connection: Any, slug: str, keys: tuple[str, ...]) -> dict[str, Any]:
-    rows, events = _REPOSITORY.fetched(connection, slug, tuple(_REPOSITORY.key_parts(key) for key in keys))
+def _named(connection: Any, slug: str, keys: tuple[str, ...], seen: dict[str, Any]) -> dict[str, Any]:
+    rows: dict[str, tuple[Any, ...]] = {}
+    events: list[dict[str, object]] | None = None
+    for key in keys:
+        if key not in seen:
+            seen[key] = _REPOSITORY.fetched(connection, slug, (_REPOSITORY.key_parts(key),))
+        found, history = seen[key]
+        rows.update(found)
+        if history is not None:
+            events = history
     return cast(dict[str, Any], _REPOSITORY.assembled(slug, rows, events))
 
 
-def _gate(connection: Any, slug: str, name: str) -> dict[str, Any] | None:
+def _gate(connection: Any, slug: str, name: str, seen: dict[str, Any]) -> dict[str, Any] | None:
     found = gate_read.snapshot(connection, slug, name)
     if found is None:
         return None
@@ -37,7 +45,7 @@ def _gate(connection: Any, slug: str, name: str) -> dict[str, Any] | None:
     targets = ledger_gate.task_targets(state["_meta"], name)
     if targets:
         collection = targets[0].partition("/")[0]
-        state[collection] = _named(connection, slug, tuple(targets)).get(collection, [])
+        state[collection] = _named(connection, slug, targets, seen).get(collection, [])
     return state
 
 
@@ -50,9 +58,10 @@ def read_prompt(
         try:
             with connection:
                 connection.execute(sqlite.BEGIN)
-                gate = _gate(connection, slug, name)
+                seen: dict[str, Any] = {}
+                gate = _gate(connection, slug, name, seen)
                 try:
-                    intent: dict[str, Any] | Exception | None = _named(connection, slug, focus) if focus else None
+                    intent: dict[str, Any] | Exception | None = _named(connection, slug, focus, seen) if focus else None
                 except Exception as error:
                     intent = error
         except (sqlite3.OperationalError, sqlite.Missing):
