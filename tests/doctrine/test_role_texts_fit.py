@@ -6,6 +6,7 @@ import pytest
 
 from hooks.doctrine import budget, layers, loader, slicer
 from scripts.doctrine.compile import compile
+from scripts.swarm.templates import DEFAULT_PROFILES
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "profiles" / "package"
@@ -41,7 +42,7 @@ def test_original_role_text_survives_disclosure(role: str) -> None:
 @pytest.mark.parametrize("seat", ["master", "engineer", "cicd", "planner", "slave"])
 @pytest.mark.parametrize("harness", ["claude", "codex"])
 def test_real_role_compiles_within_budget(seat: str, harness: str) -> None:
-    role = "master" if seat == "slave" else seat
+    role = DEFAULT_PROFILES[seat] if seat == "slave" else seat
     profile = PACKAGE / "roles" / role
     doctrine = loader.load([layers.Layer("package", PACKAGE), layers.Layer(f"package:{role}", profile)])
     source = profile / "CLAUDE.md"
