@@ -30,6 +30,9 @@ class Request:
     def rank(self) -> int:
         return ORDER.get(of_agent(self.lane, self.profile), 3)
 
+    def applies_to(self, resource: str) -> bool:
+        return not self.hive or not resource.startswith("hive:") or resource == f"hive:{self.hive}"
+
 
 @dataclass(frozen=True)
 class Wait:
@@ -54,14 +57,18 @@ class Decision:
 
 
 def decide(request: Request, room: Room) -> Decision:
-    if request.hive and room.resource.startswith("hive:") and room.resource != f"hive:{request.hive}":
+    if not request.applies_to(room.resource):
         return Decision(False, f"lineage belongs to hive {request.hive}")
     taken = max(0, room.taken - room.own)
     workstation_slave = of_agent(request.lane, request.profile) == "slave" and room.resource == "hive:root"
     if taken >= room.limit and not workstation_slave:
         return Decision(False, f"{taken} of {room.limit} places on {room.resource}")
     ahead = [
-        wait for wait in room.waits if wait.request.identity != request.identity and wait.request.rank < request.rank
+        wait
+        for wait in room.waits
+        if wait.request.applies_to(room.resource)
+        and wait.request.identity != request.identity
+        and wait.request.rank < request.rank
     ]
     if ahead:
         first = min(ahead, key=lambda wait: (wait.request.rank, wait.since, wait.request.member))
@@ -92,7 +99,13 @@ def _read(commands: Commands, resource: str) -> tuple[Wait, ...]:
 
 
 def _remember(commands: Commands, resource: str, request: Request, reason: str) -> None:
-    if request.hive and resource.startswith("hive:") and resource != f"hive:{request.hive}":
+    if not request.applies_to(resource):
+        index = owner_key(request.identity)
+        if commands.hget(index, resource) == request.member:
+            commands.hdel(key(resource), request.identity)
+            commands.hdel(index, resource)
+            if not commands.hgetall(index):
+                commands.delete(index)
         return
     previous = next((wait for wait in _read(commands, resource) if wait.request.identity == request.identity), None)
     wait = Wait(request, previous.since if previous is not None else commands.now_ms(), reason)

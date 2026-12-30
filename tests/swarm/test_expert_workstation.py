@@ -302,6 +302,18 @@ def test_a_named_selection_wait_leaves_an_unrelated_hive_free(setup: Any, old_wa
 
 
 @pytest.mark.feature("expert-workstation-lineage")
+def test_a_late_old_affinity_check_keeps_a_newer_members_wait(store: RedisStore) -> None:
+    from scripts import seat_priority
+
+    newer = seat_priority.Request("new-expert", "expert", hive="remote", owner="lineage")
+    seat_priority.remember(store.redis, "hive:remote", newer, "full")
+    old = seat_priority.Request("old-expert", "expert", hive="other", owner="lineage")
+    room = seat_priority.Room("hive:remote", 1, 0)
+    assert not seat_priority.check(store.redis, old, room).allowed
+    assert not seat_priority.check(store.redis, seat_priority.Request("worker", "eng"), room).allowed
+
+
+@pytest.mark.feature("expert-workstation-lineage")
 def test_named_affinity_is_rechecked_before_the_final_reservation(setup: Any) -> None:
     from scripts.hive import admission
 

@@ -342,8 +342,6 @@ def _by_origin(hives: list[dict], repo: str) -> list[dict]:
 def _pinned(hives: list[dict], task: dict, role: str) -> tuple[list[dict], placement.Wait | None]:
     from scripts.swarm.commands import hive_id
 
-    if task.get("hive"):
-        hives = [hive for hive in hives if hive["id"] == task["hive"]]
     if task.get("needs"):
         equipped = [hive for hive in hives if placement.equipped(task, hive)]
         if not equipped:
