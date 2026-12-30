@@ -154,7 +154,12 @@ def _source_documents(
         old = documents.get(identifier)
         roles = section.roles if section.roles is not None else old.roles if old else ()
         documents[identifier] = store.Doc(
-            identifier, group, section.title or store.describe(text), text, skill=old.skill if old else None, roles=roles
+            identifier,
+            group,
+            section.title or store.describe(text),
+            text,
+            skill=old.skill if old else None,
+            roles=roles,
         )
         sections[identifier] = section
     return documents, sections, {name: list(ids) for name, ids in catalogue.aliases.items()}
