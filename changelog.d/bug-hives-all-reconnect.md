@@ -1,0 +1,1 @@
+Fix stale hive terminal restoration after renaming and splitting a hive. Keep Codex sessions running through temporary store silence and expired unclaimed inbox leases, while preserving successor ownership and sanitized server log capture.

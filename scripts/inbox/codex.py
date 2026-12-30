@@ -305,8 +305,12 @@ class Pump:
 
     def _renew(self) -> None:
         binding = self.binding
-        if not self.dispatcher.renew(binding.recipient, binding.owner, ttl_s=self._lease_s()):
+        if self.dispatcher.renew(binding.recipient, binding.owner, ttl_s=self._lease_s()):
+            return
+        binding.transport.require()
+        if self.dispatcher.owner(binding.recipient):
             raise DispatchError(LOST_OWNER.format(binding.owner, binding.recipient))
+        self.dispatcher.own(binding.recipient, binding.owner, ttl_s=self._lease_s())
 
     def _degrade(self, failure: Exception) -> None:
         from scripts.storage.errors import StoreError

@@ -122,10 +122,15 @@ def retirements(redis: "StoreClient", records: list[dict[str, Any]], labels: set
 
 
 def replaced(label: str, targets: dict[str, str], live: dict[str, dict[str, Any]]) -> bool:
-    """Whether a hive's pods have terminals of their own, so its single one stays gone."""
     pods = {held: hive for held in targets if (hive := machine.pod_hive(held))}
+    identity = live.get(label, {}).get("id")
     return any(
-        hive == label or (held in live and label in machine.carried([live[held]])) for held, hive in pods.items()
+        hive == label
+        or (
+            held in live
+            and (label in machine.carried([live[held]]) or bool(identity) and live[held].get("id") == identity)
+        )
+        for held, hive in pods.items()
     )
 
 
