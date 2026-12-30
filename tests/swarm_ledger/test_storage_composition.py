@@ -1,4 +1,5 @@
 import ast
+import re
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ STORE_PACKAGE = ROOT / "scripts" / "swarm_ledger" / "repository"
 
 STORE_NAMES = {STORE, "repository.sqlite", "swarm_ledger.repository.sqlite"}
 PACKAGE_NAMES = {name.removesuffix(".sqlite") for name in STORE_NAMES}
+MAY_NAME_STORE = re.compile(r"sqlite|import\s*\*")
 
 
 def dotted(node: ast.AST) -> str:
@@ -65,12 +67,14 @@ def imported(path: Path, root: Path = ROOT) -> set:
     return names
 
 
+def names_store(path: Path, root: Path = ROOT) -> bool:
+    return bool(MAY_NAME_STORE.search(path.read_text(encoding="utf-8")) and STORE_NAMES & imported(path, root))
+
+
 def store_importers() -> list:
     sources = [*(ROOT / "scripts").rglob("*.py"), *(ROOT / "hooks").rglob("*.py")]
     allowed = [path for path in sources if path == COMPOSITION_ROOT or STORE_PACKAGE in path.parents]
-    return sorted(
-        str(path.relative_to(ROOT)) for path in sources if path not in allowed and STORE_NAMES & imported(path)
-    )
+    return sorted(str(path.relative_to(ROOT)) for path in sources if path not in allowed and names_store(path))
 
 
 def test_no_module_outside_the_composition_root_imports_the_sqlite_store():
@@ -98,6 +102,7 @@ def test_the_import_check_sees_every_spelling_of_the_store(tmp_path, folder, sou
     probe.parent.mkdir(parents=True, exist_ok=True)
     probe.write_text(source, encoding="utf-8")
     assert name in imported(probe, tmp_path)
+    assert names_store(probe, tmp_path)
 
 
 def test_the_repository_package_binds_no_repository_at_import():
