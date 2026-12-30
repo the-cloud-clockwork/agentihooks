@@ -90,6 +90,7 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm import idle
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import redis_client
+from scripts.swarm_v2.runtime.process import started_ms
 
 env_file = Path.home() / ".agentihooks" / "hive.env"
 env = dict(line.split("=", 1) for line in env_file.read_text().splitlines())
@@ -117,7 +118,9 @@ class NoOrders:
 
 
 orders.Consumer.local = classmethod(lambda cls, redis, hive: NoOrders(redis, hive))
-daemon.execution_report = lambda redis, local_id, herdr: {"names": [], "panes": {}, "executions": {}}
+daemon.execution_report = lambda redis, local_id, herdr: {
+    "names": [], "panes": {}, "executions": {}, "observed_at": int(time.time() * 1000), "started_at": started_ms()
+}
 daemon.beat(client, member)
 assert registry.live(registry.show(client, member), int(time.time() * 1000))
 assert member in client.smembers(registry.INDEX)
