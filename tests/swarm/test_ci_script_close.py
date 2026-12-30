@@ -164,6 +164,7 @@ def test_a_script_nobody_starts_is_refused_by_name_and_holds_no_other(
         ("Dockerfile", 'CMD ["python", "/app/ci/lib/check.py"]\n'),
         ("deploy/chart.yaml", "command: [python, -m, ci.lib.check]\n"),
         ("deploy/process_launches.json", '{"command": ["python", "ci/lib/check.py"]}\n'),
+        ("scripts/process_launches.json.extra", '{"command": ["python", "ci/lib/check.py"]}\n'),
         ("profiles/engineer/skills/probe/SKILL.md", "Run `python ci/lib/check.py`.\n"),
         ("pyproject.toml", '[project.scripts]\napp = "ci.lib.check:main"\n'),
     ],
