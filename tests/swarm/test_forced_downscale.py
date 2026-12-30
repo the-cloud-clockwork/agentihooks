@@ -310,5 +310,20 @@ def test_active_work_during_a_checked_wait_keeps_normal_ordering(monkeypatch: py
         "waits",
         lambda *a: {"engineer-0": {"on": [{"kind": "checks"}], "until": NOW + 1000, "at": NOW - 1000}},
     )
-    monkeypatch.setattr(downscale.idle, "working", lambda *a: a[2] == "engineer-0")
+    downscale.idle.beat(store.redis, SLUG, "engineer-0", downscale.idle.WORKING, NOW)
     assert downscale.select(store, SLUG, ledger.state(SLUG), NOW)[-1].name == "engineer-0"
+
+
+@pytest.mark.feature("forced-downscale")
+def test_a_wait_declared_after_the_last_work_heartbeat_is_prioritized(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, _ = seeded()
+    ledger.rows["t0"]["rank"] = "urgent"
+    downscale.idle.beat(store.redis, SLUG, "engineer-0", downscale.idle.WORKING, NOW - 2000)
+    monkeypatch.setattr(
+        downscale.idle,
+        "waits",
+        lambda *a: {"engineer-0": {"on": [{"kind": "checks"}], "until": NOW + 1000, "at": NOW - 1000}},
+    )
+    assert downscale.select(store, SLUG, ledger.state(SLUG), NOW)[0].name == "engineer-0"

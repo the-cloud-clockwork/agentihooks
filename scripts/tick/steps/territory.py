@@ -30,7 +30,8 @@ def _stacked_dep(dep: Any, row: Any, repo: Any, origin: Any) -> Any:
 def _refund_parked(slug: Any, store: Any, rows: Any, agent: Any) -> Any:
     from scripts.swarm import downscale
 
-    reason = (store.handoff_envelope(slug, agent.task) or {}).get("reason")
+    built: dict[str, Any] = store.handoff_envelope(slug, agent.task) or {}
+    reason = built.get("reason")
     preempted = tick.preempt.take_victim(store, slug, agent.name)
     if (
         tick._parked(rows.get(agent.task, {}), rows)
