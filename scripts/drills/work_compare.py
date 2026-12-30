@@ -160,7 +160,7 @@ def classification(old: Record, current: Record | None, after: Record, index: _I
     if old["kind"] == "task" and current is not None:
         previous, following = old.get("generation", 0), current.get("generation", 0)
         states = ("open", "claimed", "pr", "done")
-        if following < previous or (
+        if (following < previous and (following or current.get("state") not in TERMINAL)) or (
             following == previous
             and old.get("state") in states
             and current.get("state") in states

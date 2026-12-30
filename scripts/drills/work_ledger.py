@@ -34,9 +34,13 @@ SNAPSHOT_S = 300
 def task_rows(swarm: str) -> list[dict[str, Any]]:
     if not TIMESTAMPS.get():
         return cast(list[dict[str, Any]], ledger.resource(swarm, "tasks", collection=True))
-    data = ledger.retried(
-        lambda: ledger.client(swarm).request(swarm, "export", {"since": 0, "parts": ["tasks", "_meta"]})
-    )["data"]
+    data = cast(
+        dict[str, Any],
+        cast(Any, ledger).retried(
+            lambda: ledger.client(swarm).request(swarm, "export", {"since": 0, "parts": ["tasks", "_meta"]}),
+            ledger.REMOTE_READ_ATTEMPTS,
+        )["data"],
+    )
     meta = data.get("_meta", {})
     changes: dict[str, int] = {}
     entries = (

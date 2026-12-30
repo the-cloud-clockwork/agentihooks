@@ -40,6 +40,7 @@ def task_copy(changed: Any = None) -> dict[str, Any]:
     [
         ({}, "present"),
         ({"state": "done"}, "settled"),
+        ({"state": "done", "generation": 0, "owner": ""}, "settled"),
         ({"generation": 3, "owner": "successor"}, "reclaimed"),
     ],
 )
