@@ -782,6 +782,9 @@ def test_a_refused_login_is_marked_in_the_record_beside_its_digest_and_no_machin
 def test_the_keeper_mirrors_the_mark_of_the_record_so_the_clock_takes_a_slot_refused_on_another_machine(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pod: bool
 ) -> None:
+    from scripts.routing import login_clock_holders
+
+    monkeypatch.setattr(login_clock_holders, "snapshot", lambda: login_clock_holders.Snapshot({}, {}, ()))
     if pod:
         monkeypatch.setenv(*POD[1])
     later: dict[str, object] = {**NEW, "refreshTokenExpiresAt": 4_000_000_000_000}

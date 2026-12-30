@@ -18,6 +18,14 @@ from tests.hive.test_master_placement import NOW, REPO, hive
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def isolated_login_observations(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.routing import login_clock_holders, login_clock_state
+
+    monkeypatch.setattr(login_clock_holders, "snapshot", lambda: login_clock_holders.Snapshot({}, {}, ()))
+    monkeypatch.setattr(login_clock_state, "_shared", lambda number: None)
+
+
 def advertised() -> list[dict[str, Any]]:
     return [
         {"harness": "claude", "account": "login", "slot": 1, "week_left": 0.0},
