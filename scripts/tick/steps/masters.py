@@ -21,6 +21,7 @@ from scripts.swarm import (
     master_stall,
     master_wake,
     operator_grace,
+    swarm_priority,
     tick_master,
 )
 from scripts.swarm.execution import relaunched_at
@@ -482,6 +483,7 @@ def _recover_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: An
             store.drop_agent(slug, agent.name)
     if occupant != name:
         store.seats.occupy(seat, name, now_ms)
+    swarm_priority.master_settled(store, slug, adopted, seated=True)
     return [f"adopted live master {name}"]
 
 
@@ -559,6 +561,7 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
     record = tick.placed_record(record, placed)
     reported = runtime.reported(record)
     store.put_agent(slug, replace(record, state="working" if reported else "starting"))
+    swarm_priority.master_settled(store, slug, record, seated=True)
     tick.launch_check.begin(store, slug, record, now_ms)
     if reported:
         store.redis.delete(store.key(slug, "master-start"))
@@ -584,6 +587,7 @@ def _launch_failed(
         store.redis.hdel(store.key(slug, "launch-assignments"), tick.MASTER)
         return [master_launch.KEPT.format(name=record.name, error=exc)]
     store.drop_agent(slug, record.name)
+    swarm_priority.master_settled(store, slug, record, seated=False)
     if no_room:
         tick.transfers.detach(store, slug, record)
         tick.master_start.withdraw(store, slug, pending)

@@ -5,8 +5,11 @@ from typing import Any, cast
 
 from scripts import seat_priority
 from scripts.hive import lane_places, lanes
+from scripts.inbox.seats import seat_address
 from scripts.swarm import hold_expiry, preempt, readiness
 from scripts.swarm.execution import TERMINAL_STATES
+from scripts.swarm.store import MASTER, AgentRecord
+from scripts.swarm_v2 import masters as master_seats
 
 READY = "ready-handoffs"
 FRESH_MS = 120_000
@@ -122,3 +125,23 @@ def hold(
 
 def started(store: Any, slug: str, request: seat_priority.Request) -> None:
     seat_priority.forget(store.redis, f"swarm:{slug}", request.identity)
+
+
+def master_settled(store: Any, slug: str, agent: AgentRecord, *, seated: bool) -> None:
+    if not master_seats.is_lead(slug, agent):
+        return
+    names = {agent.name}
+    if seated:
+        names.update(record.name for record in store.agents(slug) if master_seats.is_lead(slug, record))
+        history = (json.loads(row) for row in store.redis.lrange(store.key(slug, "history"), 0, -1))
+        names.update(
+            row["name"]
+            for row in history
+            if row.get("lane") == MASTER and row.get("seat", "") in ("", seat_address(slug, MASTER))
+        )
+        if store.seats.occupant(seat_address(slug, MASTER)).occupant != agent.name:
+            return
+    for name in names:
+        member = f"{slug}/{name}"
+        seat_priority.forget_owner(store.redis, member, known=("hive:root", f"swarm:{slug}"))
+        seat_priority.forget_owner(store.redis, f"{slug}/{MASTER}", member=member)

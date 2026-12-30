@@ -70,7 +70,7 @@ def decide(request: Request, room: Room) -> Decision:
         and wait.request.identity != request.identity
         and wait.request.rank < request.rank
     ]
-    if ahead:
+    if ahead and taken + len({wait.request.identity for wait in ahead}) >= room.limit:
         first = min(ahead, key=lambda wait: (wait.request.rank, wait.since, wait.request.member))
         kind = of_agent(first.request.lane, first.request.profile)
         return Decision(False, f"place kept for waiting {kind} {first.request.member} on {room.resource}")
