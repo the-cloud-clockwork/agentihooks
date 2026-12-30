@@ -247,6 +247,7 @@ def test_recovery_replaces_an_old_same_name_handoff() -> None:
     downscale.recover(store, SLUG, agent, ledger.rows["t4"], {"worktree": "/kept", "head": "abc", "pushed": False}, NOW)
     assert store.handoff(SLUG, "t4") != "obsolete"
     built = store.handoff_envelope(SLUG, "t4")
+    assert built is not None
     assert built["recovery"]["started_at"] == agent.started_at
     assert built["recovery"]["generation"] == agent.generation
     assert built["worktree"] == "/kept"
@@ -262,7 +263,7 @@ def test_expert_worktree_is_preserved_without_losing_its_mission(
     expert = replace(store.agents_named(SLUG, ["engineer-4"])[0], lane="expert")
     monkeypatch.setattr(downscale.downscale_work.snapshot, "worktrees", lambda *a: {expert.name: str(tmp_path)})
     monkeypatch.setattr(
-        downscale.downscale_work.subprocess, "run", lambda *a, **kw: Namespace(returncode=0, stdout="abc\\n")
+        downscale.downscale_work.subprocess, "run", lambda *a, **kw: Namespace(returncode=0, stdout="abc\n")
     )
     kept = downscale.preserve(store, SLUG, expert)
     assert kept["worktree"] == str(tmp_path)

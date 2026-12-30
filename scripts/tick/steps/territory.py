@@ -28,9 +28,15 @@ def _stacked_dep(dep: Any, row: Any, repo: Any, origin: Any) -> Any:
 
 
 def _refund_parked(slug: Any, store: Any, rows: Any, agent: Any) -> Any:
-    reason = (store.handoff_envelope(slug, agent.task) or {}).get("reason")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    from scripts.swarm import downscale
+
+    reason = (store.handoff_envelope(slug, agent.task) or {}).get("reason")
     preempted = tick.preempt.take_victim(store, slug, agent.name)
-    if tick._parked(rows.get(agent.task, {}), rows) or reason == "quota" or (reason == "operator" and preempted):
+    if (
+        tick._parked(rows.get(agent.task, {}), rows)
+        or reason == "quota"
+        or (reason == "operator" and (preempted or downscale.refund_due(store, slug, agent)))
+    ):
         store.refund_held_claim(slug, agent.task, agent.name, store.claim_generation(slug, agent.task))
 
 
