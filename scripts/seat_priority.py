@@ -317,14 +317,24 @@ def local_work(root: Path, name: str, now_ms: int) -> bool | None:
 def discovered(redis: Any, request: Request, resource: Resource, now_ms: int) -> list[Candidate]:
     from scripts.hive import reports
     from scripts.swarm import readiness
-    from scripts.swarm.store import RedisStore
+    from scripts.swarm.store import AgentRecord, RedisStore
 
-    if isinstance(redis, (dict, Commands)) or rank(request.lane, request.profile) > 1:
+    if isinstance(redis, dict) or rank(request.lane, request.profile) > 1:
         return []
     store = RedisStore(redis)
     found: list[Candidate] = []
     for slug in store.slugs():
-        for agent in store.execution_registry.agents(slug):
+        if isinstance(redis, Commands):
+            projected: list[dict[str, Any]] = [
+                json.loads(raw) for raw in redis.hgetall(store.key(slug, "agents")).values()
+            ]
+            agents = [
+                AgentRecord(**{key: value for key, value in row.items() if key in AgentRecord.__dataclass_fields__})
+                for row in projected
+            ]
+        else:
+            agents = store.execution_registry.agents(slug)
+        for agent in agents:
             hive = agent.hive or readiness.ROOT
             keys = {f"hive:{hive}", f"account:{agent.harness}:{agent.account}"}
             if resource.key not in keys or agent.state in ("finished", "ended"):
@@ -333,8 +343,11 @@ def discovered(redis: Any, request: Request, resource: Resource, now_ms: int) ->
             report: dict[str, Any] = json.loads(raw) if raw else {}
             if not 0 <= now_ms - report.get("observed_at", 0) <= 60_000:
                 continue
-            execution: dict[str, Any] = report.get("executions", {}).get(agent.execution_id, {})
-            if execution.get("generation") != agent.generation:
+            executions: dict[str, dict[str, Any]] = report.get("executions", {})
+            execution: dict[str, Any] = executions.get(agent.execution_id, {})
+            if not execution and isinstance(redis, Commands):
+                execution = next((entry for entry in executions.values() if entry.get("name") == agent.name), {})
+            if not execution or (agent.generation and execution.get("generation") != agent.generation):
                 continue
             data: dict[str, Any] = execution.get("priority", {})
             if data.get("state") not in ("idle", "waiting") or data.get("pushed") is not True:

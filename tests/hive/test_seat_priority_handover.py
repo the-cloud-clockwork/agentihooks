@@ -37,7 +37,8 @@ def test_admission_discovers_only_fresh_safe_matching_execution_candidates(
         store.next_name("proof", "eng"), "eng", "task", hive="one", seat="eng-1@proof", state="working"
     )
     worker = store.start_execution("proof", worker)
-    now = 100_000
+    seconds, micros = store.redis.time()
+    now = seconds * 1000 + micros // 1000
     store.redis.set(
         reports.key("one"),
         json.dumps(
@@ -45,6 +46,7 @@ def test_admission_discovers_only_fresh_safe_matching_execution_candidates(
                 "observed_at": now - age,
                 "executions": {
                     worker.execution_id: {
+                        "name": worker.name,
                         "generation": generation,
                         "priority": {"state": "waiting", "since": 10, "pushed": pushed},
                     }
@@ -59,6 +61,17 @@ def test_admission_discovers_only_fresh_safe_matching_execution_candidates(
         now_ms=now,
     )
     assert (decision.handover is not None) == (age == 0 and pushed and generation == 1)
+    from unittest.mock import patch
+
+    from scripts.hive import admission
+    from scripts.swarm import lease
+
+    with patch.object(lease, "now_ms", return_value=now):
+        requested = seat_priority.Request("proof", "second-expert", "expert", hive="one")
+        admission.reserve(store.redis, "one", "proof/second-expert", 0, request=requested)
+    rows = [json.loads(raw) for raw in store.redis.hgetall(seat_priority.WAITS).values()]
+    queued = [row for row in rows if row["name"] == "second-expert"]
+    assert bool(queued[0].get("delivery", {}).get("handover")) == (age == 0 and pushed and generation == 1)
 
 
 @pytest.mark.feature("seat-priority-one-order")
