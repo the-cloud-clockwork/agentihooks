@@ -123,6 +123,7 @@ def line(number: int, report: Mapping[str, Any], short: list[str]) -> dict[str, 
     """What the gate's report keeps of one play."""
     return {
         "play": number,
+        "resources": report.get("resources", {}),
         "cuts": report["cuts"],
         "back_after_s": back_after_s(report) if report.get("streams") else None,
         "starters": (report.get("starters") or {}).get("at_work_after_s"),
