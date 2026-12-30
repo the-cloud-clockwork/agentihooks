@@ -399,7 +399,7 @@ it saved the answer loses the login, and Claude Code sends the same key again wh
 only the answer was lost; the service then refuses the key and ends the login. So
 our own code waits for a running renewal. A hive on a moved checkout restarts, and
 a stopped hive service ends, after a running pass of its keeper: the restart waits
-ten minutes at most, the stop eighty seconds, and the unit's `KillMode=mixed` keeps
+ten minutes at most, the stop eighty seconds, and the unit's `KillMode=process` keeps
 systemd from signalling the renewal itself. `terminate-agent` and the end of a
 retired or recycled seat send their first signal once no slot of this machine
 renews, thirty seconds later at most. Claude Code marks a renewal by the folder `.oauth_refresh.lock` in the

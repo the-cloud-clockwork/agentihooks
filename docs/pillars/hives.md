@@ -88,7 +88,7 @@ agentihooks hive install          # user service that runs agentihooks hive run
   running, it reads the git revision of the checkout it loaded its code from;
   when that revision moved, as after a `dev` pull, it prints
   `the hive <pid> restarts on the new code: the checkout moved from <old> to <new>` and exits, so the service starts it
-  again on the new code. Agents run in herdr panes outside the service's cgroup and keep running. A revision it cannot
+  again on the new code. Working agent servers and their viewers keep running while the daemon and its helper threads end. A revision it cannot
   read, as in an image with no git checkout, keeps it running. A revision it could not read at start and reads later
   restarts it once, since the code it loaded is then unknown. The hive keeps every resume order process it starts, so
   a resume in flight finishes on the old code before the restart. A lane spoke counts as launching from the offer it
@@ -96,7 +96,7 @@ agentihooks hive install          # user service that runs agentihooks hive run
   that never ends holds the restart until it ends. A running pass of the login keeper holds the restart too, because a
   renewal key works once and a renewal cut short loses its login; no other pass starts meanwhile, and a pass older than
   ten minutes holds nothing. A stop of the service waits for that pass too, eighty seconds at most, and the unit
-  names `KillMode=mixed`, so systemd signals the service alone.
+  names `KillMode=process`, so systemd signals the service alone.
 - `agentihooks hive refresh` fetches a new bus login; `agentihooks hive revoke <id>` ends a member's
   ledger credential and bus login. `agentihooks hive end-logins <id> --until <unixtime>` ends the bus logins a member
   got up to that second and leaves the member as it is.
