@@ -118,6 +118,42 @@ async def decode(read: Callable[[str], Awaitable[bytes]], value: bytes) -> bytes
     return value
 
 
+async def decode_bounded(read: Callable[[str], Awaitable[bytes]], value: bytes, max_bytes: int) -> bytes:
+    if type(max_bytes) is not int or max_bytes < 1:
+        raise ValueError("a positive payload byte limit is required")
+    if len(value) > max_bytes:
+        raise PayloadTooLarge(f"state value exceeds {max_bytes} bytes")
+    if value.startswith(PAGED):
+        manifest = json.loads(value[len(PAGED) :])
+        if not isinstance(manifest, list) or len(manifest) != 2:
+            raise ValueError("invalid state page manifest")
+        token, count = manifest
+        if not isinstance(token, str) or len(token) != 32 or any(char not in "0123456789abcdef" for char in token):
+            raise ValueError("invalid state page identity")
+        if type(count) is not int or not 1 <= count <= 64:
+            raise PayloadTooLarge("state value exceeds the 64 chunk limit")
+        chunks: list[bytes] = []
+        size = 0
+        for index in range(count):
+            chunk = await read(f"_chunks.{token}.{index}")
+            size += len(chunk)
+            if size > max_bytes:
+                raise PayloadTooLarge(f"state value exceeds {max_bytes} bytes")
+            chunks.append(chunk)
+        value = b"".join(chunks)
+    if value.startswith(COMPRESSED):
+        decoder = zlib.decompressobj()
+        expanded_value = decoder.decompress(value[len(COMPRESSED) :], max_bytes + 1)
+        if len(expanded_value) > max_bytes or decoder.unconsumed_tail:
+            raise PayloadTooLarge(f"expanded state value exceeds {max_bytes} bytes")
+        if not decoder.eof or decoder.unused_data:
+            raise ValueError("invalid compressed state value")
+        return expanded_value
+    if value.startswith(PAGED):
+        raise ValueError("nested state page manifest")
+    return value
+
+
 async def discard(js: JetStreamContext, stream: str, prefix: str, value: bytes) -> None:
     if value.startswith(PAGED):
         token, _ = json.loads(value[len(PAGED) :])
