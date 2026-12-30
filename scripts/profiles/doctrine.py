@@ -558,18 +558,7 @@ def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
     role += ["# Role rules\n\n" + "\n\n---\n\n".join(rules)] if rules else []
     paths = [f"<!-- rule: {doc.id} -->\n{_placed(doc, bare, told)}" for doc in docs if placed[doc.id] == "path"]
     path = ["# Rules for matching paths\n\n" + "\n\n---\n\n".join(paths)] if paths else []
-    merged = _sidecars(layers, docs, aliases)
-    audience = {name for name, _ in layers.dirs}
-    deferred = {
-        key
-        for key, entry in (merged.sections.items() if merged else ())
-        if entry.compiled_only and entry.level == "role" and (not entry.roles or audience.intersection(entry.roles))
-    }
-    index = [
-        index_text(
-            [(doc.id, doc.description) for doc in docs if placed[doc.id] == "demand" or doc.id in deferred], home
-        )
-    ]
+    index = [index_text([(doc.id, doc.description) for doc in docs if placed[doc.id] == "demand"], home)]
     groups = {doc.group for doc in docs if doc.text.strip()}
     for group, name in profiles.items():
         if group in groups and group not in roles:
