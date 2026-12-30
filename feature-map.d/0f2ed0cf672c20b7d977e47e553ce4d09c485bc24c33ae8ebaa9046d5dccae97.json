@@ -12,6 +12,8 @@
     "tests/test_targets.py::test_codex_disclosure_enforces_the_exact_byte_boundary",
     "tests/test_targets.py::test_codex_disclosure_withdraws_only_the_legacy_managed_limit",
     "tests/test_install_disclosure.py::test_global_install_uses_the_compiler_switch",
-    "tests/test_install_disclosure.py::test_global_install_preserves_distinct_compiler_path_rule_ids"
+    "tests/test_install_disclosure.py::test_global_install_preserves_distinct_compiler_path_rule_ids",
+    "tests/test_global_disclosure_install_check.py::test_global_disclosure_install_check_is_registered_and_passes",
+    "tests/test_global_disclosure_install_check.py::test_global_disclosure_install_check_refuses_removed_behavior"
   ]
 }
