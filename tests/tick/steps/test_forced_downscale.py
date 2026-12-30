@@ -5,6 +5,7 @@ from importlib import import_module
 import pytest
 
 from scripts.tick import registry
+from scripts.tick.steps import CallStep
 
 
 @pytest.mark.feature("forced-downscale")
@@ -14,6 +15,7 @@ def test_forced_downscale() -> None:
 
     import_module("scripts.tick.steps.downscale")
     found = {step.name: step for step in registry.steps()}["forced_downscale"]
+    assert isinstance(found, CallStep)
     store, ledger, runtime = seeded()
     store.update(SLUG, max_agents=2)
     downscale.start(store, SLUG, 2, NOW)
