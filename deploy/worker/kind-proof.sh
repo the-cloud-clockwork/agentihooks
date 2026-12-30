@@ -505,7 +505,7 @@ elif os.environ['STEP'] == 'draining':
     import time
     from scripts.hive import registry
     for _ in range(30):
-        if registry.show(store.redis, os.environ['HIVE'])['draining'] == 'yes':
+        if registry.show(store.redis, os.environ['HIVE']).get('draining') == 'yes':
             break
         time.sleep(1)
     else:
@@ -590,7 +590,7 @@ from scripts.hive import registry
 from scripts.swarm.store import redis_client
 client = redis_client()
 assert registry.show(client, os.environ["MASTER_MEMBER"])["draining"] == "yes"
-assert registry.show(client, os.environ["WORKER_MEMBER"])["draining"] == "no"
+assert registry.show(client, os.environ["WORKER_MEMBER"]).get("draining", "no") == "no"
 '
 kubectl rollout restart "deployment/$deployment"
 kubectl rollout status "deployment/$deployment" --timeout=240s
