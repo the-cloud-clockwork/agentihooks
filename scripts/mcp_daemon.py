@@ -451,7 +451,7 @@ def _spawn_detached(python: str, transport: str, cwd: str, *, start_new_session:
         proc = subprocess.Popen(  # noqa: S603
             [python, "-m", "hooks.mcp"],
             cwd=cwd,
-            env=environment,
+            env=environment | {"AGENTIHOOKS_MCP_DETACHED_STATE": str(state_dir().resolve())},
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=log,

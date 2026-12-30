@@ -7,8 +7,9 @@ import pytest
 
 from scripts import mcp_daemon
 from scripts.feature_checks import mcp_missing_state
+from scripts.mcp_serving import abandoned
 
-pytestmark = [pytest.mark.feature("mcp-missing-state"), pytest.mark.wall_clock]
+pytestmark = pytest.mark.wall_clock
 
 
 @pytest.mark.feature("mcp-missing-state")
@@ -61,7 +62,25 @@ def test_a_live_folder_needs_no_socket_inspection() -> None:
 
 @pytest.mark.feature("mcp-missing-state")
 def test_uncertain_socket_evidence_keeps_the_server() -> None:
-    extra = '\nfrom pathlib import Path\n_original = Path.iterdir\nPath.iterdir = lambda path: (_ for _ in ()).throw(PermissionError()) if str(path) == "/proc/self/fd" else _original(path)\n'
+    extra = '\nfrom pathlib import Path\n_original = Path.read_text\nPath.read_text = lambda path, *args, **kwargs: (_ for _ in ()).throw(PermissionError()) if str(path).startswith("/proc/self/net/tcp") else _original(path, *args, **kwargs)\n'
     with mcp_missing_state.serving(extra=extra) as (state, _port, server):
         state.rename(state.with_name("removed"))
         assert mcp_missing_state.alive(server)
+
+
+@pytest.mark.feature("mcp-missing-state")
+@pytest.mark.parametrize("table", ["", "header\nbroken", "header\n0: bad 0 0 0 0 0 0 0 0"])
+def test_unknown_kernel_connection_rows_keep_the_server(table: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Path, "read_text", lambda *args, **kwargs: table)
+    assert abandoned.connected(8765) is None
+
+
+@pytest.mark.feature("mcp-missing-state")
+def test_the_registered_check_uses_the_owned_outer_runner(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["mcp-missing-state"] is mcp_missing_state.read
+    with patch.object(mcp_missing_state, "_owned_run") as run:
+        run.return_value.returncode = 0
+        assert mcp_missing_state.read()
+    assert "GH_CONFIG_DIR" in run.call_args.args[1]

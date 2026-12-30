@@ -72,12 +72,16 @@ async def tell_changed(mcp: FastMCP[Any], changed: frozenset[Path]) -> None:
 
 
 async def _watch(mcp: FastMCP[Any]) -> None:
+    from scripts.mcp_serving.abandoned import DetachedState
+
+    detached = DetachedState()
     while True:
         try:
             await scheduled_wait(SECONDS)
         except Exception:
             logger.exception("the wait of the content watcher failed")
             await asyncio.sleep(SECONDS)
+        detached.retire()
         try:
             await refresh(mcp)
         except Exception:
