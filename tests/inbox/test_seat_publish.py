@@ -97,14 +97,17 @@ def test_without_the_nats_bus_nothing_is_published(mail, monkeypatch):
     assert shared.events.entries == []
 
 
-def test_a_failed_publish_keeps_the_redis_send_and_says_so(monkeypatch, capsys):
+@pytest.mark.feature("inbox-cold-first-wake")
+def test_a_failed_publish_keeps_the_redis_send_and_says_so(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from scripts.inbox import bus
     from scripts.inbox.store import InboxStore
     from tests.store_double import StoreDouble
 
     attempts = []
 
-    def broken():
+    def broken() -> None:
         attempts.append(1)
         raise OSError("nats unreachable")
 
@@ -122,6 +125,7 @@ def test_a_failed_publish_keeps_the_redis_send_and_says_so(monkeypatch, capsys):
 
 
 @pytest.mark.wall_clock
+@pytest.mark.feature("inbox-cold-first-wake")
 def test_a_hanging_connect_holds_no_publish_and_is_attempted_once() -> None:
     import threading
     import time
@@ -159,6 +163,7 @@ def test_a_hanging_connect_holds_no_publish_and_is_attempted_once() -> None:
     assert attempts == [True]
 
 
+@pytest.mark.feature("inbox-cold-first-wake")
 def test_a_hanging_open_runs_on_a_daemon_thread_and_frees_the_sender() -> None:
     import threading
     from typing import cast
