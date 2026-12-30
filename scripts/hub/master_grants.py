@@ -228,7 +228,7 @@ class MasterGrants:
         occupant = registry.occupants(ask.swarm).get(agent.seat)
         if agent.state != "launching" or occupant is None or occupant.execution_id != ask.execution:
             raise GrantRefused(f"{named} is not launching")
-        where = {"swarm": ask.swarm, "hive": ask.hive, "seat": agent.seat, "execution": ask.execution}
+        where = {"swarm": ask.swarm, "hive": ask.hive, "seat": agent.seat, "agent": agent.name, "execution": ask.execution}
         return {**where, "generation": ask.generation, "state": MINTING, "accessor": "", "reason": ""}
 
     def _second(self, ask: Ask) -> None:
@@ -337,7 +337,22 @@ class MasterGrants:
         except openbao_kv.OpenBaoError as exc:
             if EXPIRED not in exc.message:
                 raise
-        self._change(name, lambda found: found and {**found, "state": ENDED, "accessor": ""})
+        before, after = self._change(name, lambda found: found and {**found, "state": ENDED, "accessor": ""})
+        if before != after:
+            print(
+                json.dumps(
+                    {
+                        "event": "master_grant_ended",
+                        "swarm": row["swarm"],
+                        "agent": row.get("agent"),
+                        "execution": row["execution"],
+                        "generation": row.get("generation"),
+                        "reason": row["reason"],
+                        "at": datetime.fromtimestamp(self._clock() / 1000, UTC).isoformat(),
+                    }
+                ),
+                file=sys.stderr,
+            )
         self._observe(name, row, "live")
         self._observe(name, row, "revoked")
 

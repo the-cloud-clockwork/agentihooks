@@ -5692,6 +5692,12 @@ The token never enters a file, an argument or the session's environment. The ima
 `/usr/local/libexec/gws`, owned by root with mode 0711: a program its user cannot read runs as a private process too. The
 holder gives no token to a program others can read.
 
+When a grant ends, the hub records `master_grant_ended` with its agent, execution, generation, reason and UTC time.
+Only a completed ending is recorded; failed revokes retain their retry and repeated deliveries add no completion.
+The event contains no token, accessor or exception value. Older grant records may have an unknown agent or generation.
+Compare this hub event with the holder's safe renewal status before attributing a refusal to revocation; an ended
+grant alone does not distinguish an expired token from one already revoked.
+
 A refused grant, or a hub that answers `not configured`, still starts the master. The holder writes grant, renewal and
 caller failures only to `logs/master-google/<holder-pid>.log` under `AGENTIHOOKS_HOME`, with one backup after a mebibyte.
 Each JSON line records the exception class and, for OpenBao failures, the numeric HTTP status: 400 or 403 distinguishes
