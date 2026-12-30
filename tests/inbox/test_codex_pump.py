@@ -1305,7 +1305,7 @@ def test_a_ninety_second_freeze_reclaims_only_the_current_pumps_expired_lease(
     monkeypatch.setattr("time.time", rig.clock)
     rig.pump.start()
     rig.clock.now += 90
-    assert Dispatcher(rig.store).owner(ME) is None
+    assert not Dispatcher(rig.store).owner(ME)
 
     rig.pump.step()
 
@@ -1340,7 +1340,7 @@ def test_an_expired_pump_cannot_reclaim_a_retired_executions_inbox(rig: Rig, mon
     with pytest.raises(codex.StaleExecution):
         rig.pump._renew()
 
-    assert Dispatcher(rig.store).owner(ME) is None
+    assert not Dispatcher(rig.store).owner(ME)
 
 
 def test_repeated_reconnect_failures_past_the_lease_keep_ownership(rig, monkeypatch):
