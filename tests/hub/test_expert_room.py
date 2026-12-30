@@ -90,3 +90,15 @@ def test_the_room_kept_for_a_waiting_lineage_stays_kept_after_the_old_limit(
     registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": rig.admitter.clock()})
     assert rig.admitter.admit(SLUG, ask()) == {"held": held}
     assert rig.store.claimant(SLUG, "t1") is None
+
+
+@pytest.mark.feature("seat-priority-measured-spare-room")
+@pytest.mark.parametrize("cap", ["48", "auto"])
+def test_a_worker_can_use_spare_measured_room_while_one_expert_waits(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, cap: str
+) -> None:
+    _lineage_running(rig, monkeypatch, SLUG, "")
+    _measured(rig, cap, 2)
+    admitted = rig.admitter.admit(SLUG, ask())
+    assert admitted is not None and "held" not in admitted
+    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
