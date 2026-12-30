@@ -95,6 +95,16 @@
    "ff3a2e85b84e38d2"
   ]
  },
+ "tests/chaos/test_power_cut_gate.py::test_the_gate_log_keeps_each_plays_resource_identity": {
+  "assertions": 3,
+  "calls": 9,
+  "cases": 1,
+  "texts": [
+   "6023cfc8d71f43bf",
+   "9134f6d1b3b8979d",
+   "ad715e6b42d66bee"
+  ]
+ },
  "tests/chaos/test_power_cut_gate.py::test_the_gate_plays_the_cuts_in_a_row_names_the_slowest_and_passes_when_none_falls_short": {
   "assertions": 5,
   "calls": 9,
