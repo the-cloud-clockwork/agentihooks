@@ -11,6 +11,7 @@
     "tests/swarm_ledger/test_store_diagnostics.py::test_authenticated_exact_get_is_the_only_route_to_the_reader",
     "tests/events/test_bounded_state_reads.py::test_bounded_decoder_keeps_small_plain_compressed_and_paged_values",
     "tests/events/test_bounded_state_reads.py::test_bounded_decoder_refuses_wire_and_expansion_limits",
-    "tests/events/test_bounded_state_reads.py::test_bounded_decoder_rejects_bad_manifests_before_fetching"
+    "tests/events/test_bounded_state_reads.py::test_bounded_decoder_rejects_bad_manifests_before_fetching",
+    "tests/events/test_bounded_state_reads.py::test_each_real_store_uses_bounded_decoding"
   ]
 }
