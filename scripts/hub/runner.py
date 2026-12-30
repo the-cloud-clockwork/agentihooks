@@ -529,6 +529,18 @@ def report_ready(bus: Bus, serving: str | None) -> None:
                 f"swarms not open after {took}: {len(closed)}" if closed else f"opened the bus of every swarm in {took}"
             )
             print(f"hub: {said}", file=sys.stderr)
+    if isinstance(bus, NatsBus):
+        try:
+            counts = bus.reader_position_counts()
+        except Exception as error:
+            print(f"hub: reader position audit failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+        else:
+            print(
+                f"hub: reader positions lasting={counts['lasting']} legacy={counts['legacy']} "
+                f"differing={counts['differing']}",
+                file=sys.stderr,
+                flush=True,
+            )
     if serving:
         Path(serving).touch()
 

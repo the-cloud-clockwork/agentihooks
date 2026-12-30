@@ -1166,6 +1166,11 @@ class NatsBus:
             _log.warning("hub: event age unchanged for %s: %s", name, reason)
         return failed
 
+    def reader_position_counts(self) -> dict[str, int]:
+        from .nats_readers import position_counts
+
+        return self._loop.run(position_counts(self._js))
+
     def swarm_state(self, swarm: str, bucket: str) -> StateStore:
         """One state store of ``swarm`` for a caller with little time, opened without the swarm's view."""
         from .nats_state import ScopedStateStore

@@ -8,6 +8,7 @@ from typing import Any
 from nats.js import JetStreamContext
 from nats.js.api import ConsumerInfo
 from nats.js.errors import NotFoundError
+from nats.js.kv import KeyValue
 
 from .bus import BusClosed, NoStream, StateConflict, StateStore
 from .resource_names import legacy_stream_name
@@ -20,6 +21,27 @@ RETIRE_THREAD = "agentihooks-hub-reader-retire"
 
 def wall_ms() -> int:
     return int(time.time() * 1000)
+
+
+async def _position_rows(store: KeyValue) -> dict[str, bytes]:
+    watcher = await store.watch("reader-position.>", ignore_deletes=True)
+    try:
+        rows: dict[str, bytes] = {}
+        while (entry := await watcher.updates(timeout=30)) is not None:
+            rows[entry.key] = entry.value or b""
+        return rows
+    finally:
+        await watcher.stop()
+
+
+async def position_counts(js: JetStreamContext) -> dict[str, int]:
+    lasting = await _position_rows(await js.key_value("hub-leases"))
+    legacy = await _position_rows(await js.key_value("hub-versions"))
+    return {
+        "lasting": len(lasting),
+        "legacy": len(legacy),
+        "differing": sum(lasting.get(key) != legacy.get(key) for key in lasting.keys() | legacy.keys()),
+    }
 
 
 class Readers:
