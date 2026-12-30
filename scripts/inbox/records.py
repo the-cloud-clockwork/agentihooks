@@ -334,7 +334,7 @@ class Records:
 
     async def _from_leader(self, keys: list[str]) -> list[nats_batch.Last | None]:
         """The last message of each key as the stream's leader holds it, one request a key."""
-        with store_calls.part("leader_reply"):
+        with record_waits.part("leader_reply"):
             return await nats_batch.one_by_one(self._bus._js, self._stream, [self._prefix + key for key in keys])
 
     async def _by_name(self, names: list[str]) -> dict[str, nats_batch.Last]:
@@ -408,7 +408,7 @@ class Records:
         places = 1 if isinstance(subjects, Few) else ROOM // ANSWERS
         free, turn = nats_batch.room(nc, "answers", ROOM), nats_batch.room(nc, "answers turn", 1)
         try:
-            with store_calls.part("answer_room"):
+            with record_waits.part("answer_room"):
                 async with turn:
                     while held < places:
                         await free.acquire()
@@ -429,7 +429,7 @@ class Records:
             await nc.publish(direct, asked, reply=answers.subject)
             sent = 0
             while True:
-                with store_calls.part("answer_reply"):
+                with record_waits.part("answer_reply"):
                     message = await answers.next_msg(timeout=COMMIT_S)
                 headers: dict[str, str] = message.headers or {}
                 status = headers.get("Status")

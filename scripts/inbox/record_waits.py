@@ -100,6 +100,18 @@ def run(call: Any, runner: Callable[[Any], Any]) -> Any:
         request.finish()
 
 
+@contextmanager
+def part(name: str) -> Generator[None, None, None]:
+    if CURRENT.get() is None:
+        yield
+    else:
+        since = time.perf_counter()
+        try:
+            yield
+        finally:
+            waited(name, time.perf_counter() - since)
+
+
 def waited(name: str, seconds: float) -> None:
     if (request := CURRENT.get()) is not None:
         before, calls = request.waits.get(name, (0.0, 0))
