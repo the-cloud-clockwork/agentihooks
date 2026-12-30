@@ -72,8 +72,16 @@ def dispatch(handler: object, services: Services) -> dict | str | None:
     if principal is None:
         raise APIError(403, "forbidden", "Missing or wrong ledger credential")
     if handler.command == "GET":
-        return ledger_get(handler, services, slug, path)
+        return authenticated_get(handler, services, slug, path)
     return ledger_operation(handler, services, slug, path, principal)
+
+
+def authenticated_get(handler: object, services: Services, slug: str, path: str) -> dict | None:
+    if path.startswith("diagnostics/"):
+        from .diagnostics import route
+
+        return route(slug, path, bool(urlsplit(handler.path).query))
+    return ledger_get(handler, services, slug, path)
 
 
 def task_scoped(path: str, query: dict[str, Any]) -> dict[str, Any]:
@@ -84,10 +92,6 @@ def task_scoped(path: str, query: dict[str, Any]) -> dict[str, Any]:
 
 
 def ledger_get(handler: object, services: Services, slug: str, path: str) -> dict | None:
-    if path.startswith("diagnostics/"):
-        from .diagnostics import route
-
-        return route(slug, path, bool(urlsplit(handler.path).query))
     query: dict[str, Any] = task_scoped(path, pagination(handler.path))
     if path.startswith("sections/"):
         return section_read(services, slug, path.removeprefix("sections/"), query)
