@@ -8,6 +8,7 @@ from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.test_profile_render import _commit
 from tests.test_profile_render import world as world
 
+
 @pytest.mark.feature("profile-disclosure-validation")
 def test_unknown_key_is_ignored_once_per_profile_key_and_build(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
