@@ -10,6 +10,7 @@ from scripts.hive.orders import Ack, CommandOrder
 from scripts.swarm import lease
 from tests.hive.test_orders import setup as setup
 
+
 def git(path: Path, *args: str) -> str:
     result = subprocess.run(
         [
