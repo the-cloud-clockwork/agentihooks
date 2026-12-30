@@ -23,7 +23,8 @@ def _opens_the_queue(cap: int, marked_ms_ago: int | None = None, waiting: bool =
         return SimpleNamespace()
 
     store = SimpleNamespace(
-        redis=SimpleNamespace(get=lambda _key: None),
+        redis=Mock(get=Mock(return_value=None), time=Mock(return_value=(0, 0)), zcount=Mock(return_value=0)),
+        key=Mock(return_value="probe"),
         slugs=lambda: ["probe"],
         agents=Mock(return_value=[agent]),
         config=bare_config,
