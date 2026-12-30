@@ -13,9 +13,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import tomlkit
+
 from scripts.profiles import solo_documents
 from scripts.profiles.solo_documents import Change, Document
-from scripts.profiles.solo_types import FOLDER, Profile, SoloError, place, write
+from scripts.profiles.solo_types import FOLDER, Profile, SoloError, entries, installer, pages, place, write
 
 RECORD = f"{FOLDER}/solo.json"
 BACKUPS = f"{FOLDER}/solo-backup"
@@ -23,6 +25,7 @@ IGNORE_OPEN = "# agentihooks solo links, made on each machine by: agentihooks in
 IGNORE_CLOSE = "# end of agentihooks solo links"
 PAGE_KINDS = ("agents", "commands", "rules")
 COPIED = ".claude/rules"
+CODEX_AGENTS = ".codex/agents"
 WORKERS = 16
 
 
@@ -65,23 +68,15 @@ class Report:
     documents: tuple[Change, ...]
 
 
-def _entries(root: Path) -> list[Path]:
-    return sorted(p for p in root.iterdir() if not p.name.startswith(".")) if root.is_dir() else []
-
-
 def _skills(root: Path) -> list[Path]:
-    return [p for p in _entries(root) if (p / "SKILL.md").is_file()]
-
-
-def _pages(root: Path) -> list[Path]:
-    return [p for p in _entries(root) if p.suffix == ".md" and p.name != "README.md" and p.is_file()]
+    return [p for p in entries(root) if (p / "SKILL.md").is_file()]
 
 
 def _claude_offers(profile: Profile) -> dict[tuple[str, str], Path]:
     root = profile.folder / ".claude"
     found = {(".claude/skills", p.name): p for p in _skills(root / "skills")}
     for kind in PAGE_KINDS:
-        found.update({(f".claude/{kind}", p.name): p for p in _pages(root / kind)})
+        found.update({(f".claude/{kind}", p.name): p for p in pages(root / kind)})
     text = profile.folder / "CLAUDE.md"
     place = (COPIED, f"{profile.name}.md")
     if text.is_file():
@@ -91,16 +86,32 @@ def _claude_offers(profile: Profile) -> dict[tuple[str, str], Path]:
     return found
 
 
+def content(at: str, source: Path) -> bytes:
+    if not at.endswith(".toml"):
+        return source.read_bytes()
+    installer()
+    from scripts.profiles.render import codex_agent_doc
+
+    doc = codex_agent_doc(source)
+    return tomlkit.dumps(doc).encode() if doc else b""
+
+
 def _codex_offers(profile: Profile) -> dict[tuple[str, str], Path]:
     skills = [*_skills(profile.folder / ".claude" / "skills"), *_skills(profile.folder / ".codex" / "skills")]
-    return {(".agents/skills", p.name): p for p in skills}
+    found = {(".agents/skills", p.name): p for p in skills}
+    agents = [p for p in pages(profile.folder / ".claude" / "agents") if content(f"{p.stem}.toml", p)]
+    return {**found, **{(CODEX_AGENTS, f"{p.stem}.toml"): p for p in agents}}
 
 
 OFFERS = {"claude": _claude_offers, "codex": _codex_offers}
 
 
-def sha_of(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def sha_of(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def outdated(link: Link) -> bool:
+    return bool(link.sha) and sha_of(content(link.at, Path(link.to))) != link.sha
 
 
 def wanted(into: Path, profiles: Iterable[Profile]) -> dict[str, Link]:
@@ -114,7 +125,8 @@ def wanted(into: Path, profiles: Iterable[Profile]) -> dict[str, Link]:
             other = found.get(at)
             if other and other.to != str(item):
                 raise SoloError(f"{at} is wanted twice: {other.to} and {item}")
-            found[at] = Link(at, str(item), profile.name, sha=sha_of(item) if folder == COPIED else "")
+            sha = sha_of(content(name, item)) if folder in (COPIED, CODEX_AGENTS) else ""
+            found[at] = Link(at, str(item), profile.name, sha=sha)
     return found
 
 
@@ -135,7 +147,7 @@ def read_record(into: Path) -> Record:
 def holds(into: Path, link: Link) -> bool:
     path = into / link.at
     if link.sha:
-        return path.is_file() and not path.is_symlink() and sha_of(path) == link.sha
+        return path.is_file() and not path.is_symlink() and sha_of(path.read_bytes()) == link.sha
     return path.is_symlink() and os.readlink(path) == link.to
 
 
@@ -207,7 +219,7 @@ def _make(job: tuple[Path, Link]) -> None:
     into, link = job
     path, source = into / link.at, Path(link.to)
     if link.sha:
-        write(path, source.read_bytes())
+        write(path, content(link.at, source))
         return
     if path.is_symlink():
         path.unlink()

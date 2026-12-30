@@ -13,7 +13,7 @@ import yaml
 from scripts.profiles import solo_links
 from scripts.profiles.solo_documents import Document
 from scripts.profiles.solo_links import RECORD, Link, Plan, Report
-from scripts.profiles.solo_types import FOLDER, TARGETS, Profile, SoloError, write
+from scripts.profiles.solo_types import FOLDER, TARGETS, Profile, SoloError, installer, write
 
 CONFIG = f"{FOLDER}/config.yaml"
 KEYS = {"path", "name", "targets"}
@@ -87,9 +87,7 @@ def _name(into: Path, entry: Entry) -> str:
 
 
 def _known(name: str) -> Path | None:
-    from scripts import install
-
-    return install._resolve_profile_dir(name)
+    return installer()._resolve_profile_dir(name)
 
 
 def _profile(into: Path, entry: Entry) -> Profile:
@@ -199,7 +197,7 @@ def _state(into: Path, link: Link) -> str:
         return " [SOURCE MISSING]"
     if not solo_links.holds(into, link):
         return " [CHANGED BY HAND]" if os.path.lexists(into / link.at) else " [MISSING]"
-    return " [OUTDATED]" if link.sha and solo_links.sha_of(Path(link.to)) != link.sha else ""
+    return " [OUTDATED]" if solo_links.outdated(link) else ""
 
 
 def _keys(document: Document, profile: str = "") -> str:

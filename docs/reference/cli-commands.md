@@ -2174,11 +2174,15 @@ Only the named profile comes, never the profiles it extends:
 | `.claude/skills/<name>/`, `.codex/skills/<name>/` | `.agents/skills/<name>`, for Codex | link |
 | `.claude/settings.overrides.json`, hooks included | `.claude/settings.local.json` | added |
 | `.claude/.mcp.json` | `.mcp.json`, approved by name in `enabledMcpjsonServers` | added |
+| `CLAUDE.md` (or `.codex/AGENTS.md`) and `.claude/rules/*.md` | `developer_instructions` in `.codex/config.toml`, for Codex | added |
+| `.claude/agents/*.md` | `.codex/agents/*.toml`, for Codex | written file |
 | `.codex/config.overrides.toml` and the tool servers | `.codex/config.toml`, for Codex | added |
 
 Rules are written as files because Claude Code treats a rule link that leads out of the folder as an external import: it asks on screen, and never loads one with a `paths` header. After a rule or the text of the profile changes, run `agentihooks init --here` again; `list --solo` shows `[OUTDATED]` until then. Linked files follow the profile by themselves, but a skill, agent or command added later also needs that run.
 
 Settings, hooks and tool servers are added to the folder's own files. A value or a server the folder already has stays as it is, and the command names it (`keeps its own`). `unlink --solo` takes out only what was added; a file nobody changed since the link comes back byte for byte. A server with a credential in its text is not written. Codex reads `.codex/config.toml` of a folder only in a trusted project, and a profile brings no Codex hooks, as in a global install.
+
+Codex has no folder for rules, and an `AGENTS.override.md` would hide the `AGENTS.md` beside it. The text and the rules therefore go into `developer_instructions`, which Codex loads beside every `AGENTS.md` from the repository root down; what the folder already has there stays in front. A rule with a `paths` header becomes one line that names the files it is for and where to read it. A launch that passes its own `-c developer_instructions=...`, as the headless calls of agentihooks do, replaces this text for that run.
 
 The config is the truth and belongs in git:
 

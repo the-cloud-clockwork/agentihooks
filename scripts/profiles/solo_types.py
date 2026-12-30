@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import os
 import shutil
+import threading
 from dataclasses import dataclass
+from importlib import import_module
 from pathlib import Path
+from typing import Any
 
 TARGETS = ("claude", "codex")
 FOLDER = ".agentihooks"
+LOADING = threading.Lock()
 
 
 class SoloError(Exception):
@@ -18,6 +22,20 @@ class Profile:
     name: str
     folder: Path
     targets: tuple[str, ...]
+
+
+def installer() -> Any:
+    with LOADING:
+        import_module("scripts.profiles.render")
+        return import_module("scripts.install")
+
+
+def entries(root: Path) -> list[Path]:
+    return sorted(p for p in root.iterdir() if not p.name.startswith(".")) if root.is_dir() else []
+
+
+def pages(root: Path) -> list[Path]:
+    return [p for p in entries(root) if p.suffix == ".md" and p.name != "README.md" and p.is_file()]
 
 
 def place(into: Path, folder: str, name: str) -> str:
