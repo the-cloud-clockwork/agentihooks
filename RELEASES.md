@@ -2,6 +2,110 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1594 · 2026-12-30
+
+### 2026-12-30 · 58cac97fd00e · direct commit · @agentihooks hive
+
+**docs: place admission tracing fragment under Fixed (doc-late-claims)**
+
+I've moved the admission tracing fragment in the changelog so it's listed under the "Fixed" section instead of where it was before, reflecting that this entry documents a bug fix for late-arriving claims during admission rather than a new feature or change. This keeps the changelog accurate and makes it easier for anyone reviewing release notes to correctly understand the nature of the update.
+
+### 2026-12-30 · 68a450f52d2e · direct commit · @agentihooks hive
+
+**fix: trace record waits throughout hub admission (doc-late-claims, refs #16068)**
+
+This change adds tracing around record waits that occur during hub admission, specifically covering cases where documents claim ownership late in the process. Previously these waits weren't tracked, making it harder to diagnose delays or stalls when records are admitted into the hub. By instrumenting this path, we get better visibility into timing issues tied to doc-late-claims, which should help with debugging and monitoring related to issue #16068.
+
+### 2026-12-30 · 38b5da0dad1d · direct commit · @agentihooks hive
+
+**test: keep preclaim request injection to one store read (doc-late-claims)**
+
+This change tightens up the test that simulates late document claims by ensuring the preclaim request injection only triggers a single store read instead of multiple. Previously the test may have allowed redundant reads, which could mask timing bugs or make the test less precise about when claims are injected. Limiting it to one read makes the test more reliable and better reflects the real-world behavior we want to verify, reducing the risk of false positives or flaky results in this test case.
+
+### 2026-12-30 · 68c53e4063d7 · direct commit · @agentihooks hive
+
+**test: expose untraced admission reads before claim (doc-late-claims, refs #16068)**
+
+This change adds a test that surfaces cases where admission reads data before it has been properly claimed and traced, specifically around the doc-late-claims scenario referenced in issue #16068. By exposing these untraced reads, we can catch potential race conditions or ordering issues where documents are accessed prematurely, before the claim process has fully registered them. This matters because it helps prevent subtle bugs related to data consistency and timing, ensuring that claims are correctly tracked before any admission logic depends on them, which strengthens the reliability of the overall admission workflow.
+
+### 2026-12-30 · 0a66e566444f · direct commit · @agentihooks hive
+
+**test: read watch records from the isolated fixture key; t-lab-test-grade-fifteen-units refs #17839**
+
+This change updates the watch records test to pull data from a dedicated, isolated fixture key instead of a shared one, preventing cross-test contamination where other tests modifying the shared fixture could cause unpredictable failures. It's a one-line fix but improves test reliability by ensuring this test's results depend only on its own data setup, making failures easier to diagnose and the test suite more trustworthy overall.
+
+### 2026-12-30 · 6d95b2c323ae · direct commit · @agentihooks hive
+
+**test: import the actual swarm timing context; t-lab-test-grade-fifteen-units refs #17839**
+
+This change updates a test file so it now imports the real swarm timing context module instead of relying on a stand-in or missing reference. By pulling in the actual implementation, the test exercises genuine timing behavior rather than an approximation, making the coverage more trustworthy and reducing the risk that bugs in timing logic slip through unnoticed. It's a small, low-risk edit that tightens test accuracy ahead of grading for this unit.
+
+### 2026-12-30 · 075021226410 · direct commit · @agentihooks hive
+
+**test: isolate five remaining lab fixture units and retain wheel errors; t-lab-test-grade-fifteen-units refs #17839**
+
+This change isolates five lab fixture test units that were previously grouped with others, so each runs independently and failures are easier to trace back to a specific unit. It also preserves the existing wheel-related error handling instead of altering it, ensuring those known checks keep functioning as before. Overall the update improves test reliability and debugging clarity without changing behavior around wheel errors, reducing the risk of masked failures in the lab fixture suite going forward.
+
+### 2026-12-30 · 0d2344402dcc · direct commit · @agentihooks hive
+
+**test: reproduce private socket and running watch fixture collisions; t-lab-test-grade-fifteen-units refs #17839**
+
+This change adds tests that reproduce intermittent collisions between private sockets and the running watch fixture, where overlapping resource names or timing caused state to leak between test runs. By capturing the failure scenario in a reproducible test, we can confirm the root cause and verify any future fix actually resolves it, rather than relying on flaky manual observation. It matters because these collisions were likely causing sporadic, hard-to-diagnose test failures elsewhere in the suite, undermining confidence in test results and slowing down debugging.
+
+### 2026-12-30 · a81a372381cf · direct commit · @Nestor Colt
+
+**Compare raw retirement projection in session proof (t-red-dev-forced-downscale)**
+
+This change updates the session proof logic so that it compares the raw retirement projection value directly, rather than a previously transformed or rounded version, when verifying the forced-downscale case. This ensures the proof check reflects the actual underlying projection data, reducing the risk of false positives or negatives caused by intermediate formatting, and keeping validation accurate for this specific development scenario.
+
+### 2026-12-30 · 9c9d31b258bf · direct commit · @Nestor Colt
+
+**Register expected retirement session proof (t-red-dev-forced-downscale)**
+
+This update registers an expected retirement session proof for the t-red-dev-forced-downscale scenario, ensuring the system correctly anticipates and validates this specific downscale event during operation. By adding this proof, we reduce the risk of false alarms or missed detections when forced downscaling occurs in development environments, which helps maintain accurate monitoring and smoother handling of resource retirement in this edge case.
+
+### 2026-12-30 · 765197a3aa8a · direct commit · @Nestor Colt
+
+**Register expected retirement session proof (t-red-dev-forced-downscale)**
+
+This change adds a registered proof for the expected retirement session under the development-environment forced downscale scenario (t-red-dev-forced-downscale), updating five files to record what the system should do when a retirement is triggered by a forced downscale. It matters because it formally documents and verifies the expected behavior for this edge case, ensuring that automated downscaling in dev environments correctly retires sessions as intended and giving us a safeguard against regressions in that logic going forward.
+
+### 2026-12-30 · 5c0ceb566495 · direct commit · @agentihooks hive
+
+**test: isolate three lab units from linked checkout identity; t-lab-test-grade-fifteen-units refs #17839**
+
+This change updates three lab test units so they no longer share identity with the linked checkout flow, giving them their own isolated setup instead of depending on shared state. It matters because tests that borrow context from unrelated checkout logic are fragile and can break or produce false results when that checkout code changes, so separating them makes these lab tests more reliable, easier to maintain, and clearer about what they're actually verifying.
+
+### 2026-12-30 · a8f4f38d6081 · direct commit · @agentihooks hive
+
+**fix(doc-late-claims): scope listing reuse to one ranking judgment**
+
+This change fixes a bug in the doc-late-claims logic where listing data could be reused across different ranking judgments, potentially mixing results from unrelated evaluations. Now the listing reuse is properly scoped to a single ranking judgment, ensuring that cached or shared listing information only applies within the context it was generated for. This matters because without this fix, results could become inconsistent or inaccurate when multiple ranking judgments were processed, leading to incorrect late-claim detection. The fix improves correctness and reliability of the system's output in multi-judgment scenarios.
+
+### 2026-12-30 · d4a832f39501 · direct commit · @agentihooks hive
+
+**fix(doc-late-claims): reuse ranking and batch retired reader floor reads**
+
+This change fixes how late document claims are processed by reusing an already-computed ranking instead of recalculating it, and by batching the floor reads for retired readers rather than issuing them one at a time. The result is less redundant work and fewer round-trips when checking retired reader status, which reduces processing overhead and latency during late-claim handling without altering the underlying logic or outcomes.
+
+### 2026-12-30 · 996faf61cb22 · direct commit · @agentihooks hive
+
+**test(doc-late-claims): expose repeated ranking and checkpoint reads**
+
+This change adds tests that expose how repeated ranking calculations and checkpoint reads behave when document claims arrive late, ensuring that recalculations don't produce inconsistent or stale results when checkpoints are read multiple times. It matters because it catches subtle timing or ordering bugs early, giving more confidence that late-arriving claims are handled correctly without corrupting ranking output or checkpoint state as the system scales or processes updates asynchronously.
+
+### 2026-12-30 · e9a42266f707 · direct commit · @agentihooks hive
+
+**ci: run the two power cut proofs side by side; closes #17596 (t-power-cut-proofs-parallel)**
+
+This change updates our CI pipeline so the two power cut proofs now run side by side instead of one after the other, cutting down overall verification time. Previously these proofs executed sequentially, which meant waiting longer for results and slowing down feedback during reviews. By parallelizing them, we get faster build and test cycles without changing what's actually being verified, making the workflow more efficient as the project grows and reducing friction for anyone waiting on CI results.
+
+### 2026-12-30 · 1bd61c3b7433 · direct commit · @agentihooks hive
+
+**test: require independent power cut jobs and reject either failed proof; refs #17596 (t-power-cut-proofs-parallel)**
+
+This change updates the test suite so that power cut recovery now requires two independent proof-of-work jobs to run and succeed in parallel, rather than relying on a single job. If either job fails or returns an invalid proof, the whole process is now correctly rejected instead of silently passing. This matters because it closes a gap where a bad proof from one job could slip through undetected, ensuring the system only accepts recovery results when both independent checks genuinely confirm success.
+
 ## v2.17.1593 · 2026-12-30
 
 ### 2026-12-30 · b1c7825b7a82 · direct commit · @agentihooks hive
