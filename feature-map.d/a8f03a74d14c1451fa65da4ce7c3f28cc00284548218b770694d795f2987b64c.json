@@ -5,6 +5,7 @@
   "behaviour": "Saved reader positions survive in hub-leases and hub-versions; resume uses the higher floor, startup copies positions of ended swarms with absent readers, and older builds still find the legacy row. Missing-reader markers stay in hub-versions.",
   "seam": "Readers resume and retirement through both state stores and hub startup",
   "tests": [
+    "tests/events/test_nats_hub_readers.py::test_ended_reader_retirement_batches_initial_floors_and_preserves_resume",
     "tests/events/test_nats_hub_readers.py::test_retired_positions_remain_readable_by_earlier_builds_and_are_saved_in_both_stores",
     "tests/events/test_nats_hub_readers.py::test_start_copies_legacy_positions_even_when_the_ended_reader_is_gone",
     "tests/events/test_nats_hub_readers.py::test_reopen_keeps_the_floor_when_the_legacy_position_row_is_gone",

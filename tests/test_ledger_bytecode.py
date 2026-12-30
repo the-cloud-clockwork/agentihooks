@@ -11,6 +11,7 @@ import pytest
 from scripts.feature_checks import hive_image_claude, ledger_bytecode, ledger_light_imports
 from scripts.swarm import fresh_proof
 from scripts.swarm.lab_start_check import CannotTell
+from tests.socket_home import socket_home as socket_home
 
 pytestmark = [pytest.mark.unit]
 
@@ -42,19 +43,21 @@ def worker_image(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.feature("ledger-start-from-bytecode")
 @pytest.mark.usefixtures("worker_image")
-def test_a_command_whose_bytecode_is_kept_compiles_no_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_command_whose_bytecode_is_kept_compiles_no_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, socket_home: Path
+) -> None:
     monkeypatch.setattr(ledger_bytecode, "fresh", starting(tmp_path / "kept", kept=True))
-    assert ledger_bytecode.compiled(tmp_path) == []
+    assert ledger_bytecode.compiled(socket_home) == []
     assert fresh_proof.CHECKS["ledger-start-from-bytecode"]() is True
 
 
 @pytest.mark.feature("ledger-start-from-bytecode")
 @pytest.mark.usefixtures("worker_image")
 def test_a_command_without_bytecode_fails_the_check_and_names_the_modules(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, socket_home: Path
 ) -> None:
     monkeypatch.setattr(ledger_bytecode, "fresh", starting(tmp_path / "none", kept=False))
-    names = {Path(source).name for source in ledger_bytecode.compiled(tmp_path)}
+    names = {Path(source).name for source in ledger_bytecode.compiled(socket_home)}
     assert {"argparse.py", "ledger.py", "writer_client.py"} <= names
     assert fresh_proof.CHECKS["ledger-start-from-bytecode"]() is False
 

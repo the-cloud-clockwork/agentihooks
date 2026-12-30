@@ -397,25 +397,26 @@ class Admission:
         experts: Future[dict[str, list[tuple[str, str]]]] | None,
         task: str,
     ) -> str:
-        from scripts.swarm import swarm_priority
+        from scripts.swarm import agent_reads, swarm_priority
 
         if experts is None:
             return ""
-        live = self.store.agents(slug)
-        running = {agent.task for agent in live if agent.lane == "expert" and agent.state not in TERMINAL_STATES}
-        for places in experts.result().values():
-            for swarm_slug, name in places:
-                if swarm_slug == slug and name not in running:
-                    seat_priority.remember(
-                        self.store.redis,
-                        f"swarm:{slug}",
-                        seat_priority.Request(f"{slug}/{name}", "expert"),
-                        "expert awaiting a place",
-                    )
-        held = swarm_priority.hold(self.store, slug, request, self.clock(), task)
-        if not held:
-            swarm_priority.started(self.store, slug, request)
-        return held
+        with agent_reads.one_listing():
+            live = self.store.agents(slug)
+            running = {agent.task for agent in live if agent.lane == "expert" and agent.state not in TERMINAL_STATES}
+            for places in experts.result().values():
+                for swarm_slug, name in places:
+                    if swarm_slug == slug and name not in running:
+                        seat_priority.remember(
+                            self.store.redis,
+                            f"swarm:{slug}",
+                            seat_priority.Request(f"{slug}/{name}", "expert"),
+                            "expert awaiting a place",
+                        )
+            held = swarm_priority.hold(self.store, slug, request, self.clock(), task)
+            if not held:
+                swarm_priority.started(self.store, slug, request)
+            return held
 
     def _expert_rooms_kept(self) -> dict[str, bool]:
         from scripts.hive import registry
@@ -442,6 +443,7 @@ class Admission:
         return self.store.key(slug, ADMITTED, request["task"], str(request["generation"]))
 
     @store_calls.counted
+    @record_waits.claiming()
     def admit(self, slug: str, request: dict[str, Any]) -> dict[str, Any] | None:
         begun = self.clock()
         queued_ms = SERVE_WAITED_MS.get()
@@ -910,7 +912,6 @@ class Admission:
         room: int = hive[placement.FIRST_ROOM if placement.first(expert_launch.LANE, hive) else "room"]
         return room
 
-    @record_waits.claiming()
     def _claim(
         self,
         slug: str,

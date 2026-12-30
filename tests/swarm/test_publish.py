@@ -997,10 +997,13 @@ def test_prepare_reuses_the_recorded_worktree_without_pushing(repository, tmp_pa
     assert git(repository, "ls-remote", "origin", "refs/heads/engineer-test") == ""
 
 
-def test_publication_without_a_prepared_worktree_names_the_prepare_command(repository):
+def test_publication_without_a_prepared_worktree_names_the_prepare_command(
+    repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.swarm import publish
     from scripts.swarm.store import SwarmError
 
+    monkeypatch.chdir(repository)
     task = {"id": "t1", "claimed_by": "engineer@test", "state": "claimed"}
     ledger = SimpleNamespace(
         task=_by_id(task), tasks=_no_collection, update_task=lambda slug, task_id, fields, by: task.update(fields)

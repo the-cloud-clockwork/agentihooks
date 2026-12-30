@@ -11,15 +11,16 @@ import pytest
 def probe_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
     output = tmp_path_factory.mktemp("pane-probe-wheel")
     root = Path(__file__).resolve().parents[2]
-    subprocess.run(
+    built = subprocess.run(
         ["uv", "build", "--wheel", "--out-dir", str(output)],
         cwd=root,
         env={**os.environ, "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS": "0.0.0"},
         capture_output=True,
         text=True,
         timeout=180,
-        check=True,
+        check=False,
     )
+    assert built.returncode == 0, built.stderr
     return next(output.glob("*.whl"))
 
 

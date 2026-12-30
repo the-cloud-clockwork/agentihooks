@@ -4,6 +4,7 @@
   "behaviour": "Hub admission counts all live swarm agents and pending successors under a shared lock until the new agent is recorded, so two hubs never take the last place together. A cap of zero skips that lock. One singleton hub loop ranks claimable waiting handoffs oldest first using bounded ledger reads and keeps the result. Admission makes no ranking ledger request, reads the kept list for up to two minutes, logs one line and proceeds when it is missing, old or unreadable, and names ranking milliseconds in the admission log. Confirmed finished tasks lose their stored handoffs on close events; a bounded legacy pass clears old finished handoffs once while preserving unfinished continuations.",
   "seam": "Admission.admit",
   "tests": [
+    "tests/hub/test_handoff_ranking.py::test_a_ranking_decision_reuses_its_agents_and_the_next_decision_reads_again",
     "tests/hub/test_admission_swarm_cap.py::test_an_offer_at_the_swarm_cap_is_held_before_the_claim_with_agents_of_every_hive_counted",
     "tests/hub/test_admission_swarm_cap.py::test_an_offer_below_the_swarm_cap_is_admitted_with_only_live_workers_of_that_swarm_counted",
     "tests/hub/test_admission_swarm_cap.py::test_a_swarm_cap_of_zero_skips_the_count_and_the_lock",

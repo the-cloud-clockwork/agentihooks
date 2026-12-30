@@ -20,12 +20,14 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.feature("hub-claim-request-waits")
 @pytest.mark.parametrize("case", ["slow", "failed", "short", "threshold", "unscoped", "rejected"])
+@pytest.mark.parametrize("stage", ["claim", "before_claim"])
 def test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_answer(
     rig: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     recwarn: pytest.WarningsRecorder,
     case: str,
+    stage: str,
 ) -> None:
     now = [0.0]
     failure = RuntimeError("private-error-value")
@@ -54,7 +56,8 @@ def test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_an
 
     bus = SimpleNamespace(_config=SimpleNamespace(credentials=None), _js=SimpleNamespace(get_msg=get_msg))
     records = Records(bus, "private-bucket-name", run)
-    original = rig.store.claim
+    method = "claim" if stage == "claim" else "slugs"
+    original = getattr(rig.store, method)
     requests: list[tuple[int, int]] = []
 
     def read_record() -> None:
@@ -66,13 +69,14 @@ def test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_an
             requests.append((reading.calls, reading.in_row))
 
     def claim(*args: Any, **kwargs: Any) -> Any:
+        monkeypatch.setattr(rig.store, method, original)
         read_record()
         return original(*args, **kwargs)
 
     serving, counter = get_native_id(), time.perf_counter
     monkeypatch.setattr(time, "perf_counter", lambda: now[0] if get_native_id() == serving else counter())
     if case != "unscoped":
-        monkeypatch.setattr(rig.store, "claim", claim)
+        monkeypatch.setattr(rig.store, method, claim)
 
     count = store_calls.Count()
     with store_calls.into(count):

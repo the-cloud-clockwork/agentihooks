@@ -23,6 +23,7 @@ from scripts.swarm import fresh_proof, lab_start_check, ledger_events
 from scripts.swarm_ledger import ledger_tasks
 from scripts.tick import registry as tick_registry
 from tests.swarm.hold_discovery import tracked
+from tests.swarm.test_hive_image_commit import clone as clone
 
 READ_PULL = ledger_events.view
 SEAT_LAUNCH_SPAWN = True
@@ -353,8 +354,10 @@ def test_only_the_copy_a_mutation_run_tests_keeps_the_package_its_changed_files_
 @pytest.mark.usefixtures("registering_code")
 @pytest.mark.parametrize("name", sorted(fresh_proof.CHECKS))
 def test_every_registered_check_passes_on_the_code_that_registers_it(
-    name: str, capfd: pytest.CaptureFixture[str]
+    name: str, capfd: pytest.CaptureFixture[str], request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if name == "hive-image-names-commit":
+        monkeypatch.setattr(fresh_proof, "SOURCE", request.getfixturevalue("clone"))
     started = time.monotonic()
     with nullcontext() if name in ASK_FOR_COVERAGE else without_test_packages():
         found = failing({name: lambda: fresh_proof.CHECKS[name]()})
@@ -1065,3 +1068,33 @@ def test_master_mail_check_refuses_lost_movement_or_forged_lines(monkeypatch: py
     else:
         monkeypatch.setattr(exits, "master_mail_from_occupant", lambda *args: True)
     assert not fresh_proof.CHECKS["master-line-follows-occupant"]()
+
+
+@pytest.mark.feature("expected-agent-retirement")
+@pytest.mark.parametrize("broken", ["missing", "replacement"])
+def test_expected_agent_retirement_check_rejects_missing_or_unsafe_retirement(
+    monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    from scripts.feature_checks import expected_retirement
+    from scripts.feature_checks.registered import expected_agent_retirement
+    from scripts.swarm.store import AgentRecord, RedisStore
+
+    check = fresh_proof.CHECKS["expected-agent-retirement"]
+    assert check is expected_agent_retirement.check is expected_retirement.holds
+    assert check()
+    drop = RedisStore.drop_agent
+
+    def changed(
+        store: RedisStore,
+        slug: str,
+        name: str,
+        at: int | None = None,
+        expected: AgentRecord | None = None,
+        before: Callable[[Any], Any] | None = None,
+    ) -> bool:
+        if broken == "missing":
+            return False
+        return drop(store, slug, name, at=at, before=before)
+
+    monkeypatch.setattr(RedisStore, "drop_agent", changed)
+    assert not check()
