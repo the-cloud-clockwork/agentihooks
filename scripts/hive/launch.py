@@ -1060,24 +1060,14 @@ class HiveLaunch:
         self, request: SpawnRequest, selected: Selection, reading: dict[str, Any] | None, limit: int
     ) -> int:
         from scripts.swarm import agent_lists
-        from scripts.swarm.execution import TERMINAL_STATES
 
-        cap = (registry.show(self.store.redis, selected.hive) or {}).get("max_agents")
-        if cap is None:
+        if (registry.show(self.store.redis, selected.hive) or {}).get("max_agents") is None:
             return limit
         listed = agent_lists.everywhere(self.store.slugs(), self.store.agents)
-        taken = reports.sessions_among(listed.agents, selected.hive, reading)
-        now = lease.now_ms(self.store)
-        own = 0
-        for slug, agents in listed.rows.items():
-            for agent in agents:
-                if agent.hive not in (selected.hive, "") or agent.state in TERMINAL_STATES:
-                    continue
-                score = self.store.redis.zscore(admission.key(selected.hive), f"{slug}/{agent.name}")
-                pending = score is not None and float(score) > now
-                taken -= int(pending)
-                own += int(slug == self.slug and agent.name == request.name and not pending)
-        return min(limit, max(0, cap - taken + own))
+        available = admission.physical_room(
+            self.store.redis, selected.hive, listed.rows, reading, (f"{self.slug}/{request.name}",)
+        )
+        return min(limit, available) if available is not None else limit
 
     def reserve_room(self, request: SpawnRequest, selected: Selection) -> str:
         from scripts import seat_priority

@@ -16,6 +16,7 @@ from scripts.swarm.keyspace import ROOT
 if TYPE_CHECKING:
     from scripts.inbox.record_client import StoreClient
     from scripts.inbox.record_store import Commands
+    from scripts.swarm.store import AgentRecord
 
 CPU, RAM, QUOTA, PLACEMENT, NODE_CAP, MISSING = "cpu", "ram", "quota", "placement", "node cap", "missing telemetry"
 MAX_AGENTS, DISK = "max agents", "disk"
@@ -402,6 +403,40 @@ def pending(redis: "StoreClient", machine: str) -> int:
     hive member may only read other hives' admission keys, and Redis declares every key an EVAL names written."""
     seconds, micros = redis.time()  # pyright: ignore[reportUnknownMemberType]
     return int(redis.zcount(key(machine), f"({seconds * 1000 + micros // 1000}", _UNBOUNDED))
+
+
+def physical_room(
+    redis: "StoreClient",
+    machine: str,
+    rows: dict[str, list["AgentRecord"]],
+    reading: dict[str, Any] | None,
+    own: tuple[str, ...] = (),
+) -> int | None:
+    from scripts.hive import registry, reports
+    from scripts.swarm.execution import TERMINAL_STATES
+
+    cap = (registry.show(redis, machine) or {}).get("max_agents")
+    if cap is None:
+        return None
+    agents = [agent for group in rows.values() for agent in group]
+    taken = reports.sessions_among(agents, machine, reading)
+    seconds, micros = redis.time()
+    now = seconds * 1000 + micros // 1000
+    pending = {"/".join(member.split("/")[:2]) for member in redis.zrangebyscore(key(machine), f"({now}", _UNBOUNDED)}
+    live = {
+        f"{slug}/{agent.name}"
+        for slug, group in rows.items()
+        for agent in group
+        if (agent.hive or reports.host(agent) or machine) == machine and agent.state not in TERMINAL_STATES
+    }
+    reported = {name for names in (reading or {}).get("sessions", {}).values() for name in names}
+    represented = {member for member in pending if member in live or member.split("/", 1)[-1] in reported}
+    credit = any(
+        member not in represented and (member in live or member.split("/", 1)[-1] in reported)
+        for member in own
+        if member
+    )
+    return max(0, cap - taken + len(represented) + int(credit))
 
 
 def release(redis: "StoreClient", machine: str, member: str) -> None:
