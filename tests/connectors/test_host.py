@@ -331,11 +331,20 @@ def quiet(monkeypatch: pytest.MonkeyPatch) -> Any:
     return monkeypatch
 
 
+@pytest.mark.feature("connector-hook-host-only")
 @pytest.mark.feature("connector-blocks")
 @pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.parametrize("enabled", [True, False])
 def test_the_hooks_hand_every_event_of_a_session_to_its_connectors(
-    target: str, home: Homes, install: Install, quiet: Any, capsys: pytest.CaptureFixture[str]
+    target: str, enabled: bool, home: Homes, install: Install, quiet: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    from hooks import config
+
+    quiet.setattr(config, "BRAIN_ENABLED", enabled)
+    adapter_start = Mock()
+    adapter_end = Mock()
+    quiet.setattr("hooks.context.brain_adapter.inject_on_session_start", adapter_start)
+    quiet.setattr("hooks.context.brain_adapter.clear_session_state", adapter_end)
     fake = Fake(every=1, says={name: [Block(f"text of {name}")] for name in ("start", "prompt", "refresh")})
     install(fake=fake)
     home({"fake": {}}, target=target)
@@ -351,6 +360,40 @@ def test_the_hooks_hand_every_event_of_a_session_to_its_connectors(
     assert fake.asked("helper") == ["start"]
     told = capsys.readouterr().out + "\n".join(text for _, text in emitter.drain_blocks())
     assert [told.count(f"text of {name}") for name in ("start", "prompt", "refresh")] == [2, 1, 1]
+    adapter_start.assert_not_called()
+    adapter_end.assert_not_called()
+
+
+@pytest.mark.feature("connector-hook-host-only")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.parametrize("selection", ["absent", "missing", "failing"])
+def test_a_connector_that_cannot_deliver_never_falls_back_to_the_adapter(
+    target: str,
+    selection: str,
+    home: Homes,
+    install: Install,
+    quiet: Any,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from hooks import config
+
+    quiet.setattr(config, "BRAIN_ENABLED", True)
+    adapter = Mock()
+    quiet.setattr("hooks.context.brain_adapter.inject_on_session_start", adapter)
+    failure = Mock(side_effect=RuntimeError("connector unavailable"))
+    fake = Fake(does={"start": failure})
+    install(fake=fake)
+    selected = {} if selection == "absent" else {("fake" if selection == "failing" else "missing"): {}}
+    home(selected, target=target)
+
+    _dispatch("SessionStart", source="startup")
+    _dispatch("SubagentStart", agent_id="helper")
+
+    adapter.assert_not_called()
+    assert fake.asked("one") == (["start"] if selection == "failing" else [])
+    assert fake.asked("helper") == (["start"] if selection == "failing" else [])
+    capsys.readouterr()
+    emitter.drain_blocks()
 
 
 @pytest.mark.feature("connector-blocks")

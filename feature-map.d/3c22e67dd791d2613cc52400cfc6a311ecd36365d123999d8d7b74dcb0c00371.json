@@ -1,0 +1,13 @@
+{
+  "id": "connector-hook-host-only",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t6-1",
+  "behaviour": "Hook lifecycle dispatch uses configured connectors without legacy brain adapter fallback, independent of the brain flag, and budgets the connector prompt step by name.",
+  "seam": "Hook event handlers dispatch through the connector host for sessions and helpers, isolate unavailable connectors, and expose the connector prompt budget step only when configured.",
+  "tests": [
+    "tests/test_hook_manager.py::test_connector_lifecycle_replaces_the_brain_adapter",
+    "tests/connectors/test_host.py::test_the_hooks_hand_every_event_of_a_session_to_its_connectors",
+    "tests/connectors/test_host.py::test_a_connector_that_cannot_deliver_never_falls_back_to_the_adapter",
+    "tests/test_prompt_budget.py::test_the_prompt_steps_run_in_order_under_their_names"
+  ]
+}
