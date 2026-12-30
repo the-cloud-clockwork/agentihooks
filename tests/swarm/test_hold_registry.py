@@ -48,7 +48,7 @@ PREDATES_RULE = frozenset(
 LAST = "        or change_class.reason(task, doc)\n    )"
 PLANTED = "        or change_class.reason(task, doc)\n        or planted(task)\n    )"
 STANDING_ORDERS = {
-    "claim": frozenset({"swarm.busy", "swarm.full", "places.refusal", "_claim"}),
+    "claim": frozenset({"swarm.busy", "swarm.full", "places.refusal", "_claim", "_swarm_priority"}),
     "close": frozenset({"_require_shown"}),
 }
 PATHS_PREDATE_RULE = {
@@ -301,6 +301,7 @@ def test_the_plants_cover_every_path() -> None:
 
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
+@pytest.mark.feature("seat-priority-standing-order")
 @pytest.mark.parametrize("path", PATHS)
 def test_every_hold_of_a_path_is_registered_or_on_the_list_that_only_shrinks(path: str) -> None:
     assert unregistered_on(path) == PATHS_PREDATE_RULE[path]
