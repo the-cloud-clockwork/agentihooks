@@ -2,7 +2,7 @@
   "id": "hive-refresh-names-its-pod",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-06b-client",
-  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, a hive names its pod in the request of a refresh and of a join, so two pods that refresh in turn are both answered and a revoke ends both. Switched off, the default, the request is byte for byte the one without a pod name.",
+  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on by default, a hive names its pod in the request of a refresh and of a join, so two pods that refresh in turn are both answered and a revoke ends both. Explicitly switched off, the request is byte for byte the one without a pod name.",
   "seam": "scripts.hive.cli.refresh_env, scripts.hive.join.enroll",
   "tests": [
     "tests/hive/test_refresh.py::test_a_hive_names_its_pod_in_a_refresh_and_a_join_only_when_switched_on",

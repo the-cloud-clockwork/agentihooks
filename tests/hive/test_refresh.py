@@ -73,7 +73,8 @@ def pod(admin: Any, hive: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 @pytest.mark.feature("hive-refresh-names-its-pod")
 @pytest.mark.parametrize("command", ["refresh", "join"])
 @pytest.mark.parametrize(
-    ("switch", "named"), [(None, ""), ("", ""), ("false", ""), ("true", ', "member": "worker-hive-7c9f"')]
+    ("switch", "named"),
+    [(None, ', "member": "worker-hive-7c9f"'), ("", ""), ("false", ""), ("true", ', "member": "worker-hive-7c9f"')],
 )
 def test_a_hive_names_its_pod_in_a_refresh_and_a_join_only_when_switched_on(
     pod: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, command: str, switch: str | None, named: str

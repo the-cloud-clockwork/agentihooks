@@ -14,9 +14,19 @@ def _pod(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.feature("hive-pod-identity")
 @pytest.mark.parametrize(
     ("value", "on"),
-    [(None, False), ("", False), ("false", False), ("0", False), ("true", True), ("TRUE", True), ("1", True)],
+    [
+        (None, True),
+        ("", False),
+        ("false", False),
+        ("0", False),
+        ("no", False),
+        ("true", True),
+        ("TRUE", True),
+        ("1", True),
+        (" yes ", True),
+    ],
 )
-def test_the_switch_is_off_unless_the_setting_says_yes(
+def test_the_switch_is_on_unless_the_setting_turns_it_off(
     monkeypatch: pytest.MonkeyPatch, value: str | None, on: bool
 ) -> None:
     monkeypatch.delenv(pod_identity.SETTING)
@@ -32,9 +42,9 @@ def test_the_switch_is_off_unless_the_setting_says_yes(
 
 @pytest.mark.feature("hive-pod-identity")
 def test_the_switch_is_read_from_the_environment_a_caller_names() -> None:
-    assert pod_identity.name({}) == ""
+    assert pod_identity.name({}) == "pod-0"
     assert pod_identity.name({pod_identity.SETTING: "yes"}) == "pod-0"
-    assert pod_identity.own({}) == {}
+    assert pod_identity.own({}) == {"member": "pod-0"}
     assert pod_identity.own({pod_identity.SETTING: "yes"}) == {"member": "pod-0"}
 
 

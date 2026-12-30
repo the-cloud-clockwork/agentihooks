@@ -44,7 +44,7 @@ def test_a_record_names_no_pod_when_the_ask_names_none_or_the_switch_is_off(
     unnamed = rig.admitter.admit(SLUG, ask())
     assert "member" not in rig.store.execution(SLUG, unnamed["task"]["execution_id"]).row()
 
-    monkeypatch.delenv(pod_identity.SETTING)
+    monkeypatch.setenv(pod_identity.SETTING, "false")
     off = rig.admitter.admit(SLUG, ask(task="t2", lane="ci", member="pod-1"))
     assert "member" not in rig.store.execution(SLUG, off["task"]["execution_id"]).row()
     assert rig.admitter.launched(SLUG, ask(task="t2", lane="ci", member="pod-1", launch=LAUNCH)) is True
