@@ -566,7 +566,12 @@ class HiveLaunch:
             result = seat_priority.check(
                 self.store.redis,
                 request,
-                seat_priority.Room(f"hive:{hive['id']}", 1, 0, waits=admitter._priority_waits(hive["id"])),
+                seat_priority.Room(
+                    f"hive:{hive['id']}",
+                    hive[placement.FIRST_ROOM if placement.first(lane, hive) else "room"],
+                    0,
+                    waits=admitter._priority_waits(hive["id"]),
+                ),
             )
             if result.allowed:
                 available.append(hive)
@@ -1085,9 +1090,6 @@ class HiveLaunch:
 
         resource = f"hive:{selected.hive}"
         waits = Admission(self.store)._priority_waits(selected.hive)
-        waiting = seat_priority.check(self.store.redis, identity, seat_priority.Room(resource, 1, 0, waits=waits))
-        if not waiting.allowed:
-            return waiting.reason
         from scripts.swarm import local_slots
         from scripts.swarm.commands import hive_id
 
