@@ -166,7 +166,7 @@ rules:
     heading: Use agentihooks
     level: always
     digest: Use the agentihooks-toolbelt skill for command selection, the inbox for session work and a concrete
-      outcome to close each item. Only a master changes conditions.
+      outcome to close each item. Swarm workers do not change conditions.
   rule.toolbelt.cause:
     path: rules/agentihooks-toolbelt.md
     heading: Proven cause before a fix
