@@ -9,6 +9,7 @@
     "tests/test_deps_preflight.py::test_hive_failed_only_retry_recovers_and_preserves_full_run_age",
     "tests/test_deps_preflight.py::test_hive_dependency_change_starts_a_full_run_at_once",
     "tests/test_deps_preflight.py::test_required_missing_system_result_is_cached_but_ensure_still_fails",
-    "tests/test_deps_preflight.py::test_dependency_check_records_the_observed_failure_without_child_output"
+    "tests/test_deps_preflight.py::test_dependency_check_records_the_observed_failure_without_child_output",
+    "tests/test_deps_preflight.py::test_hive_dependency_cache_fresh_check_uses_only_isolated_state"
   ]
 }
