@@ -5017,7 +5017,7 @@ def main() -> None:
     unsub = sub.add_parser("uninstall", help="Remove all agentihooks artifacts from the system")
     unsub.add_argument("--yes", "-y", action="store_true", help="Skip confirmation prompt")
 
-    init_p = sub.add_parser("init", help="Global setup from the bundle; --here applies the solo links of this folder")
+    init_p = sub.add_parser("init", help="Initialize agentihooks (global setup from bundle; --here: the solo links)")
     init_p.add_argument(
         "--bundle", default=None, help="Path to bundle directory (first-time setup: link bundle + global install)"
     )
