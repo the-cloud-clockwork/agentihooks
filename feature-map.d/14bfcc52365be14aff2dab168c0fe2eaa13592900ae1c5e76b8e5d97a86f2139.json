@@ -84,7 +84,8 @@
     "tests/integration/test_failover_drill.py::test_a_signal_during_log_cleanup_keeps_only_redacted_evidence",
     "tests/integration/test_failover_drill.py::test_failed_log_redaction_truncates_if_removal_fails",
     "tests/feature_checks/test_drill_log_checked_before_upload.py::test_the_registered_check_plays_cleanup_without_touching_live_resources",
-    "tests/feature_checks/test_drill_log_checked_before_upload.py::test_the_registered_check_refuses_raw_missing_or_useless_logs"
+    "tests/feature_checks/test_drill_log_checked_before_upload.py::test_the_registered_check_refuses_raw_missing_or_useless_logs",
+    "tests/integration/test_workstation_failover.py::test_fallback_receives_every_duty_when_dispatch_crosses_a_minute"
   ],
   "semgrep_rule": "feature-workstation-failover-bounded-host"
 }
