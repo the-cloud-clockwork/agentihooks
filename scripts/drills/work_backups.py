@@ -32,6 +32,11 @@ def milliseconds(value: Any) -> int | None:
     return value if type(value) is int and value > 0 else None
 
 
+def change_bound(*values: Any) -> int | None:
+    stamps = [milliseconds(value) for value in values]
+    return max(cast(list[int], stamps)) if stamps and all(value is not None for value in stamps) else None
+
+
 def set_interval(path: Path) -> dict[str, int]:
     matched = NAME.fullmatch(path.name)
     if matched is None:
@@ -46,7 +51,7 @@ def set_interval(path: Path) -> dict[str, int]:
 def select_set(folder: Path, *, before_ms: int | None = None, after_ms: int | None = None) -> Path:
     if (before_ms is None) == (after_ms is None):
         raise ValueError("exactly one set boundary is required")
-    found = []
+    found = list[tuple[int, Path]]()
     for path in folder.glob("*-records.records.gz"):
         interval = set_interval(path)
         if before_ms is not None and interval["ended_ms"] < before_ms:
@@ -202,7 +207,7 @@ class RecordsSet:
         if key in self.validated:
             return
         raw = self.source.get(head_of(key))
-        state = json.loads(raw) if raw is not None else {}
+        state = cast(dict[str, Any], json.loads(raw) if raw is not None else {})
         if "g" not in state:
             return
         root = parts_root(key, state["g"])
@@ -218,9 +223,9 @@ class RecordsSet:
             missing |= any(
                 f"{name}~{number}" not in parts
                 for name, row in rows.items()
-                for value in (row or {}).values()
+                for value in cast(dict[str, Any], row or {}).values()
                 if isinstance(value, list) and value
-                for number in range(value[0])
+                for number in range(cast(list[int], value)[0])
             )
         if missing:
             raise ValueError("incomplete backup: missing record parts")

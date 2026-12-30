@@ -12,7 +12,7 @@ from typing import Any, cast
 from nats.errors import TimeoutError as BusTimeout
 from nats.js.errors import APIError, NotFoundError
 
-from scripts.drills.work_backups import milliseconds
+from scripts.drills.work_backups import change_bound, milliseconds
 from scripts.events import nats_batch, nats_names, nats_payload
 from scripts.events.config import SCOPED_STATE_BUCKETS
 from scripts.events.nats_scope import discover_swarms
@@ -359,9 +359,13 @@ def execution_work(starts: list[Record]) -> list[Record]:
 
 
 def settle_exited(records: list[Record], events: list[Record]) -> None:
-    exited = {(row["swarm"], row["key"], row["version"]) for row in events if row["type"] == "execution.exited"}
+    exited = {(row["swarm"], row["key"], row["version"]): row for row in events if row["type"] == "execution.exited"}
     for row in records:
-        if (row["swarm"], row.get("execution"), row.get("generation")) in exited:
+        event = exited.get((row["swarm"], row.get("execution"), row.get("generation")))
+        if event is not None:
+            if TIMESTAMPS.get() and row.get("state") != "settled":
+                row["prior_state"] = row.get("state")
+                row["changed_ms"] = change_bound(row.get("changed_ms"), event.get("changed_ms"))
             row["state"] = "settled"
 
 
@@ -449,10 +453,10 @@ def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Recor
         if state != "done":
             fields.update(claims.get(key, {}))
         if TIMESTAMPS.get():
-            changed = milliseconds(task.get("updated_at", task.get("updated_ms")))
-            if not task:
-                changed = redis.changed_ms(prefix + key)
-            fields["changed_ms"] = changed
+            changes = [milliseconds(task.get("updated_at", task.get("updated_ms")))] if task else []
+            if state != "done" and key in claims:
+                changes.extend((redis.changed_ms(prefix + key), redis.changed_ms(prefix + key + ":generation")))
+            fields["changed_ms"] = change_bound(*changes)
         result.append(work("task", swarm, key, fields))
     reclaims = {
         name: {
@@ -462,6 +466,10 @@ def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Recor
         }
         for name, raw in redis.hgetall(f"{PREFIX}:{swarm}:reclaims").items()
     }
+    if TIMESTAMPS.get():
+        changed = redis.changed_ms(f"{PREFIX}:{swarm}:reclaims")
+        for reclaim in reclaims.values():
+            reclaim["changed_ms"] = changed
     return result, reclaims
 
 

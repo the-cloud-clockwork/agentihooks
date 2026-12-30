@@ -1,5 +1,5 @@
 from collections import defaultdict
-from typing import Any
+from typing import Any, cast
 
 from scripts.events.config import SCOPED_STATE_BUCKETS
 from scripts.events.resource_names import legacy_stream_name
@@ -155,53 +155,62 @@ def classification(old: Record, current: Record | None, after: Record) -> str:
     return "present"
 
 
-def observation_cutoff(before: Record, after: Record) -> int | None:
+def observation_cutoff(before: Record, after: Record) -> tuple[int, int] | None:
     if "observations" not in before and "observations" not in after:
         return None
-    starts = []
+    cutoffs = list[int]()
     for snapshot in (before, after):
-        observations = snapshot.get("observations")
+        raw = snapshot.get("observations")
         required = {"records", "bus", *(f"ledger:{swarm}" for swarm in snapshot["swarms"])}
-        if not isinstance(observations, dict) or not required <= observations.keys():
+        if not isinstance(raw, dict) or not required <= raw.keys():
             raise ValueError("mixed snapshot observation times are missing")
-        for interval in observations.values():
-            if not isinstance(interval, dict):
+        observations = cast(dict[str, Record], raw)
+        for value in observations.values():
+            if not isinstance(value, dict):
                 raise ValueError("invalid observation time interval")
+            interval = cast(Record, value)
             start, end = interval.get("started_ms"), interval.get("ended_ms")
             if type(start) is not int or type(end) is not int or start <= 0 or end < start:
                 raise ValueError("invalid observation time interval")
-            starts.append(start)
-    return min(starts)
+        cutoffs.append(min(observations["records"]["ended_ms"], observations["bus"]["ended_ms"]))
+    return cutoffs[0], cutoffs[1]
 
 
 def unproven_reason(rows: list[Record], cutoff: int | None) -> str:
-    if cutoff is None:
+    if cutoff is None or not rows:
         return ""
     changes = [row.get("changed_ms") for row in rows]
-    if not changes or any(type(value) is not int or value <= 0 for value in changes):
+    if any(type(value) is not int or value <= 0 for value in changes):
         return "source keeps no valid last change time"
-    if max(changes) >= cutoff:
+    if max(cast(list[int], changes)) >= cutoff:
         return "last change is between source readings"
     return ""
 
 
-def _compare_starts(before: Record, after: Record, result: Record, cutoff: int | None) -> None:
-    starts = before["starts"] + after["starts"]
-    for group in duplicates({"starts": starts}):
-        evidence = [
-            event
-            for event in starts
+def _compare_starts(before: Record, after: Record, result: Record, cutoffs: tuple[int, int] | None) -> None:
+    chosen = dict[tuple[str, str, int, str], tuple[Record, int | None]]()
+    bounds = cutoffs if cutoffs is not None else (None, None)
+    for snapshot, cutoff in zip((before, after), bounds, strict=True):
+        for event in snapshot["starts"]:
+            identity = (event["swarm"], event["key"], event["version"], event["data"].get("hive", event["author"]))
+            chosen[identity] = event, cutoff
+    for group in duplicates({"starts": before["starts"] + after["starts"]}):
+        matching = [
+            (event, cutoff)
+            for event, cutoff in chosen.values()
             if event["swarm"] == group["swarm"]
             and event["data"]["name"] == group["name"]
             and event["version"] == group["generation"]
         ]
-        if reason := unproven_reason(evidence, cutoff):
+        reason = next((why for event, cutoff in matching if (why := unproven_reason([event], cutoff))), "")
+        if reason:
             result["unproven"].append({**group, "kind": "duplicate", "reason": reason})
         else:
             result["duplicates"].append(group)
 
 
-def _compare_dead(before: Record, after: Record, result: Record, cutoff: int | None) -> None:
+def _compare_dead(before: Record, after: Record, result: Record, cutoffs: tuple[int, int] | None) -> None:
+    cutoff = cutoffs[1] if cutoffs is not None else None
     for stream in sorted(before["dead"].keys() | after["dead"].keys()):
         old = before["dead"].get(stream, {"count": 0, "ids": []})
         current = after["dead"].get(stream)
@@ -211,20 +220,33 @@ def _compare_dead(before: Record, after: Record, result: Record, cutoff: int | N
         if current["count"] > old["count"] or added:
             report = {"stream": stream, "before": old["count"], "after": current["count"], "new": added}
             evidence = [{"changed_ms": current.get("changed_ms", {}).get(key)} for key in added]
-            if reason := unproven_reason(evidence, cutoff):
+            reason = (
+                "growth has no timed identity"
+                if cutoff is not None and not evidence
+                else unproven_reason(evidence, cutoff)
+            )
+            if reason:
                 result["unproven"].append({**report, "kind": "dead-letter", "reason": reason})
             else:
                 result["dead_grew"].append(report)
 
 
 def _work_evidence(row: Record, current: Record | None, after: Record) -> list[Record]:
-    evidence = [row, *([current] if current else [])]
-    if row.get("execution"):
-        evidence.extend(
-            event
-            for event in after["events"] + after["starts"]
-            if event["swarm"] == row["swarm"] and event["key"] == row["execution"]
+    evidence = list[Record]()
+    if current is not None:
+        evidence.append(current)
+    for event in after["events"] + after["starts"]:
+        if event["swarm"] != row["swarm"]:
+            continue
+        execution = row.get("execution") and event["key"] == row["execution"]
+        offered = (
+            row.get("event")
+            and event.get("cause") == row["event"]
+            and event["data"].get("task") == row.get("task")
+            and event["data"].get("task_generation") == row.get("task_generation", row.get("generation"))
         )
+        if execution or offered:
+            evidence.append(event)
     if current is None and row.get("task"):
         tasks = [
             task
@@ -244,19 +266,22 @@ def compare_snapshots(before: Record, after: Record) -> Record:
     validate(after)
     if before["swarms"] != after["swarms"]:
         raise ValueError("snapshot swarm scopes differ")
-    cutoff = observation_cutoff(before, after)
+    cutoffs = observation_cutoff(before, after)
+    before_cut, after_cut = cutoffs if cutoffs is not None else (None, None)
     result: Record = {name: [] for name in ("present", "settled", "reclaimed", "lost", "duplicates", "dead_grew")}
-    if cutoff is not None:
-        result["unproven"] = []
+    if cutoffs is not None:
+        result["unproven"] = list[Record]()
     indexed = {row["id"]: row for row in after["work"]}
     for row in before["work"]:
-        if row.get("state") in TERMINAL:
+        reason = unproven_reason([row], before_cut)
+        if row.get("state") in TERMINAL and not row.get("prior_state"):
             continue
         current = indexed.get(row["id"])
-        if reason := unproven_reason(_work_evidence(row, current, after), cutoff):
+        reason = reason or unproven_reason(_work_evidence(row, current, after), after_cut)
+        if reason:
             result["unproven"].append({**row, "reason": reason})
-        else:
+        elif row.get("state") not in TERMINAL:
             result[classification(row, current, after)].append(row)
-    _compare_starts(before, after, result, cutoff)
-    _compare_dead(before, after, result, cutoff)
+    _compare_starts(before, after, result, cutoffs)
+    _compare_dead(before, after, result, cutoffs)
     return result

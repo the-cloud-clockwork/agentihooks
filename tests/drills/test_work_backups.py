@@ -10,7 +10,7 @@ import zlib
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -19,7 +19,7 @@ from scripts.drills import work_ledger, work_sources
 from scripts.drills.work_compare import compare_snapshots
 from scripts.events.record_names import BUCKET
 from scripts.inbox.record_layout import head_of, parts_root
-from tests.drills.test_work_compare_contract import saved, started
+from tests.drills.test_work_compare_contract import saved, started, work_row
 
 pytestmark = pytest.mark.feature("drill-work-ledger")
 
@@ -52,7 +52,7 @@ def timed_snapshot(*, changed: int | None = 50) -> dict[str, Any]:
         "bus": {"started_ms": 300, "ended_ms": 400},
         "ledger:drill": {"started_ms": 410, "ended_ms": 420},
     }
-    row = {"id": "named-item", "kind": "inbox", "swarm": "drill", "key": "named-item", "state": "pending"}
+    row = dict[str, Any](id="named-item", kind="inbox", swarm="drill", key="named-item", state="pending")
     if changed is not None:
         row["changed_ms"] = changed
     result["work"] = [row]
@@ -98,7 +98,7 @@ def test_records_reader_stops_before_reading_any_login_header_or_body(tmp_path: 
     allowed += frame({"end": BUCKET, "cut": 1})
 
     class Guarded(io.BytesIO):
-        def readline(self, size: int = -1) -> bytes:
+        def readline(self, size: int | None = -1, /) -> bytes:
             if self.tell() >= len(allowed):
                 raise AssertionError("login section was read")
             return super().readline(size)
@@ -245,11 +245,93 @@ async def test_batch_reads_keep_broker_change_times_without_additional_requests(
     message = SimpleNamespace(
         data=b"value", headers={}, metadata=SimpleNamespace(sequence=SimpleNamespace(stream=4), timestamp=stamp)
     )
-    assert nats_batch._read(message).changed_ms == expected
+    assert nats_batch._read(cast(Any, message)).changed_ms == expected
 
     class Direct:
         async def get_msg(self, stream: str, *, subject: str) -> Any:
             return SimpleNamespace(data=b"value", headers={}, seq=4, time=stamp)
 
-    [found] = await nats_batch.one_by_one(Direct(), "saved", ["key"])
+    [found] = await nats_batch.one_by_one(cast(Any, Direct()), "saved", ["key"])
     assert found is not None and found.changed_ms == expected
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_after_readings_can_prove_new_faults_and_confirm_an_older_unproven_copy() -> None:
+    before = timed_snapshot()
+    after = copy.deepcopy(before)
+    after["observations"] = {
+        "records": {"started_ms": 600, "ended_ms": 700},
+        "bus": {"started_ms": 800, "ended_ms": 900},
+        "ledger:drill": {"started_ms": 910, "ended_ms": 920},
+    }
+    after["starts"] = [{**started("first"), "changed_ms": 500}, {**started("second"), "changed_ms": 500}]
+    stream = next(iter(after["dead"]))
+    after["dead"][stream] = {"count": 1, "ids": ["new-dead"], "changed_ms": {"new-dead": 500}}
+    result = compare_snapshots(before, after)
+    assert result["duplicates"][0]["executions"] == [["first", "hive-one"], ["second", "hive-one"]]
+    assert result["dead_grew"][0]["new"] == ["new-dead"]
+    uncertain = copy.deepcopy(before)
+    uncertain["starts"] = copy.deepcopy(after["starts"])
+    assert compare_snapshots(before, uncertain)["unproven"]
+    assert compare_snapshots(uncertain, after)["duplicates"]
+
+
+@pytest.mark.feature("drill-work-ledger")
+@pytest.mark.parametrize("changed", [None, 250])
+def test_offered_start_requires_its_own_known_stable_time(changed: int | None) -> None:
+    before = timed_snapshot()
+    before["work"] = [work_row({"kind": "spoke-pending", "generation": 4, "changed_ms": 50})]
+    after = copy.deepcopy(before)
+    after["work"] = []
+    after["starts"] = [{**started(), "changed_ms": changed}]
+    result = compare_snapshots(before, after)
+    assert result["present"] == [] and result["settled"] == []
+    assert result["unproven"][0]["kind"] == "spoke-pending"
+
+
+@pytest.mark.feature("drill-work-ledger")
+@pytest.mark.parametrize("claim_time", ["2026-12-30T01:10:00Z", "unknown"])
+def test_claim_provenance_includes_backup_owner_and_generation(tmp_path: Path, claim_time: str) -> None:
+    module = importlib.import_module("scripts.drills.work_backups")
+    key = f"{work_sources.PREFIX}:drill:claim:task-one"
+    content = record(key, {"t": "string", "x": 0, "v": "new-owner"})
+    content += record(key + ":generation", {"t": "string", "x": 0, "v": "2"})
+    content = content.replace(b"2026-12-30T01:00:00Z", claim_time.encode())
+    store = module.RecordsSet(made_set(tmp_path, content))
+    token = work_sources.TIMESTAMPS.set(True)
+    try:
+        [row], _ = work_sources.redis_tasks(
+            store,
+            "drill",
+            [
+                {
+                    "id": "task-one",
+                    "state": "claimed",
+                    "claimed_by": "old-owner",
+                    "claim_generation": 1,
+                    "updated_at": "2026-12-30T00:30:00Z",
+                }
+            ],
+        )
+    finally:
+        work_sources.TIMESTAMPS.reset(token)
+    assert row["owner"] == "new-owner" and row["generation"] == 2
+    assert row["changed_ms"] == module.milliseconds(claim_time)
+
+
+@pytest.mark.feature("drill-work-ledger")
+@pytest.mark.parametrize("changed", [None, 250])
+def test_exit_normalization_preserves_uncertain_open_work(changed: int | None) -> None:
+    before = timed_snapshot()
+    before["work"][0].update(kind="live-execution", execution="running", generation=2)
+    token = work_sources.TIMESTAMPS.set(True)
+    try:
+        work_sources.settle_exited(
+            before["work"],
+            [{"type": "execution.exited", "swarm": "drill", "key": "running", "version": 2, "changed_ms": changed}],
+        )
+    finally:
+        work_sources.TIMESTAMPS.reset(token)
+    result = compare_snapshots(before, copy.deepcopy(before))
+    assert result["unproven"][0]["key"] == "named-item"
+    assert not result["lost"] and not result["settled"]
