@@ -5,6 +5,7 @@
   "behaviour": "Disabled hive terminals recover only when their own address answers. Live pod heartbeats report explicit chart targets; the watcher adds ordinal entries with existing trusted keys of that same hive, never unknown keys, and retires a legacy terminal only after a live pod terminal answers. Removed hives, unrelated machines, running panes and short outages retain their protection.",
   "seam": "operator Service run_pass through hive_lifecycle.reconcile and restore, registry.join, daemon.beat and machine.pod_target",
   "tests": [
+    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_legacy_retirement_without_live_pod_targets_runs_no_herdr_command",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_live_heartbeat_does_not_enable_a_disabled_unreachable_address",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_only_the_disabled_pod_whose_own_address_answers_is_enabled",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_live_pod_addresses_are_discovered_once_with_the_same_hives_trusted_key",

@@ -1024,6 +1024,26 @@ def test_the_old_terminal_is_retired_only_after_a_live_pod_address_answers(tmp_p
 
 
 @pytest.mark.feature("herdr-follows-hive-pods")
+@pytest.mark.parametrize("has_live_hive", [False, True])
+@pytest.mark.parametrize("target", [None, "", "invalid"])
+def test_legacy_retirement_without_live_pod_targets_runs_no_herdr_command(
+    tmp_path: Path, has_live_hive: bool, target: str | None
+) -> None:
+    from subprocess import CompletedProcess
+    from unittest.mock import Mock
+
+    from scripts.swarm_v2.herdr import hive_lifecycle
+
+    _, _, store = setup(tmp_path, NOW)
+    hive = registry.hives(store.redis)[0]
+    hive["members"] = {"worker-0": {"heartbeat_at": NOW, "terminal_target": target}}
+    run = Mock(return_value=CompletedProcess([], 0, "[]", ""))
+
+    assert hive_lifecycle.retire_legacy({LABEL: hive} if has_live_hive else {}, {}, {}, {}, run, NOW) == []
+    run.assert_not_called()
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
 def test_a_removed_hive_is_not_discovered_again_from_live_pod_reports(tmp_path: Path) -> None:
     service, client, store = setup(tmp_path, NOW)
     reported_pods(store)
