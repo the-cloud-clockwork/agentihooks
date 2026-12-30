@@ -93,6 +93,47 @@ spec:
 EOF
 kubectl -n hive-proof apply -f "$proof/records.yaml"
 kubectl -n hive-proof rollout status deployment/proof-records --timeout=90s
+cat > "$proof/seed.py" <<'PY'
+import time
+from scripts.hive import registry
+from scripts.swarm.store import SwarmConfig, connect
+
+store = connect()
+store.create(SwarmConfig('herdr-proof', 'github.com/example/proof', 0, 0))
+registry.register(store.redis, 'proof-hive-id', 'proof-hive', [])
+registry.join(store.redis, 'proof-hive-id', 'proof-worker-0', int(time.time() * 1000),
+    started=True, target='ssh://worker@proof-agentihooks-swarm-worker-hive.hive-proof.svc:2222')
+PY
+kubectl -n hive-proof create configmap proof-seed --from-file="$proof/seed.py"
+cat <<EOF | kubectl -n hive-proof apply -f -
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: proof-seed
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: $image
+          imagePullPolicy: Never
+          command: [/opt/venv/bin/python, /run/proof/seed.py]
+          env:
+            - {name: AGENTIHOOKS_SWARM_STORE, value: records}
+            - name: AGENTIHOOKS_STATE_BUS_URL
+              valueFrom:
+                secretKeyRef: {name: proof-store, key: url}
+          volumeMounts:
+            - {name: script, mountPath: /run/proof, readOnly: true}
+      volumes:
+        - {name: script, configMap: {name: proof-seed}}
+EOF
+kubectl -n hive-proof wait --for=condition=complete job/proof-seed --timeout=60s || {
+  kubectl -n hive-proof logs job/proof-seed || true
+  exit 1
+}
 cat > "$proof/sshd_config" <<'EOF'
 Port 2222
 ListenAddress 0.0.0.0
@@ -157,13 +198,15 @@ def ssh(host: str, identity: str, hosts: str, command: str) -> subprocess.Comple
         '-o', f'UserKnownHostsFile={home / hosts}', '-o', 'ConnectTimeout=5', f'worker@{host}', command],
         text=True, capture_output=True, timeout=40, check=False)
 
-command = "python -c 'import os; from scripts.herdr_host import server_running; assert server_running(dict(os.environ))'"
+command = 'herdr --session default status server --json'
 for attempt in range(20):
     ready = ssh(helper, 'operator', 'helper_known_hosts', command)
     if ready.returncode == 0:
         break
     time.sleep(2)
 assert ready.returncode == 0, ready.stderr
+workspaces = ssh(helper, 'operator', 'helper_known_hosts', 'herdr --session default workspace list')
+assert workspaces.returncode == 0 and 'proof-hive' in workspaces.stdout, workspaces.stdout + workspaces.stderr
 target = f'ssh -F /dev/null -i /home/worker/.ssh/worker_key -p 2222 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/home/worker/.ssh/known_hosts worker@{worker} true'
 routed = ssh(helper, 'operator', 'helper_known_hosts', target)
 assert routed.returncode == 0, routed.stderr
