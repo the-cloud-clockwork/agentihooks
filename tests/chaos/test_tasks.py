@@ -1,7 +1,11 @@
 import json
 from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
+import fakeredis
 import pytest
 
 from tests.chaos import gate, tasks
@@ -150,3 +154,47 @@ def test_history_skips_a_journal_line_cut_off_mid_write(tmp_path: Path) -> None:
     found = tasks.history(path, ["t1"], cut_at_ms=0)
 
     assert found["t1"]["successors_after_the_cut"] == 1
+
+
+@pytest.mark.feature("power-cut-plays-interrupted-tasks")
+@pytest.mark.parametrize("identity", [None, "false"])
+def test_the_tasks_report_proves_its_own_agents_gone_after_the_cut(
+    monkeypatch: pytest.MonkeyPatch, identity: str | None
+) -> None:
+    from scripts.hive import pod_identity, reports
+    from scripts.swarm.store import AgentRecord
+
+    if identity is None:
+        monkeypatch.delenv(pod_identity.SETTING, raising=False)
+    else:
+        monkeypatch.setenv(pod_identity.SETTING, identity)
+    monkeypatch.setenv("HOSTNAME", "chaos-pod")
+    monkeypatch.setattr(tasks, "now_ms", lambda: CUT + 2_000)
+    store = SimpleNamespace(redis=fakeredis.FakeRedis(decode_responses=True))
+    runtime = Mock(spec=tasks.StandIn)
+    runtime.names.return_value = ["original"]
+    runtime.panes.return_value = ["original-pane"]
+    runtime.admitted.return_value = {}
+    agent = AgentRecord(
+        "original",
+        tasks.LANE,
+        "t1",
+        hive="chaos-hive",
+        member=pod_identity.name(),
+        pane_id="original-pane",
+        launched_at=CUT - 1_000,
+    )
+    observed = reports.Reports(store.redis)
+
+    def beat(started_at: int) -> None:
+        stopping = Event()
+        monkeypatch.setattr(stopping, "wait", lambda _: stopping.set())
+        tasks._beat_report(store, "chaos-hive", runtime, started_at, stopping)
+
+    beat(CUT - 2_000)
+    assert not observed.gone(agent)
+
+    runtime.names.return_value = []
+    runtime.panes.return_value = []
+    beat(CUT + 1_000)
+    assert observed.gone(agent)
