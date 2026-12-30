@@ -117,6 +117,10 @@
     "tests/drills/test_work_backups.py::test_mixed_compare_refuses_one_sided_or_invalid_reading_times",
     "tests/drills/test_work_backups.py::test_unproven_cli_cannot_report_success",
     "tests/drills/test_work_backups.py::test_mixed_snapshot_reads_heavy_sources_only_from_the_set",
-    "tests/drills/test_work_backups.py::test_batch_reads_keep_broker_change_times_without_additional_requests"
+    "tests/drills/test_work_backups.py::test_batch_reads_keep_broker_change_times_without_additional_requests",
+    "tests/drills/test_work_backups.py::test_after_readings_can_prove_new_faults_and_confirm_an_older_unproven_copy",
+    "tests/drills/test_work_backups.py::test_offered_start_requires_its_own_known_stable_time",
+    "tests/drills/test_work_backups.py::test_claim_provenance_includes_backup_owner_and_generation",
+    "tests/drills/test_work_backups.py::test_exit_normalization_preserves_uncertain_open_work"
   ]
 }
