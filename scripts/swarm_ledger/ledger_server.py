@@ -1338,7 +1338,10 @@ def start_server(compose: bool) -> bool:
     return True
 
 
-def ensure():
+def ensure() -> None:
+    if ledger_link.remote():
+        print(ledger_link.base())
+        return
     deadline = time.monotonic() + wait_for(core.LEDGER_DIR)
     compose = server_compose.used(core.LEDGER_DIR)
     started = False
@@ -1382,6 +1385,8 @@ def recorded_pid() -> str:
 
 
 def reload(wait: float = RELOAD_WAIT_S) -> str | None:
+    if ledger_link.remote():
+        return ensure()
     if server_compose.used(core.LEDGER_DIR) and (error := server_compose.start(core.LEDGER_DIR)):
         sys.exit(f"could not start the ledger service: {error}")
     if not server_process_alive():

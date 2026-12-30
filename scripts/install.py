@@ -2349,6 +2349,11 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     print()
     runtime_env.seed(_seed_user_env_file, _ENV_FILE_DST, rendered)
 
+    from hooks.lifecycle.ledger_servers import retire_hosted
+
+    for retired in retire_hosted(Path.home(), {**rendered.get("env", {}), **os.environ}):
+        _cprint(f"  {retired}")
+
     _register_target_global(persisted_profile, settings_profile=settings_profile_name, target=install_target)
 
     # --- 12b. Target-specific ledger reconcile + snapshot ---

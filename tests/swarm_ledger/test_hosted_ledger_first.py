@@ -73,18 +73,18 @@ def test_a_workstation_agent_resolves_the_answering_hosted_ledger_first(answerin
     assert ledger_link.remote(environ)
 
 
-def test_a_workstation_agent_falls_back_to_the_workstation_server_when_the_hosted_one_does_not_answer(silent):
+def test_a_workstation_agent_keeps_the_hosted_ledger_when_it_does_not_answer(silent: str) -> None:
     environ = workstation(**TOKEN, **{hosted_probe.HOSTED_ENV: silent})
 
-    assert ledger_link.base(environ) == WORKSTATION
-    assert not ledger_link.remote(environ)
+    assert ledger_link.base(environ) == silent
+    assert ledger_link.remote(environ)
 
 
-def test_a_session_without_a_hosted_credential_keeps_the_workstation_server(answering):
+def test_a_session_without_a_hosted_credential_keeps_the_hosted_address(answering: str) -> None:
     environ = workstation(**{hosted_probe.HOSTED_ENV: answering})
 
-    assert ledger_link.base(environ) == WORKSTATION
-    assert not ledger_link.remote(environ)
+    assert ledger_link.base(environ) == answering
+    assert ledger_link.remote(environ)
 
 
 def test_a_hive_agent_resolves_the_hosted_ledger_before_its_swarm_address(answering, silent):
@@ -94,7 +94,7 @@ def test_a_hive_agent_resolves_the_hosted_ledger_before_its_swarm_address(answer
     assert ledger_link.remote(environ)
 
 
-def test_a_hive_agent_falls_back_to_its_swarm_address_when_the_hosted_ledger_does_not_answer(silent):
+def test_a_hive_agent_keeps_the_hosted_address_when_the_ledger_does_not_answer(silent: str) -> None:
     environ = {
         **HIVE,
         "AGENTIHOOKS_DEPLOYMENT": "distributed",
@@ -102,7 +102,7 @@ def test_a_hive_agent_falls_back_to_its_swarm_address_when_the_hosted_ledger_doe
         hosted_probe.HOSTED_ENV: silent,
     }
 
-    assert ledger_link.base(environ) == "https://workstation.example"
+    assert ledger_link.base(environ) == silent
 
 
 def test_the_workstation_tick_binds_the_hosted_secret_so_launches_carry_hosted_tokens(monkeypatch):

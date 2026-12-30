@@ -109,9 +109,10 @@ do not implement the plan in this session. Planner seats get no directive.
 
 ## Swarms and ledgers
 
-A swarm runs Claude and Codex agents over the tasks of a swarm ledger, one
-record in `~/development-ledger/ledgers.sqlite3` read and written only through
-`agentihooks ledger` and the ledger server (page http://127.0.0.1:8765/<slug>).
+A swarm runs Claude and Codex agents over tasks in its configured ledger store.
+Read with `agentihooks ledger` and write with `agentihooks api`. `agentihooks swarm <slug> url`
+prints its page. Hosted machines start no local fallback; only standalone installations keep their own
+ledger in `~/development-ledger/ledgers.sqlite3` and page on port 8765.
 
 | Trigger | Action |
 |---|---|

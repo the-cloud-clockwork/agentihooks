@@ -2,6 +2,7 @@ import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import Mock
 
 import pytest
@@ -22,7 +23,7 @@ def machine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         "LEDGER_URL",
         "SWARM_URL",
         "LEDGER_AUTOSTART",
-        "AGENTIHOOKS_PROOF_OWN_LEDGER",
+        "AGENTIHOOKS_PROOF_LEDGER",
     ):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
@@ -63,12 +64,20 @@ def test_every_hosted_start_and_repair_entry_point_leaves_local_services_absent(
     ledger_hook.serve_ledgers()
     ledger_server.ensure()
     assert capsys.readouterr().out.strip() == HOSTED
-    assert ledger_watchdog.relaunch(SimpleNamespace(run=launch, folder=machine), ["server"], "--ensure") == ""
+    ledger_server.reload()
+    assert capsys.readouterr().out.strip() == HOSTED
+    assert (
+        ledger_watchdog.relaunch(
+            cast(ledger_watchdog.Host, SimpleNamespace(run=launch, folder=machine)), ["server"], "--ensure"
+        )
+        == ""
+    )
     assert server_compose.start(machine, run=launch) == ""
     assert (
         "hosted"
         in interventions.restart_ledger_server(
-            SimpleNamespace(pidfile=machine / ".server.pid", code=machine), SimpleNamespace()
+            interventions.Context(None, None, "watched", "doctor", pidfile=machine / ".server.pid", code=machine),
+            SimpleNamespace(),
         ).lower()
     )
     probe.assert_not_called()
@@ -111,3 +120,17 @@ def test_install_retires_only_hosted_ledger_containers_and_preserves_data(
         removals = [call.args[0] for call in run.call_args_list if "rm" in call.args[0]]
         assert removals == [["docker", "container", "rm", "--force", "one", "two", "three", "four"]]
         assert all("--volumes" not in call.args[0] and "-v" not in call.args[0] for call in run.call_args_list)
+
+
+@pytest.mark.feature("hosted-machines-have-no-local-ledger")
+def test_a_hosted_init_never_starts_a_local_stack(machine: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    from scripts.swarm import stack_init
+
+    monkeypatch.setenv(hosted_probe.HOSTED_ENV, HOSTED)
+    run = Mock(side_effect=AssertionError("hosted init launched a local stack"))
+    out = io.StringIO()
+    assert stack_init.init([], os.environ, run, Mock(), out, "my-swarm") == 0
+    assert f"{HOSTED}/my-swarm" in out.getvalue()
+    run.assert_not_called()

@@ -33,8 +33,8 @@ class Cleartext(SystemExit):
     pass
 
 
-def base(environ=os.environ, slug="") -> str:
-    if selected := hosted_probe.hosted(environ):
+def base(environ: Mapping[str, str] = os.environ, slug: str = "") -> str:
+    if selected := hosted_probe.address(environ):
         return selected
     if remote(environ, slug):
         url = environ.get("SWARM_URL") or environ.get("LEDGER_URL")
@@ -121,14 +121,16 @@ def urlopen(request: urllib.request.Request, timeout: float, environ=os.environ)
     return urllib.request.urlopen(request, timeout=timeout, **transport(environ))
 
 
-def remote(environ=os.environ, slug="") -> bool:
+def remote(environ: Mapping[str, str] = os.environ, slug: str = "") -> bool:
     return bool(
-        hosted_probe.hosted(environ)
+        hosted_probe.address(environ)
         or (environ.get("SWARM_URL") if not slug or environ.get("AGENTIHOOKS_SWARM", slug) == slug else "")
     ) or not local_mode(environ)
 
 
-def local_mode(environ=os.environ) -> bool:
+def local_mode(environ: Mapping[str, str] = os.environ) -> bool:
+    if hosted_probe.address(environ):
+        return False
     mode = environ.get("AGENTIHOOKS_DEPLOYMENT")
     return not environ.get("LEDGER_URL") if mode is None else mode == "local"
 
