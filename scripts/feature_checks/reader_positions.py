@@ -3,13 +3,14 @@ from types import SimpleNamespace
 from typing import Any
 
 from scripts.events.bus import StateStore
+from scripts.feature_checks.hub_retire_refused import Readers
 from scripts.swarm.naming import build
 
 READER = "hub-position-proof"
 FLOOR = 9
 
 
-class Server:
+class Server(Readers):
     _prefix = "$JS.API"
 
     def __init__(self) -> None:

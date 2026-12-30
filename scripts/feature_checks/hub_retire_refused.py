@@ -6,7 +6,7 @@ import io
 import threading
 from contextlib import redirect_stderr
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Protocol
 from unittest.mock import patch
 
 RUNNING, STOPPED, READER = "probe-running", "probe-stopped", "hub-probe"
@@ -14,7 +14,15 @@ HELD_S = 5
 FLOOR = 41
 
 
-class Server:
+class Readers(Protocol):
+    async def stream_info(self, name: str) -> Any: ...
+
+    async def consumer_info(self, stream: str, name: str) -> Any: ...
+
+    async def delete_consumer(self, stream: str, name: str) -> bool: ...
+
+
+class Server(Readers):
     """The readers of one stopped swarm, whose delete waits for the round and is refused until it is granted."""
 
     _prefix = "$JS.API"
