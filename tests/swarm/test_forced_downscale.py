@@ -1,0 +1,175 @@
+import json
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from scripts.hive import lanes
+from scripts.inbox.store import InboxStore
+from scripts.swarm import cli, master_retire
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
+from tests.store_double import StoreDouble
+from tests.swarm import test_cli
+from tests.swarm.test_tick import FakeLedger, FakeRuntime
+
+env = test_cli.env
+pytestmark = [pytest.mark.unit, pytest.mark.feature("forced-downscale")]
+SLUG = "sw"
+NOW = 1_800_000_000_000
+
+
+def seeded() -> tuple[RedisStore, FakeLedger, FakeRuntime]:
+    store = RedisStore(StoreDouble())
+    store.create(SwarmConfig(SLUG, "/repo", max_agents=5))
+    records = [AgentRecord(f"engineer-{n}", "eng", f"t{n}", started_at=n, seat=f"eng-{n}@sw") for n in range(5)]
+    ledger = FakeLedger([{"id": a.task, "state": "claimed", "claimed_by": a.name, "rank": "normal"} for a in records])
+    runtime = FakeRuntime()
+    for agent in records:
+        store.put_agent(SLUG, agent)
+        runtime.live.add(agent.name)
+    return store, ledger, runtime
+
+
+def asks(store: RedisStore) -> list[Any]:
+    inbox = InboxStore(store.redis)
+    return [item for agent in store.agents(SLUG) for item in inbox.list(agent.name) if "Handoff v2" in item.text]
+
+
+def test_plain_command_changes_only_the_cap(
+    env: Any, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _, _ = env
+    store.create(SwarmConfig(SLUG, "/repo", max_agents=5))
+    monkeypatch.setattr(cli, "_master_or_operator", lambda *a, **kw: "operator")
+    assert cli.main([SLUG, "downscale", "2"]) == 0
+    assert store.config(SLUG).max_agents == 2
+    assert json.loads(capsys.readouterr().out)["asked"] == []
+    assert not master_retire.asked(store, SLUG, [a.name for a in store.agents(SLUG)])
+
+
+@pytest.mark.parametrize("caller", ["operator", "master@1", "slave@1"])
+def test_authorized_command_reports_exactly_three_departures(
+    env: Any, caller: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, _ = seeded()
+    monkeypatch.setattr(cli, "_master_or_operator", lambda *a, **kw: caller)
+    monkeypatch.setattr(downscale.slave_seats, "check_lane_setter", lambda *a: None)
+    monkeypatch.setattr(downscale, "LedgerClient", lambda: ledger)
+    downscale.command(store, SimpleNamespace(slug=SLUG, name=caller, number=2, force=True))
+    found = json.loads(capsys.readouterr().out)
+    assert found["asked"] == ["engineer-4", "engineer-3", "engineer-2"]
+    assert downscale.report(store, SLUG)["remaining"] == 3
+    assert len(asks(store)) == 3
+
+
+def test_unauthorized_caller_cannot_change_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import downscale
+
+    store, _, _ = seeded()
+    monkeypatch.setattr(cli, "_master_or_operator", lambda *a, **kw: (_ for _ in ()).throw(SwarmError("refused")))
+    with pytest.raises(SwarmError, match="refused"):
+        downscale.command(store, SimpleNamespace(slug=SLUG, name="engineer-0", number=2, force=True))
+    assert store.config(SLUG).max_agents == 5
+    assert not asks(store)
+
+
+def test_waiting_then_rank_then_newest_with_experts_last(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, _ = seeded()
+    ledger.rows["t0"]["rank"] = "urgent"
+    ledger.rows["t1"]["rank"] = "low"
+    store.put_agent(SLUG, replace(store.agents_named(SLUG, ["engineer-4"])[0], lane="expert"))
+    monkeypatch.setattr(downscale, "waiting", lambda *a: frozenset({"engineer-0"}))
+    selected = downscale.select(store, SLUG, ledger.state(SLUG), NOW)
+    assert [a.name for a in selected] == ["engineer-0", "engineer-1", "engineer-3", "engineer-2", "engineer-4"]
+
+
+def test_front_door_and_its_slave_are_counted_but_not_selected() -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, _ = seeded()
+    store.put_agent(SLUG, AgentRecord("master@1", "master", "", seat="master@sw"))
+    store.put_agent(SLUG, AgentRecord("slave@1", "slave", "", seat="slave@sw"))
+    assert lanes.swarm_room(store, SLUG, None)[0] == 7
+    assert {a.lane for a in downscale.select(store, SLUG, ledger.state(SLUG), NOW)} == {"eng"}
+
+
+def test_pending_successor_counts_but_is_never_selected(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, _ = seeded()
+    monkeypatch.setattr(lanes.time, "time", lambda: NOW / 1000)
+    store.redis.hset(store.key(SLUG, "successor-admission:total"), "future", NOW)
+    store.update(SLUG, max_agents=2)
+    downscale.start(store, SLUG, 2, NOW)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW)
+    assert downscale.report(store, SLUG)["remaining"] == 4
+    assert len(asks(store)) == 4
+    assert all(item.recipient != "future" for item in asks(store))
+
+
+def test_two_ticks_ask_once_and_a_raised_cap_cancels_the_requests() -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, _ = seeded()
+    store.update(SLUG, max_agents=2)
+    downscale.start(store, SLUG, 2, NOW)
+    for at in (NOW, NOW + 1):
+        downscale.reconcile(store, SLUG, ledger.state(SLUG), at)
+    assert len(asks(store)) == 3
+    store.update(SLUG, max_agents=3)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW + 2)
+    assert downscale.report(store, SLUG)["remaining"] == 0
+    assert not master_retire.asked(store, SLUG, [a.name for a in store.agents(SLUG)])
+
+
+def test_natural_departures_cancel_unneeded_requests() -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, _ = seeded()
+    store.update(SLUG, max_agents=2)
+    downscale.start(store, SLUG, 2, NOW)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW)
+    for name in ("engineer-0", "engineer-1", "engineer-2"):
+        store.drop_agent(SLUG, name)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW + 1)
+    assert downscale.report(store, SLUG)["remaining"] == 0
+    assert not master_retire.asked(store, SLUG, [a.name for a in store.agents(SLUG)])
+
+
+def test_deadline_keeps_worktree_and_stores_recovery_before_retirement(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, runtime = seeded()
+    store.update(SLUG, max_agents=4)
+    downscale.start(store, SLUG, 4, NOW)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW)
+    kept: list[str] = []
+    monkeypatch.setattr(
+        downscale, "preserve", lambda s, slug, a: kept.append(a.name) or {"worktree": "/kept", "pushed": False}
+    )
+    downscale.run(store, SLUG, ledger.state(SLUG), NOW + 25 * 60_000 - 1, ledger, runtime)
+    assert not runtime.killed
+    downscale.run(store, SLUG, ledger.state(SLUG), NOW + 25 * 60_000, ledger, runtime)
+    assert kept == ["engineer-4"]
+    assert runtime.killed == ["engineer-4"]
+    assert "runtime" in store.handoff(SLUG, "t4").lower()
+    assert "kept" in store.handoff(SLUG, "t4")
+    assert ledger.rows["t4"]["state"] == "open"
+
+
+def test_unproven_preservation_does_not_end_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, runtime = seeded()
+    store.update(SLUG, max_agents=4)
+    downscale.start(store, SLUG, 4, NOW)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW)
+    monkeypatch.setattr(downscale, "preserve", lambda *a: {})
+    downscale.run(store, SLUG, ledger.state(SLUG), NOW + 25 * 60_000, ledger, runtime)
+    assert not runtime.killed
+    assert len(store.agents(SLUG)) == 5
