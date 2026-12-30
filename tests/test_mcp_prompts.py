@@ -24,7 +24,7 @@ def network(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-def workflow_home(root: Path, label: str = "caller") -> Path:
+def workflow_home(root: Path, label: str = "caller", *, connectors: tuple[str, ...] = ()) -> Path:
     docs = {
         "CI-MANIFESTO#4.1": f"## 4.1 Release\n{label} release doctrine.\n",
         "DELIVERY-MANIFESTO#0": f"## 0 Delivery\n{label} delivery doctrine.\n",
@@ -37,7 +37,7 @@ def workflow_home(root: Path, label: str = "caller") -> Path:
     }
     assets = {key: {} for key in docs}
     assets["skill/handoff"] = {"templates/handoff.md": "# Existing handoff template\n"}
-    return write_home(root, docs, assets=assets)
+    return write_home(root, docs, assets=assets, connectors=connectors)
 
 
 def prompt_text(result: Any) -> str:
@@ -203,6 +203,65 @@ async def test_release_uses_the_header_helpers_actual_working_directory(
     assert "publish caller repository" in prompt_text(result)
     assert headers[_session.header("PWD")] == str(repo)
     assert headers["x-agentihooks-helper-pwd"] == str(repo)
+
+
+@pytest.mark.parametrize("operation", ["prompt", "get_prompt", "prompt_get", "project_rules_read"])
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_slot_helper_keeps_the_launch_repository_after_changing_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    import os
+    import subprocess
+    import sys
+
+    from hooks.mcp import build_server
+    from scripts.routing import claude_ai
+
+    home = workflow_home(tmp_path / "profile", connectors=("project-rules",))
+    (home / "CLAUDE.md").write_text("# Profile without repository release instructions\n")
+    repo = tmp_path / "repository"
+    rules = repo / ".claude" / "rules"
+    rules.mkdir(parents=True)
+    (rules / "workflow.md").write_text("Use this repository's workflow.\n")
+    (repo / "CLAUDE.md").write_text("# Repository\n## Release dance\npublish caller repository\n")
+    slot = tmp_path / "slot"
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(claude_ai.login, "numbers", lambda: [1])
+    monkeypatch.setattr(claude_ai.login, "home", lambda number: slot)
+    monkeypatch.setattr(claude_ai, "_home", lambda environ, number: home)
+    child = claude_ai.session(
+        {
+            "HOME": str(tmp_path),
+            "AGENTIHOOKS_HOME": str(tmp_path),
+            "PATH": os.defpath,
+            "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+            "PWD": str(home),
+            "AGENTIHOOKS_CALLER_CWD": str(home),
+        },
+        slot,
+        home.name,
+    )
+    child["PWD"] = str(home)
+    done = subprocess.run(
+        [sys.executable, "-m", "hooks.mcp", "--headers"],
+        cwd=home,
+        env=child,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    headers = json.loads(done.stdout)
+    async with caller(build_server(["doctrine", "disclosure"]), home, sent=headers) as client:
+        if operation == "prompt":
+            assert "publish caller repository" in prompt_text(await client.get_prompt("release_dance"))
+        elif operation == "project_rules_read":
+            assert await reply(client, operation) == {"success": True, "rules": ["workflow.md"]}
+            assert (await reply(client, operation, name="workflow.md"))["text"] == "Use this repository's workflow.\n"
+        else:
+            assert "publish caller repository" in str(await client.call_tool(operation, {"name": "release_dance"}))
+    assert headers[_session.header("PWD")] == str(repo)
+    assert headers["x-agentihooks-helper-pwd"] == str(home)
 
 
 @pytest.mark.parametrize("directory", [None, "${PWD:-}"])

@@ -14,6 +14,7 @@
     "tests/test_mcp_prompts.py::test_workflows_keep_callers_separate",
     "tests/test_mcp_prompts.py::test_release_requires_repository_release_instructions",
     "tests/test_mcp_prompts.py::test_release_uses_the_header_helpers_actual_working_directory",
+    "tests/test_mcp_prompts.py::test_slot_helper_keeps_the_launch_repository_after_changing_directory",
     "tests/test_mcp_prompts.py::test_release_without_a_caller_directory_reports_the_missing_context",
     "tests/test_mcp_prompts.py::test_release_error_identifies_the_read_file_and_directory_source",
     "tests/test_mcp_prompts.py::test_release_error_identifies_the_dedicated_process_directory",

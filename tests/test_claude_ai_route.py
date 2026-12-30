@@ -123,6 +123,7 @@ def test_slot_exec_sets_pwd_to_the_repository_without_changing_login_homes(
     child = executed[0][2]
     assert checked
     assert child["PWD"] == str(repo)
+    assert child["AGENTIHOOKS_CALLER_CWD"] == str(repo)
     assert Path(child["CLAUDE_CONFIG_DIR"]) != repo
     assert child[claude_ai.STORE] == str(login.home(1))
     assert environ.get("PWD") == (str(rendered) if inherited_directory else None)
