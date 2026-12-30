@@ -1,0 +1,20 @@
+rules:
+  - id: feature-start-trigger-block-names-no-digest
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The trigger block of a start names matchers and document and no digest: the hook tells the digest
+      at the tool call. Do not write the digest into a line of trigger_text; with the digests the trigger
+      text of a start stood at 1,637 to 1,908 characters against a line of 2,000 and the plan's own trigger
+      entries did not fit, counted on 2026-12-30.
+    patterns:
+      - pattern-inside: |
+          def trigger_text(...):
+              ...
+      - pattern-either:
+          - pattern: f"...{digest}..."
+          - pattern: $LINE + $SEP + digest
+    paths:
+      include:
+        - /scripts/profiles/doctrine.py
+        - start-trigger-block-names-no-digest.test.py
