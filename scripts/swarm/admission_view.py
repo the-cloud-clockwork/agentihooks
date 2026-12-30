@@ -227,9 +227,11 @@ class Narrow:
         rows = self._rows(slug, wanted, EVIDENCE_ROWS, fields=RELATED_FIELDS)
         return {row["id"]: row for row in rows}
 
-    def _rows(self, slug: str, ids: Sequence[str], size: int, **filters: Any) -> list[dict[str, Any]]:
+    def _rows(
+        self, slug: str, ids: Sequence[str], size: int, fields: Sequence[str], **filters: Any
+    ) -> list[dict[str, Any]]:
         def read(group: tuple[str, ...]) -> list[dict[str, Any]]:
-            found: list[dict[str, Any]] = self._ledger.tasks_where(slug, ids=group, **filters)
+            found: list[dict[str, Any]] = self._ledger.tasks_where(slug, ids=list(group), fields=fields, **filters)
             return found
 
         return [row for found in in_groups(read, ids, size) for row in found]
