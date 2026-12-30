@@ -29,9 +29,10 @@ def test_fresh_hook_cost_replay() -> None:
     assert all(row["cpu_seconds"] > 0 and row["wall_seconds"] > 0 for row in report["runs"])
     assert all(row["exit_code"] == 0 for row in report["runs"]), report["failures"]
     assert all(row["exit_code"] == 2 for row in report["refusals"]), report["refusals"]
-    assert len(report["refusals"]) == 4
+    assert len(report["refusals"]) == 6
+    reasons = {"credential": "reading .env", "protected-push": "main/master", "first-read": "seat brief"}
     for row in report["refusals"]:
-        expected_reason = "reading .env" if row["refusal"] == "credential" else "main/master"
+        expected_reason = reasons[row["refusal"]]
         assert expected_reason in row.get("diagnostic", ""), row
     assert {tuple(key) for key in report["function_groups"]} == {key[:3] for key in expected}
     assert (folder / "functions.tsv").is_file()

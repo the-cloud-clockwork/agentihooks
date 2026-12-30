@@ -146,6 +146,27 @@ def environment(home: Path, target: str) -> dict[str, str]:
     return env
 
 
+def prepare_brief(session: str) -> None:
+    import contextlib
+    import io
+
+    from scripts.gates.first_read import mark
+    from scripts.seat_brief import main
+
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+        code = main(["brief"])
+    assert code == 0, output.getvalue()
+    mark(
+        {
+            "session_id": session,
+            "tool_name": "Bash",
+            "tool_input": {"command": "agentihooks seat brief"},
+            "tool_response": {"stdout": output.getvalue(), "exit_code": code},
+        }
+    )
+
+
 def run_one(
     folder: Path,
     target: str,
@@ -162,6 +183,14 @@ def run_one(
     if setup is not None:
         env.update(store_settings(setup["url"]))
         env.update(AGENTIHOOKS_SWARM=setup["slug"], AGENTIHOOKS_AGENT_NAME=setup["agents"][index])
+    if event == "PreToolUse" and refusal != "first-read":
+        subprocess.run(
+            [sys.executable, "-m", "tests.performance.hook_cost_probe", "brief", name],
+            cwd=ROOT,
+            env=env,
+            check=True,
+            timeout=30,
+        )
     workspace = home / "workspace"
     workspace.mkdir(exist_ok=True)
     transcript = home / "transcript.jsonl"
@@ -379,7 +408,7 @@ def measured_replay(folder: Path, setup: dict[str, Any]) -> dict[str, Any]:
     refusals = [
         run_one(folder, target, "PreToolUse", (1, 0), True, refusal, setup)
         for target in ("claude", "codex")
-        for refusal in ("credential", "protected-push")
+        for refusal in ("credential", "protected-push", "first-read")
     ]
     report = {
         "events": list(EVENTS),
@@ -399,5 +428,7 @@ def measured_replay(folder: Path, setup: dict[str, Any]) -> dict[str, Any]:
 if __name__ == "__main__":
     if sys.argv[1] == "seed":
         seed(Path(sys.argv[2]), sys.argv[3])
+    elif sys.argv[1] == "brief":
+        prepare_brief(sys.argv[2])
     else:
         probe(Path(sys.argv[1]), bool(int(sys.argv[2])))
