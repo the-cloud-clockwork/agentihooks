@@ -1198,7 +1198,7 @@ class HerdrRuntime:
         )
         return self._launch(config, naming.OPERATOR, "", name, [*argv, "--", *model])
 
-    def _account_launch(self, config, lane, task, name, argv):
+    def _account_launch(self, config: Any, lane: str, task: dict[str, Any], name: str, argv: list[str]) -> Placed:
         if task.get("account_slot_hive"):
             from scripts.hive.account_slots import EXECUTION_ENV, HIVE_ENV, OWNER_ENV
 

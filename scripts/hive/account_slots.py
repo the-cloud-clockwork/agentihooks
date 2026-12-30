@@ -99,6 +99,20 @@ def _slot_allowed(value: dict[str, Any], cap: int, master: bool, previous: str, 
     return cap > 0 and _used(value) - credit < cap
 
 
+def _holder(holders: dict[str, Any], previous: str, credit: int, row: dict[str, Any], master: bool) -> dict[str, Any]:
+    if credit:
+        row["previous"] = previous
+        if previous in holders:
+            row["previous_holder"] = {
+                name: value
+                for name, value in holders.pop(previous).items()
+                if name in ("hive", pod_identity.FIELD, "expires_ms", "master")
+            }
+    if master:
+        row["master"] = True
+    return row
+
+
 class Slots:
     def __init__(
         self,
@@ -188,7 +202,12 @@ class Slots:
                     credit = int(_replacement(value, report, self.hive, harness, slot["account"], previous, master))
                 limit = max(cap, used + 1) if master and cap > 0 else cap
                 result = account_priority.judge(
-                    value, self.hive, execution, request, harness, slot["account"], limit, used, credit, now
+                    value,
+                    self.hive,
+                    execution,
+                    request,
+                    seat_priority.Room(f"account:{harness}:{slot['account']}", limit, used, credit),
+                    now,
                 )
                 if not result.allowed:
                     return False
@@ -204,19 +223,9 @@ class Slots:
                     return False
                 if holder:
                     return True
-                old = holders.get(previous)
-                row: dict[str, Any] = {**self._place(), "expires_ms": now + TTL_MS}
-                if credit:
-                    row["previous"] = previous
-                    if old:
-                        row["previous_holder"] = {
-                            key: value
-                            for key, value in holders.pop(previous).items()
-                            if key in ("hive", pod_identity.FIELD, "expires_ms", "master")
-                        }
-                if master:
-                    row["master"] = True
-                holders[execution] = row
+                holders[execution] = _holder(
+                    holders, previous, credit, {**self._place(), "expires_ms": now + TTL_MS}, master
+                )
                 return True
 
             if _change(self.bus.state("account-slots"), key(harness, slot["account"]), reserve):

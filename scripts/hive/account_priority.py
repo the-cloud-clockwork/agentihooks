@@ -22,14 +22,10 @@ def judge(
     hive: str,
     execution: str,
     request: p.Request,
-    harness: str,
-    account: str,
-    limit: int,
-    used: int,
-    own: int,
+    room: p.Room,
     now: int,
 ) -> p.Decision:
-    result = p.decide(request, p.Room(f"account:{harness}:{account}", limit, used, own, waits(value)))
+    result = p.decide(request, p.Room(room.resource, room.limit, room.taken, room.own, waits(value)))
     if not result.allowed:
         remember(value, hive, execution, request, result.reason, now)
     return result
