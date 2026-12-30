@@ -9,11 +9,13 @@ from scripts.swarm import fresh_proof
 pytestmark = pytest.mark.feature("install-profiles-once")
 
 
+@pytest.mark.feature("install-profiles-once")
 def test_install_profiles_once_is_registered_and_passes() -> None:
     assert "install-profiles-once" in fresh_proof.CHECKS
     assert fresh_proof.CHECKS["install-profiles-once"]()
 
 
+@pytest.mark.feature("install-profiles-once")
 @pytest.mark.parametrize("fault", ["duplicate", "freshness", "brain", "non-runtime"])
 def test_install_profiles_check_rejects_lost_behavior(tmp_path: Path, fault: str) -> None:
     from scripts.feature_checks import install_profiles
@@ -26,8 +28,7 @@ def test_install_profiles_check_rejects_lost_behavior(tmp_path: Path, fault: str
             "patch.object(reinstall, 'run_init', old_init).start()\n"
         ),
         "freshness": (
-            "from scripts.profiles import render\n"
-            "patch.object(render, '_claude_fresh', return_value=False).start()\n"
+            "from scripts.profiles import render\npatch.object(render, '_claude_fresh', return_value=False).start()\n"
         ),
         "brain": (
             "from contextlib import nullcontext\n"
@@ -35,14 +36,11 @@ def test_install_profiles_check_rejects_lost_behavior(tmp_path: Path, fault: str
             "patch.object(brain_server, 'install_answers', nullcontext).start()\n"
         ),
         "non-runtime": (
-            "from hooks.lifecycle import reinstall\n"
-            "patch.object(reinstall, '_acts_on', return_value=True).start()\n"
+            "from hooks.lifecycle import reinstall\npatch.object(reinstall, '_acts_on', return_value=True).start()\n"
         ),
     }
     code = (
-        "from unittest.mock import patch\n"
-        + plants[fault]
-        + "from pathlib import Path\n"
+        "from unittest.mock import patch\n" + plants[fault] + "from pathlib import Path\n"
         "from scripts.feature_checks.install_profiles import played\n"
         "result = played(Path.home())\n"
         "print('held' if result else 'refused')\n"
