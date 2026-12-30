@@ -331,7 +331,6 @@ def quiet(monkeypatch: pytest.MonkeyPatch) -> Any:
     return monkeypatch
 
 
-@pytest.mark.feature("connector-hook-host-only")
 @pytest.mark.feature("connector-blocks")
 @pytest.mark.parametrize("target", ["claude", "codex"])
 @pytest.mark.parametrize("enabled", [True, False])
