@@ -5,7 +5,7 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TypeGuard, TypedDict, cast
+from typing import Any, TypedDict, TypeGuard, cast
 from uuid import uuid4
 
 from hooks.proc import find
