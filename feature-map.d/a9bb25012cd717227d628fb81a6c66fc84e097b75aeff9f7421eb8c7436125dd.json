@@ -9,6 +9,9 @@
     "tests/test_mcp_config_export.py::test_the_command_args_and_env_come_back_from_each_format",
     "tests/test_mcp_config_export.py::test_the_cursor_link_carries_the_whole_entry",
     "tests/test_mcp_config_export.py::test_the_bridge_allows_plain_http_only_off_this_machine",
-    "tests/test_mcp_config_export.py::test_the_command_prints_the_registration_of_the_shared_server"
+    "tests/test_mcp_config_export.py::test_the_command_prints_the_registration_of_the_shared_server",
+    "tests/test_mcp_config_formats_check.py::test_registered_check_exercises_all_five_public_formats",
+    "tests/test_mcp_config_formats_check.py::test_a_format_that_loses_registration_fields_fails",
+    "tests/test_mcp_config_formats_check.py::test_a_lost_public_command_fails"
   ]
 }

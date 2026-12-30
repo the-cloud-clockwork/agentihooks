@@ -17,7 +17,6 @@ DELEGATED_CLIS = {
     "plan": "scripts.plans.cli",
     "doctrine": "scripts.doctrine.cli",
     "mcp tags": "scripts.mcp_tags",
-    "mcp config": "scripts.mcp_config",
     "workflow": "scripts.workflows.cli",
     "headless": "scripts.headless.cli",
     "hive": "scripts.hive.cli",
