@@ -380,3 +380,13 @@ def test_the_reason_a_launch_waits_is_kept_for_a_running_lineage_until_a_launch_
     expert_lineage.launch_waited(store, "sw", second.id, "no room", 9)
     expert_lineage.stop(store, "sw", second.id, MASTER, "superseded", 10)
     assert expert_lineage.launch_waits(store, "sw") == {}
+
+
+@pytest.mark.feature("seat-priority-overdue")
+def test_a_lineage_refusal_keeps_its_first_wait_time_across_refreshes(store: RedisStore) -> None:
+    started(store)
+    expert_lineage.launch_waited(store, "sw", "expert-1", "no account", 5)
+    expert_lineage.launch_waited(store, "sw", "expert-1", "no slot", 100)
+    raw = json.loads(store.redis.hget(store.key("sw", expert_lineage.WAITS), "expert-1"))
+    assert raw["since"] == 5
+    assert expert_lineage.launch_waits(store, "sw")["expert-1"] == {"at": 100, "reason": "no slot"}
