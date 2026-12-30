@@ -14,7 +14,7 @@ from tests.swarm import test_cli
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
 env = test_cli.env
-pytestmark = [pytest.mark.unit, pytest.mark.feature("forced-downscale")]
+pytestmark = pytest.mark.unit
 SLUG = "sw"
 NOW = 1_800_000_000_000
 
@@ -33,9 +33,10 @@ def seeded() -> tuple[RedisStore, FakeLedger, FakeRuntime]:
 
 def asks(store: RedisStore) -> list[Any]:
     inbox = InboxStore(store.redis)
-    return [item for agent in store.agents(SLUG) for item in inbox.list(agent.name) if "Handoff v2" in item.text]
+    return [item for agent in store.agents(SLUG) for item in inbox.open_items(agent.name) if "Handoff v2" in item.text]
 
 
+@pytest.mark.feature("forced-downscale")
 def test_plain_command_changes_only_the_cap(
     env: Any, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -49,14 +50,18 @@ def test_plain_command_changes_only_the_cap(
 
 
 @pytest.mark.parametrize("caller", ["operator", "master@1", "slave@1"])
+@pytest.mark.feature("forced-downscale")
 def test_authorized_command_reports_exactly_three_departures(
     env: Any, caller: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.swarm import downscale
 
     store, ledger, _ = seeded()
-    monkeypatch.setattr(cli, "_master_or_operator", lambda *a, **kw: caller)
-    monkeypatch.setattr(downscale.slave_seats, "check_lane_setter", lambda *a: None)
+    if caller != "operator":
+        store.drop_agent(SLUG, "engineer-0")
+        store.put_agent(SLUG, AgentRecord(caller, caller.split("@")[0], "", seat=f"{caller.split('@')[0]}@sw"))
+    monkeypatch.setattr(cli.clearance, "is_operator", lambda *a: caller == "operator")
+    monkeypatch.setattr(downscale.slave_seats, "home_seat", lambda *a: "master@sw")
     monkeypatch.setattr(downscale, "LedgerClient", lambda: ledger)
     downscale.command(store, SimpleNamespace(slug=SLUG, name=caller, number=2, force=True))
     found = json.loads(capsys.readouterr().out)
@@ -65,17 +70,18 @@ def test_authorized_command_reports_exactly_three_departures(
     assert len(asks(store)) == 3
 
 
-def test_unauthorized_caller_cannot_change_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.feature("forced-downscale")
+def test_unauthorized_caller_cannot_change_the_cap() -> None:
     from scripts.swarm import downscale
 
     store, _, _ = seeded()
-    monkeypatch.setattr(cli, "_master_or_operator", lambda *a, **kw: (_ for _ in ()).throw(SwarmError("refused")))
-    with pytest.raises(SwarmError, match="refused"):
+    with pytest.raises(SwarmError, match="requires"):
         downscale.command(store, SimpleNamespace(slug=SLUG, name="engineer-0", number=2, force=True))
     assert store.config(SLUG).max_agents == 5
     assert not asks(store)
 
 
+@pytest.mark.feature("forced-downscale")
 def test_waiting_then_rank_then_newest_with_experts_last(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import downscale
 
@@ -88,6 +94,7 @@ def test_waiting_then_rank_then_newest_with_experts_last(monkeypatch: pytest.Mon
     assert [a.name for a in selected] == ["engineer-0", "engineer-1", "engineer-3", "engineer-2", "engineer-4"]
 
 
+@pytest.mark.feature("forced-downscale")
 def test_front_door_and_its_slave_are_counted_but_not_selected() -> None:
     from scripts.swarm import downscale
 
@@ -98,6 +105,7 @@ def test_front_door_and_its_slave_are_counted_but_not_selected() -> None:
     assert {a.lane for a in downscale.select(store, SLUG, ledger.state(SLUG), NOW)} == {"eng"}
 
 
+@pytest.mark.feature("forced-downscale")
 def test_pending_successor_counts_but_is_never_selected(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import downscale
 
@@ -112,6 +120,7 @@ def test_pending_successor_counts_but_is_never_selected(monkeypatch: pytest.Monk
     assert all(item.address != "future" for item in asks(store))
 
 
+@pytest.mark.feature("forced-downscale")
 def test_two_ticks_ask_once_and_a_raised_cap_cancels_the_requests() -> None:
     from scripts.swarm import downscale
 
@@ -127,6 +136,7 @@ def test_two_ticks_ask_once_and_a_raised_cap_cancels_the_requests() -> None:
     assert not master_retire.asked(store, SLUG, [a.name for a in store.agents(SLUG)])
 
 
+@pytest.mark.feature("forced-downscale")
 def test_natural_departures_cancel_unneeded_requests() -> None:
     from scripts.swarm import downscale
 
@@ -141,6 +151,7 @@ def test_natural_departures_cancel_unneeded_requests() -> None:
     assert not master_retire.asked(store, SLUG, [a.name for a in store.agents(SLUG)])
 
 
+@pytest.mark.feature("forced-downscale")
 def test_deadline_keeps_worktree_and_stores_recovery_before_retirement(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import downscale
 
@@ -162,6 +173,7 @@ def test_deadline_keeps_worktree_and_stores_recovery_before_retirement(monkeypat
     assert ledger.rows["t4"]["state"] == "open"
 
 
+@pytest.mark.feature("forced-downscale")
 def test_unproven_preservation_does_not_end_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import downscale
 
