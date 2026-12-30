@@ -2,10 +2,12 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 CONFIGURED_AT_IMPORT = bool(os.environ.get("CI_RESULTS"))
 
 
-def directory() -> Path:
+def directory(config: pytest.Config) -> Path:
     configured = os.environ.get("CI_RESULTS")
     if not configured:
         print(
