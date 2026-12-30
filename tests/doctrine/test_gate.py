@@ -132,16 +132,24 @@ def test_a_planted_violation_gives_its_own_kind(
 
 
 @pytest.mark.feature("doctrine-drift-gate")
-def test_a_bare_paragraph_in_a_profile_reads_as_the_development_manifesto(layers: list[Layer], tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("text", "unheld"),
+    [
+        ("The cycle is §4. Review follows §4.4, as the Manifesto §4.4 says.\n", []),
+        ("Review follows §4.4 and §4.9.\n", ["4.9"]),
+        ("Review follows the Manifesto §4.9.\n", ["4.9"]),
+    ],
+)
+def test_a_bare_paragraph_in_a_profile_reads_as_the_development_manifesto(
+    layers: list[Layer], tmp_path: Path, text: str, unheld: list[str]
+) -> None:
     _file("bundle/manifestos/DEVELOPMENT-MANIFESTO.md", DEVELOPMENT)(tmp_path)
-    _file("engineer/CLAUDE.md", "The cycle is §4. Review follows §4.4.\n")(tmp_path)
+    _file("engineer/CLAUDE.md", text)(tmp_path)
 
-    assert gate.check(load(layers), layers) == []
+    found = gate.check(load(layers), layers)
 
-    _file("engineer/CLAUDE.md", "Review follows §4.4 and §4.9.\n")(tmp_path)
-
-    message = "the profile engineer cites §4.9, which the Development Manifesto does not hold"
-    assert gate.check(load(layers), layers) == [gate.Finding("citation", "engineer/CLAUDE.md", message)]
+    message = "the profile engineer cites §{}, which the Development Manifesto does not hold"
+    assert found == [gate.Finding("citation", "engineer/CLAUDE.md", message.format(number)) for number in unheld]
 
 
 @pytest.mark.feature("doctrine-drift-gate")
