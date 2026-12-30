@@ -397,6 +397,10 @@ def _bounded_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts, 
 def _merge_row(
     run: Pass, rows: Mapping[str, dict[str, Any]], task_id: str, row: dict[str, Any], closed: set[str], parts: _Parts
 ) -> list[str]:
+    from scripts.swarm import live_proof
+
+    if live_proof.reason(row):
+        return []
     if row.get("awaiting") == fresh_proof.FRESH:
         if task_id not in closed:
             with parts.timed(NAMED if row.get(fresh_proof.FIELD) else UNNAMED):

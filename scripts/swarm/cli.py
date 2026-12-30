@@ -2515,25 +2515,36 @@ def cmd_handoff(store: RedisStore, args: argparse.Namespace) -> None:
     found = handoff_contracts.problems(text, Resolver(args.slug, store.redis, ledger.item), store, args.slug, agent)
     if found:
         raise SwarmError(handoff_check.refusal(found))
-    envelope, transfer = _hand_off(store, args.slug, agent, text, args.reason, ledger)
+    envelope, transfer = _hand_off(store, args.slug, agent, text, args.reason, ledger, args.proof_seat)
     state, following = operator_grace.answer(store, args.slug, agent)
     found = {"task": agent.task, "state": state, "envelope": envelope, "transfer": transfer, "next": following}
     print(json.dumps(found))
 
 
 def _hand_off(
-    store: RedisStore, slug: str, agent: AgentRecord, text: str, reason: str, ledger: Any
+    store: RedisStore, slug: str, agent: AgentRecord, text: str, reason: str, ledger: Any, proof_seat: str = ""
 ) -> tuple[dict, dict]:
+    from scripts.swarm import live_proof
+
     recap = "\n\n".join(
         f"## {heading}\n{handoff_check.section(text, heading)}" for heading in ("Done", "Stopped at", "Next")
     )
-    waits.settle_notices(InboxStore(store.redis), agent, "a handoff")
     rows = tasks_read.own_rows(ledger, slug, agent.task)
+    row = live_proof.declare(ledger, slug, agent, (rows or [{}])[0], proof_seat)
+    if rows:
+        rows = [row]
+    waits.settle_notices(InboxStore(store.redis), agent, "a handoff")
     envelope = handoff_envelope.build(store, slug, agent, reason, rows, now_ms())
     envelope = handoff_envelope.with_orders(envelope, store, ledger, agent)
+    if live_proof.reason(row):
+        envelope["live_proof"] = {"awaiting": live_proof.AWAITING, "seat": row["contract"][live_proof.SEAT]}
     store.memory.add_recap(_seat(agent), agent.name, agent.task, recap, now_ms())
     store.put_handoff(slug, agent.task, text, seat=agent.seat, envelope=envelope)
-    if hive_release.release(ledger, slug, (rows or [{}])[0], agent.name):
+    if live_proof.reason(row) or proof_seat:
+        store.release(slug, agent.task, agent.name)
+        if live_proof.reason(row):
+            live_proof.route(store, slug, row, agent.name)
+    elif hive_release.release(ledger, slug, row, agent.name):
         store.release(slug, agent.task, agent.name)
     transfer = transfers.record(store, slug, agent, reason, text, now_ms())
     operator_grace.hand_off(store, slug, agent, now_ms())
