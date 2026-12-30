@@ -1,0 +1,90 @@
+from collections.abc import Callable
+from types import SimpleNamespace
+from typing import cast
+from unittest.mock import Mock
+
+import pytest
+
+from scripts.events import scope
+from scripts.events.bus import Consumer, Delivery, EventLog
+
+pytestmark = pytest.mark.unit
+
+
+class Log:
+    def __init__(self, pull: Callable[[int, int], list[Delivery]]) -> None:
+        self.pull = pull
+
+    def consumer(self, *_: object) -> Consumer:
+        return cast(Consumer, SimpleNamespace(fetch=self.pull))
+
+
+def reader(logs: list[Log]) -> scope.MergedConsumer:
+    return scope.MergedConsumer(lambda: cast(list[EventLog], logs), "durable", "swarm.>", None)
+
+
+@pytest.mark.feature("event-fetch-visits-every-log")
+def test_a_ready_bound_log_is_read_after_an_empty_pull_spends_the_round(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = SimpleNamespace(now=0.0)
+    monkeypatch.setattr(scope, "monotonic", lambda: clock.now)
+    acknowledgement = Mock()
+    ready = cast(Delivery, SimpleNamespace(ack=acknowledgement))
+    calls: list[str] = []
+
+    def empty(batch: int, timeout_ms: int) -> list[Delivery]:
+        calls.append("empty")
+        clock.now += 0.021
+        return []
+
+    def waiting(batch: int, timeout_ms: int) -> list[Delivery]:
+        calls.append("ready")
+        return [ready]
+
+    consumer = reader([Log(empty), Log(waiting)])
+    assert consumer.fetch(0, 0) == []
+    deliveries = consumer.fetch(2, 20)
+    assert deliveries == [ready]
+    assert calls == ["empty", "ready"]
+    deliveries[0].ack()
+    acknowledgement.assert_called_once_with()
+
+
+@pytest.mark.feature("event-fetch-visits-every-log")
+def test_empty_logs_share_the_round_wait_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = SimpleNamespace(now=0.0)
+    monkeypatch.setattr(scope, "monotonic", lambda: clock.now)
+    waits: list[int] = []
+
+    def empty(batch: int, timeout_ms: int) -> list[Delivery]:
+        waits.append(timeout_ms)
+        clock.now += timeout_ms / 1000
+        return []
+
+    consumer = reader([Log(empty) for _ in range(5)])
+    assert consumer.fetch(3, 100) == []
+    assert clock.now <= 0.1
+    assert sum(waits) <= 100
+
+
+@pytest.mark.feature("event-fetch-visits-every-log")
+def test_log_order_and_acknowledgements_survive_batch_rotation() -> None:
+    acknowledgements = [Mock() for _ in range(4)]
+    items = [cast(Delivery, SimpleNamespace(ack=ack)) for ack in acknowledgements]
+
+    def pull(messages: list[Delivery], batch: int, timeout_ms: int) -> list[Delivery]:
+        taken = messages[:batch]
+        del messages[:batch]
+        return taken
+
+    first, second = items[:2], items[2:]
+    consumer = reader([Log(lambda b, t: pull(first, b, t)), Log(lambda b, t: pull(second, b, t))])
+    assert consumer.fetch(1, 100) == items[:1]
+    assert consumer.fetch(2, 100) == items[2:]
+    assert consumer.fetch(2, 100) == items[1:2]
+    for delivery in items:
+        delivery.ack()
+    for ack in acknowledgements:
+        ack.assert_called_once_with()
+    assert consumer.fetch(2, 20) == []
