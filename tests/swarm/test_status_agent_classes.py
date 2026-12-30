@@ -17,7 +17,7 @@ def test_status_exposes_declared_classes_and_keeps_slave_seat_identity(
 ) -> None:
     manifest = tmp_path / "bundle" / "profiles" / "specialist" / "profile.yml"
     manifest.parent.mkdir(parents=True)
-    manifest.write_text("otel:\n  agent_class: expert\n")
+    manifest.write_text("name: specialist\notel:\n  agent_class: expert\n")
     monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(tmp_path / "bundle")}})
     store, names = saved
     cases = (("claude", "eng", "specialist"), ("push", "slave", "specialist"), ("legacy", "expert", ""))
