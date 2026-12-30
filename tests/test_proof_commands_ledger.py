@@ -316,9 +316,7 @@ def _lines(parser: argparse.ArgumentParser) -> Iterator[list[str]]:
     said: list[str] = []
     nested: dict[str, argparse.ArgumentParser] = {}
     required = {
-        vars(group)["_group_actions"][0]
-        for group in vars(parser)["_mutually_exclusive_groups"]
-        if group.required
+        vars(group)["_group_actions"][0] for group in vars(parser)["_mutually_exclusive_groups"] if group.required
     }
     for action in vars(parser)["_actions"]:
         if isinstance(action.choices, dict):
