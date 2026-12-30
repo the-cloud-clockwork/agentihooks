@@ -65,9 +65,12 @@ def test_every_hosted_start_and_repair_entry_point_leaves_local_services_absent(
     assert capsys.readouterr().out.strip() == HOSTED
     assert ledger_watchdog.relaunch(SimpleNamespace(run=launch, folder=machine), ["server"], "--ensure") == ""
     assert server_compose.start(machine, run=launch) == ""
-    assert "hosted" in interventions.restart_ledger_server(
-        SimpleNamespace(pidfile=machine / ".server.pid", code=machine), SimpleNamespace()
-    ).lower()
+    assert (
+        "hosted"
+        in interventions.restart_ledger_server(
+            SimpleNamespace(pidfile=machine / ".server.pid", code=machine), SimpleNamespace()
+        ).lower()
+    )
     probe.assert_not_called()
     launch.assert_not_called()
 
