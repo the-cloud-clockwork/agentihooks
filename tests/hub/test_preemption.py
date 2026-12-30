@@ -40,10 +40,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
         state=lambda slug: {SLUG: {"tasks": list(found.values()), "phases": [], "freezes": []}}[slug],
     )
     now = SimpleNamespace(ms=1_000)
-    from scripts.hive.orders import Orders
-    from tests.hub.test_preemption_placement import work_answer
-
-    monkeypatch.setattr(Orders, "command", lambda orders, hive, order: work_answer(order, now.ms))
+    monkeypatch.setattr(preemption, "_safe", lambda store, slug, at, holder: True)
     reactor = preemption.Preemption(store, ledger, clock=lambda: now.ms)
     yield SimpleNamespace(store=store, reactor=reactor, now=now)
     store.redis.close()
