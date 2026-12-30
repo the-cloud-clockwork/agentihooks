@@ -196,6 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("restack")
     handoff = sub.add_parser("handoff")
     handoff.add_argument("doc")
+    handoff.add_argument("--proof-seat", default="", help="declare no code remains and name the closing seat")
     handoff.add_argument("--recap", default="")
     handoff.add_argument("--reason", choices=handoff_envelope.REASONS, default="recycle")
     confirm = sub.add_parser("confirm-handoff")
