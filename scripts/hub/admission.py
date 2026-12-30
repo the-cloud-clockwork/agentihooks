@@ -1124,7 +1124,11 @@ class Admission:
         from scripts.swarm_ledger import ledger_workspace
 
         task_id: str = request["task"]
-        expected = {"claimed_by": row.get("claimed_by", ""), "claim_generation": request["generation"]}
+        expected = {
+            "claimed_by": row.get("claimed_by", ""),
+            "claim_generation": request["generation"],
+            "awaiting": row.get("awaiting", ""),
+        }
         try:
             fields = {
                 "state": "pr" if row.get("pr_url") else "claimed",

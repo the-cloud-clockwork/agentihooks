@@ -130,7 +130,8 @@ class DocLedger(NarrowReads):
         self.writes.append((slug, task_id, fields, tuple(if_state), if_match))
         row = next(row for row in self.doc["tasks"] if row["id"] == task_id)
         matched = all(
-            row.get(key, "" if key == "claimed_by" else 0) == value for key, value in (if_match or {}).items()
+            row.get(key, "" if key in ("claimed_by", "awaiting") else 0) == value
+            for key, value in (if_match or {}).items()
         )
         if row["state"] in if_state and matched:
             if fields.get("claimed_by", row.get("claimed_by", "")) != row.get("claimed_by", ""):

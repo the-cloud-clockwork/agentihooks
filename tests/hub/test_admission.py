@@ -559,10 +559,10 @@ def test_a_swarm_without_a_stored_origin_compares_with_its_checkout_origin(
     assert rig.admitter.admit(SLUG, ask())["task"]["stack_base"] == [{"task": "t2", "branch": "feat-two"}]
 
 
-def test_the_claim_is_guarded_on_the_claimant_the_offer_saw(rig):
+def test_the_claim_is_guarded_on_the_claimant_the_offer_saw(rig: SimpleNamespace) -> None:
     rig.rows["t1"]["claimed_by"] = "earlier"
     name = rig.admitter.admit(SLUG, ask())["name"]
-    assert rig.ledger.writes[0][4] == {"claimed_by": "earlier", "claim_generation": 0}
+    assert rig.ledger.writes[0][4] == {"claimed_by": "earlier", "claim_generation": 0, "awaiting": ""}
     assert rig.rows["t1"]["claimed_by"] == name
 
 
