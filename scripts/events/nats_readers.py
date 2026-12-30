@@ -131,8 +131,18 @@ class Readers:
         values = [int(entry.value) for store in self._checkpoints if (entry := store.get(key)) is not None]
         return max(values, default=None)
 
-    def _save_position(self, key: str, floor: int | None = None) -> None:
-        saved = self._floor(key)
+    def _floors(self, stream: str) -> dict[str, int]:
+        keys = [self._key(stream, durable) for durable in sorted(self._durables)]
+        floors: dict[str, int] = {}
+        for store in self._checkpoints:
+            for key, entry in zip(keys, store.get_many(keys), strict=True):
+                if entry is not None:
+                    floor = int(entry.value)
+                    floors[key] = max(floors.get(key, floor), floor)
+        return floors
+
+    def _save_position(self, key: str, floor: int | None = None, saved: int | None = None) -> None:
+        saved = self._floor(key) if saved is None else saved
         if saved is not None:
             floor = saved if floor is None else max(saved, floor)
         if floor is None:
@@ -167,6 +177,7 @@ class Readers:
         from .nats_names import LEGACY_CONSUMER, existing_stream
 
         stream = self._run(existing_stream(self._js, stream_name(swarm, "EVENTS"), legacy_stream_name(swarm, "EVENTS")))
+        floors = self._floors(stream)
         clear = True
         for durable in sorted(self._durables):
             names = {consumer_name(durable)}
@@ -177,7 +188,7 @@ class Readers:
                     if swarm not in self._ended:
                         return False
                 try:
-                    self._remove(stream, durable, name)
+                    self._remove(stream, durable, name, floors.get(self._key(stream, durable)))
                 except NotFoundError:
                     continue
                 except Exception as error:
@@ -186,14 +197,14 @@ class Readers:
                     clear = False
         return clear
 
-    def _remove(self, stream: str, durable: str, name: str) -> None:
+    def _remove(self, stream: str, durable: str, name: str, saved: int | None = None) -> None:
         key = self._key(stream, durable)
         try:
             info: ConsumerInfo = self._run(self._js.consumer_info(stream, name))
         except NotFoundError:
-            self._save_position(key)
+            self._save_position(key, saved=saved)
             raise
         if info.ack_floor is None:
             raise RuntimeError(f"reader {name!r} has no acknowledged floor; cleanup is withheld")
-        self._save_position(key, info.ack_floor.stream_seq)
+        self._save_position(key, info.ack_floor.stream_seq, saved)
         self._run(self._js.delete_consumer(stream, name))

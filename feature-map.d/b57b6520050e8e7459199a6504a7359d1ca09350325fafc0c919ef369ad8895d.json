@@ -2,8 +2,8 @@
   "id": "power-cut-whole-wiring",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
-  "behaviour": "The job that plays the power cut before main plays it whole too: right after the five plays of the keeper alone it plays the cut five times in a row with the swarm's own hub, hive endpoint, controller and a worker's join on the played servers, ended with them and started again under a supervisor that waits after each exit as a kubelet does, the keeper held back longer than a starter that gives up waits. A play in which a starter ends while the records are away, or is not at work behind the open gate, fails the job that both promotion jobs require. A Semgrep rule refuses the workflow unless the action of the whole plays follows the keeper's at once or runs in a job of its own that both promotion jobs require, and a fresh session check fails once the whole plays are skipped, weakened or removed.",
-  "seam": "the power-cut job of the Tests workflow, the power-cut-whole action and scripts.feature_checks.power_cut_whole.held over tests.chaos.gate.main with its whole flag",
+  "behaviour": "No release goes out without both power cut proofs. Separate jobs on the same runner class each play five cuts, with independent input keys, report folders and artifacts. The whole proof retains the swarm's hub, hive endpoint, controller and worker behind the keeper. Both promotion consumers require both jobs to succeed and reject failure, cancellation and skipping. The static rule accepts either the serial or split wiring, while the live check requires the independent jobs.",
+  "seam": "the power-cut and power-cut-whole jobs of Tests and scripts.feature_checks.power_cut_whole.held",
   "semgrep_rule": "power-cut-plays-whole-before-main",
   "live_check": [
     "python",
@@ -11,7 +11,8 @@
     "scripts.feature_checks.power_cut_whole"
   ],
   "tests": [
-    "tests/chaos/test_power_cut_whole.py::test_the_job_of_the_power_cut_plays_it_whole_right_after_the_plays_of_the_keeper_alone",
+    "tests/chaos/test_power_cut_whole.py::test_the_whole_plays_run_in_a_job_of_their_own_and_no_release_goes_out_without_both_jobs_green",
+    "tests/chaos/test_power_cut_whole.py::test_the_action_of_the_whole_plays_sets_up_the_same_tools_as_the_action_of_the_keeper_alone",
     "tests/chaos/test_power_cut_whole.py::test_the_action_plays_five_whole_cuts_in_a_row_through_the_gate_module_and_keeps_every_play",
     "tests/chaos/test_power_cut_whole.py::test_the_fresh_session_check_of_the_whole_plays_holds_on_the_workflows_as_they_are",
     "tests/chaos/test_power_cut_whole.py::test_the_fresh_session_check_fails_once_the_whole_plays_are_skipped_weakened_or_removed"

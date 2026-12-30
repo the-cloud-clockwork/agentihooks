@@ -669,11 +669,13 @@ def test_a_signalled_runner_finishes_the_dispatch_in_hand_and_exits(
 
 
 @pytest.mark.parametrize("installed", [False, True])
-def test_only_a_supervisor_off_the_installed_code_is_tied_to_its_starter(monkeypatch, tmp_path, installed):
+def test_only_a_supervisor_off_the_installed_code_is_tied_to_its_starter(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, installed: bool
+) -> None:
     from scripts.scheduler import service
 
     monkeypatch.setattr(service, "runtime_dir", lambda *_args: tmp_path)
-    monkeypatch.setattr("scripts.install.install_root", lambda: service.ROOT if installed else tmp_path / "installed")
+    monkeypatch.setattr(service, "installed", lambda: installed)
     spawn = Mock()
     monkeypatch.setattr(service, "subprocess", SimpleNamespace(Popen=spawn, DEVNULL=subprocess.DEVNULL))
     environ = {"AGENTIHOOKS_SWARM_STORE": "records", service.STARTER: "7"}
@@ -684,9 +686,15 @@ def test_only_a_supervisor_off_the_installed_code_is_tied_to_its_starter(monkeyp
 
 
 @pytest.mark.parametrize("installed", [False, True])
-def test_installed_compares_the_loaded_root_with_the_installed_agentihooks(monkeypatch, tmp_path, installed):
+def test_installed_compares_the_loaded_root_with_the_installed_agentihooks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, installed: bool
+) -> None:
     from scripts.scheduler import service
 
+    root = tmp_path / "installed"
+    root.mkdir()
+    monkeypatch.setattr(service, "ROOT", root)
+    monkeypatch.setattr(service, "_package_folder", lambda: None)
     monkeypatch.setattr("scripts.install.install_root", lambda: service.ROOT if installed else tmp_path)
     assert service.installed() is installed
 

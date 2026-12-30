@@ -21,7 +21,11 @@
     "tools": ["python 3.12", "uv 0.12.23", "nats-server v2.15.4", "postgres 16"]
   },
   "power-cut": {
-    "paths": ["hooks", "scripts", "profiles", "tests/__init__.py", "tests/chaos", "tests/inbox/records_process.py", "tests/events/nats_server.py", "pyproject.toml", ".github/test-requirements.lock", ".github/test-excludes.txt", ".github/actions/power-cut", ".github/actions/power-cut-whole", ".github/actions/nats-server", ".github/actions/setup-uv"],
+    "paths": ["hooks", "scripts", "profiles", "tests/__init__.py", "tests/chaos", "tests/inbox/records_process.py", "tests/events/nats_server.py", "pyproject.toml", ".github/test-requirements.lock", ".github/test-excludes.txt", ".github/actions/power-cut", ".github/actions/nats-server", ".github/actions/setup-uv"],
+    "tools": ["python 3.12", "uv 0.12.23", "nats-server v2.15.4"]
+  },
+  "power-cut-whole": {
+    "paths": ["hooks", "scripts", "profiles", "tests/__init__.py", "tests/chaos", "tests/inbox/records_process.py", "tests/events/nats_server.py", "pyproject.toml", ".github/test-requirements.lock", ".github/test-excludes.txt", ".github/actions/power-cut-whole", ".github/actions/nats-server", ".github/actions/setup-uv"],
     "tools": ["python 3.12", "uv 0.12.23", "nats-server v2.15.4"]
   },
   "tick-scale": {

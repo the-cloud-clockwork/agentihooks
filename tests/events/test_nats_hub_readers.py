@@ -87,6 +87,49 @@ def position_key(swarm: str) -> str:
 
 
 @pytest.mark.feature("handled-reader-positions")
+@pytest.mark.parametrize("present", [True, False])
+def test_ended_reader_retirement_batches_initial_floors_and_preserves_resume(
+    signer: Any, present: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from scripts.events.nats_names import LEGACY_CONSUMER
+
+    states = {"ending": "running"}
+    with closing(started(signer)) as hub:
+        publish(hub, "ending", "acknowledged")
+        selected(hub, states)
+        if present:
+            reader = hub.events.consumer(DURABLE, TOPIC, POLICY)
+            assert received(reader) == ["acknowledged"]
+            counted(hub, "ending", 1)
+        key = position_key("ending")
+        checkpoints = cast(Any, hub)._readers._checkpoints
+        reads, batches = [], []
+        for store in checkpoints:
+            store.create(key, b"1")
+            read, batch = Mock(wraps=store.get), Mock(wraps=store.get_many)
+            monkeypatch.setattr(store, "get", read)
+            monkeypatch.setattr(store, "get_many", batch)
+            reads.append(read)
+            batches.append(batch)
+        states["ending"] = "stopped"
+        assert hub.open_swarms(20) == {}
+        retired()
+        assert information(hub, "ending") is None
+        names = {consumer_name(DURABLE)}
+        if LEGACY_CONSUMER.fullmatch(DURABLE):
+            names.add(DURABLE)
+        for read, batch in zip(reads, batches, strict=True):
+            batch.assert_called_once_with([key])
+            assert sum(call.args == (key,) for call in read.call_args_list) == len(names)
+        states["ending"] = "running"
+        publish(hub, "ending", "next")
+        reader = hub.events.consumer(DURABLE, TOPIC, POLICY)
+        assert received(reader) == ["next"]
+
+
+@pytest.mark.feature("handled-reader-positions")
 def test_retired_positions_remain_readable_by_earlier_builds_and_are_saved_in_both_stores(signer: Any) -> None:
     states = {"ending": "running"}
     with closing(started(signer)) as hub:

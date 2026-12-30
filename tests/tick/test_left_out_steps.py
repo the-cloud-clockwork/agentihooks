@@ -2,18 +2,23 @@
 
 import json
 import time
-from threading import Event
+from collections.abc import Iterator
+from contextlib import contextmanager
+from threading import Event, Thread
 from typing import Any
 
 import pytest
 
+from scripts.swarm import timing
 from scripts.tick import engine, pool
 from scripts.tick.deadline import Deadline
 from scripts.tick.step import Context
 from scripts.tick.steps.tasks import WriteStep
-from tests.tick.test_engine_records import Store, View, recording
+from tests.tick.test_engine_records import Store, View
+from tests.tick.test_engine_records import recording as shared_recording
 
 pytestmark = pytest.mark.unit
+SWARM = "left-out-steps"
 WATCHED = ("stall watch", "live agents", "snapshot job", "quiet pass")
 
 
@@ -25,6 +30,12 @@ def named(name: str, call: Any = lambda tick, get: []) -> WriteStep:
 
 def context() -> Context:
     return Context(View(), Deadline.after(60.0))
+
+
+@contextmanager
+def recording(store: Store) -> Iterator[dict[str, Any]]:
+    with shared_recording(store) as current, timing.tick(SWARM, store):
+        yield current
 
 
 def left_out(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
@@ -39,11 +50,11 @@ def test_a_pass_past_its_lane_names_each_watch_it_left_out_and_no_other_step(
     store = Store()
     with recording(store), pool.running(critical_s=0.0):
         engine.run_group("planted", context(), [named(name) for name in (*WATCHED, "size pass")])
-    rows = {row["step"]: row for row in store.records()}
+    rows = {row["step"]: row for key, row in store.redis.rows if key == store.key(SWARM, "tick:records")}
     assert left_out(capsys) == [
         {
             "event": "swarm_tick_step_left_out",
-            "slug": "sw",
+            "slug": SWARM,
             "pass_id": "p1",
             "step": name,
             "reason": "skipped",
@@ -59,6 +70,23 @@ def test_a_watch_that_ran_writes_no_line(capsys: pytest.CaptureFixture[str]) -> 
     with recording(Store()):
         engine.run_group("planted", context(), [named(name) for name in WATCHED])
     assert left_out(capsys) == []
+
+
+@pytest.mark.feature("lab-private-test-fixtures")
+def test_a_foreign_swarm_watch_does_not_hold_this_tests_watch(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    release = Event()
+    foreign = Thread(target=release.wait)
+    foreign.start()
+    monkeypatch.setitem(engine._RUNNING, ("sw", "stall watch"), foreign)
+    try:
+        with recording(Store()):
+            engine.run_group("planted", context(), [named("stall watch")])
+        assert left_out(capsys) == []
+    finally:
+        release.set()
+        foreign.join(10)
 
 
 @pytest.mark.feature("pass-time-told")
@@ -88,7 +116,7 @@ def test_a_watch_whose_earlier_run_still_works_reads_held(capsys: pytest.Capture
             engine.run_group("planted", context(), [step])
     finally:
         release.set()
-        engine._RUNNING[("sw", "snapshot job")].join(30)
+        engine._RUNNING[(SWARM, "snapshot job")].join(30)
     assert [(line["step"], line["reason"]) for line in left_out(capsys)] == [("snapshot job", "held")]
 
 
