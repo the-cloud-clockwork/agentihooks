@@ -117,6 +117,15 @@
    "f49c2c3951cb5f21"
   ]
  },
+ "tests/chaos/test_power_cut_whole.py::test_the_action_of_the_whole_plays_sets_up_the_same_tools_as_the_action_of_the_keeper_alone": {
+  "assertions": 2,
+  "calls": 4,
+  "cases": 1,
+  "texts": [
+   "562a4d5ddb6fe477",
+   "7b9396d6a170fd29"
+  ]
+ },
  "tests/chaos/test_power_cut_whole.py::test_the_action_plays_five_whole_cuts_in_a_row_through_the_gate_module_and_keeps_every_play": {
   "assertions": 8,
   "calls": 8,
@@ -135,7 +144,7 @@
  "tests/chaos/test_power_cut_whole.py::test_the_fresh_session_check_fails_once_the_whole_plays_are_skipped_weakened_or_removed": {
   "assertions": 3,
   "calls": 7,
-  "cases": 8,
+  "cases": 13,
   "texts": [
    "a94fcdf730bf8f50",
    "d0723a3602af2a74",
@@ -151,13 +160,35 @@
    "70d8c01506aa7fd9"
   ]
  },
- "tests/chaos/test_power_cut_whole.py::test_the_job_of_the_power_cut_plays_it_whole_right_after_the_plays_of_the_keeper_alone": {
-  "assertions": 2,
-  "calls": 5,
+ "tests/chaos/test_power_cut_whole.py::test_the_whole_plays_run_in_a_job_of_their_own_and_no_release_goes_out_without_both_jobs_green": {
+  "assertions": 8,
+  "calls": 11,
   "cases": 1,
   "texts": [
-   "771e1f76e18081cb",
-   "cc9c0456215f3ac9"
+   "46a5302675797471",
+   "5a937e4958d4262e",
+   "6a0c4af2839ab721",
+   "8fc156974dc1d6b0",
+   "b7bf673f9a8c313b",
+   "c66c0b43f8952ef9",
+   "e67626ecf56d62ed",
+   "f37cd99c008788b3"
+  ],
+  "retired": [
+   {
+    "test": "tests/chaos/test_power_cut_whole.py::test_the_job_of_the_power_cut_plays_it_whole_right_after_the_plays_of_the_keeper_alone",
+    "text": "771e1f76e18081cb",
+    "successor": "5a937e4958d4262e",
+    "reason": "The whole plays run in a job of their own beside the keeper's. Measured in four gate runs on dev on 28 December 2026: the shared job took 917 to 1240 seconds for two proofs that share no server, port or folder, the keeper's plays 306 to 364 of them. The step is still held as it is, now in the job of the whole plays.",
+    "task": "t-power-cut-proofs-parallel"
+   },
+   {
+    "test": "tests/chaos/test_power_cut_whole.py::test_the_job_of_the_power_cut_plays_it_whole_right_after_the_plays_of_the_keeper_alone",
+    "text": "cc9c0456215f3ac9",
+    "successor": "6a0c4af2839ab721",
+    "reason": "The whole plays run in a job of their own beside the keeper's. Measured in four gate runs on dev on 28 December 2026: the shared job took 917 to 1240 seconds for two proofs that share no server, port or folder, the keeper's plays 306 to 364 of them. The whole plays still run once, now in a job without the keeper's plays.",
+    "task": "t-power-cut-proofs-parallel"
+   }
   ]
  },
  "tests/chaos/test_whole_gate.py::test_a_starter_that_ended_while_the_records_were_away_is_a_miss": {

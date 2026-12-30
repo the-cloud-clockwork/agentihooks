@@ -92,6 +92,7 @@ MOVED = {
     ("hierarchy-cpu.yml", "input-key"): LIGHT,
     ("hierarchy-cpu.yml", "load"): BATCH,
     ("test.yml", "power-cut"): BATCH,
+    ("test.yml", "power-cut-whole"): BATCH,
     ("test.yml", "tick-scale"): BATCH,
     ("ledger-load.yml", "compare"): STANDARD,
     ("ledger-load.yml", "compare-grade"): LIGHT,
