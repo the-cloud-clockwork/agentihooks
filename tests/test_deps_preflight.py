@@ -843,3 +843,10 @@ def test_dependency_check_records_the_observed_failure_without_child_output(
     if failure == "exit":
         assert record["exit_code"] == 7
     assert "private child output" not in deps_preflight.checks_log().read_text()
+
+
+@pytest.mark.feature("hive-deps-check-reuse")
+def test_hive_dependency_cache_fresh_check_uses_only_isolated_state() -> None:
+    from scripts.feature_checks import hive_deps_check_reuse
+
+    assert hive_deps_check_reuse.holds()
