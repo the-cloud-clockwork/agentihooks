@@ -8,7 +8,7 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.ports.tools import Tools
 from scripts.tick.step import Lane
 from scripts.tick.steps import CallStep
-from scripts.tick.steps.host import Get, held
+from scripts.tick.steps.host import Get, held, resumed
 
 JOB = "instruction expiry"
 
@@ -53,7 +53,7 @@ registry.register(
     CallStep(
         "instruction expiry",
         "wrapper phases",
-        held(_instruction_expiry),
+        held(resumed("instruction expiry", _instruction_expiry)),
         needs=frozenset(),
         reads=frozenset(),
         writes=frozenset(),
