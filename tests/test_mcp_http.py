@@ -111,6 +111,36 @@ async def _call(url: str, tool: str, arguments: dict[str, Any], headers: dict[st
         return json.loads(mcp_client.texts(await client.call_tool_mcp(tool, arguments))[0])
 
 
+_CALL_AS = (
+    "import asyncio, json, sys\n"
+    "from fastmcp import Client\n"
+    "from fastmcp.client.transports import StreamableHttpTransport\n"
+    "from scripts import mcp_client\n"
+    "async def go():\n"
+    "    async with Client(StreamableHttpTransport(sys.argv[1], headers=json.loads(sys.argv[4]))) as client:\n"
+    "        reply = await client.call_tool_mcp(sys.argv[2], json.loads(sys.argv[3]))\n"
+    "        print(mcp_client.texts(reply)[0])\n"
+    "asyncio.run(go())\n"
+)
+
+
+def _call_as(
+    url: str, env: dict[str, str], tool: str, arguments: dict[str, Any], headers: dict[str, str] | None = None
+) -> Any:
+    """Call *tool* on the running server from a fresh subprocess started with exactly *env*, so the server's own
+    caller identification reads this subprocess's real, baked-in environment through /proc, not a patched one."""
+    out = subprocess.run(
+        [sys.executable, "-c", _CALL_AS, url, tool, json.dumps(arguments), json.dumps(headers or {})],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout.strip())
+
+
 def _schema(schema: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     properties = {
         name: {key: value for key, value in prop.items() if key in SCHEMA_KEYS}
@@ -225,12 +255,37 @@ def repo(tmp_path: Path) -> Path:
     return path
 
 
+_SWARM_IDENTITY = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_LANE", "AGENTIHOOKS_SWARM_TASK", "AGENTIHOOKS_QUICK_SWARM")
+
+
 @pytest.mark.feature("mcp-http-condition-authorization")
-async def test_a_forged_master_header_writes_no_condition(url: str, repo: Path) -> None:
-    forged = {"x-agentihooks-swarm": "demo", "x-agentihooks-swarm-task": "master", "x-agentihooks-agent-name": "master"}
-    reply = await _call(url, "condition_set", {**CONDITION, "cwd": str(repo)}, forged)
-    assert reply["success"] is False
-    assert "master" in reply["error"]
+def test_an_unbound_caller_sets_and_clears_a_condition_through_the_real_server(url: str, repo: Path) -> None:
+    env = {name: value for name, value in os.environ.items() if name not in _SWARM_IDENTITY}
+    created = _call_as(url, env, "condition_set", {**CONDITION, "cwd": str(repo)})
+    assert created["success"] is True, created
+    cleared = _call_as(url, env, "condition_clear", {"file": Path(created["path"]).name, "cwd": str(repo)})
+    assert cleared["success"] is True, cleared
+    assert not Path(created["path"]).exists()
+
+
+@pytest.mark.feature("mcp-http-condition-authorization")
+def test_an_engineer_lane_is_refused_through_the_real_server(url: str, repo: Path) -> None:
+    from hooks.context import conditions
+
+    env = {**os.environ, "AGENTIHOOKS_SWARM": "rig", "AGENTIHOOKS_SWARM_LANE": "eng", "AGENTIHOOKS_SWARM_TASK": "t1"}
+    reply = _call_as(url, env, "condition_set", {**CONDITION, "cwd": str(repo)})
+    assert reply == {"success": False, "error": conditions.MASTER_ONLY.format(slug="rig")}
+    assert not (repo / ".agentihooks").exists()
+
+
+@pytest.mark.feature("mcp-http-condition-authorization")
+def test_a_forged_master_header_does_not_excuse_a_worker_lane(url: str, repo: Path) -> None:
+    from hooks.context import conditions
+
+    env = {**os.environ, "AGENTIHOOKS_SWARM": "demo", "AGENTIHOOKS_SWARM_LANE": "eng", "AGENTIHOOKS_SWARM_TASK": "t1"}
+    forged = {"x-agentihooks-swarm": "", "x-agentihooks-swarm-lane": "", "x-agentihooks-agent-name": "master"}
+    reply = _call_as(url, env, "condition_set", {**CONDITION, "cwd": str(repo)}, forged)
+    assert reply == {"success": False, "error": conditions.MASTER_ONLY.format(slug="demo")}
     assert not (repo / ".agentihooks").exists()
 
 

@@ -970,10 +970,6 @@ MASTER_ONLY = (
     "BLOCKED: a swarm engineer, ci, planner, dispatcher or reviewer does not set conditions; send the master what "
     "you need with agentihooks msg send master@{slug}."
 )
-NO_SWARM_ONLY = (
-    "BLOCKED: this connection's caller cannot be identified; only a master, slave, expert or quick swarm master "
-    "sets conditions through it."
-)
 HIVE_REFUSAL = (
     "a hive is configured and hives load conditions only from the root bundle in git, never from the runtime "
     "store, a shared or user bundle or a linked profile: link the root bundle with 'agentihooks init --bundle "
@@ -1078,7 +1074,7 @@ QUICK_MASTER_ONLY = (
 
 
 def _master_only(slug: str) -> str:
-    return MASTER_ONLY.format(slug=slug) if slug else NO_SWARM_ONLY
+    return MASTER_ONLY.format(slug=slug)
 
 
 def _quick_master(session_id: str | None = None) -> bool:
@@ -1121,8 +1117,9 @@ def write_guard(
 
 def require_master() -> None:
     """Raise ConditionError when the agent process behind this call binds a swarm worker lane (engineer, ci, planner,
-    dispatcher, reviewer) or cannot be identified at all. Every master, slave, expert and quick swarm master passes,
-    and so does a session with no swarm binding.
+    dispatcher, reviewer) or a quick swarm seat that is not its master. Every master, slave, expert and quick swarm
+    master passes, and so does a session with no swarm binding and a caller this server cannot identify at all: the
+    PreToolUse hook in the caller's own session already refuses a worker lane before its tool call reaches here.
 
     The shared MCP server serves every session, so there the agent is the process that opened the connection; a header
     that claims a lane proves nothing.
@@ -1142,16 +1139,18 @@ def require_master() -> None:
         if _worker_lane(os.environ):
             raise ConditionError(_master_only(os.environ.get("AGENTIHOOKS_SWARM", "")))
         return
-    from hooks.mcp._peer import caller_pid, environment, holds_master_seat
+    from hooks.mcp._peer import caller_pid, environment, holds_master_seat, holds_quick_seat
 
     if holds_master_seat():
         return
-    launched = environment(caller_pid(), IDENTITY)
-    slug = launched.get("AGENTIHOOKS_SWARM", "")
-    if not slug:
-        raise ConditionError(NO_SWARM_ONLY)
+    pid = caller_pid()
+    if not pid:
+        return
+    if holds_quick_seat(pid):
+        raise ConditionError(QUICK_MASTER_ONLY)
+    launched = environment(pid, IDENTITY)
     if _worker_lane(launched):
-        raise ConditionError(_master_only(slug))
+        raise ConditionError(_master_only(launched.get("AGENTIHOOKS_SWARM", "")))
 
 
 _LANGUAGES = {

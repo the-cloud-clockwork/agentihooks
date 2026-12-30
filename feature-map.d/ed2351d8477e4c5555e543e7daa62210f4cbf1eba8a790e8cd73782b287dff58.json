@@ -2,7 +2,7 @@
   "id": "conditions-only-masters-set",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
-  "behaviour": "A swarm engineer, ci, planner, dispatcher or reviewer does not create, change or remove conditions, through the condition tools, the file tools or the shell, in a worktree too, and no prompt phrase, ledger comment or relay opens it. Every other session does, with no words from the operator: a master, a slave, an expert, a quick swarm master and a session with no swarm binding at all, or one whose lane this gate does not recognise. Reading condition files, git add, commit and push stay open to every session. A condition server on a network transport asks which process opened the connection, never a header, and refuses a worker lane read from it or any caller it cannot identify; the refusal names the real swarm slug, or no slug at all outside one, never a placeholder.",
+  "behaviour": "A swarm engineer, ci, planner, dispatcher or reviewer does not create, change or remove conditions, through the condition tools, the file tools or the shell, in a worktree too, and no prompt phrase, ledger comment or relay opens it. Every other session does, with no words from the operator: a master, a slave, an expert, a quick swarm master and a session with no swarm binding at all, or one whose lane this gate does not recognise. Reading condition files, git add, commit and push stay open to every session. A condition server on a network transport asks which process opened the connection, never a header, and refuses a verified worker lane or a verified quick swarm seat that is not its master, naming the real swarm slug; a caller it cannot identify at all passes there, because the PreToolUse hook in its own session already refused a worker lane before the call reached the server.",
   "seam": "hooks.hook_manager.on_pre_tool_use and the condition_set and condition_clear MCP tools",
   "tests": [
     "tests/hooks/test_conditions_masters_only.py::test_a_swarm_worker_lane_is_refused_every_way",
@@ -18,7 +18,7 @@
     "tests/hooks/test_conditions_masters_only.py::test_a_master_creates_changes_and_removes_a_condition_through_the_tools",
     "tests/hooks/test_conditions_masters_only.py::test_the_tools_refuse_a_worker_lane",
     "tests/hooks/test_conditions_masters_only.py::test_the_tools_allow_a_slave_expert_unrecognised_lane_or_unbound_session",
-    "tests/hooks/test_conditions_masters_only.py::test_a_network_server_refuses_an_unidentifiable_caller_with_no_placeholder_slug",
+    "tests/hooks/test_conditions_masters_only.py::test_an_unidentifiable_caller_passes_because_write_guard_already_filtered_it",
     "tests/hooks/test_conditions_masters_only.py::test_a_quick_swarm_master_sets_conditions_and_its_members_do_not",
     "tests/hooks/test_conditions_masters_only.py::test_a_network_server_knows_a_quick_swarm_master_by_the_process_that_calls",
     "tests/hooks/test_conditions_masters_only.py::test_a_network_server_allows_a_verified_real_swarm_lane_that_is_not_a_worker",

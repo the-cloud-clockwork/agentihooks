@@ -148,8 +148,9 @@ For a refused session:
 
 - `condition_set` / `condition_clear` are denied in PreToolUse and refused by the
   MCP server itself. The server asks which process opened the connection, never a
-  header, and refuses a worker lane it reads from that process, or any caller it
-  cannot identify at all;
+  header, and refuses a worker lane or a quick swarm seat that is not its master
+  read from that process; a caller it cannot identify at all passes there, since
+  PreToolUse already refused a worker lane before the call reached the server;
 - `Write`, `Edit`, `MultiEdit`, `NotebookEdit` and the Serena edit tools on a path in
   a conditions folder are denied: `.claude/conditions/`, `.agentihooks/conditions/`,
   `profiles/package/conditions/` and the runtime folder, in a worktree too;

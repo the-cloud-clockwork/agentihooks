@@ -116,7 +116,7 @@
     "required": [
      "file"
     ],
-    "summary": "Delete a condition file. Only a master changes conditions (condition_set, condition_clear)."
+    "summary": "Delete a condition file. A swarm engineer, ci, planner, dispatcher or reviewer does not change conditions (condition_set, condition_clear); every other session, master, slave, expert, quick swarm master or unbound, does."
    },
    "condition_list": {
     "properties": {

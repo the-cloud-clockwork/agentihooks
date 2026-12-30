@@ -319,14 +319,12 @@ def test_the_tools_allow_a_slave_expert_unrecognised_lane_or_unbound_session(
 
 
 @pytest.mark.feature("conditions-only-masters-set")
-def test_a_network_server_refuses_an_unidentifiable_caller_with_no_placeholder_slug(
+def test_an_unidentifiable_caller_passes_because_write_guard_already_filtered_it(
     bundle: Path, tools: Tools, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
-    made = tools["condition_set"](step="pre", matcher="webfetch", name="note", script="exit 0")
-    error = json.loads(made)["error"]
-    assert error == conditions.NO_SWARM_ONLY
-    assert "<slug>" not in error and "master@" not in error
+    made = json.loads(tools["condition_set"](step="pre", matcher="webfetch", name="note", script="exit 0"))
+    assert made["success"] is True, made
 
 
 @pytest.mark.parametrize(("seat", "refused"), [("master", False), ("eng-1", True)])
