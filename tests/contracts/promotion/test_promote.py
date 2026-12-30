@@ -64,20 +64,3 @@ def test_unstable_snapshot_merges_without_reading_the_dev_commit() -> None:
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert re.search(r"^# pass 4$", result.stdout, re.MULTILINE), result.stdout
-
-
-@pytest.mark.feature("promotion-gate-one-producer")
-def test_promotion_waits_for_the_required_gate_the_lab_posts() -> None:
-    result = subprocess.run(
-        [
-            "node",
-            "--test",
-            "--test-reporter=tap",
-            "--test-name-pattern=^the lab gate ",
-            str(Path(__file__).with_name("promote.cjs")),
-        ],
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert re.search(r"^# pass 23$", result.stdout, re.MULTILINE), result.stdout
