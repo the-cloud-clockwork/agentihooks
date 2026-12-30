@@ -552,11 +552,14 @@ def member_name() -> str:
     return socket.gethostname()
 
 
-def join(client: Any, hive_id: str, member: str, now_ms: int, started: bool = False, version: str = "") -> None:
+def join(
+    client: Any, hive_id: str, member: str, now_ms: int, started: bool = False, version: str = "", target: str = ""
+) -> None:
     """Records member as live in hive_id with the release it names, keeping its drain unless it just started, and
     forgets members gone quiet."""
     JOINS[hive_id, member] = now_ms
     release = {"version": version} if version else {}
+    terminal = {"terminal_target": target} if target else {}
 
     def write(stored: dict[str, Any] | None) -> object:
         if not stored:
@@ -564,7 +567,10 @@ def join(client: Any, hive_id: str, member: str, now_ms: int, started: bool = Fa
         members = stored.get("members", {})
         kept = {name: entry for name, entry in members.items() if now_ms - entry["heartbeat_at"] <= LIVE_MS}
         draining = "no" if started else members.get(member, {}).get("draining", "no")
-        return {**stored, "members": {**kept, member: {"heartbeat_at": now_ms, "draining": draining, **release}}}
+        return {
+            **stored,
+            "members": {**kept, member: {"heartbeat_at": now_ms, "draining": draining, **release, **terminal}},
+        }
 
     _amend(client, hive_id, write)
 

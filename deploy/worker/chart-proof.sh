@@ -58,9 +58,10 @@ grep -q 'set worker hive memory with workers.memoryPerAgentMi' "$out/fixed.err"
 echo 'missing and shared credentials, a per agent memory limit below its request and a fixed pod memory: refused'
 helm template proof "$chart" --set workers.replicas=1 \
   --set workers.credentialSecret.name=member --set workers.credentialSecret.key=credential \
-  --set workers.ssh.enabled=true > "$out/ssh.yaml"
+  --set workers.ssh.enabled=true \
+  --set-json 'workers.ssh.targets={"0":"ssh://worker@192.0.2.10:2250","1":"ssh://worker@192.0.2.10:2251"}' > "$out/ssh.yaml"
 python3 - "$out/ssh.yaml" <<'PY'
-import sys, yaml
+import json, sys, yaml
 
 objects = list(yaml.safe_load_all(open(sys.argv[1])))
 worker = next(o for o in objects if o and o.get('kind') == 'Deployment' and o['metadata']['name'].endswith('-worker-hive'))
@@ -70,6 +71,7 @@ env = {v['name']: v['value'] for v in container['env'] if 'value' in v}
 assert env['HIVE_SSH_AUTHORIZED_KEYS_FILE'] == '/run/hive-join/ssh/authorized_keys'
 assert env['HIVE_SSH_HOST_KEY_FILE'] == '/run/hive-join/ssh/host_key'
 assert env['HIVE_SSH_PORT'] == '2222' and 'HIVE_PROFILE' not in env
+assert json.loads(env['HIVE_TERMINAL_TARGETS']) == {'0': 'ssh://worker@192.0.2.10:2250', '1': 'ssh://worker@192.0.2.10:2251'}
 assert container['ports'] == [{'name': 'ssh', 'containerPort': 2222}]
 join = next(v for v in pod['volumes'] if v['name'] == 'join')
 assert [i['path'] for i in join['secret']['items']] == ['credential', 'ssh/authorized_keys', 'ssh/host_key']
