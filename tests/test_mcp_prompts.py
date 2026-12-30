@@ -254,13 +254,14 @@ async def test_release_error_identifies_the_read_file_and_directory_source(
     async with caller(build_server(["doctrine", "disclosure"]), workflow_home(tmp_path / "home"), sent=sent) as client:
         with pytest.raises(Exception) as caught:
             await client.get_prompt("release_dance")
-    error = str(caught.value)
-    assert str(file) in error
-    assert "source=request header x-agentihooks-pwd" in error
-    if helper_directory is None:
-        assert "headers helper cwd=not carried" in error
-    else:
-        assert f"headers helper cwd={str(helper)!r}" in error
+        via_tool = await reply(client, "prompt_get", name="release_dance")
+    for error in (str(caught.value), str(via_tool)):
+        assert str(file) in error
+        assert "source=request header x-agentihooks-pwd" in error
+        if helper_directory is None:
+            assert "headers helper cwd=not carried" in error
+        else:
+            assert f"headers helper cwd={str(helper)!r}" in error
 
 
 @pytest.mark.feature("mcp-operator-workflows")
