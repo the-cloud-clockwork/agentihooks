@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 SOURCES = {
     "release_dance": ("CI-MANIFESTO#4.1", "skill/dev-cycle"),
-    "audit_ci": ("DELIVERY-MANIFESTO#0", "skill/audit-ci"),
+    "audit_ci": ("DELIVERY-REQUIREMENTS-MANIFESTO#0", "skill/audit-ci"),
     "handoff": ("rule/handoffs", "skill/handoff"),
     "init_swarm": ("skill/init-swarm",),
     "take_master": ("skill/take-master",),

@@ -26,6 +26,7 @@ def test_workflow_check_is_registered_and_passes() -> None:
     [
         "p.WORKFLOWS['release_dance'] = replace(p.WORKFLOWS['release_dance'], sections=())",
         "p.WORKFLOWS['audit_ci'] = replace(p.WORKFLOWS['audit_ci'], sections=())",
+        "p.WORKFLOWS['audit_ci'] = replace(p.WORKFLOWS['audit_ci'], sections=('delivery.0',))",
         "p.WORKFLOWS['handoff'] = replace(p.WORKFLOWS['handoff'], skills=())",
         "p.WORKFLOWS['handoff'] = replace(p.WORKFLOWS['handoff'], templates=())",
         "p.WORKFLOWS['init_swarm'] = replace(p.WORKFLOWS['init_swarm'], templates=())",

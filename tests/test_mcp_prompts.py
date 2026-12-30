@@ -27,7 +27,7 @@ def network(monkeypatch: pytest.MonkeyPatch) -> None:
 def workflow_home(root: Path, label: str = "caller", *, connectors: tuple[str, ...] = ()) -> Path:
     docs = {
         "CI-MANIFESTO#4.1": f"## 4.1 Release\n{label} release doctrine.\n",
-        "DELIVERY-MANIFESTO#0": f"## 0 Delivery\n{label} delivery doctrine.\n",
+        "DELIVERY-REQUIREMENTS-MANIFESTO#0": f"## 0 Delivery\n{label} delivery doctrine.\n",
         "rule/handoffs": f"{label} handoffs rule.",
         "CI-MANIFESTO#12": f"## 12 Handoff\n{label} continuity instructions.\n",
         **{
@@ -38,6 +38,27 @@ def workflow_home(root: Path, label: str = "caller", *, connectors: tuple[str, .
     assets = {key: {} for key in docs}
     assets["skill/handoff"] = {"templates/handoff.md": "# Existing handoff template\n"}
     return write_home(root, docs, assets=assets, connectors=connectors)
+
+
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_audit_ci_uses_the_packaged_delivery_manifesto(tmp_path: Path) -> None:
+    from hooks.mcp import build_server
+
+    manifesto = Path(__file__).resolve().parents[1] / "profiles/package/manifestos/DELIVERY-REQUIREMENTS-MANIFESTO.md"
+    source = f"{manifesto.stem}#0"
+    home = write_home(
+        tmp_path / "home",
+        {source: manifesto.read_text(), "skill/audit-ci": skill("audit-ci", "Audit the delivery gates.")},
+        assets={source: {}, "skill/audit-ci": {}},
+    )
+    async with caller(build_server(["doctrine", "disclosure"]), home) as client:
+        assert "audit_ci" in {prompt.name for prompt in await client.list_prompts()}
+        result = await client.get_prompt("audit_ci")
+        via_tool = await reply(client, "get_prompt", name="audit_ci")
+    for text in (prompt_text(result), str(via_tool)):
+        assert f"digest of {source}" in text
+        assert "How to Use This Document" in text
+        assert "skill://audit-ci/SKILL.md" in text
 
 
 def prompt_text(result: Any) -> str:
@@ -60,7 +81,7 @@ def prompt_text(result: Any) -> str:
             "audit_ci",
             (
                 "caller delivery doctrine.",
-                "digest of DELIVERY-MANIFESTO#0",
+                "digest of DELIVERY-REQUIREMENTS-MANIFESTO#0",
                 "caller audit-ci instructions.",
                 "skill://audit-ci/SKILL.md",
             ),
