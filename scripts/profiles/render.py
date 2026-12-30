@@ -199,7 +199,8 @@ def _documents_only(root: Path | None, old: object, new: object) -> bool:
     if root is None or not (isinstance(old, str) and isinstance(new, str) and old and new):
         return False
     listed = subprocess.run(["git", "-C", str(root), "diff", "--name-only", old, new], capture_output=True, text=True)
-    return listed.returncode == 0 and all(map(non_runtime, listed.stdout.splitlines()))
+    paths = listed.stdout.splitlines()
+    return listed.returncode == 0 and bool(paths) and all(map(non_runtime, paths))
 
 
 def _same_inputs(kept: dict[str, Any] | None, stamp: dict[str, Any]) -> bool:

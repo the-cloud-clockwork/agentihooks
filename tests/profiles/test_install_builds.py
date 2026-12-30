@@ -13,6 +13,12 @@ from tests.test_profile_render import world as world
 pytestmark = pytest.mark.feature("install-profiles-once")
 
 
+def _newest(name: str) -> Path:
+    home = render.profile_dir(name)
+    assert home is not None
+    return home / "claude"
+
+
 @pytest.mark.feature("install-profiles-once")
 def test_unchanged_install_constructs_no_home(world: dict[str, Any]) -> None:
     render.render_claude("rb-role")
@@ -62,7 +68,7 @@ def test_changed_home_is_built_once_before_its_live_notice(
 
     assert constructed.call_count == 1
     assert (before / "CLAUDE.md").read_text() == original
-    latest = render.profile_dir("rb-role") / "claude"
+    latest = _newest("rb-role")
     assert "CHANGED PROFILE DOCUMENT" in (latest / "CLAUDE.md").read_text()
     marker = rules_refresh._load_marker("rb-role")
     assert marker is not None
@@ -108,6 +114,6 @@ def test_changed_profile_source_rebuilds_home(world: dict[str, Any], relative: s
 
     render.rerender("claude")
 
-    latest = render.profile_dir("rb-role") / "claude"
+    latest = _newest("rb-role")
     assert latest.parent != before
     assert "CHANGED RELEVANT SOURCE" in (latest / "CLAUDE.md").read_text()
