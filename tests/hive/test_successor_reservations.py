@@ -13,6 +13,7 @@ from scripts.hive import account_slots
 from scripts.swarm import local_slots
 from scripts.swarm.store import AgentRecord
 from tests.hive.test_controller_launch import setup as setup
+from tests.store_double import StoreDouble
 
 
 @pytest.mark.feature("successor-launch-holds-agent-caps")
@@ -48,7 +49,8 @@ def test_attempt_preserves_result_arguments_and_releases_only_failed_claims(
 @pytest.mark.parametrize("old_lane", ["eng", "ci", "plan", "review"])
 def test_total_cap_limits_mixed_lanes_and_credits_the_verified_worker(old_lane: str) -> None:
     store = Mock()
-    store.config.return_value = SimpleNamespace(max_eng=5, max_agents=2)
+    store.redis = StoreDouble()
+    store.config.return_value = SimpleNamespace(max_eng=5, max_agents=3)
     records = [
         ("mine", AgentRecord("old", old_lane, "prior")),
         ("mine", AgentRecord("peer", "ci", "task")),
@@ -56,10 +58,10 @@ def test_total_cap_limits_mixed_lanes_and_credits_the_verified_worker(old_lane: 
         ("mine", AgentRecord("master", "master", "")),
     ]
     swap = guard._lane_limits(store, guard.Scope("host", "mine", "eng", "next", "old"), records)
-    assert swap[-1] == guard.Limit("swarm max agents", 2, 2, 1)
+    assert swap[-1] == guard.Limit("swarm max agents", 3, 3, 1)
     guard.require_room(swap)
     added = guard._lane_limits(store, guard.Scope("host", "mine", "eng", "extra"), records)
-    with pytest.raises(RuntimeError, match="swarm max agents cap: 2 of 2 agents"):
+    with pytest.raises(RuntimeError, match="swarm max agents cap: 3 of 3 agents"):
         guard.require_room(added)
 
 

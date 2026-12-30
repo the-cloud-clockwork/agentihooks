@@ -61,7 +61,7 @@ def test_the_agent_cap_and_quota_scaling_are_documented() -> None:
         key: next((line for line in text.splitlines() if line.startswith(f"| `agentihooks swarm <id> set {key}=")), "")
         for key in ("max-agents", "scaling")
     }
-    for fact in ("Default 0", "masters and slaves not counted", "`manual` included", "launch", "hive", "`0`"):
+    for fact in ("Default 0", "masters and slaves included", "`manual` included", "launch", "hive", "`0`"):
         assert fact in rows["max-agents"], fact
     for mode in SCALING:
         assert f"`{mode}`" in rows["scaling"], mode

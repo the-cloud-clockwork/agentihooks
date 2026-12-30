@@ -128,7 +128,8 @@ def _lane_limits(store: RedisStore, scope: Scope, records: list[tuple[str, Agent
         )
     live, total = lanes.swarm_room(store, scope.slug, scope.name, lambda _: agents)
     if total:
-        result.append(Limit("swarm max agents", live, total))
+        members = lanes.swarm_members(store, scope.slug, lambda _: agents)
+        result.append(Limit("swarm max agents", live, total, int(scope.predecessor in members)))
     return result
 
 
