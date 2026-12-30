@@ -8,9 +8,7 @@ from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.test_profile_render import _commit
 from tests.test_profile_render import world as world
 
-pytestmark = pytest.mark.feature("profile-disclosure-validation")
-
-
+@pytest.mark.feature("profile-disclosure-validation")
 def test_unknown_key_is_ignored_once_per_profile_key_and_build(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -28,18 +26,21 @@ def test_unknown_key_is_ignored_once_per_profile_key_and_build(
     assert "ignored" in lines[0]
 
 
+@pytest.mark.feature("profile-disclosure-validation")
 def test_strict_reader_keeps_a_typo_red(tmp_path: Path) -> None:
     (tmp_path / "profile.yml").write_text("disclosure:\n  strat: [shared/security]\n")
     with pytest.raises(ValueError, match="profile strict-reader: disclosure key strat is unknown"):
         doctrine.declared([("strict-reader", tmp_path)], strict=True)
 
 
+@pytest.mark.feature("profile-disclosure-validation")
 def test_known_bad_value_still_refuses_alongside_unknown_key(tmp_path: Path) -> None:
     (tmp_path / "profile.yml").write_text("disclosure:\n  future_capability: true\n  skills: false\n")
     with pytest.raises(ValueError, match="profile bad-value: disclosure.skills must be a list of names"):
         doctrine.declared([("bad-value", tmp_path)])
 
 
+@pytest.mark.feature("profile-disclosure-validation")
 def test_render_keeps_starting_with_a_new_bundle_key(
     doctrine_world: dict[str, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -56,6 +57,7 @@ def test_render_keeps_starting_with_a_new_bundle_key(
 
 
 @pytest.mark.parametrize("location", ["profile.yml", "profiles/checked-profile/profile.yml"])
+@pytest.mark.feature("profile-disclosure-validation")
 def test_doctrine_check_reports_unknown_profile_keys_as_faults(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], location: str
 ) -> None:
@@ -69,6 +71,7 @@ def test_doctrine_check_reports_unknown_profile_keys_as_faults(
     assert "profile checked-profile: disclosure key strat is unknown" in capsys.readouterr().out
 
 
+@pytest.mark.feature("profile-disclosure-validation")
 def test_init_agent_prepares_an_isolated_home_with_an_unknown_key(doctrine_world: dict[str, Path]) -> None:
     import argparse
 
