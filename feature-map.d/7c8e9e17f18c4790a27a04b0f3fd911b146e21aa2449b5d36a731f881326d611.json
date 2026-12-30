@@ -1,5 +1,6 @@
 {
   "id": "seat-priority-hive-order",
+  "semgrep_rule": "feature-seat-priority-admission-gate",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
   "behaviour": "Hive place admission uses canonical lane and profile class ordering, preserves a higher class wait until the launch is seated, isolates each hive and credits only the own reservation. The physical cap applies except for the workstation slave exception recorded by the front door; its count still holds following workers and higher classes still go first. The hub qualifies native high class wait requests through the same harness and account candidate calculation as expert lineages; an empty qualification keeps no local room and leaves swarm waits unchanged.",
