@@ -446,6 +446,8 @@ class Admission:
         lane, row = request["lane"], view.rows[request["task"]]
         accounts = self._aside(partial(self._accounts, found.slugs))
         heads = self._aside(partial(self._heads, slug, row))
+        handoffs = self._aside(partial(self.view.handoffs, slug))
+        experts = self._aside(self._expert_waiting)
         reserved = kept_slots.result()
         identity = self._place_request(slug, request, row)
         with self._turn(request["hive"], offer) as busy, SwarmTurn(self.store, slug) as swarm:
@@ -471,6 +473,32 @@ class Admission:
                     self._record_expert_room(self._expert_rooms_kept)
                 return {hive_admission.HELD: full}
             timer.mark("full")
+            if identity.rank > seat_priority.Request("expert", "expert").rank:
+                live = self.store.agents(slug)
+                waiting = next(
+                    (
+                        name
+                        for places in experts.result().values()
+                        for swarm_slug, name in places
+                        if swarm_slug == slug
+                        and not any(
+                            agent.lane == "expert" and agent.task == name and agent.state not in TERMINAL_STATES
+                            for agent in live
+                        )
+                    ),
+                    "",
+                )
+                first = next((task for task in handoffs.result() if not self.store.claimant(slug, task)), "")
+                held = (
+                    f"place kept for waiting expert {waiting}"
+                    if waiting
+                    else f"place kept for waiting handoff {first}"
+                    if first and first != request["task"]
+                    else ""
+                )
+                if held:
+                    refused(slug, request, held)
+                    return {hive_admission.HELD: held, hive_admission.WAIT_MS: readiness.UNFIT_NAK_MS}
             view.rows[request["task"]] = {**row, **view.lane_line(request["task"])}
             with self._claiming(offer, request["hive"]):
                 admitted = self._claim(slug, request, view.rows, view.doc, timer, swarm, heads)

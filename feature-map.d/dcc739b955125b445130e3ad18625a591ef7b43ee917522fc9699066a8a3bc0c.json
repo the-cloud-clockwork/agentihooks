@@ -1,7 +1,7 @@
 {
   "id": "hive-spawn-swarm-max-agents",
   "origin": "inventory",
-  "behaviour": "A hive spoke whose swarm runs its max agents spawns nothing and leaves the offer queued. The live count of the swarm's workers across every hive and the cap are read before an offer is taken and again before launch, leaving out the agent being launched, so a changed cap applies without a restart. A cap of zero is unlimited.",
+  "behaviour": "A hive spoke whose swarm runs its max agents spawns nothing and leaves the offer queued. The live count of the swarm's agents, including masters and slaves, across every hive and the cap are read before an offer is taken and again before launch, leaving out the agent being launched, so a changed cap applies without a restart. A cap of zero is unlimited.",
   "seam": "scripts.hive.admission.room, Spoke.poll and lanes.spokes",
   "tests": [
     "tests/hive/test_swarm_cap.py::test_swarm_ceiling_is_separate_from_the_hive_share",

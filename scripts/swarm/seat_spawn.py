@@ -35,6 +35,13 @@ def host_hold(slug: str, store, now_ms: int, what: str) -> str:
     return tick._hold(slug, store, f"holding the {what} spawn: {host}") if host else ""
 
 
+def swarm_hold(slug: str, store: Any, what: str) -> str:
+    from scripts.hive.lanes import swarm_room
+
+    live, cap = swarm_room(store, slug, None)
+    return f"the {what} waits: {live} of {cap} agents in the swarm" if cap and live >= cap else ""
+
+
 def room_refused(error: BaseException) -> bool:
     from scripts.hive.placement import HAS_ROOM, LOCAL_FULL, MASTER_HIVE_WAIT, NO_MASTER_LOGIN, SLAVE_LOGIN_WAIT
     from scripts.swarm.tick import SpawnError
@@ -42,7 +49,7 @@ def room_refused(error: BaseException) -> bool:
     marks = (
         rf"no hive for \S+ {HAS_ROOM}: |(?:no hive {HAS_ROOM})?{re.escape(LOCAL_FULL)}|{re.escape(MASTER_HIVE_WAIT)}"
         rf"|{re.escape(NO_MASTER_LOGIN)}|{re.escape(SLAVE_LOGIN_WAIT)}|{re.escape(seat_classes.NO_ROOM)}"
-        rf"|{re.escape(seat_classes.NO_HIVE)}"
+        rf"|{re.escape(seat_classes.NO_HIVE)}|swarm max agents: |swarm admission turn lapsed"
     )
     return isinstance(error, SpawnError) and re.match(marks, str(error)) is not None
 
@@ -160,9 +167,19 @@ def place_seat(
 
     lane, name = seat.lane, store.next_name(slug, seat.lane, now_ms)
     record = AgentRecord(name, lane, seat.name, started_at=now_ms, state="starting", seat=seat_address(slug, seat.name))
-    store.put_agent(slug, record)
     placed = None
     try:
+        if lane in ("master", "slave"):
+            store.put_agent(slug, record)
+        else:
+            from scripts.hub.admission import SwarmTurn
+
+            with SwarmTurn(store, slug) as swarm:
+                if held := swarm.busy() or swarm.full():
+                    raise tick.SpawnError(f"swarm max agents: {held}", "unavailable")
+                store.put_agent(slug, record)
+                if not swarm.leave():
+                    raise tick.SpawnError("swarm admission turn lapsed", "unavailable")
         store.seats.occupy(record.seat, name, now_ms)
         placed = runtime.spawn(config, lane, name, prepare(record))
         from scripts.swarm_v2.runtime import codex
