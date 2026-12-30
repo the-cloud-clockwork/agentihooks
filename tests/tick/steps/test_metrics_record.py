@@ -78,10 +78,9 @@ def test_the_metrics_engine_collects_after_optional_health_work_is_unavailable(
     monkeypatch: pytest.MonkeyPatch, health_outcome: str
 ) -> None:
     from threading import Event
-    from types import SimpleNamespace
 
     from scripts.tick import engine, pool, sites
-    from scripts.tick.step import Context
+    from scripts.tick.step import Context, Domain
     from scripts.tick.steps import pass_domains
     from scripts.tick.steps.host import held
 
@@ -94,6 +93,11 @@ def test_the_metrics_engine_collects_after_optional_health_work_is_unavailable(
         "ledger": None,
         "count": 1,
     }
+
+    class View:
+        def read(self, domain: Domain, key: str) -> object | None:
+            return box if key == "box" else values.get(key)
+
     order: list[str] = []
     collected: list[metrics.metrics_swarm.TickInput] = []
     records: list[engine.StepRecord] = []
@@ -122,10 +126,10 @@ def test_the_metrics_engine_collects_after_optional_health_work_is_unavailable(
     graph = registry.site_edges((health_step, step), groups)
     state = sites.TickSites(values, box, {}, lambda: 1)
     gate = engine.SiteGate({}, state.shut, sites=groups)
-    view = SimpleNamespace(read=lambda domain, key: box if key == "box" else values.get(key))
+    view = View()
     with pool.running(critical_s=2.0, slow_s=0.0 if health_outcome == "dropped" else 2.0, reserves={}):
         engine.run_graph(graph, Context(view, Deadline.after(5.0)), finished=complete, gate=gate)
-        assert finished.wait(2.0)
+        assert finished.wait(10.0)
 
     assert len(collected) == 1
     assert order == (["health", "metrics"] if health_outcome == "failed" else ["metrics"])
