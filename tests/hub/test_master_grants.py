@@ -448,23 +448,25 @@ def test_an_exit_revokes_its_masters_token_once(rig: Rig) -> None:
 
 
 @pytest.mark.feature("master-google-grant-end-log")
-@pytest.mark.parametrize("reason", ["exited", "ended", "replaced", "dropped"])
+@pytest.mark.parametrize(
+    "action,reason", [("exited", "exited"), ("ended", "ended"), ("replaced", "replaced"), ("dropped", "ended")]
+)
 def test_ending_a_grant_logs_its_agent_reason_and_time_once(
-    rig: Rig, capsys: pytest.CaptureFixture[str], reason: str
+    rig: Rig, capsys: pytest.CaptureFixture[str], action: str, reason: str
 ) -> None:
     master = rig.launch()
     assert rig.ask(master)["ok"]
     rig.clock.return_value = T0 + 1000
-    if reason == "replaced":
+    if action == "replaced":
         rig.launch(previous=master.execution_id)
-    elif reason == "dropped":
+    elif action == "dropped":
         assert rig.store.drop_agent(RIG, master.name)
-    elif reason == "ended":
+    elif action == "ended":
         rig.settle(master, "ended")
     capsys.readouterr()
 
     for _ in range(2):
-        if reason == "exited":
+        if action == "exited":
             rig.grants.exited(rig.exited(master))
         else:
             rig.grants.sweep(rig.store)

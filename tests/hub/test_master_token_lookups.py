@@ -31,8 +31,14 @@ class Journal:
 
     def observations(self, count: int) -> list[dict[str, Any]]:
         with self.ready:
-            assert self.ready.wait_for(lambda: len(self.lines) >= count, timeout=10), self.lines
-            return [json.loads(line) for line in self.lines]
+
+            def found() -> list[dict[str, Any]]:
+                return [
+                    event for line in self.lines if (event := json.loads(line)).get("event") == "master_token_lookup"
+                ]
+
+            assert self.ready.wait_for(lambda: len(found()) >= count, timeout=10), self.lines
+            return found()
 
 
 @pytest.fixture
