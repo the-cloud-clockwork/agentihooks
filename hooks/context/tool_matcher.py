@@ -46,16 +46,16 @@ class Matcher:
 
     def matches(self, tool_name: str, tool_input: dict | None = None) -> bool:
         name = (tool_name or "").lower()
-        names = {name, brain.direct_name(name)}
+        names = {_spelled(one) for one in (name, brain.direct_name(name))}
         heads: frozenset[str] | None = None
         for alt in self.alternatives:
             if alt.kind == "any":
                 return True
-            if alt.kind == "tool" and alt.value in names:
+            if alt.kind == "tool" and _spelled(alt.value) in names:
                 return True
             if alt.kind == "mcp" and name.startswith("mcp__"):
                 return True
-            if alt.kind == "mcp_server" and any(one.startswith(alt.value + "__") for one in names):
+            if alt.kind == "mcp_server" and any(one.startswith(_spelled(alt.value) + "__") for one in names):
                 return True
             if alt.kind == "cli" and name == "bash":
                 if heads is None:
@@ -75,6 +75,10 @@ def parse(token: str) -> Matcher:
             raise ValueError(f"empty alternative in matcher {token!r}")
         alternatives.append(_parse_alternative(part, token))
     return Matcher(raw, tuple(alternatives))
+
+
+def _spelled(name: str) -> str:
+    return name.replace("-", "_") if name.startswith("mcp__") else name
 
 
 def _parse_alternative(part: str, token: str) -> Alternative:
