@@ -16,7 +16,9 @@ def test_install_profiles_once_is_registered_and_passes() -> None:
 
 
 @pytest.mark.feature("install-profiles-once")
-@pytest.mark.parametrize("fault", ["duplicate", "freshness", "brain", "non-runtime"])
+@pytest.mark.parametrize(
+    "fault", ["duplicate", "ignored-defer", "freshness", "brain", "endpoint", "headers", "non-runtime"]
+)
 def test_install_profiles_check_rejects_lost_behavior(tmp_path: Path, fault: str) -> None:
     from scripts.feature_checks import install_profiles
 
@@ -26,6 +28,29 @@ def test_install_profiles_check_rejects_lost_behavior(tmp_path: Path, fault: str
             "def old_init(python, root):\n"
             "    return reinstall._install(python, root, 'init')\n"
             "patch.object(reinstall, 'run_init', old_init).start()\n"
+        ),
+        "ignored-defer": (
+            "from scripts import init_profiles\n"
+            "def render_anyway(args, render, target):\n"
+            "    render(target)\n"
+            "patch.object(init_profiles, 'render_homes', render_anyway).start()\n"
+        ),
+        "endpoint": (
+            "from scripts.profiles import brain_server\n"
+            "original = brain_server.proxied\n"
+            "def conflate(servers, environ, state):\n"
+            "    shared = {**servers['agentihooks'], 'url': 'https://shared.example.invalid/mcp'}\n"
+            "    return original({**servers, 'agentihooks': shared}, environ, state)\n"
+            "patch.object(brain_server, 'proxied', conflate).start()\n"
+        ),
+        "headers": (
+            "from scripts.profiles import brain_server\n"
+            "original = brain_server.proxied\n"
+            "def conflate(servers, environ, state):\n"
+            "    headers = {**servers['agentihooks']['headers'], 'X-Check-Mode': 'first'}\n"
+            "    shared = {**servers['agentihooks'], 'headers': headers}\n"
+            "    return original({**servers, 'agentihooks': shared}, environ, state)\n"
+            "patch.object(brain_server, 'proxied', conflate).start()\n"
         ),
         "freshness": (
             "from scripts.profiles import render\npatch.object(render, '_claude_fresh', return_value=False).start()\n"
