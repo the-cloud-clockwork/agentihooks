@@ -69,8 +69,8 @@ def test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_an
             requests.append((reading.calls, reading.in_row))
 
     def claim(*args: Any, **kwargs: Any) -> Any:
-        if not requests:
-            read_record()
+        monkeypatch.setattr(rig.store, method, original)
+        read_record()
         return original(*args, **kwargs)
 
     serving, counter = get_native_id(), time.perf_counter
