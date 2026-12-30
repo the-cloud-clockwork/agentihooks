@@ -4922,7 +4922,8 @@
         "tests/hub/test_admission.py::test_a_ledger_that_refuses_the_claim_releases_the_claim_and_the_agent",
         "tests/hub/test_admission.py::test_a_ledger_outage_during_the_claim_releases_the_claim_and_the_agent",
         "tests/hub/test_admission_fresh_wait.py::test_a_fresh_wait_arriving_after_the_offer_check_prevents_admission",
-        "tests/hub/test_admission_fresh_wait.py::test_an_unchanged_repair_or_proof_wait_still_admits_its_seat"
+        "tests/hub/test_admission_fresh_wait.py::test_an_unchanged_repair_or_proof_wait_still_admits_its_seat",
+        "tests/hub/test_admission_fresh_wait.py::test_the_registered_claim_check_rejects_an_ignored_wait_guard"
       ]
     },
     {

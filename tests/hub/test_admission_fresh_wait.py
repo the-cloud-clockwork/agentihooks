@@ -39,3 +39,20 @@ def test_an_unchanged_repair_or_proof_wait_still_admits_its_seat(rig: SimpleName
     assert admitted is not None
     assert rig.rows["t1"]["claimed_by"] == admitted["name"]
     assert rig.rows["t1"]["awaiting"] == waiting
+
+
+@pytest.mark.feature("swarm-spawn-claim-before-launch")
+def test_the_registered_claim_check_rejects_an_ignored_wait_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import fresh_proof
+    from scripts.swarm_ledger import ledger_tasks
+
+    check = fresh_proof.CHECKS["claim-fresh-wait"]
+    assert check() is True
+    guarded = ledger_tasks._guarded
+
+    def without_wait(task: dict[str, Any], op: dict[str, Any]) -> bool:
+        matched = {key: value for key, value in op.get("if_match", {}).items() if key != "awaiting"}
+        return guarded(task, {**op, "if_match": matched})
+
+    monkeypatch.setattr(ledger_tasks, "_guarded", without_wait)
+    assert check() is False
