@@ -2,7 +2,6 @@
 
 import json
 import sys
-import threading
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -25,38 +24,32 @@ class FreeHub:
         self._lease = lease.Lease(self._leases, NAME, holder, ttl_ms, clock)
         self._free: lease.LeaseState | None = None
         self._told: str | None = None
-        self._gone = False
-        self._turn = threading.Lock()
 
     def settle(self, at_work: bool) -> None:
         """Keep the lease while this hub holds no loop, give it back once it holds one, and learn who has it then. A
-        hub at work says who answers the claims when that changes; one that left settles nothing more."""
-        with self._turn:
-            if self._gone:
-                return
-            if not at_work:
-                self._free = self._told = None
-                self._lease.acquire()
-                return
-            self._lease.release()
-            free = self._free = lease.read(self._leases, NAME)
-            left = 0 if free is None or free.holder == self._holder else free.expires_ms - self._clock()
-            answers = free.holder if free is not None and left > 0 else ""
-            if answers != self._told:
-                self._told = answers
-                said = (
-                    f"{answers} answers the claims, its lease runs {left} ms more"
-                    if answers
-                    else f"no other hub answers the claims, {self._holder} answers them itself"
-                )
-                print(f"hub: {said}", file=sys.stderr)
+        hub at work says who answers the claims when that changes."""
+        if not at_work:
+            self._free = self._told = None
+            self._lease.acquire()
+            return
+        self._lease.release()
+        free = self._free = lease.read(self._leases, NAME)
+        left = 0 if free is None or free.holder == self._holder else free.expires_ms - self._clock()
+        answers = free.holder if free is not None and left > 0 else ""
+        if answers != self._told:
+            self._told = answers
+            said = (
+                f"{answers} answers the claims, its lease runs {left} ms more"
+                if answers
+                else f"no other hub answers the claims, {self._holder} answers them itself"
+            )
+            print(f"hub: {said}", file=sys.stderr)
 
     def leave(self) -> None:
         """Give the lease back as this hub stops, so the other hub learns at its next settle that no hub is free of
         loops and hands no claim to one that is gone."""
-        with self._turn:
-            self._gone, self._free = True, None
-            self._lease.release()
+        self._free = None
+        self._lease.release()
 
     @property
     def known(self) -> bool:

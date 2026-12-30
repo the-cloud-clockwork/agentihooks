@@ -497,13 +497,12 @@ def _leave_claims(settler: Interval | None, free: FreeHub | None) -> None:
     """End the settler with its join, so no tick takes the lease again, then give the lease claims back."""
     if settler is None or free is None:
         return
-    with suppress(RuntimeError):
-        settler.close()
-    try:
-        free.leave()
-    except Exception:
-        print("hub: the lease claims is not given back", file=sys.stderr)
-        traceback.print_exc()
+    for step in (settler.close, free.leave):
+        try:
+            step()
+        except Exception:
+            print("hub: the lease claims is not given back", file=sys.stderr)
+            traceback.print_exc()
 
 
 def _interrupted(*_: object) -> NoReturn:

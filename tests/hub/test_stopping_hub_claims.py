@@ -25,9 +25,11 @@ def _loops() -> list[registry.Reactor]:
 
 
 def _tick() -> None:
-    for each in HeldInterval.built:
-        if each.every == 5.0:
-            each.callback()
+    """Fire the keeper and the settler of the hub once, as their interval of LEASE_RENEW_S seconds does."""
+    due = [each for each in HeldInterval.built if each.every == runner.LEASE_RENEW_S]
+    assert len(due) == 2
+    for each in due:
+        each.callback()
 
 
 def _claims(bus: Bus) -> lease.LeaseState | None:
@@ -142,8 +144,27 @@ def test_the_hub_at_work_learns_at_its_next_settle_that_the_free_hub_left(bus: B
     busy.settle(True)
 
     assert not busy.known
-    free.settle(False)
     assert _claims(bus) == lease.LeaseState("free", 0)
+
+
+class Broken:
+    """A settler whose close raises what its callback left behind."""
+
+    def close(self) -> None:
+        raise ValueError("the settler ended on an error")
+
+
+@pytest.mark.feature("stopping-hub-takes-no-claims-lease")
+def test_a_settler_that_ends_on_an_error_still_lets_the_hub_give_the_lease_back(
+    bus: Bus, clock: Clock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    free = FreeHub(bus, "free", TTL_MS, clock)
+    free.settle(False)
+
+    runner._leave_claims(cast(Any, Broken()), free)
+
+    assert _claims(bus) == lease.LeaseState("free", 0)
+    assert capsys.readouterr().err.count("hub: the lease claims is not given back") == 1
 
 
 @pytest.mark.feature("stopping-hub-takes-no-claims-lease")

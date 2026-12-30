@@ -10,6 +10,7 @@
     "tests/hub/test_stopping_hub_claims.py::test_the_fresh_hub_of_a_roll_holds_its_sweeps_back_after_the_old_hub_stopped",
     "tests/hub/test_stopping_hub_claims.py::test_a_free_hub_that_stops_gives_the_claims_lease_back_before_the_bus_is_closed",
     "tests/hub/test_stopping_hub_claims.py::test_the_hub_at_work_learns_at_its_next_settle_that_the_free_hub_left",
+    "tests/hub/test_stopping_hub_claims.py::test_a_settler_that_ends_on_an_error_still_lets_the_hub_give_the_lease_back",
     "tests/hub/test_stopping_hub_claims.py::test_a_hub_at_work_says_once_who_answers_the_claims_and_again_when_that_changes"
   ]
 }

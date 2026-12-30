@@ -3,16 +3,20 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      A hub that is stopping reads as free of loops once its held loops are cleared. Settle the claims lease only
-      after the stopped mark was read and the function returned on it, with at_work read before the mark. A stopping
-      hub that settles takes the lease claims, and the fresh hub of a roll then reads it as another hub that answers
-      the claims: it holds no sweep back and hands claims to a hub that is gone.
-    patterns:
-      - pattern: $FREE.settle(...)
-      - pattern-not-inside: |
-          if $HUB.stopped.is_set():
-              return
-          ...
+      A hub that is stopping reads as free of loops once its held loops are cleared. Read at_work into a name first,
+      return when the stopped mark is set, and only then settle the claims lease with that name. A settle that reads
+      at_work after the mark, or with no mark read before it, lets a stopping hub take the lease claims, and the fresh
+      hub of a roll then reads it as another hub that answers the claims: it holds no sweep back and hands claims to
+      a hub that is gone.
+    pattern-either:
+      - patterns:
+          - pattern: $FREE.settle(...)
+          - pattern-not-inside: |
+              $AT = $HUB.at_work
+              if $HUB.stopped.is_set():
+                  return
+              ...
+      - pattern: $FREE.settle($HUB.at_work)
     paths:
       include:
         - /scripts/hub/runner.py
