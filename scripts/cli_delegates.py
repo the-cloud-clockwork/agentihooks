@@ -49,6 +49,7 @@ DELEGATED_CLIS = {
     "unread-keys": "scripts.swarm.unread_keys",
     "swarm-key": "scripts.swarm_key",
     "pod-code": "scripts.pod_code",
+    "pod-read": "scripts.pod_read",
     "bus-backup": "scripts.bus_backup",
 }
 
@@ -63,6 +64,9 @@ def add_read_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> Non
     )
     add_parser("swarm-key", help="Print one key of the swarm by its known name: KEY [FIELD] [--count | --life]")
     add_parser("pane", help="Show or run again the last command of a herdr pane: last | restore [--route SLUG]")
+    add_parser(
+        "pod-read", help="Read installed versions or thread counters: versions | threads [--pid PID] [--pod NAME]"
+    )
 
 
 def delegated_cli(argv: list[str]) -> Callable[[list[str]], int] | None:
