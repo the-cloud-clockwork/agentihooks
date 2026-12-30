@@ -197,7 +197,7 @@ def test_the_ranking_reactor_has_singleton_ownership() -> None:
 
 
 @pytest.mark.feature("hub-admission-swarm-max-agents")
-@pytest.mark.parametrize("blocked_by", ["", "capacity", "expert"])
+@pytest.mark.parametrize("blocked_by", ["", "capacity", "expert", "expert-spare"])
 def test_retiring_kept_handoff_ordering_preserves_capacity_and_class_priority(
     rig: SimpleNamespace, blocked_by: str
 ) -> None:
@@ -215,7 +215,9 @@ def test_retiring_kept_handoff_ordering_preserves_capacity_and_class_priority(
     if blocked_by == "capacity":
         rig.store.update(SLUG, max_agents=1)
         execution(rig, "eng", "working", "hive-b")
-    if blocked_by == "expert":
+    if blocked_by in ("expert", "expert-spare"):
+        if blocked_by == "expert":
+            rig.store.update(SLUG, max_agents=1)
         seat_priority.remember(
             rig.store.redis, f"swarm:{SLUG}", seat_priority.Request("expert", "expert"), "expert awaiting a place"
         )

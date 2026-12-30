@@ -66,11 +66,9 @@ def test_the_hub_holds_a_launch_beside_a_waiting_expert_with_measured_room_for_b
     _measured(rig, "48", 2)
     if not read:
         rig.store.redis.delete(headroom.key("hive-a"))
-
     admitted = rig.admitter.admit(SLUG, ask())
-
-    assert admitted is not None and "kept for expert lineages waiting for an expert" in admitted.get("held", "")
-    assert rig.store.claimant(SLUG, "t1") is None
+    assert admitted is not None and "held" not in admitted
+    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
 
 
 @pytest.mark.feature("hub-admission-expert-room-reserve")

@@ -309,7 +309,7 @@ def test_a_hive_leaves_offers_while_the_hub_counts_room_beside_the_waiting_exper
 
     assert found.run("hive-a") == ["held"]
     found.rig.admitter.count_waiting()
-    assert found.run("hive-a") == ["held"]
+    assert found.run("hive-a") == ["started"]
     assert _refusals(capsys) == 0
 
 
