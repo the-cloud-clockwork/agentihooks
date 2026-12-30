@@ -16,5 +16,5 @@
   ],
   "operator_words": "a downscale means if we have 60 agents these finish but no new agents pick anything if we donwslaed to 20",
   "ordered_at": "2026-12-29",
-  "ledger_item": "rig-grade-swarm/tasks/t-downscale-cap-counts-everyone"
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-downscale-cap-counts-everyone"
 }
