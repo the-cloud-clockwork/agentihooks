@@ -2347,9 +2347,9 @@ def _install_global_inner(args: argparse.Namespace) -> None:
 
     # --- 11. Seed ~/.agentihooks/.env from .env.example (first run only) ---
     runtime_env.seed(_seed_user_env_file, _ENV_FILE_DST, rendered)
-    from hooks.lifecycle.ledger_servers import reconcile_install
+    from hooks.lifecycle.ledger_servers import _reconcile_install
 
-    reconcile_install(rendered)
+    _reconcile_install(rendered)
     _register_target_global(persisted_profile, settings_profile=settings_profile_name, target=install_target)
     # --- 12b. Target-specific ledger reconcile + snapshot ---
     adapter.post_install_reconcile(profile_chain, persisted_profile)

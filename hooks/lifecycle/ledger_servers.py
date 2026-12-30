@@ -171,7 +171,7 @@ def retire_hosted(
     return removed
 
 
-def reconcile_install(settings: dict) -> None:
+def _reconcile_install(settings: dict) -> None:
     environ = {**settings.get("_agentihooks", {}).get("env", {}), **settings.get("env", {}), **os.environ}
     for message in retire_hosted(Path.home(), environ):
         print(message)
