@@ -1,0 +1,15 @@
+{
+  "id": "drill-task-presence-before-time",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-drill-copy-keeps-task-change-time",
+  "behaviour": "A surviving task in the same or a later state needs no clock, while missing or backwards work needs a real old source time before it counts as lost.",
+  "seam": "scripts.drills.work_compare.compare_snapshots and scripts.drills.work_ledger.task_rows",
+  "tests": [
+    "tests/drills/test_work_task_change_time.py::test_surviving_task_needs_no_change_time",
+    "tests/drills/test_work_task_change_time.py::test_missing_task_still_requires_a_valid_old_time",
+    "tests/drills/test_work_task_change_time.py::test_backwards_task_is_never_present",
+    "tests/drills/test_work_task_change_time.py::test_surviving_tasks_do_not_hide_an_untimed_missing_task",
+    "tests/drills/test_work_task_change_time.py::test_task_source_uses_real_field_stamps_and_events",
+    "tests/drills/test_work_task_change_time.py::test_task_copy_keeps_source_time_and_unknown_claim_bounds"
+  ]
+}
