@@ -301,21 +301,21 @@ def older_hub(refused_op: str, reason: str, sent: list[str]) -> a.Remote:
 def test_an_older_hub_without_seated_keeps_the_granted_launch_and_logs_it(caplog: pytest.LogCaptureFixture) -> None:
     sent: list[str] = []
     invoked: list[str] = []
-    remote = older_hub("seated", "unknown slot operation seated", sent)
+    remote = older_hub("seated", "unknown slot operation 'seated'", sent)
     result = remote.launch("next", "codex", "a", lambda account: invoked.append(account) or "started")
     assert result == "started"
     assert invoked == ["a"]
     assert sent == ["take", "seated"]
-    assert "unknown slot operation seated" in caplog.text
+    assert "unknown slot operation 'seated'" in caplog.text
 
 
 @pytest.mark.parametrize(
     "operation,reason",
     [
-        ("take", "unknown slot operation seated"),
+        ("take", "unknown slot operation 'seated'"),
         ("seated", "account scope refused"),
-        ("seated", "unknown slot operation wait"),
-        ("seated", "unknown slot operation seated for another request"),
+        ("seated", "unknown slot operation 'wait'"),
+        ("seated", "unknown slot operation 'seated' for another request"),
     ],
 )
 @pytest.mark.feature("seat-priority-account-order")
