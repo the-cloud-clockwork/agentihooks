@@ -1669,15 +1669,13 @@ def cmd_status(store: Any, args: Any) -> None:
     print(plan_shape.report(tasks, config.max_eng)["summary"])
     for phase_id, state, held in phase_state.report(doc):
         print(f"phase {phase_id}  {state}" + (f"  holds {', '.join(held)}" if held else ""))
-    from scripts.swarm import capacity, incidents, quota_view
+    from scripts.swarm import capacity, downscale, incidents, quota_view
     from scripts.swarm_ledger import ledger_freezes
 
     decision = capacity.shown(capacity.read(store, args.slug), config, plan_cap_floor.open_plans(tasks))
     quota = quota_view.lines(decision, now_ms(), quota_view.live(agents), config.scaling)
     held = hive_names.worded_lines(spawn_holds(store, args.slug), named) + failed_panes.status_lines(store, args.slug)
     held += incidents.status_lines(store, args.slug) + stand_in.status_lines(store, args.slug)
-    from scripts.swarm import downscale
-
     held += downscale.status_lines(store, args.slug)
     from scripts.hive import admission, join_report, placement_waits
     from scripts.hub import exit_holds
