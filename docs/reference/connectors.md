@@ -67,7 +67,7 @@ image was built with.
 
 | Setting | Owner |
 |---------|-------|
-| Which connectors are on, `every`, `max_bytes` | The profile, through AgentiHooks |
+| Which connectors are on, `every`, `max_bytes`, `max_chars` | The profile, through AgentiHooks |
 | Addresses, tokens, paths and everything else the connector needs | The connector's package, under its own names. AgentiHooks never reads them, passes them on or prints them |
 
 Keep private settings behind the connector's own loader and environment-variable namespace. The host selects and
@@ -152,8 +152,9 @@ Two methods are optional. The shared MCP server asks for them once, when it star
   connector configured and none of the caller's own headers.
 
 `scripts.mcp_serving.connectors.connector_providers` returns `(provider, namespace)` pairs. `ProxySpec` supplies a
-proxy target and mode to `create_proxy`; incoming caller headers are disabled. Facets are loaded lazily after the
-caller has passed its connector visibility check. Adding a connector requires no new branch in the shared server.
+proxy target and mode to `create_proxy`; incoming caller headers are disabled. The server asks for these offers
+during composition; proxy construction waits until a caller passes its connector visibility check. Adding a
+connector requires no new branch in the shared server.
 
 Everything they offer is served under the connector's name, with an underscore for each dash: the tool `forecast` of
 `weather` is `weather_forecast`, its resource `sky://today` is `sky://weather/today`. Only callers whose home names the
