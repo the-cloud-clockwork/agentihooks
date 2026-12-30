@@ -30,6 +30,8 @@ def prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         },
     }
     legacy_page.store(tmp_path, "proof", doc)
+    monkeypatch.setattr(ledger_hook, "LEDGER_DIR", tmp_path)
+    monkeypatch.setattr(ledger_hook, "SESSIONS", tmp_path / ".sessions")
     ledger_hook.write_session(tmp_path / ".sessions" / "prompt.json", ledger_hook.new_session("proof", NAME, "member"))
     monkeypatch.setenv("LEDGER_DIR", str(tmp_path))
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "proof")
