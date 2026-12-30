@@ -10,6 +10,10 @@
     "tests/tick/steps/test_instruction_expiry.py::test_the_host_job_deletes_ended_runtime_enforcements_and_conditions",
     "tests/tick/steps/test_instruction_expiry.py::test_note_expiry_reads_the_learned_index_without_a_keyspace_scan_and_writes_only_due_seats",
     "tests/tick/steps/test_instruction_expiry.py::test_an_abandoned_expiry_deadline_leaves_the_pass_successful_and_the_rest_for_the_next_run",
-    "tests/tick/steps/test_instruction_expiry.py::test_an_expiry_error_with_time_left_still_fails_the_pass"
+    "tests/tick/steps/test_instruction_expiry.py::test_an_expiry_error_with_time_left_still_fails_the_pass",
+    "tests/swarm/test_instruction_expiry_deadline_check.py::test_the_expiry_deadline_check_is_registered_and_passes",
+    "tests/swarm/test_instruction_expiry_deadline_check.py::test_the_expiry_deadline_check_rejects_the_original_held_timeout",
+    "tests/swarm/test_instruction_expiry_deadline_check.py::test_the_expiry_deadline_check_rejects_swallowed_real_errors",
+    "tests/swarm/test_instruction_expiry_deadline_check.py::test_the_expiry_deadline_check_rejects_lost_next_run_cleanup"
   ]
 }
