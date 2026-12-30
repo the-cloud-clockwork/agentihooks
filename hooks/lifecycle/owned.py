@@ -50,8 +50,11 @@ def protected_agent(pid: int, snap: Snapshot, proc: Path) -> bool:
             continue
         if child in snap.sessions:
             return True
-        commands = {Path(arg).name for arg in row.argv[:3]}
-        if commands & {"claude", "codex", "copilot", "claude.exe", "codex.exe"}:
+        if not row.argv:
+            return True
+        commands = {row.comm, *(Path(arg).name for arg in row.argv[:3])}
+        agent_path = any("claude-code" in arg or "@openai/codex" in arg for arg in row.argv[:3])
+        if agent_path or commands & {"claude", "codex", "copilot", "claude.exe", "codex.exe"}:
             return True
         try:
             children = (proc / str(child) / "task" / str(child) / "children").read_text().split()

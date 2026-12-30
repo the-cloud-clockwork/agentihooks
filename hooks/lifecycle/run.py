@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import time
 from dataclasses import asdict, replace
@@ -107,6 +108,7 @@ def sweep(
     fresh: Callable[[], Snapshot] = take_snapshot,
 ) -> dict:
     started = time.process_time_ns()
+    children = os.times()
     home = home or state_home()
     home.mkdir(parents=True, exist_ok=True)
     with open(home / "gc.lock", "a+") as lock:
@@ -130,6 +132,16 @@ def sweep(
         report["inbox_mail"] = {} if scope else sweep_mail(act)
         checkouts = [path for path in checkouts if not scope or _within(str(path), scope)]
         report["git_maintenance"] = maintain(checkouts, act)
+        current_children = os.times()
+        report["child_cpu_ns"] = int(
+            (
+                current_children.children_user
+                + current_children.children_system
+                - children.children_user
+                - children.children_system
+            )
+            * 1_000_000_000
+        )
         report["cpu_ns"] = time.process_time_ns() - started
         (home / "gc-last.json").write_text(json.dumps(report), encoding="utf-8")
         return report

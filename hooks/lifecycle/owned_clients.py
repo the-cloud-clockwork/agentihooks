@@ -62,8 +62,8 @@ def kernel_clients(pid: int, snap: Snapshot, proc: Path) -> bool | None:
         links = {item.readlink().as_posix() for item in (proc / str(pid) / "fd").iterdir()}
         pipes = {link for link in links if link.startswith("pipe:[")}
         sockets = {link[8:-1] for link in links if link.startswith("socket:[")}
-        if pipes and pipe_clients(pipes, pid, snap, proc):
-            return True
+        if pipes:
+            return True if pipe_clients(pipes, pid, snap, proc) else None
         return tcp_clients(sockets, pid, proc) if sockets else False
     except OSError:
         return None
