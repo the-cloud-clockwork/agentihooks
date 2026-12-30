@@ -195,8 +195,8 @@ def _account_identity(environ: dict[str, str], scope: Scope, live: Sequence[Sess
     resource = RESOURCE.get()
     environ[account_slots.EXECUTION_ENV] = resource[1].member.rsplit("/", 1)[1] if resource is not None else uuid4().hex
     current = CURRENT.get()
-    environ[account_slots.OWNER_ENV] = (
-        current[1].identity.identity if current is not None else f"{scope.slug}/{scope.name}"
+    environ.setdefault(
+        account_slots.OWNER_ENV, current[1].identity.identity if current is not None else f"{scope.slug}/{scope.name}"
     )
     environ[LANE], environ[SWARM] = scope.lane, scope.slug
     environ[MARK] = "1"
