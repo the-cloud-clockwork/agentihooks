@@ -88,7 +88,7 @@ def test_oldest_claimable_handoff_gets_the_first_cross_lane_place(rig: SimpleNam
     offered(rig, "younger", "plan")
     leave_handoff(rig, "t1", 1)
     leave_handoff(rig, "younger", 2)
-    assert "waiting handoff t1" in rig.admitter.admit(SLUG, ask(task="t2"))["held"]
+    assert "waiting handoff t1" in rig.admitter.admit(SLUG, ask(task="t2", lane="ci"))["held"]
     assert "waiting handoff t1" in rig.admitter.admit(SLUG, ask(task="younger", lane="plan"))["held"]
     admitted = rig.admitter.admit(SLUG, ask())
     assert admitted["task"]["id"] == "t1"
@@ -101,7 +101,7 @@ def test_unclaimable_handoffs_do_not_hold_a_place(rig: SimpleNamespace, state: s
     rig.store.update(SLUG, max_agents=1)
     leave_handoff(rig, "t1", 1)
     rig.rows["t1"].update(state=state)
-    assert rig.admitter.admit(SLUG, ask(task="t2"))["task"]["id"] == "t2"
+    assert rig.admitter.admit(SLUG, ask(task="t2", lane="ci"))["task"]["id"] == "t2"
 
 
 @pytest.mark.feature("downscale-cap-counts-everyone")
