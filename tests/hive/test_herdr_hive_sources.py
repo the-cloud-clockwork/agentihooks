@@ -141,3 +141,18 @@ def test_default_session_requires_an_explicit_dedicated_home(monkeypatch: pytest
     with pytest.raises(SystemExit) as failed:
         hive_session.main(["--hive", HIVE])
     assert failed.value.code == 2
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+def test_a_successful_status_command_with_no_server_still_starts_the_dedicated_server(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, '{"status":"not_running","running":false}', ""))
+    opened = Mock()
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "Popen", opened)
+    runtime = hive_session.Runtime("fixture-session", {"HOME": "/private", "PATH": "/bin", "ACCOUNT_TOKEN": "fixture"})
+    runtime.ensure()
+    assert opened.call_args.args[0] == ["herdr", "--session", "fixture-session", "server"]
+    assert "ACCOUNT_TOKEN" not in opened.call_args.kwargs["env"]
+    assert runtime.server is opened.return_value
