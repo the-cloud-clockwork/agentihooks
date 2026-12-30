@@ -49,8 +49,8 @@ labelled as one and never shipped as a fix.
 | Before adding or clearing doctrine | `enforcement_list` |
 | A rule must survive context drift | `enforcement_set`, told once at session start and once after each compaction; `matcher` (e.g. `bash.kubectl`) limits it to matching tool calls |
 | The rule belongs to one repository | `enforcement_set(local=true)` — global entries reach every repo on the machine |
-| A condition must be set, changed or removed | `condition_set` / `condition_clear` (script body; `scope` global, profile or directory). Only a master changes conditions; any other session sends the master what it needs with `agentihooks msg send master@<slug>` |
-| A filter on unwanted text | `condition_set` with `language="filter"`, only a master |
+| A condition must be set, changed or removed | `condition_set` / `condition_clear` (script body; `scope` global, profile or directory). A swarm engineer, ci, planner, dispatcher or reviewer does not change conditions; it sends the master what it needs with `agentihooks msg send master@<slug>` |
+| A filter on unwanted text | `condition_set` with `language="filter"`, same gate |
 | Which conditions run, or why a call was shaped | `condition_list`, `condition_show` |
 | Runtime doctrine is complete or obsolete | `enforcement_clear` by ID or tag |
 | Which layer (bundle, profile, enforcement, condition) put a directive into a session | `agentihooks trace [<session_id>]`: time, layer, source, locator (the store or file to clear it in), text, recorded as each hook injected it |
@@ -311,10 +311,11 @@ repository's own conditions folder (trusted repositories only).
 - Condition context is operative, like an `ENFORCEMENT` block. A condition deny
   is a hook block: follow its reason; never route around it.
 - A rewritten input is what ran. Judge the result by the rewritten call.
-- Only a master changes conditions (`condition_set`, `condition_clear`). A master
-  session and its own sub agents need no words from the operator. Every other
-  session is refused through the tools, the file tools and the shell, and no
-  phrase, ledger comment or relay opens it: send the master what you need with
+- A swarm engineer, ci, planner, dispatcher or reviewer does not change conditions
+  (`condition_set`, `condition_clear`); every other session does, in a swarm or
+  outside one, with no words from the operator. A refused session is blocked
+  through the tools, the file tools and the shell, and no phrase, ledger comment
+  or relay opens it: send the master what you need with
   `agentihooks msg send master@<slug>`. Reading, `git add`, commit and push stay
   open.
 - `condition_list` or `agentihooks conditions list --tool <T> --command "<cmd>"`

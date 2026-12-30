@@ -76,7 +76,8 @@ async def condition_show(file: str, cwd: str = "") -> str:
 
 
 async def condition_clear(file: str, scope: str = "", cwd: str = "") -> str:
-    """Delete a condition file. Only a master changes conditions (condition_set, condition_clear).
+    """Delete a condition file. A swarm engineer, ci, planner, dispatcher or reviewer does not change conditions
+    (condition_set, condition_clear); every other session, master, slave, expert, quick swarm master or unbound, does.
 
     Args:
         file: the condition's file name.
@@ -129,7 +130,8 @@ def register(mcp: Any) -> None:
     ) -> str:
         """Create a condition: a script agentihooks runs on every matching tool call.
 
-        Only a master changes conditions (condition_set, condition_clear).
+        A swarm engineer, ci, planner, dispatcher or reviewer does not change conditions (condition_set,
+        condition_clear); every other session, master, slave, expert, quick swarm master or unbound, does.
         The condition is live from the next matching tool call.
 
         The script receives the hook payload as JSON on stdin (tool_name, tool_input,

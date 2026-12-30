@@ -213,7 +213,8 @@ changing the intent or question asks again.
 
 ## Setting a filter from a session
 
-A filter is a condition, so only a master sets one, under the same
+A filter is a condition, so a swarm engineer, ci, planner, dispatcher or reviewer
+does not set one, under the same
 [gate](../hooks/conditions.md#creating-conditions-from-a-session).
 
 ```

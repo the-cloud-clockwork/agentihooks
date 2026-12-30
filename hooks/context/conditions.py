@@ -23,7 +23,7 @@ import sys
 import threading
 import time
 import zlib
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -967,7 +967,12 @@ _CAT_HEREDOC = re.compile(
     re.DOTALL | re.MULTILINE,
 )
 MASTER_ONLY = (
-    "BLOCKED: only a master sets conditions; send the master what you need with agentihooks msg send master@{slug}."
+    "BLOCKED: a swarm engineer, ci, planner, dispatcher or reviewer does not set conditions; send the master what "
+    "you need with agentihooks msg send master@{slug}."
+)
+NO_SWARM_ONLY = (
+    "BLOCKED: this connection's caller cannot be identified; only a master, slave, expert or quick swarm master "
+    "sets conditions through it."
 )
 HIVE_REFUSAL = (
     "a hive is configured and hives load conditions only from the root bundle in git, never from the runtime "
@@ -1072,10 +1077,8 @@ QUICK_MASTER_ONLY = (
 )
 
 
-def _master_only() -> str:
-    if os.environ.get("AGENTIHOOKS_QUICK_SWARM") and not os.environ.get("AGENTIHOOKS_SWARM"):
-        return QUICK_MASTER_ONLY
-    return MASTER_ONLY.format(slug=os.environ.get("AGENTIHOOKS_SWARM") or "<slug>")
+def _master_only(slug: str) -> str:
+    return MASTER_ONLY.format(slug=slug) if slug else NO_SWARM_ONLY
 
 
 def _quick_master(session_id: str | None = None) -> bool:
@@ -1087,10 +1090,19 @@ def _quick_master(session_id: str | None = None) -> bool:
     return bool(found and found.seat.seat == MASTER and (not session_id or found.seat.session_id == session_id))
 
 
+def _worker_lane(environ: Mapping[str, str]) -> bool:
+    """Whether *environ* binds a swarm worker lane: engineer, ci, planner, dispatcher or reviewer. A master, slave or
+    expert lane, an unbound session and an unrecognised lane all answer False."""
+    from scripts.swarm.naming import MASTER_KINDS, TYPES
+
+    lane = environ.get("AGENTIHOOKS_SWARM_LANE")
+    return bool(environ.get("AGENTIHOOKS_SWARM")) and lane in TYPES and lane not in (*MASTER_KINDS, "expert")
+
+
 def write_guard(
     tool_name: str, tool_input: dict[str, Any] | None, session_id: str, cwd: str | None = None
 ) -> str | None:
-    """The refusal when a session that holds no master seat reaches the condition tools or writes a condition folder."""
+    """The refusal when a swarm worker session reaches the condition tools or writes a condition folder."""
     from hooks.context.master_coding import is_master
 
     given = tool_input or {}
@@ -1100,30 +1112,46 @@ def write_guard(
         changes = _edits_condition(given, cwd or None)
     else:
         changes = bool(_CONDITION_TOOL.search(tool_name))
-    return _master_only() if changes and not (is_master(session_id) or _quick_master(session_id)) else None
+    if not changes or is_master(session_id):
+        return None
+    if os.environ.get("AGENTIHOOKS_QUICK_SWARM") and not os.environ.get("AGENTIHOOKS_SWARM"):
+        return None if _quick_master(session_id) else QUICK_MASTER_ONLY
+    return _master_only(os.environ.get("AGENTIHOOKS_SWARM", "")) if _worker_lane(os.environ) else None
 
 
 def require_master() -> None:
-    """Raise ConditionError unless the agent process that runs this command holds a master seat.
+    """Raise ConditionError when the agent process behind this call binds a swarm worker lane (engineer, ci, planner,
+    dispatcher, reviewer) or cannot be identified at all. Every master, slave, expert and quick swarm master passes,
+    and so does a session with no swarm binding.
 
     The shared MCP server serves every session, so there the agent is the process that opened the connection; a header
-    that claims a master proves nothing.
+    that claims a lane proves nothing.
     """
     from hooks.context.account_sessions import agent_pid
     from hooks.context.broadcast import live_session_ids
     from hooks.context.master_coding import is_master
-    from hooks.context.swarm_pin import unpin
+    from hooks.context.swarm_pin import IDENTITY, unpin
     from hooks.mcp._session import env_fallback_allowed
 
     if env_fallback_allowed():
         unpin()
-        held = is_master() or _quick_master() or any(map(is_master, live_session_ids(agent_pid())))
-    else:
-        from hooks.mcp._peer import holds_master_seat
+        if is_master() or _quick_master() or any(map(is_master, live_session_ids(agent_pid()))):
+            return
+        if os.environ.get("AGENTIHOOKS_QUICK_SWARM") and not os.environ.get("AGENTIHOOKS_SWARM"):
+            raise ConditionError(QUICK_MASTER_ONLY)
+        if _worker_lane(os.environ):
+            raise ConditionError(_master_only(os.environ.get("AGENTIHOOKS_SWARM", "")))
+        return
+    from hooks.mcp._peer import caller_pid, environment, holds_master_seat
 
-        held = holds_master_seat()
-    if not held:
-        raise ConditionError(_master_only())
+    if holds_master_seat():
+        return
+    launched = environment(caller_pid(), IDENTITY)
+    slug = launched.get("AGENTIHOOKS_SWARM", "")
+    if not slug:
+        raise ConditionError(NO_SWARM_ONLY)
+    if _worker_lane(launched):
+        raise ConditionError(_master_only(slug))
 
 
 _LANGUAGES = {

@@ -2,10 +2,11 @@
   "id": "conditions-only-masters-set",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
-  "behaviour": "Only a master session, front door or backend, and its own sub agents create, change and remove conditions, through the condition tools, the file tools and the shell, with no words from the operator. Every other session is refused each way, whatever its profile and in a worktree too, and no prompt phrase, ledger comment or relay opens it; reading condition files, git add, commit and push stay open. A condition server on a network transport asks which process opened the connection, and refuses when it finds no master behind it.",
+  "behaviour": "A swarm engineer, ci, planner, dispatcher or reviewer does not create, change or remove conditions, through the condition tools, the file tools or the shell, in a worktree too, and no prompt phrase, ledger comment or relay opens it. Every other session does, with no words from the operator: a master, a slave, an expert, a quick swarm master and a session with no swarm binding at all, or one whose lane this gate does not recognise. Reading condition files, git add, commit and push stay open to every session. A condition server on a network transport asks which process opened the connection, never a header, and refuses a worker lane read from it or any caller it cannot identify; the refusal names the real swarm slug, or no slug at all outside one, never a placeholder.",
   "seam": "hooks.hook_manager.on_pre_tool_use and the condition_set and condition_clear MCP tools",
   "tests": [
-    "tests/hooks/test_conditions_masters_only.py::test_a_session_without_the_master_seat_is_refused_every_way",
+    "tests/hooks/test_conditions_masters_only.py::test_a_swarm_worker_lane_is_refused_every_way",
+    "tests/hooks/test_conditions_masters_only.py::test_a_slave_expert_unrecognised_lane_or_unbound_session_passes_every_way",
     "tests/hooks/test_conditions_masters_only.py::test_a_relative_write_from_beside_or_inside_the_folder_is_refused",
     "tests/hooks/test_conditions_masters_only.py::test_a_write_after_entering_the_folder_or_split_over_lines_is_refused",
     "tests/hooks/test_conditions_masters_only.py::test_a_very_long_command_is_judged_at_once",
@@ -15,9 +16,12 @@
     "tests/hooks/test_conditions_masters_only.py::test_the_words_set_a_condition_open_nothing",
     "tests/hooks/test_conditions_masters_only.py::test_a_master_and_its_sub_agent_write_conditions_with_no_operator_words",
     "tests/hooks/test_conditions_masters_only.py::test_a_master_creates_changes_and_removes_a_condition_through_the_tools",
-    "tests/hooks/test_conditions_masters_only.py::test_the_tools_refuse_a_caller_without_the_master_seat",
-    "tests/hooks/test_conditions_masters_only.py::test_a_network_server_refuses_because_it_cannot_tell_who_calls",
+    "tests/hooks/test_conditions_masters_only.py::test_the_tools_refuse_a_worker_lane",
+    "tests/hooks/test_conditions_masters_only.py::test_the_tools_allow_a_slave_expert_unrecognised_lane_or_unbound_session",
+    "tests/hooks/test_conditions_masters_only.py::test_a_network_server_refuses_an_unidentifiable_caller_with_no_placeholder_slug",
     "tests/hooks/test_conditions_masters_only.py::test_a_quick_swarm_master_sets_conditions_and_its_members_do_not",
-    "tests/hooks/test_conditions_masters_only.py::test_a_network_server_knows_a_quick_swarm_master_by_the_process_that_calls"
+    "tests/hooks/test_conditions_masters_only.py::test_a_network_server_knows_a_quick_swarm_master_by_the_process_that_calls",
+    "tests/hooks/test_conditions_masters_only.py::test_a_network_server_allows_a_verified_real_swarm_lane_that_is_not_a_worker",
+    "tests/hooks/test_conditions_masters_only.py::test_a_network_server_refuses_a_verified_real_swarm_worker_lane_by_its_real_slug"
   ]
 }

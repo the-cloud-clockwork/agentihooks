@@ -16,7 +16,7 @@ examples, memory and troubleshooting.
 | Category | Tools |
 |----------|-------|
 | **Channels** | `channel_publish`, `brain_refresh`, `brain_status` — a message to the inbox of the sessions that listen to a channel + brain adapter |
-| **Conditions** | `condition_set`, `condition_clear` (only a master changes conditions), `condition_list`, `condition_show` — see [Conditions](../hooks/conditions.md#creating-conditions-from-a-session) |
+| **Conditions** | `condition_set`, `condition_clear` (a swarm engineer, ci, planner, dispatcher or reviewer does not change conditions), `condition_list`, `condition_show` — see [Conditions](../hooks/conditions.md#creating-conditions-from-a-session) |
 | **Enforcement** | `enforcement_set`, `enforcement_list`, `enforcement_clear` — doctrine banners injected at PreToolUse; `type="rule"` with an absolute `path` injects the complete current file; `matcher` limits one to matching tool calls; `local=true` scopes it to the session's repository |
 | **Scheduler** | `timer_add`, `timer_list`, `timer_cancel`, `stopwatch_start`, `stopwatch_stop`, `stopwatch_show`, `cron_add`, `cron_list`, `cron_remove` — deliver a message once, when a stopwatch crosses its limit, or on a cron expression; `target` is `fleet` (a broadcast), `swarm` (one inbox item per live agent of the swarm in `name`), `seat` or `session` (an inbox item to `name`). On a shared network server a caller passes `agent_name` or `session_id` so its schedule has an owner and a swarm firing skips it. The same commands run as `agentihooks timer`, `agentihooks stopwatch` and `agentihooks cron` |
 | **Recall** | `recall_search`, `recall_get`, `recall_timeline`, `recall_sources` — read only recall of earlier ledgers and swarms; see [Recall](#recall) |
