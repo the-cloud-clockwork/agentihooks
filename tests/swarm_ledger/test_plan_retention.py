@@ -174,8 +174,16 @@ def test_phase_checks_only_its_own_registered_slices(
 
     text = "# Original\n## first\nKeep first.\n## second\nKeep second.\n"
     prior["phases"] = [
-        {"id": "p1", "plan": "plans/old", "plan_ref": {"lines": "2-3"}},
-        {"id": "p2", "plan": "plans/old", "plan_ref": {"lines": "4-5"}},
+        {
+            "id": "p1",
+            "plan": "plans/old",
+            "plan_ref": {"artifact": "https://ledger/artifacts/proof/old", "lines": "2-3"},
+        },
+        {
+            "id": "p2",
+            "plan": "plans/old",
+            "plan_ref": {"artifact": "https://ledger/artifacts/proof/old", "lines": "4-5"},
+        },
     ]
     prior["slices"] = [
         {"id": "old.first", "phase": "phases/p1", "anchor": "first"},
