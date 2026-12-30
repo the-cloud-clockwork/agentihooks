@@ -67,6 +67,32 @@ def closure(doc: dict[str, Any], operator: bool) -> bool:
     return refused and "second" in str(context.refused) and not doc["phases"][0]["done"]
 
 
+def phase_slices() -> bool:
+    text = "# Plan\n## first\nKeep first.\n## second\nKeep second.\n"
+    phases = [
+        {"id": "build", "plan": "plans/original", "plan_ref": {"lines": "2-3"}},
+        {"id": "verify", "plan": "plans/original", "plan_ref": {"lines": "4-5"}},
+    ]
+    doc: dict[str, Any] = {
+        "plans": [{"id": "original", "artifact": "https://ledger/artifacts/proof/original"}],
+        "phases": phases,
+        "slices": [
+            {"id": "original.first", "phase": "phases/build", "anchor": "first"},
+            {"id": "original.second", "phase": "phases/verify", "anchor": "second"},
+        ],
+        "tasks": [
+            {"phase": "build", "slice": "slices/original.first"},
+            {"phase": "verify", "slice": "slices/original.second"},
+        ],
+    }
+    with patch.object(plan_ranges, "stored_text", return_value=text):
+        covered = all(retention.phase_refusal(doc, phase, "operator") == "" for phase in phases)
+        doc["tasks"].pop(0)
+        missing = retention.phase_refusal(doc, phases[0], "operator")
+        sibling = retention.phase_refusal(doc, phases[1], "operator")
+    return covered and missing == "phase build has uncovered plan slices: first" and sibling == ""
+
+
 def keeps_slices() -> bool:
     context = "## C.1 Context\nKeep this context.\n"
     text = f"# Plan\n{context}## Build\n<!-- slice: first -->\n### First\nSee C.1.\n<!-- slice: second -->\n### Second\nKeep that too.\n"
@@ -93,4 +119,4 @@ def keeps_slices() -> bool:
         section = plan_read.read(doc, "proof", "first", None, section_number="C.1") == context
         doc["tasks"].append({"phase": "build", "plan_slice": "second"})
         covered = retention.phase_refusal(doc, phase, "operator") == ""
-    return "second" in dropped and folded_ok and enforced and covered and named and section
+    return "second" in dropped and folded_ok and enforced and covered and named and section and phase_slices()

@@ -90,6 +90,7 @@ def slice_names(doc: dict[str, Any], plan: dict[str, Any], phase: str = "") -> l
     return [
         row["anchor"]
         for row in doc.get("slices", [])
+        if not phase or not row.get("phase") or row["phase"] == f"phases/{phase}"
         if row["id"].startswith(f"{plan.get('id', '')}.")
         or (phase and row.get("phase") == f"phases/{phase}")
         or (plan.get("phase") and row.get("phase") == f"phases/{plan['phase']}")
