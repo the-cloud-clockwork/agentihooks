@@ -1,6 +1,6 @@
 import json
+from argparse import Namespace
 from dataclasses import replace
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -49,7 +49,7 @@ def test_plain_command_changes_only_the_cap(
     assert not master_retire.asked(store, SLUG, [a.name for a in store.agents(SLUG)])
 
 
-@pytest.mark.parametrize("caller", ["operator", "master@1", "slave@1"])
+@pytest.mark.parametrize("caller", ["operator", "master@a1b2c3-0001", "slave@a1b2c3-0001"])
 @pytest.mark.feature("forced-downscale")
 def test_authorized_command_reports_exactly_three_departures(
     env: Any, caller: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
@@ -63,7 +63,7 @@ def test_authorized_command_reports_exactly_three_departures(
     monkeypatch.setattr(cli.clearance, "is_operator", lambda *a: caller == "operator")
     monkeypatch.setattr(downscale.slave_seats, "home_seat", lambda *a: "master@sw")
     monkeypatch.setattr(downscale, "LedgerClient", lambda: ledger)
-    downscale.command(store, SimpleNamespace(slug=SLUG, name=caller, number=2, force=True))
+    downscale.command(store, Namespace(slug=SLUG, name=caller, number=2, force=True))
     found = json.loads(capsys.readouterr().out)
     assert found["asked"] == ["engineer-4", "engineer-3", "engineer-2"]
     assert downscale.report(store, SLUG)["remaining"] == 3
@@ -76,7 +76,7 @@ def test_unauthorized_caller_cannot_change_the_cap() -> None:
 
     store, _, _ = seeded()
     with pytest.raises(SwarmError, match="requires"):
-        downscale.command(store, SimpleNamespace(slug=SLUG, name="engineer-0", number=2, force=True))
+        downscale.command(store, Namespace(slug=SLUG, name="engineer-0", number=2, force=True))
     assert store.config(SLUG).max_agents == 5
     assert not asks(store)
 
