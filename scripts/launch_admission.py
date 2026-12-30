@@ -350,7 +350,12 @@ def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = Fal
             maximum,
             scope.predecessor,
             _budgets(store, scope, records),
-            priority=seat_priority.Request(f"{scope.slug}/{name}", scope.lane, environ.get("AGENTIHOOKS_PROFILE", "")),
+            priority=seat_priority.Request(
+                f"{scope.slug}/{name}",
+                scope.lane,
+                environ.get("AGENTIHOOKS_PROFILE", ""),
+                owner=environ.get(account_slots.OWNER_ENV, ""),
+            ),
         )
         _claim(store, request, next(limit for limit in limits if limit.name == "hive room"), dry_run=dry_run)
     if not dry_run:
