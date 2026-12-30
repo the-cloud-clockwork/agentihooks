@@ -1,0 +1,17 @@
+{
+  "id": "service-pod-native-reads",
+  "origin": "inventory",
+  "behaviour": "agentihooks pod-read versions and pod-read threads --pid PID read installed distribution metadata or bounded process and thread counters using fixed native commands in selected running service containers. Parsing happens locally; invalid, missing, oversized or denied reads fail without a successful empty result or remote error output. No Python, arbitrary program, credential file or environment read is exposed.",
+  "seam": "scripts.pod_read.main; scripts.cli_delegates.delegated_cli; scripts.pod_code container selection and kubectl transport",
+  "tests": [
+    "tests/test_pod_read.py::test_versions_come_from_service_metadata_and_use_only_native_reads",
+    "tests/test_pod_read.py::test_threads_report_native_counters_without_assuming_the_host_clock",
+    "tests/test_pod_read.py::test_thread_names_and_fanout_are_bounded_before_reading_any_counters",
+    "tests/test_pod_read.py::test_malformed_or_vanished_reads_never_become_a_successful_empty_answer",
+    "tests/test_pod_read.py::test_failed_exec_is_unread_without_printing_remote_output",
+    "tests/test_pod_read.py::test_no_matching_service_container_is_not_a_pass",
+    "tests/test_pod_read.py::test_pod_and_namespace_selection_stays_with_the_existing_service_boundary",
+    "tests/test_pod_read.py::test_invalid_pid_is_rejected_before_any_cluster_call",
+    "tests/test_pod_read.py::test_the_public_cli_delegates_to_the_bounded_reader"
+  ]
+}
