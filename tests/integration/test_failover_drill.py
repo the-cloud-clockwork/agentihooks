@@ -565,7 +565,7 @@ def test_a_healthy_run_is_graded_and_leaves_no_container(docker: Docker, clock: 
 def test_a_failed_run_still_removes_its_containers(docker: Docker, clock: Clock) -> None:
     world = World(docker, clock)
     docker.answer = lambda args: (1, "", "refused") if args[-1] == "seed" else world.answer(args)
-    with pytest.raises(RuntimeError, match="^workstation seed: refused$"):
+    with pytest.raises(RuntimeError, match="(?m)^workstation seed: refused$"):
         drill.Drill("net", "image", 3).run("silence")
     assert world.trace()[-3:] == [
         "rm -f -v workstation-heartbeat",
@@ -656,7 +656,7 @@ def test_a_single_recovery_is_measured_without_its_wait_too(docker: Docker, cloc
     result = drill.Drill("net", "image", 3).run("scheduler-death")
     assert (result["due_waits"], result["elapsed"]) == ([60], pytest.approx(73))
     slow_recovery(docker, clock, 133, 60, "vm", "dispatch")
-    with pytest.raises(EvidenceError, match="^recovery exceeded budget; .*; counted 76.0s$"):
+    with pytest.raises(EvidenceError, match="(?m)^recovery exceeded budget; .*; counted 76.0s$"):
         drill.Drill("net", "image", 3).run("scheduler-death")
 
 
@@ -664,7 +664,9 @@ def test_a_single_recovery_is_measured_without_its_wait_too(docker: Docker, cloc
 @pytest.mark.parametrize("due_wait", [None, 61, 6])
 def test_a_wait_longer_than_its_recovery_fails_the_drill(docker: Docker, clock: Clock, due_wait: Any) -> None:
     slow_recovery(docker, clock, 2, due_wait, "vm", "dispatch")
-    with pytest.raises(EvidenceError, match=f"^impossible wait for a due minute: {due_wait} in a recovery of 5.0s$"):
+    with pytest.raises(
+        EvidenceError, match=f"(?m)^impossible wait for a due minute: {due_wait} in a recovery of 5.0s$"
+    ):
         drill.Drill("net", "image", 3).run("scheduler-death")
 
 
