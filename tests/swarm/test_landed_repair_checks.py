@@ -8,7 +8,24 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import (
+    feature_map_paths,
+    forced_downscale_lifecycle,
+    job_log_no_login,
+    metrics_after_health,
+    sweep_single_heads,
+    transfers_batch_occupants,
+)
 from scripts.swarm import fresh_proof
+
+MODULES = {
+    "feature-map-files-normalized": feature_map_paths,
+    "job-log-without-login": job_log_no_login,
+    "sweep-heads-individually": sweep_single_heads,
+    "transfers-observe-batch-occupants": transfers_batch_occupants,
+    "forced-downscale-handoff-frees-seat": forced_downscale_lifecycle,
+    "metrics-collect-after-health-unavailable": metrics_after_health,
+}
 
 
 def restored(module: ModuleType, revision: str, symbol: str) -> Any:
@@ -30,6 +47,7 @@ def test_feature_map_files_normalized_rejects_predecessor(monkeypatch: pytest.Mo
     from scripts import feature_map
 
     check = fresh_proof.CHECKS["feature-map-files-normalized"]
+    assert check is MODULES["feature-map-files-normalized"].holds
     assert check()
     monkeypatch.setattr(feature_map, "main", restored(feature_map, "6703dc23595a^", "main"))
     assert check()
@@ -40,6 +58,7 @@ def test_job_log_without_login_rejects_predecessor(monkeypatch: pytest.MonkeyPat
     from scripts.swarm import github_reads
 
     check = fresh_proof.CHECKS["job-log-without-login"]
+    assert check is MODULES["job-log-without-login"].holds
     assert check()
     monkeypatch.setattr(github_reads, "_log_key", restored(github_reads, "dcd2d27f31ff^", "_log_key"))
     assert check()
@@ -50,6 +69,7 @@ def test_sweep_heads_individually_rejects_predecessor(monkeypatch: pytest.Monkey
     from scripts.inbox import record_sweep
 
     check = fresh_proof.CHECKS["sweep-heads-individually"]
+    assert check is MODULES["sweep-heads-individually"].holds
     assert check()
     monkeypatch.setattr(record_sweep.Sweeper, "_pages", restored(record_sweep, "46ed370031f2^", "Sweeper._pages"))
     assert check()
@@ -60,6 +80,7 @@ def test_transfers_observe_batch_occupants_rejects_predecessor(monkeypatch: pyte
     from scripts.handoff import transfers
 
     check = fresh_proof.CHECKS["transfers-observe-batch-occupants"]
+    assert check is MODULES["transfers-observe-batch-occupants"].holds
     assert check()
     monkeypatch.setattr(transfers, "observe", restored(transfers, "cdb9cf999b^", "observe"))
     assert check()
@@ -70,6 +91,7 @@ def test_forced_downscale_handoff_frees_seat_rejects_missing_retirement(monkeypa
     from scripts.tick.steps import agents
 
     check = fresh_proof.CHECKS["forced-downscale-handoff-frees-seat"]
+    assert check is MODULES["forced-downscale-handoff-frees-seat"].holds
     assert check()
     source = textwrap.dedent(inspect.getsource(agents._retire_ended)).replace(
         "store.drop_agent(slug, agent.name, expected=agent)", "True"
@@ -85,6 +107,7 @@ def test_metrics_collect_after_health_unavailable_rejects_required_health(monkey
     from scripts.tick import registry
 
     check = fresh_proof.CHECKS["metrics-collect-after-health-unavailable"]
+    assert check is MODULES["metrics-collect-after-health-unavailable"].holds
     assert check()
     monkeypatch.setattr(registry, "failure_needs", restored(registry, "05ce3f53fa74^", "failure_needs"))
     assert check()

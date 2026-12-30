@@ -36,8 +36,11 @@ def holds() -> bool:
         }
 
         class View:
+            def __init__(self) -> None:
+                self.values, self.box = values, box
+
             def read(self, _domain: Domain, key: str) -> object | None:
-                return box if key == "box" else values.get(key)
+                return self.box if key == "box" else self.values.get(key)
 
         def health(_cli: Any, _get: Any) -> None:
             raise RuntimeError("planted unavailable health result")

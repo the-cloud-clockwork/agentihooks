@@ -40,8 +40,11 @@ def holds() -> bool:
         retired: list[str] = []
 
         class Ledger:
+            def __init__(self) -> None:
+                self.rows = rows
+
             def update_task(self, _slug: str, task: str, fields: dict[str, Any], **guard: Any) -> dict[str, Any]:
-                current = rows[task]
+                current = self.rows[task]
                 if current["state"] not in guard["if_state"]:
                     return current
                 if any(current.get(key) != value for key, value in guard.get("if_match", {}).items()):
@@ -50,11 +53,14 @@ def holds() -> bool:
                 return dict(current)
 
         class Runtime:
+            def __init__(self) -> None:
+                self.retired = retired
+
             def retire(self, agent: Any, **_kwargs: Any) -> bool:
                 transfer = transfers.latest_for_seat(store, slug, agent.task, agent.seat)
                 if not store.handoff(slug, agent.task) or not transfer:
                     return False
-                retired.append(agent.name)
+                self.retired.append(agent.name)
                 return True
 
         now = 1_800_000_000_000
