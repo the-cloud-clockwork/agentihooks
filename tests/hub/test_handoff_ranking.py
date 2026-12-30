@@ -57,7 +57,16 @@ def test_a_kept_handoff_ranking_remains_usable_for_two_minutes(rig: SimpleNamesp
     assert rig.admitter.admit(SLUG, ask()) == {"held": "place kept for waiting handoff h000"}
 
 
-@pytest.mark.parametrize("saved", [None, "{", json.dumps({"at": -113_001, "tasks": []})])
+@pytest.mark.parametrize(
+    "saved",
+    [
+        None,
+        "{",
+        json.dumps({"at": -113_001, "tasks": []}),
+        json.dumps({"at": 7_000, "tasks": [None]}),
+        json.dumps({"at": 7_000, "tasks": [{"task": "h000"}]}),
+    ],
+)
 @pytest.mark.feature("hub-admission-swarm-max-agents")
 def test_admission_continues_with_one_line_when_kept_ranks_are_missing_old_or_unreadable(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], saved: str | None
@@ -131,6 +140,16 @@ def test_a_failed_background_read_keeps_the_last_successful_ranking(
 
     assert rig.store.redis.get(rig.store.key(SLUG, swarm_priority.READY)) == saved
     assert capsys.readouterr().err.count("handoff ranking refresh failed") == 1
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
+def test_a_completed_handoff_in_kept_ranks_never_holds_new_work(rig: SimpleNamespace) -> None:
+    rig.store.update(SLUG, max_agents=4)
+    waiting_handoffs(rig, 1)
+    swarm_priority.publish(rig.store, SLUG, [{"task": "h000", "lane": "eng", "at": 5_000}], 7_000)
+    rig.store.clear_handoff(SLUG, "h000")
+
+    assert rig.admitter.admit(SLUG, ask())["hive"] == "hive-a"
 
 
 @pytest.mark.feature("hub-admission-swarm-max-agents")

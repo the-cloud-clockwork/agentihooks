@@ -225,6 +225,7 @@ def test_a_dispatcher_cannot_take_the_place_of_waiting_higher_priority_work(stor
             store.redis, "swarm:sw", seat_priority.Request("sw/expert-1", "expert"), "awaiting a place"
         )
     else:
+        store.put_handoff("sw", "resume", "continuation", envelope={"reason": "quota"})
         swarm_priority.publish(store, "sw", [{"task": "resume", "lane": "eng", "at": 1}], 7_000)
     with pytest.raises(seat_spawn.SeatFailed) as refused:
         seat_spawn.place_seat(

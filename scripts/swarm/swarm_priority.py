@@ -85,7 +85,17 @@ def hold(
     try:
         waiting = json.loads(raw) if raw else {}
         usable = (
-            isinstance(waiting, dict) and isinstance(waiting.get("tasks"), list) and now_ms - waiting["at"] <= FRESH_MS
+            isinstance(waiting, dict)
+            and isinstance(waiting.get("tasks"), list)
+            and now_ms - waiting["at"] <= FRESH_MS
+            and all(
+                isinstance(row, dict)
+                and isinstance(row.get("task"), str)
+                and bool(row["task"])
+                and isinstance(row.get("lane"), str)
+                and bool(row["lane"])
+                for row in waiting["tasks"]
+            )
         )
     except (ValueError, KeyError, TypeError):
         usable = False
@@ -95,6 +105,8 @@ def hold(
     agents = store.agents(slug)
     for candidate in waiting.get("tasks", []):
         wanted = candidate["task"]
+        if not store.redis.exists(store.key(slug, "handoff-envelope", wanted)):
+            continue
         if store.claimant(slug, wanted) or any(
             row.task == wanted and row.state not in TERMINAL_STATES for row in agents
         ):
