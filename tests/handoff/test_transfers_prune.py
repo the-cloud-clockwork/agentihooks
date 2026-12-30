@@ -81,7 +81,7 @@ def test_prune_removes_only_old_ended_rows(store: RedisStore, state: str) -> Non
     store.put_agent("sw", AgentRecord("current", "eng", "task", seat="current@sw"))
     store.put_restored("sw", [{"transfer": "restored"}])
     before = ids(store)
-    assert transfers.prune(store, "sw", NOW) == ["removed 1 ended handoff transfers"]
+    assert transfers.prune(store, "sw", NOW) == ["removed 1 handoff transfers"]
     assert ids(store) == before - {"ended"}
 
 
@@ -192,7 +192,7 @@ def test_pending_attached_transfer_is_pruned_only_after_its_seat_moves(
     old = AgentRecord("sw-old", "eng", "t9", seat="eng-9@sw")
     new = AgentRecord("sw-new", "eng", "t9", seat=old.seat)
     store.seats.occupy(old.seat, old.name, 1)
-    row = transfers.record(store, "sw", old, "recycle", DOC, 2)
+    row = transfers.record(store, "sw", old, "recycle", "kept handoff", 2)
     store.seats.occupy(new.seat, new.name, 3)
     monkeypatch.setattr(transfers, "now_ms", lambda: 4)
     transfers.attach(store, "sw", new)
@@ -201,28 +201,28 @@ def test_pending_attached_transfer_is_pruned_only_after_its_seat_moves(
 
     transfers.prune(store, "sw", NOW)
 
-    assert (row["id"] not in _ids(store)) is moved
+    assert (row["id"] not in ids(store)) is moved
     if not moved:
-        assert transfers.last_handoff(store, "sw", "t9") == DOC
+        assert transfers.last_handoff(store, "sw", "t9") == "kept handoff"
 
 
 @pytest.mark.feature("swarm-handoff-pending-superseded")
 @pytest.mark.parametrize("occupied_at", [1, 3])
 def test_pending_unattached_transfer_requires_proven_later_occupancy(store: RedisStore, occupied_at: int) -> None:
     old = AgentRecord("sw-old", "eng", "t9", seat="eng-9@sw")
-    row = transfers.record(store, "sw", old, "recycle", DOC, 2)
+    row = transfers.record(store, "sw", old, "recycle", "kept handoff", 2)
     store.seats.occupy(old.seat, "sw-later", occupied_at)
 
     transfers.prune(store, "sw", NOW)
 
-    assert (row["id"] not in _ids(store)) is (occupied_at > row["at"])
+    assert (row["id"] not in ids(store)) is (occupied_at > row["at"])
 
 
 @pytest.mark.feature("swarm-handoff-pending-superseded")
 @pytest.mark.parametrize("protected", ["current", "unknown", "agent", "restore"])
 def test_pending_transfer_current_unknown_and_recovery_guards_are_kept(store: RedisStore, protected: str) -> None:
     old = AgentRecord("sw-old", "eng", "t9", seat="eng-9@sw")
-    row = transfers.record(store, "sw", old, "recycle", DOC, 2)
+    row = transfers.record(store, "sw", old, "recycle", "kept handoff", 2)
     if protected == "current":
         store.seats.occupy(old.seat, old.name, 3)
     elif protected != "unknown":
@@ -239,15 +239,58 @@ def test_pending_transfer_current_unknown_and_recovery_guards_are_kept(store: Re
 
 @pytest.mark.feature("swarm-handoff-pending-superseded")
 @pytest.mark.parametrize("history", ["note", "outside-tail"])
-def test_pending_transfer_requires_occupancy_proof_in_a_bounded_history_tail(
-    store: RedisStore, history: str
-) -> None:
+def test_pending_transfer_requires_occupancy_proof_in_a_bounded_history_tail(store: RedisStore, history: str) -> None:
     old = AgentRecord("sw-old", "eng", "t9", seat="eng-9@sw")
-    row = transfers.record(store, "sw", old, "recycle", DOC, 2)
+    row = transfers.record(store, "sw", old, "recycle", "kept handoff", 2)
     store.seats.occupy(old.seat, "sw-later", 1 if history == "note" else 3)
     for at in range(4, 44):
         store.seats.note(old.seat, "observed", "unchanged occupant", at)
 
     transfers.prune(store, "sw", NOW)
 
-    assert row["id"] in _ids(store)
+    assert row["id"] in ids(store)
+
+
+@pytest.mark.feature("swarm-handoff-pending-superseded")
+def test_superseded_pending_prune_cleans_indexes_and_keeps_current_handoff(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = AgentRecord("sw-old", "eng", "t9", seat="eng-9@sw")
+    successor = AgentRecord("sw-next", "eng", "t9", seat=old.seat)
+    store.seats.occupy(old.seat, old.name, 1)
+    removed = transfers.record(store, "sw", old, "recycle", "old handoff", 2)
+    store.seats.occupy(successor.seat, successor.name, 3)
+    monkeypatch.setattr(transfers, "now_ms", lambda: 4)
+    transfers.attach(store, "sw", successor)
+    current = AgentRecord("sw-current", "eng", "t9", seat=old.seat)
+    store.seats.occupy(current.seat, current.name, 5)
+    kept = transfers.record(store, "sw", current, "recycle", "current handoff", 6)
+
+    transfers.prune(store, "sw", NOW)
+
+    assert ids(store) == {kept["id"]}
+    for part in ("at", "task:t9", f"seat:{old.seat}"):
+        assert store.redis.zrange(transfers._index(store, "sw", part), 0, -1) == [kept["id"]]
+    assert removed["id"] not in store.redis.smembers(transfers._index(store, "sw", "unbound"))
+    assert transfers.latest_for_seat(store, "sw", "t9", old.seat)["id"] == kept["id"]
+    assert transfers.last_handoff(store, "sw", "t9") == "current handoff"
+
+
+@pytest.mark.feature("swarm-handoff-pending-superseded")
+def test_pending_prune_sweeps_bounded_pages_past_current_rows(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(transfers, "PRUNE_BATCH", 2)
+    old = AgentRecord("sw-old", "eng", "t9", seat="eng-9@sw")
+    for at in range(1, 4):
+        transfers.record(store, "sw", old, "recycle", "old handoff", at)
+    current = AgentRecord("sw-current", "eng", "t9", seat=old.seat)
+    store.seats.occupy(current.seat, current.name, 4)
+    kept = transfers.record(store, "sw", current, "recycle", "current handoff", 5)
+
+    for _ in range(3):
+        before = len(ids(store))
+        transfers.prune(store, "sw", NOW)
+        assert before - len(ids(store)) <= 2
+
+    assert ids(store) == {kept["id"]}
