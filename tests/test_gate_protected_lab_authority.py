@@ -152,6 +152,12 @@ OFF_CUT: dict[str, Edit] = {
     "the head checked out": _head_checkout,
 }
 
+DROPPED_READS: dict[str, Callable[[str, str], str]] = {
+    "switched off": lambda condition, gate: "${{ false }}",
+    "the clause alone dropped": lambda condition, gate: condition.replace(f" && {_clause(QUICK, gate)}", ""),
+    "every other term dropped too": lambda condition, gate: "${{ !cancelled() }}",
+}
+
 OTHER_READS: dict[str, tuple[str, Callable[[str], str]]] = {
     "a gate without a verdict clause": (
         "select",
@@ -345,6 +351,24 @@ def test_a_repository_gate_reading_another_gate_key_from_the_authority_job_is_re
     head = copy.deepcopy(workflows)
     job = head["test.yml"]["jobs"][gate]
     job["if"] = job["if"].replace(_clause(QUICK, gate), _clause(QUICK, "select"))
+    assert gate_protected.grade(workflows, config, head, config, actors) == [_refused(gate)]
+
+
+@pytest.mark.feature("protected-grader-quick-lab-authority-job")
+@pytest.mark.parametrize("gate", sorted(set(GATES) - {"mutation"}))
+@pytest.mark.parametrize("weaken", list(DROPPED_READS.values()), ids=list(DROPPED_READS))
+def test_a_repository_gate_dropping_its_read_of_the_authority_job_is_red(
+    weaken: Callable[[str, str], str], gate: str
+) -> None:
+    workflows: dict[str, Any] = ci_wiring.load(ROOT)
+    config: Any = json.loads((ROOT / ci_wiring.CONFIG).read_text())
+    actors: Any = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
+    workflows, config = dead_jobs.with_dead_jobs(workflows, config)
+    head = copy.deepcopy(workflows)
+    job = head["test.yml"]["jobs"][gate]
+    reviewed = job["if"]
+    job["if"] = edited_lab_condition(job, lambda condition: weaken(condition, gate))
+    assert job["if"] != reviewed and QUICK not in job["if"]
     assert gate_protected.grade(workflows, config, head, config, actors) == [_refused(gate)]
 
 
