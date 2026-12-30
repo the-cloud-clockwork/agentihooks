@@ -214,6 +214,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         ".github/coverage/sonar-retry.sh",
         ".github/scripts/pypi-retry.sh",
         ".github/scripts/semgrep-concurrency.sh",
+        ".github/scripts/semgrep-guarded.sh",
         ".github/scripts/semgrep-parallel.sh",
         "deploy/helm/agentihooks-swarm/ci/kind-smoke.sh",
         "docker/swarm-node/base-copy.sh",
