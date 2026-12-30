@@ -270,10 +270,10 @@ def test_non_ascii_digits_are_not_numeric_cgroup_limits(reader: ModuleType) -> N
 
 @pytest.mark.feature("service-pod-native-reads")
 def test_transport_stops_at_the_output_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    reads: list[int] = []
+    reads: list[int | None] = []
 
     class Output(io.BytesIO):
-        def read(self, size: int = -1) -> bytes:
+        def read(self, size: int | None = -1) -> bytes:
             reads.append(size)
             return super().read(size)
 
