@@ -214,7 +214,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Swarm state store and fencing
 
-- `scripts/swarm`: `__init__`, `admission_view`, `fencing`, `held_key`, `hook_process`, `hook_redis`, `keyspace`, `live_binding`, `name_state`, `readable_swarms`, `store`, `store_faults`, `store_steps`
+- `scripts/swarm`: `__init__`, `admission_view`, `fencing`, `held_key`, `hook_process`, `hook_redis`, `keyspace`, `live_binding`, `name_state`, `readable_swarms`, `store`, `store_faults`, `store_steps`, `swarm_priority`
 
 ### Swarm command line and setup
 

@@ -391,6 +391,24 @@ class Admission:
         profile = str((row.get("launch_assignment") or {}).get("profile", ""))
         return seat_priority.Request(f"{slug}/{request['task']}", request["lane"], profile)
 
+    def _swarm_priority(
+        self, slug: str, request: seat_priority.Request, experts: dict[str, list[tuple[str, str]]], task: str
+    ) -> str:
+        from scripts.swarm import swarm_priority
+
+        live = self.store.agents(slug)
+        running = {agent.task for agent in live if agent.lane == "expert" and agent.state not in TERMINAL_STATES}
+        for places in experts.values():
+            for swarm_slug, name in places:
+                if swarm_slug == slug and name not in running:
+                    seat_priority.remember(
+                        self.store.redis,
+                        f"swarm:{slug}",
+                        seat_priority.Request(f"{slug}/{name}", "expert"),
+                        "expert awaiting a place",
+                    )
+        return swarm_priority.hold(self.store, slug, request, self.clock(), task)
+
     def _expert_rooms_kept(self) -> dict[str, bool]:
         from scripts.hive import registry
 
@@ -478,21 +496,8 @@ class Admission:
                     self._record_expert_room(self._expert_rooms_kept)
                 return {hive_admission.HELD: full}
             timer.mark("full")
-            if handoffs is not None and experts is not None:
-                live = self.store.agents(slug)
-                for places in experts.result().values():
-                    for swarm_slug, name in places:
-                        if swarm_slug == slug and not any(
-                            agent.lane == "expert" and agent.task == name and agent.state not in TERMINAL_STATES
-                            for agent in live
-                        ):
-                            seat_priority.remember(
-                                redis,
-                                f"swarm:{slug}",
-                                seat_priority.Request(f"{slug}/{name}", "expert"),
-                                "expert awaiting a place",
-                            )
-                if held := swarm_priority.hold(self.store, slug, identity, self.clock(), request["task"]):
+            if experts is not None:
+                if held := self._swarm_priority(slug, identity, experts.result(), request["task"]):
                     refused(slug, request, held)
                     return {hive_admission.HELD: held, hive_admission.WAIT_MS: readiness.UNFIT_NAK_MS}
             view.rows[request["task"]] = {**row, **view.lane_line(request["task"])}
