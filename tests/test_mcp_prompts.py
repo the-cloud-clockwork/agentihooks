@@ -204,16 +204,18 @@ async def test_release_uses_the_header_helpers_actual_working_directory(
     assert headers[_session.header("PWD")] == str(repo)
 
 
+@pytest.mark.parametrize("directory", [None, "${PWD:-}"])
 @pytest.mark.feature("mcp-operator-workflows")
 async def test_release_without_a_caller_directory_reports_the_missing_context(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, directory: str | None
 ) -> None:
     from hooks.mcp import build_server
 
     home = workflow_home(tmp_path / "home")
     (tmp_path / "CLAUDE.md").write_text("## Release dance\nnever use the server repository\n")
     monkeypatch.chdir(tmp_path)
-    async with caller(build_server(["doctrine", "disclosure"]), home) as client:
+    sent = {_session.header("PWD"): directory} if directory is not None else {}
+    async with caller(build_server(["doctrine", "disclosure"]), home, sent=sent) as client:
         with pytest.raises(Exception, match="cannot tell which folder the caller works in"):
             await client.get_prompt("release_dance")
 

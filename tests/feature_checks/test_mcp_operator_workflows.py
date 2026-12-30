@@ -31,6 +31,8 @@ def test_workflow_check_is_registered_and_passes() -> None:
         "p.WORKFLOWS['init_swarm'] = replace(p.WORKFLOWS['init_swarm'], templates=())",
         "p.WORKFLOWS['take_master'] = replace(p.WORKFLOWS['take_master'], skills=())",
         "p.release_section = lambda: ''",
+        "import os; import hooks.mcp.__main__ as entry; original = entry.caller_headers; "
+        "entry.caller_headers = lambda: {**original(), 'x-agentihooks-pwd': os.environ['PWD']}",
     ],
 )
 @pytest.mark.feature("mcp-operator-workflows")
