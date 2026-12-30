@@ -88,3 +88,18 @@ def test_repository_launch_inventory_is_complete_and_registered_in_prepush() -> 
     assert inventory().check(root, inventory().load(root)) == []
     steps = ci_prepush.launch_inventory_step(root)
     assert any("scripts.process_launch_inventory" in command for _, command in steps)
+
+
+@pytest.mark.feature("owned-launch-inventory")
+@pytest.mark.parametrize(
+    "text",
+    [
+        'curl "https://example.invalid/path?one=1&two=2"\n',
+        "value=$((7 & 3))\n",
+        'printf "%s" "one&two"\n',
+        "cat <<'TEXT'\nthis isn't a command & nothing starts\nTEXT\n",
+    ],
+)
+def test_shell_data_and_arithmetic_are_not_background_launches(tmp_path: Path, text: str) -> None:
+    source(tmp_path, "#!/usr/bin/env bash\nset -euo pipefail\n" + text, ".sh")
+    assert inventory().check(tmp_path, {}) == []
