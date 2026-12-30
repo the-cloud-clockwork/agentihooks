@@ -1,11 +1,10 @@
-from typing import Any
-
 """Bash output filter on Claude, copilot PreToolUse single envelope, the lock of
 the enforcement delivery state, and repo-scoped MCP enforcement tools."""
 
 import json
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 
