@@ -18,6 +18,7 @@
     "tests/hive/test_slot_priority.py::test_the_native_root_slave_exception_counts_its_place_and_holds_the_next_worker",
     "tests/hive/test_slot_priority.py::test_a_native_master_and_remote_launch_share_the_last_physical_place",
     "tests/hive/test_slot_priority.py::test_native_critical_lanes_keep_worker_and_global_exemptions_when_the_hive_has_room",
-    "tests/hive/test_slot_priority.py::test_a_native_master_replaces_its_own_live_place_at_the_cap"
+    "tests/hive/test_slot_priority.py::test_a_native_master_replaces_its_own_live_place_at_the_cap",
+    "tests/hive/test_slot_priority.py::test_a_reported_native_execution_is_not_counted_again_as_a_pending_place"
   ]
 }
