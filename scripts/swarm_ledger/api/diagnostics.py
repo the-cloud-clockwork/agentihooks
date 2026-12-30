@@ -35,27 +35,48 @@ def _scalar(value: Any, kind: type) -> Any:
     return value
 
 
-def _fields(value: Mapping[str, Any], allowed: Mapping[str, type]) -> dict[str, Any]:
-    return {key: _scalar(item, allowed[key]) if key in allowed else _marker(item) for key, item in value.items()}
+def _fields(
+    value: Mapping[str, Any], allowed: Mapping[str, type], delegated: frozenset[str] = frozenset()
+) -> dict[str, Any]:
+    projected: dict[str, Any] = {}
+    redacted: dict[str, int] = {}
+    for key, item in value.items():
+        if key in delegated:
+            continue
+        if key in allowed:
+            projected[key] = _scalar(item, allowed[key])
+        else:
+            state = _marker(item)
+            redacted[state] = redacted.get(state, 0) + 1
+    if redacted:
+        projected["redacted"] = redacted
+    return projected
+
+
+def _hives(value: Any) -> dict[str, Any] | str:
+    if not isinstance(value, dict):
+        return _marker(value)
+    hives = cast(dict[str, Any], value)
+    if not all(NAME.fullmatch(hive) for hive in hives):
+        return _marker(value)
+    return {hive: None if at is None else _scalar(at, int) for hive, at in hives.items()}
 
 
 def _outage(value: dict[str, Any]) -> dict[str, Any]:
-    projected = _fields(value, {})
-    if isinstance(value.get("boots"), dict):
-        projected["boots"] = len(value["boots"])
-    group = value.get("open")
-    if "open" in value and group is None:
-        projected["open"] = None
-    elif isinstance(group, dict):
+    projected = _fields(value, {}, frozenset({"boots", "open"}))
+    if "boots" in value:
+        boots = value["boots"]
+        projected["boots"] = len(cast(dict[str, Any], boots)) if isinstance(boots, dict) else _marker(boots)
+    if "open" not in value:
+        return projected
+    group = value["open"]
+    if isinstance(group, dict):
         group = cast(dict[str, Any], group)
-        projected["open"] = _fields(group, OUTAGE)
-        hives = group.get("hives")
-        if isinstance(hives, dict):
-            hives = cast(dict[str, Any], hives)
-            if all(NAME.fullmatch(hive) for hive in hives):
-                projected["open"]["hives"] = {
-                    hive: None if at is None else _scalar(at, int) for hive, at in hives.items()
-                }
+        projected["open"] = _fields(group, OUTAGE, frozenset({"hives"}))
+        if "hives" in group:
+            projected["open"]["hives"] = _hives(group["hives"])
+    else:
+        projected["open"] = None if group is None else _marker(group)
     return projected
 
 
@@ -72,9 +93,10 @@ def _project(bucket: str, raw: bytes) -> dict[str, Any] | None:
         return _outage(value)
     if bucket == "hive-presence":
         return _fields(value, PRESENCE)
-    projected = _fields(value, {"time": int, "author": str})
-    if isinstance(value.get("data"), dict):
-        projected["data"] = _fields(value["data"], EXECUTION)
+    projected = _fields(value, {"time": int, "author": str}, frozenset({"data"}))
+    if "data" in value:
+        data = value["data"]
+        projected["data"] = _fields(cast(dict[str, Any], data), EXECUTION) if isinstance(data, dict) else _marker(data)
     return projected
 
 
@@ -99,11 +121,14 @@ def read(slug: str, bucket: str, key: str) -> dict[str, Any]:
         raise APIError(400, "schema_invalid", "Invalid store read")
     try:
         with calls_within(5):
+            config = BusConfig.from_environ()
             config = replace(
-                BusConfig.from_environ(), provision=False, reconnect=False, connect_s=2, scoped=bucket != "hub-outages"
+                config, provision=False, reconnect=False, connect_s=2, scoped=config.scoped and bucket != "hub-outages"
             )
             with closing(open_bus(config)) as bus:
-                return {"data": _entry(bus, slug, bucket, key), "read_at_ms": int(time.time() * 1000)}
+                data = _entry(bus, slug, bucket, key)
+                data["read_at_ms"] = int(time.time() * 1000)
+                return {"data": data}
     except PayloadTooLarge:
         raise APIError(413, "state_too_large", "Store value too large") from None
     except (ValueError, RecursionError):

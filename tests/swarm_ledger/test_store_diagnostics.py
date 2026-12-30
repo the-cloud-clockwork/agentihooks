@@ -50,8 +50,9 @@ def test_one_key_uses_explicit_scope_without_provisioning(
     state.get.assert_not_called()
     bus.for_swarm.assert_not_called()
     bus.close.assert_called_once_with()
-    assert result["data"] == {"bucket": bucket, "key": "known", "present": True, "revision": 7, "value": None}
-    assert isinstance(result["read_at_ms"], int)
+    data = dict(result["data"])
+    assert isinstance(data.pop("read_at_ms"), int)
+    assert data == {"bucket": bucket, "key": "known", "present": True, "revision": 7, "value": None}
 
 
 @pytest.mark.feature("service-store-diagnostics")
@@ -69,9 +70,8 @@ def test_only_approved_fields_survive_the_projection(reader: Any, connection: tu
     assert value == {
         "time": 200,
         "author": "hive-one",
-        "data": {"name": "engineer-one", "hive": "hive-one", "claim_key": "set", "credentials": "set"},
-        "token": "set",
-        "empty": "unset",
+        "data": {"name": "engineer-one", "hive": "hive-one", "redacted": {"set": 2}},
+        "redacted": {"set": 1, "unset": 1},
     }
     assert "task" not in value["data"]
     assert "opaque" not in json.dumps(value)
@@ -165,10 +165,10 @@ def test_authenticated_exact_get_is_the_only_route_to_the_reader(reader: Any, mo
                 "data": {"name": "engineer-one", "hive": "hive-one", "generation": 2},
             },
             {
-                "id": "set",
+                "redacted": {"set": 1},
                 "time": 200,
                 "author": "hive-one",
-                "data": {"name": "engineer-one", "hive": "hive-one", "generation": "set"},
+                "data": {"name": "engineer-one", "hive": "hive-one", "redacted": {"set": 1}},
             },
         ),
         (
@@ -183,14 +183,11 @@ def test_authenticated_exact_get_is_the_only_route_to_the_reader(reader: Any, mo
             },
             {
                 "heartbeat_ms": 200,
-                "expires_ms": "set",
                 "member": "hive-pod",
-                "machine": "set",
-                "booted_s": "set",
-                "boot_id": "set",
+                "redacted": {"set": 4},
             },
         ),
-        ("hive-presence", {"heartbeat_ms": 200, "expires_ms": 300}, {"heartbeat_ms": 200, "expires_ms": "set"}),
+        ("hive-presence", {"heartbeat_ms": 200, "expires_ms": 300}, {"heartbeat_ms": 200, "redacted": {"set": 1}}),
         (
             "hub-outages",
             {
@@ -209,7 +206,7 @@ def test_authenticated_exact_get_is_the_only_route_to_the_reader(reader: Any, mo
                     "first_boot_s": 1,
                     "newest_boot_s": 2,
                     "opened_ms": 2000,
-                    "machines": "set",
+                    "redacted": {"set": 1},
                     "hives": {"hive-one": 3000, "hive-two": None},
                 },
             },

@@ -147,7 +147,7 @@ async def _bounded_pages(read: Callable[[str], Awaitable[bytes]], raw: bytes, ma
     if len(items) != 2:
         raise ValueError("invalid state page manifest")
     token, count = items
-    if not isinstance(token, str) or len(token) != 32 or any(char not in "0123456789abcdef" for char in token):
+    if not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{32}\.[0-9]{1,20}\.[0-9a-f]{32}", token):
         raise ValueError("invalid state page identity")
     if type(count) is not int or not 1 <= count <= 64:
         raise PayloadTooLarge("state value exceeds the 64 chunk limit")
