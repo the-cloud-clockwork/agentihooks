@@ -51,7 +51,9 @@ def _notice(profile: str) -> bool:
         for kind in ("Changed", "Added", "Removed")
         for part in (f"{kind}: 18", f"rule/{kind.lower()}-000 → doctrine://rule/{kind.lower()}-000")
     ]
-    print(f"notice {profile}: {len(payload)} chars; pending {marker['pending']}; parts {[part in payload for part in expected]}")
+    print(
+        f"notice {profile}: {len(payload)} chars; pending {marker['pending']}; parts {[part in payload for part in expected]}"
+    )
     return (
         len(payload) <= 2_000
         and units(payload) <= 2_000
