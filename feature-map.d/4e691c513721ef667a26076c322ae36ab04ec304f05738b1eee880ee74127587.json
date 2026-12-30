@@ -1,0 +1,10 @@
+{
+  "id": "declared-live-proof-handoff",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-declared-no-code-wait-kept",
+  "behaviour": "A handoff preserves proof waiting state and keeps failed repairs available to builders.",
+  "seam": "The handoff CLI, durable closing seat inbox and engineering work offers",
+  "tests": [
+    "tests/swarm/test_live_proof_handoff.py::test_ordinary_handoff_preserves_the_existing_proof_state"
+  ]
+}
