@@ -102,6 +102,7 @@ def test_herdr_has_one_small_account_free_pod_and_a_stable_ssh_identity() -> Non
     worker = resource(docs, "StatefulSet", "-worker-hive")
     pod = helper["spec"]["template"]["spec"]
     container = pod["containers"][0]
+    assert helper["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "1"
     assert helper["spec"]["replicas"] == 1
     assert len(pod["containers"]) == 1 and not pod.get("initContainers")
     assert pod["automountServiceAccountToken"] is False
