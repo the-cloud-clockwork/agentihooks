@@ -5,15 +5,16 @@ import pytest
 from scripts.hive import lanes
 from scripts.swarm import dispatch_seat, expert_seat, fresh_proof, swarm_priority
 
-pytestmark = pytest.mark.feature("downscale-cap-counts-everyone")
 CHECK = "downscale-cap-counts-everyone"
 
 
+@pytest.mark.feature("downscale-cap-counts-everyone")
 def test_the_fresh_check_is_registered_and_passes() -> None:
     assert CHECK in fresh_proof.CHECKS
     assert fresh_proof.CHECKS[CHECK]() is True
 
 
+@pytest.mark.feature("downscale-cap-counts-everyone")
 def test_the_fresh_check_rejects_excluding_masters_and_slaves(monkeypatch: pytest.MonkeyPatch) -> None:
     works = lanes._works
     monkeypatch.setattr(lanes, "_works", lambda agent: works(agent) and agent.lane not in ("master", "slave"))
@@ -21,6 +22,7 @@ def test_the_fresh_check_rejects_excluding_masters_and_slaves(monkeypatch: pytes
 
 
 @pytest.mark.parametrize("seat", ["dispatch", "expert"])
+@pytest.mark.feature("downscale-cap-counts-everyone")
 def test_the_fresh_check_rejects_a_missing_seat_guard(monkeypatch: pytest.MonkeyPatch, seat: str) -> None:
     if seat == "dispatch":
         monkeypatch.setattr(dispatch_seat, "_settle", lambda *_: [])
@@ -30,6 +32,7 @@ def test_the_fresh_check_rejects_a_missing_seat_guard(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.parametrize("lost", ["handoff", "expert", "exemption", "unlimited"])
+@pytest.mark.feature("downscale-cap-counts-everyone")
 def test_the_fresh_check_rejects_lost_priority_or_cap_exceptions(monkeypatch: pytest.MonkeyPatch, lost: str) -> None:
     hold = swarm_priority.hold
 
