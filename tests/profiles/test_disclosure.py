@@ -215,11 +215,17 @@ def test_a_rule_no_profile_names_keeps_its_front_matter_in_the_start(disclosed: 
 
 
 @pytest.mark.feature("profile-disclosure-rule-without-front-matter")
-def test_a_rule_named_as_described_keeps_only_its_description_line(doctrine_world: dict[str, Path]) -> None:
+@pytest.mark.parametrize(
+    "description",
+    ["description: Credential files stay closed", "description: >\n  Credential files\n  stay closed"],
+)
+def test_a_rule_named_as_described_keeps_only_its_description_line(
+    doctrine_world: dict[str, Path], description: str
+) -> None:
     from scripts.profiles import doctrine, render
 
     profiles = doctrine_world["profiles"]
-    rule = "---\npriority: 1\ndescription: Credential files stay closed\nalwaysApply: true\n---\n\nCREDENTIAL MARKER\n"
+    rule = f"---\npriority: 1\n{description}\nalwaysApply: true\n---\n\nCREDENTIAL MARKER\n"
     (doctrine_world["bundle"] / ".claude" / "rules" / "credentials.md").write_text(rule)
     disclose(profiles)
     manifest = profiles / "dc-base" / "profile.yml"
@@ -228,10 +234,7 @@ def test_a_rule_named_as_described_keeps_only_its_description_line(doctrine_worl
     home = render.render_claude("engineer")
     assert home is not None
     persona = (home / "CLAUDE.md").read_text()
-    kept = (
-        "<!-- doctrine: rule/credentials -->\n---\ndescription: Credential files stay closed\n---\n\nCREDENTIAL MARKER"
-    )
-    assert kept in persona
+    assert f"<!-- doctrine: rule/credentials -->\n---\n{description}\n---\n\nCREDENTIAL MARKER" in persona
     assert "priority: 1" not in persona and "alwaysApply: true" not in persona
     assert doctrine.read(home, "rule/credentials") == rule
 
@@ -253,6 +256,28 @@ def test_a_path_rule_named_for_demand_leaves_the_start_and_keeps_its_index_line(
     assert "PYTHON RULE MARKER" not in persona
     assert "- rule/python-files — Rules for" in persona
     assert doctrine.read(home, "rule/python-files") == PYTHON_RULE
+
+
+@pytest.mark.feature("profile-disclosure-rule-without-front-matter")
+@pytest.mark.parametrize(
+    ("lists", "refusal"),
+    [
+        ("  demand: [rule/credentials]\n", "demand names rule/credentials"),
+        ("  bare: [rule/credentials]\n  described: [rule/credentials]\n", "under bare and under described"),
+    ],
+)
+def test_lists_that_contradict_each_other_are_refused(
+    doctrine_world: dict[str, Path], lists: str, refusal: str
+) -> None:
+    from scripts.profiles import doctrine, render
+
+    profiles = doctrine_world["profiles"]
+    disclose(profiles)
+    manifest = profiles / "dc-base" / "profile.yml"
+    manifest.write_text(manifest.read_text() + lists)
+    _commit(profiles.parent, "contradiction")
+    with pytest.raises(doctrine.DoctrineError, match=refusal):
+        render.render_claude("engineer")
 
 
 @pytest.mark.feature("profile-disclosure-manifesto-sections")

@@ -30,7 +30,7 @@ NUMBERED = slicer.NUMBERED
 FENCE = re.compile(r"(```|~~~)")
 FRONT = re.compile(r"---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|$)", re.S | re.M)
 PATHS = re.compile(r"^paths:.*(?:\r?\n(?:[ \t]|-(?!--)).*)*", re.M)
-KEPT = {"description": re.compile(r"^description:.*$", re.M), "paths": PATHS}
+KEPT = {"description": re.compile(r"^description:.*(?:\r?\n[ \t].*)*", re.M), "paths": PATHS}
 SECTION_NUMBER = re.compile(r"\d+(?:\.\d+)*")
 MANIFESTO = re.compile(r"\bmanifesto\b", re.I)
 SUMMARY = 16
@@ -116,7 +116,7 @@ def path_rule(text: str) -> bool:
     return "paths" in front(text)[0]
 
 
-def _placed(doc: Doc, bare: Collection[str], described: Collection[str] = ()) -> str:
+def _placed(doc: Doc, bare: Collection[str], described: Collection[str]) -> str:
     keys, body = front(doc.text)
     if not keys or doc.id not in {*bare, *described}:
         return doc.text.strip()
@@ -469,6 +469,9 @@ def place(
     for doc in docs:
         front = doc.skill is not None and doc.id.removeprefix("skill/") in plan.skills
         placed.setdefault(doc.id, "role" if doc.group in owned else "front" if front else "demand")
+    for rule in sorted(kept):
+        if placed.get(rule) != "demand":
+            raise DoctrineError(f"{KEY}.demand names {rule}, which this profile places in its {placed.get(rule)} text")
     return placed
 
 
@@ -540,6 +543,8 @@ def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
     known = _known((doc.id, doc.group) for doc in docs)
     bare = {resolve(wanted, known, aliases) for wanted in disclosure.bare}
     told = {resolve(wanted, known, aliases) for wanted in disclosure.described}
+    if both := sorted(bare & told):
+        raise DoctrineError(f"{KEY} names {both[0]} under bare and under described; name it under one")
     start = [f"<!-- doctrine: {doc.id} -->\n{_placed(doc, bare, told)}" for doc in docs if placed[doc.id] == "start"]
     roles: dict[str, list[str]] = {}
     for doc in docs:
