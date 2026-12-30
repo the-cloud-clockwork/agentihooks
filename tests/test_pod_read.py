@@ -1,10 +1,12 @@
 import importlib
+import io
 import json
 import shlex
 import subprocess
 from collections.abc import Callable
+from pathlib import Path
 from types import ModuleType
-from typing import cast
+from typing import Any, Self, cast
 
 import pytest
 
@@ -27,7 +29,7 @@ def cluster(monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[str]], dict[str,
         "counters": COUNTERS.encode(),
     }
 
-    def run(command: list[str]) -> subprocess.CompletedProcess[bytes]:
+    def run(command: list[str], *, max_bytes: int | None = None) -> subprocess.CompletedProcess[bytes]:
         calls.append(command)
         if command[1] == "get":
             data = {
@@ -206,3 +208,101 @@ def test_invalid_pid_is_rejected_before_any_cluster_call(
 def test_the_public_cli_delegates_to_the_bounded_reader(reader: ModuleType) -> None:
     command: Callable[[list[str]], int] | None = delegated_cli(["pod-read"])
     assert command is reader.main
+
+
+@pytest.mark.feature("service-pod-native-reads")
+@pytest.mark.parametrize("linked", [True, False])
+def test_metadata_links_and_description_headers_are_never_versions(
+    reader: ModuleType,
+    cluster: tuple[list[list[str]], dict[str, bytes | int]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    linked: bool,
+) -> None:
+    package = tmp_path / "real.dist-info"
+    package.mkdir()
+    (package / "METADATA").write_text(
+        "Name: real\nVersion: 1.0\n\nName: injected\nVersion: 9.0\n" if not linked else "Name: real\nVersion: 1.0\n"
+    )
+    if linked:
+        private = tmp_path / "other"
+        private.write_text("Name: injected\nVersion: 9.0\n")
+        other = tmp_path / "link.dist-info"
+        other.mkdir()
+        (other / "METADATA").symlink_to(private)
+    stub = pod_code.run
+
+    def native(command: list[str], *, max_bytes: int | None = None) -> subprocess.CompletedProcess[bytes]:
+        if "--" in command:
+            return subprocess.run(command[command.index("--") + 1 :], capture_output=True, check=False)
+        return stub(command)
+
+    monkeypatch.setattr(pod_code, "PACKAGES", str(tmp_path))
+    monkeypatch.setattr(pod_code, "run", native)
+    assert reader.main(["versions"]) == 0
+    assert json.loads(capsys.readouterr().out)["versions"] == {"real": ["1.0"]}
+
+
+@pytest.mark.feature("service-pod-native-reads")
+def test_duplicate_distribution_versions_remain_visible(reader: ModuleType) -> None:
+    data = reader._versions(PACKAGES + "Name: agentihooks\nVersion: 2.17.8888\n")
+    assert data["agentihooks"] == ["2.17.8888", "2.17.9999"]
+
+
+@pytest.mark.feature("service-pod-native-reads")
+@pytest.mark.parametrize(
+    "answer",
+    [COUNTERS.replace("usage_usec", "core_sched.force_idle_usec"), COUNTERS.replace("hub (work)", "hub\fwork")],
+)
+def test_valid_kernel_counter_names_and_process_marks_are_preserved(reader: ModuleType, answer: str) -> None:
+    assert reader._threads(answer, ["1", "2"], "1")["process_cpu_ticks"] == 20
+
+
+@pytest.mark.feature("service-pod-native-reads")
+def test_non_ascii_digits_are_not_numeric_cgroup_limits(reader: ModuleType) -> None:
+    with pytest.raises(ValueError):
+        reader._threads(COUNTERS.replace("100000 100000", "١ 100000"), ["1", "2"], "1")
+
+
+@pytest.mark.feature("service-pod-native-reads")
+def test_transport_stops_at_the_output_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    reads: list[int] = []
+
+    class Output(io.BytesIO):
+        def read(self, size: int = -1) -> bytes:
+            reads.append(size)
+            return super().read(size)
+
+    class Process:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            self.stdout = Output(b"x" * 4096)
+            self.returncode = 0
+
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            self.stdout.close()
+
+        def kill(self) -> None:
+            self.returncode = -9
+
+        def wait(self) -> int:
+            return self.returncode
+
+    monkeypatch.setattr(pod_code.subprocess, "Popen", Process)
+    result = pod_code.run(["native"], max_bytes=16)
+    assert reads == [17]
+    assert result.returncode != 0
+    assert len(result.stdout) <= 16
+
+
+@pytest.mark.feature("service-pod-native-reads")
+def test_failed_thread_read_names_the_cgroup_requirement(
+    reader: ModuleType, cluster: tuple[list[list[str]], dict[str, bytes | int]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, replies = cluster
+    replies["failed"] = 1
+    assert reader.main(["threads"]) == 2
+    assert "cgroup v2" in capsys.readouterr().err
