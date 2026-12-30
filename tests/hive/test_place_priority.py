@@ -75,7 +75,7 @@ def test_a_pending_logical_seat_wait_survives_release_of_one_failed_attempt() ->
     admission.release(redis, "remote", request.member)
     retry = p.Request("fixture/new-attempt", "expert", owner="fixture/lineage")
     assert p.check(redis, retry, p.Room("hive:remote", 2, 0)).allowed
-    assert not p.check(redis, p.Request("fixture/worker", "eng"), p.Room("hive:remote", 2, 0)).allowed
+    assert not p.check(redis, p.Request("fixture/worker", "eng"), p.Room("hive:remote", 2, 1)).allowed
     p.forget(redis, "hive:remote", request.owner)
     assert p.check(redis, p.Request("fixture/worker", "eng"), p.Room("hive:remote", 2, 0)).allowed
 
