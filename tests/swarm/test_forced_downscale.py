@@ -264,3 +264,47 @@ def test_expert_worktree_is_preserved_without_losing_its_mission(
     kept = downscale.preserve(store, SLUG, expert)
     assert kept["worktree"] == str(tmp_path)
     assert kept["head"] == "abc"
+
+
+@pytest.mark.feature("forced-downscale")
+def test_remote_preservation_requires_a_fresh_matching_host_receipt(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import reports
+    from scripts.swarm import downscale
+
+    store, _, _ = seeded()
+    agent = replace(store.agents_named(SLUG, ["engineer-4"])[0], execution_id="remote", generation=3)
+    report = {
+        "observed_at": NOW,
+        "executions": {
+            "remote": {
+                "slug": SLUG,
+                "name": agent.name,
+                "generation": 3,
+                "work": {"worktree": "/remote/kept", "head": "abc", "branch": "feature"},
+            }
+        },
+    }
+    monkeypatch.setattr(reports, "workspace_host", lambda *a: "remote-host")
+    monkeypatch.setattr(reports.Reports, "read", lambda *a: report)
+    monkeypatch.setattr(downscale.time, "time", lambda: NOW / 1000)
+    assert downscale.preserve(store, SLUG, agent)["head"] == "abc"
+    report["executions"]["remote"]["generation"] = 2
+    assert not downscale.preserve(store, SLUG, agent)
+    report["executions"]["remote"]["generation"] = 3
+    report["observed_at"] = NOW - 120_000
+    assert not downscale.preserve(store, SLUG, agent)
+
+
+@pytest.mark.feature("forced-downscale")
+def test_active_work_during_a_checked_wait_keeps_normal_ordering(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, _ = seeded()
+    ledger.rows["t0"]["rank"] = "urgent"
+    monkeypatch.setattr(
+        downscale.idle,
+        "waits",
+        lambda *a: {"engineer-0": {"on": [{"kind": "checks"}], "until": NOW + 1000, "at": NOW - 1000}},
+    )
+    monkeypatch.setattr(downscale.idle, "working", lambda *a: a[2] == "engineer-0")
+    assert downscale.select(store, SLUG, ledger.state(SLUG), NOW)[-1].name == "engineer-0"
