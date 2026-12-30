@@ -370,8 +370,9 @@ def test_the_seat_a_preempted_normal_worker_frees_goes_to_the_urgent_offer_not_t
     held, urgent = task("n0", state="claimed"), task("u", rank="urgent")
     found = doc([held, urgent])
     full = {"eng": ([urgent], [AgentRecord("e1", "eng", "n0")])}
-    preempt.step(SLUG, store, {"n0": held, "u": urgent}, found, full, 1)
-    preempt.step(SLUG, store, {"n0": held, "u": urgent}, found, full, 2)
+    placement = preempt.Placement(safe=lambda holder: True)
+    preempt.step(SLUG, store, {"n0": held, "u": urgent}, found, full, 1, placement)
+    preempt.step(SLUG, store, {"n0": held, "u": urgent}, found, full, 2, placement)
     assert [item.task for item in InboxStore(store.redis).open_items("e1")] == ["n0"]
     view = snapshot(doc([task("n1"), urgent]))
     readiness.publish(bus, view, clock.now)
