@@ -889,7 +889,7 @@ class Admission:
         """Keep worker admission behind waiting experts until they sit or their lineages end."""
         from scripts.swarm import expert_lineage
 
-        if waiting is None:
+        if not waiting:
             return ""
         room, now = self._expert_room(hive), self.clock()
         for slug, lineage in waiting:
