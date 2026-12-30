@@ -23,7 +23,9 @@ def _asked(pushed_minutes: int, critical: bool = False, refusal: str = "") -> bo
     rows = {"held": {"id": "held", "state": "claimed"}, "waiting": waiting}
     doc = {"tasks": list(rows.values()), "phases": [], "freezes": []}
     placement = preempt.Placement(
-        probe=lambda lane, task: refusal, pushed=lambda task, agent: NOW_MS - pushed_minutes * MINUTE_MS
+        probe=lambda lane, task: refusal,
+        pushed=lambda task, agent: NOW_MS - pushed_minutes * MINUTE_MS,
+        safe=lambda holder: True,
     )
     with (
         patch.dict(os.environ, {preempt.PUSHED_MINUTES: ""}),

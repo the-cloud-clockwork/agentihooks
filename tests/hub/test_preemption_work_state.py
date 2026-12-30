@@ -94,3 +94,44 @@ def test_a_fresh_clean_own_hive_reply_allows_the_existing_cooperative_request(
 
     assert asks(rig) == ["lower"]
     assert calls and all(order.action == "work_state" for order in calls)
+
+
+@pytest.mark.feature("seat-priority-work-safety")
+def test_a_delayed_own_hive_receipt_is_read_on_the_next_pass_without_reusing_it_forever(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive.orders import DONE, Ack
+    from scripts.hub import preemption
+
+    calls: list[Any] = []
+    monkeypatch.setattr(Orders, "command", lambda orders, hive, order: calls.append(order))
+    assert asks(rig) == []
+    order = calls[-1]
+    observed = rig.now.ms
+    ack = Ack(
+        DONE,
+        {},
+        work_state={
+            "execution_id": rig.holder.execution_id,
+            "generation": rig.holder.generation,
+            "observed_at": observed,
+            "known": True,
+            "dirty": False,
+            "unpushed": False,
+        },
+    )
+    rig.store.redis.hset(Orders(rig.store.redis).command_receipt("remote", order.id), "ack", ack.encode())
+
+    rig.now.ms += preemption.INTERVAL_MS
+    rig.reactor.poll()
+
+    assert calls[-1].id != order.id
+    from scripts.inbox.store import InboxStore
+
+    assert len(InboxStore(rig.store.redis).open_items(rig.holder.name)) == 1
+    assert not preemption._safe(rig.store, "fixture", observed + 2 * preemption.INTERVAL_MS, rig.holder)
+
+
+@pytest.mark.feature("seat-priority-work-safety")
+def test_a_placement_without_a_work_safety_source_protects_the_holder(rig: SimpleNamespace) -> None:
+    assert not preempt._askable(preempt.Placement(), "eng", {"critical": True}, rig.rows, rig.now.ms, rig.holder)

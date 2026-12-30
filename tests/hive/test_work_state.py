@@ -139,3 +139,17 @@ def test_a_queued_work_probe_past_its_live_window_reads_no_work(setup: SimpleNam
     assert answer is not None and answer.failure == "expired"
     assert not getattr(answer, "work_state", {})
     setup.runtime.terminate.assert_not_called()
+
+
+@pytest.mark.parametrize("marker", ["index.lock", "MERGE_HEAD", "locked"])
+@pytest.mark.feature("seat-priority-work-safety")
+def test_an_unfinished_git_operation_protects_the_worker(setup: SimpleNamespace, tree: Path, marker: str) -> None:
+    from hooks.lifecycle.lease import admin_dir
+
+    admin = admin_dir(tree)
+    assert admin is not None
+    (admin / marker).write_text("held")
+
+    answer = ask(setup)
+
+    assert getattr(answer, "work_state", {}).get("known") is False

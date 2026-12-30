@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
 
@@ -23,7 +24,7 @@ def rows():
 
 
 @pytest.fixture
-def rig():
+def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     from tests.store_double import StoreDouble
 
     store = RedisStore(StoreDouble())
@@ -39,6 +40,10 @@ def rig():
         state=lambda slug: {SLUG: {"tasks": list(found.values()), "phases": [], "freezes": []}}[slug],
     )
     now = SimpleNamespace(ms=1_000)
+    from scripts.hive.orders import Orders
+    from tests.hub.test_preemption_placement import work_answer
+
+    monkeypatch.setattr(Orders, "command", lambda orders, hive, order: work_answer(order, now.ms))
     reactor = preemption.Preemption(store, ledger, clock=lambda: now.ms)
     yield SimpleNamespace(store=store, reactor=reactor, now=now)
     store.redis.close()

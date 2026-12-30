@@ -20,6 +20,22 @@ def store():
     return s
 
 
+def known_work_placement(*args: Any, **kwargs: Any) -> preempt.Placement:
+    return preempt.Placement(*args, safe=lambda holder: True, **kwargs)
+
+
+def step(
+    slug: str,
+    store: RedisStore,
+    rows: dict[str, Any],
+    doc: dict[str, Any],
+    full: dict[str, Any] | preempt.LaneSnapshot,
+    now_ms: int,
+    placement: preempt.Placement | None = None,
+) -> list[str]:
+    return preempt.step(slug, store, rows, doc, full, now_ms, placement or known_work_placement())
+
+
 def holder(name, task, started_at=0, lane="eng"):
     return AgentRecord(name, lane, task, started_at=started_at)
 
@@ -46,13 +62,13 @@ def full(*ready, holders=HOLDERS):
 
 
 def test_a_task_seen_waiting_the_first_time_asks_nobody(store):
-    assert preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1) == []
+    assert step(SLUG, store, ROWS, doc(), full("t3"), 1) == []
     assert asks(store, "e1") == asks(store, "e2") == []
 
 
 def test_a_task_still_waiting_asks_the_lowest_ranked_holder_once_naming_both_tasks(store: RedisStore) -> None:
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    actions = preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    actions = step(SLUG, store, ROWS, doc(), full("t3"), 2)
     sent = asks(store, "e2")
     assert len(sent) == 1 and asks(store, "e1") == []
     assert sent[0].task == "t2" and sent[0].sender == preempt.SENDER
@@ -60,30 +76,30 @@ def test_a_task_still_waiting_asks_the_lowest_ranked_holder_once_naming_both_tas
     assert [action.split(" decision=", 1)[0] for action in actions] == [
         f"asked e2 to hand off task t2 for urgent task t3 as message {sent[0].id}"
     ]
-    assert preempt.step(SLUG, store, ROWS, doc(), full("t3"), 3) == []
+    assert step(SLUG, store, ROWS, doc(), full("t3"), 3) == []
     assert len(asks(store, "e2")) == 1 and asks(store, "e1") == []
 
 
 def test_two_waiting_tasks_ask_two_holders_in_one_step(store):
-    preempt.step(SLUG, store, ROWS, doc(), full("t3", "t4"), 1)
-    actions = preempt.step(SLUG, store, ROWS, doc(), full("t3", "t4"), 2)
+    step(SLUG, store, ROWS, doc(), full("t3", "t4"), 1)
+    actions = step(SLUG, store, ROWS, doc(), full("t3", "t4"), 2)
     assert len(actions) == 2
     assert [item.text.split()[6] for item in asks(store, "e2") + asks(store, "e1")] == ["t3", "t4"]
 
 
 def test_a_task_that_stopped_waiting_starts_its_tick_over(store):
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    preempt.step(SLUG, store, ROWS, doc(), full(), 2)
-    assert preempt.step(SLUG, store, ROWS, doc(), full("t3"), 3) == []
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    step(SLUG, store, ROWS, doc(), full(), 2)
+    assert step(SLUG, store, ROWS, doc(), full("t3"), 3) == []
     assert store.redis.smembers(store.key(SLUG, preempt.WAITING)) == {"t3"}
 
 
 def test_an_ask_passes_on_only_after_the_answer_window(store):
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 0)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    assert preempt.step(SLUG, store, ROWS, doc(), full("t3"), preempt.ANSWER_MS) == []
+    step(SLUG, store, ROWS, doc(), full("t3"), 0)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    assert step(SLUG, store, ROWS, doc(), full("t3"), preempt.ANSWER_MS) == []
     assert asks(store, "e1") == []
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1 + preempt.ANSWER_MS)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1 + preempt.ANSWER_MS)
     assert len(asks(store, "e1")) == 1 and len(asks(store, "e2")) == 1
     assert store.redis.hgetall(store.key(SLUG, preempt.ASKED)) == {
         "e2": '["t3", 1]',
@@ -95,21 +111,21 @@ def test_an_ask_passes_on_only_after_the_answer_window(store):
 def test_a_departed_holder_is_forgotten_while_its_waiting_task_asks_nobody_else_in_the_window(
     store: RedisStore,
 ) -> None:
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 0)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    assert preempt.step(SLUG, store, ROWS, doc(), full("t3", holders=[HOLDERS[0]]), 2) == []
+    step(SLUG, store, ROWS, doc(), full("t3"), 0)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    assert step(SLUG, store, ROWS, doc(), full("t3", holders=[HOLDERS[0]]), 2) == []
     assert store.redis.hgetall(store.key(SLUG, preempt.ASKED)) == {}
-    assert len(preempt.step(SLUG, store, ROWS, doc(), full("t3", holders=[HOLDERS[0]]), 1 + preempt.ANSWER_MS)) == 1
+    assert len(step(SLUG, store, ROWS, doc(), full("t3", holders=[HOLDERS[0]]), 1 + preempt.ANSWER_MS)) == 1
     assert store.redis.hgetall(store.key(SLUG, preempt.ASKED)) == {"e1": f'["t3", {1 + preempt.ANSWER_MS}]'}
 
 
 @pytest.mark.feature("hub-preemption-suppresses-relaunch")
 def test_an_admitted_attempt_keeps_the_episode_open_one_window_past_it(store: RedisStore) -> None:
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 0)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    step(SLUG, store, ROWS, doc(), full("t3"), 0)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
     preempt.attempted(store, SLUG, "t3", 5)
-    assert preempt.step(SLUG, store, ROWS, doc(), full("t3", holders=[HOLDERS[0]]), 4 + preempt.ANSWER_MS) == []
-    assert len(preempt.step(SLUG, store, ROWS, doc(), full("t3", holders=[HOLDERS[0]]), 5 + preempt.ANSWER_MS)) == 1
+    assert step(SLUG, store, ROWS, doc(), full("t3", holders=[HOLDERS[0]]), 4 + preempt.ANSWER_MS) == []
+    assert len(step(SLUG, store, ROWS, doc(), full("t3", holders=[HOLDERS[0]]), 5 + preempt.ANSWER_MS)) == 1
 
 
 @pytest.mark.feature("hub-preemption-suppresses-relaunch")
@@ -117,8 +133,8 @@ def test_an_attempt_opens_no_episode_and_each_write_expires_within_the_window(st
     key = store.key(SLUG, preempt.EPISODE, "t3")
     preempt.attempted(store, SLUG, "t3", 1)
     assert store.redis.exists(key) == 0
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    step(SLUG, store, ROWS, doc(), full("t3"), 2)
     assert store.redis.get(key) == "2" and preempt.ANSWER_MS - 1_000 < store.redis.pttl(key) <= preempt.ANSWER_MS
     preempt.attempted(store, SLUG, "t3", 3)
     assert store.redis.get(key) == "3" and preempt.ANSWER_MS - 1_000 < store.redis.pttl(key) <= preempt.ANSWER_MS
@@ -126,16 +142,16 @@ def test_an_attempt_opens_no_episode_and_each_write_expires_within_the_window(st
 
 @pytest.mark.feature("swarm-preempt-seat-reserve")
 def test_step_remembers_the_lane_it_asked_for(store: RedisStore) -> None:
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    step(SLUG, store, ROWS, doc(), full("t3"), 2)
     assert store.redis.get(store.key(SLUG, preempt.LANE, "t3")) == "eng"
 
 
 @pytest.mark.feature("swarm-preempt-seat-reserve")
 def test_an_attempt_also_refreshes_the_reserved_lanes_ttl(store: RedisStore) -> None:
     key = store.key(SLUG, preempt.LANE, "t3")
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    step(SLUG, store, ROWS, doc(), full("t3"), 2)
     assert store.redis.get(key) == "eng" and preempt.ANSWER_MS - 1_000 < store.redis.pttl(key) <= preempt.ANSWER_MS
     preempt.attempted(store, SLUG, "t3", 3)
     assert store.redis.get(key) == "eng" and preempt.ANSWER_MS - 1_000 < store.redis.pttl(key) <= preempt.ANSWER_MS
@@ -147,8 +163,8 @@ def test_an_attempt_refreshes_the_waiting_tasks_own_shrunk_lane_key(
 ) -> None:
     monkeypatch.setattr("time.time", lambda: 100.0)
     key = store.key(SLUG, preempt.LANE, "t3")
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    step(SLUG, store, ROWS, doc(), full("t3"), 2)
     store.redis.pexpire(key, 100)
     preempt.attempted(store, SLUG, "t3", 3)
     assert store.redis.pttl(key) > 100
@@ -161,41 +177,41 @@ def test_reserved_lanes_is_empty_before_any_ask(store: RedisStore) -> None:
 
 @pytest.mark.feature("swarm-preempt-seat-reserve")
 def test_reserved_lanes_returns_the_lane_of_a_pending_ask(store: RedisStore) -> None:
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    step(SLUG, store, ROWS, doc(), full("t3"), 2)
     assert preempt.reserved_lanes(store, SLUG, 2) == frozenset({"eng"})
 
 
 @pytest.mark.feature("swarm-preempt-seat-reserve")
 def test_reserved_lanes_forgets_an_expired_episode(store: RedisStore) -> None:
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    step(SLUG, store, ROWS, doc(), full("t3"), 2)
     assert preempt.reserved_lanes(store, SLUG, 2 + preempt.ANSWER_MS) == frozenset()
 
 
 @pytest.mark.feature("swarm-preempt-seat-reserve")
 def test_reserved_lanes_forgets_a_claimed_task(store: RedisStore) -> None:
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    step(SLUG, store, ROWS, doc(), full("t3"), 2)
     claimed = {**ROWS, "t3": {**ROWS["t3"], "state": "claimed"}}
-    preempt.step(SLUG, store, claimed, doc(), full(), 3)
+    step(SLUG, store, claimed, doc(), full(), 3)
     assert preempt.reserved_lanes(store, SLUG, 3) == frozenset()
 
 
 @pytest.mark.feature("swarm-preempt-seat-reserve")
 def test_reserved_lanes_forgets_a_task_dropped_from_the_rows(store: RedisStore) -> None:
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    step(SLUG, store, ROWS, doc(), full("t3"), 2)
     dropped = {task_id: row for task_id, row in ROWS.items() if task_id != "t3"}
-    preempt.step(SLUG, store, dropped, doc(), {}, 3)
+    step(SLUG, store, dropped, doc(), {}, 3)
     assert preempt.reserved_lanes(store, SLUG, 3) == frozenset()
 
 
 @pytest.mark.feature("swarm-preempt-seat-reserve")
 def test_reserved_lanes_holds_an_unclaimed_task_once_its_lane_has_room(store: RedisStore) -> None:
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
-    preempt.step(SLUG, store, ROWS, doc(), {}, 3)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    step(SLUG, store, ROWS, doc(), {}, 3)
     assert preempt.reserved_lanes(store, SLUG, 3) == frozenset({"eng"})
 
 
@@ -218,12 +234,12 @@ def test_each_ask_for_one_waiting_task_passes_the_seen_claim(store: RedisStore) 
     from scripts.inbox import seen
 
     inbox = InboxStore(store.redis)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    step(SLUG, store, ROWS, doc(), full("t3"), 2)
     (first,) = seen.claim(inbox, "e2")
-    preempt.step(SLUG, store, ROWS, doc(), {}, 3)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 4)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2 + preempt.VICTIM_MS)
+    step(SLUG, store, ROWS, doc(), {}, 3)
+    step(SLUG, store, ROWS, doc(), full("t3"), 4)
+    step(SLUG, store, ROWS, doc(), full("t3"), 2 + preempt.VICTIM_MS)
     assert [item.ref for item in seen.claim(inbox, "e2")] == [f"preempt:t3:{2 + preempt.VICTIM_MS}"]
     assert first.ref == "preempt:t3:2"
 
@@ -238,25 +254,25 @@ def test_an_urgent_task_that_placement_refuses_asks_nobody_to_hand_off(store):
     from scripts.hive import placement_waits
 
     refuse(store, "t3", 1)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    assert preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2) == []
-    assert preempt.step(SLUG, store, ROWS, doc(), full("t3"), placement_waits.WAIT_MS) == []
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    assert step(SLUG, store, ROWS, doc(), full("t3"), 2) == []
+    assert step(SLUG, store, ROWS, doc(), full("t3"), placement_waits.WAIT_MS) == []
     assert asks(store, "e1") == asks(store, "e2") == []
     assert store.redis.smembers(store.key(SLUG, preempt.WAITING)) == {"t3"}
-    assert len(preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1 + placement_waits.WAIT_MS)) == 1
+    assert len(step(SLUG, store, ROWS, doc(), full("t3"), 1 + placement_waits.WAIT_MS)) == 1
 
 
 def test_a_refused_urgent_task_does_not_hold_back_the_next_waiting_one(store):
     refuse(store, "t3", 1)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3", "t4"), 1)
-    preempt.step(SLUG, store, ROWS, doc(), full("t3", "t4"), 2)
+    step(SLUG, store, ROWS, doc(), full("t3", "t4"), 1)
+    step(SLUG, store, ROWS, doc(), full("t3", "t4"), 2)
     assert [item.text.split()[6] for item in asks(store, "e2")] == ["t4"]
 
 
 def test_a_placement_refusal_in_another_lane_still_asks_and_names_the_victim(store):
     refuse(store, "t3", 1, lane="ci")
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
-    assert len(preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)) == 1
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    assert len(step(SLUG, store, ROWS, doc(), full("t3"), 2)) == 1
     assert store.redis.hgetall(store.key(SLUG, preempt.VICTIMS)) == {"e2": "t3"}
     assert preempt.take_victim(store, SLUG, "e2")
     assert not preempt.take_victim(store, SLUG, "e2")
@@ -271,10 +287,10 @@ def test_an_urgent_task_whose_placement_stays_refused_asks_nobody_over_an_hour(s
 
     refuse(store, "t3", 1)
     for at in range(1, 60 * 60_000 + 2, 60_000):
-        assert preempt.step(SLUG, store, ROWS, doc(), full("t3"), at, preempt.Placement(probe)) == []
+        assert step(SLUG, store, ROWS, doc(), full("t3"), at, known_work_placement(probe)) == []
     assert asks(store, "e1") == asks(store, "e2") == []
     assert set(probed) == {("eng", "t3")}
-    assert len(preempt.step(SLUG, store, ROWS, doc(), full("t3"), 61 * 60_000)) == 1
+    assert len(step(SLUG, store, ROWS, doc(), full("t3"), 61 * 60_000)) == 1
 
 
 def test_the_probe_returns_the_runtime_refusal_and_refuses_an_unresolved_profile():
@@ -296,7 +312,7 @@ def test_the_probe_returns_the_runtime_refusal_and_refuses_an_unresolved_profile
 def test_an_ask_is_recorded_before_its_message_so_a_failed_tick_never_resends_it(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    step(SLUG, store, ROWS, doc(), full("t3"), 1)
 
     class Down(InboxStore):
         def send(self, *args, **kwargs):
@@ -304,10 +320,10 @@ def test_an_ask_is_recorded_before_its_message_so_a_failed_tick_never_resends_it
 
     monkeypatch.setattr(preempt.inbox_store, "InboxStore", Down)
     with pytest.raises(ConnectionError):
-        preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+        step(SLUG, store, ROWS, doc(), full("t3"), 2)
     assert store.redis.hgetall(store.key(SLUG, preempt.ASKED)) == {"e2": '["t3", 2]'}
     monkeypatch.setattr(preempt.inbox_store, "InboxStore", InboxStore)
-    assert preempt.step(SLUG, store, ROWS, doc(), full("t3"), 3) == []
+    assert step(SLUG, store, ROWS, doc(), full("t3"), 3) == []
 
 
 @pytest.mark.feature("swarm-preempt-urgent-over-focused")
@@ -318,8 +334,8 @@ def test_focused_nonurgent_waiting_never_asks_urgent_focused_or_unknown_holders(
         {"verb": "focus", "target": "phases/p1"}, {"verb": "focus", "target": "tasks/t3"}, phases=[{"id": "p1"}]
     )
     ready = {"eng": ([rows["t3"]], holders)}
-    preempt.step(SLUG, store, rows, focused, ready, 1)
-    assert preempt.step(SLUG, store, rows, focused, ready, 2) == []
+    step(SLUG, store, rows, focused, ready, 1)
+    assert step(SLUG, store, rows, focused, ready, 2) == []
 
 
 @pytest.mark.feature("swarm-preempt-urgent-over-focused")
@@ -328,14 +344,14 @@ def test_urgent_waiting_task_asks_a_focused_nonurgent_holder(store: RedisStore, 
     rows = {key: {**row, "phase": "p1", "lane": "eng"} for key, row in ROWS.items()}
     focused = doc(*({"verb": "focus", "target": target} for target in targets), phases=[{"id": "p1"}])
     ready = {"eng": ([rows["t3"]], HOLDERS)}
-    assert preempt.step(SLUG, store, rows, focused, ready, 1) == []
-    actions = preempt.step(SLUG, store, rows, focused, ready, 2)
+    assert step(SLUG, store, rows, focused, ready, 1) == []
+    actions = step(SLUG, store, rows, focused, ready, 2)
     sent = asks(store, "e2")
     assert len(sent) == 1 and asks(store, "e1") == []
     assert [action.split(" decision=", 1)[0] for action in actions] == [
         f"asked e2 to hand off task t2 for urgent task t3 as message {sent[0].id}"
     ]
-    assert preempt.step(SLUG, store, rows, focused, ready, 3) == []
+    assert step(SLUG, store, rows, focused, ready, 3) == []
     assert len(asks(store, "e2")) == 1
 
 
@@ -344,9 +360,9 @@ def test_urgent_waiting_task_asks_a_focused_nonurgent_holder(store: RedisStore, 
 def test_urgent_waiting_prefers_a_fitting_unfocused_holder(store: RedisStore, unfocused_fits: bool) -> None:
     rows = {**ROWS, "t2": {**ROWS["t2"], "rank": "low"}}
     focused = doc({"verb": "focus", "target": "tasks/t2"})
-    placement = preempt.Placement(eligible=lambda lane, task, agent: unfocused_fits or agent.name == "e2")
-    preempt.step(SLUG, store, rows, focused, full("t3"), 1, placement)
-    actions = preempt.step(SLUG, store, rows, focused, full("t3"), 2, placement)
+    placement = known_work_placement(eligible=lambda lane, task, agent: unfocused_fits or agent.name == "e2")
+    step(SLUG, store, rows, focused, full("t3"), 1, placement)
+    actions = step(SLUG, store, rows, focused, full("t3"), 2, placement)
     expected, other = ("e1", "e2") if unfocused_fits else ("e2", "e1")
     assert len(actions) == 1
     assert len(asks(store, expected)) == 1 and asks(store, other) == []
@@ -359,8 +375,8 @@ def test_focused_fallback_keeps_rank_and_newest_start_order(store: RedisStore, o
     focused = doc({"verb": "focus", "target": "tasks/t1"}, {"verb": "focus", "target": "tasks/t2"})
     holders = [holder("e1", "t1", started_at=1), holder("e2", "t2", started_at=9)]
     ready = full("t3", holders=holders)
-    preempt.step(SLUG, store, rows, focused, ready, 1)
-    assert len(preempt.step(SLUG, store, rows, focused, ready, 2)) == 1
+    step(SLUG, store, rows, focused, ready, 1)
+    assert len(step(SLUG, store, rows, focused, ready, 2)) == 1
     assert [name for name in ("e1", "e2") if asks(store, name)] == [expected]
 
 
@@ -372,12 +388,12 @@ def test_focused_fallback_keeps_recent_victim_and_placement_guards(
     focused = doc({"verb": "focus", "target": "tasks/t1"}, {"verb": "focus", "target": "tasks/t2"})
     if guard == "recent":
         store.redis.set(store.key(SLUG, preempt.RECENT, "t2"), 1, px=preempt.VICTIM_MS)
-    placement = preempt.Placement(
+    placement = known_work_placement(
         eligible=lambda lane, task, agent: guard != "ineligible" or agent.name == "e1",
         probe=lambda lane, task: "no place" if guard == "probe" else "",
     )
-    preempt.step(SLUG, store, ROWS, focused, full("t3"), 1, placement)
-    actions = preempt.step(SLUG, store, ROWS, focused, full("t3"), 2, placement)
+    step(SLUG, store, ROWS, focused, full("t3"), 1, placement)
+    actions = step(SLUG, store, ROWS, focused, full("t3"), 2, placement)
     assert len(actions) == int(expected is not None)
     assert [name for name in ("e1", "e2") if asks(store, name)] == ([] if expected is None else [expected])
 
@@ -388,8 +404,8 @@ def test_urgent_waiting_protects_only_nondeferred_urgent_and_unknown_holders(sto
     rows = {**ROWS, "t4": {**ROWS["t4"], "follow_up": deferred}}
     focused = {**doc({"verb": "focus", "target": "tasks/t4"}), "tasks": list(rows.values())}
     ready = full("t3", holders=[holder("e1", "t4"), holder("e2", "gone")])
-    preempt.step(SLUG, store, rows, focused, ready, 1)
-    assert len(preempt.step(SLUG, store, rows, focused, ready, 2)) == int(deferred)
+    step(SLUG, store, rows, focused, ready, 1)
+    assert len(step(SLUG, store, rows, focused, ready, 2)) == int(deferred)
     assert len(asks(store, "e1")) == int(deferred)
     assert asks(store, "e2") == []
 
@@ -398,22 +414,22 @@ def test_a_focused_normal_task_waits_like_an_urgent_one(store):
     rows = {**ROWS, "t6": {"id": "t6", "phase": "p1", "state": "open"}}
     focused = {**doc({"verb": "focus", "target": "phases/p1"}, phases=[{"id": "p1"}]), "tasks": list(rows.values())}
     ready = {"eng": ([rows["t6"]], HOLDERS)}
-    preempt.step(SLUG, store, rows, focused, ready, 1)
-    assert len(preempt.step(SLUG, store, rows, focused, ready, 2)) == 1
-    assert preempt.step(SLUG, store, rows, doc(), {"eng": ([ROWS["t2"]], HOLDERS)}, 3) == []
+    step(SLUG, store, rows, focused, ready, 1)
+    assert len(step(SLUG, store, rows, focused, ready, 2)) == 1
+    assert step(SLUG, store, rows, doc(), {"eng": ([ROWS["t2"]], HOLDERS)}, 3) == []
 
 
 def test_ties_in_rank_ask_the_holder_started_last(store):
     holders = [holder("e1", "t2", started_at=5), holder("e2", "t7", started_at=9), holder("e3", "t8", started_at=1)]
     rows = {**ROWS, "t7": {"id": "t7"}, "t8": {"id": "t8", "rank": "low"}}
-    preempt.step(SLUG, store, rows, doc(), full("t3", holders=holders), 1)
-    preempt.step(SLUG, store, rows, doc(), full("t3", holders=holders), 2)
+    step(SLUG, store, rows, doc(), full("t3", holders=holders), 1)
+    step(SLUG, store, rows, doc(), full("t3", holders=holders), 2)
     assert [name for name in ("e1", "e2", "e3") if asks(store, name)] == ["e3"]
     holders[2] = holder("e3", "t9", started_at=1)
     rows["t9"] = {"id": "t9"}
     store.redis.delete(store.key(SLUG, preempt.ASKED))
-    preempt.step(SLUG, store, rows, doc(), full("t4", holders=holders), 3)
-    preempt.step(SLUG, store, rows, doc(), full("t4", holders=holders), 4)
+    step(SLUG, store, rows, doc(), full("t4", holders=holders), 3)
+    step(SLUG, store, rows, doc(), full("t4", holders=holders), 4)
     assert [item.text.split()[6] for item in asks(store, "e2")] == ["t4"]
 
 
@@ -483,7 +499,7 @@ def test_run_looks_only_at_lanes_whose_every_seat_is_held(store, monkeypatch):
         lambda agent, rows: agent.name == "x",
         lambda agent, row: True,
         ready,
-        preempt.Placement(lambda *a: probed.append(a) or ""),
+        known_work_placement(lambda *a: probed.append(a) or ""),
     )
     config = store.config(SLUG)
     preempt.run(SLUG, config, store, doc(), 1, seats)
@@ -532,7 +548,7 @@ def test_run_reads_every_full_lane_from_one_claim_view(store: RedisStore, monkey
         read.append((lane, claims))
         return []
 
-    seats = preempt.Seats(ROWS, lambda *a: False, lambda *a: True, ready, preempt.Placement(), view)
+    seats = preempt.Seats(ROWS, lambda *a: False, lambda *a: True, ready, known_work_placement(), view)
     assert preempt.run(SLUG, store.config(SLUG), store, doc(), 1, seats) == []
     assert built == [(SLUG, True, True, (2, "t1"))]
     assert [lane for lane, _ in read] == ["eng", "ci"] and read[0][1] is read[1][1]
@@ -546,7 +562,7 @@ def test_a_pass_with_no_full_lane_orders_no_tasks(store: RedisStore, monkeypatch
     monkeypatch.setattr(preempt.dispatcher, "claim_key", unneeded)
     monkeypatch.setattr(store, "handoff_tasks", unneeded)
     store.put_agent(SLUG, holder("e1", "t1"))
-    seats = preempt.Seats(ROWS, lambda *a: False, lambda *a: True, unneeded, preempt.Placement(), unneeded)
+    seats = preempt.Seats(ROWS, lambda *a: False, lambda *a: True, unneeded, known_work_placement(), unneeded)
     assert preempt.run(SLUG, store.config(SLUG), store, doc(), 1, seats) == []
 
 
@@ -595,7 +611,7 @@ def test_run_captures_every_lane_before_send(
         lambda agent, rows: agent.name == "dead",
         lambda agent, row: agent.name != "stale",
         lambda *args: [ROWS[task] for task in waiting],
-        preempt.Placement(),
+        known_work_placement(),
     )
     config = store.config(SLUG)
     assert preempt.run(SLUG, config, store, doc(), 1, seats) == []
@@ -632,7 +648,7 @@ AUTO_DECISION = {
 
 def lane_seats(waiting: dict[str, Any]) -> preempt.Seats:
     rows = {**ROWS, waiting["id"]: waiting}
-    return preempt.Seats(rows, lambda *a: False, lambda *a: True, lambda *a: [waiting], preempt.Placement())
+    return preempt.Seats(rows, lambda *a: False, lambda *a: True, lambda *a: [waiting], known_work_placement())
 
 
 @pytest.mark.feature("swarm-caps-in-force")
@@ -712,7 +728,7 @@ def test_step_captures_selected_metadata_before_send(
         "freezes": [{"verb": "focus", "target": target} for target in targets],
     }
     ready = {"eng": ([rows["t3"]], [holder("e2", "t2")])}
-    assert preempt.step(SLUG, store, rows, document, ready, 1) == []
+    assert step(SLUG, store, rows, document, ready, 1) == []
     original = InboxStore.send
 
     def send(inbox: InboxStore, *args: Any, **kwargs: Any) -> Any:
@@ -723,7 +739,7 @@ def test_step_captures_selected_metadata_before_send(
         return original(inbox, *args, **kwargs)
 
     monkeypatch.setattr(InboxStore, "send", send)
-    actions = preempt.step(SLUG, store, rows, document, ready, 2)
+    actions = step(SLUG, store, rows, document, ready, 2)
     assert len(actions) == 1
     assert json.loads(actions[0].split(" decision=", 1)[1]) == {
         "lanes": {},
@@ -736,8 +752,8 @@ def test_step_captures_selected_metadata_before_send(
 @pytest.mark.feature("swarm-preempt-decision-snapshot")
 def test_multiple_asks_keep_their_own_selected_metadata(store: RedisStore) -> None:
     ready = full("t3", "t4")
-    assert preempt.step(SLUG, store, ROWS, doc(), ready, 1) == []
-    actions = preempt.step(SLUG, store, ROWS, doc(), ready, 2)
+    assert step(SLUG, store, ROWS, doc(), ready, 1) == []
+    actions = step(SLUG, store, ROWS, doc(), ready, 2)
     assert len(actions) == 2
     assert [json.loads(action.split(" decision=", 1)[1]) for action in actions] == [
         {"lanes": {}, "holder_focused": False, "holder_rank": None, "waiting_rank": "urgent"},
@@ -749,8 +765,8 @@ def test_multiple_asks_keep_their_own_selected_metadata(store: RedisStore) -> No
 def test_a_stored_freeze_does_not_mark_the_selected_holder_focused(store: RedisStore) -> None:
     document = doc({"verb": "freeze", "target": "tasks/t2"})
     ready = full("t3")
-    assert preempt.step(SLUG, store, ROWS, document, ready, 1) == []
-    actions = preempt.step(SLUG, store, ROWS, document, ready, 2)
+    assert step(SLUG, store, ROWS, document, ready, 1) == []
+    actions = step(SLUG, store, ROWS, document, ready, 2)
     sent = asks(store, "e2")
     assert len(sent) == 1 and asks(store, "e1") == []
     assert [action.split(" decision=", 1)[0] for action in actions] == [
@@ -799,7 +815,7 @@ class Crowd:
             return [task for task in self.tasks if task["lane"] == lane]
 
         seats = preempt.Seats(
-            rows, lambda *a: False, lambda *a: True, ready, preempt.Placement(crowded=crowded), lambda *a: None
+            rows, lambda *a: False, lambda *a: True, ready, known_work_placement(crowded=crowded), lambda *a: None
         )
         found = {**doc(), "tasks": list(rows.values())}
         return [
@@ -904,7 +920,7 @@ PUSHED_AT = 1_000
 
 
 def pushed_by(*names: str) -> preempt.Placement:
-    return preempt.Placement(pushed=lambda task, agent: PUSHED_AT if agent.name in names else None)
+    return known_work_placement(pushed=lambda task, agent: PUSHED_AT if agent.name in names else None)
 
 
 def asked(
@@ -917,8 +933,8 @@ def asked(
 ) -> list[str]:
     ready = {"eng": ([rows["t3"]], holders)}
     found = document or {**doc(), "tasks": list(rows.values())}
-    preempt.step(SLUG, store, rows, found, ready, at - 1, placement)
-    preempt.step(SLUG, store, rows, found, ready, at, placement)
+    step(SLUG, store, rows, found, ready, at - 1, placement)
+    step(SLUG, store, rows, found, ready, at, placement)
     return [agent.name for agent in holders if asks(store, agent.name)]
 
 
@@ -976,5 +992,5 @@ def test_the_setting_moves_the_time_and_a_bad_value_keeps_the_default(
 
 @pytest.mark.feature("swarm-preempt-spares-pushed-work")
 def test_no_holder_is_asked_for_a_task_every_hive_refuses(store: RedisStore) -> None:
-    refused = preempt.Placement(probe=lambda lane, task: "no live hive takes it")
+    refused = known_work_placement(probe=lambda lane, task: "no live hive takes it")
     assert asked(store, refused, 2) == []
