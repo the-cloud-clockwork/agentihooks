@@ -242,6 +242,7 @@ def test_ranking_import_accepts_an_injected_readiness_source(monkeypatch: pytest
 
 
 @pytest.mark.parametrize("producer", ["hub", "tick"])
+@pytest.mark.feature("hub-admission-swarm-max-agents")
 def test_an_ordered_focused_worker_precedes_older_handoffs(rig: SimpleNamespace, producer: str) -> None:
     rig.store.update(SLUG, max_agents=4)
     waiting_handoffs(rig, 2)
@@ -257,6 +258,7 @@ def test_an_ordered_focused_worker_precedes_older_handoffs(rig: SimpleNamespace,
     assert rig.admitter.admit(SLUG, ask()).get("held") is None
 
 
+@pytest.mark.feature("hub-admission-swarm-max-agents")
 def test_a_handoff_waits_for_ordered_focused_work_after_the_class_decision(rig: SimpleNamespace) -> None:
     from scripts import seat_priority
 
@@ -276,6 +278,7 @@ def test_a_handoff_waits_for_ordered_focused_work_after_the_class_decision(rig: 
 
 
 @pytest.mark.parametrize("missing", ["order", "focus"])
+@pytest.mark.feature("hub-admission-swarm-max-agents")
 def test_a_worker_needs_both_an_order_and_focus_to_precede_handoffs(rig: SimpleNamespace, missing: str) -> None:
     rig.store.update(SLUG, max_agents=4)
     waiting_handoffs(rig, 2)
@@ -291,6 +294,7 @@ def test_a_worker_needs_both_an_order_and_focus_to_precede_handoffs(rig: SimpleN
 
 
 @pytest.mark.parametrize("state", ["done", "claimed"])
+@pytest.mark.feature("hub-admission-swarm-max-agents")
 def test_unavailable_ordered_focused_work_does_not_displace_a_waiting_handoff(rig: SimpleNamespace, state: str) -> None:
     rig.store.update(SLUG, max_agents=4)
     waiting_handoffs(rig, 1)
