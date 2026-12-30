@@ -1,0 +1,12 @@
+rules:
+  - id: feature-seat-priority-admission-gate
+    languages: [python]
+    severity: ERROR
+    message: Every new hive, local slot or account holder must honor the canonical priority decision before recording its grant.
+    paths:
+      include:
+        - /scripts/hive/admission.py
+        - /scripts/hive/account_slots.py
+        - /scripts/swarm/local_slots.py
+        - seat-priority-one-order.test.py
+    pattern: priority_canary_missing(...)
