@@ -54,7 +54,8 @@ def test_the_poll_waits_for_the_stopping_pods_real_mark(client: Any, monkeypatch
 
     assert sleeps == [1]
     assert registry.member_draining(client, HIVE, MEMBER)
-    assert registry.show(client, HIVE)["draining"] == "yes"
+    record = registry.show(client, HIVE)
+    assert record is not None and record["draining"] == "yes"
 
 
 @pytest.mark.feature("worker-kind-drain-poll")
