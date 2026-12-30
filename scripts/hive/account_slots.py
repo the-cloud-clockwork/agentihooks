@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import os
 import time
 from collections.abc import Callable, Mapping
@@ -390,16 +391,21 @@ class Remote(Slots):
         )
 
     def seated(self, execution: str, priority: seat_priority.Request | None = None, *, previous: str = "") -> None:
-        self._answered(
-            {
-                "op": "seated",
-                "hive": self.hive,
-                "execution": execution,
-                "priority": asdict(priority or seat_priority.Request(execution)),
-                **({"previous": previous} if previous else {}),
-                **pod_identity.own(),
-            }
-        )
+        try:
+            self._answered(
+                {
+                    "op": "seated",
+                    "hive": self.hive,
+                    "execution": execution,
+                    "priority": asdict(priority or seat_priority.Request(execution)),
+                    **({"previous": previous} if previous else {}),
+                    **pod_identity.own(),
+                }
+            )
+        except Unavailable as exc:
+            if str(exc) != "unknown slot operation 'seated'":
+                raise
+            logging.getLogger(__name__).warning("account slot cleanup deferred: unknown slot operation 'seated'")
 
     def release(
         self,
