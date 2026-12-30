@@ -19,7 +19,9 @@ def test_hive_join_fixture_passes_the_real_report_sorter() -> None:
         if isinstance(node, ast.Assign)
         and any(ast.unparse(target) == "daemon.execution_report" for target in node.targets)
     )
-    report_fixture = eval(compile(ast.Expression(fixture), str(script), "eval"), {"time": time, "started_ms": started_ms})
+    report_fixture = eval(
+        compile(ast.Expression(fixture), str(script), "eval"), {"time": time, "started_ms": started_ms}
+    )
     before = int(time.time() * 1000)
     report = report_fixture(None, "smoke", None)
     after = int(time.time() * 1000)
