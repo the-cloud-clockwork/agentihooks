@@ -40,7 +40,7 @@ def bounded_timing() -> bool:
     try:
         with TemporaryDirectory(prefix="agentihooks-prompt-proof-") as folder:
             directory = Path(folder)
-            storage.build(directory / storage.DATABASE).import_document(slug, state)
+            cast(Any, storage.build(directory / storage.DATABASE)).import_document(slug, state)
             log = Mock()
             with (
                 patch.object(storage, "shared", return_value=None),
