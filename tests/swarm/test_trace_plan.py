@@ -1381,6 +1381,64 @@ def test_run_logs_an_unchecked_plan_as_fail_open(ask, tmp_path):
     assert (row["gate"], row["kind"], row["reason"]) == ("trace-plan", "fail-open", "the classifier did not answer")
 
 
+@pytest.mark.feature("plan-checker-silent")
+@pytest.mark.parametrize("recovered", [0.1, 0.9])
+def test_a_classifier_that_never_answers_allows_work_and_retries_before_landing(
+    ask: Callable[..., Recorder], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, recovered: float
+) -> None:
+    import sys
+
+    from hooks.classifier import fallbacks
+    from hooks.classifier.result import DecisionRequest
+    from scripts.gates import build
+
+    folder, home, ledger = tmp_path / "t1", tmp_path / "home", Ledger()
+    write_plan(folder)
+    monkeypatch.setenv("AGENTIHOOKS_CLASSIFIER_FALLBACK_TIMEOUT_S", "0.1")
+    attempts = []
+
+    def silent(state: dict, questions: dict, **kwargs: object) -> DecisionResult:
+        attempts.append(state)
+        try:
+            fallbacks._run(
+                [sys.executable, "-c", "import time; time.sleep(60)"],
+                DecisionRequest(state, questions),
+                tmp_path,
+            )
+        except fallbacks.BackendFailure as exc:
+            raise ClassifierUnavailable(str(exc)) from exc
+        raise AssertionError("the sleeping classifier answered")
+
+    monkeypatch.setattr(trace_plan, "decide", silent)
+    started = time.monotonic()
+    first, blocked = run(folder, ledger, home, "enforce")
+    assert (first["verdict"], blocked) == ("unchecked", False)
+    assert build.plan_areas(folder, WHO, [], INTENT) == ("unchecked", [])
+    again, blocked = run(folder, ledger, home, "enforce", now_ms=22)
+    assert (again["verdict"], blocked, len(attempts), again["at"]) == ("unchecked", False, 2, 22)
+    assert time.monotonic() - started < 10
+    answering = ask(recovered, recovered, recovered)
+    final, blocked = run(folder, ledger, home, "enforce", now_ms=33)
+    expected = "pass" if recovered == 0.9 else "fail"
+    assert (final["verdict"], blocked, len(answering.calls)) == (expected, False, 1)
+    assert build.plan_areas(folder, WHO, [], INTENT)[0] == expected
+
+
+@pytest.mark.feature("plan-checker-silent")
+def test_launch_and_report_say_unchecked_is_no_verdict_and_require_retry_before_landing() -> None:
+    from scripts.swarm import prompt
+
+    launch = " ".join(prompt.RECON_FIRST)
+    assert "unchecked is no verdict" in launch
+    assert "edits are allowed and counted" in launch
+    assert "run trace-plan again before landing" in launch
+    assert "a refusing verdict stops an edit or commit" in launch
+    assert "before a passing verdict" not in launch
+    record = {"verdict": "unchecked", "pieces": [], "reasons": [trace_plan.NO_ANSWER]}
+    assert "unchecked is no verdict" in trace_plan.report("t1", record, False)["next"]
+    assert "run trace-plan again before landing" in trace_plan.report("t1", record, False)["next"]
+
+
 def test_run_needs_a_plan_file(tmp_path):
     with pytest.raises(ValueError) as refused:
         run(tmp_path / "t1", Ledger(), tmp_path / "home")
@@ -1475,7 +1533,7 @@ def test_run_reads_a_broken_verdict_file_as_no_verdict(ask, tmp_path):
 # report and block note
 
 
-def test_report_tells_the_agent_what_comes_next():
+def test_report_tells_the_agent_what_comes_next() -> None:
     passed = {"verdict": "pass", "pieces": [{"what": "a", "kept": True}, {"what": "b", "kept": False}], "reasons": []}
     assert trace_plan.report("t1", passed, False) == {
         "task": "t1",
@@ -1491,7 +1549,8 @@ def test_report_tells_the_agent_what_comes_next():
     assert trace_plan.report("t1", failed, True)["next"] == "stop now; the plan failed twice and the task is blocked"
     unchecked = {**passed, "verdict": "unchecked"}
     assert trace_plan.report("t1", unchecked, False)["next"] == (
-        "the classifier did not answer; edits are allowed and counted, run trace-plan again later"
+        "the classifier did not answer; unchecked is no verdict; edits are allowed and counted, "
+        "run trace-plan again before landing"
     )
 
 

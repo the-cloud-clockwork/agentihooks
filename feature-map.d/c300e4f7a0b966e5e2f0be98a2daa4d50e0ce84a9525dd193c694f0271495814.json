@@ -1,0 +1,15 @@
+{
+  "id": "plan-checker-silent",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-plan-checker-silent",
+  "behaviour": "A classifier that never answers leaves a plan unchecked, permits counted work and is asked again when the unchanged plan is traced. An answering retry can pass or refuse the plan; a refusing verdict still stops work. Launch and command instructions say unchecked is no verdict, edits are allowed and counted, and trace plan runs again before landing.",
+  "seam": "trace_plan.run and report, the engineer launch instruction and the build plan verdict",
+  "tests": [
+    "tests/swarm/test_trace_plan.py::test_a_classifier_that_never_answers_allows_work_and_retries_before_landing",
+    "tests/swarm/test_trace_plan.py::test_launch_and_report_say_unchecked_is_no_verdict_and_require_retry_before_landing",
+    "tests/swarm/test_trace_plan.py::test_run_logs_an_unchecked_plan_as_fail_open",
+    "tests/swarm/test_trace_plan.py::test_run_on_an_unchanged_plan_asks_nothing_and_writes_nothing",
+    "tests/gates/test_build.py::TestPlanState::test_an_unchecked_plan_lets_every_edit_through_counted",
+    "tests/gates/test_build.py::TestPlanState::test_a_failed_plan_is_refused_with_its_reasons"
+  ]
+}
