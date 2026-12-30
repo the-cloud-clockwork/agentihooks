@@ -51,13 +51,30 @@ def test_a_sidecar_adds_its_triggers_to_the_persona_and_its_assets_to_the_home(
     assert any(line.startswith("  trigger index") for line in measure.static(home))
     persona = (home / "CLAUDE.md").read_text()
     assert "# Doctrine triggers" in persona
-    assert f"- bash.kubectl+bash.helm, edit: {SECTION} — Fix in a worktree, never on the target." in persona
+    assert f"- bash.kubectl+bash.helm, edit: {SECTION}" in persona.splitlines()
+    assert "Fix in a worktree, never on the target." not in persona
     found = doctrine.record(home)
     row = found["sidecar"]["sections"][SECTION]
     assert row["enforcements"] == ["no-live-patches", "kubectl_mutation_guard"]
     assert (home / row["assets"]["templates/change.md"]).read_text() == "CHANGE TEMPLATE\n"
     assert found["sidecar"]["instructions"].startswith("Read a doctrine section")
     assert found["load"]["trigger"][0] > 0
+
+
+@pytest.mark.feature("start-trigger-block-names-no-digest")
+def test_the_trigger_block_names_matchers_and_document_and_the_home_keeps_the_digest_for_the_hook(
+    doctrine_world: dict[str, Path],
+) -> None:
+    from scripts.profiles import doctrine
+
+    home = _render(doctrine_world, SIDECAR)
+    persona = (home / "CLAUDE.md").read_text()
+    block = persona[persona.index("# Doctrine triggers") :].splitlines()
+    assert f"- bash.kubectl+bash.helm, edit: {SECTION}" in block
+    assert "Fix in a worktree, never on the target." not in persona
+    kept = doctrine.record(home)["sidecar"]["sections"][SECTION]["digest"]
+    assert kept == "Fix in a worktree, never on the target."
+    assert doctrine.trigger_text([("rule/one", ["bash.git"], "A digest.")]).splitlines()[-1] == "- bash.git: rule/one"
 
 
 @pytest.mark.feature("profile-doctrine-sidecar")
