@@ -8,6 +8,7 @@ from scripts.swarm import preempt
 from tests.hub.test_preemption_placement import asks
 from tests.hub.test_preemption_placement import rig as rig
 
+
 @pytest.mark.parametrize("critical", [False, True])
 @pytest.mark.parametrize("safe", [None, False])
 @pytest.mark.feature("seat-priority-work-safety")
