@@ -1,3 +1,5 @@
+from typing import Never
+
 import pytest
 
 from scripts.events import memory
@@ -107,7 +109,7 @@ def test_a_failed_publish_keeps_the_redis_send_and_says_so(
 
     attempts = []
 
-    def broken() -> None:
+    def broken() -> Never:
         attempts.append(1)
         raise OSError("nats unreachable")
 
