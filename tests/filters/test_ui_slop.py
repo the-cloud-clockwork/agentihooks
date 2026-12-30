@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -5,7 +6,7 @@ import pytest
 
 from hooks import classifier
 from hooks.context import conditions, profile_chain
-from hooks.filters import schema
+from hooks.filters import runner, schema
 from hooks.filters.finders import string_literals
 
 pytestmark = pytest.mark.unit
@@ -93,6 +94,19 @@ def test_shipped_filters_have_the_requested_contract() -> None:
         assert spec.mode == "both"
         assert spec.action == "send-back"
         assert [finder.script for finder in spec.finders] == ["string_literals", "explanation_tail"]
+
+
+@pytest.mark.feature("ledger-log-module-filter-scope")
+def test_ledger_filter_leaves_out_only_the_store_diagnostics_module_by_path() -> None:
+    spec = schema.load(PROJECT)
+    listed = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-z", "scripts/swarm_ledger"], check=True, capture_output=True, text=True
+    )
+    tracked = [name for name in listed.stdout.split("\0") if name]
+    left_out = "scripts/swarm_ledger/api/diagnostics.py"
+    for name in {*tracked, left_out}:
+        for path in (name, str(ROOT / name)):
+            assert runner._applies(spec, {"file_path": path}) == (name != left_out), path
 
 
 def test_capacity_tail_edit_is_sent_back(shipped_filters, stub):

@@ -1,8 +1,24 @@
 paths:
   - 'scripts/swarm/capacity.py'
   - '**/scripts/swarm/capacity.py'
-  - 'scripts/swarm_ledger/**'
-  - '**/scripts/swarm_ledger/**'
+  - 'scripts/swarm_ledger/[!a]*'
+  - 'scripts/swarm_ledger/a[!p]*'
+  - 'scripts/swarm_ledger/ap[!i]*'
+  - 'scripts/swarm_ledger/api[!/]*'
+  - 'scripts/swarm_ledger/api/[!d]*'
+  - 'scripts/swarm_ledger/api/d[!i]*'
+  - 'scripts/swarm_ledger/api/di[!a]*'
+  - 'scripts/swarm_ledger/api/dia[!g]*'
+  - 'scripts/swarm_ledger/api/diag[!n]*'
+  - '**/scripts/swarm_ledger/[!a]*'
+  - '**/scripts/swarm_ledger/a[!p]*'
+  - '**/scripts/swarm_ledger/ap[!i]*'
+  - '**/scripts/swarm_ledger/api[!/]*'
+  - '**/scripts/swarm_ledger/api/[!d]*'
+  - '**/scripts/swarm_ledger/api/d[!i]*'
+  - '**/scripts/swarm_ledger/api/di[!a]*'
+  - '**/scripts/swarm_ledger/api/dia[!g]*'
+  - '**/scripts/swarm_ledger/api/diag[!n]*'
 finders:
   - script: string_literals
   - script: explanation_tail
@@ -10,8 +26,7 @@ mode: both
 action: send-back
 intent: >-
   User-facing text states the value or state its label names. It never explains
-  why, how it was computed, or adds detail nobody asked for. Two modules show
-  nothing on a page, so their text is exempt: scripts/swarm_ledger/lock_timing.py
-  writes only server log lines, and scripts/swarm_ledger/api/diagnostics.py
-  answers a command with field names and states; every other module of that
-  folder stays covered.
+  why, how it was computed, or adds detail nobody asked for. The one module
+  scripts/swarm_ledger/lock_timing.py writes only server log lines and shows
+  nothing to a user, so its text is exempt; every other module of that folder
+  stays covered.

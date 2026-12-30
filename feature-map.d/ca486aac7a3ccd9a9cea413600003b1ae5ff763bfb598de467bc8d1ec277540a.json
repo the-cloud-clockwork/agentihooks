@@ -2,10 +2,11 @@
   "id": "ledger-log-module-filter-scope",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-lock-long-holders",
-  "behaviour": "The ledger page wording filter exempts only the named lock timing log collector, while a page module in the same folder remains refused. Identical finding text and context in the collector and page never reuse the other module's cached decision, in either order. The package page filter keeps its original intent and the ledger filter keeps its original page wording rule.",
+  "behaviour": "The ledger page wording filter exempts only the named lock timing log collector, while a page module in the same folder remains refused. Identical finding text and context in the collector and page never reuse the other module's cached decision, in either order. The package page filter keeps its original intent and the ledger filter keeps its original page wording rule. The ledger filter leaves the store diagnostics module out by its path list, since the judge is not told the file path.",
   "seam": "The repository ledger UI filter through hooks.context.conditions.pre_effect and hooks.filters.runner.confirm, with classifier decisions based on the real shipped intent and target path",
   "tests": [
     "tests/filters/test_ui_slop.py::test_ledger_filter_exempts_only_the_named_log_collector",
-    "tests/filters/test_ui_slop.py::test_identical_page_text_never_reuses_the_log_collectors_filter_answer"
+    "tests/filters/test_ui_slop.py::test_identical_page_text_never_reuses_the_log_collectors_filter_answer",
+    "tests/filters/test_ui_slop.py::test_ledger_filter_leaves_out_only_the_store_diagnostics_module_by_path"
   ]
 }
