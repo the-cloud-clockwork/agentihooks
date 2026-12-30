@@ -9,7 +9,19 @@ from scripts.swarm.store import AgentRecord
 from tests.hive.test_hive_cap import _expert_waits
 from tests.hive.test_hive_cap import hives as hives
 from tests.swarm.test_events_placement import rig as rig
-from tests.swarm.test_readiness import SLUG, task
+from tests.helpers import narrow_ledger
+from tests.swarm.test_readiness import SLUG, doc, snapshot, task
+
+
+def _offer(found: Any, tasks: list[dict[str, Any]]) -> None:
+    document = doc(tasks)
+    admitter = found.rig.admitter
+    admitter.ledger = narrow_ledger.DocLedger(document)
+    admitter.source.snapshot = lambda slug: snapshot(
+        document, claimed=[row["id"] for row in tasks if found.rig.store.claimant(slug, row["id"])]
+    )
+    narrow_ledger.viewed(admitter)
+    found.offer(tasks)
 
 
 def _accounts(monkeypatch: pytest.MonkeyPatch, claude: capacity.Account) -> list[capacity.Account]:
@@ -66,7 +78,7 @@ def test_an_eligible_expert_keeps_one_hive_until_seated(hives: Callable[..., Any
         ]
 
     assert kept() == ["hive-a"]
-    found.offer([task("plain-a"), task("plain-b")])
+    _offer(found, [task("plain-a"), task("plain-b")])
     assert found.run("hive-a") == ["started"]
     assert found.run("hive-b") == ["started"]
     found.wall += expert_lineage.HOLD_MS + 1
@@ -168,7 +180,7 @@ def test_spare_hive_room_keeps_one_reservation_per_waiting_expert(hives: Callabl
     found.rig.admitter.count_waiting()
     record = registry.show(found.rig.redis, "hive-a") or {}
     assert registry.slots_kept(record, found.wall, registry.EXPERT_ROOM) == waiting
-    found.offer([task(f"plain-{number}") for number in range(4)])
+    _offer(found, [task(f"plain-{number}") for number in range(4)])
     for _ in range(4 - waiting):
         assert found.run("hive-a") == ["started"]
     assert found.run("hive-a") == ["held"]
