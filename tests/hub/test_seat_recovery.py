@@ -27,6 +27,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
         state=lambda slug: {"tasks": [], "phases": [], "freezes": []},
     )
     now = SimpleNamespace(ms=1_000)
+    monkeypatch.setattr(store.redis.server.records(), "now_ms", lambda: now.ms)
     bus = open_bus(BusConfig(backend="memory"))
     bucket = bus.state("account-slots")
     monkeypatch.setattr(
