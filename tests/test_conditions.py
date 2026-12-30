@@ -163,6 +163,20 @@ class TestLayers:
         assert names("Read") == ["pre-read-r.sh"]
         assert names("Edit") == ["pre-edit+bash.git-e.sh"]
 
+    @pytest.mark.feature("tool-matcher-one-server-two-spellings")
+    def test_a_condition_on_a_server_fires_in_the_spelling_of_either_harness(self, layers):
+        _, global_dir, _ = layers
+        both = ["pre-mcp__browser-one-hyphen.sh", "pre-mcp__browser_one__click-tool.sh"]
+        for name in both:
+            _write(global_dir, name, "echo")
+
+        def names(tool):
+            return [e["file"] for e in conditions.matching("pre", tool, {})]
+
+        assert names("mcp__browser-one__click") == both
+        assert names("mcp__browser_one__click") == both
+        assert names("mcp__browser-one-two__click") == []
+
 
 class TestIndexCache:
     def _prime(self, layers):

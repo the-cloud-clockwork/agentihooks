@@ -5,12 +5,14 @@ rules:
     message: >-
       The matcher reads a hyphen and an underscore in a tool server's name as the same character: Claude
       Code and Codex spell the same server's tools differently. Compare the value of an alternative through
-      _spelled, never as written; otherwise a rule has to list every server twice again, which put the
+      spelled, never as written; otherwise a rule has to list every server twice again, which put the
       trigger text of the anton start at 2,064 characters against a line of 2,000 on 2026-12-30.
     pattern-either:
       - pattern: $ALT.value in names
       - pattern: $ONE.startswith($ALT.value + "__")
+      - pattern: $BUCKET[$KEY].setdefault($ALT.value, ...)
     paths:
       include:
         - /hooks/context/tool_matcher.py
+        - /hooks/context/conditions.py
         - tool-matcher-one-server-two-spellings.test.py
