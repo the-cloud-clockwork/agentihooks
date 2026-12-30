@@ -50,7 +50,10 @@ def wrapper(store: RedisStore) -> list[str] | None:
 
 
 @pytest.mark.feature("swarm-handoff-transfer-prune")
-def test_wrapper_keeps_pending_recent_agent_and_restore_rows(store: RedisStore) -> None:
+def test_wrapper_keeps_pending_recent_agent_and_restore_rows(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(transfers, "now_ms", lambda: NOW)
     put(store, "pending", "pending")
     put(store, "recent", stamp=NOW)
     put(store, "predecessor", predecessor="current")
@@ -98,8 +101,12 @@ def test_rank_pages_bound_reads_and_deletions_and_finish_the_sweep(
             assert len(fields) <= 5
         return read(key, fields, *args)
 
-    def whole(*args: Any, **kwargs: Any) -> Any:
-        pytest.fail("pruning read the entire transfer hash")
+    full = store.redis.hgetall
+
+    def whole(key: str, *args: Any, **kwargs: Any) -> Any:
+        if key == store.key("sw", "transfers"):
+            pytest.fail("pruning read the entire transfer hash")
+        return full(key, *args, **kwargs)
 
     monkeypatch.setattr(store.redis, "hmget", bounded)
     monkeypatch.setattr(store.redis, "hgetall", whole)
@@ -124,7 +131,8 @@ def test_prune_cleans_indexes_and_keeps_indexed_readers_consistent(store: RedisS
     assert not store.redis.smembers(transfers._index(store, "sw", "unbound"))
     assert store.redis.smembers(transfers._index(store, "sw", "seats")) == {"shared@sw"}
     assert [row["id"] for row in transfers.latest_by_seat(store, "sw")] == ["kept"]
-    assert transfers.latest_for_seat(store, "sw", "shared@sw")["id"] == "kept"
+    latest = transfers.latest_for_seat(store, "sw", "task", "shared@sw")
+    assert latest is not None and latest["id"] == "kept"
     assert transfers.last_handoff(store, "sw", "task") == "kept handoff"
     assert transfers._unbound(store, "sw") == []
 
