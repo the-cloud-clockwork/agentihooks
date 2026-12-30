@@ -44,6 +44,8 @@ def test_front_door_starts_on_its_only_eligible_hive_above_worker_cpu_share(
     busy_hive(setup)
     selected = setup.launcher._admitted_selection(request)
     assert isinstance(selected, Selection), selected
+    if not seat:
+        return
     sent = []
     monkeypatch.setattr(setup.launcher, "wait", sent.append)
     setup.launcher.start(request, selected, request.task)

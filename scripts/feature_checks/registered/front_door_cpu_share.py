@@ -26,10 +26,13 @@ def _refused(lane: str, seat: str, **changes: Any) -> str:
         "total_mb": 64 * 1024,
         **changes,
     }
+
     def limit_room(_request: SpawnRequest, _selected: Selection, _reading: Any, limit: int) -> int:
         return limit
 
-    def reserve_room(_redis: Any, _hive: str, _identity: seat_priority.Request, limit: int, **_kw: Any) -> tuple[bool, int]:
+    def reserve_room(
+        _redis: Any, _hive: str, _identity: seat_priority.Request, limit: int, **_kw: Any
+    ) -> tuple[bool, int]:
         return limit > 0, 0
 
     with (
@@ -42,7 +45,7 @@ def _refused(lane: str, seat: str, **changes: Any) -> str:
         return launcher.reserve_room(request, selected)
 
 
-def check() -> bool:
+def _check() -> bool:
     front = "master@cpu-share-probe"
     return (
         not _refused("master", front)
@@ -53,6 +56,9 @@ def check() -> bool:
         and "ram" in _refused("master", front, available_mb=100)
         and "cpu" in _refused("master", front, used_cpus=16.0, used_cpus5=16.0, load5=16.0)
     )
+
+
+check = _check
 
 
 if __name__ == "__main__":
