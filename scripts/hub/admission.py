@@ -412,7 +412,7 @@ class Admission:
                         seat_priority.Request(f"{slug}/{name}", "expert"),
                         "expert awaiting a place",
                     )
-        held = swarm_priority.hold(self.store, slug, request, self.clock(), task)
+        held = swarm_priority.hold(self.store, slug, request, self.clock(), task, agents=live)
         if not held:
             swarm_priority.started(self.store, slug, request)
         return held

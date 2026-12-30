@@ -69,8 +69,10 @@ def hold(
     launching: str = "",
     *,
     dry_run: bool = False,
+    agents: list[Any] | None = None,
 ) -> str:
-    live, cap = lanes.swarm_room(store, slug, launching)
+    known = agents
+    live, cap = lanes.swarm_room(store, slug, launching, (lambda _: known) if known is not None else None)
     if not cap or request.lane in ("master", "slave"):
         return ""
     decision = seat_priority.check(
@@ -105,7 +107,7 @@ def hold(
     if not usable:
         print(f"hub: handoff ranking not read swarm={slug}: kept ranking missing, old or unreadable", file=sys.stderr)
         return ""
-    agents = store.agents(slug)
+    agents = store.agents(slug) if agents is None else agents
     for candidate in waiting.get("tasks", []):
         wanted = candidate["task"]
         if not store.redis.exists(store.key(slug, "handoff-envelope", wanted)):
