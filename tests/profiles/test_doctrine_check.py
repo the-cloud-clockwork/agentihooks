@@ -9,13 +9,15 @@ import pytest
 
 from hooks import config
 from scripts.doctrine import cli
-from scripts.profiles import doctrine, doctrine_check, manifestos, sidecar
+from scripts.profiles import compiled, doctrine, doctrine_check, manifestos, sidecar
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_disclosure import disclosed as disclosed
 from tests.profiles.test_doctrine_sidecar import SIDECAR, _render
 from tests.profiles.test_native_install import TARGETS, _install, _persona, _skills
 from tests.profiles.test_native_install import machine as machine
+from tests.profiles.test_rendered_homes import _rendered, _switch
+from tests.profiles.test_rendered_homes import fleet_world as fleet_world
 from tests.test_profile_render import _commit, _write
 from tests.test_profile_render import world as world
 
@@ -88,6 +90,23 @@ def test_a_home_that_is_not_compiled_gets_a_note_for_a_role_over_its_budget(
     told = [line for line in out.splitlines() if line.startswith(("FAULT", "NOTE"))]
     assert len(told) == 1 and told[0].startswith("NOTE: the role output holds ") and told[0].endswith(", over 4000")
     assert out.splitlines()[-1] == "0 faults"
+
+
+@pytest.mark.feature("profile-doctrine-check")
+def test_a_compiled_home_without_its_trigger_table_still_faults_on_a_kernel_over_its_budget(
+    fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _switch(monkeypatch, True)
+    home = _rendered()
+    (home / compiled.TRIGGERS).unlink()
+    start = home / "CLAUDE.md"
+    start.write_text(start.read_text() + "k" * 12_001)
+
+    code, out = _check(home, capsys)
+
+    assert code == 1
+    told = [line for line in out.splitlines() if "the kernel output holds" in line]
+    assert len(told) == 1 and told[0].startswith("FAULT: ")
 
 
 @pytest.mark.feature("profile-doctrine-check")

@@ -8,6 +8,7 @@
     "tests/profiles/test_doctrine_check.py::test_a_clean_home_passes_and_reports_every_budget",
     "tests/profiles/test_doctrine_check.py::test_a_home_over_its_budgets_is_reported_and_fails",
     "tests/profiles/test_doctrine_check.py::test_a_home_that_is_not_compiled_gets_a_note_for_a_role_over_its_budget",
+    "tests/profiles/test_doctrine_check.py::test_a_compiled_home_without_its_trigger_table_still_faults_on_a_kernel_over_its_budget",
     "tests/profiles/test_doctrine_check.py::test_role_size_counts_characters_not_bytes",
     "tests/profiles/test_doctrine_check.py::test_the_role_starts_at_a_profile_comment_or_the_role_rules_line",
     "tests/profiles/test_doctrine_check.py::test_a_guard_a_doc_names_must_exist",
