@@ -68,3 +68,18 @@ def test_each_real_store_uses_bounded_decoding(scoped: bool) -> None:
         store._chunked = False
     with pytest.raises(PayloadTooLarge):
         getattr(store, "get_bounded")("known", 64)
+
+
+@pytest.mark.feature("service-store-diagnostics")
+def test_bounded_decoder_reads_the_real_writers_paged_value() -> None:
+    chunks: dict[str, bytes] = {}
+
+    async def write(key: str, part: bytes) -> None:
+        chunks[key] = part
+
+    value = bytes(range(256)) * 20
+    wire = asyncio.run(nats_payload.encode(write, value, 128, nats_payload.scope("known", 7)))
+    assert wire.startswith(nats_payload.PAGED)
+    read = AsyncMock(side_effect=chunks.__getitem__)
+    assert asyncio.run(nats_payload.decode_bounded(read, wire, 65536)) == value
+    assert read.await_count == len(chunks)

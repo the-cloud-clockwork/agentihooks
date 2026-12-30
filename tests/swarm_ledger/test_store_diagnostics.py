@@ -252,3 +252,59 @@ def test_bounded_decoder_errors_are_sanitized(reader: Any, connection: tuple[Moc
         assert error.value.status == status
         assert "remote detail" not in str(error.value)
     assert opener.return_value.close.call_count == 2
+
+
+@pytest.mark.feature("service-store-diagnostics")
+@pytest.mark.parametrize("bucket", ["execution-starts", "hive-presence", "hub-outages"])
+def test_documented_command_accepts_a_known_entry(bucket: str) -> None:
+    from scripts.swarm_ledger import ledger
+
+    path = f"diagnostics/store/{bucket}/known"
+    args = ledger.build_parser().parse_args(["--slug", "test-swarm", "get", path])
+    assert args.item == path
+
+
+@pytest.mark.feature("service-store-diagnostics")
+def test_documented_command_keeps_the_read_time(
+    reader: Any, connection: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm_ledger import ledger
+
+    client = Mock()
+    client.request.return_value = reader.read("test-swarm", "execution-starts", "known")
+    monkeypatch.setattr(ledger, "client", lambda *args: client)
+    args = SimpleNamespace(slug="test-swarm", item="diagnostics/store/execution-starts/known", limit=None)
+    ledger.cmd_get(cast(Any, args))
+    printed = json.loads(capsys.readouterr().out)
+    assert isinstance(printed["read_at_ms"], int)
+    assert printed["present"] is True
+
+
+@pytest.mark.feature("service-store-diagnostics")
+@pytest.mark.parametrize("bucket", ["execution-starts", "hive-presence"])
+def test_legacy_storage_mode_is_not_changed(
+    reader: Any, connection: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch, bucket: str
+) -> None:
+    opener, _ = connection
+    monkeypatch.setattr(reader.BusConfig, "from_environ", lambda: BusConfig(backend="nats", scoped=False))
+    reader.read("test-swarm", bucket, "known")
+    assert opener.call_args.args[0].scoped is False
+
+
+@pytest.mark.feature("service-store-diagnostics")
+def test_unknown_field_names_are_not_disclosed(reader: Any, connection: tuple[Mock, Mock]) -> None:
+    _, state = connection
+    payload = {
+        "time": 200,
+        "private-label": "opaque",
+        "empty-label": "",
+        "data": {"name": "engineer-one", "private-nested-label": "opaque"},
+    }
+    state.get_bounded.return_value = StateEntry("known", json.dumps(payload).encode(), 8)
+    value = reader.read("test-swarm", "execution-starts", "known")["data"]["value"]
+    assert value == {
+        "time": 200,
+        "data": {"name": "engineer-one", "redacted": {"set": 1}},
+        "redacted": {"set": 1, "unset": 1},
+    }
+    assert "private" not in json.dumps(value)
