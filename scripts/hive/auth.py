@@ -31,6 +31,13 @@ NO_MEMBER = "the ledger credential belongs to no hive member"
 # Only keys a traced worker command writes; an entry with no writer widens every member's login.
 WORKER_KEYS = (
     "swarm:*:agents",
+    "swarm:*:admitting",
+    "swarm:*:successor-admission:*",
+    "swarm:local-slots:*",
+    "swarm:seat-priority:waiting:hive:*",
+    "swarm:seat-priority:waiting:slots:*",
+    "swarm:seat-priority:waiting:swarm:*",
+    "swarm:seat-priority:owner:*",
     "swarm:*:hosts",
     "swarm:*:executions",
     "swarm:*:lease-cache",

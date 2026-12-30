@@ -508,7 +508,7 @@ class Admission:
             timer.mark("full")
             if held := self._swarm_priority(slug, identity, experts, request["task"]):
                 refused(slug, request, held)
-                return {hive_admission.HELD: held, hive_admission.WAIT_MS: readiness.UNFIT_NAK_MS}
+                return {hive_admission.HELD: held}
             view.rows[request["task"]] = {**row, **view.lane_line(request["task"])}
             with self._claiming(offer, request["hive"]):
                 admitted = self._claim(slug, request, view.rows, view.doc, timer, swarm, heads)
