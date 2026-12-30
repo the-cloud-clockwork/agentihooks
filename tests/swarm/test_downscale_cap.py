@@ -248,3 +248,35 @@ def test_native_admission_keys_are_granted_and_the_ready_index_is_read_only() ->
         assert any(subject_matches(pattern, subject) for pattern in allowed), key
     encoded = ".".join(record_names.token(piece) for piece in f"{ROOT}:swarm:cycle:ready-handoffs".split(":"))
     assert not any(subject_matches(pattern, f"$KV.{record_names.BUCKET}.k.{encoded}") for pattern in allowed)
+
+
+@pytest.mark.feature("downscale-cap-counts-everyone")
+def test_a_dry_successor_check_does_not_create_a_wait(store: RedisStore) -> None:
+    from scripts import seat_priority
+    from scripts.swarm import lease, swarm_priority
+
+    store.update("sw", max_agents=3)
+    resource = "swarm:sw"
+    seat_priority.remember(store.redis, resource, seat_priority.Request("sw/expert-1", "expert"), "awaiting a place")
+    before = store.redis.hgetall(seat_priority.key(resource))
+    assert "waiting expert" in swarm_priority.hold(
+        store, "sw", seat_priority.Request("sw/future", "eng"), lease.now_ms(store), dry_run=True
+    )
+    assert store.redis.hgetall(seat_priority.key(resource)) == before
+
+
+@pytest.mark.feature("downscale-cap-counts-everyone")
+def test_an_ended_expert_wait_is_removed_from_global_priority(store: RedisStore) -> None:
+    from scripts import seat_priority
+    from scripts.swarm import expert_lineage, lease, readiness, swarm_priority
+    from tests.swarm.expert_fixture import MASTER
+
+    lineage = started(store)
+    store.update("sw", max_agents=3)
+    seat_priority.remember(
+        store.redis, "swarm:sw", seat_priority.Request(f"sw/{lineage.id}", "expert"), "awaiting a place"
+    )
+    expert_lineage.stop(store, "sw", lineage.id, MASTER, "the work is complete", 7_000)
+    view = readiness.view_of(store.config("sw"), {"tasks": [], "phases": [], "freezes": []}, [])
+    swarm_priority.refresh(store, view, lease.now_ms(store))
+    assert store.redis.hget(seat_priority.key("swarm:sw"), f"sw/{lineage.id}") is None
