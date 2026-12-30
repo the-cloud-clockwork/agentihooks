@@ -1,0 +1,25 @@
+{
+  "id": "install-profiles-once",
+  "origin": "operator",
+  "operator_words": "Yes I want your recommendations.",
+  "ordered_at": "2026-12-30",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-install-builds-profiles-once",
+  "behaviour": "One install constructs each changed profile home once, not again for its live document notice. Unchanged relevant source and renderer inputs reuse the existing home; changed profile, global, overlay, kernel and renderer inputs rebuild while older live homes stay intact. Equivalent brain discovery answers are shared within one install, with distinct endpoint, headers and bound origin kept separate and later installs asking again. Pulls confined to tests, docs, feature maps or GitHub workflows advance the checkout without installation or service restarts. Runtime changes and pending failed installs still install. A checkout moving during an install is not recorded as installed and is handled on the next hourly sweep; failed installation records no new installed head.",
+  "seam": "hooks.lifecycle.reinstall.run_sweep and reinstall_once, scripts.install.cmd_init_unified, scripts.profiles.render.rerender and render_claude, scripts.profiles.brain_server.proxied and scripts.doctrine.reload.reload",
+  "tests": [
+    "tests/lifecycle/test_install_changes.py::test_non_runtime_pull_moves_checkout_without_install",
+    "tests/lifecycle/test_install_changes.py::test_mixed_runtime_pull_still_installs",
+    "tests/lifecycle/test_install_changes.py::test_non_runtime_pull_retries_a_pending_failed_install",
+    "tests/lifecycle/test_install_changes.py::test_checkout_moving_during_install_is_installed_next_sweep",
+    "tests/lifecycle/test_install_changes.py::test_failed_refresh_remains_pending",
+    "tests/profiles/test_install_builds.py::test_unchanged_install_constructs_no_home",
+    "tests/profiles/test_install_builds.py::test_changed_home_is_built_once_before_its_live_notice",
+    "tests/profiles/test_install_builds.py::test_unrelated_bundle_document_commit_keeps_home",
+    "tests/profiles/test_install_builds.py::test_renderer_code_change_rebuilds_home",
+    "tests/profiles/test_install_builds.py::test_changed_profile_source_rebuilds_home",
+    "tests/profiles/test_install_brain.py::test_equivalent_homes_share_discovery_within_one_install",
+    "tests/profiles/test_install_brain.py::test_later_install_asks_again",
+    "tests/profiles/test_install_brain.py::test_distinct_entries_keep_their_own_answer",
+    "tests/profiles/test_install_brain.py::test_temporary_failure_is_retried_without_reusing_an_old_install_answer"
+  ]
+}
