@@ -9,7 +9,7 @@ from scripts.swarm import timing
 from tests.inbox.test_exits_together import fleet_of
 from tests.inbox.test_row_batches import seeded_history, young_connections
 
-pytestmark = pytest.mark.integration
+pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("conflicts", [0, 1, 3])

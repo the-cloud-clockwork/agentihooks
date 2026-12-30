@@ -11,6 +11,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, fields, replace
 from typing import TYPE_CHECKING, Any
 
@@ -566,21 +567,24 @@ class InboxStore:
             self.redis.srem(self.key(SETTLED_EXITS), *reached)
         return set(names) - reached
 
-    def _open_ids(self, address):
+    def _open_ids(self, address: str) -> list[str]:
         from scripts.swarm.store_faults import Changed
 
-        if _index_current(
-            self.redis.sismember(self.key("open-indexed"), address),
-            self.redis.get(self.key("open-size", address)),
-            self.redis.zcard(self.key("address", address)),
-        ):
-            return self.redis.zrange(self.key("open", address), 0, -1)
-        for _ in range(MOVE_ATTEMPTS):
-            try:
-                return self._index_open(address)
-            except Changed:
-                continue
-        return [item.id for item in self.inbox(address) if item.state not in CLOSED]
+        with _read_calls(self.world, address, "open_ids"):
+            if _index_current(
+                self.redis.sismember(self.key("open-indexed"), address),
+                self.redis.get(self.key("open-size", address)),
+                self.redis.zcard(self.key("address", address)),
+            ):
+                return self.redis.zrange(self.key("open", address), 0, -1)
+            for attempt in range(1, MOVE_ATTEMPTS + 1):
+                try:
+                    with _read_calls(self.world, address, f"open_index.{attempt}"):
+                        return self._index_open(address)
+                except Changed:
+                    continue
+            with _read_calls(self.world, address, "open_fallback"):
+                return [item.id for item in self.inbox(address) if item.state not in CLOSED]
 
     def _index_open(self, address: str) -> list[str]:
         with self.redis.pipeline() as pipe:
@@ -699,7 +703,8 @@ class InboxStore:
         try:
             return self._read_batch(item_ids)
         except StoreGone:
-            return [row for chunk in ramped(item_ids) for row in self._read_batch(chunk)]
+            with _read_calls(self.world, "*", "rows.ramped"):
+                return [row for chunk in ramped(item_ids) for row in self._read_batch(chunk)]
 
     def _read_batch(self, item_ids):
         with self.redis.pipeline(transaction=False) as pipe:
@@ -1720,6 +1725,30 @@ class InboxStore:
 
 def _ending(item_id: str, address: str) -> str:
     return f"{item_id}\n{address}"
+
+
+@contextmanager
+def _read_calls(world: str, address: str, function: str) -> Iterator[None]:
+    from scripts.inbox import store_calls
+    from scripts.swarm.store_faults import Changed
+
+    around = store_calls.CURRENT.get()
+    if around is None:
+        yield
+        return
+    requests = store_calls.Count(around)
+    outcome = "ok"
+    try:
+        with store_calls.into(requests):
+            yield
+    except Changed:
+        outcome = "changed"
+        raise
+    except Exception:
+        outcome = "failed"
+        raise
+    finally:
+        around.named(f"inbox:{function}:{world or 'controller'}:{address}:{outcome}", requests.seconds, requests.calls)
 
 
 def _index_current(indexed, size, total: int) -> bool:

@@ -339,6 +339,13 @@ def _store_fields(requests: store_calls.Count) -> dict[str, Any]:
         if part.startswith("exits:")
     }
     if parts:
+        parts.update(
+            {
+                part: {"calls": calls, "seconds": seconds}
+                for part, (seconds, calls) in requests.parts.copy().items()
+                if part.startswith("inbox:")
+            }
+        )
         fields.update(store_parts=parts, store_in_row=requests.in_row, store_in_row_s=requests.in_row_s)
     if requests.functions:
         fields.update(
