@@ -11,6 +11,7 @@
     "tests/doctrine/test_document_coverage.py::test_a_legacy_document_without_explicit_sections_keeps_its_behavior",
     "tests/doctrine/test_document_coverage.py::test_a_bundle_without_any_ci_sections_has_hard_coverage_findings",
     "tests/doctrine/test_document_coverage.py::test_the_package_declares_the_existing_delivery_document",
-    "tests/feature_checks/test_doctrine_drift_gate.py::test_the_fresh_command_detects_a_planted_document_coverage_omission"
+    "tests/feature_checks/test_doctrine_drift_gate.py::test_the_fresh_command_detects_a_planted_document_coverage_omission",
+    "tests/test_cli_doctrine.py::test_check_of_a_named_bundle_folder_reads_that_folder"
   ]
 }
