@@ -185,3 +185,82 @@ def test_unproven_preservation_does_not_end_the_session(monkeypatch: pytest.Monk
     downscale.run(store, SLUG, ledger.state(SLUG), NOW + 25 * 60_000, ledger, runtime)
     assert not runtime.killed
     assert len(store.agents(SLUG)) == 5
+
+
+@pytest.mark.feature("forced-downscale")
+def test_a_new_forced_request_gets_its_own_deadline() -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, runtime = seeded()
+    store.update(SLUG, max_agents=4)
+    downscale.start(store, SLUG, 4, NOW)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW)
+    downscale.start(store, SLUG, 4, NOW + 24 * 60_000)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW + 24 * 60_000)
+    assert downscale.requests(store, SLUG)["engineer-4"]["at"] == NOW + 24 * 60_000
+    assert not runtime.killed
+
+
+@pytest.mark.feature("forced-downscale")
+def test_cap_raise_while_writing_recovery_prevents_retirement(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, runtime = seeded()
+    store.update(SLUG, max_agents=4)
+    downscale.start(store, SLUG, 4, NOW)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW)
+    monkeypatch.setattr(downscale, "preserve", lambda *a: {"worktree": "/kept", "pushed": False})
+    monkeypatch.setattr(downscale, "recover", lambda *a: store.update(SLUG, max_agents=5))
+    downscale.run(store, SLUG, ledger.state(SLUG), NOW + 25 * 60_000, ledger, runtime)
+    assert not runtime.killed
+    assert ledger.rows["t4"]["state"] == "claimed"
+
+
+@pytest.mark.feature("forced-downscale")
+def test_replacement_during_preservation_is_not_retired(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, runtime = seeded()
+    store.update(SLUG, max_agents=4)
+    downscale.start(store, SLUG, 4, NOW)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW)
+    old = store.agents_named(SLUG, ["engineer-4"])[0]
+
+    def preserve(*args: Any) -> dict[str, Any]:
+        store.put_agent(SLUG, replace(old, started_at=NOW + 1, generation=2, execution_id="replacement"))
+        return {"worktree": "/kept", "pushed": False}
+
+    monkeypatch.setattr(downscale, "preserve", preserve)
+    downscale.run(store, SLUG, ledger.state(SLUG), NOW + 25 * 60_000, ledger, runtime)
+    assert not runtime.killed
+    assert not store.handoff(SLUG, "t4")
+
+
+@pytest.mark.feature("forced-downscale")
+def test_recovery_replaces_an_old_same_name_handoff() -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, _ = seeded()
+    agent = store.agents_named(SLUG, ["engineer-4"])[0]
+    store.put_handoff(SLUG, "t4", "obsolete", envelope={"agent": agent.name, "time": "1970-01-01T00:00:00+00:00"})
+    downscale.recover(store, SLUG, agent, ledger.rows["t4"], {"worktree": "/kept", "head": "abc", "pushed": False}, NOW)
+    assert store.handoff(SLUG, "t4") != "obsolete"
+    built = store.handoff_envelope(SLUG, "t4")
+    assert built["recovery"]["started_at"] == agent.started_at
+    assert built["recovery"]["generation"] == agent.generation
+    assert built["worktree"] == "/kept"
+
+
+@pytest.mark.feature("forced-downscale")
+def test_expert_worktree_is_preserved_without_losing_its_mission(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import downscale
+
+    store, _, _ = seeded()
+    expert = replace(store.agents_named(SLUG, ["engineer-4"])[0], lane="expert")
+    monkeypatch.setattr(downscale.snapshot, "worktrees", lambda *a: {expert.name: str(tmp_path)})
+    monkeypatch.setattr(downscale.subprocess, "run", lambda *a, **kw: Namespace(returncode=0, stdout="abc\\n"))
+    kept = downscale.preserve(store, SLUG, expert)
+    assert kept["worktree"] == str(tmp_path)
+    assert kept["head"] == "abc"
