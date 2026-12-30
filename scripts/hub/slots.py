@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from scripts import session_bands
+from scripts import seat_priority, session_bands
 from scripts.events.bus import Bus, PayloadTooLarge
 from scripts.events.subjects import SLOTS
 from scripts.hive import account_slots, pod_identity, presence
@@ -31,13 +31,26 @@ OPERATIONS: dict[str, Callable[[account_slots.Slots, dict[str, Any]], Any]] = {
         request["harness"],
         request.get("preferred", ""),
         master=request.get("master", False),
+        **({"priority": seat_priority.Request(**request["priority"])} if request.get("priority") else {}),
         **({"previous": request["previous"]} if request.get("previous") else {}),
     ),
     "heartbeat": _heartbeat,
+    "wait": lambda slots, request: slots.wait(
+        request["execution"],
+        request["harness"],
+        request["account"],
+        seat_priority.Request(**request["priority"]),
+        request["reason"],
+    ),
+    "seated": lambda slots, request: slots.seated(
+        request["execution"],
+        seat_priority.Request(**request["priority"]),
+    ),
     "release": lambda slots, request: slots.release(
         request["execution"],
         request["harness"],
         request["account"],
+        **({"keep_wait": True} if request.get("keep_wait") else {}),
         **({"previous": request["previous"]} if request.get("previous") else {}),
     ),
 }

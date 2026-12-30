@@ -61,7 +61,7 @@ def test_a_saved_handoff_account_routes_a_hive_launch_only_while_its_account_slo
     asked: list[tuple[str, str, str, str]] = []
     calls: list[list[str]] = []
 
-    def answer(hive: str, execution: str, harness: str, account: str) -> bool:
+    def answer(hive: str, execution: str, harness: str, account: str, *, priority: object = None) -> bool:
         asked.append((hive, execution, harness, account))
         return room
 
@@ -101,7 +101,7 @@ def test_a_quota_repick_routes_its_own_account_without_taking_a_slot_for_the_sav
     asked: list[tuple[str, str, str, str]] = []
     calls: list[list[str]] = []
 
-    def answer(hive: str, execution: str, harness: str, account: str) -> bool:
+    def answer(hive: str, execution: str, harness: str, account: str, *, priority: object = None) -> bool:
         asked.append((hive, execution, harness, account))
         return True
 
@@ -144,7 +144,7 @@ def test_an_admitted_relaunch_outside_a_quota_handoff_still_needs_a_worker_seat_
     asked: list[tuple[str, str, str, str]] = []
     calls: list[list[str]] = []
 
-    def answer(hive: str, execution: str, harness: str, account: str) -> bool:
+    def answer(hive: str, execution: str, harness: str, account: str, *, priority: object = None) -> bool:
         asked.append((hive, execution, harness, account))
         return False
 
@@ -184,7 +184,7 @@ def test_a_slot_request_the_hub_cannot_answer_refuses_the_launch_as_unavailable(
     from scripts.hive import account_slots
     from scripts.swarm.tick import SpawnError
 
-    def unanswered(hive: str, execution: str, harness: str, account: str) -> bool:
+    def unanswered(hive: str, execution: str, harness: str, account: str, *, priority: object = None) -> bool:
         raise account_slots.Unavailable("Account slot admission failed")
 
     monkeypatch.setattr(account_slots, "room", unanswered)
