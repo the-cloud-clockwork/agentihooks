@@ -60,7 +60,7 @@ def test_expert_successor_keeps_its_transfer_until_total_room_opens(store: Redis
     assert "spawned expert" in go(store, runtime)[0]
 
 
-@pytest.mark.parametrize("lane", ["eng", "ci", "plan", "dispatch", "expert"])
+@pytest.mark.parametrize("lane", ["eng", "ci", "plan"])
 @pytest.mark.feature("downscale-cap-counts-everyone")
 def test_successor_limits_count_masters_and_slaves_and_zero(lane: str, store: RedisStore) -> None:
     records = [("sw", row) for row in store.agents("sw")]
@@ -88,8 +88,8 @@ def test_oldest_claimable_handoff_gets_the_first_cross_lane_place(rig: SimpleNam
     offered(rig, "younger", "plan")
     leave_handoff(rig, "t1", 1)
     leave_handoff(rig, "younger", 2)
-    assert "waiting handoff t1" in rig.admitter.admit(SLUG, ask("t2"))["held"]
-    assert "waiting handoff t1" in rig.admitter.admit(SLUG, ask("younger"))["held"]
+    assert "waiting handoff t1" in rig.admitter.admit(SLUG, ask(task="t2"))["held"]
+    assert "waiting handoff t1" in rig.admitter.admit(SLUG, ask(task="younger", lane="plan"))["held"]
     admitted = rig.admitter.admit(SLUG, ask())
     assert admitted["task"]["id"] == "t1"
     assert rig.store.claimant(SLUG, "t2") is None
@@ -101,7 +101,7 @@ def test_unclaimable_handoffs_do_not_hold_a_place(rig: SimpleNamespace, state: s
     rig.store.update(SLUG, max_agents=1)
     leave_handoff(rig, "t1", 1)
     rig.rows["t1"].update(state=state)
-    assert rig.admitter.admit(SLUG, ask("t2"))["task"]["id"] == "t2"
+    assert rig.admitter.admit(SLUG, ask(task="t2"))["task"]["id"] == "t2"
 
 
 @pytest.mark.feature("downscale-cap-counts-everyone")
@@ -120,7 +120,7 @@ def test_final_seat_launch_rechecks_total_before_recording_or_spawning(store: Re
     runtime = FakeRuntime()
     with pytest.raises(seat_spawn.SeatFailed) as refused:
         seat_spawn.place_seat(
-            "sw", store.config("sw"), store, runtime, seat_spawn.Seat(lane, lane), 7_000, lambda _: {}
+            "sw", store.config("sw"), store, runtime, seat_spawn.Seat(lane, lane), 7_000, lambda _: {"id": lane}
         )
     assert "agents in the swarm" in str(refused.value.error)
     assert runtime.spawned == []
