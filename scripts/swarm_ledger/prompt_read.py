@@ -40,7 +40,7 @@ def _gate(connection: Any, slug: str, name: str) -> dict[str, Any] | None:
 
 def read_prompt(
     directory: Path, slug: str, name: str, focus: tuple[str, ...]
-) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+) -> tuple[dict[str, Any] | None, dict[str, Any] | Exception | None]:
     with sqlite.read_only(store(directory)) as connection:
         if connection is None:
             return None, None
@@ -48,7 +48,10 @@ def read_prompt(
             with connection:
                 connection.execute(sqlite.BEGIN)
                 gate = _gate(connection, slug, name)
-                intent = _named(connection, slug, focus) if focus else None
+                try:
+                    intent: dict[str, Any] | Exception | None = _named(connection, slug, focus) if focus else None
+                except Exception as error:
+                    intent = error
         except (sqlite3.OperationalError, sqlite.Missing):
             return None, None
     return gate, intent
@@ -60,7 +63,7 @@ class PromptRead:
     binding: tuple[Path, str, str] | None = None
     focus: Focus | None = None
     state: dict[str, Any] | None = None
-    intent: dict[str, Any] | None = None
+    intent: dict[str, Any] | Exception | None = None
 
     def gate(self, directory: Path, slug: str, name: str) -> dict[str, Any] | None:
         binding = directory, slug, name
@@ -72,7 +75,12 @@ class PromptRead:
         return self.state
 
     def refocus(self, directory: Path, slug: str, keys: tuple[str, ...]) -> tuple[bool, dict[str, Any] | None]:
-        return self.focus == (directory, slug, keys), self.intent
+        shared = self.focus == (directory, slug, keys)
+        if isinstance(self.intent, Exception):
+            if shared:
+                raise self.intent
+            return False, None
+        return shared, self.intent
 
 
 CURRENT: ContextVar[PromptRead | None] = ContextVar("prompt_ledger_read", default=None)

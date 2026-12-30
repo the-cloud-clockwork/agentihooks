@@ -134,3 +134,68 @@ def test_a_failed_prompt_releases_its_snapshot(
     submit()
     assert len(prompt["snapshots"]) == 1
     assert any("After refusal" in context for context in prompt["contexts"])
+
+
+@pytest.mark.feature("prompt-ledger-one-read")
+@pytest.mark.parametrize("change", ["member", "closed"])
+def test_a_missing_gate_does_not_skip_due_refocus(prompt: dict[str, Any], change: str) -> None:
+    doc = prompt["doc"]
+    if change == "member":
+        doc["_meta"]["members"] = {}
+    else:
+        doc["phases"][0]["done"] = True
+    legacy_page.store(prompt["folder"], "proof", doc)
+    prompt["snapshots"].clear()
+    submit()
+    assert len(prompt["snapshots"]) == 1
+    assert any("Current swarm intent" in context for context in prompt["contexts"])
+    assert not any("Keep the guard" in context for context in prompt["contexts"])
+
+
+@pytest.mark.feature("prompt-ledger-one-read")
+def test_a_refocus_decode_failure_does_not_skip_operator_orders(
+    prompt: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assembled = sqlite.assembled
+
+    def decode(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        result = assembled(*args, **kwargs)
+        if result.get("overview"):
+            raise ValueError("unreadable refocus")
+        return result
+
+    monkeypatch.setattr(sqlite, "assembled", decode)
+    submit()
+    assert len(prompt["snapshots"]) == 1
+    assert any("Keep the guard" in context for context in prompt["contexts"])
+    assert not any("Current swarm intent" in context for context in prompt["contexts"])
+
+
+@pytest.mark.feature("prompt-ledger-one-read")
+def test_a_prompt_without_due_refocus_fetches_no_whole_collections(
+    prompt: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    swarm_refocus.refocus_context("prompt", "prompt")
+    prompt["snapshots"].clear()
+    fetched = sqlite.fetched
+    keys: list[tuple[list[Any], ...]] = []
+
+    def named(connection: Any, slug: str, parts: tuple[list[Any], ...]) -> Any:
+        keys.append(parts)
+        return fetched(connection, slug, parts)
+
+    monkeypatch.setattr(sqlite, "fetched", named)
+    submit()
+    assert len(prompt["snapshots"]) == 1
+    assert keys
+    assert all(len(part) > 1 for request in keys for part in request)
+
+
+@pytest.mark.feature("prompt-ledger-one-read")
+def test_a_master_prompt_shares_its_due_intent_read(prompt: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "master")
+    monkeypatch.setattr(swarm_refocus, "_open_lanes", lambda *args: [])
+    submit()
+    assert len(prompt["snapshots"]) == 1
+    assert any("Keep the guard" in context for context in prompt["contexts"])
+    assert any("Current swarm intent" in context for context in prompt["contexts"])

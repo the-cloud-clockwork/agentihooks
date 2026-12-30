@@ -145,9 +145,9 @@ def pending_read(session_id: str, event: str) -> tuple[Path, str, tuple[str, ...
     binding = _binding(os.environ)
     if not (binding and session_id) or worker_mode.active():
         return None
-    with _session_state(session_id) as state:
-        if not _due(state, event):
-            return None
+    state = _read_json(STATE_DIR / f"{session_id}.json")
+    if not _due(state if isinstance(state, dict) else {}, event):
+        return None
     return _ledger_dir(os.environ), binding[0], _focus_keys(binding[1])
 
 
