@@ -125,13 +125,18 @@ def test_a_work_probe_cannot_read_another_worker_or_a_replaced_execution(
 
 
 @pytest.mark.feature("seat-priority-work-safety")
-def test_a_queued_work_probe_past_its_live_window_reads_no_work(setup: SimpleNamespace, tree: Path) -> None:
+def test_a_queued_work_probe_past_its_live_window_reads_no_work(
+    setup: SimpleNamespace, tree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.hive.orders import COMMAND_LIVE_MS
 
     agent = setup.agent
     order = CommandOrder("stale-work", "work_state", "fixture", agent.name, agent.execution_id, agent.generation)
-    sent = lease.now_ms(setup.store) - COMMAND_LIVE_MS - 1
+    sent = 1_000_000
+    server = sent + COMMAND_LIVE_MS + 1
     setup.redis.xadd(setup.orders.commands("host"), {"order": order.encode()}, id=f"{sent}-0")
+    monkeypatch.setattr(setup.redis, "time", lambda: (server // 1_000, (server % 1_000) * 1_000))
+    monkeypatch.setattr(lease, "now_ms", lambda store: server - 900_000)
 
     assert setup.consumer.poll_commands() == 1
 
