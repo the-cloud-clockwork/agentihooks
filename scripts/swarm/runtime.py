@@ -18,7 +18,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from scripts import agent_choice, front_door_route, master_claude_login, proof_own_ledger
+from scripts import agent_choice, front_door_route, master_claude_login, proof_own_ledger, seat_priority
 from scripts.handoff import envelope
 from scripts.hive import launch_steps
 from scripts.init_agent import PREDECESSOR
@@ -315,15 +315,24 @@ def _pinned(worn, revision):
     return ["--bundle-revision", revision]
 
 
-def _slot_room(task: dict[str, Any], harness: str, account: str | None) -> bool:
-    """Whether a saved account routes the launch: outside a hive slot launch always, on one only while the hub
-    account slot holds or takes a worker seat on it for this execution, so a full account never pins a successor."""
+def _slot_room(
+    task: dict[str, Any],
+    harness: str,
+    account: str | None,
+    priority: seat_priority.Request | None = None,
+) -> bool:
     if not (account and task.get("account_slot_hive")):
         return bool(account)
     from scripts.hive import account_slots
 
     try:
-        return account_slots.room(task["account_slot_hive"], task["execution_id"], harness, account)
+        return account_slots.room(
+            task["account_slot_hive"],
+            task["execution_id"],
+            harness,
+            account,
+            **({"priority": priority} if priority is not None else {}),
+        )
     except account_slots.Unavailable as exc:
         raise SpawnError(str(exc), "unavailable") from exc
 
@@ -1016,7 +1025,22 @@ class HerdrRuntime:
         route = (forced or shared) or (
             ["--route", "interactive"]
             if route_kind == "interactive"
-            else (["--route", saved["account"]] if not repick and _slot_room(task, agent, saved.get("account")) else [])
+            else (
+                ["--route", saved["account"]]
+                if not repick
+                and _slot_room(
+                    task,
+                    agent,
+                    saved.get("account"),
+                    seat_priority.Request(
+                        f"{config.slug}/{task.get('execution_id') or name}",
+                        lane,
+                        profile,
+                        owner=f"{config.slug}/{task['id']}",
+                    ),
+                )
+                else []
+            )
         )
         seat = task.get("seat", "")
         rc = remote_control.decision(lane, agent, route_kind, config.slug, login, seat, seated)
@@ -1176,12 +1200,14 @@ class HerdrRuntime:
 
     def _account_launch(self, config, lane, task, name, argv):
         if task.get("account_slot_hive"):
-            from scripts.hive.account_slots import EXECUTION_ENV, HIVE_ENV
+            from scripts.hive.account_slots import EXECUTION_ENV, HIVE_ENV, OWNER_ENV
 
             argv = [
                 "env",
                 f"{HIVE_ENV}={task['account_slot_hive']}",
                 f"{EXECUTION_ENV}={task['execution_id']}",
+                f"{OWNER_ENV}={config.slug}/{task['id']}",
+                f"AGENTIHOOKS_SWARM_LANE={lane}",
                 *argv,
             ]
         passed = argv[argv.index("--") + 1 :] if "--" in argv else []
