@@ -201,10 +201,10 @@ def test_short_requests_report_their_phase_waits_without_counting_copied_workers
         "unclassified_ms": 750,
     }
     assert phases["claim"] == {
-        "wall": [250, 1],
-        "queue": [62, 1],
-        "coroutine": [125, 1],
-        "resume": [62, 1],
+        "wall": [250, 4],
+        "queue": [62, 4],
+        "coroutine": [125, 4],
+        "resume": [62, 4],
         "leader_reply": [125, 1],
         "unclassified_ms": 125,
     }
