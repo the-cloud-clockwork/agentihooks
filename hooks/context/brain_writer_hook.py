@@ -127,7 +127,7 @@ def _scan_marker_stream(
     return markers, stable
 
 
-def _scan_marker_checkpoint(state: dict[str, Any], spool: Any, maximum: int) -> list[dict]:
+def _scan_marker_checkpoint(state: dict[str, Any], spool: Any, maximum: int) -> list[dict[str, Any]]:
     from bisect import bisect_right
 
     kept = state.setdefault("markers", [])
