@@ -173,3 +173,22 @@ def test_same_cap_cancellation_during_selection_sends_no_departure(monkeypatch: 
     monkeypatch.setattr(downscale, "select", cancelled)
     downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW)
     assert not asks(store)
+
+
+@pytest.mark.feature("forced-downscale")
+def test_expert_recovery_retains_the_mission_and_transfer(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    from scripts.swarm import expert_lineage, expert_seat
+
+    store, _, _ = seeded()
+    expert = replace(store.agents_named(SLUG, ["engineer-4"])[0], lane="expert")
+    monkeypatch.setattr(expert_lineage, "get", lambda *a: object())
+    mission = downscale_work.recovery_text(SLUG, expert, {"head": "abc"}).replace("assigned task", "expert mission")
+    monkeypatch.setattr(expert_seat, "_recovery", lambda *a: mission)
+    downscale_work.save(store, SLUG, expert, {}, {"worktree": "/kept", "head": "abc"}, NOW)
+    assert store.handoff(SLUG, expert.task) == mission
+    transfer = transfers.latest_for_seat(store, SLUG, expert.task, expert.seat)
+    assert transfer is not None
+    assert transfer["handoff"] == mission
+    assert transfer["next"]
