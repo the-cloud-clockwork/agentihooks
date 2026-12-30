@@ -5,9 +5,11 @@ import pytest
 
 from scripts.inbox.store import InboxStore
 from scripts.swarm import claim_hold, readiness, ready
+from tests.helpers.seat import seat
+from tests.swarm.profile_fixture import validated
 from tests.swarm.test_cli import _handoff_doc, env, run, started
 
-_fixture = env
+_fixture = env, seat, validated
 
 
 @pytest.mark.feature("declared-live-proof-handoff")
