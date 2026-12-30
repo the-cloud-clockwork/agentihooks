@@ -132,3 +132,94 @@ def test_hub_counts_master_and_slave_against_lowered_cap(rig: SimpleNamespace) -
     execution(rig, "master", "working", "hive-b")
     execution(rig, "slave", "working", "hive-c")
     assert rig.admitter.admit(SLUG, ask())["held"] == "2 of 2 agents in the swarm"
+
+
+@pytest.mark.feature("downscale-cap-counts-everyone")
+def test_pending_successors_survive_later_successor_admissions(store: RedisStore) -> None:
+    from scripts import seat_priority
+    from scripts.swarm import local_slots
+
+    store.update("sw", max_agents=4, max_eng=10)
+    records = [("sw", row) for row in store.agents("sw")]
+    for name in ("future-a", "future-b"):
+        scope = launch_admission.Scope("root", "sw", "eng", name)
+        request = local_slots.Successor(
+            "root",
+            "sw",
+            name,
+            10,
+            budgets=launch_admission._budgets(store, scope, records),
+            priority=seat_priority.Request(f"sw/{name}", "eng"),
+        )
+        local_slots.claim_successor(store, request)
+    assert set(store.redis.hgetall(store.key("sw", "successor-admission:total"))) == {"future-a", "future-b"}
+    assert lanes.swarm_room(store, "sw", None) == (4, 4)
+    scope = launch_admission.Scope("root", "sw", "eng", "future-c")
+    with pytest.raises(RuntimeError, match="swarm max agents"):
+        local_slots.claim_successor(
+            store,
+            local_slots.Successor(
+                "root", "sw", "future-c", 10, budgets=launch_admission._budgets(store, scope, records)
+            ),
+        )
+
+
+@pytest.mark.feature("downscale-cap-counts-everyone")
+def test_an_expired_swarm_turn_rolls_back_the_successor_reservation(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import seat_priority
+    from scripts.swarm import local_slots
+
+    rig.store.update(SLUG, max_agents=1)
+    monkeypatch.setattr(launch_admission, "sessions", lambda: [])
+    monkeypatch.setattr(launch_admission.admission, "reserve_successor", lambda *args: object())
+    monkeypatch.setattr(launch_admission.admission, "restore", lambda *args: None)
+    original = local_slots.claim_successor
+
+    def racing(found: RedisStore, request: local_slots.Successor, *, dry_run: bool = False) -> int:
+        found.redis.delete(found.key(SLUG, "admitting"))
+        assert rig.admitter.admit(SLUG, ask(task="t2", lane="ci"))["name"]
+        return original(found, request, dry_run=dry_run)
+
+    monkeypatch.setattr(local_slots, "claim_successor", racing)
+    request = local_slots.Successor("root", SLUG, "future", 10, priority=seat_priority.Request("sw/future", "eng"))
+    with pytest.raises(RuntimeError, match="lapsed"):
+        launch_admission._claim(rig.store, request, launch_admission.Limit("hive room", 0, 10), dry_run=False)
+    assert rig.store.redis.hget(rig.store.key(SLUG, "successor-admission:total"), "future") is None
+    assert len(rig.store.agents(SLUG)) == 1
+
+
+@pytest.mark.feature("downscale-cap-counts-everyone")
+def test_a_handoff_without_a_lane_place_does_not_hold_another_lane(rig: SimpleNamespace) -> None:
+    rig.store.update(SLUG, max_agents=3)
+    leave_handoff(rig, "t1", 1)
+    execution(rig, "eng", "working", "hive-b")
+    execution(rig, "eng", "working", "hive-b")
+    assert rig.admitter.admit(SLUG, ask(task="t2", lane="ci"))["task"]["id"] == "t2"
+
+
+@pytest.mark.parametrize("waiting", ["expert", "handoff"])
+@pytest.mark.feature("downscale-cap-counts-everyone")
+def test_a_dispatcher_cannot_take_the_place_of_waiting_higher_priority_work(store: RedisStore, waiting: str) -> None:
+    from scripts import seat_priority
+    from scripts.swarm import swarm_priority
+
+    store.update("sw", max_agents=3, max_eng=2)
+    if waiting == "expert":
+        seat_priority.remember(
+            store.redis, "swarm:sw", seat_priority.Request("sw/expert-1", "expert"), "awaiting a place"
+        )
+    else:
+        swarm_priority.publish(store, "sw", [{"task": "resume", "lane": "eng", "at": 1}], 7_000)
+    with pytest.raises(seat_spawn.SeatFailed) as refused:
+        seat_spawn.place_seat(
+            "sw",
+            store.config("sw"),
+            store,
+            FakeRuntime(),
+            seat_spawn.Seat("dispatch", "dispatcher"),
+            7_000,
+            lambda _: {"id": "dispatcher"},
+        )
+    assert f"waiting {waiting}" in str(refused.value.error)

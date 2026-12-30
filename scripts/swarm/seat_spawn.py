@@ -35,11 +35,13 @@ def host_hold(slug: str, store, now_ms: int, what: str) -> str:
     return tick._hold(slug, store, f"holding the {what} spawn: {host}") if host else ""
 
 
-def swarm_hold(slug: str, store: Any, what: str) -> str:
-    from scripts.hive.lanes import swarm_room
+def swarm_hold(slug: str, store: Any, what: str, lane: str = "dispatch", member: str = "") -> str:
+    from scripts import seat_priority
+    from scripts.swarm import lease, swarm_priority
 
-    live, cap = swarm_room(store, slug, None)
-    return f"the {what} waits: {live} of {cap} agents in the swarm" if cap and live >= cap else ""
+    request = seat_priority.Request(f"{slug}/{member or what}", lane)
+    held = swarm_priority.hold(store, slug, request, lease.now_ms(store))
+    return f"the {what} waits: {held}" if held else ""
 
 
 def room_refused(error: BaseException) -> bool:
@@ -172,12 +174,16 @@ def place_seat(
         if lane in ("master", "slave"):
             store.put_agent(slug, record)
         else:
+            from scripts import seat_priority
             from scripts.hub.admission import SwarmTurn
+            from scripts.swarm import swarm_priority
 
+            request = seat_priority.Request(f"{slug}/{seat.name}", lane)
             with SwarmTurn(store, slug) as swarm:
-                if held := swarm.busy() or swarm.full():
+                if held := swarm.busy() or swarm_priority.hold(store, slug, request, now_ms):
                     raise tick.SpawnError(f"swarm max agents: {held}", "unavailable")
                 store.put_agent(slug, record)
+                swarm_priority.started(store, slug, request)
                 if not swarm.leave():
                     raise tick.SpawnError("swarm admission turn lapsed", "unavailable")
         store.seats.occupy(record.seat, name, now_ms)
