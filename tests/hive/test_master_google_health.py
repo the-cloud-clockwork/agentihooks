@@ -98,9 +98,9 @@ def test_a_dead_holder_leaves_no_current_failure_in_the_heartbeat(
     join_report.heartbeat(redis, "worker", at + join_report.HEARTBEAT_MS)
     assert join_report.read(redis, agent)["master_google"]["count"] == 3
 
-    def gone(pid: int, number: int) -> None:
-        raise ProcessLookupError
+    def gone(pid: int) -> None:
+        raise master_google.ProcessError
 
-    monkeypatch.setattr(master_google.os, "kill", gone)
+    monkeypatch.setattr(master_google, "Process", gone)
     join_report.heartbeat(redis, "worker", at + 2 * join_report.HEARTBEAT_MS)
     assert join_report.read(redis, agent)["master_google"] == {}

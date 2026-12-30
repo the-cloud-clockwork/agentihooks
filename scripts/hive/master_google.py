@@ -32,6 +32,8 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from psutil import Error as ProcessError
+from psutil import Process
 
 from scripts import gws_credentials, openbao_kv
 from scripts.events import factory
@@ -90,9 +92,10 @@ def reported(report: dict[str, Any]) -> dict[str, Any]:
             return {}
         if state["status"] is not None and not isinstance(state["status"], int):
             return {}
-        os.kill(state["pid"], 0)
+        if not Process(state["pid"]).is_running():
+            return {}
         return {key: state[key] for key in ("count", "error", "status")}
-    except (OSError, ValueError, TypeError, KeyError):
+    except (OSError, ValueError, TypeError, KeyError, ProcessError):
         return {}
 
 

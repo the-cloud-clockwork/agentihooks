@@ -6,7 +6,7 @@ from scripts.swarm.health.findings import Finding
 
 
 def findings(store: Any, slug: str) -> list[Finding]:
-    found = []
+    found: list[Finding] = []
     for agent in store.agents(slug):
         if agent.lane not in ("master", "slave") or agent.state in TERMINAL_STATES:
             continue
