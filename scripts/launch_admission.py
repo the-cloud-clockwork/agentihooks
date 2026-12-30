@@ -333,48 +333,52 @@ def _physical_claim(
     return held
 
 
+def _swarm_claim(store: RedisStore, request: local_slots.Successor, *, dry_run: bool) -> int:
+    from scripts.hive import lanes
+    from scripts.hub.admission import SwarmTurn
+    from scripts.swarm import swarm_priority
+
+    records = _records(store, sessions())
+    with SwarmTurn(store, request.slug) as swarm:
+        if held_reason := swarm.busy():
+            raise RuntimeError(held_reason)
+        agents = store.agents(request.slug)
+        known = {row.name for row in agents}
+        agents += [row for slug, row in records if slug == request.slug and row.name not in known]
+        records = [(slug, row) for slug, row in records if slug != request.slug]
+        records += [(request.slug, row) for row in agents]
+        live, cap = lanes.swarm_room(store, request.slug, request.name, lambda _: agents)
+        if cap:
+            require_room((Limit("swarm max agents", live, cap),))
+        scope = Scope(request.machine, request.slug, request.identity.lane, request.name, request.predecessor)
+        fresh = replace(request, budgets=_budgets(store, scope, records))
+        task = next((row.task for row in agents if row.name in (request.name, request.predecessor)), "")
+        if why := swarm_priority.hold(
+            store, request.slug, request.identity, lease.now_ms(store), task, request.name, dry_run=dry_run
+        ):
+            raise RuntimeError(why)
+        taken = local_slots.claim_successor(store, fresh, dry_run=dry_run)
+        if not swarm.leave():
+            local_slots.release_successor(store, fresh)
+            raise RuntimeError("the swarm admission lock lapsed, successor reservation undone")
+    return taken
+
+
 def _claim(store: RedisStore, request: local_slots.Successor, resource: Limit, *, dry_run: bool) -> None:
     held = _physical_claim(store, request, resource, dry_run=dry_run)
-    critical = request.identity.lane in ("master", "slave")
-    taken = 0
     try:
-        records = _records(store, sessions()) if request.slug and not critical else []
-        if critical:
+        if request.identity.lane in ("master", "slave"):
             decision = seat_priority.check(
                 store.redis, request.identity, seat_priority.Room(f"slots:{request.machine}", 1, 0), dry_run=True
             )
             if not decision.allowed:
                 raise RuntimeError(decision.reason)
-        elif request.slug:
-            from scripts.hive import lanes
-            from scripts.hub.admission import SwarmTurn
-            from scripts.swarm import swarm_priority
-
-            with SwarmTurn(store, request.slug) as swarm:
-                if held_reason := swarm.busy():
-                    raise RuntimeError(held_reason)
-                agents = store.agents(request.slug)
-                known = {row.name for row in agents}
-                agents += [row for slug, row in records if slug == request.slug and row.name not in known]
-                records = [(slug, row) for slug, row in records if slug != request.slug]
-                records += [(request.slug, row) for row in agents]
-                live, cap = lanes.swarm_room(store, request.slug, request.name, lambda _: agents)
-                if cap:
-                    require_room((Limit("swarm max agents", live, cap),))
-                scope = Scope(request.machine, request.slug, request.identity.lane, request.name, request.predecessor)
-                fresh = replace(request, budgets=_budgets(store, scope, records))
-                task = next((row.task for row in agents if row.name in (request.name, request.predecessor)), "")
-                if why := swarm_priority.hold(
-                    store, request.slug, request.identity, lease.now_ms(store), task, request.name, dry_run=dry_run
-                ):
-                    raise RuntimeError(why)
-                taken = local_slots.claim_successor(store, fresh, dry_run=dry_run)
-                if not swarm.leave():
-                    local_slots.release_successor(store, fresh)
-                    raise RuntimeError("the swarm admission lock lapsed, successor reservation undone")
         else:
-            taken = local_slots.claim_successor(store, request, dry_run=dry_run)
-        if not critical:
+            taken = (
+                _swarm_claim(store, request, dry_run=dry_run)
+                if request.slug
+                else local_slots.claim_successor(store, request, dry_run=dry_run)
+            )
             require_room((Limit("local slots", taken, request.maximum),))
     except BaseException:
         if held is not None:
