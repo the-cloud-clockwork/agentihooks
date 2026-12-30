@@ -193,7 +193,7 @@
   "S110": 1
  },
  "hooks/mcp/channels.py": {
-  "BLE001": 3
+  "BLE001": 1
  },
  "hooks/mcp/conditions.py": {
   "BLE001": 4
