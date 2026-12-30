@@ -1,6 +1,6 @@
 {
   "id": "downscale-cap-counts-everyone",
-  "origin": "operator",
+  "origin": "inventory",
   "behaviour": "A lowered swarm cap counts every live agent including masters and slaves and pending successors, while master and slave starts stay exempt and zero stays unlimited. Dispatcher and expert successors wait at the cap without losing mail or handoffs. Experts retain priority, then the oldest claimable waiting task handoff takes the next worker place across lanes. Running agents are never stopped by downscale, and the final seat admission shares the hub lock.",
   "seam": "lanes.swarm_room, Admission.admit, dispatch_seat._settle, expert_seat._hold, seat_spawn.place_seat, launch_admission.check",
   "tests": [
