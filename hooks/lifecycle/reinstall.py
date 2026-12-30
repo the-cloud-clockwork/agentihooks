@@ -1,10 +1,13 @@
-"""Fleet reinstall sweep — fetch, fast-forward and reinstall clean fleet clones on dev every 5 minutes.
+"""Fleet reinstall sweep — fetch, fast-forward and reinstall clean fleet clones on dev once an hour.
 
 A clone that is dirty, diverged from origin/dev, or not on dev is left
 untouched; the first sweep that finds a clone in a given bad state sends one
 notice and records that state so later sweeps in the same state stay quiet. The
-third failed fetch or fast-forward in a row sends one as well. A notice goes to
-the front door master seat of the swarm that works on the checkout.
+third failed fetch or fast-forward in a row sends one as well, now three hours
+of sweeps apart instead of a quarter of an hour. A sweep whose repo set moved
+since the sweep before it, by anyone and not only its own fast-forward,
+reinstalls too. A notice goes to the front door master seat of the swarm that
+works on the checkout.
 """
 
 import json
@@ -23,7 +26,7 @@ if TYPE_CHECKING:
     from scripts.scheduler import Scheduler
 
 UNIT = "agentihooks-reinstall"
-CRON = "*/5 * * * *"
+CRON = "0 * * * *"
 LIVE = ("ready", "active", "pending")
 BLANKED_ENV = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_PROFILE")
 STRIPPED_ENV = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME")
@@ -266,11 +269,13 @@ def run_sweep(python: str, root: Path, repos: list[Path], notify: str) -> list[O
         outcome = Outcome(repo, decision, decision is Decision.REINSTALL and fast_forward(repo))
         _count_failures(notified, tell, outcome)
         outcomes.append(outcome)
-    init = reinstall_once(python, root, any(outcome.forwarded for outcome in outcomes))
+    moved = any(outcome.forwarded for outcome in outcomes) or moved_since_last_sweep(repos)
+    init = reinstall_once(python, root, moved)
     if init is False:
         _notify_once(notified, tell, INIT_KEY, "failed", INIT_FAILED)
     elif init:
         notified.pop(INIT_KEY, None)
+    save_seen(_commits(repos))
     save_notified(notified)
     log_run(outcomes, init)
     return outcomes
@@ -295,6 +300,37 @@ def _count_failures(notified: dict[str, str], tell: Callable[[str], bool], outco
     count = int(notified.get(key, "0")) + 1
     if count != STUCK_AFTER or tell(stuck_text(outcome.repo)):
         notified[key] = str(count)
+
+
+def _seen_path() -> Path:
+    from hooks.config import AGENTIHOOKS_HOME
+
+    return AGENTIHOOKS_HOME / "reinstall-seen.json"
+
+
+def _commits(repos: list[Path]) -> dict[str, str]:
+    return {str(repo): _git(repo, "rev-parse", "HEAD").stdout.strip() for repo in repos}
+
+
+def load_seen() -> dict[str, str]:
+    try:
+        return json.loads(_seen_path().read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_seen(commits: dict[str, str]) -> None:
+    path = _seen_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(commits, indent=2))
+
+
+def moved_since_last_sweep(repos: list[Path]) -> bool:
+    """Whether a repo's HEAD differs from the one the sweep before this one last saw, so a checkout something other
+    than this sweep's own fast-forward moved between two sweeps still gets installed; the first sweep ever has no
+    prior snapshot to compare and reports no move."""
+    seen = load_seen()
+    return bool(seen) and _commits(repos) != seen
 
 
 def _pending_path() -> Path:

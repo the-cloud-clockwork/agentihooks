@@ -13,7 +13,7 @@ from scripts.scheduler.slots import first_delivery
 
 pytestmark = pytest.mark.unit
 
-SCHEDULED = "[OK] Fleet reinstall sweep scheduled on the agentihooks scheduler (*/5 * * * *)"
+SCHEDULED = "[OK] Fleet reinstall sweep scheduled on the agentihooks scheduler (0 * * * *)"
 ROOT = Path("/opt/agentihooks")
 FIVE = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_PROFILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME")
 GIT = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false"]
@@ -57,7 +57,7 @@ def home(tmp_path, monkeypatch):
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")
-def test_install_schedules_one_five_minute_cron_connected_to_the_sweep_slot(scheduler):
+def test_install_schedules_one_hourly_cron_connected_to_the_sweep_slot(scheduler):
     from hooks.lifecycle import reinstall
     from scripts.scheduler import service
 
