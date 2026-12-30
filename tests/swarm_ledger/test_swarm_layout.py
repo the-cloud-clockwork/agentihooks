@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -328,16 +329,14 @@ def test_capacity_fields_take_typed_values_and_apply_sends_one_set(open_page):
 
 
 @pytest.mark.browser
-def test_focus_weight_reads_persisted_value_and_apply_sends_the_change(
-    open_page: Callable[..., Any], tmp_path: Path
-) -> None:
+def test_focus_weight_reads_persisted_value_and_apply_sends_the_change(open_page: Callable[..., Any]) -> None:
     payload = status()
     payload["config"]["focus_weight"] = 30
     page = open_page(payload)
     field = page.tab.get_by_role("textbox", name="Focus weight", exact=True)
     assert field.input_value() == "30"
     page.tab.set_viewport_size({"width": 1920, "height": 1080})
-    screenshot = tmp_path / "focus-panel-1920.png"
+    screenshot = Path(os.environ.get("CI_RESULTS") or "test-results") / "focus-panel-1920.png"
     screenshot.parent.mkdir(exist_ok=True)
     page.tab.screenshot(path=str(screenshot))
     field.fill("50")

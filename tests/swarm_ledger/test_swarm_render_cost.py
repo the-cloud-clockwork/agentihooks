@@ -1,3 +1,4 @@
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -163,9 +164,7 @@ def test_header_state_name_and_attention_still_follow_status(open_page: Callable
 @pytest.mark.parametrize("tick_kind", ["completed", "activity", "missing"])
 @pytest.mark.feature("ledger-swarm-render-cost")
 @pytest.mark.browser
-def test_tick_age_preserves_header_nodes(
-    open_page: Callable[..., Any], hidden: bool, tick_kind: str, tmp_path: Path
-) -> None:
+def test_tick_age_preserves_header_nodes(open_page: Callable[..., Any], hidden: bool, tick_kind: str) -> None:
     payload = status()
     if tick_kind == "activity":
         payload["last_tick_activity"] = NOW_MS - 2_000
@@ -216,7 +215,7 @@ def test_tick_age_preserves_header_nodes(
     assert result["aged"] == ([] if tick_kind == "missing" else ["characterData:tick"])
     assert result["same"] == []
     if not hidden and tick_kind == "completed":
-        output = tmp_path
+        output = Path(os.environ.get("CI_RESULTS") or "test-results")
         output.mkdir(exist_ok=True)
         page.tab.set_viewport_size({"width": 1920, "height": 1080})
         page.tab.screenshot(path=str(output / "swarm-header-tick-1920.png"))
@@ -290,9 +289,7 @@ def test_identical_periodic_hive_reads_preserve_existing_rows(browser: Browser) 
 @pytest.mark.parametrize("remote", [False, True])
 @pytest.mark.feature("ledger-swarm-render-cost")
 @pytest.mark.browser
-def test_demo_tables_fit_and_follow_desktop_column_rules(
-    hives_page: Callable[..., Any], remote: bool, tmp_path: Path
-) -> None:
+def test_demo_tables_fit_and_follow_desktop_column_rules(hives_page: Callable[..., Any], remote: bool) -> None:
     payload = status()
     payload["quota"]["rows"][0]["account"] = "nestorcolt_gmail_personal"
     payload["agents"][1].update(name="engineer-323133-20812", profile="frontend", overlays=["brain", "swarm-brain"])
@@ -350,7 +347,7 @@ def test_demo_tables_fit_and_follow_desktop_column_rules(
         payload,
     )
     page.tab.set_viewport_size({"width": 1920, "height": 1080})
-    output = tmp_path
+    output = Path(os.environ.get("CI_RESULTS") or "test-results")
     output.mkdir(exist_ok=True)
     assert page.tab.eval_on_selector_all(
         "#hives-table th, #hives-table td",
