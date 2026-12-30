@@ -21,7 +21,7 @@ NOW = 1_800_000_000_000
 
 def seeded() -> tuple[RedisStore, FakeLedger, FakeRuntime]:
     store = RedisStore(StoreDouble())
-    store.create(SwarmConfig(SLUG, "/repo", max_agents=5))
+    store.create(SwarmConfig(SLUG, "/repo", max_eng=5, max_ci=0, max_agents=5))
     records = [AgentRecord(f"engineer-{n}", "eng", f"t{n}", started_at=n, seat=f"eng-{n}@sw") for n in range(5)]
     ledger = FakeLedger([{"id": a.task, "state": "claimed", "claimed_by": a.name, "rank": "normal"} for a in records])
     runtime = FakeRuntime()
@@ -40,7 +40,7 @@ def test_plain_command_changes_only_the_cap(
     env: Any, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store, _, _ = env
-    store.create(SwarmConfig(SLUG, "/repo", max_agents=5))
+    store.create(SwarmConfig(SLUG, "/repo", max_eng=5, max_ci=0, max_agents=5))
     monkeypatch.setattr(cli, "_master_or_operator", lambda *a, **kw: "operator")
     assert cli.main([SLUG, "downscale", "2"]) == 0
     assert store.config(SLUG).max_agents == 2

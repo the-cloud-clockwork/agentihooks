@@ -75,6 +75,12 @@ def build_parser() -> argparse.ArgumentParser:
     pick.add_argument("--forced", dest="choice", action="store_const", const=master_launch.FORCED)
     sub.add_parser("agent-up").add_argument("profile")
     sub.add_parser("set").add_argument("pairs", nargs="+")
+    from scripts.swarm import downscale
+
+    down = sub.add_parser("downscale")
+    down.add_argument("number", type=int)
+    down.add_argument("--force", action="store_true")
+    down.set_defaults(handler=downscale.command)
     sub.add_parser("save-template").add_argument("template_name", metavar="name")
     sub.add_parser("status").add_argument("--json", action="store_true")
     sub.add_parser("classes").set_defaults(handler=seat_classes.command)

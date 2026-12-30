@@ -28,6 +28,9 @@
   "focus unclaimed": [
    "running"
   ],
+  "forced_downscale": [
+   "running"
+  ],
   "freeze expiry": [
    "running"
   ],
