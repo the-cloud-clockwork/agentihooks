@@ -2,6 +2,620 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1593 · 2026-12-30
+
+### 2026-12-30 · b1c7825b7a82 · direct commit · @agentihooks hive
+
+**test: share screenshot output policy after both-destination red proof; t-lab-test-grade-fifteen-units refs #17839**
+
+This change tightens the test suite by consolidating screenshot output handling into a shared policy applied after verifying both destinations correctly surface the expected failure ("red proof"). Previously, related tests duplicated this logic across five files, risking drift if the output rules changed in only some places. Now all affected tests reference the same policy, reducing maintenance overhead and ensuring consistent behavior when screenshot artifacts are saved or compared, which lowers the chance of false passes or inconsistent failure reporting across the test-grade-fifteen-units suite referenced in issue #17839.
+
+### 2026-12-30 · 80de8a60ca73 · direct commit · @agentihooks hive
+
+**test: preserve compact feature rule arrays; t-lab-test-grade-fifteen-units refs #17839**
+
+This change updates a test fixture to keep feature rule arrays in their original compact form instead of expanding them across multiple lines. By preserving the shorter, consolidated structure, the test data stays easier to read and matches the format expected elsewhere in the suite, reducing the risk of formatting-related mismatches or false failures when these rules are compared or validated during testing.
+
+### 2026-12-30 · 88660e3e6650 · direct commit · @agentihooks hive
+
+**test: expose both screenshot output destinations; t-lab-test-grade-fifteen-units refs #17839**
+
+This change updates the test suite to verify that screenshots are correctly written to both output destinations rather than just one, closing a gap in coverage that could have let a regression slip through silently. By asserting on both locations, we gain confidence that downstream consumers relying on either path will keep working as expected, reducing the risk of broken reporting or missing visual artifacts after future refactors.
+
+### 2026-12-30 · e8aa5b4ee6a7 · direct commit · @agentihooks hive
+
+**test: align guarded scan workflow inventories (t-red-dev-joined-scans)**
+
+This change updates the guarded scan workflow inventories to stay consistent after recent adjustments elsewhere in the test suite, syncing two small references so the scan tracking stays accurate. It's a minor, low-risk fix limited to test files, but it matters because mismatched inventories can cause confusing false positives or gaps in scan coverage reporting, which could mask real issues or waste time chasing phantom discrepancies during future test runs.
+
+### 2026-12-30 · ba55e7c00bda · direct commit · @agentihooks hive
+
+**pdo-t2-6: keep marked uncompiled starts byte identical; Refs #17840**
+
+This change fixes a bug where starts marked as intentionally uncompiled were still being altered during processing, risking subtle corruption or unintended behavior changes. By stripping out the extra transformation logic and ensuring these marked starts pass through byte-for-byte identical to their original form, we guarantee their integrity is preserved exactly as intended. This matters because any unexpected modification to uncompiled starts could introduce bugs or break downstream consumers relying on their untouched state, so this fix restores correctness and predictability for issue #17840.
+
+### 2026-12-30 · 44816bb5bb7e · direct commit · @agentihooks hive
+
+**pdo-t2-6: preserve inline sources without duplicate index rows; Refs #17840**
+
+This change fixes an issue where inline sources were getting duplicated as separate index rows when records were processed. Previously, the system would create redundant entries for sources that were already embedded inline within a record, leading to cluttered or inconsistent index data. Now, inline sources are preserved as-is without generating extra duplicate rows in the index, keeping the data clean and accurate. This matters because it prevents data bloat and confusion in reports or lookups that rely on the index, ensuring the information reflects the actual source structure correctly.
+
+### 2026-12-30 · e9d5fdd0b2c5 · direct commit · @agentihooks hive
+
+**pdo-t2-6: expose marked source duplication in the regression proof; Refs #17840**
+
+This change updates the regression proof to explicitly surface marked source duplication rather than leaving it implicit, making the verification step more transparent and traceable to ticket #17840. By exposing this duplication directly in the proof output, reviewers can more easily confirm that the expected behavior is occurring as intended, reducing the risk of silent regressions slipping through and making future debugging or auditing of this logic faster and more reliable.
+
+### 2026-12-30 · 753c787c4b06 · direct commit · @agentihooks hive
+
+**pdo-t2-6: defer marked role digests in uncompiled homes; Refs #17840**
+
+This change updates the role digest handling so that roles explicitly marked as deferred are skipped when computing digests for uncompiled homes, rather than being processed immediately. This matters because previously these marked roles could trigger premature or incorrect digest calculations before the home environment was fully compiled, potentially causing inconsistent state or wasted work; deferring them ensures digests are only generated once the relevant data is ready, improving correctness and efficiency per the referenced issue #17840.
+
+### 2026-12-30 · d104b6141bae · direct commit · @agentihooks hive
+
+**pdo-t2-6: register placement regression proof and changelog; Refs #17840**
+
+This change adds a regression proof demonstrating correct register placement behavior and updates the changelog accordingly, referencing issue #17840. It's a small but important addition that documents and verifies a fix for a previously identified register placement problem, ensuring the behavior is tested going forward so it doesn't silently break again, while also keeping the changelog accurate for anyone tracking what's been fixed in this area of the compiler or toolchain.
+
+### 2026-12-30 · e49513ca61aa · direct commit · @agentihooks hive
+
+**pdo-t2-6: complete compiled placement red contracts; Refs #17840**
+
+This update finalizes the compiled placement "red" contracts for pdo-t2-6, tightening validation so previously inconsistent or incomplete contract definitions are now fully specified and enforced. Touching three files with a net reduction in code, the change trims redundant logic while closing gaps that could have let invalid placement data slip through. It matters because it ensures placement compilation behaves predictably and matches the expected contract, reducing the risk of subtle bugs downstream and keeping this piece of work aligned with ticket #17840.
+
+### 2026-12-30 · bcef55e7141d · direct commit · @agentihooks hive
+
+**pdo-t2-6: specify compiled only role placement; Refs #17840**
+
+This change updates the deployment configuration to explicitly define where compiled-only roles are placed, ensuring those components land on the correct hosts instead of relying on default or ambiguous placement. It matters because incorrect role placement could cause build or runtime issues, and making this explicit improves reliability and makes future maintenance easier by clarifying intent directly in the configuration rather than leaving it to assumption.
+
+### 2026-12-30 · 924826355cc5 · direct commit · @agentihooks hive
+
+**fix: reload controller rights when its credential secret changes (t-seat-priority-in-code)**
+
+This change makes the controller automatically reload its access rights whenever the credential secret it relies on is updated, rather than requiring a manual restart or separate trigger. It ensures permission changes take effect immediately and consistently, reducing the risk of the controller operating with stale or outdated rights after a credential rotation, which improves both security and operational reliability.
+
+### 2026-12-30 · 6492d7320bf0 · direct commit · @agentihooks hive
+
+**test: render the controller chart inside its isolated test root (t-seat-priority-in-code)**
+
+This change updates the controller chart test to render within its own isolated test root rather than sharing a broader mounting context, preventing possible interference from unrelated DOM nodes or prior test state. It ensures each test run starts clean and renders only what's relevant to that specific case, making results more reliable and easier to debug if something fails. The fix is small but tightens test isolation, reducing the risk of flaky or misleading test outcomes as the suite grows.
+
+### 2026-12-30 · 30796e9513ce · direct commit · @agentihooks hive
+
+**test: require controller reload after credential secret changes (t-seat-priority-in-code)**
+
+This change adds tests confirming that when a credential secret is updated, the controller only picks up the new values after it's reloaded rather than detecting the change automatically. It matters because it locks in the current, expected behavior around credential refresh, preventing future regressions where someone assumes live reloading occurs and either breaks it silently or relies on stale credentials without realizing a restart is required.
+
+### 2026-12-30 · 19d333a87dc6 · direct commit · @agentihooks hive
+
+**fix: allow the existing controller priority records (t-seat-priority-in-code)**
+
+This change fixes a bug that prevented existing controller priority records from being properly recognized or kept when assigning seat priorities in code. Previously, these pre-existing records could be overwritten or rejected incorrectly, which risked disrupting established controller assignments. With this small fix touching just a few lines across three files, the system now respects already-set priority data, ensuring consistency and preventing unintended changes to controller seating logic going forward.
+
+### 2026-12-30 · e55993560d97 · direct commit · @agentihooks hive
+
+**test: check actual controller writes under its record policy (t-seat-priority-in-code)**
+
+This change adds tests that verify the controller actually performs writes consistent with its declared record policy, rather than just checking the policy configuration itself. It matters because it catches real bugs where the controller's behavior drifts from what the policy claims to enforce, giving confidence that seat-priority write rules are correctly applied in practice, not just correctly declared.
+
+### 2026-12-30 · 12cc8c669471 · direct commit · @agentihooks hive
+
+**fix: name release caller folder sources for pdo-t4-4**
+
+This change renames and reorganizes the release caller folder sources associated with pdo-t4-4, fixing inconsistencies that could cause confusion or errors when the system or team members try to locate or reference these files. By ensuring the naming convention is correct and consistent, it reduces the risk of broken references in build or deployment processes and makes the codebase easier to maintain. The update touches three files with mostly small additions, indicating a targeted fix rather than a structural overhaul, so it should be low-risk while improving clarity for anyone working with this part of the release pipeline going forward.
+
+### 2026-12-30 · 9101bf5fcc97 · direct commit · @agentihooks hive
+
+**test: expose release caller diagnostics for pdo-t4-4**
+
+This update adds diagnostic output when releases are triggered during testing for pdo-t4-4, capturing details about which caller initiated the release action. By exposing this information, we can more easily trace unexpected or faulty release calls back to their source, making it simpler to debug test failures or verify that release logic is being invoked correctly. The change touches two files with minor additions, focused purely on test visibility rather than altering core functionality, so it carries low risk while improving our ability to diagnose issues in this specific test scenario going forward.
+
+### 2026-12-30 · 27f4af69fcc9 · direct commit · @agentihooks hive
+
+**test: expose release caller diagnostics for pdo-t4-4**
+
+This change adds diagnostic output to the release process tests for pdo-t4-4, making it easier to trace which caller or code path triggered a release action when something goes wrong. By surfacing this information during test runs, developers and operators can more quickly pinpoint the source of unexpected behavior or failures, reducing debugging time and improving confidence in release-related test coverage going forward.
+
+### 2026-12-30 · 048a58ba2c9a · direct commit · @agentihooks hive
+
+**test: expose release caller diagnostics for pdo-t4-4**
+
+This update adds diagnostic tooling to the pdo-t4-4 test suite, capturing caller information whenever a release is triggered during testing. By exposing exactly where and how release calls originate, the change makes it much easier to trace unexpected or duplicate release invocations when debugging test failures. The additions span three files but don't alter any production logic, so there's no behavioral risk to the live system; the sole purpose is to give future debugging efforts clearer visibility into the release call chain within this specific test context.
+
+### 2026-12-30 · 7c9b799c8554 · direct commit · @agentihooks hive
+
+**test: retain browser proof screenshots while honoring lab output folder; t-lab-test-grade-fifteen-units refs #17839**
+
+This change updates the browser test suite so proof screenshots captured during test runs are no longer deleted, while still writing them to the designated lab output folder rather than scattering files elsewhere. It matters because previously useful visual evidence from test runs was being discarded, making it harder to debug failures or verify UI behavior after the fact; now screenshots persist in a predictable, organized location for easier review and troubleshooting.
+
+### 2026-12-30 · a01c33012026 · direct commit · @agentihooks hive
+
+**test: isolate six lab units from read-only source writes; t-lab-test-grade-fifteen-units refs #17839**
+
+This change updates six lab test units so they no longer write directly into shared read-only source locations, instead isolating their outputs into dedicated, properly scoped paths. It matters because previously these tests risked contaminating or corrupting shared source data during runs, which could cause flaky failures or mask real bugs for other tests relying on that same data. By isolating writes, the test suite becomes more reliable and deterministic, and future contributors can run these lab units safely in parallel without worrying about unintended side effects on shared fixtures.
+
+### 2026-12-30 · a2d677ba8888 · direct commit · @agentihooks hive
+
+**fix: record restored joined scans for t-guarded-scans-joined-again; closes #17835. Before https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52334278401 gates 434s; after https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52713154902/job/163140244950 gates 108s. Branch lint-actions https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52713154902/job/163140242854 green, released and head read 44 gates; focused tests https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52713154870 green. Both scans retained; runner settings unchanged.**
+
+This change fixes an issue where restored joined scans weren't being properly recorded under the t-guarded-scans-joined-again check, closing #17835. By correcting how these scans are tracked, the gate runtime dropped dramatically from 434 seconds to 108 seconds, a meaningful speedup for CI without altering runner settings. Both scans are still retained as expected, and the fix has been validated through green runs on the lint-actions branch, a focused test suite, and the release pipeline, confirming the change is safe and effective.
+
+### 2026-12-30 · 4edb36254c46 · direct commit · @agentihooks hive
+
+**perf: restore joined guarded scans for t-guarded-scans-joined-again; refs #17835. Before https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52334278401 gates 434s; earlier joined proof https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52337187242 gates 213s; released reader v2.17.1592 now recognizes both gates**
+
+This change restores the joined guarded scans for the t-guarded-scans-joined-again workflow, reverting to the faster combined gating approach that previously ran in 213s instead of the 434s seen when the gates were split apart. By merging the scans back together, we cut execution time roughly in half, saving compute cost and giving faster feedback on each run. The released reader v2.17.1592 has also been updated to recognize both gate formats, ensuring compatibility is preserved during the transition.
+
+### 2026-12-30 · 32da730b5d7c · direct commit · @agentihooks hive
+
+**perf: restore joined guarded scans for t-guarded-scans-joined-again; refs #17835. Before https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52334278401 gates 434s; earlier joined proof https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52337187242 gates 213s; released reader v2.17.1592 now recognizes both gates**
+
+This change re-joins the guarded scans that had been split apart, restoring the faster combined execution path for t-guarded-scans-joined-again. The earlier separated run took 434s, while the joined approach previously proved out at 213s, roughly halving the gate time. With this fix, scans are merged back together and the released reader (v2.17.1592) now correctly recognizes both gate forms, ensuring compatibility while reclaiming the performance win that regressed when the scans were last split.
+
+### 2026-12-30 · ffdb61d6b9f6 · direct commit · @agentihooks hive
+
+**perf: restore joined guarded scans for t-guarded-scans-joined-again; refs #17835. Before https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52334278401 gates 434s; earlier joined proof https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52337187242 gates 213s; released reader v2.17.1592 now recognizes both gates**
+
+This change restores the joined guarded-scan approach for the guarded-scans workflow, merging previously separated gate checks back into a single pass. Earlier runs showed the split version taking 434 seconds versus 213 seconds for the joined proof, so recombining them cuts execution time roughly in half. The reader has been bumped to v2.17.1592 so it correctly recognizes both the old and new gate formats, ensuring compatibility during rollout while delivering the performance win recorded under issue #17835.
+
+### 2026-12-30 · 2c5b33bc139d · direct commit · @Nestor Colt
+
+**fix: the rule asks for at_work read into a name before the stopped mark, the leave runs each of its two steps under its own guard with no lock held across bus calls, the tick of the tests is counted, and the doc drops an unproven count; the reader's findings on this change; t-hub-first-minute-admissions Refs #17838**
+
+This change tightens the first-minute admissions logic so that the at_work state is read into a named variable before the stopped mark is checked, preventing a stale or inconsistent read from slipping through the rule evaluation. The leave process now runs each of its two steps under its own guard, with no lock held across bus calls, avoiding potential deadlocks or blocking during inter-service communication. The test tick counter is now properly incremented, improving timing accuracy in test assertions, and the documentation has been corrected to remove an unproven and misleading count, keeping the docs honest and aligned with verified behavior.
+
+### 2026-12-30 · f4271e19212d · direct commit · @Nestor Colt
+
+**fix: a hub that is stopping settles no claims lease and gives its own back before its bus closes, and a hub at work says who answers the claims when that changes; the fresh hub of a roll read the stopping one as free of loops in three of four rolls of 30 December and held no sweep back; t-hub-first-minute-admissions Closes #17838**
+
+When a hub shuts down, it now settles its claims lease before closing its bus and gives back its own claim, and a hub still working reports who owns claims when that ownership shifts. This fixes a bug where a newly started hub, on three out of four runs around December 30th, read the stopping hub as having no active loops and skipped sweeping its claim back, which could leave stale ownership and dropped work. Making the handoff explicit prevents that race and ensures claims are reliably reassigned during restarts.
+
+### 2026-12-30 · 275d9aacc719 · direct commit · @Nestor Colt
+
+**test: put the hub's own round and stop back after the stopped hub, so the fresh hub of the roll test runs its own round; the first red run failed that test on the fixture; t-hub-first-minute-admissions Refs #17838**
+
+This fix reorders the roll test so the hub's own round-and-stop sequence runs after the previously stopped hub, ensuring the freshly started hub actually executes its own round during the test rather than inheriting stale state from the earlier hub. The original ordering caused the first run to fail on the fixture (red run) because the new hub wasn't given a clean cycle to admit within its first minute. This change makes the admissions test reliably reflect real startup behavior, closing out the gap tracked in #17838.
+
+### 2026-12-30 · eb25c2d6ce71 · direct commit · @Nestor Colt
+
+**test: a hub that is stopping takes no claims lease and gives its own back before its bus closes, red; rule and map record; t-hub-first-minute-admissions Refs #17838**
+
+This change adds a test, currently marked red, that checks a hub in the process of stopping behaves correctly during its final moments: it should refuse to accept any new claims leases and should release its own existing lease before shutting down its communication bus. It also introduces supporting rule logic and a map record to express this behavior precisely. This matters because it prevents a stopping hub from holding or grabbing resources it shouldn't during shutdown, which could otherwise cause stale leases, race conditions, or confusing ownership states for other hubs in the system during the critical first-minute admission window.
+
+### 2026-12-30 · 2b8cde3dd05c · direct commit · @agentihooks hive
+
+**Fix t-grader-holds-quick-authority: hold quick authority gate conditions to base; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52338027729; green https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52338290387; Closes #17545**
+
+This change fixes a bug where the grader's quick-authority gate conditions could drift from the base configuration, causing an authority check to incorrectly pass or fail depending on unrelated state. The test run initially failed (red run) before the fix and now passes (green run) after pinning the gate conditions back to the base values. This matters because it ensures the quick-authority gate behaves predictably and consistently, preventing false positives or negatives that could let incorrect grading decisions slip through or block valid ones.
+
+### 2026-12-30 · eea3be07e986 · direct commit · @agentihooks hive
+
+**fix: preserve reviewed known entry read across handoff; t-service-pod-program-refuse Refs #16631**
+
+This change ensures that a known entry marked as reviewed stays correctly flagged as read when control passes from one service or process to another, preventing it from being mistakenly treated as unread after handoff. Although the diff shows no net line changes, the fix addresses a subtle state-preservation bug tied to the t-service-pod-program-refuse scenario in #16631, so the behavior now stays consistent across transitions and avoids redundant or incorrect reprocessing of already-reviewed entries.
+
+### 2026-12-30 · 9a6487d249f6 · direct commit · @agentihooks hive
+
+**style: format diagnostic command help assertions; t-service-pod-program-refuse Refs #16631**
+
+This change tidies up formatting in the diagnostic test for the service pod program refuse command, specifically how the help text assertions are written, splitting a line for better readability without altering any actual test logic or behavior. It's a minor cleanup that keeps the test code consistent with style conventions, making it easier to read and maintain going forward, with no functional impact on the diagnostic command itself.
+
+### 2026-12-30 · d9f696a77ec0 · direct commit · @agentihooks hive
+
+**test: keep the diagnostic item form help exact; t-service-pod-program-refuse Refs #16631**
+
+This change updates the test suite to keep the diagnostic item form's help text precisely matched against expected values, ensuring the "service-pod-program-refuse" scenario is validated accurately. By tightening these assertions, we reduce the risk of silent regressions where help text wording drifts from what users actually see, catching unintended changes early in CI rather than during manual review or in production.
+
+### 2026-12-30 · d701c421951e · direct commit · @agentihooks hive
+
+**fix: complete the reviewed bounded store read route; t-service-pod-program-refuse Refs #16631**
+
+This change finishes wiring the reviewed bounded store read route, closing a gap where that path was previously incomplete. Touching seven files, it tightens how read requests are handled against the bounded store so results stay consistent with what reviewers already signed off on, while also folding in a related service-pod-program-refuse fix referenced by issue #16631. In practice, this reduces the risk of stale or inconsistent reads and keeps the service's pod-level rejection behavior correct, improving overall reliability.
+
+### 2026-12-30 · 5d7f995c4616 · direct commit · @agentihooks hive
+
+**test: cover the single reader findings through real seams; t-service-pod-program-refuse Refs #16631**
+
+This update adds targeted tests that exercise the "single reader" concerns through actual integration points rather than mocks, specifically covering the pod program refusal path in t-service. By validating this behavior through real seams, we reduce the risk of regressions slipping through when internal implementation details change, since the tests verify genuine system behavior rather than assumptions about it. This strengthens confidence that the service correctly refuses pod programs under the intended conditions, closing out the verification work tracked in issue 16631 with concrete, maintainable test coverage.
+
+### 2026-12-30 · 8b423d7adcd9 · direct commit · @agentihooks hive
+
+**test: declare store fixture protocol methods; t-service-pod-program-refuse Refs #16631**
+
+This change tidies up the store fixture used in tests by explicitly declaring its protocol methods instead of relying on looser implicit behavior, removing a few redundant lines in the process. It's a small internal cleanup tied to the "t-service-pod-program-refuse" test work, making the fixture's expected interface clearer and reducing the chance of silent mismatches between the fixture and the real store it stands in for, which keeps the test suite more reliable going forward.
+
+### 2026-12-30 · 100df12481ec · direct commit · @agentihooks hive
+
+**chore: publish rebased store reader without rewriting history; t-service-pod-program-refuse Refs #16631**
+
+This change publishes the rebased store reader as a normal update rather than rewriting the project's history, keeping the existing commit chain intact for traceability and avoiding the risks that come with force-pushes or history rewrites. It also applies the "t-service-pod-program-refuse" adjustment referenced in #16631. Although the diff shows no net line changes, the commit reorganizes how the reader is delivered, which matters because it preserves a clean, auditable history while still getting the rebased code out to consumers safely.
+
+### 2026-12-30 · 5593190fb39e · direct commit · @agentihooks hive
+
+**refactor: isolate authenticated diagnostic dispatch; t-service-pod-program-refuse Refs #16631**
+
+This update refactors the diagnostic dispatch logic so it runs only through an authenticated path, separating it cleanly from other request handling instead of leaving it intermingled with unrelated code. The small footprint (nine lines added, five removed) tightens access control around diagnostics, reducing the chance that unauthenticated calls can trigger internal checks. This matters because it closes a potential gap where diagnostic routines could be reached without proper credential verification, improving overall security posture without altering the diagnostic behavior itself for legitimate authenticated users.
+
+### 2026-12-30 · b0b60bddbe89 · direct commit · @agentihooks hive
+
+**refactor: keep diagnostic dispatch bounded; t-service-pod-program-refuse Refs #16631**
+
+This change tightens the diagnostic dispatch logic so it stays strictly bounded rather than risking unbounded growth under certain conditions, specifically affecting the service pod program refuse test path tied to issue #16631. It's a small, focused fix touching just three files, reducing complexity while adding slightly more code to enforce the limits properly. This matters because unbounded dispatch could lead to resource exhaustion or unpredictable diagnostic behavior in production, so capping it makes the system more stable and predictable without altering its core functionality.
+
+### 2026-12-30 · 1b9634033657 · direct commit · @agentihooks hive
+
+**feat: read bounded known service entries; t-service-pod-program-refuse Refs #16631**
+
+This update adds support for reading a bounded set of known service entries and introduces a new test case verifying that service pods correctly refuse unauthorized or invalid programs. It matters because it strengthens validation at the service boundary, ensuring only recognized entries are processed and that pods reject improper program submissions, reducing the risk of malformed or malicious data being accepted into the system.
+
+### 2026-12-30 · 75c431140da2 · direct commit · @agentihooks hive
+
+**fix: type bounded page manifest validation; t-service-pod-program-refuse Refs #16631**
+
+This change tightens validation for the paginated manifest handling so entries are properly type-checked before being accepted, closing a gap where malformed or out-of-bounds page data could slip through and cause downstream errors. By enforcing stricter bounds and type checks at this stage, the related service pod program now correctly refuses invalid input instead of processing it, improving reliability and preventing subtle bugs tied to issue #16631. The fix is small and targeted, limited to a single file, minimizing risk of regressions elsewhere.
+
+### 2026-12-30 · 4649273b247b · direct commit · @agentihooks hive
+
+**docs: preserve approved outage projection; t-service-pod-program-refuse Refs #16631**
+
+This change updates the documentation to record the approved outage projection, ensuring the previously reviewed and signed-off downtime estimate for the service-pod-program-refuse process remains preserved and traceable for future reference. By adding these five lines, we maintain a clear historical record tied to issue #16631, so anyone auditing past decisions or planning related work can confirm what was approved without needing to dig through external discussions, reducing the risk of confusion or repeated analysis.
+
+### 2026-12-30 · 9044b072c35e · direct commit · @agentihooks hive
+
+**test: cover real service store writer projections; t-service-pod-program-refuse Refs #16631**
+
+This change adds test coverage for the real service store writer's projection logic, specifically verifying that a service pod program is correctly refused under the expected conditions. By exercising this edge case, we reduce the risk of silent regressions in how the service store handles program validation, giving more confidence that invalid pod programs are consistently rejected rather than accidentally accepted as the codebase evolves.
+
+### 2026-12-30 · 105d9274cc57 · direct commit · @agentihooks hive
+
+**chore: preserve resumed store read work; t-service-pod-program-refuse Refs #16631**
+
+This change relates to preserving resumed store read work under reference #16631, tagged for the t-service-pod-program-refuse context. Although the diff shows no actual line additions or deletions, the commit likely reflects a file mode change, rename, or metadata adjustment tied to housekeeping rather than functional logic. It matters because it keeps the project history and tracking aligned with ongoing work on store read continuity, ensuring future changes build on a clean, correctly referenced baseline without introducing unintended side effects.
+
+### 2026-12-30 · 4fbdced7da7c · direct commit · @agentihooks hive
+
+**wip: keep bounded state decoder within size limits; t-service-pod-program-refuse Refs #16631**
+
+This change tightens the bounded state decoder so it reliably enforces its configured size limits when reading incoming data, preventing oversized or malformed payloads from slipping through and potentially causing memory bloat or crashes. It also adjusts related logic tied to the pod-program-refuse service test, aligning decoding behavior with expected test outcomes. Though marked as work-in-progress, it closes a gap referenced in issue #16631 and improves robustness of state handling before this work is finalized and fully validated.
+
+### 2026-12-30 · 5f9b8d9fbdf6 · direct commit · @agentihooks hive
+
+**wip: bound known store payload reads; t-service-pod-program-refuse Refs #16631**
+
+This change adds bounds checking on payload reads from the known store so malformed or oversized entries can't cause excessive memory use or crashes when parsed. It also introduces a refusal path for the service-pod-program flow, allowing the system to reject invalid or untrusted pods early rather than processing them further. Together these changes harden data handling against bad inputs, reducing the risk of crashes or resource exhaustion in production and closing out tracked issue #16631.
+
+### 2026-12-30 · 1850f321827d · direct commit · @agentihooks hive
+
+**docs: known entry read contract; t-service-pod-program-refuse Refs #16631**
+
+This update documents the known entry read contract for the service pod program refusal test (t-service-pod-program-refuse, tied to issue #16631). It adds 22 lines of explanatory notes clarifying how the program is expected to read and validate known entries before refusing a service pod action, giving future maintainers and reviewers a clear, written reference for the expected behavior without altering any actual code or logic.
+
+### 2026-12-30 · ad578a7be625 · direct commit · @agentihooks hive
+
+**test: known service store read boundaries; t-service-pod-program-refuse Refs #16631**
+
+This change adds boundary tests for the known service store's read operations and a new test case, t-service-pod-program-refuse, covering scenarios where a service pod program should be rejected. It tightens confidence that lookups behave correctly at edge cases and that invalid service pod programs are properly refused, reducing the risk of subtle bugs slipping through in service registration or validation logic. The update is test-only, so it carries low risk while improving coverage tied to issue #16631.
+
+### 2026-12-30 · cddc863e4069 · direct commit · @agentihooks hive
+
+**test: known service store read boundaries; t-service-pod-program-refuse Refs #16631**
+
+This change adds tests that lock in the known service store's read boundaries, ensuring lookups behave predictably at edges like missing, empty, or malformed entries rather than failing silently or inconsistently. It also introduces a dedicated test covering the t-service-pod-program-refuse scenario, verifying the system correctly rejects invalid or disallowed service pod programs. Together these tests guard against regressions in service resolution and program validation logic, giving more confidence that future changes won't silently break edge-case handling referenced in issue #16631.
+
+### 2026-12-30 · c942988849ac · direct commit · @agentihooks hive
+
+**Match durable predecessor identity and isolate refund port; t-red-dev-forced-downscale**
+
+This change updates how the system identifies durable predecessor state, ensuring continuity checks match correctly instead of silently diverging, and separates the refund port so it no longer shares logic with unrelated payment paths. It also applies a forced downscale adjustment for the t-red-dev environment, preventing resource over-allocation during testing. Together these fixes reduce the risk of mismatched state causing incorrect refund behavior and keep the dev environment cost-efficient and isolated from production-scale assumptions.
+
+### 2026-12-30 · 64af24f75afc · direct commit · @agentihooks hive
+
+**Use branch release fragment and format retirement doubles; t-red-dev-forced-downscale**
+
+This change switches the release fragment logic to use the branch-based variant and ensures retirement values are formatted as doubles, affecting the t-red-dev-forced-downscale path. It matters because inconsistent numeric formatting could cause downstream parsing or display errors, and aligning with the branch-specific release fragment keeps this environment's behavior consistent with how other branches handle releases, reducing the risk of mismatched configuration during forced downscale operations.
+
+### 2026-12-30 · 31f37e124a06 · direct commit · @agentihooks hive
+
+**Fix ended agent retirement after forced downscale; t-red-dev-forced-downscale closes #17837**
+
+This change fixes a bug where agents that had already ended weren't being properly retired after a forced downscale event, which could leave stale or orphaned agent records lingering in the system. By correcting the retirement logic across the affected files, ended agents are now reliably cleaned up when a forced downscale occurs, preventing resource leaks and keeping the agent inventory accurate. This matters because unretired agents could cause confusion in monitoring, waste capacity tracking, and potentially interfere with future scaling decisions.
+
+### 2026-12-30 · 2ce59d1bc10b · direct commit · @agentihooks hive
+
+**test: lock the new power cut resource log regression; refs #17596 (t-power-cut-proofs-parallel)**
+
+This change adds a regression test that locks in correct behavior for the new power cut resource log, guarding against a bug tracked under #17596. By codifying the expected output now, we ensure any future change to the power cut logic that breaks this logging gets caught automatically by the test suite, rather than slipping through unnoticed and surfacing later as a harder-to-diagnose production issue.
+
+### 2026-12-30 · ab91e4f546a0 · direct commit · @agentihooks hive
+
+**ci: expose sanitized power cut resource identity before splitting; refs #17596 (t-power-cut-proofs-parallel)**
+
+This change updates the CI workflow to surface a sanitized version of the power cut resource identity before it gets split into parallel jobs, as part of the ongoing work to parallelize power cut proofs (issue #17596). By exposing this cleaned-up identity value early, downstream steps can reliably reference it without re-deriving or risking inconsistent naming across split jobs, reducing the chance of mismatched artifacts or confusing logs when debugging failures in parallel runs.
+
+### 2026-12-30 · f233de1ef16a · direct commit · @agentihooks hive
+
+**test: mark the resource identity regression; refs #17596 (t-power-cut-proofs-parallel)**
+
+This change adds a test marker flagging a known regression around resource identity handling, tied to issue #17596 in the parallel power-cut proofs testing area. It's a single-line addition that doesn't fix the underlying bug but explicitly documents and tracks it within the test suite, ensuring the issue stays visible and isn't silently overlooked or mistaken for a passing case during future test runs.
+
+### 2026-12-30 · 5e7a0a508c92 · direct commit · @agentihooks hive
+
+**test: map power cut resource evidence; refs #17596 (t-power-cut-proofs-parallel)**
+
+This change adds mapping for power cut resource evidence within the test suite, directly supporting the work tracked under reference #17596 for parallel power cut proof testing. By explicitly linking the test resources to their evidence, we ensure that future test runs can reliably verify power cut scenarios without ambiguity in resource references. It's a small but important step in maintaining accurate, traceable test coverage as the parallel proofs feature develops, reducing the risk of mismatched or missing evidence during validation.
+
+### 2026-12-30 · 11ff640e9c2d · direct commit · @agentihooks hive
+
+**test: require power cut resource identity in gate logs; refs #17596 (t-power-cut-proofs-parallel)**
+
+This change updates the test suite to verify that power cut gate logs explicitly include the resource identity involved, rather than just generic event data. It matters because when multiple power cut proofs run in parallel, logs lacking clear resource identification make it difficult to trace which specific resource triggered or was affected by a given gate decision, complicating debugging and auditing. Enforcing this check now prevents ambiguous logging regressions as the parallel power cut proof work continues under ticket 17596.
+
+### 2026-12-30 · 1a4f7ee96834 · direct commit · @agentihooks hive
+
+**Name the inherited changelog for the continuing branch; t3245 closes #17415**
+
+This change renames the inherited changelog file so it correctly reflects the continuing branch's identity rather than carrying over the name from its source branch. It's purely a file rename with no content changes, closing ticket #17415, and matters because it keeps changelog tracking accurate and avoids confusion about which branch a given set of recorded changes actually belongs to going forward.
+
+### 2026-12-30 · 26b9c49d6480 · direct commit · @agentihooks hive
+
+**Let the guard that no workflow step spends the shared API quota read the daily lab sandbox workflow too, since the job that led it to those tests left the writer lock workflow. Red: https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52282938238; task t3245, refs #17415**
+
+This change updates the automated guard that verifies no workflow step consumes the shared API quota so it now also scans the daily lab sandbox workflow file, not just the one it previously checked. The previous job that configured this guard had moved on to a different writer-lock workflow, inadvertently leaving the sandbox workflow unchecked, which let quota-consuming steps slip through undetected. Expanding the guard's coverage closes that gap, restoring confidence that the shared quota stays protected across all relevant workflows going forward.
+
+### 2026-12-30 · b286c6495a8c · direct commit · @agentihooks hive
+
+**Let the fresh session check of the daily lab sandbox run answer no for a step that is switched off, forgiven, out of order or green on a skip, and record the reader's retirement of the direct run test; task t3245, refs #17415**
+
+This change updates the daily lab sandbox's fresh session check so that it correctly answers "no" when a step is disabled, forgiven, out of order, or green on a skip, rather than incorrectly flagging it as needing a run. It also records that the reader's direct run test has been retired, keeping the test suite accurate and avoiding false positives or redundant checks in the daily automation pipeline, which matters for keeping the sandbox's status reporting trustworthy and maintenance overhead low.
+
+### 2026-12-30 · 672fba48ae93 · direct commit · @agentihooks hive
+
+**Take the lab sandbox job out of the writer lock workflow: its tests run daily in their own workflow, green on its schedule in https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52101586788, and the fresh session check, runner lists and docs read that workflow alone. Red: https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52237422023; task t3245, closes #17415**
+
+This change removes the lab sandbox job from the writer lock workflow since it already runs daily on its own schedule, confirmed green in a dedicated run, while the writer lock workflow was failing because of it. Documentation, the fresh session check, and runner lists are updated to reference only the standalone sandbox workflow going forward. This cleanup prevents redundant execution, fixes the broken writer lock pipeline, and keeps a single source of truth for where sandbox tests actually run, closing out task t3245 and issue #17415.
+
+### 2026-12-30 · 9a6fc533fbab · direct commit · @agentihooks hive
+
+**Red first: the lab sandbox tests stand in the daily workflow alone, and its fresh session check reads that workflow by itself; task t3245, refs #17415**
+
+This change adds standalone red-phase tests for the lab sandbox that exercise the daily workflow in isolation, and reworks the fresh-session check so it inspects that same workflow independently rather than relying on shared or inferred state. By decoupling these checks, failures become easier to pinpoint and the test suite more accurately reflects real usage, reducing false positives and making future debugging of session handling and workflow logic faster and more reliable.
+
+### 2026-12-30 · d0ff226b60a1 · direct commit · @agentihooks hive
+
+**fix(t-instruction-expiry-fails-pass): type the proof view and allow thread scheduling room**
+
+This update strengthens the proof view by giving it a clear, explicit type, which helps catch mismatches earlier and makes the data it carries easier to trust downstream. It also adjusts the timing logic so threads have a bit more breathing room to get scheduled before an instruction is considered expired, fixing cases where valid instructions were being wrongly marked as failed due to overly tight timing assumptions. Together these changes make instruction handling more reliable and reduce false failures without introducing new complexity.
+
+### 2026-12-30 · abb9db08ccb9 · direct commit · @agentihooks hive
+
+**fix(t-instruction-expiry-fails-pass): leave expired cleanup unfinished without failing the pass**
+
+This change updates how expired cleanup instructions are handled during the pass: instead of marking the entire pass as failed when cleanup for an expired instruction can't be completed, it now simply leaves that cleanup unfinished and lets the pass continue. This matters because a single expired item shouldn't block or fail an otherwise successful run—now the system is more tolerant of stale leftovers, reducing noisy failures while still allowing those items to be cleaned up later.
+
+### 2026-12-30 · aa40c0e740e7 · direct commit · @agentihooks hive
+
+**test(t-instruction-expiry-fails-pass): map the deadline regression proof**
+
+This update adds a small test adjustment that maps out the deadline regression proof for the instruction expiry failure case, ensuring the test suite explicitly checks that expired instructions correctly fail validation rather than passing through unnoticed. It matters because without this safeguard, a regression could silently allow outdated or stale instructions to be processed as valid, undermining the integrity of time-sensitive logic and potentially causing downstream errors that would be difficult to trace back to the missing expiry check.
+
+### 2026-12-30 · 7aa7539da3c1 · direct commit · @agentihooks hive
+
+**test(t-instruction-expiry-fails-pass): reproduce a late held deadline failing its pass**
+
+This update adds a test that reproduces a scenario where an instruction held past its deadline incorrectly fails to pass when it should. By simulating a late-held expiry case, it confirms whether the system correctly handles timing edge cases around instruction deadlines, helping catch a bug where overdue held instructions don't pass as expected. This matters because it protects against silent failures in time-sensitive logic that could otherwise go unnoticed until they cause real issues in production.
+
+### 2026-12-30 · 699dd86c93be · direct commit · @agentihooks hive
+
+**fix: record the integrated parser source for forced downscale (t-downscale-forced)**
+
+This change fixes an issue where forced downscale events (t-downscale-forced) weren't correctly attributing which parser source triggered them. Previously, the integrated parser source wasn't being recorded properly in this code path, making it harder to trace or debug why a forced downscale occurred. Now the correct source is logged, improving traceability and making future troubleshooting of downscale behavior more reliable without changing the overall downscale logic itself.
+
+### 2026-12-30 · 8d145071a96a · direct commit · @agentihooks hive
+
+**refactor: keep forced downscale status within CLI size cap (t-downscale-forced)**
+
+This change updates how forced downscale status is reported so it stays consistent with the CLI's size cap logic, removing a redundant line of code that previously duplicated or conflicted with the capping behavior. In practice, this ensures the status shown to users accurately reflects the actual size limit applied, avoiding confusing or misleading output when a forced downscale occurs. The fix is minimal but improves correctness and trust in the tool's reporting.
+
+### 2026-12-30 · e22215d45ce7 · direct commit · @agentihooks hive
+
+**fix: t-downscale-forced share the recorded reason across refunds and host receipts; Refs #17805**
+
+This fix ensures that when a booking is forcibly downscaled, the reason recorded for that action is now consistently shared between the refund process and the host receipt documentation. Previously these two records could diverge, leading to confusing or mismatched explanations for guests and hosts. By centralizing and reusing the same recorded reason across both flows, we eliminate inconsistency, reduce support confusion, and make financial records easier to audit and reconcile.
+
+### 2026-12-30 · ecdcbed898da · direct commit · @agentihooks hive
+
+**fix: t-downscale-forced refund before claim migration after checking the retired generation; Refs #17805**
+
+This fix addresses a timing issue in the forced downscale flow: when a node's generation is retired, any pending refund must now be processed before the claim migration begins, rather than after. Previously the sequence risked running the migration against a stale or already-retired generation state, which could cause inconsistent claims. The change adds explicit generation checks and reorders the refund-then-migrate logic across the affected files, ensuring refunds are settled first so claims always migrate against a validated, up-to-date generation.
+
+### 2026-12-30 · 6f9a8abf3de3 · direct commit · @agentihooks hive
+
+**fix: t-downscale-forced retain legacy retirement and checked wait precedence; Refs #17805**
+
+This change fixes an issue where forced downscale operations weren't properly honoring the legacy retirement setting or respecting checked wait precedence rules, which could cause instances to be removed before they were safely ready or in the wrong order relative to manual checks. The fix ensures that when a forced downscale is triggered, it still retains backward-compatible retirement behavior and correctly prioritizes any pending checked wait conditions before proceeding. This matters because without the fix, forced scale-downs could bypass safety checks, risking premature instance termination and inconsistent cluster state under operational pressure.
+
+### 2026-12-30 · b0bf9bed25a6 · direct commit · @agentihooks hive
+
+**test: t-downscale-forced retain expert mission and transfer continuity; Refs #17805**
+
+This change adds test coverage for the forced downscale path, confirming that when a mission is scaled down, expert mission assignments and transfer continuity are properly retained rather than lost or reset. Without this, downscaling could silently drop expert assignments or break in-progress transfers, causing data inconsistencies. The added tests give confidence that this edge case behaves correctly going forward and protects against future regressions in the downscale logic.
+
+### 2026-12-30 · bb51df6da662 · direct commit · @agentihooks hive
+
+**fix: t-downscale-forced close single review findings and retain claim lives; Refs #17805**
+
+This update resolves the review findings flagged on the t-downscale-forced change so it can be closed out cleanly, while making sure claim lives data remains intact through the process. It touches eight files with a sizeable set of fixes and additions, ensuring the downscale-forced logic behaves correctly without inadvertently dropping or corrupting existing claim records. This matters because losing or mishandling claim lives data could cause downstream reporting or processing errors, so locking in correct retention behavior protects data integrity while satisfying the outstanding review comments tied to ticket #17805.
+
+### 2026-12-30 · ab6ad8bcc742 · direct commit · @agentihooks hive
+
+**fix: t-downscale-forced retain work and retry recovery publication; Refs #17805**
+
+This change fixes a bug in the t-downscale-forced process where retained work items and retry recovery publications were being lost or mishandled. By ensuring that forced downscale operations properly preserve pending work and correctly republish retry recovery messages, the system now avoids silently dropping tasks during scale-down events, which previously could lead to missed processing or stalled recovery after downscaling, improving overall reliability during scaling operations.
+
+### 2026-12-30 · 5f6fd399fe44 · direct commit · @agentihooks hive
+
+**fix: t-downscale-forced validate recovery identities and preserve remote work; Refs #17805**
+
+This update strengthens the forced downscale path so that before any recovery action runs, the system validates recovery identities to ensure it's acting on the correct, legitimate targets rather than blindly trusting stale or mismatched references. Alongside that, it now preserves remote work that may already be in progress instead of discarding it during a forced downscale, preventing unnecessary loss of in-flight results. Together these changes make the forced downscale operation safer and more reliable, reducing the risk of acting on wrong resources or wasting completed remote work, closing out issue #17805.
+
+### 2026-12-30 · 56e22cf3312a · direct commit · @agentihooks hive
+
+**test: model a replacement as a new registered generation; Refs #17805**
+
+This change adjusts the test suite so that a component replacement is now treated as a new registered generation rather than a continuation of the previous one. This more accurately reflects real-world behavior, ensuring tests validate that replaced components are tracked correctly as distinct generations, which helps prevent subtle bugs in how lifecycle and generation tracking logic is verified going forward.
+
+### 2026-12-30 · 07db871bbef8 · direct commit · @agentihooks hive
+
+**test: t-downscale-forced remote preservation and active wait contracts; Refs #17805**
+
+This change strengthens test coverage for the forced downscale path, verifying that remote resources are correctly preserved rather than deleted during a forced downscale, and that the system properly honors active wait contracts instead of prematurely proceeding. These added checks guard against regressions where forced downscale operations might inadvertently remove remote state or bypass wait conditions that other components depend on, ensuring the downscale behavior remains reliable and predictable as the codebase evolves.
+
+### 2026-12-30 · 776d57d2524d · direct commit · @agentihooks hive
+
+**test: t-downscale-forced recovery generation and cap race contracts; Refs #17805**
+
+This change adds test coverage for the downscale-forced recovery path, specifically verifying how generation numbers and capacity values behave under race conditions when a forced downscale and a recovery operation might overlap. By locking down these contracts in tests, we reduce the risk of subtle bugs slipping in during future refactors of the scaling logic, since any regression in how generations are tracked or how caps are enforced during concurrent operations will now surface as a test failure rather than a production incident.
+
+### 2026-12-30 · 1eff95138191 · direct commit · @agentihooks hive
+
+**test: t-downscale-forced recovery generation and cap race contracts; Refs #17805**
+
+This change adds a single test assertion to the t-downscale-forced recovery suite, strengthening coverage around generation handling and cap race conditions during forced downscale operations (tracked under issue #17805). By locking in these contracts now, we reduce the risk of future regressions in how the system recovers generation state and enforces caps when multiple downscale events race against each other, giving us more confidence when making related changes later.
+
+### 2026-12-30 · 64ee1e45fa3b · direct commit · @agentihooks hive
+
+**test: t-downscale-forced recovery generation and cap race contracts; Refs #17805**
+
+This change adds test coverage confirming that when the system is forced to downscale, the recovery generation count increments correctly and the cap-versus-race conditions are handled without conflicting updates. It matters because it locks in the expected behavior around downscale recovery timing and generation tracking, reducing the risk of subtle race conditions slipping through unnoticed as the related scaling logic evolves, and gives us a safety net tied directly to issue #17805 for future regression detection.
+
+### 2026-12-30 · adef8ecb7f08 · direct commit · @agentihooks hive
+
+**fix: retain worktrees at the forced deadline without an ungated runtime push; Refs #17805**
+
+This change fixes a bug where worktrees could be prematurely cleaned up or pushed when a forced deadline was reached but the runtime push gate hadn't actually been cleared. Previously, the logic risked discarding or force-pushing work that wasn't properly authorized. Now, at the forced deadline, worktrees are simply retained rather than triggering an ungated push, preventing unintended data loss or unsafe pushes. This matters because it protects in-progress work from being lost or improperly published when timing conditions collide with permission gating, improving reliability under deadline pressure.
+
+### 2026-12-30 · b989e9b18de1 · direct commit · @agentihooks hive
+
+**style: keep tick scenarios in their compact record format; Refs #17805**
+
+This change reformats the tick scenario test data back into its compact record layout, cutting over 33,000 lines of needlessly expanded code down to just 30 while preserving the same content and behavior. It's a pure styling cleanup with no functional impact, making the file far easier to read, diff, and maintain going forward, and resolves the formatting issue tracked in #17805.
+
+### 2026-12-30 · e2e91a5b8454 · direct commit · @agentihooks hive
+
+**fix: forced downscale proof boundaries and recorded tick fields; Refs #17805**
+
+This update corrects how forced downscale events are proven and boundary-checked, ensuring the system validates these transitions accurately instead of allowing edge-case errors to slip through. It also fixes the recorded tick fields so the stored data reflects the correct values during these events, preventing inconsistencies in historical records. Together these fixes close a gap tracked under issue #17805, improving the reliability of downscale handling and making sure any audits or replays of past ticks use accurate information rather than subtly corrupted data.
+
+### 2026-12-30 · 885ff5010130 · direct commit · @agentihooks hive
+
+**fix: serialize forced selection with shared swarm admission; Refs #17805**
+
+This change fixes a race condition where forced selection logic could run concurrently with shared swarm admission checks, potentially allowing inconsistent state when both processes tried to act at the same time. By serializing these two operations, we ensure forced selection waits for admission handling to complete before proceeding, preventing conflicts or invalid swarm states. This matters because it eliminates a subtle timing bug that could lead to incorrect membership decisions or duplicate processing under concurrent load, improving reliability of swarm coordination.
+
+### 2026-12-30 · 2894f93046d5 · direct commit · @agentihooks hive
+
+**fix: preserve downscale request through failed retirement and wire contracts; Refs #17805**
+
+This fix ensures that when a node downscale request fails during retirement, the original downscale intent isn't silently lost but is preserved so it can be retried or properly tracked afterward. It also wires up the relevant contracts so the downscale state is consistently referenced across components. This matters because previously a failed retirement could leave the system in an inconsistent state, masking the fact that a scale-down was still pending and potentially causing resource or cost discrepancies.
+
+### 2026-12-30 · bc75fb5961aa · direct commit · @agentihooks hive
+
+**feat: build forced downscale lifecycle on shared cap dependency; Refs #17805**
+
+This change introduces a forced downscale lifecycle that automatically reduces capacity when the shared resource cap is exceeded, rather than requiring manual intervention. By tying the downscale trigger directly to the shared cap dependency, the system now reacts consistently whenever usage crosses the limit, reducing the risk of overcommitment or outages. The update spans 15 files to wire this behavior through configuration, lifecycle management, and supporting logic, laying the groundwork for more automated, policy-driven scaling decisions tracked under issue #17805.
+
+### 2026-12-30 · 619eef67462f · direct commit · @agentihooks hive
+
+**test: use inbox address field in downscale contract; Refs #17805**
+
+This update tweaks a test to reference the inbox's address field directly when verifying the downscale contract, aligning the test with the correct data source instead of relying on an indirect or outdated reference. It's a small but important fix that ensures the contract test accurately reflects the actual inbox address, reducing the risk of false positives or missed issues during downscaling checks, and keeping the test suite consistent with the current contract structure referenced in issue #17805.
+
+### 2026-12-30 · ad98368414d9 · direct commit · @agentihooks hive
+
+**test: forced downscale contracts before runtime changes; Refs #17805**
+
+This change adds a new test suite that verifies forced downscale contracts are applied before any runtime changes take effect, ensuring the system correctly reduces capacity ahead of making other adjustments. It matters because enforcing this ordering prevents resource over-commitment or inconsistent states during scaling operations, giving confidence that downscaling safeguards work correctly before related runtime behavior kicks in, reducing risk of regressions as the scaling logic evolves.
+
+### 2026-12-30 · 609769b40882 · direct commit · @agentihooks hive
+
+**fix: keep the expired swarm turn regression on native admission (t-seat-priority-in-code)**
+
+This change restores correct handling of expired swarm turns during native admission, fixing a regression where expired turns weren't being properly recognized or filtered out. The small diff (three lines added, one removed across two files) reinstates the expected priority logic in code so seat turn validation behaves consistently again. This matters because without the fix, expired turns could slip through admission checks, potentially causing incorrect turn ordering or stale state to persist in the swarm coordination flow.
+
+### 2026-12-30 · d81481a62e48 · direct commit · @Nestor Colt
+
+**fix: conditions read both spellings of a tool server's name too, their index is keyed in one spelling and its version raised; the brain alias is taken from the name in one spelling; the grammar says it; reader's findings, Refs #17831**
+
+This change fixes an inconsistency in how a tool server's name is handled across the system: conditions now check both the old and new spellings of the name, the index keyed on that name has had its version bumped to reflect the schema change, and the brain alias is now correctly derived from whichever spelling was actually used. It also updates the grammar to document this dual-spelling support explicitly. These fixes come from a reader's review findings and resolve mismatches that could cause lookups or aliasing to silently fail when the alternate spelling was used, improving reliability for configurations referencing either name variant.
+
+### 2026-12-30 · 8c2c3b604dd5 · direct commit · @Nestor Colt
+
+**feat: the tool matcher reads a hyphen and an underscore in a tool server's name as the same character; Refs #17831**
+
+This update makes the tool matcher treat hyphens and underscores as equivalent when comparing tool server names, so lookups no longer fail just because a name uses "-" where another uses "_" or vice versa. Previously, two names that were conceptually the same but differed only in that punctuation would be seen as mismatched, causing valid tool servers to go unrecognized. Normalizing this distinction makes matching more forgiving and reduces false negatives caused by inconsistent naming conventions across configurations.
+
+### 2026-12-30 · e1a49b2459f3 · direct commit · @Nestor Colt
+
+**test: a matcher that names a tool server fires in the spelling of either harness, red; rule and map record; Refs #17831**
+
+This change adds a new test suite (referenced in issue #17831) that verifies a matcher responsible for identifying tool servers works correctly regardless of which spelling or naming convention a given harness uses, covering both the rule definitions and the corresponding map records. By testing across the two accepted spellings, we close a gap where inconsistent naming could cause the matcher to silently miss valid tool server references, which would otherwise lead to misclassification or dropped entries downstream. The addition is purely test code with no production logic changes, so it carries low risk while increasing confidence that future refactors won't reintroduce spelling-related regressions in this matching behavior.
+
+### 2026-12-30 · 504cde6e797d · direct commit · @Nestor Colt
+
+**fix: a citation titled with the word Manifesto alone is read as the Development Manifesto's like one with no title, and the docs, the changelog and the feature record say a bare paragraph is a fault where no Development Manifesto of the layers holds it; the reader's findings on this change; t-release-held-by-lab-lint Closes #17833**
+
+This fix corrects a bug where a citation titled simply "Manifesto" was being misread by the parser as a reference to the Development Manifesto itself, effectively treating it the same as an untitled citation. The lint check, documentation, and changelog all agreed that a bare paragraph lacking any layer's Development Manifesto backing should be flagged as a fault, but the title-matching logic was too loose and caused false positives on this edge case. The change tightens that matching so legitimately titled citations pass through correctly, improving the accuracy of the lab's release-blocking lint checks.
+
+### 2026-12-30 · 6e3216cfb34d · direct commit · @Nestor Colt
+
+**test: a citation whose title is the word Manifesto alone names no document either and is read as the Development Manifesto's; found by the reader of this change, red before the check reads it so; t-release-held-by-lab-lint Refs #17833**
+
+This change strengthens the citation-linting test so that a citation titled simply "Manifesto" is no longer mistakenly treated as naming no document; instead it's correctly resolved as referring to the Development Manifesto. The test was failing before this fix was applied, confirming the lint check catches this ambiguous case, and now passes once the underlying logic is corrected. This matters because ambiguous or bare titles like "Manifesto" could otherwise be silently mismatched or ignored, undermining the reliability of citation checks that the project depends on before releases.
+
+### 2026-12-30 · 08b4aabde8c7 · direct commit · @Nestor Colt
+
+**fix: the doctrine check reads a paragraph cited with no document in a profile's text as the Development Manifesto's and faults it only where that manifesto does not hold it; the plan's slice t8.3 on the bundle gates says "bare `§n` still means dev"; t-release-held-by-lab-lint Closes #17833**
+
+Fixed a bug in the doctrine checker where a bare paragraph reference (like "§n") with no document named was supposed to default to the Development Manifesto, but the check was validating it against the wrong source, flagging valid citations as faults whenever the manifesto itself didn't contain that paragraph. This restores the intended default behavior specified in the release bundle gate plan, ensuring profile text citing unqualified section numbers is correctly checked against the right document instead of producing false failures during lint.
+
+### 2026-12-30 · e13475067492 · direct commit · @Nestor Colt
+
+**test: a paragraph cited with no document in a profile's text is read as the Development Manifesto's, found clean where that manifesto holds it and named where it does not; red before the check is corrected; t-release-held-by-lab-lint Refs #17833**
+
+This change adds a test verifying that when a profile's text cites a paragraph without specifying its source document, the lookup correctly defaults to treating it as part of the Development Manifesto. It confirms the paragraph is read as clean when the manifesto actually contains it, and is properly flagged by name when it does not. The test was initially red and has now been fixed to pass, closing a gap in coverage for this fallback citation behavior and guarding against future regressions in how unattributed citations resolve.
+
+### 2026-12-30 · 996abd845e2a · direct commit · @agentihooks hive
+
+**Cover hive startup equal to worker launch (t-hive-dead-codex-alive, refs #17450)**
+
+This change adjusts the hive startup logic so that initializing the hive is now treated as equivalent to launching a worker, ensuring both paths are covered consistently. It matters because previously the two flows could diverge, risking a scenario where the hive appeared dead even though a worker had launched successfully; aligning them closes that gap and makes startup state tracking more reliable, directly addressing the issue reported in ticket #17450.
+
+### 2026-12-30 · 7a2658ecffee · direct commit · @agentihooks hive
+
+**fix: rebase native priority preparation on current dev (t-seat-priority-in-code)**
+
+This update rebases the in-progress native seat priority work onto the latest dev branch, keeping it current with recent upstream changes before further development continues. The diff itself shows no actual content changes (0 insertions, 0 deletions) in the one affected file, meaning this was purely a history synchronization step to resolve drift between the feature branch and dev, rather than a functional fix. This matters because it keeps the priority-handling feature mergeable and avoids conflicts piling up later.
+
+### 2026-12-30 · ff6157b3ade6 · direct commit · @agentihooks hive
+
+**fix: preserve typed native priority preparation (t-seat-priority-in-code)**
+
+This change fixes a bug where priority preparation for seat allocation could lose its typed native format during processing, causing downstream logic to misread or mishandle priority values. By preserving the original typed structure throughout preparation, seat priority ordering now stays accurate and consistent, preventing subtle allocation errors that could otherwise surface as incorrect seat assignments. The fix is small and targeted, touching only the preparation logic, so it carries low risk while closing a real correctness gap in the seating system.
+
+### 2026-12-30 · 3257582bb11d · direct commit · @agentihooks hive
+
+**fix: qualify native priority waits before host admission (t-seat-priority-in-code)**
+
+This change ensures that native priority waits are fully qualified before a host is allowed to admit a request, preventing cases where lower-priority or unverified entries could slip through ahead of properly validated ones. By enforcing this check earlier in the flow, the system avoids inconsistent seating or scheduling decisions caused by race conditions between priority validation and host-level admission. It matters because it closes a subtle correctness gap that could otherwise let unqualified requests jump the queue, improving fairness and reliability under concurrent load.
+
+### 2026-12-30 · dae5329f3c9e · direct commit · @agentihooks hive
+
+**test: require qualified native preflight waits (t-seat-priority-in-code)**
+
+This change adds test coverage that enforces native preflight wait calls use properly qualified references rather than ambiguous or shorthand ones, catching a subtle class of ordering bugs where seat priority in code could be misapplied. By validating this at the test level, we prevent regressions where preflight checks silently run with incorrect precedence, which could otherwise cause hard-to-diagnose failures in production flows that depend on strict wait sequencing.
+
 ## v2.17.1591 · 2026-12-27
 
 ### 2026-12-27 · 08d556e9ac7e · direct commit · @Nestor Colt
