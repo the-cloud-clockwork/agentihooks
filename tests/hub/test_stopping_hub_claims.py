@@ -39,24 +39,28 @@ def _run(
     opened: Bus,
     loops: list[registry.Reactor],
     rounds: Callable[[runner.HubRunner], None],
+    stop: Callable[[runner.HubRunner], None] = runner.HubRunner.stop,
 ) -> list[lease.LeaseState | None]:
-    """Run the hub's main as hub-0 until ROUNDS raises Stop; the lease `claims` as it stands when the bus is closed."""
+    """Run the hub's main as hub-0 until ROUNDS raises Stop, and put the hub's own round and stop back afterwards; the
+    lease `claims` as it stands when the bus would be closed, which stays open for the next hub."""
     at_close: list[lease.LeaseState | None] = []
     HeldInterval.built = []
-    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
-    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
-    monkeypatch.setenv("HOSTNAME", "hub-0")
-    monkeypatch.delenv("LEDGER_URL", raising=False)
-    monkeypatch.setattr(runner, "open_bus", lambda config: opened)
-    monkeypatch.setattr(runner, "Admission", lambda source: cast(Any, Silent()))
-    monkeypatch.setattr(runner.readiness, "Source", object)
-    monkeypatch.setattr(runner.registry, "configured", lambda bus, source=None: registry.Registry(loops))
-    monkeypatch.setattr(runner.lab_records, "provision", lambda bus, replicas: None)
-    monkeypatch.setattr(runner, "Interval", HeldInterval)
-    monkeypatch.setattr(runner.HubRunner, "run_once", rounds)
     monkeypatch.setattr(opened, "close", lambda: at_close.append(_claims(opened)))
-    with pytest.raises(Stop):
-        runner.main(["run"])
+    with monkeypatch.context() as patch:
+        patch.setenv("AGENTIHOOKS_BUS", "nats")
+        patch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
+        patch.setenv("HOSTNAME", "hub-0")
+        patch.delenv("LEDGER_URL", raising=False)
+        patch.setattr(runner, "open_bus", lambda config: opened)
+        patch.setattr(runner, "Admission", lambda source: cast(Any, Silent()))
+        patch.setattr(runner.readiness, "Source", object)
+        patch.setattr(runner.registry, "configured", lambda bus, source=None: registry.Registry(loops))
+        patch.setattr(runner.lab_records, "provision", lambda bus, replicas: None)
+        patch.setattr(runner, "Interval", HeldInterval)
+        patch.setattr(runner.HubRunner, "run_once", rounds)
+        patch.setattr(runner.HubRunner, "stop", stop)
+        with pytest.raises(Stop):
+            runner.main(["run"])
     return at_close
 
 
@@ -74,8 +78,7 @@ def _stopped_with_the_loops(monkeypatch: pytest.MonkeyPatch, opened: Bus) -> lis
         stop(hub)
         _tick()
 
-    monkeypatch.setattr(runner.HubRunner, "stop", stop_then_tick)
-    return _run(monkeypatch, opened, _loops(), a_round)
+    return _run(monkeypatch, opened, _loops(), a_round, stop_then_tick)
 
 
 @pytest.fixture
