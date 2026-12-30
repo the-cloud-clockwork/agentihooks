@@ -3,13 +3,27 @@ from typing import Any
 
 import pytest
 
-from scripts.inbox.store import InboxStore
+from scripts.inbox.store import InboxError, InboxStore
 from scripts.swarm import claim_hold, live_proof, readiness, ready
+from scripts.swarm_ledger.ledger_tasks import _update_fields
 from tests.helpers.seat import seat
 from tests.swarm.profile_fixture import validated
-from tests.swarm.test_cli import _handoff_doc, env, run, started
+from tests.swarm.test_cli import _handoff_doc, run, started
+from tests.swarm.test_cli import env as base_env
 
-_fixture = env, seat, validated
+_fixture = base_env, seat, validated
+
+
+@pytest.fixture
+def env(base_env: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    _, ledger, _ = base_env
+    update = ledger.update_task
+
+    def merged(slug: str, task_id: str, fields: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        return update(slug, task_id, _update_fields(ledger.rows[task_id], fields), **kwargs)
+
+    monkeypatch.setattr(ledger, "update_task", merged)
+    return base_env
 
 
 @pytest.mark.feature("declared-live-proof-handoff")
@@ -128,3 +142,59 @@ def test_a_repair_arriving_at_the_declaration_write_is_not_hidden(
     assert ledger.rows["t1"]["claimed_by"] == agent.name
     assert not store.handoff("sw", "t1")
     assert not InboxStore(store.redis).inbox("slave-2@sw")
+
+
+@pytest.mark.feature("declared-live-proof-handoff")
+def test_a_failed_seat_delivery_is_recovered_once_by_the_merge_pass(
+    env: Any, seat: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, ledger, _ = env
+    run("sw", "create", "--repo", "/repo")
+    agent = started(env, seat)[0]
+    ledger.rows["t1"]["proof"] = {"fix": "https://github.com/o/r/commit/" + "a" * 40}
+    send = InboxStore.send
+
+    def unavailable(*args: Any, **kwargs: Any) -> Any:
+        raise InboxError("Temporary inbox outage")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(InboxStore, "send", unavailable)
+        with pytest.raises(InboxError):
+            run("sw", "--as", agent.name, "handoff", str(_handoff_doc(tmp_path)), "--proof-seat", "slave-2@sw")
+
+    assert ledger.rows["t1"]["awaiting"] == "live"
+    assert store.handoff("sw", "t1")
+    assert InboxStore.send == send
+
+    def no_remote(*args: Any) -> Any:
+        pytest.fail("A retained live declaration needs no new landing lookup")
+
+    check = ready.Pass(store, "sw", ledger, no_remote, no_remote, 1)
+    ready.merge_pass(check, {"t1": ledger.rows["t1"]})
+    ready.merge_pass(check, {"t1": ledger.rows["t1"]})
+    assert len([item for item in InboxStore(store.redis).inbox("slave-2@sw") if item.task == "t1"]) == 1
+    assert not ledger.rows["t1"].get("done")
+
+
+@pytest.mark.feature("declared-live-proof-handoff")
+def test_a_concurrent_proof_contract_change_is_preserved(
+    env: Any, seat: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, ledger, _ = env
+    run("sw", "create", "--repo", "/repo")
+    agent = started(env, seat)[0]
+    ledger.rows["t1"].update(
+        proof={"fix": "https://github.com/o/r/commit/" + "a" * 40},
+        contract={"must": "Old observation"},
+    )
+    update = ledger.update_task
+
+    def revised(slug: str, task_id: str, fields: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        ledger.rows[task_id]["contract"] = {"must": "New required observation", "judge": "Independent judge"}
+        return update(slug, task_id, fields, **kwargs)
+
+    monkeypatch.setattr(ledger, "update_task", revised)
+
+    assert run("sw", "--as", agent.name, "handoff", str(_handoff_doc(tmp_path)), "--proof-seat", "slave-2@sw") == 0
+    assert ledger.rows["t1"]["contract"]["must"] == "New required observation"
+    assert ledger.rows["t1"]["contract"]["judge"] == "Independent judge"
