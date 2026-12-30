@@ -7,7 +7,7 @@ from typing import Any, ParamSpec, cast
 from uuid import uuid4
 
 from scripts import seat_priority, session_bands, terminate_agent
-from scripts.hive import account_slots, admission, ceiling, headroom, registry
+from scripts.hive import account_slots, admission, ceiling, headroom, native_priority_wait, registry
 from scripts.hive import scope as hive_scope
 from scripts.quick import registry as quick_registry
 from scripts.quick.member import DIR_ENV, SEAT_ENV
@@ -327,7 +327,14 @@ def _physical_claim(
         raise RuntimeError(f"hive room cap: {decision.reason}")
     if dry_run:
         return None
-    held = admission.reserve_successor(store.redis, request.machine, identity, limit, resource.reservation)
+    held = admission.reserve_successor(
+        store.redis,
+        request.machine,
+        identity,
+        limit,
+        resource.reservation,
+        remember_wait=request.identity.rank >= 2,
+    )
     if held is None:
         raise RuntimeError("hive room cap: pending launches filled the resource room")
     return held
@@ -390,6 +397,24 @@ def _claim(store: RedisStore, request: local_slots.Successor, resource: Limit, *
             RESOURCE.set((store, held))
 
 
+def _admit(
+    store: RedisStore, scope: Scope, request: local_slots.Successor, live: Sequence[Session], *, dry_run: bool
+) -> None:
+    if scope.lane in ("master", "slave"):
+        previous = f"{scope.slug}/{scope.predecessor}" if scope.predecessor else ""
+        exact = f"{previous}/{scope.execution}"
+        if scope.execution and store.redis.zscore(admission.key(scope.machine), exact) is not None:
+            previous = exact
+        resource = Limit("hive room", 0, request.maximum, reservation=previous)
+    else:
+        records = _records(store, live)
+        limits, maximum = _host_limits(store, scope, records)
+        require_room([*limits, *_lane_limits(store, scope, records)])
+        request = replace(request, maximum=maximum, budgets=_budgets(store, scope, records))
+        resource = next(limit for limit in limits if limit.name == "hive room")
+    _claim(store, request, resource, dry_run=dry_run)
+
+
 def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = False) -> bool:
     """Hold the agent caps for a launch; False, with every admission mark dropped, when no store holds any."""
     store = _store(environ)
@@ -406,44 +431,23 @@ def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = Fal
         if old is not None:
             environ[SESSION] = old.session_id
     scope = _scope(environ, name, live)
-    if scope.lane in ("master", "slave"):
-        previous = f"{scope.slug}/{scope.predecessor}" if scope.predecessor else ""
-        exact = f"{previous}/{scope.execution}"
-        if scope.execution and store.redis.zscore(admission.key(scope.machine), exact) is not None:
-            previous = exact
-        request = local_slots.Successor(
-            scope.machine,
-            scope.slug,
-            name,
-            2**31,
-            scope.predecessor,
-            priority=seat_priority.Request(
-                f"{scope.slug}/{name}",
-                scope.lane,
-                environ.get("AGENTIHOOKS_PROFILE", ""),
-                owner=environ.get(account_slots.OWNER_ENV, ""),
-            ),
-        )
-        _claim(store, request, Limit("hive room", 0, request.maximum, reservation=previous), dry_run=dry_run)
-    else:
-        records = _records(store, live)
-        limits, maximum = _host_limits(store, scope, records)
-        require_room([*limits, *_lane_limits(store, scope, records)])
-        request = local_slots.Successor(
-            scope.machine,
-            scope.slug,
-            name,
-            maximum,
-            scope.predecessor,
-            _budgets(store, scope, records),
-            priority=seat_priority.Request(
-                f"{scope.slug}/{name}",
-                scope.lane,
-                environ.get("AGENTIHOOKS_PROFILE", ""),
-                owner=environ.get(account_slots.OWNER_ENV, ""),
-            ),
-        )
-        _claim(store, request, next(limit for limit in limits if limit.name == "hive room"), dry_run=dry_run)
+    identity = seat_priority.Request(
+        f"{scope.slug}/{name}",
+        scope.lane,
+        environ.get("AGENTIHOOKS_PROFILE", ""),
+        scope.machine,
+        environ.get(account_slots.OWNER_ENV, ""),
+    )
+    qualified = native_priority_wait.prepare(store.redis, environ, identity, agent, dry_run=dry_run)
+    request = local_slots.Successor(
+        scope.machine, scope.slug, name, 2**31, scope.predecessor, priority=identity, remember_wait=qualified
+    )
+    try:
+        _admit(store, scope, request, live, dry_run=dry_run)
+    except RuntimeError as error:
+        if qualified and not dry_run:
+            native_priority_wait.update(store.redis, identity, True, str(error))
+        raise
     if not dry_run:
         _account_identity(environ, scope, live)
     return True
