@@ -1,0 +1,25 @@
+version: 1
+documents:
+  role-package-planner:
+    path: role-sections.md
+    title: Planner reference
+    roles:
+    - planner
+sections:
+  role.package.planner.1:
+    document: role-package-planner
+    heading: '1'
+    title: Plans
+    level: request
+    roles:
+    - planner
+    digest: Before expanding a task into a plan, read the specification, slice and publication boundaries.
+  role.package.planner.2:
+    document: role-package-planner
+    heading: '2'
+    title: Delivery scope
+    level: request
+    roles:
+    - planner
+    digest: Before splitting related work or refreshing a queue head, read delivery size, repository and checked
+      decision requirements.
