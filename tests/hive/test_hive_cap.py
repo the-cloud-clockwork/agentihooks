@@ -347,7 +347,7 @@ def test_the_count_of_the_expert_room_starts_no_hold(hives: Any, capsys: pytest.
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_a_hive_asks_again_once_the_hub_stopped_counting_the_expert_room(
+def test_a_hive_keeps_the_qualified_last_place_after_the_marker_ages(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=48)
@@ -360,7 +360,7 @@ def test_a_hive_asks_again_once_the_hub_stopped_counting_the_expert_room(
     found.wall += 1
     registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
     assert found.run("hive-a") == ["held"]
-    assert _refusals(capsys) == 1
+    assert _refusals(capsys) == 0
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")

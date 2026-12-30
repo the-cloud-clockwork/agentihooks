@@ -9,7 +9,7 @@
     "tests/hive/test_hive_cap.py::test_a_hive_leaves_offers_while_the_hub_counts_room_beside_the_waiting_expert",
     "tests/hive/test_hive_cap.py::test_the_hub_keeps_the_mark_of_the_expert_room_fresh_past_the_old_hold_limit",
     "tests/hive/test_hive_cap.py::test_the_count_of_the_expert_room_starts_no_hold",
-    "tests/hive/test_hive_cap.py::test_a_hive_asks_again_once_the_hub_stopped_counting_the_expert_room",
+    "tests/hive/test_hive_cap.py::test_a_hive_keeps_the_qualified_last_place_after_the_marker_ages",
     "tests/hive/test_hive_cap.py::test_a_hive_takes_offers_again_as_soon_as_the_expert_is_seated",
     "tests/hive/test_hive_cap.py::test_expert_room_that_cannot_be_recorded_says_so_and_the_hub_still_refuses",
     "tests/swarm/test_full_hive_offer_check.py::test_the_registered_check_of_the_expert_room_passes_on_the_spoke_as_it_is",

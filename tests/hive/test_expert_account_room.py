@@ -175,6 +175,7 @@ def test_a_stored_login_experts_room_follows_its_login_and_not_the_pool(
 @pytest.mark.parametrize("waiting", [1, 2])
 def test_spare_hive_room_keeps_one_reservation_per_waiting_expert(hives: Callable[..., Any], waiting: int) -> None:
     found = hives(hive_a=4)
+    found.rig.store.update(SLUG, max_eng=4)
     for _ in range(waiting):
         _expert_waits(found)
     found.rig.admitter.count_waiting()
