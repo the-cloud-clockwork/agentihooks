@@ -330,12 +330,12 @@ def test_the_report_names_slow_steps_and_elapsed_time(monkeypatch):
     )
 
 
-def test_the_report_names_skipped_steps_and_stays_quiet_otherwise(monkeypatch):
+def test_the_report_names_skipped_steps_and_stays_quiet_otherwise(monkeypatch: pytest.MonkeyPatch) -> None:
     log = Mock()
     monkeypatch.setattr("hooks.prompt_budget.log", log)
 
-    PromptBudget(soft=5, hard=5).report()
-    log.assert_not_called()
+    PromptBudget(start=0.0, soft=5, hard=5, clock=lambda: 0.25).report()
+    log.assert_called_once_with("prompt hook budget", {"elapsed_s": 0.25, "cut": "", "skipped": [], "slow": {}})
 
     late = PromptBudget(start=0.0, soft=10, hard=20, clock=lambda: 11.0)
     late.run("late", Mock())
