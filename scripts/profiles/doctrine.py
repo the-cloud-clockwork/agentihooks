@@ -558,7 +558,18 @@ def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
     role += ["# Role rules\n\n" + "\n\n---\n\n".join(rules)] if rules else []
     paths = [f"<!-- rule: {doc.id} -->\n{_placed(doc, bare, told)}" for doc in docs if placed[doc.id] == "path"]
     path = ["# Rules for matching paths\n\n" + "\n\n---\n\n".join(paths)] if paths else []
-    index = [index_text([(doc.id, doc.description) for doc in docs if placed[doc.id] == "demand"], home)]
+    merged = _sidecars(layers, docs, aliases)
+    audience = {name for name, _ in layers.dirs}
+    deferred = {
+        key
+        for key, entry in (merged.sections.items() if merged else ())
+        if entry.compiled_only and entry.level == "role" and (not entry.roles or audience.intersection(entry.roles))
+    }
+    index = [
+        index_text(
+            [(doc.id, doc.description) for doc in docs if placed[doc.id] == "demand" or doc.id in deferred], home
+        )
+    ]
     groups = {doc.group for doc in docs if doc.text.strip()}
     for group, name in profiles.items():
         if group in groups and group not in roles:
@@ -567,7 +578,6 @@ def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
         index[0] += "\n\nAvailable skills: " + ", ".join(f"/{name}" for name in disclosure.skills)
     index[0] += _command_lines(layers)
     load = dict[str, list[int]](zip(CLASSES, map(measure, (start, role, path, index))))
-    merged = _sidecars(layers, docs, aliases)
     rows = [(doc_id, item.triggers, item.digest) for doc_id, item in merged.sections.items()] if merged else []
     trigger = list(filter(None, [trigger_text(rows)]))
     if trigger:
@@ -599,6 +609,7 @@ def _write_sidecars(home: Path, merged: Sidecars) -> dict[str, object]:
             "content": list(section.content),
             "version": section.version,
             "supersedes": list(section.supersedes),
+            **({"compiled_only": True} if section.compiled_only else {}),
         }
     return {"instructions": merged.instructions, "sections": sections}
 
