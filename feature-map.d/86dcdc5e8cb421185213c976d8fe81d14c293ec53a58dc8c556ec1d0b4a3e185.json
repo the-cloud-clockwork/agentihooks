@@ -2,7 +2,7 @@
   "id": "hosted-machines-have-no-local-ledger",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-local-ledger-gone",
-  "behaviour": "A configured hosted ledger remains authoritative through outages and missing credentials. Hosted machines never start or repair a local fallback, and installation retires only their obsolete ledger containers and stopgap settings while preserving local data and volumes. Standalone installations retain their own ledger.",
+  "behaviour": "A configured hosted ledger remains authoritative through outages and missing credentials. Hosted machines never start or repair a local fallback, and installation retires only their obsolete ledger containers and stopgap settings while preserving local data and volumes. Standalone installations retain their own ledger. Hosted page ownership preserves the machine scheduler namespace and every existing machine timer record.",
   "seam": "ledger_link ownership and page links; session startup, ensure, watchdog, compose and Doctor repair; install reconciliation",
   "tests": [
     "tests/swarm_ledger/test_hosted_machine.py::test_hosted_ownership_survives_an_outage_without_local_fallback",
@@ -11,6 +11,8 @@
     "tests/swarm_ledger/test_hosted_machine.py::test_install_retires_only_hosted_ledger_containers_and_preserves_data",
     "tests/swarm_ledger/test_hosted_machine.py::test_a_hosted_init_never_starts_a_local_stack",
     "tests/swarm_ledger/test_hosted_machine.py::test_retirement_uses_the_adopted_project_and_leaves_other_stacks_alone",
-    "tests/swarm_ledger/test_hosted_machine.py::test_tailnet_reads_persisted_hosted_ownership_before_selecting_services"
+    "tests/swarm_ledger/test_hosted_machine.py::test_tailnet_reads_persisted_hosted_ownership_before_selecting_services",
+    "tests/scheduler/test_controller_namespace.py::test_a_hosted_page_preserves_the_machine_scheduler_namespace",
+    "tests/scheduler/test_controller_namespace.py::test_a_hosted_page_keeps_existing_machine_records_visible"
   ]
 }

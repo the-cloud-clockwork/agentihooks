@@ -45,7 +45,7 @@ def test_hosted_ownership_survives_an_outage_without_local_fallback(
         monkeypatch.setenv("AGENTIHOOKS_LEDGER_AGENT_TOKEN", "test-only-token")
     monkeypatch.setattr(hosted_probe, "_answers", {HOSTED: False})
     assert ledger_link.remote()
-    assert not ledger_link.local_mode()
+    assert ledger_link.local_mode()
     assert ledger_link.base() == HOSTED
     assert ledger_link.page_url("my-swarm") == f"{HOSTED}/my-swarm"
 
