@@ -2383,6 +2383,11 @@ source, presence and outage fields; other values become `set` or `unset`. Fields
 absent. For example, a presence beat cannot supply a build or agent count it never recorded. Read time is the
 time of the diagnostic request, separate from a recorded event or heartbeat time.
 
+Execution starts may contain a present `null` reservation. Presence preserves `heartbeat_ms` and the pod
+`member` when recorded. Outages reports `boots` as a count and preserves the actual open group's
+`first_boot_s`, `newest_boot_s`, `opened_ms` and named hive return times. A pending hive return is `null`.
+Machine details remain masked; an absent abstract start, end or kind field is not synthesized.
+
 The service opens a separate connection with provisioning and reconnect retries disabled. Reads share a five
 second deadline, allow at most 64 payload chunks and refuse wire or expanded values over 65,536 bytes before
 JSON parsing. Unknown stores, wildcard or traversal keys and query options refuse. A missing key is an explicit
