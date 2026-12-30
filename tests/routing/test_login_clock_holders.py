@@ -10,6 +10,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.feature("login-clock-leaves-used-slo
 
 
 @pytest.mark.parametrize("kind", ["master", "slave"])
+@pytest.mark.feature("login-clock-leaves-used-slots")
 def test_remote_protected_accounts_are_matched_independently_of_slot_number(
     monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
@@ -40,6 +41,7 @@ def test_remote_protected_accounts_are_matched_independently_of_slot_number(
 
 
 @pytest.mark.parametrize("report,readable,live", [(None, True, True), ({}, False, True), ({}, True, False)])
+@pytest.mark.feature("login-clock-leaves-used-slots")
 def test_an_unreadable_or_stale_machine_protects_every_slot(
     monkeypatch: pytest.MonkeyPatch, report: dict[str, int] | None, readable: bool, live: bool
 ) -> None:
@@ -57,6 +59,7 @@ def test_an_unreadable_or_stale_machine_protects_every_slot(
     assert set(holders.snapshot().protected) == {2, 3}
 
 
+@pytest.mark.feature("login-clock-leaves-used-slots")
 def test_a_failed_fleet_read_keeps_slots_protected(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.routing import login_clock_holders as holders
 
