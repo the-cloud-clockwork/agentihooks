@@ -11,8 +11,8 @@ from typing import Any
 
 from scripts.events import factory
 from scripts.events.config import BusConfig
-from scripts.hive import admission as hive_admission
 from scripts.hive import account_slots, placement, registry
+from scripts.hive import admission as hive_admission
 from scripts.hub import admission, admission_seats, lease, seat_recovery
 from scripts.hub.registry import Reactor
 from scripts.swarm import (
