@@ -12,6 +12,7 @@ import pytest
 
 from hooks import hook_manager
 from hooks.context import swarm_heartbeat
+from scripts.events import config as bus_config
 from scripts.events import state
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
@@ -26,7 +27,7 @@ SLUG = "heartbeat-cost"
 TARGET = "master@323133-1111"
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     with running(tmp_path_factory.mktemp("heartbeat-cost") / "nats") as found:
         yield found
@@ -94,6 +95,8 @@ def test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values(
     monkeypatch: pytest.MonkeyPatch, url: str, peers: int, aliased: bool, hive: bool, pending: bool, tmp_path: Path
 ) -> None:
     case = f"{peers}-{'alias' if aliased else 'canonical'}-{'hive' if hive else 'root'}-{'keep' if pending else 'ordinary'}"
+    monkeypatch.setenv(bus_config.BACKEND_ENV, "nats")
+    monkeypatch.setenv(bus_config.URL_ENV, url)
     with opened(url, f"heartbeat-{case}") as client:
         bus = open_bus(BusConfig(backend="nats", url=url))
         try:
