@@ -410,6 +410,26 @@ def test_run_sweep_never_touches_an_up_to_date_clone(tmp_path, home, monkeypatch
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")
+def test_a_checkout_moved_between_sweeps_by_something_else_is_installed_next(tmp_path, home, monkeypatch):
+    from hooks.lifecycle import reinstall
+
+    origin, clone = _origin_and_clone(tmp_path)
+    init = Mock(return_value=True)
+    monkeypatch.setattr(reinstall, "run_init", init)
+    refresh = Mock(return_value=True)
+    monkeypatch.setattr(reinstall, "refresh_rules", refresh)
+    [outcome] = reinstall.run_sweep("/venv/bin/python", ROOT, [clone], "")
+    assert outcome == reinstall.Outcome(clone, reinstall.Decision.UP_TO_DATE, False)
+    init.assert_not_called()
+    _commit(origin, "a.txt", "2\n")
+    subprocess.run(["git", "-C", str(clone), "fetch", "-q", "origin", "dev"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(clone), "merge", "-q", "--ff-only", "origin/dev"], check=True, capture_output=True)
+    [outcome] = reinstall.run_sweep("/venv/bin/python", ROOT, [clone], "")
+    assert outcome == reinstall.Outcome(clone, reinstall.Decision.UP_TO_DATE, False)
+    init.assert_called_once_with("/venv/bin/python", ROOT)
+
+
+@pytest.mark.feature("fleet-reinstall-sweep")
 def test_run_sweep_notifies_once_for_a_dirty_clone_and_stays_quiet_on_the_same_state(tmp_path, home, monkeypatch):
     from hooks.lifecycle import reinstall
 

@@ -39,6 +39,7 @@
     "tests/lifecycle/test_reinstall.py::test_a_fetch_failure_is_logged_and_never_notified_as_dirty",
     "tests/lifecycle/test_reinstall.py::test_a_git_timeout_is_a_fetch_failure_and_the_run_is_still_logged",
     "tests/lifecycle/test_reinstall.py::test_run_sweep_never_touches_an_up_to_date_clone",
+    "tests/lifecycle/test_reinstall.py::test_a_checkout_moved_between_sweeps_by_something_else_is_installed_next",
     "tests/lifecycle/test_reinstall.py::test_run_sweep_notifies_once_for_a_dirty_clone_and_stays_quiet_on_the_same_state",
     "tests/lifecycle/test_reinstall.py::test_run_sweep_notifies_again_when_the_bad_state_changes",
     "tests/lifecycle/test_reinstall.py::test_run_sweep_without_a_notify_address_logs_only",
