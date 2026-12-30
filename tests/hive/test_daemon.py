@@ -2578,3 +2578,26 @@ def test_each_beat_reports_the_release_the_hive_runs(redis: Any, monkeypatch: py
     second = registry.show(redis, "machine")
     assert second is not None
     assert second["version"] == "1.4.3"
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+def test_each_pod_beat_reports_its_charted_terminal_address(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        daemon,
+        "observe",
+        lambda **kwargs: {
+            "slots": [],
+            "interactive": {"claude": "", "codex": ""},
+            "repos": [],
+            "sessions": {},
+            "quota": {},
+        },
+    )
+    monkeypatch.setattr(registry, "member_name", lambda: "worker-0")
+    monkeypatch.setenv("HIVE_TERMINAL_TARGETS", '{"0": "ssh://worker@10.10.30.207:2250"}')
+
+    daemon.beat(redis, "machine")
+
+    record = registry.show(redis, "machine")
+    assert record is not None
+    assert record["members"]["worker-0"]["terminal_target"] == "ssh://worker@10.10.30.207:2250"
