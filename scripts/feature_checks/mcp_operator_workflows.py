@@ -98,6 +98,25 @@ async def verify(client: Client[Any], name: str, sources: tuple[str, ...]) -> bo
     return True
 
 
+def slot_directory(root: Path, repo: Path) -> bool:
+    from unittest.mock import patch
+
+    from scripts.routing import claude_ai
+
+    slot = root.parent / "slot"
+    with (
+        patch.object(claude_ai.login, "numbers", return_value=[1]),
+        patch.object(claude_ai.login, "home", return_value=slot),
+        patch.object(claude_ai, "_home", return_value=root),
+    ):
+        child = claude_ai.session({"PWD": str(root)}, slot, root.name)
+    return (
+        child.get("PWD") == str(repo)
+        and child.get("CLAUDE_CONFIG_DIR") == str(root)
+        and child.get(claude_ai.STORE) == str(slot)
+    )
+
+
 async def inspect(root: Path) -> bool:
     from fastmcp.utilities.tests import asgi_client
 
@@ -116,6 +135,8 @@ async def inspect(root: Path) -> bool:
     os.environ["CLAUDE_CONFIG_DIR"] = str(root)
     os.environ["PWD"] = str(root)
     os.chdir(repo)
+    if not slot_directory(root, repo):
+        return False
     connection = cast(
         "AbstractAsyncContextManager[Client[Any]]",
         asgi_client(

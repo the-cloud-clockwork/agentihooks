@@ -56,7 +56,7 @@ def session(environ: Mapping[str, str], target: Path, found: str) -> dict[str, s
     number = next((number for number in login.numbers() if login.home(number) == target), None)
     if number is None:
         raise login.LoginRefused(NO_SLOT.format(folder=target))
-    return {**login.child(environ, _home(environ, number), found), STORE: str(target)}
+    return {**login.child(environ, _home(environ, number), found), STORE: str(target), "PWD": str(Path.cwd())}
 
 
 def _slot(args: list[str]) -> tuple[str | None, list[str]]:
