@@ -148,7 +148,9 @@ def _sha(*paths: Path) -> str:
     for dep in deps:
         for arg in (*dep.check[1:], *dep.install[1:]):
             try:
-                if Path(arg).is_file():
+                if Path(arg).is_file() and (
+                    os.access(arg, os.X_OK) or Path(arg).suffix in {".py", ".sh", ".js", ".mjs", ".cjs"}
+                ):
                     files.add(arg)
             except OSError:
                 continue
