@@ -9,6 +9,42 @@ from tests.store_double import StoreDouble
 pytestmark = pytest.mark.feature("seat-priority-hive-order")
 
 
+@pytest.mark.parametrize("higher", ["master", "expert"])
+@pytest.mark.parametrize("free", [1, 2])
+@pytest.mark.feature("seat-priority-hive-order")
+def test_native_selection_leaves_one_place_per_waiter_and_uses_spare_room(
+    setup: SimpleNamespace, higher: str, free: int
+) -> None:
+    from scripts import seat_priority as p
+
+    p.remember(setup.store.redis, "hive:remote", p.Request("fixture/first", higher), "full")
+    hive = {"id": "remote", "agents": 0, "max_agents": free, "room": free}
+    available, refused = setup.launcher._priority_hives("eng", "engineer", {"id": "worker"}, [hive])
+    assert available == ([hive] if free > 1 else [])
+    assert (refused is None) is (free > 1)
+
+
+@pytest.mark.parametrize("higher", ["master", "expert"])
+@pytest.mark.parametrize("free", [1, 2])
+@pytest.mark.feature("seat-priority-hive-order")
+def test_native_final_reservation_leaves_one_place_per_waiter_and_uses_spare_room(
+    setup: SimpleNamespace, higher: str, free: int
+) -> None:
+    from scripts import seat_priority as p
+    from scripts.swarm.profile_choice import ProfileDecision
+    from tests.hive.test_controller_launch import write_hive
+
+    write_hive(setup, max_agents=free)
+    selected = SimpleNamespace(
+        hive="remote", master_placement=None, first=False, profile=ProfileDecision("engineer", "task", "engineer")
+    )
+    worker = SimpleNamespace(name="worker", lane="eng", task={"id": "worker"})
+    p.remember(setup.store.redis, "hive:remote", p.Request("fixture/first", higher), "full")
+    refused = setup.launcher.reserve_room(worker, selected)
+    assert bool(refused) is (free == 1)
+    assert admission.pending(setup.store.redis, "remote") == int(free > 1)
+
+
 @pytest.mark.feature("seat-priority-hive-order")
 def test_atomic_hive_reservation_refuses_a_lower_class_behind_a_waiter() -> None:
     from scripts import seat_priority as p
@@ -24,7 +60,9 @@ def test_atomic_hive_reservation_refuses_a_lower_class_behind_a_waiter() -> None
 def test_final_reservation_rechecks_a_higher_waiter_after_selection(setup: SimpleNamespace) -> None:
     from scripts import seat_priority as p
     from scripts.swarm.profile_choice import ProfileDecision
+    from tests.hive.test_controller_launch import write_hive
 
+    write_hive(setup, max_agents=1)
     selected = SimpleNamespace(
         hive="remote", master_placement=None, first=False, profile=ProfileDecision("engineer", "task", "engineer")
     )
@@ -58,7 +96,9 @@ def test_releasing_the_launch_removes_its_priority_wait() -> None:
 def test_selection_refuses_a_lower_class_before_it_chooses_an_account(setup: SimpleNamespace) -> None:
     from scripts import seat_priority as p
     from scripts.hive import placement
+    from tests.hive.test_controller_launch import write_hive
 
+    write_hive(setup, max_agents=1)
     p.remember(setup.store.redis, "hive:remote", p.Request("fixture/master", "master"), "full")
     found = setup.launcher.select(setup.config, "eng", {"id": "worker"})
     assert isinstance(found, placement.Wait)
