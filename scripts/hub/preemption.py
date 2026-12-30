@@ -179,8 +179,8 @@ def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> pree
         probe,
         eligible,
         pushed,
-        _crowded(store, config.slug, admitter),
-        lambda holder: _safe(store, config.slug, now, holder),
+        crowded=_crowded(store, config.slug, admitter),
+        safe=lambda holder: _safe(store, config.slug, now, holder),
     )
 
 
