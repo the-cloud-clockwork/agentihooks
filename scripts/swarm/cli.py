@@ -49,6 +49,8 @@ from scripts.gates import log as gate_log
 from scripts.gates.identity import refusal
 from scripts.handoff import check as handoff_check
 from scripts.handoff import contracts as handoff_contracts
+from scripts.handoff import envelope as handoff_envelope
+from scripts.handoff import transfers
 from scripts.handoff.resolve import Resolver
 from scripts.hive import hive_names, scope
 from scripts.inbox import exits, outbox
@@ -90,6 +92,7 @@ from scripts.swarm import (
     ledger_events,
     ledger_layers,
     linked_issues,
+    live_proof,
     master_launch,
     master_move,
     master_queue,
@@ -127,6 +130,7 @@ from scripts.swarm import (
     stack,
     stages,
     take_master,
+    tasks_read,
     templates,
     tick_heartbeat,
     tick_master,
@@ -2520,9 +2524,21 @@ def cmd_handoff(store: RedisStore, args: argparse.Namespace) -> None:
 def _hand_off(
     store: RedisStore, slug: str, agent: AgentRecord, text: str, reason: str, ledger: Any, proof_seat: str = ""
 ) -> tuple[dict, dict]:
-    from scripts.swarm import live_proof
-
-    return live_proof.hand_off(store, slug, agent, text, reason, ledger, proof_seat)
+    recap = "\n\n".join(
+        f"## {heading}\n{handoff_check.section(text, heading)}" for heading in ("Done", "Stopped at", "Next")
+    )
+    rows = live_proof.prepare(ledger, slug, agent, tasks_read.own_rows(ledger, slug, agent.task), proof_seat)
+    waits.settle_notices(InboxStore(store.redis), agent, "a handoff")
+    envelope = handoff_envelope.build(store, slug, agent, reason, rows, now_ms())
+    envelope = handoff_envelope.with_orders(envelope, store, ledger, agent)
+    live_proof.annotate(envelope, rows)
+    store.memory.add_recap(_seat(agent), agent.name, agent.task, recap, now_ms())
+    store.put_handoff(slug, agent.task, text, seat=agent.seat, envelope=envelope)
+    if live_proof.release(store, slug, agent, rows, proof_seat, ledger):
+        store.release(slug, agent.task, agent.name)
+    transfer = transfers.record(store, slug, agent, reason, text, now_ms())
+    operator_grace.hand_off(store, slug, agent, now_ms())
+    return envelope, transfer
 
 
 def cmd_park(store: RedisStore, args: argparse.Namespace) -> None:
