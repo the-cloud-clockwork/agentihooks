@@ -222,7 +222,8 @@ def test_native_critical_lanes_keep_worker_and_global_exemptions_when_the_hive_h
         mapping={"local_max_agents": "0", "max_agents": "1"},
     )
     native_root.store.put_agent(
-        native_root.config.slug, AgentRecord("worker", "eng", "task", hive="root", harness="claude")
+        native_root.config.slug,
+        AgentRecord("worker", "eng", "task", hive="root", harness="claude", seat=f"eng-1@{native_root.config.slug}"),
     )
     native_root.reading["sessions"]["claude"] = ["worker"]
     native_root.environ.update({launch_admission.LANE: lane, "AGENTIHOOKS_PROFILE": lane})
@@ -241,7 +242,10 @@ def test_a_native_master_replaces_its_own_live_place_at_the_cap(
 
     native_root.store.redis.hset(registry.key("root"), "max_agents", "1")
     native_root.store.put_agent(
-        native_root.config.slug, AgentRecord("old-master", "master", "", hive="root", harness="claude")
+        native_root.config.slug,
+        AgentRecord(
+            "old-master", "master", "", hive="root", harness="claude", seat=f"master@{native_root.config.slug}"
+        ),
     )
     native_root.reading["sessions"]["claude"] = ["old-master"]
     old = SimpleNamespace(session_id="old-session", name="old-master", target="claude", process=SimpleNamespace(pid=7))
