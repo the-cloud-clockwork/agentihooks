@@ -10,7 +10,7 @@ import pytest
 from scripts.hive import registry
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("worker-kind-drain-poll")]
+pytestmark = pytest.mark.unit
 PROOF = Path(__file__).resolve().parents[2] / "deploy/worker/kind-proof.sh"
 HIVE = "drain-proof"
 MEMBER = "stopping-pod"
@@ -38,6 +38,7 @@ def _poll(client: Any) -> None:
     exec(compile(textwrap.dedent(source), str(PROOF), "exec"), {"os": os, "store": SimpleNamespace(redis=client)})
 
 
+@pytest.mark.feature("worker-kind-drain-poll")
 def test_the_poll_waits_for_the_stopping_pods_real_mark(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     record = registry.show(client, HIVE)
     assert record is not None and "draining" not in record
@@ -56,6 +57,7 @@ def test_the_poll_waits_for_the_stopping_pods_real_mark(client: Any, monkeypatch
     assert registry.show(client, HIVE)["draining"] == "yes"
 
 
+@pytest.mark.feature("worker-kind-drain-poll")
 def test_the_poll_fails_when_no_stopping_mark_arrives(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     sleeps = []
     monkeypatch.setattr(time, "sleep", sleeps.append)
