@@ -20,12 +20,12 @@ def test_registered_check_passes_with_reload_behaviour(monkeypatch: pytest.Monke
 
 
 @pytest.mark.feature("doctrine-reload")
-@pytest.mark.parametrize("removed", ["command", "notice", "bound", "delivery", "catalog", "daemon", "alias"])
+@pytest.mark.parametrize("removed", ["command", "notice", "bound", "delivery", "catalog", "daemon", "alias", "inline"])
 def test_check_fails_when_reload_behaviour_is_removed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, removed: str
 ) -> None:
-    from scripts import install
     from scripts.doctrine import reload as reload_command
+    from scripts.targets import claude_target
 
     assert doctrine_reload.played(tmp_path / "intact") is True
     if removed == "command":
@@ -41,6 +41,10 @@ def test_check_fails_when_reload_behaviour_is_removed(
         monkeypatch.setattr(reload_command, "_drop_catalog", lambda: None)
     elif removed == "daemon":
         monkeypatch.setattr(mcp_daemon, "reload", lambda: False)
+    elif removed == "alias":
+        monkeypatch.setattr(
+            claude_target.installer(), "_cmd_refresh_rules", lambda args: print("agentihooks doctrine reload")
+        )
     else:
-        monkeypatch.setattr(install, "_cmd_refresh_rules", lambda args: None)
+        monkeypatch.setattr(rules_refresh, "collect_profile_rules", lambda *args: "")
     assert doctrine_reload.played(tmp_path / "removed") is False

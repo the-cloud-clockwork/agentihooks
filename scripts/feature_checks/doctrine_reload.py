@@ -14,7 +14,10 @@ from scripts.swarm import naming
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = ("engineer", "planner")
-SESSIONS = tuple(naming.build("engineer", "123456", number) for number in (1, 2))
+SESSIONS = {
+    profile: tuple(naming.build("engineer", "123456", number) for number in (2 * index + 1, 2 * index + 2))
+    for index, profile in enumerate(PROFILES)
+}
 PLAY = "from pathlib import Path; import sys; from scripts.feature_checks.doctrine_reload import played; sys.exit(0 if played(Path(sys.argv[1])) else 1)"
 
 
@@ -51,73 +54,98 @@ def _notice(profile: str) -> bool:
         for kind in ("Changed", "Added", "Removed")
         for part in (f"{kind}: 18", f"rule/{kind.lower()}-000 → doctrine://rule/{kind.lower()}-000")
     ]
-    print(
-        f"notice {profile}: {len(payload)} chars; pending {marker['pending']}; parts {[part in payload for part in expected]}"
-    )
     return (
         len(payload) <= 2_000
         and units(payload) <= 2_000
         and all(part in payload for part in expected)
         and "and " in payload
         and "FULL DOCTRINE" not in payload
-        and marker["pending"] == list(SESSIONS)
+        and marker["pending"] == [session for sessions in SESSIONS.values() for session in sessions]
     )
 
 
-def _delivered(profile: str) -> bool:
+def _delivered(profile: str, sessions: tuple[str, ...], expected: str = "") -> bool:
     from hooks.context import rules_refresh
 
-    if not _notice(profile):
-        return False
     marker = rules_refresh._load_marker(profile)
     if marker is None:
         return False
     heard: list[str] = []
     with patch.object(rules_refresh, "inject_context", heard.append):
-        for number, session in enumerate(SESSIONS, 1):
+        for number, session in enumerate(sessions, 1):
             rules_refresh.maybe_inject(session)
-            if heard != [marker["payload"]] * number:
+            if len(heard) != number:
+                return False
+            if expected:
+                if expected not in heard[-1]:
+                    return False
+            elif heard[-1] != marker["payload"]:
                 return False
             rules_refresh.maybe_inject(session)
             if len(heard) != number:
                 return False
-    return rules_refresh._load_marker(profile) is None
+    remaining = rules_refresh._load_marker(profile)
+    return remaining is None or all(session not in remaining["pending"] for session in sessions)
 
 
 def _reload(root: Path, rendered: list[str], requests: list[tuple[str, str]]) -> bool:
-    from hooks.context import rules_refresh
-    from scripts import install, mcp_daemon
+    from scripts import mcp_daemon
     from scripts.doctrine import cli
+    from scripts.profiles import homes
 
-    output = io.StringIO()
-    with redirect_stdout(output):
+    with redirect_stdout(io.StringIO()):
         if cli.main(["reload"]) != 0:
             return False
-        install._cmd_refresh_rules(argparse.Namespace(profile=PROFILES[0], dry_run=True, clear=False))
-    print(output.getvalue())
-    print(f"rendered {rendered}; requests {requests}")
-    if "agentihooks doctrine reload" not in output.getvalue():
-        return False
     if rendered != list(PROFILES) or requests != [("POST", mcp_daemon.RELOAD_PATH)]:
         return False
-    if (root.parent / "mcp-catalog").exists():
+    if (root.parent / "mcp-catalog").exists() or not all(_notice(profile) for profile in PROFILES):
         return False
     for profile in PROFILES:
-        with patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(root / ".homes" / profile / "current" / "claude")}):
-            if not _delivered(profile):
+        home = root / homes.HOMES / profile / homes.CURRENT / "claude"
+        with patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(home)}):
+            if not _delivered(profile, SESSIONS[profile]):
                 return False
+    return _inline(root, requests)
+
+
+def _inline(root: Path, requests: list[tuple[str, str]]) -> bool:
+    from scripts import mcp_daemon
+    from scripts.profiles import native
+    from scripts.targets import claude_target
+
+    install = claude_target.installer()
+
     inline = root / "inline"
     inline.mkdir()
     (inline / "CLAUDE.md").write_text("INLINE WHOLE RULE")
-    return "INLINE WHOLE RULE" in rules_refresh.home_rules(inline)
+    catalog = root.parent / "mcp-catalog"
+    catalog.mkdir()
+    output = io.StringIO()
+    with (
+        patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(inline)}),
+        patch.object(native, "refresh", return_value=False),
+        redirect_stdout(output),
+    ):
+        install._cmd_refresh_rules(argparse.Namespace(profile="inline", dry_run=False, clear=False))
+        delivered = _delivered(
+            "inline", tuple(session for group in SESSIONS.values() for session in group), "INLINE WHOLE RULE"
+        )
+    return (
+        delivered
+        and not catalog.exists()
+        and "agentihooks doctrine reload" in output.getvalue()
+        and requests == [("POST", mcp_daemon.RELOAD_PATH)] * 2
+    )
 
 
 def played(folder: Path) -> bool:
     from hooks import config
     from hooks.context import broadcast
-    from scripts import install, mcp_daemon, targets
+    from scripts import mcp_daemon, targets
     from scripts.profiles import render
+    from scripts.targets import claude_target
 
+    install = claude_target.installer()
     root = folder / "profiles"
     homes = {profile: _home(root, profile, "before") for profile in PROFILES}
     catalog = folder / "mcp-catalog"
@@ -128,7 +156,7 @@ def played(folder: Path) -> bool:
 
     def render_home(profile: str, **kwargs: Any) -> Path:
         rendered.append(profile)
-        return _home(root, profile, "after")
+        return _home(root, profile, f"after-{len(rendered)}")
 
     def rerender(target: str, skip: list[str]) -> list[str]:
         keys = [profile for profile in PROFILES if profile not in skip]
@@ -144,7 +172,11 @@ def played(folder: Path) -> bool:
         patch.object(render, "render_claude", render_home),
         patch.object(render, "rendered_profiles", return_value=list(PROFILES)),
         patch.object(render, "rerender", rerender),
-        patch.object(broadcast, "_load_sessions", return_value=dict.fromkeys(SESSIONS, {"status": "alive"})),
+        patch.object(
+            broadcast,
+            "_load_sessions",
+            return_value={session: {"status": "alive"} for group in SESSIONS.values() for session in group},
+        ),
         patch.object(mcp_daemon, "configured_host", return_value="127.0.0.1"),
         patch.object(mcp_daemon, "configured_port", return_value=1),
         patch.object(mcp_daemon, "port_open", return_value=True),
