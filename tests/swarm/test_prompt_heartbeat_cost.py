@@ -18,6 +18,7 @@ from scripts.events.factory import open_bus
 from scripts.hive import hive_state, scope
 from scripts.inbox.record_client import StoreClient
 from scripts.swarm import hook_redis, idle, name_state, typed_time
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.events.nats_server import running
 from tests.inbox.records_backend import opened
 
@@ -58,7 +59,10 @@ def seed(
         monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
         monkeypatch.delenv("AGENTIHOOKS_HIVE_URL", raising=False)
         monkeypatch.delenv("AGENTIHOOKS_HIVE_REDIS_URL", raising=False)
-    client.hset(f"agenti:swarm:{SLUG}:hosts", TARGET, "")
+    store = RedisStore(client)
+    store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=0))
+    store.put_agent(SLUG, AgentRecord(TARGET, "master", "heartbeat", state="working", harness="claude"))
+    client.hset(store.key(SLUG, "hosts"), TARGET, "")
     return name
 
 
@@ -107,6 +111,15 @@ def test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values(
                 counts[call[0]] += 1
                 return one(self, call)
 
+            errors: list[dict[str, Any]] = []
+            original_log = hook_manager.log
+
+            def logged(message: str, data: Any = None) -> None:
+                if message == "swarm heartbeat failed":
+                    errors.append(data)
+                original_log(message, data)
+
+            monkeypatch.setattr(hook_manager, "log", logged)
             monkeypatch.setattr(StoreClient, "_one", counted)
             profile = Profile()
             previous = sys.getprofile()
@@ -121,6 +134,7 @@ def test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values(
                 "wall_s": time.perf_counter() - wall,
                 "cpu_s": time.thread_time() - cpu,
                 "commands": dict(counts),
+                "errors": errors,
                 "functions": {
                     key: {"calls": int(value[0]), "wall_s": value[1], "cpu_s": value[2]}
                     for key, value in sorted(profile.rows.items(), key=lambda item: item[1][1], reverse=True)
@@ -130,6 +144,7 @@ def test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values(
             reports.mkdir(parents=True, exist_ok=True)
             (reports / f"{case}.json").write_text(json.dumps(report, indent=2) + "\n")
             print(json.dumps({key: value for key, value in report.items() if key != "functions"}, sort_keys=True))
+            assert not errors, errors
             prefix = f"{scope.root('peer-0' if hive else '')}:swarm"
             heartbeat = json.loads(client.get(idle.key(SLUG, "heartbeat", TARGET, prefix)))
             assert heartbeat["state"] == idle.WORKING
