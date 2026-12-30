@@ -13,6 +13,7 @@ from scripts.events import factory
 from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hive import account_slots, registry
+from scripts.hive.orders import DONE, Ack, CommandOrder, Orders
 from scripts.hub import admission, admission_seats, preemption
 from scripts.inbox.store import InboxStore
 from scripts.swarm import (
@@ -72,6 +73,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     monkeypatch.setattr(registry, "hives", lambda redis: list(records.values()))
     quotas = [capacity.Account("claude", account, "OPEN", 0, 90, 90, cap=1) for account in ("a", "b")]
     now = SimpleNamespace(ms=1_000)
+    monkeypatch.setattr(Orders, "command", lambda orders, hive, order: work_answer(order, now.ms))
 
     def accounts(
         environ: dict[str, str], seconds: float, refresh: bool = False, redis: Any = None
@@ -86,6 +88,22 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     yield SimpleNamespace(store=store, holder=holder, rows=rows, records=records, now=now, reactor=reactor, bus=bus)
     bus.close()
     store.redis.close()
+
+
+def work_answer(order: CommandOrder, now_ms: int) -> Ack:
+
+    return Ack(
+        DONE,
+        {},
+        work_state={
+            "execution_id": order.execution_id,
+            "generation": order.generation,
+            "observed_at": now_ms,
+            "known": True,
+            "dirty": False,
+            "unpushed": False,
+        },
+    )
 
 
 def asks(rig: SimpleNamespace) -> list[str]:

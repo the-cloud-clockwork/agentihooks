@@ -74,6 +74,46 @@ def _crowded(store: Any, slug: str, admitter: admission.Admission) -> Callable[[
     return crowded
 
 
+def _safe(store: RedisStore, slug: str, now: int, holder: AgentRecord) -> bool:
+    from scripts.hive.orders import DONE, CommandOrder, Orders
+
+    if not holder.execution_id:
+        return False
+    hive = holder.hive or readiness.ROOT
+    orders = Orders(store.redis)
+    bucket = now // INTERVAL_MS
+
+    def request(at: int) -> CommandOrder:
+        return CommandOrder(
+            f"work-state:{holder.execution_id}:{holder.generation}:{at}",
+            "work_state",
+            slug,
+            holder.name,
+            holder.execution_id,
+            holder.generation,
+        )
+
+    answer = orders.command(hive, request(bucket))
+    if answer is None:
+        answer = orders.command_ack(hive, request(bucket - 1).id)
+    if answer is None or answer.status != DONE:
+        return False
+    state = answer.work_state
+    if not isinstance(state, dict):
+        return False
+    observed = state.get("observed_at")
+    return (
+        state.get("execution_id") == holder.execution_id
+        and type(state.get("generation")) is int
+        and state["generation"] == holder.generation
+        and type(observed) is int
+        and now - INTERVAL_MS <= observed <= now
+        and state.get("known") is True
+        and state.get("dirty") is False
+        and state.get("unpushed") is False
+    )
+
+
 def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> preempt.Placement:
     records: dict[str, Any] = {}
     environ = dict(os.environ)
@@ -135,7 +175,13 @@ def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> pree
             return now
         return min((at for at in written if at >= holder.started_at), default=None)
 
-    return preempt.Placement(probe, eligible, pushed, _crowded(store, config.slug, admitter))
+    return preempt.Placement(
+        probe,
+        eligible,
+        pushed,
+        _crowded(store, config.slug, admitter),
+        lambda holder: _safe(store, config.slug, now, holder),
+    )
 
 
 class Preemption:

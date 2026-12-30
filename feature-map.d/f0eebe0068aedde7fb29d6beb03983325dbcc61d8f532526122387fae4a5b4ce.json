@@ -11,6 +11,9 @@
     "tests/hive/test_work_state.py::test_a_queued_work_probe_past_its_live_window_reads_no_work",
     "tests/hub/test_preemption_work_state.py::test_urgency_and_a_zero_delay_never_bypass_unknown_or_unpublished_work",
     "tests/hub/test_preemption_work_state.py::test_the_hub_protects_work_until_its_own_hive_answers_for_this_execution",
-    "tests/hub/test_preemption_work_state.py::test_a_fresh_clean_own_hive_reply_allows_the_existing_cooperative_request"
+    "tests/hub/test_preemption_work_state.py::test_a_fresh_clean_own_hive_reply_allows_the_existing_cooperative_request",
+    "tests/hub/test_preemption_work_state.py::test_a_delayed_own_hive_receipt_is_read_on_the_next_pass_without_reusing_it_forever",
+    "tests/hub/test_preemption_work_state.py::test_a_placement_without_a_work_safety_source_protects_the_holder",
+    "tests/hive/test_work_state.py::test_an_unfinished_git_operation_protects_the_worker"
   ]
 }

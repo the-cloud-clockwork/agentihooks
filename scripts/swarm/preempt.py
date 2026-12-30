@@ -60,6 +60,10 @@ def _unpushed(task: dict[str, Any], holder: AgentRecord) -> int | None:
     return None
 
 
+def _unknown(holder: AgentRecord) -> bool | None:
+    return None
+
+
 def _roomy(lane: str, task: dict[str, Any]) -> frozenset[str]:
     return frozenset()
 
@@ -75,6 +79,7 @@ class Placement:
     eligible: Callable[[str, dict[str, Any], AgentRecord], bool] = _anywhere
     pushed: Callable[[dict[str, Any], AgentRecord], int | None] = _unpushed
     crowded: Callable[[str, dict[str, Any]], frozenset[str]] = _roomy
+    safe: Callable[[AgentRecord], bool | None] = _unknown
 
 
 @dataclass(frozen=True)
@@ -354,7 +359,7 @@ def _recent_victim(slug: str, store: RedisStore, task: str, now_ms: int) -> bool
 def _askable(
     placement: Placement, lane: str, waiting: dict[str, Any], rows: dict[str, Any], now_ms: int, holder: AgentRecord
 ) -> bool:
-    if not placement.eligible(lane, waiting, holder):
+    if not placement.eligible(lane, waiting, holder) or placement.safe(holder) is not True:
         return False
     raw = os.environ.get(PUSHED_MINUTES)
     limit = (int(raw) if raw and raw.isdecimal() else DEFAULT_PUSHED_MINUTES) * 60_000
