@@ -171,6 +171,7 @@ FLOORS: dict[str, Timing] = {
     "long waits": Timing(LIGHT_S, CRITICAL_S),
     "restart check": Timing(20.0, SLOW_S),
     "ledger stop": Timing(LIGHT_S, CRITICAL_S),
+    "forced_downscale": Timing(LIGHT_S, CRITICAL_S),
 }
 
 

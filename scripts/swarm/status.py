@@ -567,7 +567,7 @@ def status_report(
     handed: int | None = None,
 ) -> dict[str, Any]:
     """The swarm as its page and `swarm status` show it, with every handoff transfer or the newest `handed`."""
-    from scripts.swarm import capacity, tick_activity
+    from scripts.swarm import capacity, downscale, tick_activity
 
     config = store.config(slug)
     tasks = state.get("tasks", [])
@@ -605,6 +605,7 @@ def status_report(
             }
             for a in visible
         ],
+        "downscale": downscale.report(store, slug),
         "outages": outage.open_records(slug),
         "master_critical": master_critical.read(store, slug),
         "outbox": outbox.status(),
