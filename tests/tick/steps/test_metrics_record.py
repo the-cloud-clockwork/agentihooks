@@ -70,3 +70,67 @@ def test_metrics_collect_independent_sources_when_optional_inputs_are_unavailabl
     assert RAISED not in box
     assert any("health findings unavailable" in line for line in lines) is (not has_findings)
     assert any("pull request view unavailable" in line for line in lines) is (not has_view)
+
+
+@pytest.mark.feature("metrics-report-process")
+@pytest.mark.parametrize("health_outcome", ["failed", "dropped"])
+def test_the_metrics_engine_collects_after_optional_health_work_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch, health_outcome: str
+) -> None:
+    from threading import Event
+    from types import SimpleNamespace
+
+    from scripts.tick import engine, pool, sites
+    from scripts.tick.step import Context
+    from scripts.tick.steps import pass_domains
+    from scripts.tick.steps.host import held
+
+    box = PassBox()
+    values: dict[str, Any] = {
+        "slug": "scratch",
+        "store": None,
+        "doc": {"tasks": []},
+        "view": None,
+        "ledger": None,
+        "count": 1,
+    }
+    order: list[str] = []
+    collected: list[metrics.metrics_swarm.TickInput] = []
+    records: list[engine.StepRecord] = []
+    finished = Event()
+
+    def health(_cli: Any, _get: Any) -> None:
+        order.append("health")
+        raise RuntimeError("health result unavailable")
+
+    def collect(*args: Any) -> list[str]:
+        order.append("metrics")
+        collected.append(args[-1])
+        return []
+
+    def complete(rows: tuple[engine.StepRecord, ...]) -> None:
+        records.extend(rows)
+        finished.set()
+
+    monkeypatch.setattr(metrics, "record_pass", collect)
+    monkeypatch.setattr(engine, "resting", lambda *args: frozenset())
+    step = next(step for step in registry.steps() if step.name == "metrics record")
+    health_step = CallStep(
+        "health findings", "wrapper events", held(health), writes=pass_domains("found"), lane=step.lane
+    )
+    groups = (health_step.group, step.group)
+    graph = registry.site_edges((health_step, step), groups)
+    state = sites.TickSites(values, box, {}, lambda: 1)
+    gate = engine.SiteGate({}, state.shut, sites=groups)
+    view = SimpleNamespace(read=lambda domain, key: box if key == "box" else values.get(key))
+    with pool.running(critical_s=2.0, slow_s=0.0 if health_outcome == "dropped" else 2.0, reserves={}):
+        engine.run_graph(graph, Context(view, Deadline.after(5.0)), finished=complete, gate=gate)
+        assert finished.wait(2.0)
+
+    assert len(collected) == 1
+    assert order == (["health", "metrics"] if health_outcome == "failed" else ["metrics"])
+    assert health_step.name in graph[-1].needs
+    result = next(row for row in records if row.name == step.name)
+    assert not result.skipped and not result.abandoned
+    assert collected[0].view is None
+    assert collected[0].findings == []

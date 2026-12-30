@@ -2,7 +2,7 @@
   "id": "metrics-report-process",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-metrics-step-own-process",
-  "behaviour": "The metrics step computes its profiled stage report in a dedicated child with its original row values, readiness and time. Its projected snapshot omits unrelated history and prose, fits the unchanged worker limit and records each input part's byte size. The parent stores identical stage rows on the existing cadence; one report runs at once, and child death or timeout fails visibly and reaps the child before retry. The fresh check rejects an unprojected oversized snapshot. Missing health findings or a missing pull request view never suppress independent agent, ledger and hive collection. Each unavailable input is reported, and an unavailable pull emits no invented merge or duration.",
+  "behaviour": "The metrics step computes its profiled stage report in a dedicated child with its original row values, readiness and time. Its projected snapshot omits unrelated history and prose, fits the unchanged worker limit and records each input part's byte size. The parent stores identical stage rows on the existing cadence; one report runs at once, and child death or timeout fails visibly and reaps the child before retry. The fresh check rejects an unprojected oversized snapshot. Missing health findings or a missing pull request view never suppress independent agent, ledger and hive collection. Each unavailable input is reported, and an unavailable pull emits no invented merge or duration. Collection stays ordered after health work but still runs after that optional work fails or is dropped, within the metrics step own budget and pass deadline.",
   "seam": "scripts.swarm.metrics_process.report, stage_detector.record and the metrics tick input",
   "tests": [
     "tests/swarm/test_metrics_process.py::test_projection_preserves_current_readiness_and_historical_opening_rules",
@@ -16,6 +16,7 @@
     "tests/swarm/test_fresh_proof.py::test_the_metrics_fresh_check_rejects_a_lost_process_or_parent_write",
     "tests/tick/steps/test_metrics_record.py::test_metrics_record",
     "tests/tick/steps/test_metrics_record.py::test_metrics_collect_independent_sources_when_optional_inputs_are_unavailable",
-    "tests/swarm/test_metrics_swarm.py::test_a_missing_pull_view_keeps_agent_events_without_inventing_a_merge"
+    "tests/swarm/test_metrics_swarm.py::test_a_missing_pull_view_keeps_agent_events_without_inventing_a_merge",
+    "tests/tick/steps/test_metrics_record.py::test_the_metrics_engine_collects_after_optional_health_work_is_unavailable"
   ]
 }
