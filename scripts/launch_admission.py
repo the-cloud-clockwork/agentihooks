@@ -114,7 +114,7 @@ def _lane_limits(store: RedisStore, scope: Scope, records: list[tuple[str, Agent
     config = store.config(scope.slug)
     agents = [record for slug, record in records if slug == scope.slug]
     lane = [record for record in agents if record.lane == scope.lane]
-    result = []
+    result: list[Limit] = []
     if scope.lane in ("eng", "ci", "plan", "review"):
         result.append(
             Limit(
@@ -218,14 +218,12 @@ def _scope(environ: Mapping[str, str], name: str, live: Sequence[Session]) -> Sc
 
 
 def _budgets(store: RedisStore, scope: Scope, records: list[tuple[str, AgentRecord]]) -> tuple[local_slots.Budget, ...]:
-    from scripts.hive import lanes
-
     if not scope.slug:
         return ()
     config = store.config(scope.slug)
     agents = [row for slug, row in records if slug == scope.slug]
     prefix = store.key(scope.slug, "successor-admission")
-    budgets = []
+    budgets: list[local_slots.Budget] = []
     if scope.lane in ("eng", "ci", "plan", "review"):
         budgets.append(
             local_slots.Budget(
@@ -236,7 +234,7 @@ def _budgets(store: RedisStore, scope: Scope, records: list[tuple[str, AgentReco
             )
         )
     if config.max_agents:
-        members = lanes.swarm_members(store, scope.slug, lambda _: agents) - {scope.name}
+        members = frozenset(row.name for row in agents if row.name != scope.name)
         budgets.append(local_slots.Budget(f"{prefix}:total", "swarm max agents", config.max_agents, members))
     return tuple(budgets)
 
@@ -309,21 +307,34 @@ def _claim(store: RedisStore, request: local_slots.Successor, resource: Limit, *
         if held is None:
             raise RuntimeError("hive room cap: pending launches filled the resource room")
     try:
+        records = _records(store, sessions()) if request.slug else []
         if request.slug:
             from scripts.hive import lanes
             from scripts.hub.admission import SwarmTurn
+            from scripts.swarm import swarm_priority
 
             with SwarmTurn(store, request.slug) as swarm:
                 if held_reason := swarm.busy():
                     raise RuntimeError(held_reason)
-                records = _records(store, sessions())
-                agents = [row for slug, row in records if slug == request.slug]
+                agents = store.agents(request.slug)
+                known = {row.name for row in agents}
+                agents += [row for slug, row in records if slug == request.slug and row.name not in known]
+                records = [(slug, row) for slug, row in records if slug != request.slug]
+                records += [(request.slug, row) for row in agents]
                 live, cap = lanes.swarm_room(store, request.slug, request.name, lambda _: agents)
                 if cap:
                     require_room((Limit("swarm max agents", live, cap),))
                 scope = Scope(request.machine, request.slug, request.identity.lane, request.name, request.predecessor)
                 fresh = replace(request, budgets=_budgets(store, scope, records))
+                task = next((row.task for row in agents if row.name in (request.name, request.predecessor)), "")
+                if why := swarm_priority.hold(
+                    store, request.slug, request.identity, lease.now_ms(store), task, request.name
+                ):
+                    raise RuntimeError(why)
                 taken = local_slots.claim_successor(store, fresh, dry_run=dry_run)
+                if not swarm.leave():
+                    local_slots.release_successor(store, fresh)
+                    raise RuntimeError("the swarm admission lock lapsed, successor reservation undone")
         else:
             taken = local_slots.claim_successor(store, request, dry_run=dry_run)
         require_room((Limit("local slots", taken, request.maximum),))
