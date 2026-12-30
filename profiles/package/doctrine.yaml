@@ -136,17 +136,6 @@ documents:
     path: manifestos/FASTMCP-MANIFESTO.md
     title: FastMCP Manifesto
 rules:
-  rule/agent-class:
-    path: rules/agent-class.md
-    title: Agent class
-    level: trigger
-    digest: |
-      Create, change, import or review: each profile requires its own otel.agent_class in profile.yml; hub packages in command.yml. Use lowercase dashed words; kind: overlay declares none.
-      ```yaml
-      otel:
-        agent_class: engineer
-      ```
-      Swarm agents use profile class; master/slave use seat name. Unresolved agents start as unclassified; only the class check rejects missing declarations.
   rule.worktrees:
     path: rules/worktrees.md
     level: trigger
