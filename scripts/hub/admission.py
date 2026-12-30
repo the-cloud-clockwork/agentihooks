@@ -898,6 +898,8 @@ class Admission:
         )
         if result.allowed:
             return ""
+        if dry_run:
+            return result.reason
         kept = f" with {reserved} kept for tasks only the root hive takes" if reserved else ""
         capped = f"{live} of {cap} agents on the hive{kept}"
         if cap is not None and live + reserved >= cap:
