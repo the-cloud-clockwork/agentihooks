@@ -839,13 +839,10 @@ def master_start_keeps_session() -> bool:
     gone: set[str] = set()
 
     def kept(answer: Any) -> bool:
-        names: dict[str, Any] = {
-            "next_name.return_value": name,
-            "agents.return_value": [],
-            "redis.hgetall.return_value": {},
-        }
+        names: dict[str, Any] = {"next_name.return_value": name, "agents.return_value": []}
         calls: dict[str, Any] = {"spawn.side_effect": SpawnError("probe"), "live_names.side_effect": [answer]}
         store: Any = Mock(**names)
+        store.redis.hgetall.return_value = {}
         runtime: Any = Mock(**calls)
         try:
             cast(Any, master_launch)._new(store, "probe", runtime, 1, False)
@@ -888,13 +885,10 @@ def tick_master_start_keeps_session() -> bool:
         raise seat_spawn.SeatFailed(record, SpawnError("probe"))
 
     def kept(answer: Any) -> bool:
-        listed: dict[str, Any] = {
-            "agents.return_value": [],
-            "redis.get.return_value": None,
-            "redis.hgetall.return_value": {},
-        }
+        listed: dict[str, Any] = {"agents.return_value": [], "redis.get.return_value": None}
         calls: dict[str, Any] = {"live_names.side_effect": [gone, answer]}
         store: Any = Mock(**listed)
+        store.redis.hgetall.return_value = {}
         runtime: Any = Mock(**calls)
         cast(Any, masters)._launch_master("probe", SimpleNamespace(state="running"), store, runtime, 1, False)
         return not store.drop_agent.called
