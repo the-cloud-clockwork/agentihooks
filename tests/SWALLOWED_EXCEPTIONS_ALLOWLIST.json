@@ -119,8 +119,8 @@
   "BLE001": 1
  },
  "hooks/hook_manager.py": {
-  "BLE001": 98,
-  "S110": 18,
+  "BLE001": 95,
+  "S110": 17,
   "S112": 1
  },
  "hooks/integrations/aws.py": {
