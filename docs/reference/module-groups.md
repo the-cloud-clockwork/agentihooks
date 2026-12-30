@@ -256,8 +256,8 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Focus and operator priority
 
-- `scripts/swarm`: `focus_budget`, `focus_push`, `focused_urgent`, `freeze`, `orders`, `preempt`, `priority_sweep`, `swarm_lanes`
-- `scripts/tick/steps`: `focus_push`, `freeze_expiry`, `orders`
+- `scripts/swarm`: `downscale`, `downscale_work`, `focus_budget`, `focus_push`, `focused_urgent`, `freeze`, `orders`, `preempt`, `priority_sweep`, `swarm_lanes`
+- `scripts/tick/steps`: `downscale`, `focus_push`, `freeze_expiry`, `orders`
 
 ### Operator limits, grace and mail
 
@@ -408,7 +408,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive launches and execution events
 
-- `scripts/hive`: `account_priority`, `account_slots`, `admission`, `drain_repeat`, `execution_events`, `execution_stop`, `handoff_order`, `lane_places`, `lanes`, `launch`, `launch_logs`, `launch_steps`, `orders`, `placement`, `placement_waits`, `pod_owner`, `pod_room`, `resume_order`, `spoke`, `starts`, `stop_names`
+- `scripts/hive`: `account_priority`, `account_slots`, `admission`, `drain_repeat`, `execution_events`, `execution_stop`, `handoff_order`, `lane_places`, `lanes`, `launch`, `launch_logs`, `launch_steps`, `native_priority_wait`, `orders`, `placement`, `placement_waits`, `pod_owner`, `pod_room`, `resume_order`, `spoke`, `starts`, `stop_names`
 - `scripts/hub`: `starts`
 
 ### Hive join checks
@@ -441,7 +441,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 - `scripts/swarm_ledger`: `__init__`, `api_service`, `authority_context`, `composition`, `heap_snapshot`, `hive_work`, `ledger_authority`, `ledger_clock`, `ledger_files`, `ledger_health`, `ledger_layout`, `ledger_locks`, `ledger_names`, `ledger_route`, `ledger_server`, `ledger_stats`, `ledger_time_left`, `models`, `op_context`, `outbox_host`, `page_assets`, `page_policy`, `page_tips`, `ports`, `request_body`, `request_metrics`, `server_code`, `server_compose`, `server_handoff`, `server_lifetime`, `server_supervisor`, `services`, `warm_writer`, `write_timing`
 - `scripts/swarm_ledger/adapters`: `__init__`, `hive`, `hooks`, `presence`, `safety_nudge`, `seat_crons`, `swarm`
-- `scripts/swarm_ledger/api`: `__init__`, `admin`, `client`, `errors`, `hives`, `monitor`, `mutations`, `proofs`, `receipts`, `resources`, `routes`, `routing`, `schemas`, `services`, `summary`, `task_list`, `worker_writes`
+- `scripts/swarm_ledger/api`: `__init__`, `admin`, `client`, `diagnostics`, `errors`, `hives`, `monitor`, `mutations`, `proofs`, `receipts`, `resources`, `routes`, `routing`, `schemas`, `services`, `summary`, `task_list`, `worker_writes`
 
 ### Ledger storage
 

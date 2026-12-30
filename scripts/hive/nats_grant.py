@@ -138,6 +138,8 @@ LAB_SWEEP = (
 )
 # Queue stream names hash the swarm and lane into one token, so stream level API grants take any stream name.
 CONTROLLER_PUBLISH = (
+    "$KV.swarm-records.k.swarm.seat-priority.>",
+    "$KV.swarm-records.p.swarm.seat-priority.>",
     f"{subjects.PREFIX}.>",
     f"legacy.{subjects.PREFIX}.>",
     "dead.>",

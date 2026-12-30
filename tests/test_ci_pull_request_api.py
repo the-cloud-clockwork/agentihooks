@@ -54,7 +54,7 @@ def _workflow(name: str) -> dict:
 
 
 def _jobs() -> dict:
-    return {**_workflow("test.yml")["jobs"], **mutation_run.jobs()}
+    return {**_workflow("test.yml")["jobs"], **_workflow("lab-sandbox.yml")["jobs"], **mutation_run.jobs()}
 
 
 def _all_jobs():
@@ -214,6 +214,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         ".github/coverage/sonar-retry.sh",
         ".github/scripts/pypi-retry.sh",
         ".github/scripts/semgrep-concurrency.sh",
+        ".github/scripts/semgrep-guarded.sh",
         ".github/scripts/semgrep-parallel.sh",
         "deploy/helm/agentihooks-swarm/ci/kind-smoke.sh",
         "docker/swarm-node/base-copy.sh",

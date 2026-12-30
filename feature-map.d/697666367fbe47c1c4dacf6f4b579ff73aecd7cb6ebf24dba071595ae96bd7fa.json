@@ -5,6 +5,8 @@
   "behaviour": "The gate of the power play plays the power cut of 26 December 2026 the asked number of times in a row on throwaway message servers, each time until both record streams ended without a leader and the stream keeper brought them back, at most three cuts a play. It fails and names every way a play fell short of the way back: the streams not back, the gate not open or not opened as the keeper's last step, a stream that came back by itself after the last cut, an acknowledged record lost, a warm key without the record that reached a disk, a deleted key back, a stream that takes no new record, a stream not secured, then led, then mended, or the gate open later than ten minutes after the servers started. Its report names the slowest play.",
   "seam": "tests.chaos.gate.misses, met, back_after_s, played and main over the report of tests.chaos.power.play",
   "tests": [
+    "tests/chaos/test_power_cut_gate.py::test_the_gate_log_keeps_each_plays_resource_identity",
+    "tests/chaos/test_power.py::test_power_cut_resource_identity_contains_only_folders_and_ports",
     "tests/chaos/test_power_cut_gate.py::test_a_play_in_which_the_keeper_brought_both_streams_back_whole_has_no_miss",
     "tests/chaos/test_power_cut_gate.py::test_every_way_a_play_falls_short_of_the_way_back_is_named",
     "tests/chaos/test_power_cut_gate.py::test_the_gate_plays_the_cuts_in_a_row_names_the_slowest_and_passes_when_none_falls_short",

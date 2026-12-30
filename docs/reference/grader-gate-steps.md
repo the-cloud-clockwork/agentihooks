@@ -346,8 +346,8 @@ step text, is its observed evidence:
 
 A frozen file change in the head is still refused. To change a frozen file,
 announce its blob first, as
-[Change the job](ci-lab.md#change-the-job) describes for the writer lock
-workflow.
+[Change the writer lock workflow](ci-lab.md#change-the-writer-lock-workflow)
+describes.
 
 ### Grade a pull request the way the lint step does
 
@@ -469,6 +469,7 @@ admits one more job in the workflow that holds `Gate — Required`,
 | Adds any other `lab-authority` job | `The head's lab authority job differs from the reviewed lab verdict job cut after its authority read; the protected branch grades with its own.` |
 | Reads a gate's own lab clause, such as <code>fromJSON(needs.lab-verdict.outputs.authoritative &#124;&#124; '{}')['unit'] != true</code>, from `needs.lab-authority` instead of `needs.lab-verdict`, where the gate's reviewed condition holds that clause and the rest of it is unchanged, while `lab-authority` is the cut job and a need of the gate | Accepted |
 | Reads a gate's lab clause from `needs.lab-verdict` again where the base reads it from `needs.lab-authority`, the rest unchanged, while the gate needs `lab-verdict`, so a revert of the wiring grades clean | Accepted |
+| Changes the condition of a gate whose base reads `lab-authority` in any other way, dropping the clause included | `The head's <gate> condition differs from its base condition plus its exact lab clause; the protected branch grades with its own.` |
 | Reads `lab-authority` any other way: in a gate whose reviewed condition holds no lab clause, with another gate key or output, without needing the job, with any other change to the condition, or while the head holds no cut job | `The head's <gate> condition differs from its base condition plus its exact lab clause; the protected branch grades with its own.` |
 | Declares the `not_gates` entry `test.yml/lab-authority` in `.github/gate-wiring.json` | Counted only while `lab-authority` is the cut job; otherwise `test.yml/lab-authority runs on pull requests but is not a need of Gate — Required.` |
 
@@ -487,9 +488,8 @@ is a wiring exemption rather than a need of `Gate — Required`, because
 9 December 2026 with the lab on (48424914009, 48428501482, 48432749703,
 48433283957 and 48435599612), `lab-verdict` ran 1139 to 1269 seconds and
 `semgrep` started a median 1266 seconds after `lab-verdict` started. Once the base
-condition of a gate reads `lab-authority`, the grader refuses a changed read of
-the lab there but no longer holds the rest of that condition to the base;
-`Gate — Required` still fails a required gate that is skipped with no lab result.
+condition of a gate reads `lab-authority`, the grader holds that whole condition
+to the base, as it does for one that reads `lab-verdict`.
 
 ## Run a step locally
 
@@ -565,7 +565,7 @@ does not exist.
 | `::error::The protected grader's copy of tests/ci_charts/<script> does not grade the tree --root names, ...`, exit 1 | The Semgrep `base` predates pull request 11361, or its grader has no copy of the script. See [Stale base on the chart steps](#stale-base-on-the-chart-steps) | Run again with a base that carries `--root`. A pull request into `dev` grades with the `dev` head its merge commit was built on |
 | `The head changes tests/registry/FROZEN_GATES.json and the frozen gate file <path> together; ...` from `Require trusted actors before private runner admission`, on a pull request whose own commits leave `<path>` unchanged | The step graded a revision that carries `dev`'s frozen changes: a run of the step text from before pull request 11515, or a run from before pull request 14618 whose head merged in `dev` commits newer than its event base. See [Why the step grades the head instead of the synthetic merge](#why-the-step-grades-the-head-instead-of-the-synthetic-merge) | Compare the sha on the `graded` line with the pull request head sha. Run `git diff --name-only <merge base> <head> -- tests/registry/FROZEN_GATES.json <path>` with the two shas from that line to list what the graded revision changed |
 | `The head drops the frozen gate file <path> from tests/registry/FROZEN_GATES.json; a frozen file stays frozen.` from the same step | The head's registry no longer lists a file the grader revision's registry freezes | Restore the entry in `tests/registry/FROZEN_GATES.json`. A frozen file stays frozen |
-| `The head changes the frozen gate file <path> to content tests/registry/FROZEN_GATES.json on the base does not accept; ...` from the same step | The head changes a frozen file to a blob the grader revision's registry does not list | Land a pull request that adds the blob to the registry first. See [Change the job](ci-lab.md#change-the-job) |
+| `The head changes the frozen gate file <path> to content tests/registry/FROZEN_GATES.json on the base does not accept; ...` from the same step | The head changes a frozen file to a blob the grader revision's registry does not list | Land a pull request that adds the blob to the registry first. See [Change the writer lock workflow](ci-lab.md#change-the-writer-lock-workflow) |
 | Semgrep reports `protected-gate-grades-synthetic-merge` | A new workflow line runs `scripts.gate_protected` with `--head` set to the run sha | Pass the pull request head instead, through {% raw %}<code>HEAD_SHA: ${{ github.event.pull_request.head.sha &#124;&#124; github.sha }}</code>{% endraw %}, as in [Protected gate step in lint](#protected-gate-step-in-lint) |
 
 ## Tests and feature map
@@ -582,7 +582,7 @@ and `tests/test_gate_protected_lab_authority.py`:
 | `lint-gates-grade-from-grader` | A head that drops a ruff rule, ships a shadow `ruff` package, changes the formatter config, or rewrites the wiring, marker, for loop or chart check to pass itself stays red. The marker check reads the fixture under its `--root` and runs after the grader checkout. Each Semgrep job checks out the merge base of the caller's `base` and the head as the grader and scans with both rule sets |
 | `graders-follow-the-merge-base-of-the-graded-tree` | Run over a merge commit built between a stale event base and a newer `dev` tip, with and without the head having merged `dev`, the lint grader step that `lint` and `lint-actions` share and the Semgrep `scan`, `gates` and `charts` grader steps check out the merge commit's first parent, the same revision as the lint base worktree. Only the grader checkouts the test lists still read the pull request event base, so a new one fails and a fixed one must leave the list. The charts floors check grades against that revision, and the rule exceptions step compares each allowlist with the merge base, so an entry `dev` removed after the push passes and an entry the head adds still fails |
 | `protected-lint-grades-the-pull-request-head` | The protected gate step grades the pull request head, or `github.sha` outside a pull request, so frozen changes that landed on `dev` after the event base are never blamed on a pull request behind `dev`, and a frozen file edit in the head is still refused. See [Guards](#guards) |
-| `protected-grader-quick-lab-authority-job` | The cut job with its exemption grades clean with no job, either shard, both shards or `lint` moved onto it, cut from the reviewed or the pinned rendering. Any other form of the job is refused and gains neither its exemption nor the shards. A shard reading the job without the cut is refused, every other read is refused, a job cut the same way under another name gains nothing, a base that wires the job keeps the head to the cut, and `lab-verdict` itself stays whole. See [Quick lab authority job](#quick-lab-authority-job) |
+| `protected-grader-quick-lab-authority-job` | The cut job with its exemption grades clean with no job, either shard, both shards or `lint` moved onto it, cut from the reviewed or the pinned rendering. Any other form of the job is refused and gains neither its exemption nor the shards. A shard reading the job without the cut is refused, every other read is refused, a gate on such a base that drops its read is refused, a job cut the same way under another name gains nothing, a base that wires the job keeps the head to the cut, and `lab-verdict` itself stays whole. See [Quick lab authority job](#quick-lab-authority-job) |
 
 `tests/context/test_marker_key_vectors.py::test_vector_check_is_on_the_required_tests_path`
 pins the marker step's run text, its kernel checkout and its order in the

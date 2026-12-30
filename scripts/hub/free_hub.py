@@ -1,6 +1,7 @@
 """The hub without the loops answers the claims: a hub at work on reactors hands each claim to the one that holds none."""
 
 import json
+import sys
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -22,15 +23,33 @@ class FreeHub:
         self._leases = bus.state(lease.BUCKET)
         self._lease = lease.Lease(self._leases, NAME, holder, ttl_ms, clock)
         self._free: lease.LeaseState | None = None
+        self._told: str | None = None
 
     def settle(self, at_work: bool) -> None:
-        """Keep the lease while this hub holds no loop, give it back once it holds one, and learn who has it then."""
+        """Keep the lease while this hub holds no loop, give it back once it holds one, and learn who has it then. A
+        hub at work says who answers the claims when that changes."""
         if not at_work:
-            self._free = None
+            self._free = self._told = None
             self._lease.acquire()
             return
         self._lease.release()
-        self._free = lease.read(self._leases, NAME)
+        free = self._free = lease.read(self._leases, NAME)
+        left = 0 if free is None or free.holder == self._holder else free.expires_ms - self._clock()
+        answers = free.holder if free is not None and left > 0 else ""
+        if answers != self._told:
+            self._told = answers
+            said = (
+                f"{answers} answers the claims, its lease runs {left} ms more"
+                if answers
+                else f"no other hub answers the claims, {self._holder} answers them itself"
+            )
+            print(f"hub: {said}", file=sys.stderr)
+
+    def leave(self) -> None:
+        """Give the lease back as this hub stops, so the other hub learns at its next settle that no hub is free of
+        loops and hands no claim to one that is gone."""
+        self._free = None
+        self._lease.release()
 
     @property
     def known(self) -> bool:

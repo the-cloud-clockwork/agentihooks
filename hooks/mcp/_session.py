@@ -111,6 +111,18 @@ def caller_folder() -> str:
     return folder
 
 
+def caller_folder_source() -> str:
+    if _ENV_FALLBACK_ALLOWED:
+        return "dedicated server process cwd"
+    from fastmcp.server.dependencies import get_http_headers
+
+    sent = get_http_headers()
+    name = header("PWD")
+    helper = sent.get("x-agentihooks-helper-pwd", "")
+    helper_folder = repr(helper) if helper else "not carried"
+    return f"request header {name}={sent.get(name, '')!r}; headers helper cwd={helper_folder}"
+
+
 def caller_path(path: str) -> str:
     """The path as the caller means it: a relative one starts at the caller's folder, not at the server's."""
     return path if _ENV_FALLBACK_ALLOWED or os.path.isabs(path) else os.path.join(caller_folder(), path)

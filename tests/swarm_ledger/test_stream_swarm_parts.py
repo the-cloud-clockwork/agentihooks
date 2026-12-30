@@ -16,6 +16,7 @@ from scripts.swarm_ledger import ledger_server as server
 from scripts.swarm_ledger.events import Hub
 from scripts.swarm_ledger.ledger_server import swarm_status as read_swarm_status
 from tests.swarm_ledger.ledger_page import load_module, open_body
+from tests.swarm_ledger.screenshot_output import directory as screenshot_directory
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 from tests.swarm_ledger.test_page_events import SLUG, stub_page
 from tests.swarm_ledger.test_page_events import live as page_live
@@ -477,7 +478,7 @@ def test_one_failed_source_keeps_the_other_parts_on_the_scratch_page(
         assert page.locator("#swarm-state").text_content() == "running"
         assert sources["top_bottleneck"].called
     finally:
-        output = Path("test-results")
+        output = screenshot_directory()
         output.mkdir(exist_ok=True)
         page.screenshot(path=str(output / "stream-one-source-failing-1920.png"))
         context.close()

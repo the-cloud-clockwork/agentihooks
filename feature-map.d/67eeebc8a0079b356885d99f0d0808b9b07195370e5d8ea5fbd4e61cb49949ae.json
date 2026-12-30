@@ -1,0 +1,16 @@
+{
+  "id": "stopping-hub-takes-no-claims-lease",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-first-minute-admissions",
+  "behaviour": "A hub that is stopping takes no claims lease and gives its own back before its bus is closed, so the fresh hub of a roll reads no hub as free of loops, holds the record sweep and the preemption pass back and hands no claim to a hub that is gone; a hub at work says in one line who answers the claims when that changes.",
+  "seam": "scripts.hub.runner.main with scripts.hub.free_hub.FreeHub, settled by scripts.hub.runner._settle_claims",
+  "semgrep_rule": "feature-stopping-hub-settles-no-claims",
+  "tests": [
+    "tests/hub/test_stopping_hub_claims.py::test_a_hub_that_is_stopping_takes_no_claims_lease",
+    "tests/hub/test_stopping_hub_claims.py::test_the_fresh_hub_of_a_roll_holds_its_sweeps_back_after_the_old_hub_stopped",
+    "tests/hub/test_stopping_hub_claims.py::test_a_free_hub_that_stops_gives_the_claims_lease_back_before_the_bus_is_closed",
+    "tests/hub/test_stopping_hub_claims.py::test_the_hub_at_work_learns_at_its_next_settle_that_the_free_hub_left",
+    "tests/hub/test_stopping_hub_claims.py::test_a_settler_that_ends_on_an_error_still_lets_the_hub_give_the_lease_back",
+    "tests/hub/test_stopping_hub_claims.py::test_a_hub_at_work_says_once_who_answers_the_claims_and_again_when_that_changes"
+  ]
+}

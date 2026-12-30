@@ -120,9 +120,9 @@ def remember(redis: StoreClient, resource: str, request: Request, reason: str) -
     step(redis, body, wait_keys(request, resource))
 
 
-def judge(commands: Commands, request: Request, room: Room) -> Decision:
+def judge(commands: Commands, request: Request, room: Room, *, remember_wait: bool = True) -> Decision:
     result = decide(request, replace(room, waits=(*room.waits, *_read(commands, room.resource))))
-    if not result.allowed:
+    if not result.allowed and remember_wait:
         _remember(commands, room.resource, request, result.reason)
     return result
 

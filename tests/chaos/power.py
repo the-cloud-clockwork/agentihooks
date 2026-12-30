@@ -1042,6 +1042,15 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
     }
     writers, keeping, serving = list[asyncio.Task[None]](), None, list[subprocess.Popen[bytes]]()
     starting = Starters(folder / "starters", cluster.urls[0], own_port()) if scene.starters else None
+    report["resources"] = {
+        "folder": str(folder),
+        "servers": {
+            one.name: {"folder": str(one.folder)}
+            | {key: getattr(one, key) for key in ("client", "route", "monitor", "files", "front", "nowhere")}
+            for one in cluster.servers
+        },
+        "starters": {"folder": str(starting.folder), "port": starting.port} if starting is not None else None,
+    }
     try:
         cluster.start()
         client = await connect(cluster.urls)

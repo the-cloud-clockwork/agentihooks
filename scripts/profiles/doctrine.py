@@ -599,6 +599,7 @@ def _write_sidecars(home: Path, merged: Sidecars) -> dict[str, object]:
             "content": list(section.content),
             "version": section.version,
             "supersedes": list(section.supersedes),
+            **({"compiled_only": True} if section.compiled_only else {}),
         }
     return {"instructions": merged.instructions, "sections": sections}
 

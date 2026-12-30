@@ -336,7 +336,13 @@ def reserve(
 
 
 def reserve_successor(
-    redis: "StoreClient", machine: str, member: str | seat_priority.Request, limit: int, predecessor: str = ""
+    redis: "StoreClient",
+    machine: str,
+    member: str | seat_priority.Request,
+    limit: int,
+    predecessor: str = "",
+    *,
+    remember_wait: bool = True,
 ) -> Reservation | None:
     name = key(machine)
     request = member if isinstance(member, seat_priority.Request) else seat_priority.Request(member)
@@ -349,7 +355,7 @@ def reserve_successor(
         own = commands.zscore(name, request.member)
         credit = int(own is not None) + int(previous is not None and predecessor != request.member)
         room = seat_priority.Room(resource, limit, commands.zcard(name), credit)
-        if not seat_priority.judge(commands, request, room).allowed:
+        if not seat_priority.judge(commands, request, room, remember_wait=remember_wait).allowed:
             return None
         if previous is not None:
             commands.zrem(name, predecessor)

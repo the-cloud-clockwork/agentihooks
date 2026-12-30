@@ -2,6 +2,19 @@
   "fragments": true,
   "features": [
     {
+      "id": "compiled-only-role-digests",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-6",
+      "behaviour": "A strict boolean section mark keeps role level and digest in the doctrine record while uncompiled homes retain source or index placement without a role digest; compiled homes place it and unmarked starts remain byte identical.",
+      "seam": "Doctrine schema, legacy home plan and persisted home record, compiled output and actual role measurement",
+      "tests": [
+        "tests/profiles/test_compiled_role_placement.py::test_uncompiled_mark_keeps_index_and_record_without_a_role_digest",
+        "tests/profiles/test_compiled_role_placement.py::test_marks_preserve_the_unmarked_start_byte_for_byte",
+        "tests/profiles/test_compiled_role_placement.py::test_compiled_mark_places_the_digest_at_its_original_role_level",
+        "tests/profiles/test_compiled_role_placement.py::test_compiled_only_rejects_nonboolean_values"
+      ]
+    },
+    {
       "id": "ledger-hook-member-event-projection",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/bug-prompt-hook-slow",
@@ -16041,10 +16054,9 @@
       "id": "lab-sandbox-bwrap-pull-request-tier",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-sandbox-bwrap-ci",
-      "behaviour": "A direct run of the writer lock workflow runs the tests of the lab sandbox module and of the static gate and test unit runners that build it on a GitHub hosted runner where bubblewrap can create user and network namespaces; the job fails when bubblewrap cannot isolate there or when any of those tests fails or skips. A gate run skips it.",
-      "seam": "writer-lock.yml lab-sandbox job",
+      "behaviour": "The daily Lab sandbox workflow runs the tests of the lab sandbox module and of the static gate and test unit runners that build it on a GitHub hosted runner where bubblewrap can create user and network namespaces; the job fails when bubblewrap cannot isolate there or when any of those tests fails or skips.",
+      "seam": "lab-sandbox.yml lab-sandbox job",
       "tests": [
-        "tests/test_ci_lab_sandbox_pr.py::test_the_lab_sandbox_job_runs_only_on_a_direct_run_of_the_writer_lock",
         "tests/test_ci_lab_sandbox_pr.py::test_the_job_fails_unless_bubblewrap_isolates_after_the_userns_restriction_is_lifted",
         "tests/test_ci_lab_sandbox_pr.py::test_the_job_installs_bubblewrap_from_the_ubuntu_archive_when_the_runner_lacks_it",
         "tests/test_ci_lab_sandbox_pr.py::test_the_lab_sandbox_run_fails_on_a_skipped_or_failed_test"
@@ -18950,6 +18962,16 @@
         "tests/inbox/test_codex_pump.py::test_a_ninety_second_freeze_reclaims_only_the_current_pumps_expired_lease",
         "tests/inbox/test_codex_pump.py::test_a_successor_after_a_freeze_still_refuses_the_expired_pump",
         "tests/inbox/test_codex_pump.py::test_an_expired_pump_cannot_reclaim_a_retired_executions_inbox"
+      ]
+    },
+    {
+      "id": "lab-test-output-folders",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-test-grade-fifteen-units",
+      "behaviour": "Browser screenshot tests retain the default GitHub archive folder and honor the writable CI_RESULTS folder when the lab binds source read only.",
+      "seam": "Screenshot directory selection shared by browser proof tests",
+      "tests": [
+        "tests/swarm_ledger/test_screenshot_output.py::test_screenshots_keep_the_default_archive_or_use_the_writable_attempt_folder"
       ]
     }
   ],

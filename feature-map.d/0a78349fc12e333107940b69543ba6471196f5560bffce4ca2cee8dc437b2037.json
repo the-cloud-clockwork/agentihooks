@@ -1,0 +1,12 @@
+{
+  "id": "tool-matcher-one-server-two-spellings",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-short-start-reads-before-answering",
+  "behaviour": "A matcher that names a tool server, or one tool of it, fires for a call in the spelling of either harness: Claude Code names a server's tools with the server's hyphens, Codex names the same tools with underscores, and the matcher reads a hyphen and an underscore in such a name as the same character, in its own value and in the name of the tool that is called. A rule names a server once. Names that are no tool server's keep their spelling, and a server whose name only begins like another's is not matched. Before, a rule listed every server twice: the browser rule of the anton profile carried five servers in ten spellings, 311 characters of a trigger line of 732, with the trigger text of that start at 2,064 characters against a line of 2,000, counted on 30 December 2026.",
+  "seam": "hooks.context.tool_matcher.parse and Matcher.matches for the server form and the one tool form, and hooks.context.conditions.matching over a condition named in either spelling, against a call named with hyphens and one named with underscores",
+  "semgrep_rule": "feature-tool-matcher-one-server-two-spellings",
+  "tests": [
+    "tests/test_tool_matcher.py::TestMatches::test_a_server_matches_in_the_spelling_of_either_harness",
+    "tests/test_conditions.py::TestLayers::test_a_condition_on_a_server_fires_in_the_spelling_of_either_harness"
+  ]
+}
