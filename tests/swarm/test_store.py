@@ -670,6 +670,19 @@ def test_agent_registry_and_sequence(store):
     assert store.agents("smoke") == []
 
 
+@pytest.mark.feature("forced-downscale")
+def test_expected_retirement_accepts_a_legacy_record_and_rejects_another_generation(store: RedisStore) -> None:
+    from dataclasses import replace
+
+    store.create(config())
+    agent = AgentRecord(name="engineer@a1b2c3-0001", lane="eng", task="t1", started_at=5)
+    store.put_agent("smoke", agent)
+    assert store.drop_agent("smoke", agent.name, expected=replace(agent, generation=1)) is False
+    assert store.agents("smoke") == [agent]
+    assert store.drop_agent("smoke", agent.name, expected=agent) is True
+    assert not store.agents("smoke")
+
+
 def test_history_rows_carry_the_execution_placement_of_the_ended_life(store):
     from dataclasses import asdict, replace
 
