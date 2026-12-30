@@ -5,6 +5,7 @@ from typing import Any, Protocol
 
 from scripts import seat_priority
 from scripts.hive import account_priority, hive_state
+from scripts.hub import seat_handover
 from scripts.inbox.store import DuplicateItem, InboxStore
 from scripts.swarm import expert_lineage
 from scripts.swarm.execution import TERMINAL_STATES
@@ -26,8 +27,8 @@ def _accounts(bucket: AccountBuckets, hives: list[str]) -> list[tuple[str, seat_
     keys = bucket.accounts(hives)
     state = bucket()
     return [
-        ("account", wait)
-        for entry in state.get_many(keys)
+        (f"account:{key}", wait)
+        for key, entry in zip(keys, state.get_many(keys))
         if entry is not None
         for wait in account_priority.waits(json.loads(entry.value))
     ]
@@ -96,8 +97,11 @@ def run(
     now: int,
     bucket: AccountBuckets,
     guard: Callable[[], bool],
+    safe: Callable[[str, AgentRecord], bool] | None = None,
 ) -> int:
     pending = [*seat_priority.pending(store.redis), *_accounts(bucket, hive_state.index(store.redis))]
+    if safe is not None:
+        seat_handover.recover(store, slugs, pending, now, bucket, guard, safe)
     due = now + POLL_MS
     for slug in slugs:
         if store.config(slug).state != "running":

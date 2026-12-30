@@ -39,6 +39,7 @@ class Wait:
     request: Request
     since: int
     reason: str
+    limit: int | None = None
 
 
 @dataclass(frozen=True)
@@ -94,11 +95,11 @@ def _read(commands: Commands, resource: str) -> tuple[Wait, ...]:
     waits: list[Wait] = []
     for raw in rows.values():
         row: dict[str, Any] = json.loads(raw)
-        waits.append(Wait(Request(**row["request"]), int(row["since"]), str(row["reason"])))
+        waits.append(Wait(Request(**row["request"]), int(row["since"]), str(row["reason"]), row.get("limit")))
     return tuple(waits)
 
 
-def _remember(commands: Commands, resource: str, request: Request, reason: str) -> None:
+def _remember(commands: Commands, resource: str, request: Request, reason: str, limit: int | None = None) -> None:
     if not request.applies_to(resource):
         index = owner_key(request.identity)
         if commands.hget(index, resource) == request.member:
@@ -108,8 +109,11 @@ def _remember(commands: Commands, resource: str, request: Request, reason: str) 
                 commands.delete(index)
         return
     previous = next((wait for wait in _read(commands, resource) if wait.request.identity == request.identity), None)
-    wait = Wait(request, previous.since if previous is not None else commands.now_ms(), reason)
-    commands.hset(key(resource), request.identity, json.dumps(asdict(wait)))
+    wait = Wait(request, previous.since if previous is not None else commands.now_ms(), reason, limit)
+    row = asdict(wait)
+    if limit is None:
+        row.pop("limit")
+    commands.hset(key(resource), request.identity, json.dumps(row))
     commands.hset(owner_key(request.identity), resource, request.member)
 
 
@@ -123,7 +127,7 @@ def remember(redis: StoreClient, resource: str, request: Request, reason: str) -
 def judge(commands: Commands, request: Request, room: Room, *, remember_wait: bool = True) -> Decision:
     result = decide(request, replace(room, waits=(*room.waits, *_read(commands, room.resource))))
     if not result.allowed and remember_wait:
-        _remember(commands, room.resource, request, result.reason)
+        _remember(commands, room.resource, request, result.reason, room.limit)
     return result
 
 

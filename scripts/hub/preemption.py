@@ -227,7 +227,10 @@ class Preemption:
         self._slots = _Slots()
         try:
             try:
-                self._notice_due = seat_recovery.run(self._store, slugs, now, self._slots, guard)
+                store = self._store
+                self._notice_due = seat_recovery.run(
+                    store, slugs, now, self._slots, guard, lambda slug, agent: _safe(store, slug, now, agent)
+                )
             except Exception:
                 print("hub: empty seat notification failed", file=sys.stderr)
                 traceback.print_exc()
