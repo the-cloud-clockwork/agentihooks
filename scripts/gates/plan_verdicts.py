@@ -15,7 +15,7 @@ from scripts.swarm import trace_plan
 
 KEY = "plan-verdict"
 KEPT_S = 30 * 24 * 3600
-JUDGED = ("planned", "inputs", "phase")
+JUDGED = ("planned", "inputs", "phase", "holder")
 
 
 def _store() -> Any:

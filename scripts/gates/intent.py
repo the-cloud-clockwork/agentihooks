@@ -3,6 +3,7 @@ intent gate refuses merge and done while that answer is fail, or pending for und
 
 import hashlib
 import json
+import os
 import posixpath
 import re
 import shlex
@@ -975,11 +976,34 @@ def _pull_judged(task: dict[str, Any]) -> bool:
     return bool(url) and not ledger_kinds.COMMIT_LINK.fullmatch(url)
 
 
-def _standing(state: Verdicts, task: str) -> dict[str, Any] | None:
-    """Return the verdict of ``task`` on this machine, a refused plan's only once no shared one replaces it."""
-    record: dict[str, Any] | None = state.read(task)
-    if record and record["verdict"] == FAIL and record.get("planned"):
-        return plan_verdicts.newest(state, task, record)
+def _same_holder(record: dict[str, Any], holder: str) -> bool:
+    return not record.get("holder") or record["holder"] == holder
+
+
+def _standing_task(slug: str, task_id: str) -> dict[str, Any]:
+    from scripts.swarm_ledger import storage
+
+    directory = Path(os.environ.get("LEDGER_DIR") or Path.home() / "development-ledger").expanduser()
+    try:
+        doc = storage.read_ledger(directory, slug, f"tasks/{task_id}") or {}
+    except (OSError, storage.Error):
+        return {}
+    return next((task for task in doc.get("tasks", []) if task.get("id") == task_id), {})
+
+
+def _standing(state: Verdicts, who: Who) -> dict[str, Any] | None:
+    record: dict[str, Any] | None = state.read(who.task)
+    if not record or record["verdict"] != FAIL or not record.get("planned"):
+        return record
+    record = plan_verdicts.newest(state, who.task, record)
+    if not record or record["verdict"] != FAIL:
+        return record
+    task = _standing_task(state.slug, who.task)
+    covered = _covered(task, record)
+    if not _same_holder(record, who.name) or _ruling_moved(record, task) or (covered and covered["at"] > record["at"]):
+        reason = f"standing intent verdict is stale; run agentihooks swarm {state.slug} trace-plan for a new judgement"
+        log.append(state.slug, log.Row.of(NAME, "count", who, reason=reason), state.home)
+        return None
     return record
 
 
@@ -1001,7 +1025,11 @@ def plan_check(
     inputs, ruled = _fingerprint(doc, task), _ruled(task)
     kept = [row for row in traced["pieces"] if row["kept"]]
     pieces = [row["what"] for row in kept]
-    if previous and (previous.get("inputs") != inputs or not _same_phase(previous, task)):
+    if previous and (
+        previous.get("inputs") != inputs
+        or not _same_phase(previous, task)
+        or not _same_holder(previous, task.get("claimed_by", ""))
+    ):
         previous = None
     rounds = intent_judge.carried(previous or {}, task)
     if previous and previous.get("planned") != traced["plan_hash"] and not previous.get("asked"):
@@ -1024,6 +1052,7 @@ def plan_check(
     fields = {
         "phase": task.get("phase"),
         "planned": traced["plan_hash"],
+        "holder": task.get("claimed_by", ""),
         "inputs": inputs,
         **_detail(answer),
         **({"ruled": ruled} if ruled is not None else {}),
@@ -1594,7 +1623,7 @@ class IntentGate:
     def _judge(self, call: Call, who: Who, state: Verdicts, mode: str) -> Decision:
         if not (who.pinned and who.task) or not any(map(_gated, simple_commands(call.command))):
             return Decision()
-        record = _standing(state, who.task)
+        record = _standing(state, who)
         pulls = Verdicts(state.slug, f"{NAME}-pulls", state.home)
         bound = pulls.read(who.task)
         call = self._resolve(call, bound or (record and record.get("split")))

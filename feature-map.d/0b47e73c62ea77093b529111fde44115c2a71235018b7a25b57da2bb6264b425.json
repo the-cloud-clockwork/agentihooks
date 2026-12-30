@@ -13,6 +13,7 @@
     "tests/gates/test_intent_standing_holder.py::test_a_successors_trace_asks_for_a_new_judgement_during_an_outage",
     "tests/gates/test_intent_standing_holder.py::test_a_ruling_does_not_restore_the_old_refusal_during_an_outage",
     "tests/gates/test_intent_standing_holder.py::test_an_unreadable_task_keeps_the_same_holders_refusal",
-    "tests/gates/test_intent_standing_holder.py::test_a_new_judgement_for_the_current_holder_can_refuse_again"
+    "tests/gates/test_intent_standing_holder.py::test_a_new_judgement_for_the_current_holder_can_refuse_again",
+    "tests/swarm/test_intent_standing_holder.py::test_the_fresh_check_detects_stale_reuse_and_an_unconditional_bypass"
   ]
 }
