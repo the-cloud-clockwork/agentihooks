@@ -136,10 +136,12 @@ def check(redis: StoreClient, request: Request, room: Room, *, dry_run: bool = F
     return step(redis, body, wait_keys(request, room.resource))
 
 
-def forget(redis: StoreClient, resource: str, member: str) -> None:
+def forget(redis: StoreClient, resource: str, member: str, *, expected_member: str = "") -> None:
     index = owner_key(member)
 
     def body(commands: Commands) -> None:
+        if expected_member and commands.hget(index, resource) != expected_member:
+            return
         commands.hdel(key(resource), member)
         commands.hdel(index, resource)
         if not commands.hgetall(index):
