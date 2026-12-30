@@ -101,11 +101,11 @@ class Projection:
         for pane in panes:
             tokens = pane.get("tokens", {})
             key = tokens.get("hive_agent")
+            if key is None and not tokens and not pane.get("agent"):
+                spares.append(pane)
+                continue
             if key is None:
-                if not tokens and not pane.get("agent"):
-                    spares.append(pane)
-                else:
-                    stale.append(pane["pane_id"])
+                stale.append(pane["pane_id"])
                 continue
             wanted = desired.get(key)
             if (
