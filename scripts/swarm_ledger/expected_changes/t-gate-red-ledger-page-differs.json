@@ -1,0 +1,15 @@
+{
+  "reviewed_by": ["standards-reader"],
+  "added": [
+    {
+      "selector": "#capacity-roles [data-lane=\"expert\"]",
+      "order": "Issue 17871, task t-panel-counts-experts-slaves: add one live count row per missing expert and slave class while preserving existing rows and counts.",
+      "matches": 1
+    },
+    {
+      "selector": "#capacity-roles [data-lane=\"slave\"]",
+      "order": "Issue 17871, task t-panel-counts-experts-slaves: add one live count row per missing expert and slave class while preserving existing rows and counts.",
+      "matches": 1
+    }
+  ]
+}
