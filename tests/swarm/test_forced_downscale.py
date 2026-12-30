@@ -276,7 +276,7 @@ def test_remote_preservation_requires_a_fresh_matching_host_receipt(monkeypatch:
 
     store, _, _ = seeded()
     agent = replace(store.agents_named(SLUG, ["engineer-4"])[0], execution_id="remote", generation=3)
-    report = {
+    report: dict[str, Any] = {
         "observed_at": NOW,
         "executions": {
             "remote": {
