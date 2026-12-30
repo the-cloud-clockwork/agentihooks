@@ -12,7 +12,7 @@ from scripts.events import factory
 from scripts.events.config import BusConfig
 from scripts.hive import admission as hive_admission
 from scripts.hive import placement, registry
-from scripts.hub import admission, admission_seats, lease
+from scripts.hub import admission, admission_seats, lease, seat_recovery
 from scripts.hub.registry import Reactor
 from scripts.swarm import (
     capacity,
@@ -194,14 +194,15 @@ class Preemption:
     ) -> None:
         self._store, self._ledger, self._clock = store, ledger, clock
         self._source = source
-        self._due = 0
+        self._due = self._notice_due = 0
+        self._slots = _Slots()
 
     def reactor(self) -> Reactor:
         return Reactor("preemption", "swarm.*.preemption.requested", lambda _: None, singleton=True, poll=self.poll)
 
     def poll(self, guard: Callable[[], bool] = lambda: True) -> None:
         now = self._clock()
-        if now < self._due or not guard():
+        if now < min(self._due, self._notice_due) or not guard():
             return
         if self._store is None:
             if BusConfig.from_environ().backend == "memory":
@@ -209,15 +210,28 @@ class Preemption:
             self._store = connect()
         if self._source is None:
             self._source = readiness.Source(self._store, self._ledger or LedgerClient(service=True))
-        for slug in self._source.slugs():
-            if not guard():
-                return
+        slugs = list(self._source.slugs())
+        self._slots = _Slots()
+        try:
             try:
-                self._preempt(slug, now)
+                self._notice_due = seat_recovery.run(self._store, slugs, now, self._slots, guard)
             except Exception:
-                print(f"hub: preemption swarm={slug} failed", file=sys.stderr)
+                print("hub: empty seat notification failed", file=sys.stderr)
                 traceback.print_exc()
-        self._due = now + INTERVAL_MS
+                self._notice_due = now + seat_recovery.POLL_MS
+            if now < self._due:
+                return
+            for slug in slugs:
+                if not guard():
+                    return
+                try:
+                    self._preempt(slug, now)
+                except Exception:
+                    print(f"hub: preemption swarm={slug} failed", file=sys.stderr)
+                    traceback.print_exc()
+            self._due = now + INTERVAL_MS
+        finally:
+            self._slots.close()
 
     def _preempt(self, slug: str, now: int) -> None:
         from scripts.swarm import tick
@@ -227,17 +241,13 @@ class Preemption:
             return
         doc = self._source.state(slug)
         rows = {task["id"]: task for task in doc["tasks"]}
-        slots = _Slots()
         seats = preempt.Seats(
             rows,
             tick._ended,
             tick._current_owner,
             tick.ready_in_order,
-            _placement(self._store, config, now, slots),
+            _placement(self._store, config, now, self._slots),
             tick.claim_view,
         )
-        try:
-            for action in tick.skip_refused(preempt.run, slug, config, self._store, doc, now, seats):
-                print(f"hub: preemption swarm={slug}: {action}", file=sys.stderr)
-        finally:
-            slots.close()
+        for action in tick.skip_refused(preempt.run, slug, config, self._store, doc, now, seats):
+            print(f"hub: preemption swarm={slug}: {action}", file=sys.stderr)

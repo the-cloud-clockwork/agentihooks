@@ -172,3 +172,19 @@ def forget_owner(redis: StoreClient, owner: str, *, member: str = "", known: tup
 
         if step(redis, body, (index, *(key(resource) for resource in resources))):
             return
+
+
+def waiting(redis: StoreClient, resource: str) -> tuple[Wait, ...]:
+    def body(commands: Commands) -> tuple[Wait, ...]:
+        return _read(commands, resource)
+
+    return step(redis, body, (key(resource),))
+
+
+def pending(redis: StoreClient) -> list[tuple[str, Wait]]:
+    prefix = key("")
+    return [
+        (found[len(prefix) :], wait)
+        for found in redis.scan_iter(match=key("*"))
+        for wait in waiting(redis, found[len(prefix) :])
+    ]
