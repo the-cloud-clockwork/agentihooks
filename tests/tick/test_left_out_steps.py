@@ -9,7 +9,8 @@ from typing import Any
 
 import pytest
 
-from scripts.tick import engine, pool, timing
+from scripts.swarm import timing
+from scripts.tick import engine, pool
 from scripts.tick.deadline import Deadline
 from scripts.tick.step import Context
 from scripts.tick.steps.tasks import WriteStep
