@@ -18,6 +18,7 @@ from tests.store_double import StoreDouble
 def test_live_successors_in_every_worker_lane_are_counted_once(monkeypatch: pytest.MonkeyPatch, lane: str) -> None:
     store = Mock()
     store.redis = StoreDouble()
+    store.key.side_effect = lambda slug, name: f"{slug}:{name}"
     known = AgentRecord("known", "eng", "task")
     store.slugs.return_value = ["mine"]
     store.agents.return_value = [
