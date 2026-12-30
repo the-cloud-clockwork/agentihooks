@@ -1,0 +1,10 @@
+{
+  "id": "hub-claim-request-waits",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "A record request above one second inside a hub claim logs its operation, originating and requesting thread identities, event loop queue, coroutine and return times, and named waits without payload values. Timely and unrelated requests stay silent; results, errors and cancellation are preserved.",
+  "seam": "Admission.admit through Records.get and its existing runner and message reply boundaries",
+  "tests": [
+    "tests/hub/test_claim_request_waits.py::test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_answer"
+  ]
+}
