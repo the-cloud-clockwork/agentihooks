@@ -1,0 +1,31 @@
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+
+@pytest.mark.skipif(not os.environ.get("PROOF_REPORT_DIR"), reason="Explicit CI diagnostic only")
+@pytest.mark.timeout(600)
+def test_fresh_hook_cost_replay() -> None:
+    from tests.performance.hook_cost_probe import replay
+
+    folder = Path(os.environ["PROOF_REPORT_DIR"]) / "hook-cost"
+    report = replay(folder)
+    assert report["events"]
+    expected = {
+        (target, event, concurrency, profiled)
+        for target in ("claude", "codex")
+        for event in report["events"]
+        for concurrency in (1, 20)
+        for profiled in (False, True)
+    }
+    actual = {(row["target"], row["event"], row["concurrency"], row["profiled"]) for row in report["runs"]}
+    assert actual == expected
+    assert all(row["cpu_seconds"] > 0 and row["wall_seconds"] > 0 for row in report["runs"])
+    assert all(row["exit_code"] == 0 for row in report["runs"]), report["failures"]
+    assert all(row["exit_code"] == 2 for row in report["refusals"]), report["refusals"]
+    assert len(report["refusals"]) == 4
+    assert (folder / "raw.json").is_file()
+    assert (folder / "table.md").is_file()
+    print(json.dumps(report["summary"], sort_keys=True))
