@@ -55,6 +55,7 @@ class Lineage:
     ended_at: int = 0
     note: str = ""
     workstation: bool = False
+    hive: str = ""
 
 
 def _read(raw: str) -> Lineage:
@@ -73,7 +74,14 @@ def _dump(lineage: Lineage, previous: str | None = None) -> str:
 
 
 def _start(
-    store: Any, slug: str, text: str, source: str, effort: str, starter: tuple[str, int], workstation: bool
+    store: Any,
+    slug: str,
+    text: str,
+    source: str,
+    effort: str,
+    starter: tuple[str, int],
+    workstation: bool,
+    hive: str = "",
 ) -> Lineage:
     """Save the mission text and open a running lineage for it; a malformed mission or another effort is refused."""
     found = expert_mission.problems(text)
@@ -94,6 +102,7 @@ def _start(
         started_by=by,
         started_at=at,
         workstation=workstation,
+        hive=hive,
     )
     with store.redis.pipeline() as pipe:
         pipe.hset(store.key(slug, MISSIONS), expert_mission.digest(text), text)
@@ -103,8 +112,8 @@ def _start(
     return lineage
 
 
-def start(store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int) -> Lineage:
-    return _start(store, slug, text, source, effort, (by, at), False)
+def start(store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int, *, hive: str = "") -> Lineage:
+    return _start(store, slug, text, source, effort, (by, at), False, hive)
 
 
 def start_workstation(store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int) -> Lineage:
@@ -119,7 +128,7 @@ def get(store: Any, slug: str, name: str) -> Lineage:
     return _read(raw)
 
 
-def mark_workstation(store: Any, slug: str, name: str) -> Lineage:
+def _mark_placement(store: Any, slug: str, name: str, workstation: bool, hive: str) -> Lineage:
     key = store.key(slug, LINEAGES)
 
     def write(pipe: Any) -> Lineage:
@@ -129,7 +138,7 @@ def mark_workstation(store: Any, slug: str, name: str) -> Lineage:
         found = _read(raw)
         if found.state != RUNNING:
             raise SwarmError(f"expert lineage {name} is {found.state}, not {RUNNING}")
-        changed = replace(found, workstation=True)
+        changed = replace(found, workstation=workstation, hive=hive)
         pipe.multi()
         pipe.hset(key, name, _dump(changed, raw))
         return changed
@@ -137,18 +146,33 @@ def mark_workstation(store: Any, slug: str, name: str) -> Lineage:
     return store.redis.transaction(write, key, value_from_callable=True)
 
 
+def mark_workstation(store: Any, slug: str, name: str) -> Lineage:
+    return _mark_placement(store, slug, name, True, "")
+
+
+def mark_hive(store: Any, slug: str, name: str, hive: str) -> Lineage:
+    if not hive:
+        raise SwarmError("an expert lineage hive must be named")
+    return _mark_placement(store, slug, name, False, hive)
+
+
 def placement_task(lineage: Lineage) -> dict[str, Any]:
-    return {"id": lineage.id, **({"workstation": True} if getattr(lineage, "workstation", False) else {})}
+    return {
+        "id": lineage.id,
+        **({"workstation": True} if getattr(lineage, "workstation", False) else {}),
+        **({"hive": lineage.hive} if getattr(lineage, "hive", "") else {}),
+    }
 
 
 def on_hive(store: Any, lineages: list[Lineage], hive: str) -> list[Lineage]:
-    if not any(getattr(lineage, "workstation", False) for lineage in lineages):
-        return lineages
+    matching = [lineage for lineage in lineages if not getattr(lineage, "hive", "") or lineage.hive == hive]
+    if not any(getattr(lineage, "workstation", False) for lineage in matching):
+        return matching
     from scripts.hive import placement, registry
     from scripts.swarm.commands import hive_id
 
     workstations = {each["id"] for each in placement.workstation_hives(registry.hives(store.redis), hive_id())}
-    return [lineage for lineage in lineages if not getattr(lineage, "workstation", False) or hive in workstations]
+    return [lineage for lineage in matching if not getattr(lineage, "workstation", False) or hive in workstations]
 
 
 def runs(store: Any, slug: str, name: str) -> bool:

@@ -43,13 +43,17 @@ def register(sub: Any) -> None:
     start = actions.add_parser("start")
     start.add_argument("mission")
     start.add_argument("--effort", default=expert_launch.DEFAULT_EFFORT)
-    start.add_argument("--workstation", action="store_true")
+    placement = start.add_mutually_exclusive_group()
+    placement.add_argument("--workstation", action="store_true")
+    placement.add_argument("--hive", default="")
     start.add_argument("--handoff", default="")
     start.add_argument("--from", dest="source", default="")
     start.set_defaults(handler=cmd_start)
     update = actions.add_parser("set")
     update.add_argument("lineage")
-    update.add_argument("--workstation", action="store_true", required=True)
+    placement = update.add_mutually_exclusive_group(required=True)
+    placement.add_argument("--workstation", action="store_true")
+    placement.add_argument("--hive", default="")
     update.set_defaults(handler=cmd_set)
     status = actions.add_parser("status")
     status.add_argument("lineage", nargs="?", default="")
@@ -78,7 +82,12 @@ def cmd_template(store: Any, args: argparse.Namespace) -> None:
 def cmd_set(store: Any, args: argparse.Namespace) -> None:
     store.config(args.slug)
     _starter(store, args.slug)
-    print(json.dumps(asdict(expert_lineage.mark_workstation(store, args.slug, args.lineage))))
+    lineage = (
+        expert_lineage.mark_hive(store, args.slug, args.lineage, args.hive)
+        if getattr(args, "hive", "")
+        else expert_lineage.mark_workstation(store, args.slug, args.lineage)
+    )
+    print(json.dumps(asdict(lineage)))
 
 
 def cmd_start(store: Any, args: argparse.Namespace) -> None:
@@ -89,8 +98,11 @@ def cmd_start(store: Any, args: argparse.Namespace) -> None:
     path, text = _document(args.mission, "mission")
     handed = _start_handoff(store, args)
     at = now_ms()
-    start = expert_lineage.start_workstation if args.workstation else expert_lineage.start
-    lineage = start(store, args.slug, text, str(path), args.effort, by, at)
+    if hive := getattr(args, "hive", ""):
+        lineage = expert_lineage.start(store, args.slug, text, str(path), args.effort, by, at, hive=hive)
+    else:
+        start = expert_lineage.start_workstation if args.workstation else expert_lineage.start
+        lineage = start(store, args.slug, text, str(path), args.effort, by, at)
     if handed:
         author = AgentRecord(args.source or by, "", lineage.id, seat=lineage.seat)
         expert_seat.keep_handoff(store, args.slug, lineage, author, handoff_expert.SEED, handed, at)
