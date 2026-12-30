@@ -31,6 +31,7 @@ class Successor:
     budgets: tuple[Budget, ...] = ()
     receipts: dict[tuple[str, str], tuple[str | None, int]] = field(default_factory=dict, compare=False)
     priority: seat_priority.Request | None = field(default=None, kw_only=True)
+    remember_wait: bool = field(default=True, kw_only=True)
 
     @property
     def identity(self) -> seat_priority.Request:
@@ -200,7 +201,7 @@ def claim_successor(store: RedisStore, request: Successor, *, dry_run: bool = Fa
                     store.redis,
                     request.identity,
                     seat_priority.Room(resource, request.maximum, len(names)),
-                    dry_run=dry_run,
+                    dry_run=dry_run or not request.remember_wait,
                 )
                 if not decision.allowed:
                     return max(request.maximum, len(names))
