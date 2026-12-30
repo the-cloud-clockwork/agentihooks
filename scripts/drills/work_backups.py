@@ -67,6 +67,7 @@ def frames(path: Path) -> Iterator[tuple[dict[str, Any], bytes]]:
     prefix = f"$KV.{BUCKET}."
     with gzip.open(path, "rb") as source:
         opened = False
+        last = 0
         while line := source.readline():
             head = json.loads(line)
             size = head.get("n")
@@ -79,6 +80,8 @@ def frames(path: Path) -> Iterator[tuple[dict[str, Any], bytes]]:
             elif "end" in head:
                 if not opened or head["end"] != BUCKET or size:
                     raise ValueError("invalid records end")
+                if type(head.get("cut")) is not int or head["cut"] < last:
+                    raise ValueError("invalid records end sequence")
                 return
             elif not opened or not head.get("s", "").startswith(prefix):
                 raise ValueError("unexpected or login record")
@@ -86,6 +89,9 @@ def frames(path: Path) -> Iterator[tuple[dict[str, Any], bytes]]:
             if len(body) != size:
                 raise ValueError("records frame cut short")
             if "s" in head:
+                if type(head.get("q")) is not int or head["q"] <= 0:
+                    raise ValueError("invalid records sequence")
+                last = max(last, head["q"])
                 yield head, body
     raise ValueError("incomplete records set: missing end")
 
@@ -95,6 +101,7 @@ class StoredRecords:
         if index is not None:
             with index.open("xb"):
                 pass
+        self.latest_ms = 0
         self.db = sqlite3.connect(":memory:" if index is None else index)
         self.db.execute("PRAGMA journal_mode=OFF")
         self.db.execute("PRAGMA cache_size=-8192")
@@ -103,11 +110,13 @@ class StoredRecords:
         try:
             with self.db:
                 for head, body in frames(path):
+                    changed = milliseconds(head.get("t"))
+                    self.latest_ms = max(self.latest_ms, changed or 0)
                     value = None if head.get("h", {}).get("KV-Operation") in {"DEL", "PURGE"} else body
                     self.db.execute(
                         "INSERT INTO frames VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET "
                         "q=excluded.q, changed=excluded.changed, value=excluded.value WHERE excluded.q > frames.q",
-                        (head["s"].removeprefix(prefix), head["q"], milliseconds(head.get("t")), value),
+                        (head["s"].removeprefix(prefix), head["q"], changed, value),
                     )
         except BaseException:
             self.db.close()
@@ -178,6 +187,8 @@ class RecordsSet:
     def __init__(self, path: Path, *, index: Path | None = None) -> None:
         self.interval = set_interval(path)
         self.source = StoredRecords(path, index)
+        bound = max(self.interval["started_ms"], self.source.latest_ms)
+        self.interval["cut_ms"] = bound if bound <= self.interval["ended_ms"] else self.interval["started_ms"]
         self.now = self.interval["ended_ms"]
         self.read_keys: set[str] = set()
         self.validated: set[str] = set()

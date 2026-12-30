@@ -164,7 +164,7 @@ def observation_cutoff(before: Record, after: Record) -> tuple[int, int] | None:
         required = {"records", "bus", *(f"ledger:{swarm}" for swarm in snapshot["swarms"])}
         if not isinstance(raw, dict) or not required <= raw.keys():
             raise ValueError("mixed snapshot observation times are missing")
-        observations = cast(dict[str, Record], raw)
+        observations = cast(dict[str, Any], raw)
         for value in observations.values():
             if not isinstance(value, dict):
                 raise ValueError("invalid observation time interval")
@@ -172,7 +172,11 @@ def observation_cutoff(before: Record, after: Record) -> tuple[int, int] | None:
             start, end = interval.get("started_ms"), interval.get("ended_ms")
             if type(start) is not int or type(end) is not int or start <= 0 or end < start:
                 raise ValueError("invalid observation time interval")
-        cutoffs.append(min(observations["records"]["ended_ms"], observations["bus"]["ended_ms"]))
+        record = observations["records"]
+        cut = record.get("cut_ms", record["ended_ms"])
+        if type(cut) is not int or not record["started_ms"] <= cut <= record["ended_ms"]:
+            raise ValueError("invalid records source cut time")
+        cutoffs.append(min(cut, observations["bus"]["started_ms"]))
     return cutoffs[0], cutoffs[1]
 
 
