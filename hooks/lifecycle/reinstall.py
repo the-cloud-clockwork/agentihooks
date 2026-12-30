@@ -266,7 +266,12 @@ def run_sweep(python: str, root: Path, repos: list[Path], notify: str) -> list[O
         outcome = Outcome(repo, decision, decision is Decision.REINSTALL and fast_forward(repo))
         _count_failures(notified, tell, outcome)
         outcomes.append(outcome)
-    init = reinstall_once(python, root, any(outcome.forwarded for outcome in outcomes))
+    refreshed = refresh_packages(python, repos)
+    init = (
+        False
+        if refreshed is False
+        else reinstall_once(python, root, bool(refreshed) or any(outcome.forwarded for outcome in outcomes))
+    )
     if init is False:
         _notify_once(notified, tell, INIT_KEY, "failed", INIT_FAILED)
     elif init:
@@ -274,6 +279,18 @@ def run_sweep(python: str, root: Path, repos: list[Path], notify: str) -> list[O
     save_notified(notified)
     log_run(outcomes, init)
     return outcomes
+
+
+def refresh_packages(python: str, repos: list[Path]) -> bool | None:
+    from hooks.config import AGENTIHOOKS_HOME
+    from scripts import workspace_packages
+
+    try:
+        changed = workspace_packages.refresh(python, repos, AGENTIHOOKS_HOME / "workspace-packages.json")
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+        _succeeded("workspace package records", subprocess.CompletedProcess([], 1, "", str(exc)))
+        return False
+    return True if changed else None
 
 
 def _notify_once(notified: dict[str, str], tell: Callable[[str], bool], key: str, state: str, text: str) -> None:
