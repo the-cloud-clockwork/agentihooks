@@ -29,7 +29,7 @@ from scripts.hive.registry import KEPT_SLOTS_MS
 from scripts.hub import admission_keys, admission_seats, branch_heads, lease, release
 from scripts.hub.admission_keys import CLAIM_REFUSED, REFUSAL_HOLD
 from scripts.hub.admission_keys import claiming as claiming_key
-from scripts.inbox import store_calls
+from scripts.inbox import record_waits, store_calls
 from scripts.inbox.record_step import Moved, as_one
 from scripts.routing import master_account
 from scripts.swarm import admission_view, agent_lists, effort_range, offer_quota, readiness, successor_fill
@@ -919,6 +919,7 @@ class Admission:
         room: int = hive[placement.FIRST_ROOM if placement.first(expert_launch.LANE, hive) else "room"]
         return room
 
+    @record_waits.claiming()
     def _claim(
         self,
         slug: str,

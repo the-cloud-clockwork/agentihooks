@@ -41,6 +41,7 @@ def test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_an
         return SimpleNamespace(data=b"private-record-value", headers=None, seq=7)
 
     def run(coro: Coroutine[Any, Any, Any]) -> Any:
+        assert coro.__qualname__ == "Records._last_all"
         now[0] += 0.25
         if case == "rejected":
             coro.close()

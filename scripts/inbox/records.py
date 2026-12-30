@@ -28,7 +28,7 @@ from scripts.events import nats_batch, nats_payload, nats_replicas, nkey
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.nats import publishes
 from scripts.events.record_names import CHECKS, token
-from scripts.inbox import store_calls
+from scripts.inbox import record_waits, store_calls
 
 ATTEMPTS = 8
 BATCH_LIMIT = 1000
@@ -264,7 +264,7 @@ class Records:
         since = time.monotonic()
         try:
             with store_calls.request():
-                return (self._run_call or self._bus._loop.run)(call)
+                return record_waits.run(call, self._run_call or self._bus._loop.run)
         except BusTimeout as error:
             self._name_refusal(since, error)
             raise
@@ -334,7 +334,8 @@ class Records:
 
     async def _from_leader(self, keys: list[str]) -> list[nats_batch.Last | None]:
         """The last message of each key as the stream's leader holds it, one request a key."""
-        return await nats_batch.one_by_one(self._bus._js, self._stream, [self._prefix + key for key in keys])
+        with store_calls.part("leader_reply"):
+            return await nats_batch.one_by_one(self._bus._js, self._stream, [self._prefix + key for key in keys])
 
     async def _by_name(self, names: list[str]) -> dict[str, nats_batch.Last]:
         """The last message of each of the subjects names, read without a consumer. A page of them counts only from a
@@ -407,10 +408,11 @@ class Records:
         places = 1 if isinstance(subjects, Few) else ROOM // ANSWERS
         free, turn = nats_batch.room(nc, "answers", ROOM), nats_batch.room(nc, "answers turn", 1)
         try:
-            async with turn:
-                while held < places:
-                    await free.acquire()
-                    held += 1
+            with store_calls.part("answer_room"):
+                async with turn:
+                    while held < places:
+                        await free.acquire()
+                        held += 1
             return await self._answer(subjects, **start)
         finally:
             for _ in range(held):
@@ -427,7 +429,8 @@ class Records:
             await nc.publish(direct, asked, reply=answers.subject)
             sent = 0
             while True:
-                message = await answers.next_msg(timeout=COMMIT_S)
+                with store_calls.part("answer_reply"):
+                    message = await answers.next_msg(timeout=COMMIT_S)
                 headers: dict[str, str] = message.headers or {}
                 status = headers.get("Status")
                 if status not in (None, END_OF_BATCH):

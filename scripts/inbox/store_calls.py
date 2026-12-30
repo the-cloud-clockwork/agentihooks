@@ -8,6 +8,8 @@ from contextvars import ContextVar
 from functools import wraps
 from threading import Lock, get_ident
 
+from scripts.inbox import record_waits
+
 
 class Count:
     """The requests made and the seconds waited on them since it was opened; each also counts in the one around it.
@@ -121,5 +123,7 @@ def part(name: str) -> Generator[None, None, None]:
     try:
         yield
     finally:
+        seconds = time.perf_counter() - since
         if (count := CURRENT.get()) is not None:
-            count.named(name, time.perf_counter() - since)
+            count.named(name, seconds)
+        record_waits.waited(name, seconds)
