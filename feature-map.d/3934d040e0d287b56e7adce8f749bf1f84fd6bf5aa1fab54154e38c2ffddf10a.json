@@ -10,6 +10,8 @@
     "tests/test_mcp_prompts.py::test_workflow_arguments_are_validated",
     "tests/test_mcp_prompts.py::test_workflows_keep_callers_separate",
     "tests/test_mcp_prompts.py::test_release_requires_repository_release_instructions",
+    "tests/test_mcp_prompts.py::test_release_uses_the_header_helpers_actual_working_directory",
+    "tests/test_mcp_prompts.py::test_release_without_a_caller_directory_reports_the_missing_context",
     "tests/test_mcp_prompts.py::test_workflow_builders_return_prompt_results",
     "tests/feature_checks/test_mcp_operator_workflows.py::test_workflow_check_is_registered_and_passes",
     "tests/feature_checks/test_mcp_operator_workflows.py::test_workflow_check_refuses_removed_behavior"

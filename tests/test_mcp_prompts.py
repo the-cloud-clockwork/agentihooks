@@ -174,6 +174,50 @@ async def test_workflows_keep_callers_separate(tmp_path: Path) -> None:
     assert "second delivery doctrine." in prompt_text(results[1]) and "first" not in prompt_text(results[1])
 
 
+@pytest.mark.parametrize("inherited_folder", [None, "stale"])
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_release_uses_the_header_helpers_actual_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited_folder: str | None
+) -> None:
+    from hooks.mcp import build_server
+    from hooks.mcp.__main__ import caller_headers
+    from scripts import local_secret
+
+    home = workflow_home(tmp_path / "home")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "CLAUDE.md").write_text("# Repository\n## Release dance\npublish caller repository\n")
+    stale = tmp_path / "stale"
+    stale.mkdir()
+    (stale / "CLAUDE.md").write_text("# Another repository\n")
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    if inherited_folder is None:
+        monkeypatch.delenv("PWD", raising=False)
+    else:
+        monkeypatch.setenv("PWD", str(stale))
+    monkeypatch.setattr(local_secret, "carried", lambda port: {})
+    headers = caller_headers()
+    async with caller(build_server(["doctrine", "disclosure"]), home, sent=headers) as client:
+        result = await client.get_prompt("release_dance")
+    assert "publish caller repository" in prompt_text(result)
+    assert headers[_session.header("PWD")] == str(repo)
+
+
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_release_without_a_caller_directory_reports_the_missing_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.mcp import build_server
+
+    home = workflow_home(tmp_path / "home")
+    (tmp_path / "CLAUDE.md").write_text("## Release dance\nnever use the server repository\n")
+    monkeypatch.chdir(tmp_path)
+    async with caller(build_server(["doctrine", "disclosure"]), home) as client:
+        with pytest.raises(Exception, match="cannot tell which folder the caller works in"):
+            await client.get_prompt("release_dance")
+
+
 @pytest.mark.feature("mcp-operator-workflows")
 async def test_release_requires_repository_release_instructions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
