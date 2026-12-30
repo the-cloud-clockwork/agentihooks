@@ -20,6 +20,7 @@
     "tests/hive/test_account_priority.py::test_a_native_successor_preserves_the_managed_tasks_account_owner",
     "tests/hive/test_account_priority.py::test_native_slot_and_account_requests_share_the_managed_task_owner",
     "tests/hive/test_account_priority.py::test_native_retries_with_new_execution_tokens_clear_the_same_actor_wait",
-    "tests/hive/test_account_priority.py::test_late_account_seating_cannot_clear_a_newer_successors_wait"
+    "tests/hive/test_account_priority.py::test_late_account_seating_cannot_clear_a_newer_successors_wait",
+    "tests/hive/test_account_priority.py::test_a_seated_successor_releases_its_predecessors_account_wait"
   ]
 }
