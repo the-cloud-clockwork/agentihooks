@@ -84,6 +84,13 @@ def task_scoped(path: str, query: dict[str, Any]) -> dict[str, Any]:
 
 
 def ledger_get(handler: object, services: Services, slug: str, path: str) -> dict | None:
+    if path.startswith("diagnostics/"):
+        from .diagnostics import read
+
+        if urlsplit(handler.path).query or not re.fullmatch(r"diagnostics/store/[^/]+/[^/]+", path):
+            raise APIError(400, "schema_invalid", "Invalid diagnostic read")
+        _, _, bucket, key = path.split("/")
+        return read(slug, bucket, key)
     query: dict[str, Any] = task_scoped(path, pagination(handler.path))
     if path.startswith("sections/"):
         return section_read(services, slug, path.removeprefix("sections/"), query)
