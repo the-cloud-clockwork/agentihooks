@@ -279,7 +279,15 @@ def _watch_paths(members: dict[Path, tuple[Path, ...]]) -> tuple[Path, ...]:
         dict.fromkeys(
             path
             for layer in layers
-            for name in ("doctrine.yaml", "manifestos", "templates", "skills", "rules", ".claude/skills", ".claude/rules")
+            for name in (
+                "doctrine.yaml",
+                "manifestos",
+                "templates",
+                "skills",
+                "rules",
+                ".claude/skills",
+                ".claude/rules",
+            )
             if (path := layer / name).exists()
         )
     )
