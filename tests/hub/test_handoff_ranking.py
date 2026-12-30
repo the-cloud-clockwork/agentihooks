@@ -239,3 +239,64 @@ def test_ranking_import_accepts_an_injected_readiness_source(monkeypatch: pytest
     monkeypatch.setattr(readiness, "Source", lambda: None)
     loaded = runpy.run_module("scripts.hub.handoff_ranking")
     assert loaded["HandoffRanking"]().reactor().name == "handoff-ranking"
+
+
+@pytest.mark.parametrize("producer", ["hub", "tick"])
+def test_an_ordered_focused_worker_precedes_older_handoffs(rig: SimpleNamespace, producer: str) -> None:
+    rig.store.update(SLUG, max_agents=4)
+    waiting_handoffs(rig, 2)
+    rig.found["tasks"][0]["ordered"] = {"at": 6_000}
+    rig.found["freezes"] = [{"verb": "focus", "target": "lane:eng", "by": "operator", "at": 1}]
+    if producer == "hub":
+        ranker(rig).poll()
+    else:
+        swarm_priority.refresh(rig.store, rig.admitter.source.snapshot(SLUG), 7_000)
+
+    kept = json.loads(rig.store.redis.get(rig.store.key(SLUG, swarm_priority.READY)))["tasks"]
+    assert [row["task"] for row in kept] == ["t1", "h000", "h001"]
+    assert rig.admitter.admit(SLUG, ask()).get("held") is None
+
+
+def test_a_handoff_waits_for_ordered_focused_work_after_the_class_decision(rig: SimpleNamespace) -> None:
+    from scripts import seat_priority
+
+    rig.store.update(SLUG, max_agents=1)
+    waiting_handoffs(rig, 1)
+    rig.found["tasks"][0]["ordered"] = {"at": 6_000}
+    rig.found["freezes"] = [{"verb": "focus", "target": "lane:eng", "by": "operator", "at": 1}]
+    ranker(rig).poll()
+    worker = seat_priority.Request("worker", "eng")
+    assert swarm_priority.hold(rig.store, SLUG, worker, 7_000, "h000") == "place kept for ordered focused task t1"
+    expert = seat_priority.Request("expert", "expert")
+    assert swarm_priority.hold(rig.store, SLUG, expert, 7_000, "expert") == ""
+    seat_priority.remember(rig.store.redis, f"swarm:{SLUG}", expert, "expert awaiting a place")
+    assert "waiting expert" in swarm_priority.hold(rig.store, SLUG, worker, 7_000, "t1")
+    rig.store.update(SLUG, max_agents=2)
+    assert swarm_priority.hold(rig.store, SLUG, worker, 7_000, "t1") == ""
+
+
+@pytest.mark.parametrize("missing", ["order", "focus"])
+def test_a_worker_needs_both_an_order_and_focus_to_precede_handoffs(rig: SimpleNamespace, missing: str) -> None:
+    rig.store.update(SLUG, max_agents=4)
+    waiting_handoffs(rig, 2)
+    if missing != "order":
+        rig.found["tasks"][0]["ordered"] = {"at": 6_000}
+    if missing != "focus":
+        rig.found["freezes"] = [{"verb": "focus", "target": "lane:eng", "by": "operator", "at": 1}]
+    ranker(rig).poll()
+
+    kept = json.loads(rig.store.redis.get(rig.store.key(SLUG, swarm_priority.READY)))["tasks"]
+    assert [row["task"] for row in kept] == ["h000", "h001"]
+    assert rig.admitter.admit(SLUG, ask()) == {"held": "place kept for waiting handoff h000"}
+
+
+@pytest.mark.parametrize("state", ["done", "claimed"])
+def test_unavailable_ordered_focused_work_does_not_displace_a_waiting_handoff(rig: SimpleNamespace, state: str) -> None:
+    rig.store.update(SLUG, max_agents=4)
+    waiting_handoffs(rig, 1)
+    rig.found["tasks"][0].update(ordered={"at": 6_000}, state=state)
+    rig.found["freezes"] = [{"verb": "focus", "target": "lane:eng", "by": "operator", "at": 1}]
+    ranker(rig).poll()
+
+    kept = json.loads(rig.store.redis.get(rig.store.key(SLUG, swarm_priority.READY)))["tasks"]
+    assert [row["task"] for row in kept] == ["h000"]
