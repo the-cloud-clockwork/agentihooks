@@ -30,9 +30,9 @@ def address(environ: Mapping[str, str] = os.environ) -> str:
         return ""
     if HOSTED_ENV in environ or environ is not os.environ:
         return environ.get(HOSTED_ENV, "").strip().rstrip("/")
-    from scripts.targets import get_adapter
+    from scripts.claude_config import claude_home
 
-    path = get_adapter("claude").home() / "settings.json"
+    path = claude_home(environ) / "settings.json"
     try:
         settings = json.loads(path.read_text())
     except FileNotFoundError:
