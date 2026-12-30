@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from hooks import config
 from hooks.context import guards_registry, tool_matcher
-from hooks.doctrine import budget, cite, slicer
+from hooks.doctrine import budget, slicer
 from hooks.doctrine.layers import PACKAGE_FEATURES_DIR, Layer
 from hooks.doctrine.schema import Doctrine, DoctrineError, Section
 
@@ -27,6 +27,7 @@ CITED = re.compile(
     r"(?:\s*(?:,|and|or|to)\s*§\s*\d+(?:\.\d+)*)*"
 )
 CITED_NUMBER = re.compile(r"§\s*(\d+(?:\.\d+)*)")
+DEFAULT = "Development Manifesto"
 
 
 @dataclass(frozen=True)
@@ -273,25 +274,21 @@ def _templates(doctrine: Doctrine) -> Iterator[Finding]:
 
 
 def _ambiguity(title: str, number: str, held: Catalogue) -> str:
-    """Why a citation names no single document, or nothing."""
+    """Why a citation names no single document, or nothing; one with no document is read as the default's."""
     from scripts.profiles import doctrine as profiles
 
     if title.startswith("`"):
         return ""
-    if not title:
-        try:
-            cite.resolve(f"§{number}")
-        except cite.Ambiguous:
-            return f"cites §{number} with no document; name the document"
-    words = title.split()
+    named = title or DEFAULT
+    words = named.split()
     phrases = [" ".join(words[start:]) for start in range(len(words))]
-    cited = next((phrase for phrase in phrases if profiles.citation_alias(phrase) in held.aliases), title)
+    cited = next((phrase for phrase in phrases if profiles.citation_alias(phrase) in held.aliases), named)
     try:
         profiles.resolve(f"{cited} §{number}", held.ids, held.aliases)
     except profiles.AmbiguousCitation as exc:
         return f"has an {exc}"
     except DoctrineError:
-        return ""
+        return "" if title else f"cites §{number}, which the {DEFAULT} does not hold"
     return ""
 
 

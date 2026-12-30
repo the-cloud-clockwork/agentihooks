@@ -2,7 +2,7 @@
   "id": "doctrine-drift-gate",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-4",
-  "behaviour": "The drift gate answers no finding for clean layers and one finding of its own kind for a section id or title no heading holds, a trigger, path glob or content pattern that does not compile, a guard no layer has, a digest, output or instructions text over its budget, a missing front door skill or template, 240 or more characters that stand both in a start output and in a section on demand, digests exempt, and a citation in a profile that names no document or two.",
+  "behaviour": "The drift gate answers no finding for clean layers and one finding of its own kind for a section id or title no heading holds, a trigger, path glob or content pattern that does not compile, a guard no layer has, a digest, output or instructions text over its budget, a missing front door skill or template, 240 or more characters that stand both in a start output and in a section on demand, digests exempt, and a citation in a profile that two documents answer; a paragraph cited there with no document is read as the Development Manifesto's and is a finding only where that manifesto does not hold it.",
   "seam": "hooks.doctrine.gate.check over hooks.doctrine.loader.load, and hooks.context.guards_registry",
   "tests": [
     "tests/doctrine/test_gate.py::test_a_clean_set_of_layers_gives_no_finding",
