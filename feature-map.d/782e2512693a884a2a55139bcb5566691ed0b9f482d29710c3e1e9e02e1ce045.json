@@ -1,0 +1,12 @@
+{
+  "id": "profile-disclosure-rule-without-front-matter",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-short-start-reads-before-answering",
+  "behaviour": "A profile with disclosure names under bare the rules whose front matter says nothing the rule's body does not say. The start of a home rendered for that profile carries such a rule without its front matter; a path rule so named keeps its paths lines in a front matter block of their own. A rule no profile names stands in the start whole, as before, and the document kept on demand reads back byte equal to its file either way. The harness reads priority, description, alwaysApply and globs from the rule file, so the agent read them a second time above the rule: 11 blocks and 1,366 characters on the anton start, which stood 67 tokens under its bar of 70,000 on 30 December 2026, by the front door's yes of that day.",
+  "seam": "the CLAUDE.md of a home rendered by render.render_claude for a profile whose disclosure names rules under bare and for one that names none, and scripts.profiles.doctrine.read of the named rules from that home",
+  "semgrep_rule": "feature-profile-disclosure-rule-without-front-matter",
+  "tests": [
+    "tests/profiles/test_disclosure.py::test_a_rule_the_profile_names_stands_in_the_start_without_its_front_matter",
+    "tests/profiles/test_disclosure.py::test_a_rule_no_profile_names_keeps_its_front_matter_in_the_start"
+  ]
+}

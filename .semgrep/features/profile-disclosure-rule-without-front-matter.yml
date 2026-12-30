@@ -1,0 +1,19 @@
+rules:
+  - id: feature-profile-disclosure-rule-without-front-matter
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A rule a profile names under disclosure bare stands in the start without its front matter, a path
+      rule keeping its paths; plan writes every document of the start through _placed, which makes that
+      cut. Do not write doc.text into the start directly: the front matter of the named rules comes back,
+      about 750 characters on the anton start, which has 67 tokens of room under 70,000, counted on
+      2026-12-30.
+    patterns:
+      - pattern-inside: |
+          def plan(...):
+              ...
+      - pattern: $DOC.text.strip()
+    paths:
+      include:
+        - /scripts/profiles/doctrine.py
+        - profile-disclosure-rule-without-front-matter.test.py

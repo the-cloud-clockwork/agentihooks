@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.profiles.doctrine_world import MANIFESTO, PYTHON_RULE, SHARED, disclose
+from tests.profiles.doctrine_world import CREDENTIAL_RULE, MANIFESTO, PYTHON_RULE, SHARED, disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.test_profile_render import _commit, _write
 from tests.test_profile_render import world as world
@@ -183,6 +183,35 @@ def test_crlf_rules_stay_inline_and_sections_keep_source_bytes(doctrine_world: d
     assert b"PYTHON RULE MARKER" in (home / "CLAUDE.md").read_bytes()
     assert doctrine.read(home, "rule/python-files").encode() == rule
     assert doctrine.read(home, "ci#2.1") == TWO_ONE.replace("\n", "\r\n")
+
+
+@pytest.mark.feature("profile-disclosure-rule-without-front-matter")
+def test_a_rule_the_profile_names_stands_in_the_start_without_its_front_matter(
+    doctrine_world: dict[str, Path],
+) -> None:
+    from scripts.profiles import doctrine, render
+
+    profiles = doctrine_world["profiles"]
+    disclose(profiles)
+    manifest = profiles / "dc-base" / "profile.yml"
+    manifest.write_text(manifest.read_text() + "  bare: [rule/credentials, rule/python-files]\n")
+    _commit(profiles.parent, "bare")
+    home = render.render_claude("engineer")
+    assert home is not None
+    persona = (home / "CLAUDE.md").read_text()
+    assert "<!-- doctrine: rule/credentials -->\n# Credential Files\n\nCREDENTIAL MARKER" in persona
+    assert '<!-- rule: rule/python-files -->\n---\npaths:\n  - "**/*.py"\n---\n\nPYTHON RULE MARKER' in persona
+    assert "description: Credential files stay closed" not in persona
+    assert "description: Rules for Python files" not in persona
+    assert doctrine.read(home, "rule/credentials") == CREDENTIAL_RULE
+    assert doctrine.read(home, "rule/python-files") == PYTHON_RULE
+
+
+@pytest.mark.feature("profile-disclosure-rule-without-front-matter")
+def test_a_rule_no_profile_names_keeps_its_front_matter_in_the_start(disclosed: Path) -> None:
+    persona = (disclosed / "CLAUDE.md").read_text()
+    assert f"<!-- doctrine: rule/credentials -->\n{CREDENTIAL_RULE.strip()}" in persona
+    assert f"<!-- rule: rule/python-files -->\n{PYTHON_RULE.strip()}" in persona
 
 
 @pytest.mark.feature("profile-disclosure-manifesto-sections")
