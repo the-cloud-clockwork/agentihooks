@@ -1,3 +1,5 @@
+import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -10,7 +12,13 @@ RELOAD = "secret.reloader.stakater.com/reload"
 
 @pytest.mark.feature("swarm-record-grants")
 @pytest.mark.parametrize("sources", ["none", "controller", "shared"])
-def test_the_controller_reloads_every_consumed_secret_once(sources: str) -> None:
+def test_the_controller_reloads_every_consumed_secret_once(
+    sources: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    helm = shutil.which("helm")
+    assert helm is not None
+    shutil.copy2(helm, tmp_path / "helm")
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     settings: dict[str, str] = {}
     required: set[str] = set()
     if sources != "none":
