@@ -50,7 +50,7 @@ def test_a_pass_past_its_lane_names_each_watch_it_left_out_and_no_other_step(
     store = Store()
     with recording(store), pool.running(critical_s=0.0):
         engine.run_group("planted", context(), [named(name) for name in (*WATCHED, "size pass")])
-    rows = {row["step"]: row for row in store.records()}
+    rows = {row["step"]: row for key, row in store.redis.rows if key == store.key(SWARM, "tick:records")}
     assert left_out(capsys) == [
         {
             "event": "swarm_tick_step_left_out",
