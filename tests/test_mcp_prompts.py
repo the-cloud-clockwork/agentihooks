@@ -202,6 +202,7 @@ async def test_release_uses_the_header_helpers_actual_working_directory(
         result = await client.get_prompt("release_dance")
     assert "publish caller repository" in prompt_text(result)
     assert headers[_session.header("PWD")] == str(repo)
+    assert headers["x-agentihooks-helper-pwd"] == str(repo)
 
 
 @pytest.mark.parametrize("directory", [None, "${PWD:-}"])
@@ -231,6 +232,61 @@ async def test_release_requires_repository_release_instructions(
         assert "release_dance" in {prompt.name for prompt in await client.list_prompts()}
         with pytest.raises(Exception, match="(?i)(release|CLAUDE)"):
             await client.get_prompt("release_dance")
+
+
+@pytest.mark.parametrize("has_file", [False, True])
+@pytest.mark.parametrize("helper_directory", [None, "same", "different"])
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_release_error_identifies_the_read_file_and_directory_source(
+    tmp_path: Path, has_file: bool, helper_directory: str | None
+) -> None:
+    from hooks.mcp import build_server
+
+    repo = tmp_path / "repository"
+    repo.mkdir()
+    file = repo / "CLAUDE.md"
+    if has_file:
+        file.write_text("# Repository without release instructions\n")
+    sent = {_session.header("PWD"): str(repo)}
+    helper = repo if helper_directory == "same" else tmp_path / "helper repository"
+    if helper_directory is not None:
+        sent["x-agentihooks-helper-pwd"] = str(helper)
+    async with caller(build_server(["doctrine", "disclosure"]), workflow_home(tmp_path / "home"), sent=sent) as client:
+        with pytest.raises(Exception) as caught:
+            await client.get_prompt("release_dance")
+    error = str(caught.value)
+    assert str(file) in error
+    assert "source=request header x-agentihooks-pwd" in error
+    if helper_directory is None:
+        assert "headers helper cwd=not carried" in error
+    else:
+        assert f"headers helper cwd={str(helper)!r}" in error
+
+
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_release_error_identifies_the_dedicated_process_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastmcp.exceptions import PromptError
+
+    from hooks.mcp import prompts
+    from hooks.mcp.prompts.release_dance import release_dance
+
+    home = LIBRARY.home(workflow_home(tmp_path / "home"))
+
+    async def current_home() -> Home:
+        return home
+
+    monkeypatch.setattr(prompts, "caller_home", current_home)
+    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", True)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "CLAUDE.md").write_text("# No release section\n")
+    with pytest.raises(PromptError) as caught:
+        await release_dance()
+    error = str(caught.value)
+    assert str(tmp_path / "CLAUDE.md") in error
+    assert "source=dedicated server process cwd" in error
+    assert "x-agentihooks-pwd" not in error
 
 
 @pytest.mark.feature("mcp-operator-workflows")
