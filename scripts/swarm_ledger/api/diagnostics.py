@@ -110,3 +110,10 @@ def read(slug: str, bucket: str, key: str) -> dict[str, Any]:
         raise APIError(502, "state_invalid", "Invalid store value") from None
     except Exception:
         raise APIError(503, "state_unavailable", "Store unavailable") from None
+
+
+def route(slug: str, path: str, has_query: bool) -> dict[str, Any]:
+    if has_query or not re.fullmatch(r"diagnostics/store/[^/]+/[^/]+", path):
+        raise APIError(400, "schema_invalid", "Invalid diagnostic read")
+    _, _, bucket, key = path.split("/")
+    return read(slug, bucket, key)
