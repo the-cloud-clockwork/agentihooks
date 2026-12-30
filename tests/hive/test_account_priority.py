@@ -200,3 +200,42 @@ def test_native_session_ceiling_refusal_records_the_account_wait_before_returnin
     with pytest.raises(a.Unavailable, match="session ceiling cap: 1 of 1"):
         a.execute("claude", "a", environ, lambda child: pytest.fail("must not launch"))
     assert rig.second.take("worker", "claude", "a", priority=p.Request("worker", "eng")) is None
+
+
+@pytest.mark.feature("seat-priority-account-order")
+def test_a_native_successor_preserves_the_managed_tasks_account_owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(launch_admission, "predecessor", lambda environ, live: None)
+    launch_admission.CURRENT.set(None)
+    launch_admission.RESOURCE.set(None)
+    environ = {a.OWNER_ENV: "rig/task"}
+    launch_admission._account_identity(environ, launch_admission.Scope("one", "rig", "expert", "next"), [])
+
+    assert environ[a.OWNER_ENV] == "rig/task"
+    assert account_priority.identity(environ).identity == "rig/task"
+    assert account_priority.identity(environ).lane == "expert"
+
+
+@pytest.mark.feature("seat-priority-account-order")
+def test_native_slot_and_account_requests_share_the_managed_task_owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[p.Request] = []
+    monkeypatch.setattr(launch_admission, "_store", lambda environ: SimpleNamespace())
+    monkeypatch.setattr(launch_admission, "sessions", lambda: [])
+    monkeypatch.setattr(
+        launch_admission, "_scope", lambda *args: launch_admission.Scope("one", "rig", "expert", "next")
+    )
+    monkeypatch.setattr(launch_admission, "_records", lambda *args: [])
+    monkeypatch.setattr(
+        launch_admission, "_host_limits", lambda *args: ([launch_admission.Limit("hive room", 0, 1)], 1)
+    )
+    monkeypatch.setattr(launch_admission, "_lane_limits", lambda *args: [])
+    monkeypatch.setattr(launch_admission, "_budgets", lambda *args: ())
+    monkeypatch.setattr(launch_admission, "_account_identity", lambda *args: None)
+
+    def claim(store: object, request: Any, room: object, *, dry_run: bool) -> None:
+        seen.append(request.identity)
+
+    monkeypatch.setattr(launch_admission, "_claim", claim)
+    environ = {a.OWNER_ENV: "rig/task", launch_admission.SESSION: "prior", "AGENTIHOOKS_PROFILE": "expert"}
+
+    assert launch_admission.check(environ, "next", "claude")
+    assert seen[0].identity == "rig/task"
