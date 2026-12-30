@@ -1,0 +1,16 @@
+{
+  "id": "owned-launch-inventory",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-owned-process-collector",
+  "behaviour": "CI rejects unlisted background, container and session starts, including import aliases and extra starts in an already registered function, and requires every classified kind to exist in the ownership policy table.",
+  "seam": "scripts.process_launch_inventory and the existing prepush checks",
+  "tests": [
+    "tests/test_process_launch_inventory.py::test_new_launch_site_fails_even_when_imported_through_an_alias",
+    "tests/test_process_launch_inventory.py::test_registered_site_requires_a_known_policy_kind",
+    "tests/test_process_launch_inventory.py::test_second_launch_in_a_registered_function_is_also_checked",
+    "tests/test_process_launch_inventory.py::test_removed_launch_site_cannot_stay_in_the_inventory",
+    "tests/test_process_launch_inventory.py::test_synchronous_subprocess_has_the_explicit_bounded_child_policy",
+    "tests/test_process_launch_inventory.py::test_shell_background_container_and_session_starts_require_classification",
+    "tests/test_process_launch_inventory.py::test_repository_launch_inventory_is_complete_and_registered_in_prepush"
+  ]
+}
