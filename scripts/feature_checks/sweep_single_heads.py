@@ -8,26 +8,27 @@ def holds() -> bool:
     from scripts.storage.errors import StoreGone
     from scripts.swarm import fresh_proof
 
-    base: Any = getattr(fresh_proof, "_LabRecords")
-
-    class Pages(base):
+    class Pages:
         def __init__(self) -> None:
-            super().__init__()
+            self.records = cast(Any, fresh_proof)._LabRecords()
             self.heads: list[str] = []
             self.parts = {f"{PARTS}.{key}.kept.0": index for index, key in enumerate(("first", "second"), 1)}
             self.put(GATE, ON_RECORDS.encode())
             for key in ("first", "second"):
                 self.put(f"{HEADS}.{key}", json.dumps({"g": "kept"}).encode())
 
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.records, name)
+
         def many(self, keys: list[str]) -> dict[str, Any]:
             if sum(key.startswith(f"{HEADS}.") for key in keys) > 1:
                 raise TimeoutError("planted grouped head timeout")
-            return super().many(keys)
+            return self.records.many(keys)
 
         def get(self, key: str) -> Any:
             if key.startswith(f"{HEADS}."):
                 self.heads.append(key)
-            return super().get(key)
+            return self.records.get(key)
 
         def stored(self, after: int) -> tuple[dict[str, int], int]:
             return {key: at for key, at in self.parts.items() if at > after}, 0

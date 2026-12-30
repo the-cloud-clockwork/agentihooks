@@ -95,7 +95,7 @@ def holds() -> bool:
             retired == [name]
             and ended is not None
             and ended.state == "ended"
-            and not store.seats.occupant(agent.seat).occupant
+            and store.seats.left(agent.name, agent.seat)
             and rows[agent.task]["state"] == "open"
             and store.handoff_envelope(slug, agent.task)["recovery"]["source"] == "none"
             and not downscale.requests(store, slug)

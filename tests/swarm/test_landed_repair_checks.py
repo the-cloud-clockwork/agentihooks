@@ -110,4 +110,4 @@ def test_metrics_collect_after_health_unavailable_rejects_required_health(monkey
     assert check is MODULES["metrics-collect-after-health-unavailable"].holds
     assert check()
     monkeypatch.setattr(registry, "failure_needs", restored(registry, "05ce3f53fa74^", "failure_needs"))
-    assert check()
+    assert not check()
