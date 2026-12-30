@@ -443,6 +443,7 @@ class Admission:
         return self.store.key(slug, ADMITTED, request["task"], str(request["generation"]))
 
     @store_calls.counted
+    @record_waits.claiming()
     def admit(self, slug: str, request: dict[str, Any]) -> dict[str, Any] | None:
         begun = self.clock()
         queued_ms = SERVE_WAITED_MS.get()
@@ -911,7 +912,6 @@ class Admission:
         room: int = hive[placement.FIRST_ROOM if placement.first(expert_launch.LANE, hive) else "room"]
         return room
 
-    @record_waits.claiming()
     def _claim(
         self,
         slug: str,
