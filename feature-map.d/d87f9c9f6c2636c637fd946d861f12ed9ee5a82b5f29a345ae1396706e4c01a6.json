@@ -16,6 +16,8 @@
     "tests/hive/test_account_priority.py::test_remote_account_requests_carry_the_actual_typed_identity",
     "tests/hive/test_account_priority.py::test_the_hub_honors_the_identity_on_its_final_account_grant",
     "tests/hive/test_account_priority.py::test_runtime_account_preflight_preserves_the_actual_selected_profile",
-    "tests/hive/test_account_priority.py::test_native_session_ceiling_refusal_records_the_account_wait_before_returning"
+    "tests/hive/test_account_priority.py::test_native_session_ceiling_refusal_records_the_account_wait_before_returning",
+    "tests/hive/test_account_priority.py::test_a_native_successor_preserves_the_managed_tasks_account_owner",
+    "tests/hive/test_account_priority.py::test_native_slot_and_account_requests_share_the_managed_task_owner"
   ]
 }
