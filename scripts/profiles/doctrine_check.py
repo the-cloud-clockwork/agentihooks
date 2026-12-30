@@ -106,15 +106,14 @@ def measured(home: Path) -> dict[str, int]:
 
 
 def _compiled(home: Path) -> gate.Compiled:
-    """What the home loads at start and keeps on demand; with no disclosure its whole persona is the kernel. A home
-    with no trigger table is not compiled."""
+    """What the home loads at start and keeps on demand; with no disclosure its whole persona is the kernel."""
     found = _record(home)
     if found is None:
         return gate.Compiled({"kernel": _persona(home)}, {}, uncompiled=True)
     rows = _rows(found)
     requests = {row["id"]: (home / row["file"]).read_text() for row in rows if row["place"] == "demand"}
     skills = frozenset(row["id"].removeprefix("skill/") for row in rows if row["id"].startswith("skill/"))
-    return gate.Compiled(_outputs(home, found), requests, skills, not (home / compiled.TRIGGERS).is_file())
+    return gate.Compiled(_outputs(home, found), requests, skills, compiled.MCP_POINTER not in _persona(home))
 
 
 def _installed_chain(home: Path, state: Mapping[str, Any]) -> str:

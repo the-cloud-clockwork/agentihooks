@@ -39,8 +39,7 @@ class Finding:
 
 @dataclass(frozen=True)
 class Compiled:
-    """What a session loads at start by output, ``role:<name>`` for one role of many, and the sections on demand;
-    ``uncompiled`` where the outputs are the start text of a home that is not compiled."""
+    """What a session loads at start by output, ``role:<name>`` for one role of many, and the sections on demand."""
 
     outputs: Mapping[str, str]
     requests: Mapping[str, str]
