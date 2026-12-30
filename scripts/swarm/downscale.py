@@ -25,7 +25,7 @@ def command(store: RedisStore, args: argparse.Namespace) -> None:
     slave_seats.check_lane_setter(store, caller)
     if args.number < 0:
         raise SwarmError("downscale takes a nonnegative whole number; zero means unlimited")
-    doc = cast(Any, LedgerClient()).state(args.slug) if args.force and args.number else {}
+    doc: dict[str, Any] = cast(Any, LedgerClient()).state(args.slug) if args.force and args.number else {}
     with SwarmTurn(store, args.slug) as turn:
         if busy := turn.busy():
             raise SwarmError(busy)
@@ -85,7 +85,13 @@ def waiting(store: RedisStore, slug: str, agents: list[AgentRecord], now_ms: int
     return frozenset(
         name
         for name, row in held.items()
-        if row and row.get("on") and row.get("until", 0) > now_ms and not idle.working(store.redis, slug, name, now_ms)
+        if row
+        and row.get("on")
+        and row.get("until", 0) > now_ms
+        and not (
+            (idle.heartbeat(store.redis, slug, name) or {}).get("at", 0) > row.get("at", 0)
+            and idle.working(store.redis, slug, name, now_ms)
+        )
     )
 
 
@@ -137,7 +143,8 @@ def refund_due(store: RedisStore, slug: str, agent: AgentRecord) -> bool:
             agent.execution_id,
             agent.generation,
         )
-    recovery = (cast(Any, store).handoff_envelope(slug, agent.task) or {}).get("recovery", {})
+    built: dict[str, Any] = cast(Any, store).handoff_envelope(slug, agent.task) or {}
+    recovery: dict[str, Any] = built.get("recovery", {})
     return recovery.get("kind") == REASON and all(
         recovery.get(key) == value
         for key, value in {
