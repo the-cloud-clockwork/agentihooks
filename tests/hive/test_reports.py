@@ -2105,16 +2105,17 @@ def test_a_fresh_empty_hive_census_releases_its_last_worker_and_claim(remote: Si
 
 @pytest.mark.parametrize("method", ["gone", "vanished"])
 @pytest.mark.parametrize("remote", [{"launched_at": LAUNCHED}], indirect=True)
+@pytest.mark.parametrize("started_after", [-1, 0])
 @pytest.mark.parametrize(
     ("names", "observed_after", "absent"),
     [([], 0, True), ([], 1, True), ([], -1, False), ([], -(10**9), False), (None, 0, False)],
 )
 @pytest.mark.feature("hive-empty-census-gone")
 def test_only_a_fresh_observed_empty_census_proves_absence(
-    remote: SimpleNamespace, method: str, names: object, observed_after: int, absent: bool
+    remote: SimpleNamespace, method: str, started_after: int, names: object, observed_after: int, absent: bool
 ) -> None:
     observed = LAUNCHED + remote.reports.STARTUP_MS + observed_after
-    report = {"names": names, "observed_at": observed, "started_at": LAUNCHED - 1}
+    report = {"names": names, "observed_at": observed, "started_at": LAUNCHED + started_after}
     remote.redis.set(remote.reports.key(HIVE), json.dumps(report), ex=45)
     now = LAUNCHED + remote.reports.STARTUP_MS
 
