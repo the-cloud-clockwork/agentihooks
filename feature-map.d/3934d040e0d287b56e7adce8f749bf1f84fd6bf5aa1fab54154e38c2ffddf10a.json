@@ -7,7 +7,6 @@
   "tests": [
     "tests/test_front_door_route.py::test_front_login_checks_the_claim_and_releases_it_on_auth_failure",
     "tests/test_front_door_route.py::test_front_login_refuses_a_revoked_login_that_passes_the_local_status",
-    "tests/test_front_door_route.py::test_front_login_moves_a_refused_claim_to_the_next_stored_login",
     "tests/test_claude_ai_route.py::test_slot_exec_sets_pwd_to_the_repository_without_changing_login_homes",
     "tests/test_mcp_prompts.py::test_workflows_include_their_required_sources",
     "tests/test_mcp_prompts.py::test_workflow_resource_links_resolve",

@@ -202,7 +202,6 @@ def test_front_login_refuses_a_revoked_login_that_passes_the_local_status(
     release.assert_called_once_with(target, environ)
 
 
-@pytest.mark.feature("mcp-operator-workflows")
 @pytest.mark.feature("front-door-expired-slot-moves-to-next-login")
 @pytest.mark.parametrize("revoked", [False, True])
 def test_front_login_moves_a_refused_claim_to_the_next_stored_login(
