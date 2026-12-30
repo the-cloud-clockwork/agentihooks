@@ -25,6 +25,7 @@ class Client(cases.Herdr):
     reachable: bool = False
 
     def __init__(self) -> None:
+        self.answers: set[str] = set()
         super().__init__(
             [
                 {"id": "hive", "label": LABEL, "target": TARGET, "session": "default", "enabled": True},
@@ -39,7 +40,8 @@ class Client(cases.Herdr):
             return subprocess.CompletedProcess(command, 0, "", "")
         if command[:2] == ["herdr", "--machine"]:
             self.commands.append(list(command))
-            return subprocess.CompletedProcess(command, 0 if self.reachable else 1, "", "")
+            answered = self.reachable or command[2] in self.answers
+            return subprocess.CompletedProcess(command, 0 if answered else 1, "", "")
         return super().__call__(command)
 
 
@@ -573,6 +575,7 @@ def test_a_disabled_machine_is_enabled_again_once_its_hive_is_live(
     assert disabled(client) == [LABEL]
 
     alive(store, service, 2 * LIMIT + 1)
+    client.reachable = True
     service.run_pass()
     service.run_pass()
 
@@ -795,6 +798,7 @@ def test_both_pod_terminals_are_disabled_with_their_dead_hive_and_enabled_once_i
     assert disabled(client) == list(PODS)
 
     alive(store, service, LIMIT + 1)
+    client.reachable = True
     service.run_pass()
 
     assert disabled(client) == []
@@ -861,3 +865,125 @@ def test_the_single_terminal_a_hive_had_does_not_come_back_beside_its_pod_termin
     service.run_pass()
 
     assert labels(client) == ["devbox", f"{LABEL}-0"]
+
+
+def reported_pods(store: RedisStore) -> None:
+    registry.beat(
+        store.redis,
+        "hive-three",
+        {
+            "members": {
+                f"worker-{index}": {"heartbeat_at": NOW, "draining": "no", "terminal_target": target}
+                for index, target in enumerate(PODS.values())
+            }
+        },
+    )
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+def test_a_live_heartbeat_does_not_enable_a_disabled_unreachable_address(tmp_path: Path) -> None:
+    service, client, _ = setup(tmp_path, NOW)
+    client.machines[0]["enabled"] = False
+
+    service.run_pass()
+
+    assert disabled(client) == [LABEL]
+    assert not client.mutating()
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+def test_only_the_disabled_pod_whose_own_address_answers_is_enabled(tmp_path: Path) -> None:
+    service, client, _ = two_pods(tmp_path, NOW)
+    for entry in client.machines[:2]:
+        entry["enabled"] = False
+    client.answers.add(f"{LABEL}-1")
+
+    service.run_pass()
+
+    assert disabled(client) == [f"{LABEL}-0"]
+    assert ["herdr", "machine", "enable", f"{LABEL}-1"] in client.commands
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+def test_live_pod_addresses_are_discovered_once_with_the_same_hives_trusted_key(tmp_path: Path) -> None:
+    service, client, store = setup(tmp_path, NOW)
+    reported_pods(store)
+    client.ready.update(PODS.values())
+
+    service.run_pass()
+    service.run_pass()
+
+    assert {entry["label"]: entry["target"] for entry in client.machines if entry["label"] in PODS} == PODS
+    assert [client.adds(label) for label in PODS] == [1, 1]
+    known = (tmp_path / ".ssh" / "known_hosts").read_text()
+    assert "[10.10.30.207]:2230 ssh-ed25519 fixture\n" in known
+    assert "[10.10.30.207]:2231 ssh-ed25519 fixture\n" in known
+    assert LABEL in labels(client)
+    assert not any("restart" in command or "kill" in command for command in client.commands)
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+def test_discovery_never_uses_another_machines_host_key(tmp_path: Path) -> None:
+    service, client, store = setup(tmp_path, NOW)
+    reported_pods(store)
+    known = tmp_path / ".ssh" / "known_hosts"
+    known.write_text("devbox ssh-ed25519 other\n")
+    client.ready.update(PODS.values())
+
+    service.run_pass()
+
+    assert [client.adds(label) for label in PODS] == [0, 0]
+    assert known.read_text() == "devbox ssh-ed25519 other\n"
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+@pytest.mark.parametrize("answers", [False, True])
+def test_the_old_terminal_is_retired_only_after_a_live_pod_address_answers(tmp_path: Path, answers: bool) -> None:
+    service, client, store = setup(tmp_path, NOW)
+    reported_pods(store)
+    client.machines.append({"id": "pod-zero", "label": f"{LABEL}-0", "target": PODS[f"{LABEL}-0"], "enabled": True})
+    if answers:
+        client.answers.add(f"{LABEL}-0")
+
+    service.run_pass()
+    service.run_pass()
+
+    assert (LABEL in labels(client)) is not answers
+    assert "devbox" in labels(client)
+    assert not any("restart" in command or "kill" in command for command in client.commands)
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+def test_a_removed_hive_is_not_discovered_again_from_live_pod_reports(tmp_path: Path) -> None:
+    service, client, store = setup(tmp_path, NOW)
+    reported_pods(store)
+    client.ready.update(PODS.values())
+    machine.removal(store.redis, LABEL, "hive removed")
+
+    service.run_pass()
+    service.run_pass()
+
+    assert labels(client) == ["devbox"]
+    assert [client.adds(label) for label in PODS] == [0, 0]
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+def test_a_pod_heartbeat_carries_its_explicit_terminal_target(tmp_path: Path) -> None:
+    _, _, store = setup(tmp_path, NOW)
+
+    registry.join(store.redis, "hive-three", "worker-0", NOW, target=PODS[f"{LABEL}-0"])
+
+    entry = registry.show(store.redis, "hive-three")["members"]["worker-0"]
+    assert entry["terminal_target"] == PODS[f"{LABEL}-0"]
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+@pytest.mark.parametrize(
+    "member, expected", [("worker-0", "ssh://worker@10.10.30.207:2230"), ("worker-1", ""), ("local", "")]
+)
+def test_only_an_explicit_chart_target_is_advertised(
+    monkeypatch: pytest.MonkeyPatch, member: str, expected: str
+) -> None:
+    monkeypatch.setenv("HIVE_TERMINAL_TARGETS", '{"0": "ssh://worker@10.10.30.207:2230"}')
+
+    assert machine.pod_target(member) == expected
