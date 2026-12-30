@@ -88,11 +88,12 @@ def test_ended_records_and_reused_panes_do_not_create_stale_agent_viewers(monkey
 
 
 @pytest.mark.feature("herdr-follows-hive-pods")
+@pytest.mark.parametrize("kind", ["codex", "claude"])
 @pytest.mark.parametrize("state", ["working", "idle", "blocked"])
-def test_source_metadata_comes_from_the_remote_pane(monkeypatch: pytest.MonkeyPatch, state: str) -> None:
+def test_source_metadata_comes_from_the_remote_pane(monkeypatch: pytest.MonkeyPatch, kind: str, state: str) -> None:
     source = store(monkeypatch, [record("first", "worker-0")])
-    active, _ = hive_agents.collect(source, HIVE, lambda target: [pane(agent_status=state)], TARGETS, NOW)
-    assert [(agent.kind, agent.state) for agent in active] == [("codex", state)]
+    active, _ = hive_agents.collect(source, HIVE, lambda target: [pane(agent=kind, agent_status=state)], TARGETS, NOW)
+    assert [(agent.kind, agent.state) for agent in active] == [(kind, state)]
 
 
 @pytest.mark.feature("herdr-follows-hive-pods")
