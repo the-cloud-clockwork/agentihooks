@@ -79,8 +79,6 @@ def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tu
         return False, "unproven launch identity"
     if policy is None or policy.resource != "process":
         return False, "resource adapter unavailable"
-    if record.get("protected"):
-        return False, "operator or protected service"
     target = record["identity"]
     if not snap.boot_id or boot_id(proc) != snap.boot_id or target["boot_id"] != snap.boot_id:
         return False, "boot identity uncertain or changed"
@@ -90,6 +88,8 @@ def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tu
         return False, "resource identity changed"
     if status != "alive":
         return False, "resource gone" if status == "gone" else "resource identity uncertain"
+    if record.get("protected"):
+        return False, "operator or protected service"
     owner = observation(record.get("owner"), proc)
     if owner != "gone":
         return False, "owner alive" if owner == "alive" else "owner uncertain"

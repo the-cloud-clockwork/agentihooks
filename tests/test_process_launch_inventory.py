@@ -26,6 +26,9 @@ def source(root: Path, text: str, suffix: str = ".py") -> None:
         "from subprocess import Popen as start\nstart(['child'])\n",
         "import asyncio\nasyncio.create_subprocess_exec('child')\n",
         "import os\nos.fork()\n",
+        "def launch(deps):\n    deps.popen(['child'])\n",
+        "import subprocess\nstart = subprocess.Popen\nstart(['child'])\n",
+        "import subprocess\ndef launch(start=subprocess.Popen):\n    start(['child'])\n",
     ],
 )
 def test_new_launch_site_fails_even_when_imported_through_an_alias(tmp_path: Path, start: str) -> None:

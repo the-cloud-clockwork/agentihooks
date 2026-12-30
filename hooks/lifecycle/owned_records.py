@@ -27,6 +27,7 @@ class Policy:
     graceful: str
     forced: str
     server: bool = False
+    protected: bool = False
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,26 @@ class LaunchContext:
 
 
 POLICIES = {
+    "agent": Policy(
+        "process",
+        "execution",
+        "agent process and seat identity",
+        0,
+        30,
+        "retain while live",
+        "retain while live",
+        protected=True,
+    ),
+    "operator-session": Policy(
+        "process",
+        "operator",
+        "operator session identity",
+        0,
+        30,
+        "retain while live",
+        "retain while live",
+        protected=True,
+    ),
     "tool-server": Policy(
         "process", "service or probe", "owner identity and active clients", 60, 30, "TERM", "KILL", True
     ),
@@ -157,7 +178,7 @@ def record_process(
         "owner": identity(owner_pid, proc),
         "created_at": time.time() if now is None else now,
         "scope": context.scope,
-        "protected": context.protected,
+        "protected": context.protected or policy.protected,
         "phase": "running",
     }
     atomic(record_path(state_home(home), record_id), record)

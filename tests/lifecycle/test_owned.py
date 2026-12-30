@@ -409,3 +409,21 @@ def test_failed_term_cannot_skip_straight_to_force(machine: tuple[Path, Path], m
     sent.side_effect = None
     owned().sweep_owned(snapshot(proc, 2000), home, act=True, proc=proc)
     assert [call.args[1] for call in sent.call_args_list] == [signal.SIGTERM, signal.SIGTERM]
+
+
+@pytest.mark.feature("owned-resource-provenance")
+@pytest.mark.parametrize("kind", ["agent", "operator-session"])
+def test_protected_launch_kinds_keep_live_process_and_retire_only_the_record_after_exit(
+    machine: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    proc, home = machine
+    register(machine, kind)
+    end_owner(proc)
+    monkeypatch.setattr(owned(), "clients", lambda *_: False)
+    first = owned().sweep_owned(snapshot(proc), home, act=True, proc=proc)
+    assert first["records"][0]["action"] == "keep"
+    assert "protected" in first["records"][0]["reason"]
+    (proc / "101").rename(proc / "ended-target")
+    final = owned().sweep_owned(snapshot(proc, 2000), home, act=True, proc=proc)
+    assert final["records"][0]["reason"] == "resource gone"
+    assert owned().read_records(home) == []

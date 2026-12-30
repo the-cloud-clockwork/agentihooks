@@ -23,6 +23,7 @@
     "tests/lifecycle/test_owned.py::test_grace_starts_at_confirmed_owner_loss",
     "tests/lifecycle/test_owned.py::test_changed_review_evidence_does_not_authorize_signal",
     "tests/lifecycle/test_owned.py::test_pidfd_is_pinned_before_fresh_client_recheck",
-    "tests/lifecycle/test_owned.py::test_failed_term_cannot_skip_straight_to_force"
+    "tests/lifecycle/test_owned.py::test_failed_term_cannot_skip_straight_to_force",
+    "tests/lifecycle/test_owned.py::test_protected_launch_kinds_keep_live_process_and_retire_only_the_record_after_exit"
   ]
 }
