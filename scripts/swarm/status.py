@@ -569,6 +569,7 @@ def status_report(
     handed: int | None = None,
 ) -> dict[str, Any]:
     """The swarm as its page and `swarm status` show it, with every handoff transfer or the newest `handed`."""
+    from hooks.context import agent_class
     from scripts.swarm import capacity, downscale, tick_activity
 
     config = store.config(slug)
@@ -576,6 +577,7 @@ def status_report(
     events, stamps = state.get("_meta", {}).get("events", []), state.get("_meta", {}).get("stamps", {})
     agents = [a.__dict__ for a in store.agents(slug)]
     visible = live_agents(store.agents(slug), runtime or HerdrRuntime())
+    classes = {key: agent_class.of_agent(*key) for key in {(a.lane, a.profile) for a in visible}}
     held = front_door.held_seats(store, slug)
     active = lift.current(slug, now_ms())
     promotion = tick_master.read(store, slug)
@@ -593,6 +595,7 @@ def status_report(
         "agents": [
             {
                 **a.__dict__,
+                "agent_class": classes[a.lane, a.profile],
                 "hive": (hive := agent_hive(a)),
                 "hive_name": hive_named.get(hive, hive_names.UNNAMED) if hive else "",
                 "status": agent_status(a),
