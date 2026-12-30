@@ -1,0 +1,12 @@
+{
+  "id": "workspace-editable-metadata",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t5-3",
+  "behaviour": "The hourly installer refreshes changed editable fleet package records in the hooks interpreter so new connector entry points become discoverable, preserves unrelated packages, skips unchanged records and retries failures without syncing the workspace to a repository lock.",
+  "seam": "reinstall.run_sweep and installed editable entry points in an isolated hooks interpreter",
+  "tests": [
+    "tests/test_workspace_packages.py::test_the_hourly_sweep_refreshes_a_new_editable_entry_point_and_preserves_other_packages",
+    "tests/test_workspace_packages.py::test_a_failed_package_refresh_is_reported_and_retried_on_the_next_hourly_sweep",
+    "tests/test_workspace_packages.py::test_a_package_outside_the_compiled_fleet_is_left_alone"
+  ]
+}
