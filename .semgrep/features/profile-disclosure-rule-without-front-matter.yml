@@ -8,11 +8,7 @@ rules:
       cut. Do not write doc.text into the start directly: the front matter of the named rules comes back,
       about 750 characters on the anton start, which has 67 tokens of room under 70,000, counted on
       2026-12-30.
-    patterns:
-      - pattern-inside: |
-          def plan(...):
-              ...
-      - pattern: $DOC.text.strip()
+    pattern-regex: '-->\\n\{\w+\.text\.strip\(\)\}'
     paths:
       include:
         - /scripts/profiles/doctrine.py

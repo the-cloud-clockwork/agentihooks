@@ -20,7 +20,7 @@ from scripts.profiles import sidecar, sources
 from scripts.profiles.sidecar import DoctrineError
 
 KEY = "disclosure"
-FIELDS = ("start", "skills")
+FIELDS = ("start", "skills", "bare")
 DIR = "doctrine"
 INDEX = "index.json"
 HOMES = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME")
@@ -29,6 +29,7 @@ HEADING = re.compile(r"## (.+)")
 NUMBERED = slicer.NUMBERED
 FENCE = re.compile(r"(```|~~~)")
 FRONT = re.compile(r"---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|$)", re.S | re.M)
+PATHS = re.compile(r"^paths:.*(?:\r?\n[ \t-].*)*", re.M)
 SECTION_NUMBER = re.compile(r"\d+(?:\.\d+)*")
 MANIFESTO = re.compile(r"\bmanifesto\b", re.I)
 SUMMARY = 16
@@ -50,6 +51,7 @@ class AmbiguousCitation(DoctrineError):
 class Disclosure:
     start: tuple[str, ...]
     skills: tuple[str, ...]
+    bare: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -109,6 +111,16 @@ def front(text: str) -> tuple[dict[str, Any], str]:
 
 def path_rule(text: str) -> bool:
     return "paths" in front(text)[0]
+
+
+def _placed(doc: Doc, bare: Collection[str]) -> str:
+    keys, body = front(doc.text)
+    if doc.id not in bare or not keys:
+        return doc.text.strip()
+    if "paths" not in keys:
+        return body.strip()
+    kept = PATHS.search(doc.text[: len(doc.text) - len(body)])
+    return f"---\n{kept.group(0).rstrip()}\n---\n\n{body.strip()}" if kept else doc.text.strip()
 
 
 def rule_paths(text: str) -> list[str]:
@@ -180,7 +192,7 @@ def declared(dirs: Sequence[tuple[str, Path]], compiled: bool = False) -> Disclo
             found[key] += _names(profile, key, keys.get(key, []))
     if not seen:
         return None
-    return Disclosure(tuple(dict.fromkeys(found["start"])), tuple(dict.fromkeys(found["skills"])))
+    return Disclosure(*(tuple(dict.fromkeys(found[key])) for key in FIELDS))
 
 
 def _cuts(text: str, heading: re.Pattern[str]) -> list[tuple[int, re.Match[str]]]:
@@ -516,16 +528,18 @@ def _command_lines(layers: Layers) -> str:
 def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
     docs, aliases = catalogue(layers)
     placed = place(disclosure, docs, layers, aliases)
-    start = [f"<!-- doctrine: {doc.id} -->\n{doc.text.strip()}" for doc in docs if placed[doc.id] == "start"]
+    known = _known((doc.id, doc.group) for doc in docs)
+    bare = {resolve(wanted, known, aliases) for wanted in disclosure.bare}
+    start = [f"<!-- doctrine: {doc.id} -->\n{_placed(doc, bare)}" for doc in docs if placed[doc.id] == "start"]
     roles: dict[str, list[str]] = {}
     for doc in docs:
         if placed[doc.id] == "role" and doc.group.startswith("profile/"):
             roles.setdefault(doc.group, []).append(doc.text)
     profiles = {f"profile/{_slug(name)}": name for name, _ in layers.dirs}
     role = [f"<!-- profile: {profiles[group]} -->\n{''.join(texts).strip()}" for group, texts in roles.items()]
-    rules = [f"<!-- rule: {d.id} -->\n{d.text.strip()}" for d in docs if placed[d.id] == "role" and d.group == d.id]
+    rules = [f"<!-- rule: {d.id} -->\n{_placed(d, bare)}" for d in docs if placed[d.id] == "role" and d.group == d.id]
     role += ["# Role rules\n\n" + "\n\n---\n\n".join(rules)] if rules else []
-    paths = [f"<!-- rule: {doc.id} -->\n{doc.text.strip()}" for doc in docs if placed[doc.id] == "path"]
+    paths = [f"<!-- rule: {doc.id} -->\n{_placed(doc, bare)}" for doc in docs if placed[doc.id] == "path"]
     path = ["# Rules for matching paths\n\n" + "\n\n---\n\n".join(paths)] if paths else []
     index = [index_text([(doc.id, doc.description) for doc in docs if placed[doc.id] == "demand"], home)]
     groups = {doc.group for doc in docs if doc.text.strip()}
