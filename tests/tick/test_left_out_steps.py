@@ -104,6 +104,15 @@ def test_a_watch_cut_at_its_lane_end_reads_cut(capsys: pytest.CaptureFixture[str
     assert [(line["step"], line["reason"]) for line in left_out(capsys)] == [("stall watch", "cut")]
 
 
+@pytest.mark.feature("lab-private-test-fixtures")
+def test_a_cut_watch_does_not_hold_the_next_test(capsys: pytest.CaptureFixture[str]) -> None:
+    try:
+        test_a_watch_cut_at_its_lane_end_reads_cut(capsys)
+        test_a_watch_that_ran_writes_no_line(capsys)
+    finally:
+        engine._RUNNING[(SWARM, "stall watch")].join(10)
+
+
 @pytest.mark.feature("pass-time-told")
 def test_a_watch_whose_earlier_run_still_works_reads_held(capsys: pytest.CaptureFixture[str]) -> None:
     release = Event()

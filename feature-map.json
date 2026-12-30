@@ -9,7 +9,8 @@
       "seam": "Test socket-home fixture and test watch recording context",
       "tests": [
         "tests/test_entry_light_imports.py::test_a_long_pytest_folder_keeps_the_ledger_probe_socket_reachable",
-        "tests/tick/test_left_out_steps.py::test_a_foreign_swarm_watch_does_not_hold_this_tests_watch"
+        "tests/tick/test_left_out_steps.py::test_a_foreign_swarm_watch_does_not_hold_this_tests_watch",
+        "tests/tick/test_left_out_steps.py::test_a_cut_watch_does_not_hold_the_next_test"
       ]
     },
     {
