@@ -12,7 +12,15 @@
     "tests/hub/test_admission_swarm_cap.py::test_a_failed_start_lets_the_swarm_lock_go_and_a_lapsed_lock_undoes_the_claim",
     "tests/hub/test_admission_swarm_cap.py::test_an_offer_is_held_once_the_wait_for_a_busy_swarm_turn_ends",
     "tests/hub/test_admission_swarm_cap.py::test_waiting_handoffs_are_ranked_when_no_ledger_reply_can_hold_every_open_task",
-    "tests/hub/test_admission_swarm_cap.py::test_an_unreadable_handoff_ranking_is_logged_once_and_the_cap_still_holds"
+    "tests/hub/test_admission_swarm_cap.py::test_an_unreadable_handoff_ranking_is_logged_once_and_the_cap_still_holds",
+    "tests/hub/test_handoff_ranking.py::test_admission_with_two_thousand_tasks_and_eighteen_hundred_handoffs_reads_only_kept_ranks",
+    "tests/hub/test_handoff_ranking.py::test_a_kept_handoff_ranking_remains_usable_for_two_minutes",
+    "tests/hub/test_handoff_ranking.py::test_admission_continues_with_one_line_when_kept_ranks_are_missing_old_or_unreadable",
+    "tests/hub/test_handoff_ranking.py::test_background_ranking_is_bounded_and_admissions_do_not_refresh_it",
+    "tests/hub/test_handoff_ranking.py::test_legacy_cleanup_only_removes_finished_handoffs_and_runs_once",
+    "tests/hub/test_handoff_ranking.py::test_a_failed_background_read_keeps_the_last_successful_ranking",
+    "tests/hub/test_handoff_ranking.py::test_the_ranking_reactor_has_singleton_ownership",
+    "tests/hub/test_task_reply_wait_ends.py::test_only_a_confirmed_finished_task_loses_its_stored_handoff"
   ],
   "rules": [
     "admission-skips-swarm-max-agents"
