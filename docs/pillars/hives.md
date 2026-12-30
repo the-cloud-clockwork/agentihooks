@@ -546,7 +546,7 @@ member. When the host's `.env` names `AGENTIHOOKS_BUS_URL` itself, the member sa
 that gets an `openbao:` reference needs its own OpenBao address and token to read it.
 
 A hive sends its pod name in `member` from `hive refresh` and `hive join` only when `AGENTIHOOKS_HIVE_POD_IDENTITY` is
-on. It is off by default. The name is the pod's host name, the one its heartbeats carry. The endpoint ignores it: every
+on, which is the package default when the setting is absent. The name is the pod's host name, the one its heartbeats carry. The endpoint ignores it: every
 pod of a hive gets a login of the one member, a new login ends none of the earlier ones, and `hive revoke` ends them all.
 
 | Limit | Value | Effect |
@@ -3198,7 +3198,7 @@ first boot, or says in one sentence that it left none.
 
 #### A hive of two pods
 
-`AGENTIHOOKS_HIVE_POD_IDENTITY`, off by default, lets the hub, the controller and the hives tell the pods of one hive
+`AGENTIHOOKS_HIVE_POD_IDENTITY`, on by default, lets the hub, the controller and the hives tell the pods of one hive
 apart. A pod goes by its host name. With the switch on:
 
 - every ask, launch acknowledgement and `execution.started` of a hive names its pod, and the agent record keeps it;
@@ -6499,8 +6499,8 @@ above. 2 renders:
 - Half of the hive's CPU and memory requests and limits per pod. `ephemeral-storage` stays per pod, and `maxAgents`
   stays the hive's.
 
-Both pods join the hive with one credential, so turn `AGENTIHOOKS_HIVE_POD_IDENTITY` on for the hub, the controller and
-the hive before a hive gets its second pod. The hive endpoint needs no setting: it honours a pod name in any request.
+Both pods join the hive with one credential. The hub, the controller and the hive enable pod identity by default;
+set `AGENTIHOOKS_HIVE_POD_IDENTITY=false` explicitly to retain whole hive behavior. The hive endpoint needs no setting: it honours a pod name in any request.
 
 Per pod sizes, by the values of two hives:
 
