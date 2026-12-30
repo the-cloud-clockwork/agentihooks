@@ -99,6 +99,15 @@ def select(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int) -> li
 
 
 def reconcile(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int) -> list[str]:
+    from scripts.hub.admission import SwarmTurn
+
+    with SwarmTurn(store, slug) as turn:
+        if busy := turn.busy():
+            return [busy]
+        return _reconcile(store, slug, doc, now_ms)
+
+
+def _reconcile(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int) -> list[str]:
     force = state(store, slug)
     if not force:
         return []
@@ -177,13 +186,13 @@ def retire(
     slug: str,
     agent: AgentRecord,
     rows: dict[str, Any],
-    request: dict[str, Any],
     now_ms: int,
     ledger: Any,
     runtime: Any,
 ) -> list[str]:
     from scripts.tick.steps.agents import _retire_ended
 
+    request = master_retire.request(store, slug, agent)
     try:
         return _retire_ended(slug, store, ledger, runtime, rows, agent, now_ms)
     finally:
@@ -211,5 +220,5 @@ def run(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int, ledger: 
         if not report(store, slug)["remaining"]:
             break
         recover(store, slug, agent, rows.get(agent.task, {}), kept, now_ms)
-        actions.extend(retire(store, slug, agent, rows, request, now_ms, ledger, runtime))
+        actions.extend(retire(store, slug, agent, rows, now_ms, ledger, runtime))
     return actions
