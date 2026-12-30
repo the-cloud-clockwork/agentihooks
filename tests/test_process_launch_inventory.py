@@ -81,11 +81,13 @@ def test_shell_background_container_and_session_starts_require_classification(tm
 
 
 @pytest.mark.feature("owned-launch-inventory")
-def test_repository_launch_inventory_is_complete_and_registered_in_prepush() -> None:
+def test_repository_launch_inventory_is_complete_and_registered_in_prepush(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import ci_prepush
 
     root = Path(__file__).resolve().parents[1]
     assert inventory().check(root, inventory().load(root)) == []
+    monkeypatch.setattr(ci_prepush, "_redis", lambda: None)
+    monkeypatch.setattr(ci_prepush.hold_expiry, "live", lambda *_: True)
     steps = ci_prepush.launch_inventory_step(root)
     assert any("scripts.process_launch_inventory" in command for _, command in steps)
 
@@ -104,3 +106,19 @@ def test_repository_launch_inventory_is_complete_and_registered_in_prepush() -> 
 def test_shell_data_and_arithmetic_are_not_background_launches(tmp_path: Path, text: str) -> None:
     source(tmp_path, "#!/usr/bin/env bash\nset -euo pipefail\n" + text, ".sh")
     assert inventory().check(tmp_path, {}) == []
+
+
+@pytest.mark.feature("owned-launch-inventory")
+def test_retired_local_inventory_step_does_not_change_the_ci_inventory_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import ci_prepush
+
+    folder = tmp_path / "scripts"
+    folder.mkdir()
+    (folder / "process_launch_inventory.py").write_text("")
+    monkeypatch.setattr(ci_prepush, "_redis", lambda: None)
+    monkeypatch.setattr(ci_prepush.hold_expiry, "live", lambda *_: False)
+    assert ci_prepush.launch_inventory_step(tmp_path) == []
+    source(tmp_path, "import subprocess\nsubprocess.Popen(['child'])\n")
+    assert "unlisted launch" in inventory().check(tmp_path, {})[0]

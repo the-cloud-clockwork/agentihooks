@@ -12,6 +12,7 @@
     "tests/test_process_launch_inventory.py::test_synchronous_subprocess_has_the_explicit_bounded_child_policy",
     "tests/test_process_launch_inventory.py::test_shell_background_container_and_session_starts_require_classification",
     "tests/test_process_launch_inventory.py::test_repository_launch_inventory_is_complete_and_registered_in_prepush",
-    "tests/test_process_launch_inventory.py::test_shell_data_and_arithmetic_are_not_background_launches"
+    "tests/test_process_launch_inventory.py::test_shell_data_and_arithmetic_are_not_background_launches",
+    "tests/test_process_launch_inventory.py::test_retired_local_inventory_step_does_not_change_the_ci_inventory_contract"
   ]
 }
