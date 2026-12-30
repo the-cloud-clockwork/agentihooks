@@ -1,14 +1,13 @@
 import json
-import os
 import re
 import subprocess
 import unittest
-from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests.swarm_ledger.ledger_page import page_source
+from tests.swarm_ledger.screenshot_output import directory as screenshot_directory
 
 
 def page():
@@ -397,7 +396,7 @@ def test_refuted_close_and_held_fix_on_the_page(width: int, height: int) -> None
         head.click()
         expect(proof).to_be_visible()
         section.scroll_into_view_if_needed()
-        output = Path(os.environ.get("CI_RESULTS") or "test-results") / f"refuted-on-page-{width}.png"
+        output = screenshot_directory() / f"refuted-on-page-{width}.png"
         output.parent.mkdir(exist_ok=True)
         section.screenshot(path=str(output))
         expect(cause_row.locator(".task-meta")).to_contain_text("cause refuted")

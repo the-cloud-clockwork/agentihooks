@@ -1,11 +1,10 @@
-import os
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import pytest
 from playwright.sync_api import Browser
 
+from tests.swarm_ledger.screenshot_output import directory as screenshot_directory
 from tests.swarm_ledger.test_context_page import FIXTURE, answer, item
 from tests.swarm_ledger.test_context_page import payload as context_payload
 from tests.swarm_ledger.test_hives_panel import HivesPage
@@ -215,7 +214,7 @@ def test_tick_age_preserves_header_nodes(open_page: Callable[..., Any], hidden: 
     assert result["aged"] == ([] if tick_kind == "missing" else ["characterData:tick"])
     assert result["same"] == []
     if not hidden and tick_kind == "completed":
-        output = Path(os.environ.get("CI_RESULTS") or "test-results")
+        output = screenshot_directory()
         output.mkdir(exist_ok=True)
         page.tab.set_viewport_size({"width": 1920, "height": 1080})
         page.tab.screenshot(path=str(output / "swarm-header-tick-1920.png"))
@@ -347,7 +346,7 @@ def test_demo_tables_fit_and_follow_desktop_column_rules(hives_page: Callable[..
         payload,
     )
     page.tab.set_viewport_size({"width": 1920, "height": 1080})
-    output = Path(os.environ.get("CI_RESULTS") or "test-results")
+    output = screenshot_directory()
     output.mkdir(exist_ok=True)
     assert page.tab.eval_on_selector_all(
         "#hives-table th, #hives-table td",

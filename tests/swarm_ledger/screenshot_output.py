@@ -1,5 +1,6 @@
+import os
 from pathlib import Path
 
 
 def directory() -> Path:
-    return Path("test-results")
+    return Path(os.environ.get("CI_RESULTS") or "test-results")
