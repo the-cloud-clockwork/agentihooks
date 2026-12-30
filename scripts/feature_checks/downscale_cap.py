@@ -62,6 +62,8 @@ def holds() -> bool:
     if lanes.swarm_room(store, slug, "") != (0, 0) or any(held(lane) for lane in ("dispatch", "expert", "eng")):
         return False
     store.update(slug, max_agents=3)
+    store.put_handoff(slug, "older", "continuation", envelope={"reason": "quota"})
+    store.put_handoff(slug, "younger", "continuation", envelope={"reason": "quota"})
     swarm_priority.publish(
         store,
         slug,
