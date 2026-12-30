@@ -8,6 +8,7 @@ import pytest
 
 from scripts.drills import work_ledger
 
+
 def capture(claims: list[dict[str, Any]], registry: list[dict[str, Any]]) -> dict[str, Any]:
     for row in [*claims, *registry]:
         row["swarm"] = "drill"
@@ -69,7 +70,9 @@ def test_snapshot_matches_claims_with_linear_key_visits() -> None:
             visits += int(key == "key")
             return super().__getitem__(key)
 
-    claims: list[dict[str, Any]] = [Claim(id=f"claim-{i}", key=f"task-{i}", owner=f"runner-{i}", generation=i) for i in range(128)]
+    claims: list[dict[str, Any]] = [
+        Claim(id=f"claim-{i}", key=f"task-{i}", owner=f"runner-{i}", generation=i) for i in range(128)
+    ]
     registry = [{"id": f"registry-{i}", "task": f"task-{i}", "name": f"runner-{i}"} for i in range(128)]
     result = capture(claims, registry)
     assert [row["task_generation"] for row in result["registry"]["drill"]] == list(range(128))
