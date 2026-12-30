@@ -1,0 +1,11 @@
+{
+  "id": "drill-compare-indexed-evidence",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/drill-chaos-cluster",
+  "behaviour": "A drill compare of two whole copies reads the events, starts and tasks of each work row from indexes built once, so its key visits grow with the records and not with rows times records, and it ends inside its bound. Every classification and every piece of evidence stays what the scan gave.",
+  "seam": "scripts.drills.work_compare.compare_snapshots",
+  "tests": [
+    "tests/drills/test_work_compare_index.py::test_compare_reads_the_events_of_present_work_with_linear_key_visits",
+    "tests/drills/test_work_compare_index.py::test_compare_reads_the_tasks_of_missing_work_with_linear_key_visits"
+  ]
+}
