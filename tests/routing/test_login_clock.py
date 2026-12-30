@@ -451,3 +451,53 @@ def test_a_stopped_clock_try_stays_blocked_until_master_clearance(monkeypatch: p
     assert login_clock.due(NOW + 7 * HOUR_S) == []
     login_clock_state.clear(2, "master")
     assert login_clock.due(NOW + 7 * HOUR_S) == [2]
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_a_protected_slot_shows_why_and_when_it_expires(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.routing import login_clock_holders as holders
+
+    _stored(2, 1)
+    observed = holders.Snapshot({2: "master on remote"}, {}, ("swarm",))
+    monkeypatch.setattr(holders, "snapshot", lambda: observed)
+    shown = login_clock.shown(2, {})
+    assert shown["ends"] == int((NOW + DAY_S) * 1000)
+    assert shown["protected"] == "master on remote"
+    assert "waits" not in shown
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_the_front_door_gets_one_move_notice_for_a_protected_expiry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.routing import login_clock_holders as holders
+    from scripts.routing import login_expiry
+
+    _stored(2, 6)
+    observed = holders.Snapshot({2: "master on remote"}, {}, ("swarm",))
+    monkeypatch.setattr(holders, "snapshot", lambda: observed)
+    sent: list[str] = []
+
+    def deliver(slug: str, item: str, ref: str, text: str, what: str) -> bool:
+        sent.append(text)
+        return True
+
+    monkeypatch.setattr(login_expiry, "_deliver", deliver)
+    assert not login_clock.start()
+    assert not login_clock.start()
+    assert len(sent) == 1
+    assert "move" in sent[0].lower()
+    assert "202" in sent[0]
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_the_clock_rechecks_holders_after_sync_before_any_sign_in(
+    monkeypatch: pytest.MonkeyPatch, renewed: list[int]
+) -> None:
+    from scripts.routing import login_clock_holders as holders
+
+    _stored(2, 1)
+    monkeypatch.setattr(login_clock, "_settled", lambda environ: 2)
+    monkeypatch.setattr(holders, "snapshot", lambda: holders.Snapshot({2: "slave on remote"}, {}, ()))
+    assert login_clock.main() == 0
+    assert renewed == []
