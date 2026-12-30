@@ -5,7 +5,7 @@ from typing import Any, cast
 
 from scripts import seat_priority
 from scripts.hive import lane_places, lanes
-from scripts.swarm import preempt, readiness
+from scripts.swarm import hold_expiry, preempt, readiness
 from scripts.swarm.execution import TERMINAL_STATES
 
 READY = "ready-handoffs"
@@ -79,6 +79,8 @@ def hold(
     if not decision.allowed:
         return f"{live} of {cap} agents in the swarm" if live >= cap else decision.reason
     if request.rank < seat_priority.Request("worker", "eng").rank:
+        return ""
+    if not hold_expiry.live(store.redis, "swarm_priority.hold"):
         return ""
     raw = store.redis.get(store.key(slug, READY))
     waiting: dict[str, Any] = {}

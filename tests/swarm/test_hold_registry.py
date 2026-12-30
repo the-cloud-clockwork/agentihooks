@@ -53,7 +53,7 @@ PREDATES_RULE = frozenset(
 LAST = "        or change_class.reason(task, doc)\n    )"
 PLANTED = "        or change_class.reason(task, doc)\n        or planted(task)\n    )"
 STANDING_ORDERS = {
-    "claim": frozenset({"swarm.busy", "swarm.full", "places.refusal", "_claim", "_swarm_priority"}),
+    "claim": frozenset({"swarm.busy", "swarm.full", "places.refusal", "_claim"}),
     "close": frozenset({"_require_shown"}),
 }
 PATHS_PREDATE_RULE = {

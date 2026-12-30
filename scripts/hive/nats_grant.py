@@ -104,6 +104,7 @@ CONTROLLER_BUCKETS = (
 )
 HUB_READERS = (
     "hub-claim-lives",
+    "hub-handoff-ranking",
     "hub-hive-loss",
     "hub-inbox-wake",
     "hub-inbox-wake-expiry",
