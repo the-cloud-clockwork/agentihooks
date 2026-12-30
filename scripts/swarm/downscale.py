@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import time
-from pathlib import Path
 from typing import Any, cast
 
 from scripts.hive import lanes
-from scripts.swarm import hash_pages, idle, master_retire, operator_grace, preempt, snapshot
+from scripts.swarm import downscale_work, hash_pages, idle, master_retire, operator_grace, preempt
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_rank
@@ -39,6 +37,7 @@ def command(store: RedisStore, args: argparse.Namespace) -> None:
 
 
 def start(store: RedisStore, slug: str, target: int, now_ms: int) -> None:
+    cancel(store, slug)
     store.redis.set(store.key(slug, "forced-downscale"), json.dumps({"target": target, "at": now_ms}))
 
 
@@ -79,7 +78,11 @@ def status_lines(store: RedisStore, slug: str) -> list[str]:
 
 def waiting(store: RedisStore, slug: str, agents: list[AgentRecord], now_ms: int) -> frozenset[str]:
     held = idle.waits(store.redis, slug, [a.name for a in agents])
-    return frozenset(name for name, row in held.items() if row and row.get("on") and row.get("until", 0) > now_ms)
+    return frozenset(
+        name
+        for name, row in held.items()
+        if row and row.get("on") and row.get("until", 0) > now_ms and not idle.working(store.redis, slug, name, now_ms)
+    )
 
 
 def select(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int) -> list[AgentRecord]:
@@ -108,6 +111,20 @@ def reconcile(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int) ->
         return _reconcile(store, slug, doc, now_ms)
 
 
+def current(store: RedisStore, slug: str, agent: AgentRecord, request: dict[str, Any]) -> bool:
+    force = state(store, slug)
+    live, cap = lanes.swarm_room(store, slug, None)
+    if not force or not cap or cap != force["target"] or live <= cap:
+        return False
+    if request.get("force_at") != force["at"] or master_retire.request(store, slug, agent) != request:
+        return False
+    return any(
+        (a.started_at, a.execution_id, a.generation, a.task)
+        == (agent.started_at, agent.execution_id, agent.generation, agent.task)
+        for a in store.agents_named(slug, [agent.name])
+    )
+
+
 def _reconcile(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int) -> list[str]:
     force = state(store, slug)
     if not force:
@@ -121,7 +138,12 @@ def _reconcile(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int) -
     pending = requests(store, slug)
     for name, row in list(pending.items()):
         agent = current.get(name)
-        if agent is None or (row.get("started_at"), row.get("execution_id")) != (agent.started_at, agent.execution_id):
+        if (
+            agent is None
+            or row.get("force_at") != force["at"]
+            or (row.get("started_at"), row.get("execution_id"), row.get("generation"), row.get("task"))
+            != (agent.started_at, agent.execution_id, agent.generation, agent.task)
+        ):
             master_retire.forget(store, slug, name)
             del pending[name]
     keep = sorted(pending, key=lambda name: pending[name]["at"])[: live - cap]
@@ -133,49 +155,28 @@ def _reconcile(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int) -
     for agent in (a for a in agents if a.name not in pending):
         if len(asked) >= needed or store.config(slug).max_agents != cap:
             break
-        if master_retire.ask(store, slug, agent, REASON, text, now_ms):
+        metadata = {
+            "force_at": force["at"],
+            "generation": agent.generation,
+            "task": agent.task,
+            "branch": next((r.get("branch", "") for r in doc.get("tasks", []) if r["id"] == agent.task), ""),
+        }
+        if master_retire.ask(store, slug, agent, REASON, text, now_ms, metadata):
             asked.append(agent.name)
     return [f"asked {name} to hand off for forced downscale" for name in asked]
 
 
 def preserve(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]:
-    if agent.lane == "expert":
-        return {}
-    root = str(cast(Any, snapshot).worktrees(store.config(slug).repo, [agent.name]).get(agent.name, ""))
-    if not root or not Path(root).is_dir():
-        return {}
-    kept = {"worktree": root, "head": "unknown", "pushed": False}
-    try:
-        head = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5)
-    except subprocess.TimeoutExpired:
-        return kept
-    if head.returncode == 0:
-        kept["head"] = head.stdout.strip()
-    return kept
+    host = downscale_work.reports.workspace_host(agent)
+    if host:
+        return downscale_work.remote(store, slug, agent, host, int(time.time() * 1000))
+    return downscale_work.local(store, slug, agent)
 
 
 def recover(
     store: RedisStore, slug: str, agent: AgentRecord, row: dict[str, Any], kept: dict[str, Any], at: int
 ) -> None:
-    from scripts.handoff import envelope, transfers
-
-    text = (
-        "# Handoff v2\n## Intent\nContinue the assigned task after forced downscale.\n"
-        f"## Done\n- Observed: runtime kept the worktree and recorded commit {kept.get('head', 'unknown')}.\n"
-        "## Stopped at\nThe runtime wrote this recovery handoff after the twenty five minute departure deadline. "
-        "Uncommitted work and pending promises are unknown; inspect the retained worktree and task proof.\n"
-        "## Decisions and promises\nKeep all retained changes until inspected because the agent did not hand over.\n"
-        "## Next\nInspect the retained work and task proof; complete when its state is reconciled.\n"
-        f"## Read first\n- ledger:{slug}/tasks/{agent.task} - What work remains assigned?\n"
-        "<!-- handoff complete -->"
-    )
-    previous: dict[str, Any] = cast(Any, store).handoff_envelope(slug, agent.task) or {}
-    if previous.get("agent") == agent.name and cast(Any, store).handoff(slug, agent.task):
-        return
-    built: dict[str, Any] = cast(Any, envelope).build(store, slug, agent, "operator", [row], at)
-    built["recovery"] = {"kind": REASON, **kept}
-    cast(Any, store).put_handoff(slug, agent.task, text, seat=agent.seat, envelope=built)
-    cast(Any, transfers).record(store, slug, agent, "operator", text, at)
+    downscale_work.save(store, slug, agent, row, kept, at)
 
 
 def retire(
@@ -200,6 +201,8 @@ def retire(
 
 
 def run(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int, ledger: Any, runtime: Any) -> list[str]:
+    from scripts.hub.admission import SwarmTurn
+
     actions = reconcile(store, slug, doc, now_ms)
     rows = {row["id"]: row for row in doc.get("tasks", [])}
     pending = requests(store, slug)
@@ -207,16 +210,16 @@ def run(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int, ledger: 
         request = pending.get(agent.name)
         if not request or now_ms - request["at"] < WAIT_MS:
             continue
-        if operator_grace.keeps(store, slug, agent, True, now_ms):
+        if operator_grace.keeps(store, slug, agent, True, now_ms) or not current(store, slug, agent, request):
             continue
-        if not report(store, slug)["remaining"]:
-            break
         kept = preserve(store, slug, agent)
         if not kept:
             actions.append(f"holding {agent.name}: work preservation is unconfirmed")
             continue
-        if not report(store, slug)["remaining"]:
-            break
-        recover(store, slug, agent, rows.get(agent.task, {}), kept, now_ms)
-        actions.extend(retire(store, slug, agent, rows, now_ms, ledger, runtime))
+        with SwarmTurn(store, slug) as turn:
+            if turn.busy() or not current(store, slug, agent, request):
+                continue
+            recover(store, slug, agent, rows.get(agent.task, {}), kept, now_ms)
+            if current(store, slug, agent, request):
+                actions.extend(retire(store, slug, agent, rows, now_ms, ledger, runtime))
     return actions
