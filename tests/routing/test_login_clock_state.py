@@ -8,6 +8,7 @@ from scripts import master_claude_login as login
 pytestmark = [pytest.mark.unit, pytest.mark.feature("login-clock-leaves-used-slots")]
 
 
+@pytest.mark.feature("login-clock-leaves-used-slots")
 def test_clock_success_waits_for_each_old_reader_answer_and_rejects_refusal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -33,6 +34,7 @@ def test_clock_success_waits_for_each_old_reader_answer_and_rejects_refusal(
     assert not state.proven()
 
 
+@pytest.mark.feature("login-clock-leaves-used-slots")
 def test_no_reader_or_incomplete_reader_observation_never_proves_safety(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -47,6 +49,7 @@ def test_no_reader_or_incomplete_reader_observation_never_proves_safety(
         assert not state.proven()
 
 
+@pytest.mark.feature("login-clock-leaves-used-slots")
 def test_an_interrupted_clock_attempt_requires_an_explicit_master_clearance(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
