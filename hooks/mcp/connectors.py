@@ -4,11 +4,11 @@ import asyncio
 import json
 from typing import Any
 
-from hooks.connectors import brain, contract, discovery, host
+from hooks.connectors import contract, discovery, host
 from hooks.connectors.host import Caller
 from hooks.connectors.settings import settings
 from hooks.mcp import _session
-from hooks.mcp._tags import KEEP_SHORT
+from hooks.mcp._tags import DEPRECATED, KEEP_SHORT, replaced_by
 from hooks.mcp._tools import tool
 
 
@@ -24,27 +24,21 @@ def caller(session_id: str = "", cwd: str = "") -> Caller:
     return Caller(home, _session.resolve_session_id(session_id), folder, target)
 
 
-def _adapter(asked: Caller) -> dict[str, Any]:
-    return {"served_by": "adapter", "every": 0, "status": brain.status(asked)}
-
-
 def connector_status(name: str = "", session_id: str = "", cwd: str = "") -> str:
     """Tell which connectors are installed, which your profile home names, how often each refreshes and its state.
 
     Args:
-        name: one connector, such as brain; empty means every connector of your home and the brain.
+        name: one connector, such as brain; empty means every connector of your home.
         session_id: your own session id, for what a connector keeps for this session.
         cwd: the folder a connector reports on; empty means yours.
     """
     try:
         asked = caller(session_id, cwd)
         named = settings(asked.home)
-        wanted = [name] if name else list(dict.fromkeys([*named, brain.NAME]))
+        wanted = [name] if name else list(named)
         rows: dict[str, Any] = {}
         for one in wanted:
-            if one == brain.NAME and not brain.served(asked):
-                rows[one] = _adapter(asked) | ({"connector": host.status(asked, one)} if one in named else {})
-            elif one in named:
+            if one in named:
                 rows[one] = host.status(asked, one)
             else:
                 raise contract.ConnectorError(f"your home names no connector {one!r}; it names: {', '.join(named)}")
@@ -64,8 +58,6 @@ def connector_refresh(name: str, session_id: str = "", cwd: str = "") -> str:
     """
     try:
         asked = caller(session_id, cwd)
-        if name == brain.NAME and not brain.served(asked):
-            return json.dumps({"success": True, "published": int(brain.refresh(asked)), "text": ""})
         if name not in settings(asked.home):
             raise contract.ConnectorError(f"your home names no connector {name!r}")
         if not asked.session:
@@ -78,6 +70,14 @@ def connector_refresh(name: str, session_id: str = "", cwd: str = "") -> str:
         return json.dumps({"success": True, "text": text}, ensure_ascii=False)
     except (OSError, ValueError) as exc:
         return json.dumps({"success": False, "error": str(exc)})
+
+
+def brain_status(session_id: str = "", cwd: str = "") -> str:
+    return connector_status("agentibrain", session_id, cwd)
+
+
+def brain_refresh(session_id: str = "", cwd: str = "") -> str:
+    return connector_refresh("agentibrain", session_id, cwd)
 
 
 def register(mcp: Any) -> None:
@@ -95,4 +95,6 @@ def register(mcp: Any) -> None:
 
     mount(mcp)
     tool(mcp, reads=True, meta=KEEP_SHORT)(connector_status)
+    tool(mcp, reads=True, tags={DEPRECATED}, meta=replaced_by("connector_status"))(brain_status)
+    tool(mcp, reads=False, tags={DEPRECATED}, meta=replaced_by("connector_refresh"))(brain_refresh)
     mcp.tool(name="connector_refresh", description=connector_refresh.__doc__, output_schema=None)(refresh)
