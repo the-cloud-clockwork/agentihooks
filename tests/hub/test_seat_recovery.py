@@ -14,7 +14,6 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.store_double import StoreDouble
 
-pytestmark = pytest.mark.feature("seat-priority-overdue")
 SLUG = "priority-proof"
 
 
@@ -55,6 +54,7 @@ def notices(rig: SimpleNamespace) -> list[str]:
 
 @pytest.mark.parametrize("lane", ["master", "expert"])
 @pytest.mark.parametrize("resource", ["hive:one", "slots:one", f"swarm:{SLUG}"])
+@pytest.mark.feature("seat-priority-overdue")
 def test_an_empty_high_class_seat_reports_its_actual_refusal_at_two_minutes(
     rig: SimpleNamespace, lane: str, resource: str
 ) -> None:
@@ -70,6 +70,7 @@ def test_an_empty_high_class_seat_reports_its_actual_refusal_at_two_minutes(
     assert lane in notices(rig)[0]
 
 
+@pytest.mark.feature("seat-priority-overdue")
 def test_refreshing_the_refusal_preserves_one_notice_for_the_episode(rig: SimpleNamespace) -> None:
     request = remember(rig)
     rig.now.ms += 120_000
@@ -82,6 +83,7 @@ def test_refreshing_the_refusal_preserves_one_notice_for_the_episode(rig: Simple
     assert len(notices(rig)) == 1
 
 
+@pytest.mark.feature("seat-priority-overdue")
 def test_one_episode_across_resources_keeps_one_notice_when_its_oldest_wait_clears(rig: SimpleNamespace) -> None:
     request = remember(rig)
     seat_priority.remember(rig.store.redis, "slots:one", request, "slot refuses too")
@@ -95,6 +97,7 @@ def test_one_episode_across_resources_keeps_one_notice_when_its_oldest_wait_clea
     assert len(notices(rig)) == 1
 
 
+@pytest.mark.feature("seat-priority-overdue")
 def test_seating_ends_the_episode_and_a_later_vacancy_can_report_again(rig: SimpleNamespace) -> None:
     request = remember(rig)
     rig.now.ms += 120_000
@@ -111,6 +114,7 @@ def test_seating_ends_the_episode_and_a_later_vacancy_can_report_again(rig: Simp
 
 
 @pytest.mark.parametrize("lane", ["slave", "eng"])
+@pytest.mark.feature("seat-priority-overdue")
 def test_lower_class_waits_do_not_raise_empty_high_class_notices(rig: SimpleNamespace, lane: str) -> None:
     remember(rig, lane)
     rig.now.ms += 240_000
@@ -118,6 +122,7 @@ def test_lower_class_waits_do_not_raise_empty_high_class_notices(rig: SimpleName
     assert notices(rig) == []
 
 
+@pytest.mark.feature("seat-priority-overdue")
 def test_a_seated_high_class_is_not_reported_empty_because_an_old_wait_remains(rig: SimpleNamespace) -> None:
     remember(rig)
     rig.store.put_agent(SLUG, AgentRecord("seated", "expert", "empty-seat"))
@@ -126,6 +131,7 @@ def test_a_seated_high_class_is_not_reported_empty_because_an_old_wait_remains(r
     assert notices(rig) == []
 
 
+@pytest.mark.feature("seat-priority-overdue")
 def test_a_paused_swarm_is_not_reported_as_a_failed_high_class_launch(rig: SimpleNamespace) -> None:
     remember(rig)
     rig.store.update(SLUG, state="paused")
@@ -134,6 +140,7 @@ def test_a_paused_swarm_is_not_reported_as_a_failed_high_class_launch(rig: Simpl
     assert notices(rig) == []
 
 
+@pytest.mark.feature("seat-priority-overdue")
 def test_account_and_quota_waits_use_the_same_two_minute_notice(rig: SimpleNamespace) -> None:
     request = seat_priority.Request(f"{SLUG}/empty-seat", "expert")
     rig.bucket.put(
@@ -159,6 +166,7 @@ def test_account_and_quota_waits_use_the_same_two_minute_notice(rig: SimpleNames
     assert "the account quota refusing line" in notices(rig)[0]
 
 
+@pytest.mark.feature("seat-priority-overdue")
 def test_a_lineage_without_an_eligible_account_reports_its_persistent_refusal(rig: SimpleNamespace) -> None:
     from scripts.swarm import expert_lineage
     from tests.swarm.expert_fixture import MASTER
