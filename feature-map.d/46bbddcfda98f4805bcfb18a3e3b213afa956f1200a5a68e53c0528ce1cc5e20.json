@@ -1,0 +1,11 @@
+{
+  "id": "hive-profile-compatibility",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-unknown-profile-key-never-stops-a-start",
+  "behaviour": "A bundle landing requires a successful profile rendering receipt for its exact candidate tree and the current antoncore hive pins; stale trees, old pins and empty hive evidence refuse, while branch publication remains available for running the proof.",
+  "seam": "bundle compatibility receipt at prepush landing",
+  "tests": [
+    "tests/profiles/test_hive_compatibility_receipt.py::test_landing_requires_the_candidate_tree_and_current_hive_pins",
+    "tests/profiles/test_hive_compatibility_receipt.py::test_publication_stays_open_but_bundle_landing_requires_compatibility"
+  ]
+}
