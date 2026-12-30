@@ -35,14 +35,25 @@ def keep(slug: str, store: Any, agent: AgentRecord, listed: dict[str, set[str]],
     return True
 
 
+def beating(slug: str, store: Any, agent: AgentRecord, now_ms: int) -> bool:
+    from scripts.swarm import master_fallback, master_start
+
+    if agent.lane != MASTER:
+        return False
+    beat = master_start.beat_at(store, slug, agent)
+    if beat <= 0 or now_ms - beat >= master_fallback.minutes(os.environ) * 60_000:
+        return False
+    if agent.state == "retiring":
+        store.put_agent(slug, replace(agent, state="working"))
+    return True
+
+
 def placed(slug: str, store: Any, agent: AgentRecord, now_ms: int) -> bool:
     """True for a lane agent placed on another hive whose own heartbeat is no older than the hive lost window."""
-    from scripts.swarm import master_fallback, master_start
     from scripts.swarm.commands import hive_id
 
     if agent.lane == MASTER:
-        master_beat = master_start.beat_at(store, slug, agent)
-        return master_beat > 0 and now_ms - master_beat < master_fallback.minutes(os.environ) * 60_000
+        return False
 
     target: dict[str, Any] = agent.runtime_target  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     other = reports.host(agent) or (not target and agent.hive and agent.hive != hive_id())

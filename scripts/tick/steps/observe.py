@@ -244,10 +244,7 @@ def _verify_pass(judging: _Verifying) -> list[str]:
         if tick._ended(agent, judging.rows):
             continue
         fact = facts.get(agent.name, {})
-        if _held(judging, agent, holders, fact) or (
-            dead_resume.skip_binding(agent, facts, live_names)
-            and (agent.lane != MASTER or stand_in.current(store.redis, slug).state)
-        ):
+        if _held(judging, agent, holders, fact) or dead_resume.skip_binding(agent, facts, live_names):
             continue
         agent, followed = tick._follow(slug, store, runtime, agent, fact.get("rebound"))
         actions.extend(followed)
@@ -265,7 +262,7 @@ def _verify_pass(judging: _Verifying) -> list[str]:
                 store.put_agent(slug, replace(agent, state="working"))
             continue
         with agent_reads.live():
-            if _held(judging, agent, holders, fact):
+            if _held(judging, agent, holders, fact, mismatched=True):
                 del judging.pending[agent.name]
                 continue
             live = agent.name in facts and "process" not in differences
@@ -273,17 +270,28 @@ def _verify_pass(judging: _Verifying) -> list[str]:
     return actions
 
 
-def _held(judging: _Verifying, agent: Any, holders: dict[str, set[str]], fact: dict[str, Any]) -> bool:
+def _held(
+    judging: _Verifying,
+    agent: Any,
+    holders: dict[str, set[str]],
+    fact: dict[str, Any],
+    *,
+    mismatched: bool = False,
+) -> bool:
     slug, store, now_ms = judging.slug, judging.store, judging.now_ms
+    uncertain = mismatched or not fact or fact.get("process") is False
     unchanged = replace(agent, state="working") if agent.state == "retiring" else agent
     if not (
-        held_elsewhere.keep(slug, store, unchanged, holders, now_ms)
+        (uncertain and held_elsewhere.beating(slug, store, unchanged, now_ms))
+        or held_elsewhere.keep(slug, store, unchanged, holders, now_ms)
         or held_elsewhere.unseen(slug, store, unchanged, fact, now_ms)
     ):
         return False
     with agent_reads.live():
-        return held_elsewhere.keep(slug, store, agent, holders, now_ms) or held_elsewhere.unseen(
-            slug, store, agent, fact, now_ms
+        return (
+            (uncertain and held_elsewhere.beating(slug, store, agent, now_ms))
+            or held_elsewhere.keep(slug, store, agent, holders, now_ms)
+            or held_elsewhere.unseen(slug, store, agent, fact, now_ms)
         )
 
 
