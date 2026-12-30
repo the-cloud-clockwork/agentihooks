@@ -6,9 +6,12 @@ import re
 import sys
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from scripts.feature_checks.mcp_template_resources import home, run
+
+if TYPE_CHECKING:
+    from fastmcp import Client
 
 SOURCES = {
     "release_dance": ("CI-MANIFESTO#4.1", "skill/dev-cycle"),
@@ -51,6 +54,49 @@ def prepare(root: Path) -> None:
     )
 
 
+def content_matches(name: str, text: str, sources: tuple[str, ...]) -> bool:
+    if "Asked for: current work" not in text:
+        return False
+    for source in sources:
+        if f"workflow source {source}" not in text or f"digest of {source}" not in text:
+            return False
+        if source.startswith("skill/") and f"skill://{source.removeprefix('skill/')}/SKILL.md" not in text:
+            return False
+    if name in TEMPLATES and TEMPLATES[name] not in text:
+        return False
+    if name == "release_dance":
+        return (
+            "publish this repository" in text
+            and "check its version" in text
+            and "private surrounding text" not in text
+            and "unrelated trailing text" not in text
+        )
+    return True
+
+
+async def verify(client: Client[Any], name: str, sources: tuple[str, ...]) -> bool:
+    result = await client.get_prompt(name, {"request": "current work"})
+    text = "\n".join(getattr(row.content, "text", "") for row in result.messages)
+    if not result.messages or any(row.role != "user" for row in result.messages):
+        return False
+    if not content_matches(name, text, sources):
+        return False
+    for uri in re.findall(r"(?m)^(?:skill|template)://\S+", text):
+        if not await client.read_resource(uri):
+            return False
+    via_tool = await client.call_tool("get_prompt", {"name": name, "arguments": {"request": "current work"}})
+    if "current work" not in str(via_tool.content):
+        return False
+    for arguments in ({"unknown": "value"}, {"request": "x" * 4001}):
+        try:
+            await client.get_prompt(name, arguments)
+        except Exception:
+            pass
+        else:
+            return False
+    return True
+
+
 async def inspect(root: Path) -> bool:
     from fastmcp import Client
     from fastmcp.utilities.tests import asgi_client
@@ -78,46 +124,16 @@ async def inspect(root: Path) -> bool:
         if not SOURCES.keys() <= {row.name for row in await client.list_prompts()}:
             return False
         for name, sources in SOURCES.items():
-            result = await client.get_prompt(name, {"request": "current work"})
-            text = "\n".join(getattr(row.content, "text", "") for row in result.messages)
-            if not result.messages or any(row.role != "user" for row in result.messages):
+            if not await verify(client, name, sources):
                 return False
-            if "Asked for: current work" not in text:
-                return False
-            for source in sources:
-                if f"workflow source {source}" not in text or f"digest of {source}" not in text:
-                    return False
-                if source.startswith("skill/") and f"skill://{source.removeprefix('skill/')}/SKILL.md" not in text:
-                    return False
-            if name in TEMPLATES and TEMPLATES[name] not in text:
-                return False
-            if name == "release_dance" and (
-                "publish this repository" not in text
-                or "check its version" not in text
-                or "private surrounding text" in text
-                or "unrelated trailing text" in text
-            ):
-                return False
-            for uri in re.findall(r"(?m)^(?:skill|template)://\S+", text):
-                if not await client.read_resource(uri):
-                    return False
-            via_tool = await client.call_tool("get_prompt", {"name": name, "arguments": {"request": "current work"}})
-            if "current work" not in str(via_tool.content):
-                return False
-            for arguments in ({"unknown": "value"}, {"request": "x" * 4001}):
-                try:
-                    await client.get_prompt(name, arguments)
-                except Exception:
-                    pass
-                else:
-                    return False
     return True
 
 
 def probe(root: Path) -> bool:
     try:
         return asyncio.run(inspect(root))
-    except Exception:
+    except Exception as exc:
+        print(str(exc), file=sys.stderr)
         return False
 
 
