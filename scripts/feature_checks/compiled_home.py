@@ -58,18 +58,11 @@ def rendered(place: Path, on: bool) -> Path:
 
 def compiled(root: Path) -> bool:
     """Whether the homes under *root* start with compiled doctrine and keep the path rule out of the start text."""
-    from scripts.profiles.doctrine import path_rule, rule_paths
-
     claude = root / "claude"
     start, folder, table = (claude / "CLAUDE.md").read_text(), claude / "rules", claude / ".agentihooks-triggers.json"
     if not folder.is_dir() or not table.is_file():
         return False
     rules = {path.name: path.read_text() for path in folder.iterdir()}
-    packaged = {
-        path.name: rule_paths(path.read_text())
-        for path in (ROOT / "profiles" / "package" / "rules").glob("*.md")
-        if path_rule(path.read_text())
-    }
     limited = "project_doc_max_bytes" in tomllib.loads((root / "codex" / "config.toml").read_text())
     named = {row["source"] for row in json.loads((root / "claude.sources.json").read_text())}
     return (
@@ -78,12 +71,7 @@ def compiled(root: Path) -> bool:
         and "<!-- manifesto:" not in start
         and BODY not in start
         and WORDS not in start
-        and f"{RULE}.md" in rules
-        and all(
-            name in packaged and rule_paths(text) == packaged[name]
-            for name, text in rules.items()
-            if name != f"{RULE}.md"
-        )
+        and list(rules) == [f"{RULE}.md"]
         and all(words in rules[f"{RULE}.md"] for words in ("paths:", GLOBS, WORDS))
         and json.loads(table.read_text())[f"rule/{RULE}"]["paths"] == [GLOBS]
         and f"doctrine://rule/{RULE}" in named

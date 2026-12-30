@@ -40,12 +40,6 @@ def _foreign_path_rule(root: Path) -> None:
     (root / "claude" / "rules" / "foreign.md").write_text('---\npaths: ["**/*.py"]\n---\nForeign rule.\n')
 
 
-def _package_rule_without_paths(root: Path) -> None:
-    folder = root / "claude" / "rules"
-    path = next(path for path in folder.iterdir() if path.name != f"{compiled_home.RULE}.md")
-    path.write_text("A package rule without its path conditions.\n")
-
-
 @pytest.fixture(scope="module")
 def homes(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, Path]:
     return {on: compiled_home.rendered(tmp_path_factory.mktemp("homes") / str(on), on) for on in (True, False)}
@@ -79,7 +73,6 @@ def test_each_switch_gives_only_its_own_kind_of_home(homes: dict[bool, Path]) ->
         _no_rules,
         _always_rule,
         _foreign_path_rule,
-        _package_rule_without_paths,
         _no_triggers,
         _raised_limit,
     ],
