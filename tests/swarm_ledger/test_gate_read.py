@@ -13,12 +13,10 @@ from tests.swarm_ledger.test_ledger_hook import BOSS, NAME, PEER, routed_ledger
 FORBIDDEN = "unrelated-history-must-stay-in-database"
 
 
-@pytest.fixture(params=("sqlite", "postgres"))
-def stored(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[object, str]:
+@pytest.fixture
+def stored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[object, str]:
     address = os.environ.get("LEDGER_TEST_POSTGRES_URL", "")
-    if request.param == "postgres":
-        if not address:
-            pytest.skip("the ledger writer workflow supplies Postgres")
+    if address:
         repository = postgres.PostgresLedgerRepository(address)
         repository.migrate()
         monkeypatch.setenv(postgres.URL, address)
@@ -73,6 +71,7 @@ def test_gate_does_not_decode_handled_events_or_other_members_progress(
 def test_gate_projection_matches_routing_for_every_member(stored: tuple[object, str]) -> None:
     directory, slug = stored
     original = routed_ledger()
+    original["_meta"]["events"][0]["text"] = FORBIDDEN * 100
     for name in (NAME, BOSS, PEER):
         state = storage.read_gate(directory, slug, name)
         assert state is not None
