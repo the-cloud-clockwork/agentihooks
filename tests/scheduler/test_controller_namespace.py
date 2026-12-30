@@ -36,11 +36,16 @@ def test_controller_can_register_dispatch_and_retire_a_timer(monkeypatch):
 @pytest.mark.parametrize("deployment", [None, "local"])
 def test_a_hosted_page_preserves_the_machine_scheduler_namespace(deployment: str | None) -> None:
     from hooks._redis import redis_key
+    from scripts.scheduler.core import BUCKET, bucket
     from scripts.swarm_ledger import hosted_probe
 
-    environ = {hosted_probe.HOSTED_ENV: "https://ledger.example.test"}
+    environ = {
+        hosted_probe.HOSTED_ENV: "https://ledger.example.test",
+        "AGENTIHOOKS_HIVE_ID": "test-hive",
+    }
     if deployment is not None:
         environ["AGENTIHOOKS_DEPLOYMENT"] = deployment
+    assert bucket(environ) == BUCKET
     scheduler = Scheduler(None, machine="workstation")
     for suffix in ("entries", "due", "pending", "retired", "dispatch-lock", "wake:one"):
         assert scheduler.key(suffix, environ) == redis_key("scheduler", f"workstation:{suffix}")
