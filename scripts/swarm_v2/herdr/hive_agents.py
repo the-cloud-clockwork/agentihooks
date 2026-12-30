@@ -4,7 +4,7 @@ import hashlib
 import subprocess
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, cast
 
 from scripts.hive import machine, registry
 from scripts.hive.auth import HiveError
@@ -69,7 +69,7 @@ def collect(
         pane = next((pane for pane in panes if pane["pane_id"] == agent.pane_id), None)
         if pane is None or not pane.get("terminal_id") or not pane.get("agent"):
             continue
-        session = pane.get("agent_session") or {}
+        session = cast(dict[str, Any], pane.get("agent_session") or {})
         if agent.conversation_id and session.get("kind") == "id" and session.get("value") != agent.conversation_id:
             continue
         state = "waiting" if agent.state == "waiting" else pane.get("agent_status", "unknown")
