@@ -47,6 +47,8 @@ def _taken(**listed: list[str]) -> str:
     store.redis.get.return_value = None
     store.redis.hgetall.return_value = {}
     store.redis.now_ms.return_value = NOW
+    store.redis.time.return_value = (NOW // 1000, NOW % 1000 * 1000)
+    store.redis.zrangebyscore.return_value = []
     store.redis.zcard.return_value = 0
     store.redis.zscore.return_value = None
     store.redis.run_step.side_effect = run_step
