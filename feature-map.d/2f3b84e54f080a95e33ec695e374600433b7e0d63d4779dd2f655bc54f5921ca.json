@@ -2,8 +2,8 @@
   "id": "seat-priority-slot-order",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
-  "behaviour": "Local slot claims and local and hive successor reservations ask the canonical priority decision, retain own and predecessor credits, isolate hosts and preserve dry run and rollback behavior. Caller identity comes from the actual lane and selected profile, and successful native completion clears only its logical waits.",
-  "seam": "local_slots.claim, local_slots.claim_successor, hive.admission.reserve_successor and launch_admission.finish",
+  "behaviour": "Local slot claims and local and hive successor reservations ask the canonical priority decision, retain own and predecessor credits, isolate hosts and preserve dry run and rollback behavior. Caller identity comes from the actual lane and selected profile, and successful native completion clears only its logical waits. Native critical successors obey higher class waits and the operator physical hive count across all classes, share atomic physical reservations with remote launches and credit their live predecessor. Worker and global lane exemptions and the one root slave exception remain, while dry runs and failures retain their original receipts.",
+  "seam": "local_slots.claim, local_slots.claim_successor, hive.admission.reserve_successor and launch_admission.finish, native critical successor preflight and final physical reservation",
   "tests": [
     "tests/hive/test_slot_priority.py::test_a_local_claim_cannot_take_a_waiting_higher_class_slot",
     "tests/hive/test_slot_priority.py::test_a_local_claim_uses_its_actual_profile_and_keeps_its_own_credit",
@@ -12,6 +12,12 @@
     "tests/hive/test_slot_priority.py::test_a_successor_keeps_its_predecessor_when_a_higher_class_waits",
     "tests/hive/test_slot_priority.py::test_retrying_a_successor_reservation_never_counts_its_own_place",
     "tests/hive/test_slot_priority.py::test_a_successor_reservation_preserves_named_hive_affinity",
-    "tests/hive/test_slot_priority.py::test_successful_native_completion_clears_only_its_logical_priority_waits"
+    "tests/hive/test_slot_priority.py::test_successful_native_completion_clears_only_its_logical_priority_waits",
+    "tests/hive/test_slot_priority.py::test_a_native_master_counts_every_class_once_under_the_physical_hive_cap",
+    "tests/hive/test_slot_priority.py::test_a_native_slave_cannot_pass_a_waiting_higher_class",
+    "tests/hive/test_slot_priority.py::test_the_native_root_slave_exception_counts_its_place_and_holds_the_next_worker",
+    "tests/hive/test_slot_priority.py::test_a_native_master_and_remote_launch_share_the_last_physical_place",
+    "tests/hive/test_slot_priority.py::test_native_critical_lanes_keep_worker_and_global_exemptions_when_the_hive_has_room",
+    "tests/hive/test_slot_priority.py::test_a_native_master_replaces_its_own_live_place_at_the_cap"
   ]
 }
