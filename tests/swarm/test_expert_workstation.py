@@ -137,7 +137,7 @@ def test_a_workstation_wait_leaves_remote_hub_workers_free(
     assert answer is not None
     assert ("held" not in answer) is marked
     assert expert_lineage.hold_runs(rig.store, SLUG, lineage, "hive-a", rig.admitter.clock()) is not marked
-    assert rig.admitter._expert_rooms_kept().get("hive-a", False) is not marked
+    assert rig.admitter._expert_rooms_kept().get("hive-a", 0) == int(not marked)
 
 
 @pytest.mark.feature("expert-workstation-lineage")

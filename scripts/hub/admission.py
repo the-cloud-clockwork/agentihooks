@@ -436,23 +436,18 @@ class Admission:
                 swarm_priority.started(self.store, slug, request)
             return held
 
-    def _expert_rooms_kept(self) -> dict[str, bool]:
+    def _expert_rooms_kept(self) -> dict[str, int]:
         from scripts.hive import registry
 
         waiting = self._expert_waiting()
-        return {
-            hive["id"]: bool(waiting.get(hive["id"]) and self._full(hive["id"], 0, dry_run=True))
-            for hive in registry.hives(self.store.redis)
-        }
+        return {hive["id"]: len(set(waiting.get(hive["id"], ()))) for hive in registry.hives(self.store.redis)}
 
-    def _record_expert_room(self, read: Callable[[], dict[str, bool]]) -> None:
-        """Records on each hive read names whether its last measured room is kept for a waiting expert, so its spokes
-        leave work offers to a hive with room. A failure leaves one line and never raises."""
+    def _record_expert_room(self, read: Callable[[], dict[str, int]]) -> None:
         from scripts.hive import registry
 
         try:
             for hive, kept in read().items():
-                registry.keep_slots(self.store.redis, hive, int(kept), self.clock(), registry.EXPERT_ROOM)
+                registry.keep_slots(self.store.redis, hive, kept, self.clock(), registry.EXPERT_ROOM)
         except (Exception, SystemExit) as exc:
             print(f"hub: kept expert room not recorded: {type(exc).__name__}: {exc}", file=sys.stderr)
 
