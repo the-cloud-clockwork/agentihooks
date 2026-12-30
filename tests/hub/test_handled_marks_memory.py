@@ -52,7 +52,9 @@ async def _measure(servers: Servers) -> list[dict[str, Any]]:
 
 @pytest.mark.timeout(840)
 @pytest.mark.skipif(os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch", reason="explicit CI capacity proof")
-def test_three_servers_measure_one_and_three_million_handled_marks(tmp_path: Path, request: pytest.FixtureRequest) -> None:
+def test_three_servers_measure_one_and_three_million_handled_marks(
+    tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
     with cluster(tmp_path, size=3, on_disk=True) as servers:
         samples = asyncio.run(_measure(servers))
     encoded = json.dumps(samples, sort_keys=True)
