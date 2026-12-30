@@ -12,9 +12,8 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 
 @pytest.mark.feature("doctrine-reload")
-def test_registered_check_passes_with_reload_behaviour(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_registered_check_passes_with_reload_behaviour(tmp_path: Path) -> None:
     assert fresh_proof.CHECKS["doctrine-reload"] is doctrine_reload.holds
-    monkeypatch.setattr(rules_refresh, "write_change_marker", lambda *args, **kwargs: None)
     assert doctrine_reload.played(tmp_path) is True
     assert doctrine_reload.holds() is True
 

@@ -7,7 +7,7 @@ import sys
 from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 from scripts.swarm import naming
@@ -26,7 +26,7 @@ def _home(root: Path, profile: str, version: str) -> Path:
 
     home = root / homes.HOMES / profile / version / "claude"
     (home / doctrine.DIR / "docs").mkdir(parents=True)
-    rows = []
+    rows: list[dict[str, str]] = []
     for kind in ("changed", "removed" if version == "before" else "added"):
         for number in range(18):
             name = f"rule/{kind}-{number:03d}"
@@ -41,11 +41,17 @@ def _home(root: Path, profile: str, version: str) -> Path:
     return pointer / "claude"
 
 
+def _marker(profile: str) -> dict[str, Any] | None:
+    from hooks import config
+
+    path = config.AGENTIHOOKS_HOME / "force_refresh" / f"rules-{profile}.json"
+    return cast(dict[str, Any], json.loads(path.read_text())) if path.exists() else None
+
+
 def _notice(profile: str) -> bool:
-    from hooks.context import rules_refresh
     from hooks.context.injection_budget import units
 
-    marker = rules_refresh._load_marker(profile)
+    marker = _marker(profile)
     if marker is None:
         return False
     payload = marker["payload"]
@@ -67,7 +73,7 @@ def _notice(profile: str) -> bool:
 def _delivered(profile: str, sessions: tuple[str, ...], expected: str = "") -> bool:
     from hooks.context import rules_refresh
 
-    marker = rules_refresh._load_marker(profile)
+    marker = _marker(profile)
     if marker is None:
         return False
     heard: list[str] = []
@@ -84,7 +90,7 @@ def _delivered(profile: str, sessions: tuple[str, ...], expected: str = "") -> b
             rules_refresh.maybe_inject(session)
             if len(heard) != number:
                 return False
-    remaining = rules_refresh._load_marker(profile)
+    remaining = _marker(profile)
     return remaining is None or all(session not in remaining["pending"] for session in sessions)
 
 
@@ -164,6 +170,10 @@ def played(folder: Path) -> bool:
             render_home(profile)
         return keys
 
+    def answer(method: str, path: str) -> dict[str, str]:
+        requests.append((method, path))
+        return {"status": "ok"}
+
     with (
         patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(homes[PROFILES[0]])}),
         patch.object(config, "AGENTIHOOKS_HOME", folder),
@@ -180,7 +190,7 @@ def played(folder: Path) -> bool:
         patch.object(mcp_daemon, "configured_host", return_value="127.0.0.1"),
         patch.object(mcp_daemon, "configured_port", return_value=1),
         patch.object(mcp_daemon, "port_open", return_value=True),
-        patch.object(mcp_daemon, "_answer", side_effect=lambda method, path: requests.append((method, path)) or {}),
+        patch.object(mcp_daemon, "_answer", side_effect=answer),
     ):
         return _reload(root, rendered, requests)
 
