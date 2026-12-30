@@ -179,7 +179,7 @@ def test_a_writes_inside_the_fixture_are_allowed(tmp_path):
     assert (ids.vault / "note.md").read_text() == "x"
 
 
-def test_a_herdr_is_absent_by_default_and_the_swarm_session_does_not_leak_in():
+def test_a_herdr_is_absent_by_default_and_the_swarm_session_does_not_leak_in() -> None:
     from scripts import herdr_host, herdr_setup
 
     assert herdr_host.binary() is None and herdr_setup.binary() is None
@@ -187,7 +187,13 @@ def test_a_herdr_is_absent_by_default_and_the_swarm_session_does_not_leak_in():
         herdr_host._cli(["workspace", "list"], dict(os.environ))
     assert herdr_host.server_running(dict(os.environ)) is False
     inherited = sorted(n for n in os.environ if n.startswith("AGENTIHOOKS_"))
-    assert inherited == ["AGENTIHOOKS_MCP_SUPERVISOR", "AGENTIHOOKS_SWARM_KEY_PREFIX", "AGENTIHOOKS_SWARM_STORE_CREATE"]
+    assert inherited == [
+        "AGENTIHOOKS_HIVE_POD_IDENTITY",
+        "AGENTIHOOKS_MCP_SUPERVISOR",
+        "AGENTIHOOKS_SWARM_KEY_PREFIX",
+        "AGENTIHOOKS_SWARM_STORE_CREATE",
+    ]
+    assert os.environ["AGENTIHOOKS_HIVE_POD_IDENTITY"] == "false"
     assert os.environ["AGENTIHOOKS_MCP_SUPERVISOR"] == "none"
 
 
