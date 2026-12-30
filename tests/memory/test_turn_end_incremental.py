@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import io
 import json
-import resource
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -286,7 +285,12 @@ def test_outer_marker_completion_replaces_provisional_inner(tmp_path: Path) -> N
 
 def _probe(job: str, path: str, home: str) -> None:
     output = _run_job(job, Path(path), Path(home))
-    print(json.dumps({"output": output, "peak": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024}))
+    peak = next(
+        int(line.split()[1]) * 1024
+        for line in Path("/proc/self/status").read_text().splitlines()
+        if line.startswith("VmHWM:")
+    )
+    print(json.dumps({"output": output, "peak": peak}))
 
 
 @pytest.mark.feature("turn-end-incremental-transcripts")
