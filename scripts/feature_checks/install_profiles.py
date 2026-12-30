@@ -150,3 +150,7 @@ def holds() -> bool:
             timeout=60,
         )
     return result.returncode == 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(0 if holds() else 1)
