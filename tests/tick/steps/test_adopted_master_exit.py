@@ -71,7 +71,7 @@ def test_a_live_adopted_master_holds_its_seat_and_gets_a_slave_once(
     assert placed == ["slave"]
     assert store.seats.occupant(SEAT).generation == seated
     if exit_kind != "none":
-        assert store.seats.exit_of(NAME)["generation"] < seated
+        assert int(store.seats.exit_of(NAME)["generation"]) < seated
 
 
 @pytest.mark.parametrize(("recorded", "live"), [(False, False), (True, False), (True, True)])

@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 from scripts.inbox.seats import seat_address
@@ -35,18 +35,23 @@ def _adopt(exited: bool, live: bool = True, finished: bool = False) -> tuple[boo
     store.seats = seats
     store.agents.return_value = [AgentRecord(name, MASTER, MASTER, seat=seat, state="finished")] if finished else []
     store.execution_occupants.return_value = {}
-    runtime = SimpleNamespace(
-        live_names=lambda: {name} if live else set(), recover=lambda name: Placed(pane_id="%1", harness="codex")
-    )
+
+    def live_names() -> set[str]:
+        return {name} if live else set()
+
+    def recover(name: str) -> Placed:
+        return Placed(pane_id="%1", harness="codex")
+
+    runtime = SimpleNamespace(live_names=live_names, recover=recover)
     config = SimpleNamespace(code=code)
     with (
         patch.object(master_move, "superseded", return_value=False),
         patch.object(swarm_priority, "master_settled"),
     ):
-        masters._recover_master(slug, config, store, runtime, 100)
+        cast(Any, masters)._recover_master(slug, config, store, runtime, 100)
         if store.put_agent.called:
             store.agents.return_value = [store.put_agent.call_args.args[1]]
-        masters._recover_master(slug, config, store, runtime, 101)
+        cast(Any, masters)._recover_master(slug, config, store, runtime, 101)
     return store.put_agent.called, seats.held.generation
 
 
