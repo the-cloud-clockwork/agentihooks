@@ -13,6 +13,7 @@
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_removed_hive_is_not_discovered_again_from_live_pod_reports",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_pod_heartbeat_carries_its_explicit_terminal_target",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_only_an_explicit_chart_target_is_advertised",
-    "tests/hive/test_daemon.py::test_each_pod_beat_reports_its_charted_terminal_address"
+    "tests/hive/test_daemon.py::test_each_pod_beat_reports_its_charted_terminal_address",
+    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_live_pod_is_discovered_from_its_siblings_trusted_entry"
   ]
 }
