@@ -196,3 +196,20 @@ def test_expert_recovery_retains_the_mission_and_transfer(monkeypatch: pytest.Mo
     assert transfer is not None
     assert transfer["handoff"] == mission
     assert transfer["next"]
+
+
+@pytest.mark.feature("forced-downscale")
+def test_only_active_forced_requests_publish_retained_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, _ = seeded()
+    agent = store.agents_named(SLUG, ["engineer-4"])[0]
+    kept = {"worktree": "/kept", "head": "abc"}
+    monkeypatch.setattr(downscale_work, "local", lambda *a: kept)
+    assert downscale_work.reported(store.redis, SLUG, agent) == {}
+    store.update(SLUG, max_agents=4)
+    downscale.start(store, SLUG, 4, NOW)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW)
+    assert downscale_work.reported(store.redis, SLUG, agent) == {"work": kept, "slug": SLUG, "name": agent.name}
+    downscale.cancel(store, SLUG)
+    assert downscale_work.reported(store.redis, SLUG, agent) == {}
