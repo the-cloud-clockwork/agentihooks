@@ -68,7 +68,7 @@ def test_live_reader_position_audit_ignores_marks_and_deletions_without_key_read
         for store in (lasting, legacy):
             store.create("reader-position.same", b"4")
             removed = store.create("reader-position.deleted", b"5")
-            store.delete(removed.key, removed.revision)
+            store.delete("reader-position.deleted", removed)
             store.create("unrelated", b"not a position")
         lasting.create("reader-position.different", b"9")
         legacy.create("reader-position.different", b"8")
