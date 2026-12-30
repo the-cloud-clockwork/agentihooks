@@ -162,7 +162,7 @@ def test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values(
                 credentials.create("member.new-peer", json.dumps({"id": "new-peer", "joined_at": 1}).encode())
                 members = hive_state._OPENED[hive_state.RECORDS]
                 hive_state.amend(members, hive_state.INDEX, lambda current: [*current, "new-peer"])
-                client.hset(f"agenti:swarm:{SLUG}:hosts", TARGET, "new-peer")
+                client.hset(RedisStore(client).key(SLUG, "hosts"), TARGET, "new-peer")
                 hook_manager._swarm_heartbeat("working", "another prompt", session="heartbeat-fixture", typed=False)
                 moved_prefix = f"{scope.root('new-peer')}:swarm"
                 moved = json.loads(client.get(idle.key(SLUG, "heartbeat", TARGET, moved_prefix)))
