@@ -324,8 +324,16 @@ def launch_failed(store: Any, slug: str, name: str, agent: str, reason: str, at:
 
 
 def launch_waited(store: Any, slug: str, name: str, reason: str, at: int) -> None:
-    """Keep why the launch of a running lineage waits and when a pass last said so."""
-    store.redis.hset(store.key(slug, WAITS), name, json.dumps({"at": at, "reason": reason}))
+    key = store.key(slug, WAITS)
+
+    def write(pipe: Any) -> None:
+        raw = pipe.hget(key, name)
+        previous = json.loads(raw) if raw else {}
+        since = previous.get("since", previous.get("at", at))
+        pipe.multi()
+        pipe.hset(key, name, json.dumps({"at": at, "since": since, "reason": reason}))
+
+    store.redis.transaction(write, key)
 
 
 def launch_recovered(store: Any, slug: str, name: str) -> None:
@@ -340,7 +348,10 @@ def launch_failures(store: Any, slug: str) -> dict[str, dict[str, Any]]:
 
 
 def launch_waits(store: Any, slug: str) -> dict[str, dict[str, Any]]:
-    """Why the launch of each running lineage waits, by lineage id."""
+    return {name: {"at": row["at"], "reason": row["reason"]} for name, row in _beside(store, slug, WAITS).items()}
+
+
+def launch_waits_durable(store: Any, slug: str) -> dict[str, dict[str, Any]]:
     return _beside(store, slug, WAITS)
 
 
