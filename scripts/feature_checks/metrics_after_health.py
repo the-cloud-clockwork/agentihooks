@@ -39,7 +39,7 @@ def holds() -> bool:
             def __init__(self) -> None:
                 self.values, self.box = values, box
 
-            def read(self, _domain: Domain, key: str) -> object | None:
+            def read(self, domain: Domain, key: str) -> object | None:
                 return self.box if key == "box" else self.values.get(key)
 
         def health(_cli: Any, _get: Any) -> None:
@@ -69,13 +69,13 @@ def holds() -> bool:
                 patch.object(metrics_outbox, "post", return_value=False),
                 pool.running(critical_s=1.0, slow_s=0.0 if outcome == "dropped" else 1.0, reserves={}),
             ):
-                with patch("scripts.swarm.tick.now_ms", return_value=now):
+                with patch("scripts.swarm.cli.now_ms", return_value=now):
                     engine.run_graph(graph, Context(View(), Deadline.after(3.0)), finished=complete, gate=gate)
                     if not finished.wait(5.0):
                         return False
             outbox = metrics_outbox.Outbox(spool, None)
             try:
-                collected = outbox.recent(metrics.TICKS.name, now)
+                collected = cast(Any, outbox).recent(metrics.TICKS.name, now)
             finally:
                 outbox.close()
             result = next((row for row in records if row.name == step.name), None)

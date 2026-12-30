@@ -13,6 +13,7 @@ def holds() -> bool:
     )
     store: Any = RedisStore(fresh_proof.memory_client())
     store.create(SwarmConfig(slug, "/repo", 2, 0))
+    api = cast(Any, transfers)
     ids: list[str] = []
     live: set[str] = set()
     seats: list[str] = []
@@ -20,7 +21,7 @@ def holds() -> bool:
         seat = f"{naming.seat_label('eng', number)}@{slug}"
         seats.append(seat)
         old = AgentRecord(store.next_name(slug, "eng"), "eng", f"task-{number}", seat=seat)
-        ids.append(transfers.record(store, slug, old, "continuation", "planted handoff", number)["id"])
+        ids.append(api.record(store, slug, old, "continuation", "planted handoff", number)["id"])
         new = AgentRecord(store.next_name(slug, "eng"), "eng", old.task, seat=seat, state="running")
         store.put_agent(slug, new)
         store.seats.occupy(seat, new.name, number + 2)
@@ -34,6 +35,6 @@ def holds() -> bool:
     return (
         batch.call_count == 1
         and single.call_count == 0
-        and all(transfers.get(store, slug, key)["binding"]["state"] == "live" for key in ids)
+        and all(api.get(store, slug, key)["binding"]["state"] == "live" for key in ids)
         and {store.seats.occupant(seat).occupant for seat in seats} == live
     )

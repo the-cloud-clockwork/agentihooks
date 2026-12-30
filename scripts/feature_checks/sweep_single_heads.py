@@ -5,9 +5,12 @@ from typing import Any, cast
 def holds() -> bool:
     from scripts.inbox.record_client import GATE, ON_RECORDS
     from scripts.inbox.record_sweep import HEADS, PARTS, PLACE, Sweeper
-    from scripts.swarm.fresh_proof import _LabRecords
+    from scripts.storage.errors import StoreGone
+    from scripts.swarm import fresh_proof
 
-    class Pages(_LabRecords):
+    base: Any = getattr(fresh_proof, "_LabRecords")
+
+    class Pages(base):
         def __init__(self) -> None:
             super().__init__()
             self.heads: list[str] = []
@@ -36,7 +39,7 @@ def holds() -> bool:
     records = Pages()
     try:
         result = Sweeper(cast(Any, records)).sweep()
-    except (TimeoutError, OSError):
+    except (TimeoutError, OSError, StoreGone):
         return False
     return (
         result is not None

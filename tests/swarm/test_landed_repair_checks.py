@@ -50,7 +50,7 @@ def test_feature_map_files_normalized_rejects_predecessor(monkeypatch: pytest.Mo
     assert check is MODULES["feature-map-files-normalized"].holds
     assert check()
     monkeypatch.setattr(feature_map, "main", restored(feature_map, "6703dc23595a^", "main"))
-    assert check()
+    assert not check()
 
 
 @pytest.mark.feature("job-log-without-login")
@@ -61,7 +61,7 @@ def test_job_log_without_login_rejects_predecessor(monkeypatch: pytest.MonkeyPat
     assert check is MODULES["job-log-without-login"].holds
     assert check()
     monkeypatch.setattr(github_reads, "_log_key", restored(github_reads, "dcd2d27f31ff^", "_log_key"))
-    assert check()
+    assert not check()
 
 
 @pytest.mark.feature("sweep-heads-individually")
@@ -72,7 +72,7 @@ def test_sweep_heads_individually_rejects_predecessor(monkeypatch: pytest.Monkey
     assert check is MODULES["sweep-heads-individually"].holds
     assert check()
     monkeypatch.setattr(record_sweep.Sweeper, "_pages", restored(record_sweep, "46ed370031f2^", "Sweeper._pages"))
-    assert check()
+    assert not check()
 
 
 @pytest.mark.feature("transfers-observe-batch-occupants")
@@ -83,7 +83,7 @@ def test_transfers_observe_batch_occupants_rejects_predecessor(monkeypatch: pyte
     assert check is MODULES["transfers-observe-batch-occupants"].holds
     assert check()
     monkeypatch.setattr(transfers, "observe", restored(transfers, "cdb9cf999b^", "observe"))
-    assert check()
+    assert not check()
 
 
 @pytest.mark.feature("forced-downscale-handoff-frees-seat")

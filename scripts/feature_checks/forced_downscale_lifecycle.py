@@ -1,6 +1,7 @@
 import subprocess
 from tempfile import TemporaryDirectory
 from typing import Any, cast
+from unittest.mock import patch
 
 
 def holds() -> bool:
@@ -63,9 +64,13 @@ def holds() -> bool:
                 self.retired.append(agent.name)
                 return True
 
+        def run(at: int) -> None:
+            with patch("scripts.inbox.record_bell.publish", return_value=None):
+                downscale.run(store, slug, doc, at, Ledger(), Runtime())
+
         now = 1_800_000_000_000
         downscale.start(store, slug, 1, now)
-        downscale.run(store, slug, doc, now, Ledger(), Runtime())
+        run(now)
         pending = downscale.requests(store, slug)
         if len(pending) != 1:
             return False
@@ -74,10 +79,10 @@ def holds() -> bool:
         item = InboxStore(store.redis, world=request.get("world"), keep_seat=True).get(request["item"])
         if "hand" not in item.text.lower() or master_retire.reason(store, slug, name) != downscale.REASON:
             return False
-        downscale.run(store, slug, doc, now + downscale.WAIT_MS - 1, Ledger(), Runtime())
+        run(now + downscale.WAIT_MS - 1)
         if retired:
             return False
-        downscale.run(store, slug, doc, now + downscale.WAIT_MS, Ledger(), Runtime())
+        run(now + downscale.WAIT_MS)
         ended = store.execution(slug, agent.execution_id)
         return (
             retired == [name]
