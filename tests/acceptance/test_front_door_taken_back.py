@@ -208,6 +208,9 @@ def _superseded(front: Front, _patch: pytest.MonkeyPatch) -> None:
 
 
 def _suspect(front: Front, _patch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import idle
+
+    idle.beat(front.store.redis, SLUG, front.name, idle.WORKING, 1)
     front.store.put_agent(SLUG, replace(front.master, state=tick_master.SUSPECT))
     assert tick_master._finish_dead(front.store, SLUG, front.runtime, front.now_ms)
 

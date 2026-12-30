@@ -89,6 +89,7 @@ def _store(
             SimpleNamespace(hgetall=lambda key: {}, hdel=lambda *args: 0, delete=lambda *args: 0)
         ),
         get=get or (lambda key: None),
+        mget=_given(lambda keys: [None] * len(keys)),
         pexpire=calls.fn("pexpire"),
     )
     seats = SimpleNamespace(

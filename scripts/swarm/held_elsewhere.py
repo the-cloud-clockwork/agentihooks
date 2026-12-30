@@ -41,8 +41,8 @@ def placed(slug: str, store: Any, agent: AgentRecord, now_ms: int) -> bool:
     from scripts.swarm.commands import hive_id
 
     if agent.lane == MASTER:
-        beat = master_start.beat_at(store, slug, agent)
-        return beat > 0 and now_ms - beat < master_fallback.minutes(os.environ) * 60_000
+        master_beat = master_start.beat_at(store, slug, agent)
+        return master_beat > 0 and now_ms - master_beat < master_fallback.minutes(os.environ) * 60_000
 
     target: dict[str, Any] = agent.runtime_target  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     other = reports.host(agent) or (not target and agent.hive and agent.hive != hive_id())
