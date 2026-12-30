@@ -81,6 +81,7 @@ def transcript(path: Path, target: str, count: int) -> None:
 
 
 def actor(folder: Path, target: str) -> None:
+    (folder / "actor.json").write_text(json.dumps({"pid": os.getpid(), "parent": os.getppid()}))
     source = folder / "transcript.jsonl"
     transcript(source, target, 128)
     session = f"trace-{target}"
@@ -153,7 +154,43 @@ def stop_children() -> None:
         time.sleep(0.01)
 
 
-def drain(roles: dict[int, str]) -> list[dict[str, Any]]:
+def child_snapshot(roles: dict[int, str]) -> list[dict[str, Any]]:
+    result = []
+    for value in Path(f"/proc/self/task/{os.getpid()}/children").read_text().split():
+        try:
+            fields = (Path("/proc") / value / "stat").read_text().rpartition(")")[2].split()
+            cpu = (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+            result.append(
+                {
+                    "pid": int(value),
+                    "role": roles.get(int(value), "unclassified"),
+                    "state": fields[0],
+                    "cpu_seconds": cpu,
+                }
+            )
+        except (OSError, ValueError):
+            continue
+    return result
+
+
+def owner_snapshot() -> list[dict[str, Any]]:
+    result = []
+    for path in Path(os.environ["AGENTIHOOKS_HOME"]).rglob("trace-*.json"):
+        try:
+            state = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        row = {
+            name: state[name]
+            for name in ("owner_pid", "owner_start", "supervisor_pid", "supervisor_start")
+            if isinstance(state.get(name), int)
+        }
+        row.update(file=path.name, pending_count=len(state.get("pending", [])), source=state.get("source", {}))
+        result.append(row)
+    return result
+
+
+def drain(roles: dict[int, str], folder: Path) -> list[dict[str, Any]]:
     rows = []
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
@@ -172,7 +209,14 @@ def drain(roles: dict[int, str]) -> list[dict[str, Any]]:
             )
         else:
             time.sleep(0.02)
-    raise TimeoutError("Detached proof children exceeded their drain bound")
+    packet = {
+        "children": child_snapshot(roles),
+        "owners": owner_snapshot(),
+        "reaped": rows,
+        "actor": json.loads((folder / "actor.json").read_text()),
+    }
+    (folder / "failure.json").write_text(json.dumps(packet))
+    raise TimeoutError(json.dumps(packet))
 
 
 def session(folder: Path, target: str) -> None:
@@ -191,7 +235,7 @@ def session(folder: Path, target: str) -> None:
             timeout=120,
             check=False,
         )
-        detached = drain(roles)
+        detached = drain(roles, folder)
         assert result.returncode == 0, result.stderr[-3000:]
         rows = json.loads((folder / "events.json").read_text())
         usage = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -221,7 +265,7 @@ def session(folder: Path, target: str) -> None:
     finally:
         stop_children()
         done.set()
-        watcher.join(5)
+        watcher.join(15)
 
 
 def session_case(folder: Path, target: str, endpoint: str, enabled: bool, only: str = "") -> dict[str, Any]:
@@ -233,6 +277,10 @@ def session_case(folder: Path, target: str, endpoint: str, enabled: bool, only: 
     before = Sink.uploads
     call = [sys.executable, "-m", "tests.performance.trace_cost_probe", "session", str(case), target]
     result = subprocess.run(call, cwd=ROOT, env=env, text=True, capture_output=True, timeout=220, check=False)
+    if result.returncode:
+        failed = case / "failure.json"
+        content = failed.read_text() if failed.exists() else json.dumps({"stderr": result.stderr[-4000:]})
+        (folder / f"failure-{target}-{enabled}-{only or 'all'}.json").write_text(content)
     assert result.returncode == 0, result.stderr[-4000:]
     row = json.loads((case / "session.json").read_text())
     row.update(trace_enabled=enabled, uploads=Sink.uploads - before, isolated_event=only)
@@ -244,6 +292,8 @@ def replay(folder: Path) -> dict[str, Any]:
 
     folder.mkdir(parents=True, exist_ok=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Sink)
+    server.daemon_threads = False
+    server.block_on_close = True
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     endpoint = f"http://127.0.0.1:{server.server_port}"
@@ -271,7 +321,7 @@ def replay(folder: Path) -> dict[str, Any]:
     finally:
         server.shutdown()
         server.server_close()
-        thread.join(5)
+        thread.join(15)
 
 
 def event_table(lines: list[str], report: dict[str, Any]) -> None:
