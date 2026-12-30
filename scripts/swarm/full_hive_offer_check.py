@@ -11,7 +11,8 @@ def _opens_the_queue(cap: int, marked_ms_ago: int | None = None, waiting: bool =
     for an expert that old, if any, and with an expert lineage that waits or none."""
     from scripts.hive import admission, headroom, lanes, registry
     from scripts.hive.spoke import Spoke, SpokeConfig
-    from scripts.swarm import capacity, expert_lineage
+    from scripts.swarm import capacity, expert_lineage, fresh_proof
+    from scripts.swarm.store import RedisStore
 
     bus: Any = Mock()
     bus.for_swarm.return_value = bus
@@ -22,9 +23,11 @@ def _opens_the_queue(cap: int, marked_ms_ago: int | None = None, waiting: bool =
     def bare_config(_slug: str) -> SimpleNamespace:
         return SimpleNamespace()
 
+    lab = cast(Any, fresh_proof)
+    redis = lab._lab_client(lab._LabRecords())
     store = SimpleNamespace(
-        redis=Mock(get=Mock(return_value=None), time=Mock(return_value=(0, 0)), zcount=Mock(return_value=0)),
-        key=Mock(return_value="probe"),
+        redis=redis,
+        key=RedisStore(redis).key,
         slugs=lambda: ["probe"],
         agents=Mock(return_value=[agent]),
         config=bare_config,
