@@ -19,6 +19,7 @@
     "tests/hive/test_expert_account_room.py::test_account_loss_clears_an_existing_expert_hold",
     "tests/hive/test_expert_account_room.py::test_a_hive_reports_an_expert_room_hold_once_per_change",
     "tests/hive/test_expert_account_room.py::test_only_a_compatible_hive_keeps_the_waiting_experts_room",
-    "tests/hive/test_expert_account_room.py::test_a_stored_login_experts_room_follows_its_login_and_not_the_pool"
+    "tests/hive/test_expert_account_room.py::test_a_stored_login_experts_room_follows_its_login_and_not_the_pool",
+    "tests/hive/test_expert_account_room.py::test_spare_hive_room_keeps_one_reservation_per_waiting_expert"
   ]
 }

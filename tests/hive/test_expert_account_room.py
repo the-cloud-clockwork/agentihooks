@@ -66,8 +66,8 @@ def test_an_eligible_expert_keeps_one_hive_until_seated(hives: Callable[..., Any
         ]
 
     assert kept() == ["hive-a"]
-    found.offer([task("plain")])
-    assert found.run("hive-a") == ["held"]
+    found.offer([task("plain-a"), task("plain-b")])
+    assert found.run("hive-a") == ["started"]
     assert found.run("hive-b") == ["started"]
     found.wall += expert_lineage.HOLD_MS + 1
     registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
@@ -101,7 +101,7 @@ def test_account_loss_clears_an_existing_expert_hold(
 def test_a_hive_reports_an_expert_room_hold_once_per_change(
     hives: Callable[..., Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    found = hives(hive_a=48)
+    found = hives(hive_a=1)
     _expert_waits(found)
     found.rig.admitter.count_waiting()
     assert found.run("hive-a") == ["held"]
@@ -126,7 +126,7 @@ def test_only_a_compatible_hive_keeps_the_waiting_experts_room(hives: Callable[.
     assert registry.slots_kept(registry.show(found.rig.redis, "hive-a") or {}, found.wall, registry.EXPERT_ROOM) == 0
     assert registry.slots_kept(registry.show(found.rig.redis, "hive-b") or {}, found.wall, registry.EXPERT_ROOM) == 1
     found.offer([task("plain")])
-    assert found.run("hive-b") == ["held"]
+    assert found.run("hive-b") == ["started"]
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
@@ -156,4 +156,19 @@ def test_a_stored_login_experts_room_follows_its_login_and_not_the_pool(
     )
     assert registry.slots_kept(registry.show(found.rig.redis, "hive-b") or {}, found.wall, registry.EXPERT_ROOM) == 0
     found.offer([task("plain", requires_harness="codex")])
-    assert found.run("hive-a") == (["held"] if login_open else ["started"])
+    assert found.run("hive-a") == ["started"]
+
+
+@pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
+@pytest.mark.parametrize("waiting", [1, 2])
+def test_spare_hive_room_keeps_one_reservation_per_waiting_expert(hives: Callable[..., Any], waiting: int) -> None:
+    found = hives(hive_a=4)
+    for _ in range(waiting):
+        _expert_waits(found)
+    found.rig.admitter.count_waiting()
+    record = registry.show(found.rig.redis, "hive-a") or {}
+    assert registry.slots_kept(record, found.wall, registry.EXPERT_ROOM) == waiting
+    found.offer([task(f"plain-{number}") for number in range(4)])
+    for _ in range(4 - waiting):
+        assert found.run("hive-a") == ["started"]
+    assert found.run("hive-a") == ["held"]
