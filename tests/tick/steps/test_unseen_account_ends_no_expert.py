@@ -5,6 +5,7 @@ import pytest
 from scripts.feature_checks import unseen_account_ends_no_expert as probe
 from scripts.swarm import live_binding, master_start
 
+
 @pytest.mark.parametrize("account", [None, ""])
 @pytest.mark.parametrize("hive,beat_hive", [("", ""), ("home", "home"), ("home", "")])
 @pytest.mark.parametrize("age", [1, 119_999])
