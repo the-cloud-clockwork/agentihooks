@@ -1,0 +1,12 @@
+{
+  "id": "role-texts-fit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-role-texts-fit",
+  "behaviour": "Role startup fits four thousand UTF-16 units while every original role instruction remains verbatim in startup or numbered role-scoped request sections with bounded digests; master golden rules and quoted operator orders remain intact and named at startup.",
+  "seam": "Role CLAUDE.md and doctrine.yaml files, hooks.doctrine.loader.load, scripts.doctrine.compile.compile",
+  "tests": [
+    "tests/doctrine/test_role_texts_fit.py::test_original_role_text_survives_disclosure",
+    "tests/doctrine/test_role_texts_fit.py::test_real_role_compiles_within_budget",
+    "tests/doctrine/test_role_texts_fit.py::test_master_golden_rules_and_quoted_orders_stay_verbatim"
+  ]
+}
