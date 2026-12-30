@@ -31,3 +31,38 @@ def test_metrics_record(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(step, CallStep)
     assert step.call(None, values.__getitem__) == []
     assert box[RAISED] is failure
+
+
+@pytest.mark.feature("metrics-report-process")
+@pytest.mark.parametrize(("has_findings", "has_view"), [(False, True), (True, False), (False, False)])
+def test_metrics_collect_independent_sources_when_optional_inputs_are_unavailable(
+    monkeypatch: pytest.MonkeyPatch, has_findings: bool, has_view: bool
+) -> None:
+    from unittest.mock import Mock
+
+    box: dict[str, Any] = {"found": []} if has_findings else {}
+    values: dict[str, Any] = {
+        "slug": "scratch",
+        "store": None,
+        "doc": {"tasks": []},
+        "box": box,
+        "view": object() if has_view else None,
+        "ledger": None,
+        "count": 1,
+        "deadline": Deadline.after(30),
+    }
+    collect = Mock(return_value=[])
+    monkeypatch.setattr(metrics, "record_pass", collect)
+    step = next(step for step in registry.steps() if step.name == "metrics record")
+    assert isinstance(step, CallStep)
+
+    lines = step.call(None, values.__getitem__)
+
+    collect.assert_called_once()
+    snapshot = collect.call_args.args[-1]
+    assert snapshot.doc == {"tasks": []}
+    assert snapshot.findings == []
+    assert snapshot.view is values["view"]
+    assert RAISED not in box
+    assert any("health findings unavailable" in line for line in lines) is (not has_findings)
+    assert any("pull request view unavailable" in line for line in lines) is (not has_view)

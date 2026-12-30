@@ -243,6 +243,33 @@ def test_split_pull_collection_fetches_unobserved_earlier_pulls():
     assert calls == [first, final]
 
 
+@pytest.mark.feature("metrics-report-process")
+def test_a_missing_pull_view_keeps_agent_events_without_inventing_a_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
+    store.create(SwarmConfig(SLUG, ".", 0, 0))
+    store.put_agent(SLUG, AgentRecord(**{**AGENT, "execution_id": ""}))
+    state = doc([event("task claimed", NOW)])
+    state["tasks"] = [{**TASK, "state": "done"}]
+    monkeypatch.setattr(metrics_swarm.host_budget, "read_host", lambda: HostSample(2.0, 2, 512, 1))
+    monkeypatch.setattr(metrics_swarm.gate_log, "since", lambda *args, **kwargs: [])
+    monkeypatch.setattr(metrics_swarm, "read_classifier_calls", lambda box: metrics_swarm.LogBatch("", 0, []))
+    monkeypatch.setattr(metrics_swarm, "read_review_events", lambda slug, box: metrics_swarm.LogBatch("", 0, []))
+    box = Outbox(tmp_path / "outbox.db", Settings("http://sink", "", ""))
+    try:
+        snapshot = metrics_swarm.TickInput(store, state, [], None, None)
+        pulls = metrics_swarm.pull_rows(box, NOW, snapshot)
+        metrics_swarm.record_pass(box, SLUG, NOW, store, state, [], pulls)
+        assert pulls == {}
+        assert {row["kind"] for row in box.recent("agent_events", NOW)} == {"spawn", "claim"}
+        assert box.recent("delivery_events", NOW) == []
+    finally:
+        box.close()
+
+
 def test_reclaimed_task_attributes_each_claim_to_its_own_life():
     first = {**AGENT, "ended_at": NOW + 500, "reason": "retired"}
     second = {**AGENT, "name": "replacement", "started_at": NOW + 1_000, "execution_id": "other"}
