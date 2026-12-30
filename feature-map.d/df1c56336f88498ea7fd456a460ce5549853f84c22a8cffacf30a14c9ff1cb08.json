@@ -37,6 +37,7 @@
     "tests/swarm/test_long_wait.py::test_a_history_nobody_can_read_costs_only_its_agent",
     "tests/swarm/test_long_wait_rule_check.py::test_the_check_of_the_reads_passes_on_one_batch",
     "tests/swarm/test_long_wait_rule_check.py::test_the_check_of_the_reads_fails_when_each_agent_is_read_alone",
-    "tests/swarm/test_long_wait.py::test_quiet_decided_waits_batch_reads_for_two_or_fifty_agents"
+    "tests/swarm/test_long_wait.py::test_quiet_decided_waits_batch_reads_for_two_or_fifty_agents",
+    "tests/swarm/test_long_wait.py::test_ledger_effects_of_long_waits_run_outside_record_read_preparation"
   ]
 }

@@ -13,7 +13,7 @@ import pytest
 from scripts.events import state as state_config
 from scripts.gates import log as gate_log
 from scripts.hive import auth, scope
-from scripts.inbox import records, store_calls
+from scripts.inbox import record_step, records, store_calls
 from scripts.inbox.store import InboxStore
 from scripts.storage.errors import StoreError
 from scripts.swarm import idle, long_wait, waits
@@ -468,7 +468,7 @@ def test_fifty_waits_with_a_decided_verdict_read_no_history(
         (720, REPLY, 61, True),
     ],
 )
-@pytest.mark.parametrize(("native", "limit"), [(True, 3), (False, 5)])
+@pytest.mark.parametrize("names", [(True, 3), (False, 5)])
 def test_quiet_decided_waits_batch_reads_for_two_or_fifty_agents(
     rig: Callable[..., Rig],
     monkeypatch: pytest.MonkeyPatch,
@@ -476,9 +476,9 @@ def test_quiet_decided_waits_batch_reads_for_two_or_fifty_agents(
     on: dict[str, Any] | None,
     age: int,
     long: bool,
-    native: bool,
-    limit: int,
+    names: tuple[bool, int],
 ) -> None:
+    native, limit = names
     made: dict[int, tuple[int, dict[str, int]]] = {}
     for count in (2, 50):
         held = rig("observe")
@@ -501,6 +501,27 @@ def test_quiet_decided_waits_batch_reads_for_two_or_fifty_agents(
         lines = long_wait.quiet.kept_lines(held.store, "sw", long_wait.LOGGED, NOW)
         assert len(lines) == (count if long else 0)
     assert made[50][0] == made[2][0] <= limit, f"requests by kind: {made}"
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_ledger_effects_of_long_waits_run_outside_record_read_preparation(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = rig("enforce")
+    seen: list[str] = []
+    for name in ("add_task", "update_task", "finish_tasks"):
+        method = getattr(held.ledger, name)
+
+        def outside(*args: Any, call: Callable[..., Any] = method, kind: str = name, **kwargs: Any) -> Any:
+            assert record_step.JOINED.get() is None
+            seen.append(kind)
+            return call(*args, **kwargs)
+
+        monkeypatch.setattr(held.ledger, name, outside)
+    held.wait(180, TIME)
+    assert held.run()
+    assert held.run(NOW + 181 * MINUTE)
+    assert seen == ["add_task", "update_task", "finish_tasks"]
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
