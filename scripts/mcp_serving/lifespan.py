@@ -25,7 +25,7 @@ from hooks.context import profile_chain
 from hooks.doctrine import gate, loader
 from hooks.doctrine.layers import Layer
 from hooks.doctrine.schema import Doctrine, Section
-from hooks.mcp._library import LIBRARY, Document, Home, etag, file_stamp, named_homes
+from hooks.mcp._library import LIBRARY, Document, Home, _skills, etag, file_stamp, named_homes
 from hooks.mcp._session import caller_value
 from scripts.profiles import doctrine as store
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
@@ -153,7 +153,9 @@ def _source_documents(
         group = identifier.partition("#")[0]
         old = documents.get(identifier)
         roles = section.roles if section.roles is not None else old.roles if old else ()
-        documents[identifier] = store.Doc(identifier, group, section.title or store.describe(text), text, roles=roles)
+        documents[identifier] = store.Doc(
+            identifier, group, section.title or store.describe(text), text, skill=old.skill if old else None, roles=roles
+        )
         sections[identifier] = section
     return documents, sections, {name: list(ids) for name, ids in catalogue.aliases.items()}
 
@@ -222,6 +224,7 @@ def source_home(home: Home) -> Home:
     return replace(
         home,
         documents=documents,
+        skills=dict(_skills({doc.skill.name: doc.skill for doc in docs.values() if doc.skill is not None})),
         instructions=index.instructions or home.instructions,
         assets=assets,
         watched=watched,
