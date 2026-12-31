@@ -172,7 +172,6 @@ def repo_name(path: Path | str) -> str:
 
 
 def session_folder(session: str) -> str:
-    """`session-` and the first eight hex characters of a session id."""
     found = re.sub(r"[^0-9a-f]", "", session.lower())
     if len(found) < 8:
         raise NamingError("no swarm agent name and no session id: names are built from the session that asks")
@@ -218,7 +217,6 @@ def scratch(environ: Mapping[str, str], cwd: Path | str, session: str = "") -> s
 
 
 def own_scratch(environ: Mapping[str, str], cwd: Path | str, session: str) -> str:
-    """The scratch folder of one session alone: its own, or the folder of its session below the one it shares."""
     shared, own = scratch(environ, cwd, session), session_folder(session)
     return shared if shared.endswith(f"/{own}") else f"{shared}/{own}"
 

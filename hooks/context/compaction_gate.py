@@ -15,6 +15,7 @@ from hooks.targets.normalizer import exec_calls
 BUDGET = 24_000
 MARKDOWN_BUDGET = 9_000
 ORDERS_BUDGET = 8_000
+SHOWN_COMPACTIONS = 5
 PASSING_TOOLS = frozenset(
     {"Read", "Glob", "Grep", "LS", "NotebookRead", "ToolSearch", "FetchInboxMessage", "mcp__inbox__reply"}
 )
@@ -71,8 +72,14 @@ def _words(command: str) -> list[str]:
     return found[0] if len(found) == 1 else []
 
 
-def _is_brief(words: list[str]) -> bool:
-    return len(words) == 3 and Path(words[0]).name == "agentihooks" and words[1:] == ["compaction", "brief"]
+def _ours(words: list[str]) -> bool:
+    return bool(words) and (
+        words[0] == "agentihooks" or (words[0].startswith("/") and Path(words[0]).name == "agentihooks")
+    )
+
+
+def _is_brief(words: list[str], session: str) -> bool:
+    return _ours(words) and words[1:3] == ["compaction", "brief"] and words[3:] in ([], ["--session", session])
 
 
 def _passes(words: list[str]) -> bool:
@@ -80,14 +87,9 @@ def _passes(words: list[str]) -> bool:
         return False
     if words[0] in READ_COMMANDS:
         return not any(set(word) & {"<", ">"} for word in words)
-    if Path(words[0]).name != "agentihooks" or len(words) < 3:
+    if not _ours(words) or len(words) < 3:
         return False
-    return (
-        _is_brief(words)
-        or words[1:] == ["seat", "brief"]
-        or words[1] == "msg"
-        or (words[1] == "swarm" and words[3:4] == ["handoff"])
-    )
+    return words[1:] == ["seat", "brief"] or words[1] == "msg" or (words[1] == "swarm" and words[3:4] == ["handoff"])
 
 
 def _refused(marker: Path) -> int:
@@ -129,7 +131,9 @@ def _prepare(tool_name: str, tool_input: Mapping[str, Any], words: list[str], se
     markdown = found[1]
     if markdown.exists() and markdown.stat().st_mtime_ns >= asked.stat().st_mtime_ns:
         return None
-    if tool_name in PASSING_TOOLS or _passes(words) or _writes(tool_name, tool_input, markdown):
+    if tool_name in PASSING_TOOLS or _passes(words) or _is_brief(words, session):
+        return None
+    if _writes(tool_name, tool_input, markdown):
         return None
     return PREPARE.format(used=tokens // 1000, edge=edge, limit=config.AUTO_COMPACT_AT, markdown=markdown)
 
@@ -141,7 +145,7 @@ def check(tool_name: str, tool_input: Mapping[str, Any], session_id: str) -> str
     words = _words(str(tool_input.get("command") or "")) if tool_name == "Bash" else []
     if not marker.exists():
         return _prepare(tool_name, tool_input, words, session_id)
-    if _is_brief(words):
+    if _is_brief(words, session_id):
         _open(marker, session_id)
         return None
     if tool_name in PASSING_TOOLS or _passes(words):
@@ -226,6 +230,7 @@ def brief(session: str, cwd: str, environ: Mapping[str, str]) -> str | None:
         else "No compaction is recorded yet."
     )
     state = {key: value for key, value in doc.items() if key not in ("orders", "instructions")}
+    state["compactions"] = rows[-SHOWN_COMPACTIONS:]
     lines = [
         f"Compaction handoff of session {session}. {said}",
         *_markdown(markdown),
