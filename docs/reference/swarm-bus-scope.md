@@ -645,10 +645,10 @@ changes nothing. With `--confirm NAME` it reads all of it again and sends one re
 
 It refuses while the values files of the dev and the released branch differ or still run the server, while the server
 answers or the group does not show it as stopped, while another server or any copy of a stream or a consumer is not
-level, while anything names the server or stands on it alone, when the group would not be the three servers of the
-values file, when the leader's answer gives the server's name and number to different members or knows the number alone
-because the leader restarted since, and while a backup named with `--backup NAME SCHEDULE` runs or starts about now. An answer that does not
-come is a refusal. It signs in with the system login of the hub signer record, and reads the names of the streams and
+level, while anything names the server or stands on it alone, when the group would not be the servers of the
+values file, when fewer than three servers would be left (at least three must stay), when the leader's answer gives the
+server's name and number to different members or knows the number alone because the leader restarted since, and while a
+backup named with `--backup NAME SCHEDULE` runs or starts about now. An answer that does not come is a refusal. It signs in with the system login of the hub signer record, and reads the names of the streams and
 consumers with a login of the swarm account that it signs for itself and that may read nothing else.
 
 The way back: the servers refuse a removed server for five minutes. After that it joins again on its old disk once its

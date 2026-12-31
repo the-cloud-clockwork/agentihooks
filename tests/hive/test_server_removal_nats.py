@@ -1,10 +1,11 @@
-"""Four real servers under writes: the stopped one is removed once nothing speaks against it, and no write is lost."""
+"""Real servers under writes: the stopped one is removed once nothing speaks against it, and no write is lost."""
 
 import asyncio
 import json
 import os
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
@@ -24,9 +25,9 @@ GONE, *STAY = NAMES = tuple(f"swarm-nats-{number}" for number in range(4))
 STREAMS = ("busy-a", "busy-b", "busy-c")
 
 
-@pytest.fixture
-def four(memory_path: Path) -> Iterator[Cluster]:
-    """Four signed servers, each with its name as its tag and a small limit on what a client may send at once."""
+@contextmanager
+def signed_servers(memory_path: Path, names: tuple[str, ...]) -> Iterator[Cluster]:
+    """Signed servers, each with its name as its tag and a small limit on what a client may send at once."""
     operator, system, account = nkey.create(nkey.OPERATOR), nkey.create(nkey.ACCOUNT), nkey.create(nkey.ACCOUNT)
     trusted = nkey.encode_jwt(
         operator, operator.public, "op", {"type": "operator", "version": 2, "system_account": system.public}
@@ -36,9 +37,9 @@ def four(memory_path: Path) -> Iterator[Cluster]:
         system.public: nkey.encode_jwt(operator, system.public, "SYS", limits),
         account.public: nats_grant.account_jwt(operator, account, {}),
     }
-    holds = [nats_server._held_port() for _ in NAMES]
+    holds = [nats_server._held_port() for _ in names]
     listens = [f"127.0.0.1:{hold.getsockname()[1]}" for hold in holds]
-    for name, listen in zip(NAMES, listens):
+    for name, listen in zip(names, listens):
         config = {
             "server_name": name,
             "server_tags": [name],
@@ -57,7 +58,7 @@ def four(memory_path: Path) -> Iterator[Cluster]:
     signer = nats_grant.Signer(operator, account, _user_creds(system, "sys"), "", operator.public)
     cluster = Cluster(signer, memory_path, {}, {})
     try:
-        for name in NAMES:
+        for name in names:
             cluster.start(name)
         yield cluster
     finally:
@@ -67,16 +68,32 @@ def four(memory_path: Path) -> Iterator[Cluster]:
             cluster.stop(name)
 
 
-def asked() -> Asked:
+@pytest.fixture
+def four(memory_path: Path) -> Iterator[Cluster]:
+    with signed_servers(memory_path, NAMES) as cluster:
+        yield cluster
+
+
+@pytest.fixture
+def five(memory_path: Path) -> Iterator[Cluster]:
+    with signed_servers(memory_path, (*NAMES, "swarm-nats-4")) as cluster:
+        yield cluster
+
+
+def staying(cluster: Cluster) -> tuple[str, ...]:
+    return tuple(name for name in cluster.processes if name != GONE)
+
+
+def asked(stay: tuple[str, ...] = tuple(STAY)) -> Asked:
     yesterday = datetime.now(UTC) - timedelta(days=1)
-    return Asked(GONE, tuple(STAY), (Backup("records-backup", f"0 0 {yesterday.day} {yesterday.month} *"),))
+    return Asked(GONE, stay, (Backup("records-backup", f"0 0 {yesterday.day} {yesterday.month} *"),))
 
 
 async def client(four: Cluster, **options: Any) -> Any:
     library: Any = import_module("nats")
     login = nats_trust.service_creds(four.signer.account, {"user": "writer"})
     signed: Any = import_module("scripts.events.nats").auth_options(login)
-    urls = [four.urls[name] for name in STAY]
+    urls = [four.urls[name] for name in staying(four)]
     return await library.connect(urls, max_reconnect_attempts=-1, reconnect_time_wait=0.1, **signed, **options)
 
 
@@ -120,7 +137,7 @@ async def removal(four: Cluster, confirm: str = "") -> str:
     said: list[str] = []
     signer = replace(four.signer, url=four.urls[STAY[0]])
     try:
-        said.append(await asyncio.to_thread(server_removal.run, signer, asked(), confirm, said.append))
+        said.append(await asyncio.to_thread(server_removal.run, signer, asked(staying(four)), confirm, said.append))
     except auth.HiveError as error:
         said.append(str(error))
     return "\n".join(said)
@@ -148,6 +165,24 @@ async def write(js: Any, name: str, acked: dict[int, str], stop: asyncio.Event) 
         acked[told.seq] = text
         number += 1
         await asyncio.sleep(0.02)
+
+
+async def removed(cluster: Cluster) -> str:
+    """What the command says once it removed the server; until then it may only say that nothing was changed."""
+    said = ""
+    for _ in range(20):
+        if f"removed {GONE}" in (said := await removal(cluster, GONE)):
+            return said
+        assert "stays, nothing was changed" in said, said
+        await asyncio.sleep(0.2)
+    raise AssertionError(f"never removed, last:\n{said}")
+
+
+async def all_kept(js: Any, acked: dict[str, dict[int, str]]) -> None:
+    for name in STREAMS:
+        assert acked[name]
+        for seq, text in acked[name].items():
+            assert (await again(lambda: js.get_msg(name, seq))).data.decode() == text
 
 
 async def leaves(four: Cluster) -> None:
@@ -218,11 +253,7 @@ async def leaves(four: Cluster) -> None:
         await backup.close()
 
         await until_said(four, free)
-        for _ in range(20):
-            if f"removed {GONE}" in (said := await removal(four, GONE)):
-                break
-            assert "stays, nothing was changed" in said, said
-            await asyncio.sleep(0.2)
+        said = await removed(four)
         assert "the group of 3, 2 must agree:" in said
         assert GONE not in said.split(f"removed {GONE}\n")[1]
         await until_said(four, f"{GONE} is no member of the group")
@@ -234,10 +265,36 @@ async def leaves(four: Cluster) -> None:
     finally:
         stop.set()
         await asyncio.gather(*writers)
+    await all_kept(js, acked)
+    await writer.close()
+
+
+async def one_of_five_leaves(five: Cluster) -> None:
+    writer = await client(five)
+    js = writer.jetstream(timeout=5)
+    await until_led(writer)
+    five.stop(GONE)
+    await until_led(writer)
     for name in STREAMS:
-        assert acked[name]
-        for seq, text in acked[name].items():
-            assert (await again(lambda: js.get_msg(name, seq))).data.decode() == text
+        await again(lambda: js.add_stream(name=name, subjects=[f"{name}.>"], num_replicas=3))
+        await again(lambda: js.pull_subscribe(f"{name}.>", "reader", stream=name))
+    stop, acked = asyncio.Event(), {name: dict[int, str]() for name in STREAMS}
+    writers = [asyncio.create_task(write(js, name, acked[name], stop)) for name in STREAMS]
+    try:
+        stay = staying(five)
+        said = await until_said(five, f"--confirm {GONE} would remove it and leave {', '.join(stay)}")
+        assert "the group of 5, 3 must agree:" in said
+        assert f"  {GONE}: stopped" in said
+        said = await removed(five)
+        assert "the group of 4, 3 must agree:" in said
+        assert GONE not in said.split(f"removed {GONE}\n")[1]
+        five.stop(stay[1])
+        assert await more_written(acked), "three of four do not take writes"
+        five.start(stay[1])
+    finally:
+        stop.set()
+        await asyncio.gather(*writers)
+    await all_kept(js, acked)
     await writer.close()
 
 
@@ -245,6 +302,14 @@ async def leaves(four: Cluster) -> None:
 def test_a_stopped_server_is_removed_once_under_writes(four: Cluster, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(server_removal, "HELD_S", 5.0)
     asyncio.run(leaves(four))
+
+
+@pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
+def test_a_stopped_server_of_five_is_removed_and_four_take_writes(
+    five: Cluster, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server_removal, "HELD_S", 5.0)
+    asyncio.run(one_of_five_leaves(five))
 
 
 class Silent:
