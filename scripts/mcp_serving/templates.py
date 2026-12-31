@@ -7,6 +7,7 @@ import os
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from importlib.machinery import BYTECODE_SUFFIXES
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -14,6 +15,7 @@ import yaml
 from fastmcp import FastMCP
 from fastmcp.resources import Resource, ResourceContent, ResourceResult, ResourceTemplate
 from fastmcp.server.providers import Provider
+from fastmcp.utilities.versions import VersionSpec
 from mcp import types as mt
 from pydantic import AnyUrl
 
@@ -71,6 +73,7 @@ def _entries(layers: Sequence[Path]) -> dict[str, _Entry]:
             if (
                 not file.is_file()
                 or file.is_symlink()
+                or file.suffix in BYTECODE_SUFFIXES
                 or any(part.startswith(".") for part in file.relative_to(root).parts)
             ):
                 continue
@@ -188,6 +191,9 @@ class TemplatesProvider(Provider):
                 for key, entry in sorted(current.items())
             ),
         ]
+
+    async def _get_resource(self, uri: str, version: VersionSpec | None = None) -> Resource | None:
+        return await super()._get_resource(uri, version) if uri.startswith("template://") else None
 
     async def _list_resource_templates(self) -> Sequence[ResourceTemplate]:
         if self.layers is None:
