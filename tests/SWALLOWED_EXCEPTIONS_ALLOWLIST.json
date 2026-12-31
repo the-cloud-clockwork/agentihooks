@@ -106,8 +106,8 @@
   "S112": 1
  },
  "hooks/context/voice_output.py": {
-  "BLE001": 13,
-  "S110": 9
+  "BLE001": 10,
+  "S110": 7
  },
  "hooks/filters/check.py": {
   "BLE001": 1
