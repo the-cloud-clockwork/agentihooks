@@ -199,6 +199,7 @@ jobs:
       - name: Prepare the same load harness for base and head
         run: |
           mkdir load-evidence
+          cp head/tests/ledger_load/write_profile.py base/tests/ledger_load/write_profile.py
           cp head/tests/ledger_load/gate.py base/tests/ledger_load/gate.py
           cp head/tests/ledger_load/memory.py base/tests/ledger_load/memory.py
           git -C head fetch --depth=1 origin "$BUDGETS"
