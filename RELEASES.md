@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1596 · 2026-12-31
+
+### 2026-12-31 · a349222db4cc · direct commit · @agentihooks hive
+
+**fix: the notice of a landing asks for the combined landing proof (t-landing-proof-in-one-run, Refs #17721)**
+
+This change updates the landing notice so it correctly requests the combined landing proof instead of separate ones, aligning with the t-landing-proof-in-one-run requirement referenced in issue #17721. It ensures users are prompted with accurate, consistent instructions when submitting proof for a landing, reducing confusion and preventing incomplete or mismatched submissions during the verification process.
+
+### 2026-12-31 · 39ba5880acac · direct commit · @agentihooks hive
+
+**test: a landing whose combined proof failed beside a green type job is told so, red (t-landing-proof-in-one-run, Refs #17721)**
+
+This change adds a regression test confirming that when a landing's combined proof fails while a related type-checking job succeeds, the system correctly reports the landing as failed rather than masking the failure. It matters because mixed pass/fail results across jobs could previously produce misleading green statuses, risking bad code being treated as safe to merge; this test locks in the correct red outcome for that scenario going forward.
+
 ## v2.17.1594 · 2026-12-30
 
 ### 2026-12-30 · 58cac97fd00e · direct commit · @agentihooks hive
