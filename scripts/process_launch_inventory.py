@@ -152,7 +152,8 @@ def shell_starts(path: Path, name: str) -> list[Launch]:
         operation = shell_operation(words[0], words[1:3])
         if operation:
             counts[operation] += 1
-            sites.append(Launch(f"{name}:<shell>:{operation}:{counts[operation]}", False))
+            stays = operation == "container" and not any("--rm" == word or "owned[@]" in word for word in words)
+            sites.append(Launch(f"{name}:<shell>:{operation}:{counts[operation]}", False, stays))
     for text in [original, *shell_texts(original)]:
         for _ in range(background_count(text)):
             counts["background"] += 1

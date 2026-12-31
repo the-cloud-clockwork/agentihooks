@@ -2,6 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
+source scripts/packaging/owned-label.sh
 run="hive-compose-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
 tls="$(mktemp -d -p "${RUNNER_TEMP:-${TMPDIR:-/tmp}}")"
 export COMPOSE_PROJECT_NAME="$run" COMPOSE_PROFILES=join SWARM_TLS_DIR="$tls" \
@@ -69,7 +70,7 @@ if [[ $held != *'"owner": "compose-controller"'* ]]; then
   exit 1
 fi
 
-docker run -d --name "$run-member" --network "${run}_default" -v "$tls/ca.pem:/tls/ca.pem:ro" \
+docker run -d --name "$run-member" "${owned[@]}" --network "${run}_default" -v "$tls/ca.pem:/tls/ca.pem:ro" \
   -v "${run}_swarm-data:/data" -e LEDGER_DIR=/data \
   -e AGENTIHOOKS_DEPLOYMENT=compose -e SSL_CERT_FILE=/tls/ca.pem -e LEDGER_URL=http://swarm:8765 \
   -e AGENTIHOOKS_SWARM="$slug" \

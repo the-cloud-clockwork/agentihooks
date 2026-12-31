@@ -21,6 +21,7 @@ from hooks.lifecycle.login_folders import sweep_login_folders
 from hooks.lifecycle.maintenance import maintain, primaries
 from hooks.lifecycle.model import ACTIONABLE, Finding, Root
 from hooks.lifecycle.owned import sweep_owned
+from hooks.lifecycle.owned_containers import sweep_containers
 from hooks.lifecycle.scratch import classify_scratch, walk_stats
 from hooks.lifecycle.state import confirm
 from hooks.lifecycle.worktrees import classify, discover
@@ -132,6 +133,7 @@ def sweep(
         report = summarize(findings, snap)
         report["ledger_servers"] = sweep_servers(snap.table, home, scope, act)
         report["owned_resources"] = sweep_owned(snap, registry, scope, act)
+        report["owned_containers"] = sweep_containers(snap, registry, scope, act)
         report["codex_homes"] = sweep_codex_homes(snap, home, scope, act)
         report["login_folders"] = sweep_login_folders(snap, home, scope, act)
         report["inbox_mail"] = {} if scope else sweep_mail(act)

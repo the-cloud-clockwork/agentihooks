@@ -2,6 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
+source scripts/packaging/owned-label.sh
 proof_dir="$(mktemp -d "$PWD/.hive-attestation.XXXXXX")"
 label="hive-attestation-proof=${proof_dir##*.}"
 registry="hive-attestation-registry-${proof_dir##*.}"
@@ -15,7 +16,7 @@ cleanup() {
   rmdir "$proof_dir" || true
 }
 trap cleanup EXIT
-docker run -d --name "$registry" --label "$label" --platform linux/amd64 -p 5000:5000 mirror.gcr.io/library/python:3.12-slim-bookworm python -u -c "$(cat <<'PY'
+docker run -d --name "$registry" "${owned[@]}" --label "$label" --platform linux/amd64 -p 5000:5000 mirror.gcr.io/library/python:3.12-slim-bookworm python -u -c "$(cat <<'PY'
 import hashlib
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -76,7 +77,7 @@ HTTPServer(("0.0.0.0", 5000), Registry).serve_forever()
 PY
 )" > /dev/null &
 registry_start=$!
-docker run -d --name "$daemon" --label "$label" --privileged --network host --entrypoint dockerd mirror.gcr.io/library/docker:29-dind \
+docker run -d --name "$daemon" "${owned[@]}" --label "$label" --privileged --network host --entrypoint dockerd mirror.gcr.io/library/docker:29-dind \
   --host=tcp://127.0.0.1:2377 --tls=false --insecure-registry=127.0.0.1:5000 > /dev/null &
 daemon_start=$!
 wait "$registry_start"

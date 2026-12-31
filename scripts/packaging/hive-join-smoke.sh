@@ -2,6 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
+source scripts/packaging/owned-label.sh
 run="hive-proof-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
 image="$run:local"
 tls="$(mktemp -d -p "${RUNNER_TEMP:-${TMPDIR:-/tmp}}")"
@@ -25,10 +26,10 @@ else
   docker build --progress=plain -t "$image" .
 fi
 docker network create "$run" >/dev/null
-docker run --pull never -d --name "$run-nats" --network "$run" mirror.gcr.io/library/nats:2.15.4-alpine -js >/dev/null
+docker run --pull never -d --name "$run-nats" "${owned[@]}" --network "$run" mirror.gcr.io/library/nats:2.15.4-alpine -js >/dev/null
 store=(-e AGENTIHOOKS_SWARM_STORE=records -e AGENTIHOOKS_BUS=nats -e AGENTIHOOKS_BUS_URL="nats://$run-nats:4222")
 start_hive() {
-  docker run -d --name "$run-hive" --network "$run" --user "$(id -u):$(id -g)" -v "$tls:/tls:ro" \
+  docker run -d --name "$run-hive" "${owned[@]}" --network "$run" --user "$(id -u):$(id -g)" -v "$tls:/tls:ro" \
     "${store[@]}" -e AGENTIHOOKS_SWARM_STORE_CREATE=1 "$@" \
     "$image" "${hive[@]}" serve --host 0.0.0.0 --port 8770 --tls-cert /tls/cert.pem --tls-key /tls/key.pem >/dev/null
   local ready="" logs=""
@@ -46,7 +47,7 @@ start_hive() {
   fi
 }
 start_member() {
-  docker run -d --name "$1" --network "$run" -v "$tls/cert.pem:/tls/cert.pem:ro" \
+  docker run -d --name "$1" "${owned[@]}" --network "$run" -v "$tls/cert.pem:/tls/cert.pem:ro" \
     -e AGENTIHOOKS_DEPLOYMENT=compose -e SSL_CERT_FILE=/tls/cert.pem "${store[@]}" "$image" sleep infinity >/dev/null
 }
 save_env() {
