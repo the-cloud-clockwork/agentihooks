@@ -121,6 +121,7 @@ linked bundle's development tools.
 ```bash
 agentihooks deps check
 agentihooks deps sync
+agentihooks deps swept REPO
 agentihooks deps ensure [--quiet]
 agentihooks deps browser [--check]
 agentihooks deps mark-changed --reason "MCP registration changed"
@@ -130,6 +131,7 @@ agentihooks deps mark-changed --reason "MCP registration changed"
 |--------|----------|
 | `check` | Report dangling skill links, missing declared Python distributions and unsatisfied bundle tools; exit 1 if any are missing, otherwise 0. Python reports include a repair command using the current interpreter. |
 | `sync` | Require the CLI's own source checkout to be on `dev`, fast forward from `origin/dev`, install added or changed runtime requirements plus missing distributions into the running Python environment, and report installed specs. Exit 1 on a refused branch, failed pull or failed install. |
+| `swept` | Print `swept` and exit 0 when REPO is the checkout this command runs from and the hourly reinstall sweep looks after it; otherwise print nothing and exit 1. While the scheduler does not answer, a sweep that finished on this machine before counts. `wt.sh done` asks it and leaves such a checkout where it is, so new code arrives with the hourly install; `sync` moves it by hand. |
 | `ensure` | Repair skill links and refresh the Codex hook wrapper; on an uncached bundle preflight, attempt missing declared Python requirements and bundle tool repairs. A required missing system tool is reported and returns status 4: install it in a pane you open, where the operator only types the sudo password. Declared Python install errors are reported while preflight continues. |
 | `browser` | Install the Chromium build named by the `playwright` of the Python that starts the [task browser](task-browser.md), and the one named by the `playwright` of the system `python3`, where it is missing. It leaves every other build in place. With `--check` it installs nothing, names each Python that lacks its build and exits 1 if there is one. A Python that fails to answer counts as lacking its build and does not hold back the other. It also exits 1 when neither Python has `playwright`. |
 | `mark-changed` | Record a session-affecting dependency change so managed sessions restart at their next stop; seats of a ledger or quick swarm are never restarted and pick it up with their successor, and a session whose resume could not start keeps running. `--reason` defaults to `manual`; this action does not install packages. |
@@ -568,6 +570,40 @@ The launch line reports `account`, `routing_left` and `sessions=n/cap`, or
 launch takes; with every account at its cap the launch falls back to the api.
 When the api is full or absent too, the launch fails with `no Claude account has
 a free session under its quota band`.
+
+## `agentihooks codex`
+
+Launch Codex on one of the `AH_CX_TOKEN_<slug>` accounts, with every other
+argument passed through.
+
+```bash
+agentihooks codex                    # the account the router picks by quota
+agentihooks codex --route work       # AH_CX_TOKEN_work
+agentihooks codex --slot 2           # only the login saved in Codex slot 2, whatever quota it has left
+agentihooks codex login --slot 2     # sign in to slot 2
+agentihooks codex login --list       # account, plan, week left, end date and who uses each slot
+agentihooks codex login --remove 2   # empty a free slot
+```
+
+`--slot` never reaches Codex, and `--slot` with `--route` refuses. See
+[Codex login slots](account-login.md#codex-login-slots).
+
+## `agentup`
+
+A shell function in the block `agentihooks init` writes at the end of the shell
+file, so it replaces an older function of the same name above it.
+
+```bash
+agentup                         # agentihooks claude --route claude-ai --slot 1
+agentup --slot 2 -r             # Claude on claude ai login slot 2, resuming
+agentup --codex                 # agentihooks codex --slot 1
+agentup --codex --slot 2 -r     # agentihooks codex --slot 2 resume
+agentup --help                  # both on one screen
+```
+
+`--codex` may stand anywhere before `--`. With it, `-r` and `--resume`, with or
+without a conversation id, become `codex resume`. All other arguments pass
+unchanged. A pane that restarts runs the line again as it was typed.
 
 ## `agentihooks balance`
 

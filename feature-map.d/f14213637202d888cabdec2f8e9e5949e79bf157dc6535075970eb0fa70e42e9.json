@@ -2,7 +2,7 @@
   "id": "profile-doctrine-sidecar",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4",
-  "behaviour": "A layer's doctrine.yaml adds triggers, digests, enforcement names and assets to disclosed sections. A later layer replaces a section. A filtered manifesto is withheld for physical and canonical section ids while unknown section numbers still fail. A faulty sidecar refuses the render naming the fault, and a home without one keeps its record and persona.",
+  "behaviour": "A layer's doctrine.yaml adds triggers, digests, enforcement names and assets to disclosed sections. A later layer replaces a section. A section key also resolves by the document id any layer declares. A filtered manifesto of any layer is withheld for physical and canonical section ids while unknown section numbers still fail. A faulty sidecar refuses the render naming the fault, and a home without one keeps its record and persona.",
   "seam": "scripts.profiles.sidecar.load and scripts.profiles.doctrine.plan",
   "tests": [
     "tests/profiles/test_doctrine_sidecar.py::test_a_sidecar_adds_its_triggers_to_the_persona_and_its_assets_to_the_home",
@@ -10,6 +10,11 @@
     "tests/profiles/test_doctrine_sidecar.py::test_a_later_layer_replaces_a_section_and_two_renders_agree",
     "tests/profiles/test_doctrine_sidecar.py::test_a_section_the_role_does_not_receive_is_skipped",
     "tests/profiles/test_doctrine_sidecar.py::test_a_withheld_manifesto_still_refuses_an_unknown_section",
+    "tests/profiles/test_doctrine_sidecar.py::test_a_bundle_entry_names_a_package_manifesto_by_its_declared_id",
+    "tests/profiles/test_doctrine_sidecar.py::test_a_bundle_entry_for_a_package_manifesto_the_role_does_not_receive_is_skipped",
+    "tests/profiles/test_doctrine_sidecar.py::test_a_bundle_entry_with_an_unknown_id_stays_refused",
+    "tests/profiles/test_doctrine_sidecar.py::test_a_section_only_the_replaced_manifesto_holds_stays_refused",
+    "tests/profiles/test_doctrine_sidecar.py::test_a_package_entry_for_a_section_the_bundle_replaced_is_skipped",
     "tests/profiles/test_doctrine_sidecar.py::test_a_faulty_sidecar_refuses_the_render_naming_the_fault",
     "tests/profiles/test_doctrine_sidecar.py::test_a_sidecar_that_is_not_text_is_refused",
     "tests/profiles/test_doctrine_sidecar.py::test_an_asset_linked_outside_its_layer_refuses_the_render"

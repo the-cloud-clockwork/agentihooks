@@ -1,0 +1,13 @@
+{
+  "id": "close-names-unread-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-close-names-unread-proof",
+  "behaviour": "A close refused because no green dev run executed the changed tests names each green run it looked at and why it did not count: its source archive or its test report was not read, time was up, or the test was not executed. The log of the process that judged holds the same line with the seconds spent.",
+  "seam": "scripts.swarm.fresh_proof.require over scripts.swarm.tests_only_proof",
+  "tests": [
+    "tests/swarm/test_imported_helper_proof.py::test_the_refusal_and_the_log_name_an_unread_source_archive",
+    "tests/swarm/test_tests_only_proof.py::test_the_refusal_names_each_run_and_why_it_did_not_count",
+    "tests/feature_checks/test_close_names_unread_proof.py::test_the_registered_check_passes_and_asks_neither_github_nor_the_store",
+    "tests/feature_checks/test_close_names_unread_proof.py::test_the_check_fails_when_the_refusal_names_no_run"
+  ]
+}

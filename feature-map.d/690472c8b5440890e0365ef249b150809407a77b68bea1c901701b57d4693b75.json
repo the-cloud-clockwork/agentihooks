@@ -1,0 +1,12 @@
+{
+  "id": "seat-sees-one-brain",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-seat-sees-one-brain",
+  "behaviour": "A session bound to a swarm brain, by what its process was started with or else by the launch its home was rendered for, is offered no tool, resource, resource template or prompt of the brain connector by a shared server that forwards to another brain, under either name of the connector, and connector_status and connector_refresh read that other brain for it neither. A shared server that names the bound brain itself, and every session without a binding, keep all of it.",
+  "seam": "an MCP client over HTTP to hooks.mcp.build_server",
+  "tests": [
+    "tests/connectors/test_brain_proxy_session.py::test_a_bound_home_is_offered_nothing_of_another_brain_while_an_unbound_one_keeps_it",
+    "tests/connectors/test_brain_proxy_session.py::test_status_and_refresh_ask_the_brain_for_a_bound_caller_only_where_it_is_the_bound_one",
+    "tests/swarm/test_brain_proxy_session_check.py::test_the_registered_check_sees_a_bound_session_without_the_other_brain"
+  ]
+}

@@ -7,7 +7,7 @@ from typing import Any
 
 from hooks import config
 from hooks.context import compaction_handoff as handoff
-from hooks.context import context_usage, shell_commands
+from hooks.context import context_usage, session_primitives, shell_commands
 from hooks.targets import current_target
 from hooks.targets.capabilities import tells_instruction_loads
 from hooks.targets.normalizer import exec_calls
@@ -15,6 +15,7 @@ from hooks.targets.normalizer import exec_calls
 BUDGET = 24_000
 MARKDOWN_BUDGET = 9_000
 ORDERS_BUDGET = 8_000
+INSTRUCTIONS_ROOM = 1_500
 SHOWN_COMPACTIONS = 5
 PASSING_TOOLS = frozenset(
     {"Read", "Glob", "Grep", "LS", "NotebookRead", "ToolSearch", "FetchInboxMessage", "mcp__inbox__reply"}
@@ -36,6 +37,8 @@ PREPARE = (
 WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit"})
 HANDS_OVER = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_QUICK_SEAT")
 UNTOLD = "This harness does not tell which instruction files it loaded again: read yours again when you need them."
+LAST = "Last compaction: {confirmed_at}, {trigger}, {context_tokens_at_cut} tokens at the cut, prepared at {at}."
+PREPARED = " Prepared by the harness with no compaction after it: {count}, the last at {at}."
 PUT_BACK = "Codex puts its start context back after a compaction, the AGENTS.md chain included: nothing to read again."
 
 
@@ -172,19 +175,24 @@ def _orders(doc: Mapping[str, Any], data: Path) -> list[str]:
         kept.append(row)
     left = len(rows) - len(kept)
     head = f"## Orders the operator typed, word for word, {len(kept)} of {len(rows)}"
-    older = [f"The {left} older ones stand in {data.with_name(handoff.ORDERS_NAME)}."] if left else []
-    return [head, *older, *(f"- {row.get('at')}: {row.get('text')}" for row in reversed(kept))]
+    file = data.with_name(handoff.ORDERS_NAME)
+    older = [f"The {left} older ones stand in {file}."] if left else []
+    cut = f" [cut here, the whole text stands in {file}]"
+    texts = ((row.get("at"), str(row.get("text"))) for row in reversed(kept))
+    shown = (f"- {at}: {text if len(text) <= ORDERS_BUDGET else text[:ORDERS_BUDGET] + cut}" for at, text in texts)
+    return [head, *older, *shown]
 
 
 def _markdown(markdown: Path) -> list[str]:
     try:
-        text = markdown.read_text()
+        laid = markdown.read_text()
     except OSError:
         return [f"## Your Markdown, {markdown}", "It is missing: write it now from the summary."]
+    text = handoff.own_words(laid).rstrip()
     lines = [f"## Your Markdown, {markdown}", text[:MARKDOWN_BUDGET].rstrip()]
     if len(text) > MARKDOWN_BUDGET:
         lines.append(f"Cut here after {MARKDOWN_BUDGET} characters: read the rest in the file.")
-    if text == handoff.TEMPLATE:
+    if handoff.blank(laid):
         lines.append("It still is the empty template: fill it now from the summary and the orders below.")
     return lines
 
@@ -216,6 +224,32 @@ def _instruction_files(session: str, compacted_at: datetime | None, room: int) -
     return [*lines, "Not loaded again:", *rest] if rest else lines
 
 
+def _state(state: dict[str, Any], data: Path, room: int) -> list[str]:
+    left: dict[str, int] = {}
+    text = json.dumps(state, indent=1, ensure_ascii=False)
+    while len(text) > room:
+        key = max(session_primitives.LISTS, key=lambda name: len(json.dumps(state.get(name) or [])))
+        if not state.get(key):
+            break
+        rows = state[key]
+        state[key] = rows[1:] if key in session_primitives.KEPT else rows[:-1]
+        left[key] = left.get(key, 0) + 1
+        text = json.dumps(state, indent=1, ensure_ascii=False)
+    out = ", ".join(f"{count} of `{key}`" for key, count in left.items())
+    if len(text) > room:
+        return [text[: max(room, 0)], f"Cut here: read the state in {data}."]
+    return [text, f"Left out of this print, read them in {data}: {out}."] if left else [text]
+
+
+def _fit(lines: list[str], room: int, data: Path) -> list[str]:
+    kept: list[str] = []
+    for line in lines:
+        if sum(len(held) + 1 for held in kept) + len(line) > room - 120:
+            return [*kept, f"The rest stands under `instructions` in {data}."]
+        kept.append(line)
+    return kept
+
+
 def brief(session: str, cwd: str, environ: Mapping[str, str]) -> str | None:
     found = handoff.own_pair(session, cwd, environ)
     if not found:
@@ -223,20 +257,24 @@ def brief(session: str, cwd: str, environ: Mapping[str, str]) -> str | None:
     data, markdown = found
     doc = handoff.refresh(data)
     rows: list[dict[str, Any]] = doc.get("compactions") or []
-    last = rows[-1] if rows else {}
-    said = (
-        f"Last compaction: {last.get('at')}, {last.get('trigger')}, {last.get('context_tokens')} tokens before."
-        if last
-        else "No compaction is recorded yet."
-    )
+    made = [row for row in rows if handoff.happened(row)]
+    waiting = [row for row in rows if not handoff.happened(row)]
+    last = made[-1] if made else {}
+    said = "No compaction is recorded yet."
+    if last:
+        said = LAST.format(**{key: last.get(key) for key in ("confirmed_at", "trigger", "context_tokens_at_cut", "at")})
+    if waiting:
+        said += PREPARED.format(count=len(waiting), at=waiting[-1].get("at"))
     state = {key: value for key, value in doc.items() if key not in ("orders", "instructions")}
     state["compactions"] = rows[-SHOWN_COMPACTIONS:]
     lines = [
         f"Compaction handoff of session {session}. {said}",
         *_markdown(markdown),
+        handoff.MAP,
         *_orders(doc, data),
         f"## State the hooks keep, {data}",
-        json.dumps(state, indent=1, ensure_ascii=False),
     ]
+    lines += _state(state, data, BUDGET - INSTRUCTIONS_ROOM - sum(len(line) + 1 for line in lines))
     room = BUDGET - sum(len(line) + 1 for line in lines)
-    return "\n".join([*lines, *_instruction_files(session, _time(last.get("at")), room)])[:BUDGET]
+    files = _fit(_instruction_files(session, _time(last.get("at")), room), room, data)
+    return "\n".join([*lines, *files])[:BUDGET]

@@ -23,6 +23,7 @@ class Sidecar:
     path: Path
     instructions: str
     sections: Mapping[str, Section]
+    documents: Mapping[str, Path]
 
 
 def _known(value: Mapping[object, object], fields: Sequence[str]) -> dict[str, object]:
@@ -73,7 +74,7 @@ def load(root: Path, registry: frozenset[str]) -> Sidecar | None:
     where = str(path)
     try:
         fields = _document(path)
-        schema.parse(fields, root)
+        declared = schema.parse(fields, root).documents
         instructions = _text(fields, "instructions")
         sections: dict[str, Section] = {}
         for key, value in schema.entries(fields, "sections").items():
@@ -81,7 +82,8 @@ def load(root: Path, registry: frozenset[str]) -> Sidecar | None:
             sections[str(key)] = _section(root, value, registry)
     except DoctrineError as exc:
         raise DoctrineError(f"{where}: {exc}") from exc
-    return Sidecar(path, instructions, sections)
+    documents = {name: document.path for name, document in declared.items() if document.path is not None}
+    return Sidecar(path, instructions, sections, documents)
 
 
 def registered(roots: Iterable[Path]) -> frozenset[str]:

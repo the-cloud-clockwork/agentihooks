@@ -101,6 +101,29 @@ What covers live re-emphasis now, at a fraction of the token cost:
   into that checkout, reaches every profile with no operator `init`; see
   [`agentihooks doctrine reload`](../reference/cli-commands.md#agentihooks-doctrine-reload).
 
+## The Brain
+
+What the fleet learned reaches a session through a [context connector](../reference/connectors.md). The package
+`agentibrain` offers it and a profile names it; AgentiHooks calls it at the events of the session and limits how much it
+may say. A home that names no brain is told nothing of one.
+
+| Event | What the session is told |
+|-------|--------------------------|
+| Start, resume, or return from a compaction | The feed, the memory of the project, and what the brain knows on the title of the swarm task |
+| Prompt | Nothing |
+| Tool calls | Nothing, unless the profile gives the connector a number `every` |
+| `connector_refresh` with the name `brain` | Only what changed since the session was last told |
+
+The connector remembers per session what it told, so nothing is told twice, and forgets it at a compaction, so all of it
+is told again. When the brain does not answer, the connector tells the feed it last read well, and the fleet's feed age
+grows until the brain is back.
+
+The address, the token and every other `BRAIN_*` setting belong to the package. `connector_status` with the name `brain`
+tells whether the connector loads, where it reads and what is wrong with it. Where the package offers the brain's own
+tools, the shared MCP server lists them under the connector's name, only for the homes that name it. See
+[the brain](../reference/connectors.md#the-brain) in the connector reference for the names, the counts of what was told
+and the direct server.
+
 ## Token Compression Preprocessor
 
 ### The insight

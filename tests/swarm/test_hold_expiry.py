@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -229,6 +230,21 @@ def test_a_window_with_landings_and_no_pull_request_measures_the_untested_module
     measure = hold_expiry.READERS[spec.read]("o/r")
     assert spec.direction == hold_expiry.DOWN
     assert measure(spec.metric, until - hold_expiry.WINDOW_MS, until) == pytest.approx(1.0)
+
+
+@pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.parametrize(("second", "found"), [(1.5, 4.0), (None, None)])
+def test_the_long_wait_hold_is_judged_by_the_hours_its_waits_kept_places(
+    monkeypatch: pytest.MonkeyPatch, second: float | None, found: float | None
+) -> None:
+    from scripts.swarm import long_wait, store
+
+    kept = {"one": 2.5, "two": second}
+    monkeypatch.setattr(store, "connect", lambda: SimpleNamespace(slugs=lambda: ["one", "two"]))
+    monkeypatch.setattr(long_wait, "hours", lambda _store, slug, since_ms, until_ms: kept[slug])
+    spec = hold_expiry.HOLDS["long-wait"]
+    assert spec.direction == hold_expiry.DOWN
+    assert hold_expiry.READERS[spec.read]("o/r")(spec.metric, 0, hold_expiry.WINDOW_MS) == found
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")

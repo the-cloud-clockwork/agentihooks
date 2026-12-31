@@ -480,6 +480,7 @@ def on_session_end(payload: dict[str, Any]) -> None:
 
     forget(payload)
     session_crons.forget(payload)
+    _compaction_handoff("end", payload)
 
     session_event()
 
@@ -636,8 +637,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     _quick_root_cron_fired(payload)
     _prompt_secrets(payload)
     typed = bool(_operator_words(payload))
-    if typed:
-        _compaction_handoff("order", payload)
+    _compaction_handoff("order" if typed else "notice", payload)
     keep_going.tell(payload, typed)
     master_checkpoints.prompt(payload, typed)
     _order_limits(payload, typed)
@@ -1285,11 +1285,13 @@ def _order_limits(payload: dict, typed: bool) -> None:
 
 
 def _scheduled_prompt(payload: dict[str, Any]) -> None:
-    from hooks.context import session_crons
+    from hooks.context import session_crons, session_primitives
     from hooks.context.scheduled_prompts import record
 
     record(payload)
     session_crons.record(payload)
+    if session_primitives.concerns(payload):
+        _compaction_handoff("tool", payload)
 
 
 def _operator_mode(payload: dict, typed: bool) -> None:
@@ -1405,7 +1407,8 @@ def _compaction_handoff(step: str, payload: dict[str, Any]) -> None:
         from hooks.common import inject_context
         from hooks.context import compaction_handoff as pair
 
-        told = {"start": pair.start, "order": pair.order, "snapshot": pair.snapshot}[step](payload)
+        steps = {"start": pair.start, "order": pair.order, "snapshot": pair.snapshot}
+        told = {**steps, "tool": pair.tool, "notice": pair.notice, "end": pair.end}[step](payload)
         if told:
             inject_context(told, also_log=False, skip_compression=True)
     except Exception as e:

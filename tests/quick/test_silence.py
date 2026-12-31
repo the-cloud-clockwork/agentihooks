@@ -436,6 +436,15 @@ def test_only_a_pending_crew_seat_with_the_stamp_owes_a_successor(folder: Path) 
 
 
 @pytest.mark.feature("quick-silent-member-replaced")
+def test_the_help_of_the_five_minute_check_names_the_replacement(capsys: pytest.CaptureFixture[str]) -> None:
+    from scripts.quick import cli
+
+    with pytest.raises(SystemExit):
+        cli.main(["tick", "--help"], {})
+    assert "the replacement of a silent crew member" in " ".join(capsys.readouterr().out.split())
+
+
+@pytest.mark.feature("quick-silent-member-replaced")
 def test_each_firing_is_followed_by_what_code_measured_of_the_crew(
     folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

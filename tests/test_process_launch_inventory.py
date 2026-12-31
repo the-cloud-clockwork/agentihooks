@@ -73,6 +73,31 @@ def test_synchronous_subprocess_has_the_explicit_bounded_child_policy(tmp_path: 
 
 
 @pytest.mark.feature("owned-launch-inventory")
+@pytest.mark.parametrize("operation", sorted(inventory().ASYNC | inventory().SYNC | {"scripts.mcp_client.connect"}))
+def test_every_known_start_is_found_through_an_alias(tmp_path: Path, operation: str) -> None:
+    module, _, name = operation.rpartition(".")
+    source(tmp_path, f"from {module} import {name} as start\nstart('child')\n")
+    [site] = inventory().collect(tmp_path)
+    assert site.key == f"scripts/example.py:<module>:{operation}:1"
+
+
+@pytest.mark.feature("owned-launch-inventory")
+def test_a_source_that_names_no_start_is_not_parsed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source(tmp_path, "import subprocess\nsubprocess.Popen(['child'])\n")
+    (tmp_path / "scripts" / "quiet.py").write_text("value = 1\n")
+    visited: list[str] = []
+    starts = inventory().Starts
+
+    def watched(path: str) -> object:
+        visited.append(path)
+        return starts(path)
+
+    monkeypatch.setattr(inventory(), "Starts", watched)
+    assert len(inventory().collect(tmp_path)) == 1
+    assert visited == ["scripts/example.py"]
+
+
+@pytest.mark.feature("owned-launch-inventory")
 @pytest.mark.parametrize("start", ["python -m child &\n", "docker run image\n", "tmux new-session -d\n"])
 def test_shell_background_container_and_session_starts_require_classification(tmp_path: Path, start: str) -> None:
     source(tmp_path, "#!/usr/bin/env bash\nset -euo pipefail\n" + start, ".sh")

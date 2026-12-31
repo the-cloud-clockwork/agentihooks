@@ -76,6 +76,8 @@ API_KIND = "api"
 OAUTH_KIND = "chatgpt-oauth"
 ACCESS_TOKEN_KIND = "codex-access-token"
 LOGIN_PASSTHROUGH = ("status", "help")
+SLOT_LOGIN = ("--slot", "--list", "--remove")
+SLOT_ROUTE = "slot:"
 FINGERPRINT_LENGTH = 8
 
 
@@ -721,6 +723,9 @@ def _route(environ: Mapping[str, str], route: str, run: Callable, exclude: str) 
         pool = token_accounts({key: value for key, value in environ.items() if key == name})
         account, placement, _ = select(pool, {}, sessions, time.time(), reference, environ)
         return account, placement, sessions.get(account.name, 0), "?"
+    if route.startswith(SLOT_ROUTE):
+        name = route.removeprefix(SLOT_ROUTE)
+        return CodexAccount(name, f"{CODEX_TOKEN_PREFIX}{name}"), "forced", sessions.get(name, 0), "?"
     if route == API_ACCOUNT:
         return api_account(environ), "forced", sessions.get(API_ACCOUNT, 0), "?"
     source = CodexAccountSource(run, refresh=not route)
@@ -737,7 +742,7 @@ def _own_command(args: list[str], environ: Mapping[str, str]) -> int | None:
         from scripts import codex_refresh
 
         return codex_refresh.main(args[1:], environ)
-    if args[:1] == ["login"] and len(args) > 1 and not _passthrough_login(args[1]):
+    if args[:1] == ["login"] and len(args) > 1 and (_slot_login(args[1:]) or not _passthrough_login(args[1])):
         from scripts import codex_login
 
         return codex_login.main(args[1:], environ)
@@ -750,6 +755,10 @@ def _own_command(args: list[str], environ: Mapping[str, str]) -> int | None:
 
 def _passthrough_login(word: str) -> bool:
     return word.lower() in LOGIN_PASSTHROUGH or word.startswith("-")
+
+
+def _slot_login(words: list[str]) -> bool:
+    return any(word.partition("=")[0] in SLOT_LOGIN for word in words)
 
 
 def _native_default_account(active: Mapping[str, str], run: Callable) -> tuple[dict[str, str], CodexAccount]:
@@ -797,6 +806,7 @@ def main(
     execvpe: Callable = os.execvpe,
     run: Callable = subprocess.run,
 ) -> int:
+    from scripts import codex_slots
     from scripts.routing import launch_preference, quota_pool
 
     active = dict(os.environ if environ is None else environ)
@@ -806,6 +816,12 @@ def main(
     report, args = _take(pane_restore.launching("codex", argv, active), "--agentihooks-report")
     route, args = _take(args, "--route")
     exclude, args = _take(args, "--agentihooks-exclude")
+    try:
+        route, args, active = codex_slots.routed(args, route, active, run)
+    except RoutingError as exc:
+        print(f"agentihooks codex: {exc}", file=sys.stderr)
+        _report(report, status="failed", error=str(exc))
+        return 3
     args = codex_sessions.resolve(args, _without_tokens(active))
     for warning in identity_warnings(active):
         print(f"agentihooks codex: warning: {warning}", file=sys.stderr)

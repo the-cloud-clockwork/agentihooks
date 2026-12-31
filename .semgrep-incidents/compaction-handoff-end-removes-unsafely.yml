@@ -1,0 +1,25 @@
+rules:
+  - id: compaction-handoff-end-removes-unsafely
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The end of a session removes a compaction handoff that holds nothing. In the review of 31 December 2026 it
+      read a Markdown it could not read as the empty template and removed it, and it removed the lock file after
+      leaving the lock, so a waiting process and a new one could each hold a lock of their own. Take only
+      FileNotFoundError as a missing file, and remove a lock file only inside its file_lock block.
+    paths:
+      include:
+        - /hooks/context/compaction_handoff.py
+        - /hooks/lifecycle/handoff_pairs.py
+        - compaction-handoff-end-removes-unsafely.py
+    pattern-either:
+      - pattern: |
+          try:
+              $TEXT = $FILE.read_text()
+          except OSError:
+              $TEXT = TEMPLATE
+      - patterns:
+          - pattern: _lock(...).unlink(...)
+          - pattern-not-inside: |
+              with file_lock(...):
+                  ...

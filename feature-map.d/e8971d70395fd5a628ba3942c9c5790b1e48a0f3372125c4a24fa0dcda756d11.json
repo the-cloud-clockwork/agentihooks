@@ -100,6 +100,8 @@
     "tests/context/test_account_sessions.py::test_a_program_that_is_no_shell_counts_when_the_agent_sits_on_the_terminal",
     "tests/test_pane_restore_shell.py::test_a_starting_shell_hands_the_restore_a_copy_of_the_session_herdr_had_saved",
     "tests/test_pane_restore_any_command.py::test_no_value_of_a_launch_reaches_the_journal",
-    "tests/test_pane_restore_any_command.py::test_only_the_first_launch_of_a_restored_line_goes_on_with_the_conversation"
+    "tests/test_pane_restore_any_command.py::test_only_the_first_launch_of_a_restored_line_goes_on_with_the_conversation",
+    "tests/test_pane_restore_any_command.py::test_a_codex_launch_on_a_slot_runs_again_as_typed_and_keeps_its_slot",
+    "tests/test_pane_restore_any_command.py::test_a_codex_launch_brought_back_on_a_route_leaves_its_slot"
   ]
 }

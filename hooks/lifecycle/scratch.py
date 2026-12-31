@@ -51,12 +51,14 @@ def task_dirs(root: Path) -> list[Path]:
     return found
 
 
-def _held(path: Path, snap: Snapshot, held_trees: set[str]) -> str:
+def _held(path: Path, snap: Snapshot, held_trees: set[str], resumed: frozenset[str] = frozenset()) -> str:
     prefix = str(path) + "/"
     if (path / ".keep").exists():
         return "pinned (.keep)"
     if any(tree.startswith(prefix) for tree in held_trees):
         return "holds a worktree with work"
+    if any(pair == str(path) or pair.startswith(prefix) for pair in resumed):
+        return "holds the orders of a session that can be resumed"
     if path_in_use(str(path), snap):
         return "a process works inside"
     if lease_alive(read_lease(path, "scratch"), snap):
@@ -81,7 +83,9 @@ def _evict(findings: list[Finding], budget: int) -> list[Finding]:
     return result
 
 
-def classify_scratch(root: Root, snap: Snapshot, held_trees: set[str]) -> list[Finding]:
+def classify_scratch(
+    root: Root, snap: Snapshot, held_trees: set[str], resumed: frozenset[str] = frozenset()
+) -> list[Finding]:
     findings = []
     for path in task_dirs(Path(root.path)):
         skipped = _unreadable(path)
@@ -90,7 +94,7 @@ def classify_scratch(root: Root, snap: Snapshot, held_trees: set[str]) -> list[F
             continue
         newest, size = walk_stats(path)
         newest = min(newest, snap.now)
-        held = _held(path, snap, held_trees)
+        held = _held(path, snap, held_trees, resumed)
         if held:
             action, reason = "keep", held
         elif snap.now - newest >= root.idle_days * DAY:

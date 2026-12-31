@@ -448,9 +448,28 @@ def _scheduler() -> "Scheduler":
     return Scheduler()
 
 
-def scheduled(scheduler: "Scheduler") -> list[str]:
+def _live(scheduler: "Scheduler") -> list[dict[str, Any]]:
     records = scheduler.records()  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    return [str(entry["id"]) for entry in records if entry["owner"] == UNIT and entry["state"] in LIVE]  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+    return [entry for entry in records if entry["owner"] == UNIT and entry["state"] in LIVE]  # pyright: ignore[reportUnknownVariableType]
+
+
+def scheduled(scheduler: "Scheduler") -> list[str]:
+    return [str(entry["id"]) for entry in _live(scheduler)]
+
+
+def swept(repo: Path) -> bool:
+    """Whether repo is the checkout this code runs from and the hourly sweep looks after it; while the scheduler does
+    not answer, a sweep that finished on this machine before counts."""
+    from scripts import tool_deps
+    from scripts.events import state
+
+    if repo.resolve() != tool_deps.SOURCE:
+        return False
+    try:
+        roots = [json.loads(entry["payload"])["root"] for entry in _live(_scheduler())]
+    except state.unavailable():
+        return str(tool_deps.SOURCE) in load_seen()
+    return any(Path(root).resolve() == tool_deps.SOURCE for root in roots)
 
 
 def install_timer(python: str, root: str) -> str:

@@ -179,8 +179,8 @@ def test_the_promoted_prompt_states_the_purpose_in_order(store):  # noqa: F811
         "it fails with agentihooks swarm sw status and journalctl --user "
         "_SYSTEMD_USER_UNIT=agentihooks-swarm.service + SYSLOG_IDENTIFIER=agentihooks-swarm. "
         "2. Fix the causes of the outage right away in code: find where that error is raised and push the fix "
-        "straight to dev, never as follow ups. Once it is on dev and wt.sh done --pushed syncs local dev, the next "
-        "forced launch runs the fixed code, or start one at once with agentihooks swarm sw master up --new. "
+        "straight to dev, never as follow ups. Once it is on dev, bring it to this machine with "
+        "agentihooks deps sync; the next forced launch runs the fixed code, or start one at once with agentihooks swarm sw master up --new. "
         "3. Throughout, tell the swarm what failed and what you are doing, with agentihooks swarm "
         'sw say --to eng "<text>"; never write to the operator first. '
         "You do not act as master: never answer chat as master, write tasks or steer the swarm. "

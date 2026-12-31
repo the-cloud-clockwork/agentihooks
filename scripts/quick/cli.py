@@ -107,7 +107,10 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("room", help="Print the room messages sent to this seat since it last read")
     ticked = sub.add_parser("tick", help="Run one quick tick over every live quick swarm")
     ticked.add_argument(
-        "--checks", action="store_true", help="Only the masters' time limits and task completion rounds that are due"
+        "--checks",
+        action="store_true",
+        help="Only the masters' time limits, the task completion rounds that are due and the replacement of a silent "
+        "crew member",
     )
     checked = sub.add_parser("review", help="Run one task completion round now and post what is not finished")
     checked.add_argument("--folder", default="", help="Quick folder; default the one of this session's quick swarm")

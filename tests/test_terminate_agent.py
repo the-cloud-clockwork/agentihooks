@@ -438,6 +438,20 @@ def test_the_herdr_pane_is_read_from_the_agent_environment(tmp_path):
     assert herdr_pane(201, proc) == ("", "")
 
 
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_an_unreadable_environment_is_told_from_one_that_names_nothing(tmp_path: Path) -> None:
+    from scripts.terminate_agent import agent_environ, read_environ
+
+    proc = _herdr_env(tmp_path, 200, HERDR_PANE_ID="w1:p7")
+    (proc / "201").mkdir()
+    (proc / "201" / "environ").write_bytes(b"")
+    asked = ("HERDR_PANE_ID", "HERDR_SOCKET_PATH")
+    assert read_environ(200, asked, proc) == agent_environ(200, asked, proc) == ("w1:p7", "")
+    for silent in (201, 202):
+        assert read_environ(silent, asked, proc) is None
+        assert agent_environ(silent, asked, proc) == ("", "")
+
+
 def _terminate_in_herdr(monkeypatch, *extra):
     item = session()
     closed = []

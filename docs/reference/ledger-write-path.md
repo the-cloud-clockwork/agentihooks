@@ -125,6 +125,10 @@ The reader judges at most four green runs within 90 seconds. It takes them in tu
 and from the newest green `dev` push and Proofs runs, so older runs that did not execute the changed tests do not hide a
 newer one that did.
 
+A refusal names each run the reader looked at and why it did not count: its source archive or its test report was not
+read, with the reason, such as time was up, or it did not execute the changed test. The process that judged, the api
+service or the writer of a host, logs the same line with the seconds spent.
+
 Which sources of a landed commit only CI runs is read from GitHub once. The swarm store keeps the answer for 30 days for
 that repository, commit, set of changed scripts and version of the judge, so the merge pass does not read them again in
 every pass. The judge asks for the file list and one archive of the commit, 29 MB and about six seconds on 28 December

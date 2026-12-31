@@ -1,0 +1,11 @@
+{
+  "id": "record-listing-line-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-store-listing-lost-last-reply",
+  "behaviour": "A fresh session shows that a store listing the message servers leave unanswered writes one line with its reply inbox and no reply counted, and that an answered or an empty listing writes none. The line is what tells a server that holds back a whole answer from a client that loses the last reply.",
+  "seam": "scripts.inbox.records.Records.at_once on a stand in connection, through the registered check record-listing-line",
+  "tests": [
+    "tests/test_record_listing_line.py::test_only_the_listing_nobody_answers_leaves_a_line",
+    "tests/test_record_listing_line.py::test_the_check_fails_once_the_line_is_gone"
+  ]
+}

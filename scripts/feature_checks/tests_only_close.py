@@ -78,7 +78,7 @@ def refusal(
         return log if endpoint.endswith("/logs") else fetch()
 
     def download(reader: Any, path: str, *, deadline: Any) -> bytes:
-        return archive(sources(runtime)) if "/tarball/" in path else _report()
+        return archive(sources(runtime)) if "/tarball/" in path else report()
 
     task = {"id": TASK, "change": "fix", "issue_url": "https://github.com/o/r/issues/42"}
     fields = {"state": "done", "pr_url": f"https://github.com/o/r/commit/{LANDED}"}
@@ -117,7 +117,8 @@ def sources(runtime: str) -> dict[str, str]:
     }
 
 
-def _report() -> bytes:
+def report() -> bytes:
+    """The packed test report of the made up run."""
     packed = io.BytesIO()
     with zipfile.ZipFile(packed, "w") as archive:
         archive.writestr("focused-leg-1.json", json.dumps(REPORT))

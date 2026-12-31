@@ -2,7 +2,7 @@
   "id": "emit-through-inbox",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-broadcast-emit-by-inbox",
-  "behaviour": "A broadcast or a channel message reaches the inbox of every live session that listens, and no hook gives a session a broadcast text: the delivery module, its message store, the fleet broadcast store with its claim route and the channel tools of the store are gone, a connector channel block is reconciled and sent through that same inbox route, and a text an older install stored reaches no session at its start, at a prompt or around a tool call.",
+  "behaviour": "A broadcast or a channel message reaches the inbox of every live session that listens, and no hook gives a session a broadcast text: the delivery module, its message store, the fleet broadcast store with its claim route and the channel tools of the store are gone, a connector channel block is reconciled and sent through that same inbox route and stays until the same event answers again or a block with an empty text withdraws it, and a text an older install stored reaches no session at its start, at a prompt or around a tool call.",
   "seam": "Broadcast and channel commands, the channel tool, fleet timers, the session list, the hook dispatch of hooks.hook_manager and the session inbox hook",
   "tests": [
     "tests/inbox/test_channel_send.py::test_a_broadcast_is_read_in_the_inbox_of_every_live_session",
@@ -19,7 +19,14 @@
     "tests/test_status_checker.py::test_the_status_counts_the_sessions_whatever_the_old_switch_says",
     "tests/test_no_deleted_injections.py::test_no_setting_of_the_removed_delivery_is_left",
     "tests/connectors/test_host.py::test_channel_brain_reconciles_and_is_delivered_via_inbox",
-    "tests/connectors/test_host.py::test_channel_reconciliation_is_separate_for_connectors_and_reaches_new_subscribers"
+    "tests/connectors/test_host.py::test_channel_reconciliation_is_separate_for_connectors_and_reaches_new_subscribers",
+    "tests/connectors/test_host.py::test_a_channel_text_outlives_the_empty_answer_of_another_event",
+    "tests/connectors/test_host.py::test_a_channel_text_ends_when_the_same_event_answers_empty",
+    "tests/connectors/test_host.py::test_an_explicit_withdrawal_at_any_event_ends_every_text_of_the_channel",
+    "tests/connectors/test_host.py::test_the_end_of_one_text_names_it_while_the_text_of_another_event_stands",
+    "tests/connectors/test_host.py::test_a_text_two_events_gave_is_sent_once_and_stands_until_both_ended_it",
+    "tests/connectors/test_host.py::test_a_text_that_comes_back_after_another_is_sent_again_and_only_then",
+    "tests/connectors/test_host.py::test_a_channel_text_kept_by_an_older_install_counts_as_the_text_of_a_start"
   ],
   "rules": [
     "broadcast-text-delivery-imported",

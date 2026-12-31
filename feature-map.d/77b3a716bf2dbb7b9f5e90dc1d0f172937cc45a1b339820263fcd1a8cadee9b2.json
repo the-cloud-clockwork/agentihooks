@@ -5,7 +5,7 @@
   "behaviour": "A kind of started resource is ended without a review of the single leftover only when its switch in the policy table is on; every kind is off until its log was compared with live machines, and the switch passes no owner, client, agent, identity or protection guard.",
   "seam": "scripts.owned_launches Policy.ends read by hooks.lifecycle.owned.plan_record",
   "tests": [
-    "tests/lifecycle/test_owned.py::test_a_kind_nobody_switched_on_only_logs",
+    "tests/lifecycle/test_owned.py::test_the_kinds_whose_log_was_compared_with_live_machines_are_switched_on",
     "tests/lifecycle/test_owned.py::test_a_switched_on_kind_ends_a_leftover_nobody_reviewed",
     "tests/lifecycle/test_owned.py::test_the_switch_of_one_kind_ends_no_other_and_nothing_on_a_report",
     "tests/lifecycle/test_owned.py::test_the_switch_passes_no_guard"

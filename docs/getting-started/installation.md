@@ -130,6 +130,9 @@ agentihooks deps sync
 agentihooks deps check
 ```
 
+The hourly sweep does this by itself on the full hour. Ending a worktree with `wt.sh done` does not
+move that checkout in between; `deps sync` is the way to bring new code at once.
+
 `deps sync` selects the checkout containing the running `agentihooks` code,
 regardless of your current directory. It requires that checkout to be on `dev`
 and runs `git fetch origin dev`, then `git merge --ff-only origin/dev`. It compares `[project].dependencies`

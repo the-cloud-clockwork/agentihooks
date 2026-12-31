@@ -360,12 +360,12 @@ def _days(option: float | None, environ: Mapping[str, str]) -> float:
 
 
 @contextlib.contextmanager
-def _exclusive() -> Generator[bool]:
+def exclusive(wait: bool = False) -> Generator[bool]:
     path = Path(config.AGENTIHOOKS_HOME) / LOCK_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lock, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             yield False
             return
@@ -401,7 +401,7 @@ def main(args: list[str], environ: Mapping[str, str] | None = None, deps: Deps |
     if store == OPENBAO and run.bao is None:
         print(term_colors.red(BAO_NEEDED))
         return 1
-    with _exclusive() as held:
+    with exclusive() as held:
         if not held:
             print(term_colors.yellow(BUSY))
             return 0

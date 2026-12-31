@@ -221,8 +221,8 @@ def refusals(asked: Asked, reading: Reading, signer: nats_grant.Signer, now: flo
     found = list(reading.missing)
     if asked.name in asked.kept:
         found.append(f"{asked.name} is one of the servers the values file runs")
-    if len(asked.kept) != LEFT:
-        found.append(f"{len(asked.kept)} servers would be left, not {LEFT}")
+    if len(asked.kept) < LEFT:
+        found.append(f"{len(asked.kept)} servers would be left, fewer than {LEFT}")
     if not asked.backups:
         found.append("no backup is named, so none can be ruled out")
     if asked.name in reading.answered:

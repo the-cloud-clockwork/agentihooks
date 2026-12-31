@@ -31,13 +31,15 @@ DOWN = "down"
 UP = "up"
 GITHUB = "github"
 LEDGER = "ledger"
+WAITS = "waits"
 UNCLOSED = ("open", "claimed", "pr", "blocked")
 WATCHING = "watching"
 KEPT = "kept"
 RETIRED = "retired"
 RED_PER_LANDING = "red_runs_per_landing"
 REFUTED_REOPENED = "refuted_reopened"
-METRICS = ("merged", "median_hours_open", "median_runs_per_merge", RED_PER_LANDING, REFUTED_REOPENED)
+LONG_WAIT_HOURS = "long_wait_hours"
+METRICS = ("merged", "median_hours_open", "median_runs_per_merge", RED_PER_LANDING, REFUTED_REOPENED, LONG_WAIT_HOURS)
 MEDIANS = ("median_hours_open", "median_runs_per_merge")
 
 
@@ -63,7 +65,7 @@ HOLDS: dict[str, HoldSpec] = {
     "protection_refusal": HoldSpec("protection_refusal", RED_PER_LANDING, DOWN, GITHUB),
     "order-expert": HoldSpec("order-expert", RED_PER_LANDING, DOWN, GITHUB),
     "build-land": HoldSpec("build-land", RED_PER_LANDING, DOWN, GITHUB),
-    "long-wait": HoldSpec("long-wait", "median_hours_open", DOWN, GITHUB),
+    "long-wait": HoldSpec("long-wait", LONG_WAIT_HOURS, DOWN, WAITS),
     "swarm_priority.hold": HoldSpec("swarm_priority.hold", "median_hours_open", DOWN, GITHUB),
     "done_gate.refuted_landing": HoldSpec("done_gate.refuted_landing", REFUTED_REOPENED, DOWN, LEDGER),
 }
@@ -204,7 +206,21 @@ def _reopened(ledger: Any, slug: str) -> Iterator[int]:
             yield max(row["at"] for row in thread if ledger_refuted.JUDGEMENT.match(row["text"]))
 
 
-READERS: dict[str, Callable[[str], Measure]] = {GITHUB: github_measure, LEDGER: ledger_measure}
+def waits_measure(repo_dir: str) -> Measure:
+    """A measure of the hours workers kept their place past the mark of a long wait, over every swarm of this store, None
+    when one of them cannot say."""
+    from scripts.swarm import long_wait
+    from scripts.swarm import store as stores
+
+    def read(metric: str, since_ms: int, until_ms: int) -> float | None:
+        store: Any = cast(Any, stores).connect()
+        found = [long_wait.hours(store, slug, since_ms, until_ms) for slug in store.slugs()]
+        return None if None in found else sum(hours or 0.0 for hours in found)
+
+    return read
+
+
+READERS: dict[str, Callable[[str], Measure]] = {GITHUB: github_measure, LEDGER: ledger_measure, WAITS: waits_measure}
 
 
 def evaluate_registered(redis: Any, now_ms: int, repo_dir: str) -> list[str]:

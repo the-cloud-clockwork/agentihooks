@@ -158,8 +158,16 @@ def _record_task(ledger: Any, slug: str, task_id: str, record: dict[str, Any]) -
     return text in updated.get("proof", {}).get("output", "")
 
 
+def _stands(shared: Any, slug: str, request: dict[str, Any]) -> bool:
+    """Whether the wait of ``request`` still holds its agent, or the task its agent parked on it and left."""
+    from scripts.swarm import idle, long_wait
+
+    name, held = request["name"], request["wait"]
+    return idle.wait(shared.redis, slug, name) == held or long_wait.parked(shared, slug, request["task"], name, held)
+
+
 def publish(record: dict[str, Any], repos: list[Path], history: Path | None = None) -> None:
-    from scripts.swarm import hash_pages, idle, store
+    from scripts.swarm import hash_pages, store
     from scripts.swarm.ledger_client import LedgerClient
 
     records = _receipts(record, history)
@@ -173,16 +181,15 @@ def publish(record: dict[str, Any], repos: list[Path], history: Path | None = No
             for token, raw in hash_pages.fields(shared.redis, key).items():
                 try:
                     request = json.loads(raw)
-                    held, name = request["wait"], request["name"]
-                    if idle.wait(shared.redis, slug, name) != held:
+                    if not _stands(shared, slug, request):
                         shared.redis.hdel(key, token)
                         continue
-                    matched = next((item for item in records if _matching(item, repos, held)), None)
+                    matched = next((item for item in records if _matching(item, repos, request["wait"])), None)
                     if matched is None:
                         continue
                     if not _record_task(ledger, slug, request["task"], matched):
                         continue
-                    if idle.wait(shared.redis, slug, name) == held:
+                    if _stands(shared, slug, request):
                         shared.redis.set(_key(slug, f"result:{token}"), json.dumps(matched), ex=RESULT_TTL)
                     shared.redis.hdel(key, token)
                 except Exception:

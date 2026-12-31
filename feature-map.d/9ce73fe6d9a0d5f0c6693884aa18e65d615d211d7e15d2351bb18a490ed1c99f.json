@@ -12,6 +12,8 @@
     "tests/events/test_nats_connection_name.py::test_the_backup_names_its_connection",
     "tests/events/test_nats_connection_name.py::test_an_account_update_names_its_connection",
     "tests/events/test_nats_connection_name.py::test_the_inbox_channel_names_its_program_though_it_starts_from_inline_code",
-    "tests/events/test_nats_connection_name.py::test_a_process_started_from_inline_code_names_its_program"
+    "tests/events/test_nats_connection_name.py::test_a_process_started_from_inline_code_names_its_program",
+    "tests/events/test_inline_start_names_check.py::test_the_registered_check_passes_on_the_real_starts",
+    "tests/events/test_inline_start_names_check.py::test_the_registered_check_fails_once_a_start_no_longer_names_itself"
   ]
 }

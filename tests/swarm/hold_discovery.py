@@ -35,6 +35,7 @@ ENTRIES = (
     Entry("claim", "scripts.hub.admission", "_admitted", "chain"),
     Entry("claim", "scripts.hub.admission", "_taken", "chain"),
     Entry("claim", "scripts.hub.admission", "refusal", "chain"),
+    Entry("claim", "scripts.swarm.readiness", "unplaceable", "texts"),
     Entry("stop", "hooks.hook_manager", "_stop_block_for", "chain"),
     Entry("stop", "hooks.hook_manager", "on_stop", "raises"),
     Entry("stop", "scripts.swarm_ledger.ledger_hook", "stop_reasons", "reasons"),
