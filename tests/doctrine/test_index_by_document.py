@@ -14,7 +14,6 @@ from hooks.doctrine import budget, gate, loader
 from hooks.doctrine.layers import Layer
 from hooks.doctrine.schema import DoctrineError, parse
 from scripts.doctrine.compile import Compiled, compile
-from scripts.mcp_serving import lifespan, limits
 from scripts.profiles import compiled, doctrine
 from tests.doctrine import master_world
 from tests.doctrine.master_world import EXPECTED, body, named
@@ -40,6 +39,7 @@ def served(layers: list[Layer], tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     from hooks.context import profile_chain
     from hooks.mcp import _session
     from hooks.mcp._library import LIBRARY
+    from scripts.mcp_serving import lifespan, limits
     from tests.mcp_homes import write_home
 
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
@@ -180,6 +180,7 @@ async def test_every_id_the_server_lists_and_both_rule_spellings_stay_readable(s
 async def test_a_document_declared_under_another_name_than_its_file_is_read_by_that_name(
     served: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from scripts.mcp_serving import lifespan
     from tests.mcp_homes import caller, reply
 
     root = tmp_path / "bundle"
