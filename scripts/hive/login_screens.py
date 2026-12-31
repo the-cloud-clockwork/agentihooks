@@ -1,5 +1,5 @@
-"""A Claude master or slave of this machine whose pane shows Login expired as its last reply: the front door seat of
-its swarm gets one inbox item for the episode, the keeper pass of the master logins is asked for at once, and the
+"""A Claude seat on a claude ai login of this machine whose pane shows Login expired as its last reply: the front
+door seat of its swarm gets one inbox item for the episode, the keeper pass of the master logins is asked for at once, and the
 session is told to go on once its slot holds an access that has not ended and nothing is typed in its pane. One that
 shows OAuth token revoked was refused before its access ended: its slot must also hold another login by then."""
 
@@ -8,6 +8,7 @@ import socket
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
@@ -18,8 +19,8 @@ from scripts.herdr_host import agent_name
 from scripts.hive import master_login_recovery, refused_logins
 from scripts.routing import login_expiry
 from scripts.routing.slots import account_key
-from scripts.swarm import pane
-from scripts.swarm.store import MASTER, SLAVE, RedisStore
+from scripts.swarm import pane, seat_classes
+from scripts.swarm.store import RedisStore
 
 if TYPE_CHECKING:
     from scripts.inbox.record_client import StoreClient
@@ -104,13 +105,13 @@ def _usable(number: int | None, now: float) -> bool:
 
 
 def sessions(redis: "StoreClient", herdr: Any) -> list[tuple[str, "AgentRecord"]]:
-    """The Claude masters and slaves of every swarm that are live in a pane of this machine."""
+    """The Claude seats on a claude ai login, of every swarm, that are live in a pane of this machine."""
     store = RedisStore(redis)
     found = [
         (slug, agent)
         for slug in store.slugs()
         for agent in store.agents(slug)
-        if agent.lane in (MASTER, SLAVE) and agent.harness == "claude"
+        if agent.harness == "claude" and seat_classes.on_login(agent, partial(store.config, slug))
     ]
     if not found:
         return []

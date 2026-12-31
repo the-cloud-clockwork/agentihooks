@@ -1,10 +1,12 @@
 """Agents on an account whose token the provider revoked or rejects: no turn can run there, so the tick retires each
 one at once and hands its seat on with a runtime handoff; the successor routes to an open account."""
 
+from functools import partial
+
 from scripts import claude_quota_balancer as balancer
 from scripts.handoff import transfers
 from scripts.inbox.seats import seat_address
-from scripts.swarm import idle, master_stall
+from scripts.swarm import idle, master_stall, seat_classes
 from scripts.swarm.store import MASTER as MASTER_LANE
 from scripts.swarm.store import SLAVE, AgentRecord, RedisStore
 
@@ -77,11 +79,34 @@ unknown: none recorded outside the ledger and the {lane} inbox.
 
 <!-- handoff complete -->
 """
+TASKED = """## Intent
+Continue task {task}; {cause}.
+
+## Done
+Observed: the record of master login slot {slot} carries the mark of a refused login and another stored login answers, so
+the swarm ended {name}.
+
+## Stopped at
+unknown: {name} left no handoff.{waiting}
+
+## Decisions and promises
+unknown: none recorded outside the task folder.
+
+## Next
+{first}Read the task progress and proof, then continue the task from its last verified step.
+
+## Read first
+workspace:{task}/progress
+workspace:{task}/proof
+
+<!-- handoff complete -->
+"""
 
 
 def refused_login(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> idle.RefusedLogin | None:
-    """What the hive of a master or slave says of its refused master login, None for any other agent."""
-    return idle.refused_login(store.redis, slug, agent.name, now_ms) if agent.lane in (MASTER_LANE, SLAVE) else None
+    """What the hive of a seat on a claude ai login says of its refused login, None for any other agent."""
+    on_login = seat_classes.on_login(agent, partial(store.config, slug))
+    return idle.refused_login(store.redis, slug, agent.name, now_ms) if on_login else None
 
 
 def refused_master(store: RedisStore, slug: str, slave: AgentRecord, now_ms: int) -> AgentRecord | None:
@@ -95,11 +120,12 @@ def refused_master(store: RedisStore, slug: str, slave: AgentRecord, now_ms: int
 
 
 def seated_handoff(slug: str, agent: AgentRecord, found: idle.RefusedLogin) -> str:
-    """The runtime handoff of a master or slave on a refused login, with every line of the operator's words quoted, so
-    none of them reads as a heading."""
+    """The runtime handoff of a seat on a refused login, of its lane for a master or slave and of its task for any
+    other, with every line of the operator's words quoted, so none of them reads as a heading."""
     quoted = "\n\n".join("\n".join(f"> {line}" for line in words.splitlines()) for words in found["words"])
-    return SEATED.format(
+    return (SEATED if agent.lane in (MASTER_LANE, SLAVE) else TASKED).format(
         lane=agent.lane,
+        task=agent.task,
         slug=slug,
         slot=found["slot"],
         name=agent.name,

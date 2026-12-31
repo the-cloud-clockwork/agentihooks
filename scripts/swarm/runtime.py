@@ -938,7 +938,7 @@ class HerdrRuntime:
             and (saved["harness"] != want if want else saved["harness"] == avoid)
         ) or _off_requirement(saved, task, admitted):
             saved = {}
-        if route_kind == "interactive" and (lane in MASTER_LANES or seat_classes.slotted(seated.login)):
+        if route_kind == "interactive" and seated.login != seat_classes.POOL:
             agent, reason = want or requested or saved.get("harness") or "claude", "interactive login"
         elif want and not saved:
             agent, reason = self.choose(want, environ)

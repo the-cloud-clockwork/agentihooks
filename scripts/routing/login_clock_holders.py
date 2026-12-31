@@ -1,13 +1,14 @@
 import os
 import time
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from scripts import master_claude_login as login
 from scripts import terminate_agent
 from scripts.hive import machine, registry
-from scripts.swarm import agent_lists, naming
+from scripts.swarm import agent_lists, naming, seat_classes
 from scripts.swarm import store as swarm_store
 
 
@@ -56,7 +57,7 @@ def _agents(store: Any, named: dict[int, str], slugs: tuple[str, ...]) -> dict[i
         for agent in store.agents(slug):
             if agent.state in agent_lists.ENDED:
                 continue
-            if not naming.master_lane(agent.name) and agent.lane not in ("master", "slave"):
+            if not seat_classes.on_login(agent, partial(store.config, slug)):
                 continue
             if agent.route_kind != "master-login" and agent.harness != "claude":
                 continue
