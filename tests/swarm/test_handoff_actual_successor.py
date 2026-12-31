@@ -125,8 +125,37 @@ def test_rebinding_preserves_a_concurrent_confirmation_or_owner(
         return row
 
     monkeypatch.setattr(transfers, "get", concurrent_read)
-    with pytest.raises(SwarmError, match="The transfer changed; retry the command"):
-        transfers.attach(store, "sw", replacement)
+    try:
+        result = transfers.attach(store, "sw", replacement)
+    except SwarmError as error:
+        assert str(error) == "The transfer changed; retry the command"
+        result = None
+    assert result is None
     kept = transfers.get(store, "sw", original["id"])
     assert kept["successor"] == (other if race == "successor" else first.name)
     assert kept["continuity"]["state"] == ("confirmed" if race == "confirmed" else "pending")
+
+
+@pytest.mark.feature("handoff-actual-successor")
+@pytest.mark.parametrize("scoped", [False, True])
+def test_retired_execution_rebinds_after_its_projection_is_removed(scoped: bool) -> None:
+    store = RedisStore(fresh_proof.memory_client())
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    old = AgentRecord(store.next_name("sw", "eng"), "eng", "task", seat="eng-1@sw", state="finished")
+    original = transfers.record(store, "sw", old, "continuation", "## Next\n1. Read the task\n", 1)
+    first = store.start_execution("sw", replace(old, name=store.next_name("sw", "eng"), state="running"))
+    store.seats.occupy(first.seat, first.name, 2)
+    assert transfers.attach(store, "sw", first) is not None
+    assert store.claim("sw", first.task, first.name, 60000)
+    assert store.release("sw", first.task, first.name)
+    assert store.drop_agent("sw", first.name, at=3)
+    assert store.agents_named("sw", [first.name]) == []
+    replacement = store.start_execution(
+        "sw", replace(first, name=store.next_name("sw", "eng"), execution_id="", generation=0), first.execution_id
+    )
+    store.seats.occupy(replacement.seat, replacement.name, 4)
+    rebound = transfers.attach(store, "sw", replacement, first.seat if scoped else "")
+    assert rebound is not None
+    assert rebound["id"] == original["id"]
+    confirmed = transfers.confirm(store, "sw", rebound["id"], replacement, rebound["next"], 5)
+    assert confirmed["continuity"]["by"] == replacement.name

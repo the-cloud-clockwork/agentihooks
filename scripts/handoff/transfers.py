@@ -196,6 +196,10 @@ def _change(
                 pipe.watch(key)
                 if seat:
                     pipe.watch(store.seats.key(seat))
+                if watched:
+                    from scripts.swarm import fencing
+
+                    fencing.watch(store, slug, pipe)
                 for watched_key in watched:
                     pipe.watch(watched_key)
                 row = get(store, slug, transfer)
@@ -217,7 +221,9 @@ def _attachable(store: RedisStore, slug: str, row: dict[str, Any]) -> bool:
         return False
     if not row["successor"]:
         return True
-    previous = next(iter(store.agents_named(slug, [row["successor"]])), None)
+    previous = next(iter(store.execution_registry.newest(slug, [row["successor"]])), None)
+    if previous is None:
+        previous = next(iter(store.agents_named(slug, [row["successor"]])), None)
     return (
         previous is not None
         and previous.state in ("ended", "finished")
