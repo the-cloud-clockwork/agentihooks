@@ -326,6 +326,29 @@ async def test_the_two_brain_tools_are_agentibrain_aliases(home: Homes, install:
         assert await reply(client, "brain_refresh") == await reply(client, "connector_refresh", name="agentibrain")
 
 
+@pytest.mark.feature("connector-tools")
+async def test_brain_aliases_reach_the_existing_overlay_name(
+    home: Homes, install: Install, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from importlib.metadata import EntryPoint
+
+    from hooks.connectors import discovery
+
+    install(brain=Fake())
+    points = discovery.installed()
+    alias = EntryPoint("agentibrain", points["brain"].value, discovery.GROUP)
+    monkeypatch.setattr(discovery, "installed", lambda: {**points, "agentibrain": alias})
+    server = _server()
+    async with caller(server, home({"brain": {}})) as client:
+        status = await reply(client, "brain_status")
+        refreshed = await reply(client, "brain_refresh")
+    assert status["success"] is True
+    assert set(status["connectors"]) == {"brain"}
+    assert refreshed["success"] is True
+    async with caller(server, home()) as client:
+        assert (await reply(client, "brain_status"))["success"] is False
+
+
 @pytest.mark.feature("connector-mounts")
 @pytest.mark.parametrize("proxied", [False, True])
 async def test_brain_feed_is_namespaced_and_hidden_without_the_overlay(

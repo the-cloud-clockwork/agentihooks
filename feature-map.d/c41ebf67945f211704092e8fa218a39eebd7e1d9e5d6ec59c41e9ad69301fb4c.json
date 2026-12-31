@@ -10,6 +10,7 @@
     "tests/connectors/test_mcp_connectors.py::test_a_caller_that_names_no_home_has_no_connector_whatever_the_server_runs_in",
     "tests/connectors/test_mcp_connectors.py::test_inside_its_own_process_the_caller_is_the_session_of_the_environment",
     "tests/connectors/test_mcp_connectors.py::test_the_two_brain_tools_are_agentibrain_aliases",
+    "tests/connectors/test_mcp_connectors.py::test_brain_aliases_reach_the_existing_overlay_name",
     "tests/test_mcp_lazy.py::test_deprecated_brain_tools_delegate_to_agentibrain",
     "tests/test_brain_defaults.py::test_brain_compatibility_reads_connector_settings",
     "tests/test_brain_defaults.py::test_brain_compatibility_reload_delegates_to_the_host"
