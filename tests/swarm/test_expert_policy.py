@@ -134,9 +134,10 @@ def test_seats_launch_oldest_only_when_existing_lineages_exceed_new_cap(
 
 
 @pytest.mark.feature("expert-cap-and-effort-by-variable")
-def test_waiting_expert_holds_no_worker_room() -> None:
+@pytest.mark.parametrize("resource", ["hive:one", "slots:one", "swarm:sw", "account:claude:probe"])
+def test_waiting_expert_holds_no_worker_room(resource: str) -> None:
     waiting = seat_priority.Wait(seat_priority.Request("sw/expert-1", "expert"), 1, "no account")
-    room = seat_priority.Room("hive:one", 1, 0, waits=(waiting,))
+    room = seat_priority.Room(resource, 1, 0, waits=(waiting,))
     assert seat_priority.decide(seat_priority.Request("sw/task", "eng"), room).allowed
 
 

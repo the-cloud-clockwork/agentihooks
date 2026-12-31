@@ -54,7 +54,7 @@ def _class_order() -> bool:
             for other, waiting in enumerate(kinds):
                 wait = p.Wait(_identity(slug, waiting, 2), 1, "no place")
                 allowed = p.decide(request, p.Room(resource, 1, 0, waits=(wait,))).allowed
-                if allowed != (index <= other):
+                if allowed != (index <= other or waiting == "expert"):
                     return False
     return True
 
@@ -115,7 +115,7 @@ def _account() -> bool:
         first = account_slots.Slots(bus, hive, lambda: report, lambda: 1000)
         second = account_slots.Slots(bus, other, lambda: report, lambda: 1000)
         old = _identity(slug, "engineer", 1)
-        high = _identity(slug, "expert", 1)
+        high = _identity(slug, "master", 1)
         lower = _identity(slug, "engineer", 2)
         if first.take(old.member, "claude", account, priority=old) != account:
             return False
