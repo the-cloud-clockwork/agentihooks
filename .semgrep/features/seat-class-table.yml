@@ -24,7 +24,7 @@ rules:
                 ...
           - metavariable-regex:
               metavariable: $PLACE
-              regex: ^(?!(loaded_hives|_placeable|_select|reserve_room|complete|_records|_lane_limits|_host_limits|_account_identity|_claim|_admit|uncapped|workstation_bound|_local_worker|_unclaimed|refused_master|_local|seats|preserves_effort|_lane_default|_login_harness|_quota_open|_quota_successor_accounts|_quota_transfer|_quota_account|_account_launch|spawn|observe)$)
+              regex: ^(?!(loaded_hives|_placeable|_select|reserve_room|complete|_records|_lane_limits|_host_limits|_account_identity|_claim|_admit|uncapped|workstation_bound|_local_worker|_unclaimed|refused_master|seated_handoff|_local|seats|preserves_effort|_lane_default|_login_harness|_quota_open|_quota_successor_accounts|_quota_transfer|_quota_account|_account_launch|spawn|observe)$)
           - pattern-either:
               - pattern: $ASKED == $LEAD
               - pattern: $ASKED != $LEAD
