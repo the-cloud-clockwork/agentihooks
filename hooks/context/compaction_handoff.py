@@ -3,7 +3,7 @@ import os
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from hooks import config
 from hooks.context import context_usage, doctrine_triggers, injection_trace, instructions_loaded, profile_chain
@@ -68,7 +68,8 @@ def scratch_root() -> Path:
 
 def pair(session_id: str, cwd: str, environ: Mapping[str, str]) -> tuple[Path, Path] | None:
     try:
-        name = naming.scratch({**environ, "CLAUDE_CODE_SESSION_ID": session_id}, cwd or str(Path.cwd()))
+        asked = {**environ, "CLAUDE_CODE_SESSION_ID": session_id}
+        name = str(naming.scratch(asked, cwd or str(Path.cwd())))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     except naming.NamingError:
         return None
     folder = scratch_root() / name
@@ -85,10 +86,10 @@ def _own(payload: Mapping[str, Any]) -> tuple[str, Path, Path] | None:
 
 def _read(path: Path) -> dict[str, Any]:
     try:
-        held = json.loads(path.read_text())
+        held: Any = json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
-    return held if isinstance(held, dict) else {}
+    return cast("dict[str, Any]", held) if isinstance(held, dict) else {}
 
 
 def _write(path: Path, doc: dict[str, Any]) -> None:
@@ -106,7 +107,7 @@ def _instructions(session: str) -> list[dict[str, Any]]:
     last: dict[str, dict[str, Any]] = {}
     for row in injection_trace.trace(session):
         if row.get("layer") == instructions_loaded.LAYER:
-            locator = row.get("locator") or {}
+            locator: dict[str, Any] = row.get("locator") or {}
             last[str(locator.get("path"))] = {name: locator.get(name) for name in ("path", "reason", "characters")}
     return list(last.values())
 
