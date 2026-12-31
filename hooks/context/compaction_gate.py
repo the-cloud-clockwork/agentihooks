@@ -3,7 +3,7 @@ import os
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from hooks import config
 from hooks.context import compaction_handoff as handoff
@@ -113,7 +113,9 @@ def _open(marker: Path, session: str) -> None:
 def _writes(tool_name: str, tool_input: Mapping[str, Any], markdown: Path) -> bool:
     if tool_name not in WRITE_TOOLS:
         return False
-    named = [str(name) for name in (tool_input.get("file_path"), *(tool_input.get("file_paths") or [])) if name]
+    listed = tool_input.get("file_paths")
+    more = cast("list[Any]", listed) if isinstance(listed, list) else []
+    named = [str(name) for name in (tool_input.get("file_path"), *more) if name]
     if named:
         return any(Path(name) == markdown for name in named)
     return str(markdown) in str(tool_input.get("content") or "")

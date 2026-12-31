@@ -32,7 +32,7 @@ SESSION = re.compile(r"[A-Za-z0-9_-]+")
 VERSION = 1
 KEY_MAP = "## Key map"
 BOUNDARY = "compact_boundary"
-CODEX_SHARE = 90
+CODEX_CUT, CODEX_REPORTED = 90, 95
 Rows = list[dict[str, Any]]
 Mark = Callable[[Rows, Mapping[str, Any], int | None], Rows]
 SUMMARY = (
@@ -184,7 +184,7 @@ def size(session: str) -> tuple[int | None, int]:
 
         found = codex_context(session)
         if found:
-            return found.used, min(limit, found.window * CODEX_SHARE // 100)
+            return found.used, min(limit, found.window * CODEX_CUT // CODEX_REPORTED)
     return used, limit
 
 
@@ -234,11 +234,11 @@ def _size(record: object) -> int | None:
 
 
 def _confirmed(rows: Rows, payload: Mapping[str, Any], tokens: int | None) -> Rows:
-    size = _size(payload.get("transcript_path"))
-    seen = {"confirmed_at": _now(), "context_tokens_at_cut": tokens, "record_bytes": size}
-    if rows and not happened(rows[-1]):
-        return [*rows[:-1], {**rows[-1], **seen}]
-    return [*rows, {"at": seen["confirmed_at"], "trigger": None, "context_tokens": None, **seen}]
+    now, waits = _now(), bool(rows) and not happened(rows[-1])
+    held: dict[str, Any] = rows[-1] if waits else {"at": now, "trigger": None, "context_tokens": None}
+    cut = max((count for count in (held.get("context_tokens"), tokens) if count), default=None)
+    seen = {"confirmed_at": now, "context_tokens_at_cut": cut, "record_bytes": _size(payload.get("transcript_path"))}
+    return [*(rows[:-1] if waits else rows), {**held, **seen}]
 
 
 def _cut(record: Path, offset: int) -> dict[str, Any] | None:

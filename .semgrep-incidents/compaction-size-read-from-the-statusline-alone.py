@@ -13,7 +13,7 @@ def size(session: str) -> tuple[int | None, int]:
 
         found = codex_context(session)
         if found:
-            return found.used, min(limit, found.window * 9 // 10)
+            return found.used, min(limit, found.window * 90 // 95)
     return used, limit
 
 
