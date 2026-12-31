@@ -328,7 +328,7 @@ def _durable_runs(found: member.Member) -> bool:
     from scripts.scheduler import commands
 
     slot = commands.target_slot("seat", f"{layout.MASTER}@{found.swarm.quick_id}")
-    aimed = {key: value for key, value in slot.record().items() if key != "socket"}
+    aimed: dict[str, object] = {"kind": "quick", "folder": str(found.folder), "seat": layout.MASTER}
     return any(
         view["payload"] == root_cron.PROMPT and any(aimed.items() <= target.items() for target in view["targets"])
         for view in commands.entries(commands.seat_home(commands.connect(), slot), "cron")
