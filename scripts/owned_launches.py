@@ -30,6 +30,7 @@ class Policy:
     forced: str
     server: bool = False
     protected: bool = False
+    ends: bool = False
 
 
 @dataclass(frozen=True)

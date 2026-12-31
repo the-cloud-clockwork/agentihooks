@@ -265,9 +265,8 @@ def plan_record(record: dict[str, Any], snap: Snapshot, home: Path, act: bool, p
         candidate, row["reason"] = reason(record, snap, home, proc)
         update_observation(record, row["reason"], snap, home)
         if candidate:
-            row["action"] = (
-                stage(record, snap, home) if act and reviewed(home, record, snap.boot_id) else "would terminate"
-            )
+            allowed = act and (POLICIES[record["kind"]].ends or reviewed(home, record, snap.boot_id))
+            row["action"] = stage(record, snap, home) if allowed else "would terminate"
     except (OSError, ValueError, KeyError, TypeError) as exc:
         row.update(action="keep", reason=f"uncertain record: {type(exc).__name__}")
     return row
