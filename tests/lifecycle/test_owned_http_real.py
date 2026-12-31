@@ -12,6 +12,7 @@ from typing import Any, cast
 
 import pytest
 
+from hooks.lifecycle import owned_unix
 from hooks.lifecycle.liveness import take_snapshot
 from hooks.lifecycle.owned_clients import clients
 from scripts import owned_launches
@@ -83,7 +84,26 @@ def descriptor_evidence(pid: int) -> dict[str, Any]:
         fields = line.split()
         if len(fields) >= 7 and fields[6] in inodes:
             unix.append({"inode": fields[6], "type": fields[4], "state": fields[5], "named": len(fields) > 7})
-    return {"fds": descriptors, "unix": unix}
+    peers = owned_unix.peer_inodes()
+    unreadable: dict[str, int] = {}
+    external = 0
+    for process in Path("/proc").iterdir():
+        if not process.name.isdecimal() or process.name == str(pid):
+            continue
+        try:
+            for descriptor in (process / "fd").iterdir():
+                if descriptor.readlink().as_posix() in {f"socket:[{inode}]" for inode in inodes}:
+                    external += 1
+        except OSError as exc:
+            name = type(exc).__name__
+            unreadable[name] = unreadable.get(name, 0) + 1
+    return {
+        "fds": descriptors,
+        "unix": unix,
+        "peers": None if peers is None else {inode: peers.get(int(inode)) for inode in inodes},
+        "unreadable_holders": unreadable,
+        "external_holders": external,
+    }
 
 
 @pytest.mark.feature("owned-resource-provenance")

@@ -34,7 +34,7 @@ def peer_inodes() -> dict[int, int] | None:
         with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 4) as channel:
             channel.settimeout(1)
             channel.sendto(header + request, (0, 0))
-            peers = {}
+            peers: dict[int, int] = {}
             for _ in range(128):
                 data, _, flags, sender = channel.recvmsg(65536)
                 if flags & socket.MSG_TRUNC or sender != (0, 0) or not data:
