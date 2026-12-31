@@ -79,12 +79,18 @@ def test_the_check_gives_up_before_the_minute_a_test_or_a_receipt_gets(monkeypat
 
 @pytest.mark.feature("swarm-lane-metrics")
 def test_a_node_that_never_answers_is_ended_after_one_start(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    starts = tmp_path / "starts"
     node = tmp_path / "node"
-    node.write_text(f'#!/bin/sh\necho start >> "{starts}"\nexec sleep 50\n')
+    node.write_text("#!/bin/sh\nexec sleep 50\n")
     node.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setattr(swarm_lane_row_pick, "WITHIN_S", 2)
+    monkeypatch.setattr(swarm_lane_row_pick, "WITHIN_S", 1)
+    started, starts = subprocess.run, list[list[str]]()
+
+    def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        starts.append(argv)
+        return started(argv, **options)
+
+    monkeypatch.setattr(subprocess, "run", run)
     with pytest.raises(lab_start_check.CannotTell, match="no answer: TimeoutExpired"):
         swarm_lane_metrics.answers()
-    assert starts.read_text() == "start\n"
+    assert [argv[0] for argv in starts] == [str(node)]
