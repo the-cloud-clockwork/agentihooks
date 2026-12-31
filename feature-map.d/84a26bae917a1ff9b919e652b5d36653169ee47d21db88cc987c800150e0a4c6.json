@@ -19,6 +19,7 @@
     "tests/gates/test_plan_verdicts.py::test_an_unanswered_check_is_shared_and_its_verdict_lapses",
     "tests/gates/test_plan_verdicts.py::test_an_unanswered_rejudge_replaces_the_refusal_on_every_machine",
     "tests/gates/test_plan_verdicts.py::test_a_fresh_answered_refusal_on_the_ruling_still_reaches_every_machine",
+    "tests/gates/test_plan_verdicts.py::test_a_fresh_refusal_replaces_unchecked_on_every_machine",
     "tests/gates/test_plan_verdicts.py::test_a_caller_that_names_its_home_keeps_to_it",
     "tests/swarm/test_intent_ruling_machines.py::test_the_ruling_check_fails_once_a_verdict_stays_behind_or_any_newer_one_counts",
     "tests/gates/test_plan_verdicts.py::test_a_ruling_counts_when_the_clock_of_the_machine_that_judged_it_runs_behind",
