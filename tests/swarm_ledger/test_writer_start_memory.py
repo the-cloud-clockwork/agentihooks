@@ -1,0 +1,109 @@
+import gc
+import json
+import sys
+import tracemalloc
+from collections.abc import Mapping
+from dataclasses import fields, is_dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.swarm_ledger import warm_writer
+from scripts.swarm_ledger.new_ledger import build_doc
+from scripts.swarm_ledger.repository import host_entries
+from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
+
+
+def document() -> dict[str, Any]:
+    state = build_doc({"title": "Writer memory replay"})
+    state["_meta"] = {"rev": 1, "updated_at": 1, "applied": []}
+    state["tasks"] = [
+        {
+            "id": f"t{index}",
+            "title": f"Task {index}",
+            "state": "open",
+            "lane": "eng",
+            "description": f"Request {index}: " + "saved evidence " * 24,
+            "comments": [{"id": f"c{index}", "text": "measured reply " * 24}],
+        }
+        for index in range(3000)
+    ]
+    state["chat"] = [
+        {"id": f"m{index}", "text": f"Message {index}: " + "retained conversation " * 20} for index in range(10000)
+    ]
+    return state
+
+
+def reachable(value: object, seen: set[int]) -> int:
+    identity = id(value)
+    if identity in seen:
+        return 0
+    seen.add(identity)
+    size = sys.getsizeof(value)
+    if isinstance(value, Mapping):
+        size += sum(reachable(key, seen) + reachable(item, seen) for key, item in value.items())
+    elif isinstance(value, (tuple, list, set, frozenset)):
+        size += sum(reachable(item, seen) for item in value)
+    if is_dataclass(value) and not isinstance(value, type):
+        size += sum(reachable(getattr(value, field.name), seen) for field in fields(value))
+    if hasattr(value, "__dict__"):
+        size += reachable(vars(value), seen)
+    return size
+
+
+def resident() -> int:
+    status = Path("/proc/self/status")
+    if not status.exists():
+        return 0
+    return next(int(line.split()[1]) * 1024 for line in status.read_text().splitlines() if line.startswith("VmRSS:"))
+
+
+@pytest.mark.feature("ledger-writer-start-memory")
+def test_saved_writer_memory_names_the_retained_roots(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    copies = host_entries.Copies(tmp_path / "entries", "memory-replay")
+    database = tmp_path / "ledger.sqlite3"
+    repository = SQLiteLedgerRepository(database)
+    repository.copies = copies
+    for index in range(4):
+        repository.import_document(f"memory-{index}", document())
+    repository.forget()
+    gc.collect()
+    saved = sum(file.stat().st_size for file in copies.held.iterdir() if file.is_file())
+    reports: list[dict[str, Any]] = []
+    tracemalloc.start()
+    try:
+        for phase in ("saved", "loaded", "prepared"):
+            if phase == "loaded":
+                for index in range(4):
+                    repository.current(f"memory-{index}")
+            elif phase == "prepared":
+                warm_writer.load_saved(repository)
+            gc.collect()
+            retained, peak = tracemalloc.get_traced_memory()
+            report: dict[str, Any] = {
+                "phase": phase,
+                "saved_bytes": saved,
+                "retained_bytes": retained,
+                "peak_bytes": peak,
+                "rss_bytes": resident(),
+                "entries": len(repository._cache),
+                "top_allocations": [str(row) for row in tracemalloc.take_snapshot().statistics("lineno")[:8]],
+            }
+            roots: dict[str, int] = {}
+            seen: set[int] = set()
+            for name in ("state", "fragments", "writer", "views"):
+                roots[name] = sum(reachable(getattr(entry, name), seen) for entry in repository._cache.values())
+            report["entry_roots_bytes"] = roots
+            reports.append(report)
+            tracemalloc.reset_peak()
+    finally:
+        tracemalloc.stop()
+    with capsys.disabled():
+        for report in reports:
+            print("WRITER_MEMORY " + json.dumps(report, sort_keys=True), flush=True)
+    assert reports[0]["entries"] == 0
+    assert reports[-1]["entries"] == 4
+    assert all(entry.writer is not None for entry in repository._cache.values())
+    assert all(len(entry.state["tasks"]) == 3000 for entry in repository._cache.values())
+    assert all(len(entry.state["chat"]) == 10000 for entry in repository._cache.values())

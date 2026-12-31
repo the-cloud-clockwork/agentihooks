@@ -1,0 +1,10 @@
+{
+  "id": "ledger-writer-start-memory",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-writer-memory-and-old-stack",
+  "behaviour": "A saved-copy startup replay names the warm writer's retained state, fragments, private writer and view objects, measures Python allocations and resident memory, and preserves every saved ledger's task and chat rows.",
+  "seam": "warm_writer.load_saved over the real SQLite repository and saved host entries",
+  "tests": [
+    "tests/swarm_ledger/test_writer_start_memory.py::test_saved_writer_memory_names_the_retained_roots"
+  ]
+}
