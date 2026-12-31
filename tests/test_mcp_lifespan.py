@@ -117,6 +117,47 @@ async def test_reload_marks_lists_dirty_even_without_a_rendered_file_change(tmp_
     assert len(heard.methods) == 3
 
 
+@pytest.mark.parametrize("known_by", ["process", "names"])
+@pytest.mark.parametrize("mode", ["legacy", "auto"])
+@pytest.mark.feature("mcp-list-change-once-without-sessions")
+async def test_many_requests_after_one_change_tell_each_client_once_without_sessions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, known_by: str
+) -> None:
+    import fastmcp
+
+    from hooks.mcp import _peer
+    from scripts.mcp_serving.watch import refresh
+
+    monkeypatch.setattr(fastmcp.settings, "stateless_http", True)
+    monkeypatch.setattr(_peer, "caller_pid", lambda: int(_session.caller_value("PWD") or 0))
+    variable = {"process": "PWD", "names": "AGENTIHOOKS_AGENT_NAME"}[known_by]
+    home = write_home(tmp_path / "home", {"rule/one": "ONE"})
+    instance = server()
+    first_heard, second_heard, later_heard = Heard(), Heard(), Heard()
+
+    def client(name: str, heard: Heard) -> Any:
+        return caller(instance, home, sent={_session.header(variable): name}, mode=mode, message_handler=heard)
+
+    async def told(*clients: Any) -> list[int]:
+        for asking in clients:
+            for _ in range(5):
+                await asking.list_resources()
+        await asyncio.sleep(0.2)
+        return [len(heard.methods) for heard in (first_heard, second_heard, later_heard)]
+
+    async with client("4000001", first_heard) as first, client("4000002", second_heard) as second:
+        assert await told(first, second) == [0, 0, 0]
+        write_home(home, {"rule/one": "ONE", "rule/new": "NEW"})
+        assert await refresh(instance)
+        assert await told(first) == [3, 0, 0]
+        assert await told(second, first) == [3, 3, 0]
+        async with client("4000003", later_heard) as later:
+            assert await told(later) == [3, 3, 0]
+            write_home(home, {"rule/one": "ONE", "rule/new": "NEWER"})
+            assert await refresh(instance)
+            assert await told(first, second, later) == [6, 6, 3]
+
+
 @pytest.mark.parametrize("contract", ["paths", "poll_delay_ms", "rust_timeout"])
 @pytest.mark.feature("mcp-layer-lifespan")
 async def test_source_watcher_polls_only_served_inputs_with_a_five_second_delay(

@@ -1,0 +1,11 @@
+{
+  "id": "mcp-list-change-once-without-sessions",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mcp-server-request-flood",
+  "behaviour": "The tools server runs without sessions and tells each open client once of a changed list, however many requests the client sends afterwards and on either protocol: it knows the client by the calling process, else by the names its requests carry. A client that greets the server after the change is not told of it.",
+  "seam": "scripts.mcp_serving.lifespan.Changes over the HTTP stack without sessions, and the check mcp-list-change-told with separate client processes",
+  "tests": [
+    "tests/test_mcp_lifespan.py::test_many_requests_after_one_change_tell_each_client_once_without_sessions",
+    "tests/feature_checks/test_mcp_list_change.py::test_the_list_change_check_refuses_a_server_that_tells_a_client_with_every_request"
+  ]
+}

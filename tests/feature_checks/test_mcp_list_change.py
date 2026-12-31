@@ -1,4 +1,5 @@
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -21,4 +22,18 @@ def test_the_list_change_check_refuses_missing_notifications(tmp_path: Path, mon
     from scripts.mcp_serving import lifespan
 
     monkeypatch.setattr(lifespan, "NOTIFICATIONS", ())
+    assert mcp_list_change.probe(tmp_path) is False
+
+
+@pytest.mark.feature("mcp-list-change-once-without-sessions")
+def test_the_list_change_check_refuses_a_server_that_tells_a_client_with_every_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.feature_checks import mcp_list_change
+    from scripts.mcp_serving import lifespan
+
+    async def another() -> str:
+        return uuid4().hex
+
+    monkeypatch.setattr(lifespan, "calling_client", another)
     assert mcp_list_change.probe(tmp_path) is False
