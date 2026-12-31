@@ -1,0 +1,26 @@
+{
+  "id": "login-machine-chosen",
+  "origin": "operator",
+  "operator_words": "Another machine has to be able to take over. Automation-vm it is",
+  "ordered_at": "2026-12-26",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/lr-automation-machine",
+  "behaviour": "A machine names the folder of its own Chrome in one setting, with the folder of the system as the default and never a Windows drive on Linux; the login check signs a slot in on the machine that holds the browser of its account, and one renewal runs at a time across all machines, by the clock or by an unattended renew command.",
+  "seam": "Chrome folder lookup, browser holder of an account, the clock's choice of slot, the shared renewal lease and the unattended renew command",
+  "tests": [
+    "tests/test_master_login_profiles.py::test_the_folder_a_machine_names_is_the_only_one_read",
+    "tests/test_master_login_profiles.py::test_an_empty_folder_name_keeps_the_folder_of_the_system",
+    "tests/test_master_login_profiles.py::test_a_named_folder_on_a_windows_drive_is_never_read_on_linux",
+    "tests/test_master_login_browser.py::test_the_page_is_authorized_in_the_chrome_folder_the_machine_names",
+    "tests/test_master_login_browser.py::test_the_login_check_picks_the_machine_that_names_the_folder_and_leaves_the_other_alone",
+    "tests/routing/test_login_clock_state.py::test_one_machine_at_a_time_holds_the_renewal",
+    "tests/routing/test_login_clock_state.py::test_a_sign_in_that_fails_frees_the_renewal_and_keeps_its_own_reason",
+    "tests/routing/test_login_clock_state.py::test_shared_records_that_do_not_answer_allow_no_renewal",
+    "tests/routing/test_login_clock.py::test_the_clock_starts_nothing_while_another_machine_renews",
+    "tests/test_master_login_renewal.py::test_an_unattended_renewal_waits_for_the_one_of_another_machine",
+    "tests/feature_checks/test_login_machine_chosen.py::test_the_registered_check_fails_once_a_part_is_gone"
+  ],
+  "smoke": ["tests/feature_checks/test_login_machine_chosen.py::test_the_registered_check_fails_once_a_part_is_gone"],
+  "regression": ["tests/test_master_login_browser.py::test_the_page_is_authorized_in_the_chrome_folder_the_machine_names"],
+  "semgrep_rule": "login-slot-chrome-profile",
+  "live_check": ["python", "-m", "scripts.feature_checks.login_machine_chosen"]
+}
