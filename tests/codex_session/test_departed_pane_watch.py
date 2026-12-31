@@ -152,3 +152,23 @@ def test_departed_viewer_close_rechecks_the_current_terminal(
     with pytest.raises(RuntimeError, match="ownership changed"):
         pane_probe.act(expected, "close", {})
     assert not any(call[:2] == ["pane", "close"] for call in state["calls"])
+
+
+@pytest.mark.feature("dead-pane-watch-departed-inventory")
+@pytest.mark.feature("dead-pane-watch-findings-grant")
+@pytest.mark.parametrize("missing", ["inventory", "grant"])
+def test_registered_watch_check_catches_inventory_and_findings_regressions(
+    monkeypatch: pytest.MonkeyPatch,
+    missing: str,
+) -> None:
+    from scripts.feature_checks import dead_pane_watch
+    from scripts.hive import auth
+
+    if missing == "inventory":
+        monkeypatch.setattr(pane_probe, "observe", lambda *args, **kwargs: [])
+    else:
+        granted = auth.writable_keys("watch-proof")
+        monkeypatch.setattr(
+            auth, "writable_keys", lambda member: tuple(key for key in granted if key != "swarm:pane-watch")
+        )
+    assert dead_pane_watch.probe() is False

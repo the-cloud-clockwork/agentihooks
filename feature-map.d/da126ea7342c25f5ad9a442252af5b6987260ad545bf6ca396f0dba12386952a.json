@@ -8,6 +8,7 @@
     "tests/codex_session/test_departed_pane_watch.py::test_departed_viewer_is_closed_after_its_original_tail_is_saved",
     "tests/codex_session/test_departed_pane_watch.py::test_older_viewer_of_a_live_execution_uses_supported_reopen",
     "tests/codex_session/test_departed_pane_watch.py::test_unknown_viewers_are_named_without_capture_or_action",
-    "tests/codex_session/test_departed_pane_watch.py::test_departed_viewer_close_rechecks_the_current_terminal"
+    "tests/codex_session/test_departed_pane_watch.py::test_departed_viewer_close_rechecks_the_current_terminal",
+    "tests/codex_session/test_departed_pane_watch.py::test_registered_watch_check_catches_inventory_and_findings_regressions"
   ]
 }
