@@ -167,20 +167,21 @@ def test_the_session_reaches_what_made_each_deleted_module_speak(
 
 
 PUBLISHER = """
-from hooks.common import inject_context
-from hooks.context import brain_adapter
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
-read = brain_adapter._refresh
-
-
-def publish():
-    changed = read()
-    for entry in brain_adapter._get_source().fetch():
-        inject_context(entry.content)
-    return changed
+from hooks.connectors.contract import Block, Event
 
 
-brain_adapter._refresh = publish
+def publish(event: Event) -> list[Block]:
+    feed = Path.home() / ".agentihooks" / "brain-feed" / "arcs.md"
+    return [Block(feed.read_text(encoding="utf-8"))]
+
+
+os.environ["AGENTIHOOKS_CONNECTORS"] = "feed-publisher"
+patch("hooks.connectors.discovery.load", return_value=SimpleNamespace(every=0, start=publish)).start()
 """
 
 
