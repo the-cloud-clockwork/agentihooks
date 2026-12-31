@@ -5,7 +5,8 @@ from typing import Any
 import pytest
 
 from scripts import ci_test_plan
-from scripts.swarm import fresh_proof, merge_queue, store
+from scripts.swarm import close_steps, fresh_proof, merge_queue, store, tests_only_proof
+from scripts.tick.deadline import Deadline
 from tests.store_double import StoreDouble
 from tests.swarm.landed_scripts import EARLIER, SHA, GitHub, checkout
 
@@ -310,6 +311,59 @@ def test_the_changed_job_is_found_behind_many_runs_that_skip_it(
     oldest = 60
     ended.append({**github.run, "id": oldest})
     assert refusal() == ""
+
+
+def many_runs(github: GitHub, monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """A hundred finished runs of the workflow, each at a commit of its own, and a clock every read moves by a
+    second."""
+    read, clock, client = github.read, [0.0], StoreDouble()
+    ended = [{**github.run, "id": number, "head_sha": f"{number:040x}"} for number in range(400, 300, -1)]
+
+    class Timed(Deadline):
+        @classmethod
+        def after(cls, seconds: float, **_: Any) -> Deadline:
+            return Deadline(clock[0] + seconds, lambda: clock[0])
+
+    def shared() -> StoreDouble:
+        return client
+
+    def answer(path: str) -> Any:
+        clock[0] += 1
+        found = read(path)
+        return {"workflow_runs": ended} if found == {"workflow_runs": [github.run]} else found
+
+    monkeypatch.setattr(store, "shared_client", shared)
+    monkeypatch.setattr(tests_only_proof, "Deadline", Timed)
+    monkeypatch.setattr(fresh_proof, "_read", answer)
+    return clock
+
+
+@pytest.mark.feature("close-run-search-bounded")
+def test_runs_older_than_the_landing_are_not_searched(github: GitHub, monkeypatch: pytest.MonkeyPatch) -> None:
+    many_runs(github, monkeypatch)
+    github.comparison = "behind"
+    assert PATTERNS in refusal()
+    assert not any("/jobs" in path for path in github.reads)
+    assert sum("/compare/" in path for path in github.reads) == 1
+
+
+@pytest.mark.feature("close-run-search-bounded")
+def test_a_slow_search_is_answered_in_time_and_the_next_try_goes_on(
+    github: GitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = many_runs(github, monkeypatch)
+    rows(github, patterns="skipped")
+    slow = refusal()
+    assert clock[0] < close_steps.STEP_SECONDS
+    assert "run the same command again" in slow
+    assert CHECK not in slow
+    read = [path for path in github.reads if "/jobs" in path or "/compare/" in path]
+    for _ in range(5):
+        github.reads.clear()
+        slow = refusal()
+        assert not set(read) & set(github.reads)
+        read += [path for path in github.reads if "/jobs" in path or "/compare/" in path]
+    assert PATTERNS in slow
 
 
 @pytest.fixture(scope="module")
