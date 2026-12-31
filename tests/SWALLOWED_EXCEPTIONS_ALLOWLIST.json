@@ -3,15 +3,12 @@
   "BLE001": 2,
   "S110": 5
  },
- "hooks/_brain_http.py": {
-  "BLE001": 2
- },
  "hooks/common.py": {
   "BLE001": 8,
   "S110": 5
  },
  "hooks/config.py": {
-  "S110": 3,
+  "S110": 1,
   "S112": 1
  },
  "hooks/context/account_sessions.py": {

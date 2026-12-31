@@ -44,11 +44,9 @@ def _request(
     extra_headers: dict[str, str] | None = None,
     surface_http_errors: bool = False,
 ) -> dict[str, Any] | None:
-    from hooks.connectors.host import connector_request
+    from hooks.connectors.host import HttpRequest, connector_request
 
-    return connector_request(
-        method, path, params=params, body=body, extra_headers=extra_headers, surface_http_errors=surface_http_errors
-    )
+    return connector_request(HttpRequest(method, path, params, body, extra_headers, surface_http_errors))
 
 
 def get(path: str, params: dict[str, Any] | None = None, *, surface_http_errors: bool = False) -> dict[str, Any] | None:
