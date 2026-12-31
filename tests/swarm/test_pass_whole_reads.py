@@ -60,7 +60,7 @@ def test_a_pass_reads_neither_the_transfers_nor_the_seated_names_whole(
     now = cli.now_ms()
     for number in range(3):
         store.seats.occupy(f"eng-{number + 1}@sw", f"sw-eng-{number}", now)
-        handed(store, f"sw-eng-{number}", f"t{number}", now - number)
+        handed(store, f"sw-eng-{number}", f"t{number}", now - number, seat=f"eng-{number + 1}@sw")
 
     def run() -> None:
         cli.run_tick(store, "sw", FakeLedger([]), FakeRuntime(), FakeHerdr({}))

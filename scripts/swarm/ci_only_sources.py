@@ -424,7 +424,11 @@ class Tree:
     def _namers(self, target: str) -> Iterator[str]:
         """The files that name the target, workflows left out."""
         for where, text in self.texts.items():
-            if where == target or where.startswith((WORKFLOWS, *LISTS)) or where.endswith(IGNORES):
+            if (
+                where in {target, "scripts/process_launches.json"}
+                or where.startswith((WORKFLOWS, *LISTS))
+                or where.endswith(IGNORES)
+            ):
                 continue
             if where.startswith(CI) and where.endswith(ACTIONS):
                 steps = _load(text).get("runs", {}).get("steps", [])
