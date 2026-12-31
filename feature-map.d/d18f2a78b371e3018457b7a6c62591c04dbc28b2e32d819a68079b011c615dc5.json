@@ -7,6 +7,7 @@
   "tests": [
     "tests/integration/test_automation_failover.py::test_automation_choices_are_required_in_every_fallback_stage",
     "tests/integration/test_automation_failover.py::test_a_worker_or_duplicate_or_missing_stage_cannot_pass",
-    "tests/integration/test_automation_failover.py::test_the_github_drill_runs_the_automation_proof"
+    "tests/integration/test_automation_failover.py::test_the_github_drill_runs_the_automation_proof",
+    "tests/integration/test_automation_failover.py::test_the_registry_selectors_move_one_front_door_to_automation"
   ]
 }

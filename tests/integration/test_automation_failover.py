@@ -13,11 +13,23 @@ def evidence() -> dict[str, Any]:
         "isolation": {"workstation": "killed and disconnected", "writable_mounts": [], "shared": ["cluster", "nats"]},
         "workers": ["worker-one", "worker-two"],
         "stages": [
-            {"stage": stage, "selected": ["automation"], "workers": ["worker-one", "worker-two"]} for stage in STAGES
+            {
+                "stage": stage,
+                "selected": ["automation"],
+                "workers": ["worker-one", "worker-two"],
+                "candidates": [
+                    {"id": host, "excluded": ["master"] if host.startswith("worker-") else []}
+                    for host in ("workstation", "worker-one", "worker-two", "automation")
+                ],
+                "fallback": "no live UI hive takes master" if "headless" in stage else "",
+            }
+            for stage in STAGES
         ],
         "unavailable": {"selected": [], "reason": "no live hive takes master"},
         "successors": [{"hive": "automation", "seat": "master@proof-failover", "execution": "new"}],
         "repeat": [],
+        "fenced": True,
+        "moved": ["moved predecessor"],
     }
 
 
@@ -31,15 +43,31 @@ def test_automation_choices_are_required_in_every_fallback_stage() -> None:
 @pytest.mark.feature("automation-only-failover")
 @pytest.mark.parametrize(
     "fault",
-    ["worker-one", "worker-two", "missing-stage", "duplicate-choice", "duplicate-execution", "repeat", "unavailable"],
+    [
+        "worker-one",
+        "worker-two",
+        "missing-stage",
+        "duplicate-choice",
+        "duplicate-execution",
+        "repeat",
+        "unavailable",
+        "worker-rights",
+        "headless-unreached",
+        "unfenced",
+    ],
 )
 def test_a_worker_or_duplicate_or_missing_stage_cannot_pass(fault: str) -> None:
     from scripts.packaging.automation_drill import validate
-
     from scripts.packaging.failover_evidence import EvidenceError
 
     record = copy.deepcopy(evidence())
-    if fault.startswith("worker-"):
+    if fault == "worker-rights":
+        record["stages"][0]["candidates"][1]["excluded"] = []
+    elif fault == "headless-unreached":
+        record["stages"][3]["fallback"] = ""
+    elif fault == "unfenced":
+        record["fenced"] = False
+    elif fault.startswith("worker-"):
         record["stages"][0]["selected"] = [fault]
     elif fault == "missing-stage":
         record["stages"].pop()
@@ -58,3 +86,37 @@ def test_a_worker_or_duplicate_or_missing_stage_cannot_pass(fault: str) -> None:
 @pytest.mark.feature("automation-only-failover")
 def test_the_github_drill_runs_the_automation_proof() -> None:
     assert callable(getattr(failover_drill, "automation_proof", None))
+
+
+@pytest.mark.feature("automation-only-failover")
+def test_the_registry_selectors_move_one_front_door_to_automation(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib
+    import time
+    from pathlib import Path
+
+    from scripts.hive import registry
+    from scripts.packaging.automation_drill import validate
+    from scripts.swarm.store import RedisStore, SwarmConfig
+    from scripts.swarm_v2.masters import MasterSeats
+    from tests.store_double import StoreDouble
+
+    monkeypatch.syspath_prepend(str(Path(__file__).parent))
+    fixture = importlib.import_module("workstation_failover.automation")
+    monkeypatch.setattr(registry, "LIVE_MS", 3000)
+    store = RedisStore(StoreDouble())
+    config = SwarmConfig(
+        "proof-failover", "/repo", 0, 0, scratch=True, master_move_grace=1, master_hives=["workstation", "automation"]
+    )
+    store.create(config)
+    MasterSeats(store.redis).set_count(config.slug, 1)
+    monkeypatch.setattr(fixture.socket, "gethostname", lambda: "workstation")
+    fixture.beat(store.redis)
+    fixture.occupy(store, config)
+    for host in ("worker-one", "worker-two", "automation"):
+        monkeypatch.setattr(fixture.socket, "gethostname", lambda host=host: host)
+        fixture.beat(store.redis)
+    registry.beat(store.redis, "workstation", {"heartbeat_at": int(time.time() * 1000) - 4000})
+    record = fixture.prove(store, config)
+    record["isolation"] = evidence()["isolation"]
+    assert validate(record)["automation"] == "passed"
+    assert [row["selected"] for row in record["stages"]] == [["automation"]] * len(STAGES)
