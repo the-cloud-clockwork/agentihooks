@@ -37,3 +37,4 @@ def test_native_first_logging_pass_batches_fifty_waits(tmp_path: Path, monkeypat
         assert len(actions) == len(expected)
         assert rig.run(cases.NOW + 21 * cases.MINUTE) == []
     assert measured[50] == measured[2], dict(measured)
+    assert measured[50]["keyed_reads"] <= cases.MOST_REQUESTS, dict(measured)
