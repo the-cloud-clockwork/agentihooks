@@ -544,18 +544,7 @@ def execute(entry: dict, step: str, payload: dict, timeout: float) -> dict:
     if cwd and not os.path.isdir(cwd):
         cwd = None
     try:
-        argv, environment = owned_exec.command(cmd, kind="bounded-child", env=_env(entry, step, payload), stdio=False)
-        proc = subprocess.Popen(
-            argv,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            cwd=cwd,
-            env=environment,
-            start_new_session=True,
-            text=True,
-            errors="replace",
-        )
+        proc = owned_exec.piped(cmd, kind="bounded-child", env=_env(entry, step, payload), cwd=cwd)
     except (OSError, ValueError) as e:
         return {"error": str(e)}
     try:
