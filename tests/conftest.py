@@ -529,6 +529,7 @@ def _isolate_real_user_paths(
     from hooks import config as hooks_config
     from hooks.config import _agentibrain_home
     from hooks.context import context_recycle
+    from scripts import owned_launches
     from scripts.claude_config import claude_home, claude_json
     from scripts.herdr_setup import config_path as herdr_config_path
 
@@ -543,6 +544,7 @@ def _isolate_real_user_paths(
         ("copilot managed env file", CopilotAdapter._bypass_env_file()),
         ("brain home", _agentibrain_home()),
         ("herdr config", herdr_config_path()),
+        ("ownership registry", owned_launches.state_home()),
         ("kubeconfig", Path(os.environ["KUBECONFIG"])),
     ):
         resolved = Path(value).resolve()
