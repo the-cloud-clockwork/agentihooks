@@ -21,9 +21,9 @@ case "$ledger_mode" in
 esac
 if [[ "$#" == 0 ]]; then
   if [[ "$ledger_mode" == hosted ]]; then
-    set -- up --detach --no-deps --force-recreate --remove-orphans nats-tailnet
+    set -- up --detach --no-deps --force-recreate --remove-orphans nats nats-tailnet
   else
-    set -- up --detach --no-deps --force-recreate --remove-orphans swarm-tailnet nats-tailnet
+    set -- up --detach --no-deps --force-recreate --remove-orphans swarm-tailnet nats nats-tailnet
   fi
 fi
 exec docker compose --project-name "${SWARM_COMPOSE_PROJECT:-agentihooks-swarm}" \

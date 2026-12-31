@@ -5,6 +5,7 @@
   "behaviour": "A configured hosted ledger remains authoritative through outages and missing credentials. Hosted machines never start or repair a local fallback, and installation retires their obsolete ledger and private control stack containers and stopgap settings while preserving local data and volumes. A joined hive or message relay keeps its message server. Standalone installations retain their own ledger and control stack through explicit profiles. Hosted page ownership preserves the machine scheduler namespace and every existing machine timer record.",
   "seam": "ledger_link ownership and page links; session startup, ensure, watchdog, compose and Doctor repair; install reconciliation",
   "tests": [
+    "tests/swarm/test_stack_retired_service.py::test_hosted_tailnet_start_brings_back_its_message_server_after_retirement",
     "tests/swarm_ledger/test_obsolete_stack_install.py::test_hosted_adoption_keeps_the_private_control_stack_opt_in",
     "tests/swarm_ledger/test_hosted_machine.py::test_hosted_ownership_survives_an_outage_without_local_fallback",
     "tests/swarm_ledger/test_hosted_machine.py::test_every_hosted_start_and_repair_entry_point_leaves_local_services_absent",
