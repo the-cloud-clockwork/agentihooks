@@ -84,6 +84,9 @@
     "tests/lifecycle/test_owned_registry.py::test_default_sweep_still_respects_its_configuration_lock",
     "tests/lifecycle/test_owned_registry.py::test_explicit_sweep_home_remains_isolated_from_machine_records_and_lock",
     "tests/lifecycle/test_owned_registry.py::test_daemon_reserves_in_the_shared_registry_before_spawn_with_private_home",
-    "tests/lifecycle/test_owned_registry.py::test_async_worker_and_intermediate_reserve_in_shared_registry_before_fork"
+    "tests/lifecycle/test_owned_registry.py::test_async_worker_and_intermediate_reserve_in_shared_registry_before_fork",
+    "tests/lifecycle/test_owned_waiting_helpers.py::test_waiting_helpers_reserve_the_exact_caller_before_spawn_and_preserve_process_settings",
+    "tests/lifecycle/test_owned_waiting_helpers.py::test_waiting_helper_ticket_failure_starts_no_child_and_keeps_its_failure_contract",
+    "tests/lifecycle/test_owned_waiting_helpers.py::test_real_waited_helper_claims_before_its_payload_and_keeps_stdin_and_cwd"
   ]
 }

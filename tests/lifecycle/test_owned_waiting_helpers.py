@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+from unittest.mock import Mock, call
+
+import pytest
+
+from scripts import owned_exec, owned_launches
+
+
+def invoke(name: str, folder: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    from hooks.context import conditions
+    from hooks.filters.finders import scripts
+    from hooks.lifecycle import codex_refresh_kick, deps_kick
+
+    if name == "condition":
+        monkeypatch.setattr(conditions, "_command", lambda _: [sys.executable, str(folder / "condition.py")])
+        monkeypatch.setattr(conditions, "_env", lambda *_: {"OWNED_HELPER_SENTINEL": "keep", "PYTHONPATH": "prior"})
+        return conditions.execute({"file": "condition.py"}, "pre", {"cwd": str(folder), "value": "payload"}, 30)
+    if name == "finder":
+        return scripts.run("probe", {"probe": folder / "finder.py"}, "text", "path", "Read")
+    monkeypatch.setattr(deps_kick.shutil, "which", lambda _: "/usr/bin/agentihooks")
+    if name == "refresh":
+        monkeypatch.setattr(codex_refresh_kick, "refresh_authority", lambda _: True)
+        monkeypatch.setattr(codex_refresh_kick, "_due", lambda *_: True)
+        return codex_refresh_kick.kick(folder, {})
+    return deps_kick.kick(folder)
+
+
+@pytest.mark.feature("owned-resource-provenance")
+@pytest.mark.parametrize("name", ["condition", "finder", "refresh", "dependency"])
+def test_waiting_helpers_reserve_the_exact_caller_before_spawn_and_preserve_process_settings(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.lifecycle import deps_kick
+
+    registry = tmp_path / "registry"
+    monkeypatch.setenv("AGENTIHOOKS_OWNED_REGISTRY_HOME", str(registry))
+    monkeypatch.setenv("OWNED_HELPER_SENTINEL", "keep")
+    killed = Mock()
+    monkeypatch.setattr(os, "killpg", killed)
+    process = Mock(pid=99999999, returncode=0)
+    process.communicate.return_value = ("[]", "condition-stderr")
+    targets = {
+        "condition": (sys.executable, str(tmp_path / "condition.py")),
+        "finder": (sys.executable, str(tmp_path / "finder.py")),
+        "refresh": ("/usr/bin/agentihooks", "codex", "refresh"),
+        "dependency": ("/usr/bin/agentihooks", "deps", "ensure", "--quiet"),
+    }
+
+    def spawn(argv: Sequence[str], **kwargs: Any) -> Mock:
+        [record] = owned_launches.read_records(registry)
+        assert record["kind"] == "bounded-child" and record["identity"] is None
+        assert record["owner"] == owned_launches.identity(os.getpid(), Path("/proc"))
+        assert tuple(argv[:5]) == (sys.executable, "-m", "scripts.owned_exec", "--no-stdio", "--")
+        assert tuple(argv[5:]) == targets[name]
+        assert kwargs["env"]["AGENTIHOOKS_OWNED_HOME"] == str(registry)
+        assert kwargs["env"]["AGENTIHOOKS_OWNED_LAUNCH"] == record["id"]
+        target = owned_exec.target_environment(kwargs["env"])
+        assert target["OWNED_HELPER_SENTINEL"] == "keep"
+        assert kwargs["start_new_session"] is True
+        stream = subprocess.PIPE if name in {"condition", "finder"} else subprocess.DEVNULL
+        assert all(kwargs[key] == stream for key in ("stdin", "stdout", "stderr"))
+        if name == "condition":
+            assert target == {"OWNED_HELPER_SENTINEL": "keep", "PYTHONPATH": "prior"}
+            assert kwargs["cwd"] == str(tmp_path)
+            assert kwargs["text"] is True and kwargs["errors"] == "replace"
+        elif name == "finder":
+            assert kwargs["text"] is True and "cwd" not in kwargs
+        return process
+
+    monkeypatch.setattr(subprocess, "Popen", spawn)
+    result = invoke(name, tmp_path, monkeypatch)
+    if name in {"refresh", "dependency"}:
+        assert result is True
+        timeout = 1.0 if name == "refresh" else deps_kick.WAIT_SECONDS
+        assert process.wait.call_args_list == [call(timeout=timeout), call()]
+        killed.assert_called_once_with(process.pid, signal.SIGKILL)
+    else:
+        killed.assert_not_called()
+        process.communicate.assert_called_once()
+        if name == "condition":
+            assert result == {"returncode": 0, "stdout": "[]", "stderr": "condition-stderr"}
+            args, kwargs = process.communicate.call_args
+            assert json.loads(args[0]) == {"cwd": str(tmp_path), "value": "payload"}
+            assert kwargs["timeout"] == 30
+        else:
+            assert result == []
+
+
+@pytest.mark.feature("owned-resource-provenance")
+@pytest.mark.parametrize("name", ["condition", "finder", "refresh", "dependency"])
+@pytest.mark.parametrize("error_type", [OSError, ValueError])
+def test_waiting_helper_ticket_failure_starts_no_child_and_keeps_its_failure_contract(
+    name: str, error_type: type[Exception], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.lifecycle import codex_refresh_kick
+
+    monkeypatch.setattr(owned_launches, "prepare_process", Mock(side_effect=error_type("registry unavailable")))
+    process = Mock(pid=99999999, returncode=0)
+    process.communicate.return_value = ("[]", "")
+    spawn = Mock(return_value=process)
+    monkeypatch.setattr(subprocess, "Popen", spawn)
+    monkeypatch.setattr(os, "killpg", Mock())
+    if name == "dependency":
+        with pytest.raises(error_type, match="registry unavailable"):
+            invoke(name, tmp_path, monkeypatch)
+    else:
+        result = invoke(name, tmp_path, monkeypatch)
+        if name == "condition":
+            assert result == {"error": "registry unavailable"}
+        elif name == "finder":
+            assert result == []
+        else:
+            assert result is False
+            assert not (tmp_path / codex_refresh_kick.STAMP).exists()
+    spawn.assert_not_called()
+
+
+@pytest.mark.feature("owned-resource-provenance")
+@pytest.mark.parametrize("name", ["condition", "finder"])
+def test_real_waited_helper_claims_before_its_payload_and_keeps_stdin_and_cwd(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks import config
+    from hooks.context import conditions
+    from hooks.filters.finders import scripts
+
+    registry = tmp_path / "registry"
+    monkeypatch.setenv("AGENTIHOOKS_OWNED_REGISTRY_HOME", str(registry))
+    monkeypatch.setattr(config, "CONDITIONS_TIMEOUT_SEC", 30)
+    script = tmp_path / "probe.py"
+    script.write_text(
+        "import json, os, sys\n"
+        "print(json.dumps({'pid': os.getpid(), 'cwd': os.getcwd(), 'payload': json.load(sys.stdin)}))\n"
+    )
+    if name == "condition":
+        entry = {"file": "probe.py", "path": str(script), "ext": ".py", "source": "proof"}
+        payload = {"cwd": str(tmp_path), "value": "payload"}
+        result = conditions.execute(entry, "pre", payload, 30)
+        assert result["returncode"] == 0
+        observed = json.loads(result["stdout"])
+        assert observed["cwd"] == str(tmp_path) and observed["payload"] == payload
+    else:
+        observed = scripts._execute(script, "text", "path", "Read")
+        assert isinstance(observed, dict)
+        assert observed["payload"] == {"text": "text", "path": "path", "tool": "Read"}
+    [record] = owned_launches.read_records(registry)
+    assert record["identity"]["pid"] == observed["pid"]
+    assert record["owner"] == owned_launches.identity(os.getpid(), Path("/proc"))
+    assert record["phase"] == "running" and "client_mode" not in record
