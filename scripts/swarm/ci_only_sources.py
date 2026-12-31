@@ -447,10 +447,11 @@ class Tree:
         waiting = [target]
         while waiting:
             path = waiting.pop()
-            named[path] = list(self._namers(path))
-            for where in named[path]:
+            named[path] = []
+            for where in self._namers(path):
                 if not where.startswith(CI) and not where.endswith(SCRIPTS):
                     return Held(target, NAMED.format(by=first[path] or where))
+                named[path].append(where)
                 if where not in first:
                     first[where] = first[path] or where
                     waiting.append(where)
