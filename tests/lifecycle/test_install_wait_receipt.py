@@ -26,6 +26,7 @@ def setup_sweep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+@pytest.mark.feature("install-ends-task-wait")
 def test_hourly_sweep_keeps_one_install_and_its_hourly_pace(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -39,6 +40,7 @@ def test_hourly_sweep_keeps_one_install_and_its_hourly_pace(
     assert len((tmp_path / "reinstall-sweep.log").read_text().splitlines()) == 1
 
 
+@pytest.mark.feature("install-ends-task-wait")
 def test_sweep_records_measured_boundaries_and_names_unmeasured_parts(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -53,6 +55,7 @@ def test_sweep_records_measured_boundaries_and_names_unmeasured_parts(
     assert set(entry["missing"]) >= {"init.seconds", "swarm_terminal.seconds", "rules_refresh.seconds"}
 
 
+@pytest.mark.feature("install-ends-task-wait")
 def test_a_checkout_moved_during_install_has_no_proven_revision(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -66,6 +69,7 @@ def test_a_checkout_moved_during_install_has_no_proven_revision(
     assert "stable_installed_revision" in entry["missing"]
 
 
+@pytest.mark.feature("install-ends-task-wait")
 def test_receipt_delivery_failure_does_not_change_successful_install(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -79,6 +83,7 @@ def test_receipt_delivery_failure_does_not_change_successful_install(
     assert json.loads((tmp_path / "reinstall-sweep.log").read_text())["init"] is True
 
 
+@pytest.mark.feature("install-ends-task-wait")
 def test_failed_measurement_is_named_and_does_not_change_the_install(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
