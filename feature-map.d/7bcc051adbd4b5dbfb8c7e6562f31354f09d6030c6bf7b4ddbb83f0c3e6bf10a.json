@@ -1,7 +1,7 @@
 {
   "id": "swarm-fix-hold-metric-expiry",
   "origin": "inventory",
-  "behaviour": "Every hold a fix adds is registered with the metric it moves, its direction and the reader that measures it. The first evaluation records when the hold went live, the metric and its value over the 48 hours before; at 48 hours the metric over the 48 hours after keeps the hold when it moved and retires it, verified by reading it back, when it did not. A record of another metric, or of none, is dropped and the hold is watched again from then. The untested modules hold is judged by the red dev push runs per landing, which a window with landings and no pull request measures. A missing measurement at 48 hours retires the hold and records why; a hold left unmeasured by the old rule is retired at its next hourly retry. A hold stays in force when the store cannot answer. A retired lab hold stops holding claims.",
+  "behaviour": "Every hold a fix adds is registered with the metric it moves, its direction and the reader that measures it. The first evaluation records when the hold went live, the metric and its value over the 48 hours before; at 48 hours the metric over the 48 hours after keeps the hold when it moved and retires it, verified by reading it back, when it did not. A record of another metric, or of none, is dropped and the hold is watched again from then. The untested modules hold is judged by the red dev push runs per landing, which a window with landings and no pull request measures. A missing measurement at 48 hours retires the hold and records why; a hold left unmeasured by the old rule is retired at its next hourly retry. A hold stays in force when the store cannot answer. A retired lab hold stops holding claims. The long wait hold is judged by the hours workers kept a place past the mark of a long wait, over every swarm of the store, which work landed with no pull request moves too.",
   "seam": "scripts.swarm.hold_expiry.evaluate, live and start; scripts.tick.steps.delivery._hold_expiry registered as tick step hold expiry",
   "tests": [
     "tests/swarm/test_hold_expiry.py::test_every_registered_hold_names_a_known_metric_and_direction",
@@ -20,6 +20,7 @@
     "tests/swarm/test_hold_expiry.py::test_a_window_with_landings_and_no_pull_request_measures_the_untested_modules_hold",
     "tests/swarm/test_hold_expiry.py::test_a_hold_whose_number_changed_drops_the_old_baseline_and_is_watched_again",
     "tests/swarm/test_hold_expiry.py::test_a_hold_stays_in_force_when_the_store_cannot_answer",
-    "tests/swarm/test_fresh_proof.py::test_the_hold_check_fails_once_a_changed_number_or_a_window_of_landings_is_ignored"
+    "tests/swarm/test_fresh_proof.py::test_the_hold_check_fails_once_a_changed_number_or_a_window_of_landings_is_ignored",
+    "tests/swarm/test_hold_expiry.py::test_the_long_wait_hold_is_judged_by_the_hours_its_waits_kept_places"
   ]
 }

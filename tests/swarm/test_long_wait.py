@@ -198,20 +198,55 @@ def test_the_off_mode_logs_nothing(rig: Callable[..., Rig]) -> None:
     assert held.run() == []
 
 
+@pytest.mark.parametrize(
+    "own", [True, False], ids=["judged by its own number", "a pull request number nobody measured"]
+)
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
-def test_a_retired_long_wait_hold_keeps_the_workers_place(rig: Callable[..., Rig]) -> None:
+def test_a_retired_long_wait_hold_keeps_the_workers_place(rig: Callable[..., Rig], own: bool) -> None:
     from scripts.swarm import hold_expiry
 
     held = rig("enforce")
     held.wait(240, TIME)
-    hold_expiry._save(
-        held.store.redis,
-        "long-wait",
-        {"metric": "median_hours_open", "status": hold_expiry.RETIRED},
-    )
-    assert held.run() == []
-    assert held.waiting() == []
-    assert held.asked() == []
+    metric = hold_expiry.HOLDS["long-wait"].metric if own else "median_hours_open"
+    hold_expiry._save(held.store.redis, "long-wait", {"metric": metric, "status": hold_expiry.RETIRED})
+    held.run()
+    assert bool(held.waiting()) is bool(held.asked()) is not own
+
+
+def ended(held: Rig, name: str, lane: str, minutes: int) -> None:
+    """One life of ``lane`` that ended ``minutes`` after NOW."""
+    row = {"name": name, "lane": lane, "task": "gone", "ended_at": NOW + minutes * MINUTE}
+    held.store.redis.rpush(held.store.key("sw", "history"), json.dumps(row))
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_the_hours_kept_past_the_mark_count_live_and_ended_workers_inside_the_window(rig: Callable[..., Rig]) -> None:
+    held = rig("enforce")
+    task = {"kind": "task", "target": "t2"}
+    held.wait(720, task)
+    for number, lane, end, waited in (
+        (1, "eng", 90, [(0, 50, REPLY), (50, 700, REPLY)]),
+        (2, "ci", 600, [(0, 700, CHECKS)]),
+        (3, "slave", 600, [(0, 700, task)]),
+        (4, "eng", 30, [(0, 700, REPLY)]),
+        (5, "review", -10, [(-60, 700, task)]),
+    ):
+        name = f"engineer@a1b2c3-2{number:03}"
+        ended(held, name, lane, end)
+        for start, stop, on in waited:
+            idle.declare_wait(held.store.redis, "sw", name, NOW + stop * MINUTE, "", NOW + start * MINUTE, on)
+    assert long_wait.hours(held.store, "sw", NOW, NOW + 120 * MINUTE) == pytest.approx(2.5)
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_a_history_cut_after_the_window_began_measures_nothing(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = rig("enforce")
+    ended(held, "engineer@a1b2c3-2001", "eng", 30)
+    assert long_wait.hours(held.store, "sw", NOW, NOW + 120 * MINUTE) == pytest.approx(0.0)
+    monkeypatch.setattr(long_wait, "HISTORY_KEPT", 1)
+    assert long_wait.hours(held.store, "sw", NOW, NOW + 120 * MINUTE) is None
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
