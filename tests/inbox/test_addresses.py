@@ -199,18 +199,15 @@ def hive_inbox(inbox: InboxStore, monkeypatch: pytest.MonkeyPatch) -> InboxStore
 def test_hive_can_send_and_reply_to_a_fresh_second_host_session_name(
     hive_inbox: InboxStore, capsys: pytest.CaptureFixture[str], operation: str, address: str
 ) -> None:
-    if operation == "reply":
-        original = hive_inbox.send(address, "engineer@123456-0001", "question")
-        args = ["reply", original.id, "answer"]
-    else:
-        args = ["send", address, "hello"]
+    original = hive_inbox.send(address, "engineer@123456-0001", "question") if operation == "reply" else None
+    args = ["reply", original.id, "answer"] if original else ["send", address, "hello"]
     assert cli.main(args) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["to"] == address
     answer = hive_inbox.get(result["id"])
     assert answer.address == address
     assert answer.sender == "engineer@123456-0001"
-    if operation == "reply":
+    if original:
         assert hive_inbox.get(original.id).state == "done"
 
 
