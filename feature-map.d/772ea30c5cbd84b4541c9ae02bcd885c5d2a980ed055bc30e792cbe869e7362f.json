@@ -99,6 +99,11 @@
     "tests/test_owned_proof_server.py::test_direct_proof_server_reserves_before_spawn_and_preserves_its_marker_and_original_settings",
     "tests/test_owned_proof_server.py::test_direct_proof_ticket_failure_starts_no_server",
     "tests/test_owned_proof_server.py::test_parent_proof_claim_failure_still_kills_and_reaps_its_exact_child",
-    "tests/test_owned_proof_server.py::test_real_direct_proof_server_self_claims_its_http_mode_in_the_selected_registry"
+    "tests/test_owned_proof_server.py::test_real_direct_proof_server_self_claims_its_http_mode_in_the_selected_registry",
+    "tests/test_owned_reload_proof.py::test_reload_proof_reserves_the_waiting_owner_before_spawn_and_preserves_settings",
+    "tests/test_owned_reload_proof.py::test_reload_proof_ticket_failure_starts_no_server",
+    "tests/test_owned_reload_proof.py::test_reload_proof_parent_claim_failure_still_kills_and_reaps_its_server",
+    "tests/test_owned_reload_proof.py::test_reload_proof_failed_readiness_keeps_the_record_and_original_cleanup",
+    "tests/test_owned_reload_proof.py::test_real_reload_proof_server_self_claims_http_in_the_selected_registry"
   ]
 }
