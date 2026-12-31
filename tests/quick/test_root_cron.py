@@ -27,6 +27,7 @@ CALL = {"cron": "*/30 * * * *", "recurring": True, "prompt": root_cron.PROMPT}
 OWN = ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_QUICK_SEAT", "AGENTIHOOKS_QUICK_DIR", "AGENTIHOOKS_TARGET")
 OUTSIDE = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_QUICK_SWARM", "HERDR_PANE_ID")
 SPACED = "  " + root_cron.PROMPT.replace(". 2. ", ".\n2. ") + " "
+CREW = "Crew, measured by code:\n- eng-1: no sign of life was kept of it yet."
 
 
 @pytest.fixture
@@ -219,7 +220,7 @@ def test_the_session_start_hook_tells_the_master_and_a_firing_is_followed_by_the
     assert told == [quick_root_cron.SET.format(name="Session Root Cron", call=root_cron.CALL)]
     root_cron.add(master, "watch the deploy of the api")
     hook_manager._quick_root_cron_fired({"session_id": "s1", "prompt": root_cron.PROMPT})
-    assert told[1] == "Reminders added to the Session Root Cron:\n1. watch the deploy of the api"
+    assert told[1] == f"Reminders added to the Session Root Cron:\n1. watch the deploy of the api\n{CREW}"
     hook_manager._quick_root_cron_fired({"session_id": "s1", "prompt": "anything else"})
     assert len(told) == 2
 
@@ -231,7 +232,7 @@ def test_a_firing_keeps_its_time_and_reaches_only_the_master(folder: Path, monke
     monkeypatch.setenv("HERDR_PANE_ID", live_swarm.MASTER_PANE)
     assert quick_root_cron.fired({"prompt": "Session Root Cron"}, now=7.0) == ""
     said = 'No reminder is added to the Session Root Cron; add one with agentihooks quick root-cron add "<reminder>".'
-    assert quick_root_cron.fired({"prompt": f"{root_cron.PROMPT}\n"}, now=7.0) == said
+    assert quick_root_cron.fired({"prompt": f"{root_cron.PROMPT}\n"}, now=7.0) == f"{said}\n{CREW}"
     assert root_cron.fired_at(folder) == 7.0
 
 
@@ -260,7 +261,7 @@ def test_the_command_prints_the_call_and_the_reminders_and_changes_them(
     assert cli.main(["root-cron", "add", "watch the deploy"], dict(os.environ)) == 0
     assert cli.main(["root-cron"], dict(os.environ)) == 0
     unfired = "The Session Root Cron has not fired at this master yet."
-    shown = f"{root_cron.CALL}\n{unfired}\nReminders added to the Session Root Cron:\n1. watch the deploy\n"
+    shown = f"{root_cron.CALL}\n{unfired}\nReminders added to the Session Root Cron:\n1. watch the deploy\n{CREW}\n"
     assert capsys.readouterr().out == shown * 2
     assert cli.main(["root-cron", "remove", "1"], dict(os.environ)) == 0
     assert "No reminder is added" in capsys.readouterr().out
@@ -332,7 +333,8 @@ def test_a_durable_firing_brings_the_reminders_into_the_room_and_keeps_the_cron_
     QuickSlot(str(master), "eng-1").deliver({**event, "fired_at": 900.0}, "d2", None)  # pyright: ignore[reportArgumentType]
     QuickSlot(str(master), "master").deliver({**event, "payload": "check in"}, "d3", None)  # pyright: ignore[reportArgumentType]
     texts = [line["text"] for line in room.unread(master, "master")]
-    assert texts == [f"{root_cron.PROMPT}\nReminders added to the Session Root Cron:\n1. watch the deploy", "check in"]
+    fired = f"{root_cron.PROMPT}\nReminders added to the Session Root Cron:\n1. watch the deploy\n{CREW}"
+    assert texts == [fired, "check in"]
     assert [line["text"] for line in room.unread(master, "eng-1")] == [root_cron.PROMPT]
     assert root_cron.fired_at(master) == 100.0
     assert root_cron.durable(master, 100.0 + root_cron.DURABLE_FRESH_S)
