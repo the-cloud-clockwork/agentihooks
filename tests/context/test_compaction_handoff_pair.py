@@ -66,6 +66,7 @@ def test_a_session_start_lays_the_markdown_once_and_never_writes_over_it(tmp_pat
     assert markdown.read_text() == "## Intent\nkeep the rig alive\n"
 
 
+@pytest.mark.feature("compaction-handoff")
 def test_an_order_he_typed_is_kept_word_for_word(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     profile_home(tmp_path, monkeypatch)
     for text in ("do A period.  send ti and bring it back", "stop ther edont design anything yet"):
