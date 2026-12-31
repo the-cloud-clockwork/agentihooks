@@ -301,10 +301,10 @@ def test_a_launch_begun_during_the_unit_install_holds_the_restart(monkeypatch: p
 
 
 def _own_checkout(folder: Path) -> Path:
-    """A copy of the code under test that is a linked git worktree, as the lab's trees are."""
+    """A copy of the code under test with its own git folder, as a linked worktree writes no shared unit."""
     for name in ("hooks", "scripts", "profiles"):
         shutil.copytree(CHECKOUT / name, folder / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    (folder / ".git").write_text("gitdir: /work/repositories/agentihooks/worktrees/head\n")
+    (folder / ".git").mkdir()
     return folder
 
 
