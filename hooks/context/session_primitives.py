@@ -116,7 +116,16 @@ def _inbox(session: str) -> list[Row]:
     ]
 
 
+def _faults() -> tuple[type[BaseException], ...]:
+    from scripts.events import state
+    from scripts.storage.errors import StoreError
+
+    plain = (OSError, RuntimeError, LookupError, ValueError, TypeError, AttributeError, ImportError, StoreError)
+    return (*plain, *state.unavailable(), *state.refused())
+
+
 def gathered(session: str, agent: str) -> Row:
+    faults = _faults()
     found: dict[str, list[Row]] = {"schedules": [], "subagents": [], "inbox": []}
     gaps: dict[str, str] = {}
     readers: tuple[tuple[str, Callable[[], list[Row]]], ...] = (
@@ -128,7 +137,7 @@ def gathered(session: str, agent: str) -> Row:
     for key, read in readers:
         try:
             found[key] += read()
-        except Exception as error:
+        except faults as error:
             gaps[key] = _cut(f"{type(error).__name__}: {error}")
     counts = {
         "schedules": len(found["schedules"]),
