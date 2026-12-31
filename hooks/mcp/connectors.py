@@ -4,12 +4,14 @@ import asyncio
 import json
 from typing import Any
 
-from hooks.connectors import contract, discovery, host
+from hooks.connectors import brain, contract, discovery, host
 from hooks.connectors.host import Caller
 from hooks.connectors.settings import settings
 from hooks.mcp import _session
 from hooks.mcp._tags import DEPRECATED, KEEP_SHORT, replaced_by
 from hooks.mcp._tools import tool
+
+ANOTHER = "this server's brain is not the one of your swarm session: use the agentibrain server of your own home"
 
 
 def caller(session_id: str = "", cwd: str = "") -> Caller:
@@ -22,6 +24,12 @@ def caller(session_id: str = "", cwd: str = "") -> Caller:
     folder = _session.caller_path(cwd) if cwd else _session.caller_environ().get("PWD", "")
     target = _session.caller_value(_session.TARGET) or DEFAULT_TARGET
     return Caller(home, _session.resolve_session_id(session_id), folder, target)
+
+
+def _another_brain(asked: Caller, name: str, kind: str) -> bool:
+    from scripts.mcp_serving.visibility import another_brain
+
+    return name in brain.NAMES and another_brain(asked.home, kind)
 
 
 def connector_status(name: str = "", session_id: str = "", cwd: str = "") -> str:
@@ -39,7 +47,8 @@ def connector_status(name: str = "", session_id: str = "", cwd: str = "") -> str
         rows: dict[str, Any] = {}
         for one in wanted:
             if one in named:
-                rows[one] = host.status(asked, one)
+                hidden = _another_brain(asked, one, "mcp") and _another_brain(asked, one, "api")
+                rows[one] = {"fault": ANOTHER} if hidden else host.status(asked, one)
             else:
                 raise contract.ConnectorError(f"your home names no connector {one!r}; it names: {', '.join(named)}")
         reply = {"success": True, "installed": sorted(discovery.installed()), "connectors": rows}
@@ -64,6 +73,8 @@ def connector_refresh(name: str, session_id: str = "", cwd: str = "") -> str:
             raise contract.ConnectorError(f"your home names no connector {name!r}")
         if not asked.session:
             raise contract.ConnectorError("no session id resolvable: pass session_id")
+        if _another_brain(asked, name, "api"):
+            raise contract.ConnectorError(ANOTHER)
         discovery.load(name)
         said = host.ask(asked, contract.REFRESH, [name])
         if said.faults:

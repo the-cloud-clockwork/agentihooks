@@ -233,7 +233,11 @@ started from inside a Claude session never reads the Claude home.
 
 The shared server serves the brain connector to no swarm session that was refused a brain, though its home names the
 brain. It reads the refusal from the process that calls, so one decided after the render counts too; where that process
-says nothing, the launch the home was rendered for decides. A brain tool of the shared server is known by its name on
+says nothing, the launch the home was rendered for decides. A session bound to a swarm brain is served the connector only
+where the server's own `BRAIN_MCP_URL` has the bound origin; elsewhere, as on a workstation whose shared server forwards to
+a personal brain, it keeps its own `agentibrain` server alone. For such a session `connector_refresh` reads nothing unless
+the server's `BRAIN_URL` has the bound origin, and `connector_status` shows a fault when neither address has it. A session
+without a binding is served as before. A brain tool of the shared server is known by its name on
 the direct one where searches are counted and where a trigger or an enforcement names `mcp__agentibrain`:
 `mcp__agentihooks__brain_kb_search` is `mcp__agentibrain__kb_search` there. `brain_status` and `brain_refresh` are the
 shared server's own tools and stay outside.

@@ -8,6 +8,7 @@ authorizes no write.
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar, cast
@@ -66,19 +67,23 @@ async def allowed(component: FastMCPComponent) -> bool:
     return _holds(component, frozenset()) or _holds(component, await session_tags())
 
 
-def _refused_a_brain(home: Path) -> bool:
-    """Whether the calling session was refused a brain: its process says so, else the launch its home was rendered for."""
+def another_brain(home: Path | None, kind: str) -> bool:
+    """Whether this server's brain is not the calling session's: it was refused one or is bound to one elsewhere.
+
+    The binding is that of its process, else that of the launch its home was rendered for.
+    """
     current = cast("Callable[[Mapping[str, str]], dict[str, str] | None]", brain_binding.current)
-    binding = current(_session.launched_with(brain_binding.VARIABLE)) or profile_chain.rendered_brain(home)
-    return bool(binding) and binding.get("status") != brain_binding.BOUND
+    rendered = profile_chain.rendered_brain(home) if home else {}
+    binding = current(_session.launched_with(brain_binding.VARIABLE)) or rendered
+    return bool(binding) and not brain_binding.reached(binding, kind, os.environ)
 
 
 async def names_connector(name: str) -> bool:
-    """Whether the current caller's home names this connector, and for the brain, whether its session may have one."""
+    """Whether the current caller's home names this connector, and for the brain, whether it is its session's."""
     home = await _home()
     if home is None or name not in home.connectors:
         return False
-    return name != brain.NAME or not await asyncio.to_thread(_refused_a_brain, home.root)
+    return name not in brain.NAMES or not await asyncio.to_thread(another_brain, home.root, "mcp")
 
 
 async def _shown(components: Sequence[Shown]) -> list[Shown]:
