@@ -2,12 +2,15 @@ import json
 import sqlite3
 from typing import Any, cast
 
+from scripts.swarm_ledger import ledger_gate
+
 from . import sqlite
 from .events import READ_SINCE
 from .rows import encode
 from .sqlite import BEGIN, Missing, partial_rows
 
 _REPOSITORY = cast(Any, sqlite)
+_GATE = cast(Any, ledger_gate)
 
 MEMBERS = encode(["_meta", "members"])
 OWNERS = """
@@ -78,3 +81,55 @@ def read_gate(directory: object, slug: str, name: str) -> dict[str, Any] | None:
     state, values = found
     state["_meta"]["events"] = [event for value in values if (event := json.loads(value)).get("by") == "operator"]
     return state
+
+
+def _named(connection: Any, slug: str, keys: tuple[str, ...], seen: dict[str, Any]) -> dict[str, Any]:
+    rows: dict[str, tuple[Any, ...]] = {}
+    events: list[dict[str, object]] | None = None
+    for key in keys:
+        if key not in seen:
+            seen[key] = _REPOSITORY.fetched(connection, slug, (_REPOSITORY.key_parts(key),))
+        found, history = seen[key]
+        rows.update(found)
+        if history is not None:
+            events = history
+    return cast(dict[str, Any], _REPOSITORY.assembled(slug, rows, events))
+
+
+def _gate(connection: Any, slug: str, name: str, seen: dict[str, Any]) -> dict[str, Any] | None:
+    found = snapshot(connection, slug, name)
+    if found is None:
+        return None
+    state, values = found
+    state["_meta"]["events"] = [event for value in values if (event := json.loads(value)).get("by") == "operator"]
+    flags = {
+        collection: sqlite.item_fields(connection, slug, collection, ledger_gate.CLOSED_FLAGS)
+        for collection in ledger_gate.CLOSING
+    }
+    if _GATE.closed(flags):
+        return None
+    targets = ledger_gate.task_targets(state["_meta"], name)
+    if targets:
+        collection = targets[0].partition("/")[0]
+        state[collection] = _named(connection, slug, targets, seen).get(collection, [])
+    return state
+
+
+def read_prompt(
+    directory: object, slug: str, name: str, focus: tuple[str, ...]
+) -> tuple[dict[str, Any] | None, dict[str, Any] | Exception | None]:
+    with _REPOSITORY.read_only(directory) as connection:
+        if connection is None:
+            return None, None
+        try:
+            with connection:
+                connection.execute(sqlite.BEGIN)
+                seen: dict[str, Any] = {}
+                gate = _gate(connection, slug, name, seen)
+                try:
+                    intent: dict[str, Any] | Exception | None = _named(connection, slug, focus, seen) if focus else None
+                except Exception as error:
+                    intent = error
+        except (sqlite3.OperationalError, sqlite.Missing):
+            return None, None
+    return gate, intent
