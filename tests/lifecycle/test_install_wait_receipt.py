@@ -114,6 +114,7 @@ def setup_real_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 
 @pytest.mark.feature("install-profiles-once")
+@pytest.mark.feature("install-ends-task-wait")
 def test_real_install_records_each_inner_step_and_releases_measurement_context(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -148,6 +149,7 @@ def test_real_install_records_each_inner_step_and_releases_measurement_context(
 
 
 @pytest.mark.feature("install-profiles-once")
+@pytest.mark.feature("install-ends-task-wait")
 @pytest.mark.parametrize("failed_step", ["init", "swarm_terminal", "rules_refresh"])
 @pytest.mark.parametrize("timeout", [False, True])
 def test_failed_inner_step_is_measured_and_keeps_later_steps_missing(
@@ -177,6 +179,7 @@ def test_failed_inner_step_is_measured_and_keeps_later_steps_missing(
 
 
 @pytest.mark.feature("install-profiles-once")
+@pytest.mark.feature("install-ends-task-wait")
 def test_skipped_install_does_not_invent_inner_step_timings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runner = setup_real_install(tmp_path, monkeypatch)
     monkeypatch.setattr(reinstall, "runtime_moved", lambda *args: False)
@@ -190,6 +193,7 @@ def test_skipped_install_does_not_invent_inner_step_timings(tmp_path: Path, monk
 
 
 @pytest.mark.feature("install-profiles-once")
+@pytest.mark.feature("install-ends-task-wait")
 def test_inner_measurement_clock_failure_preserves_success_and_missing_steps(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
