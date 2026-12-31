@@ -5,6 +5,8 @@
   "behaviour": "Recorded resources preserve live or uncertain owners and clients, require exact launch identities and a reviewed audit, and request termination before a later identity-checked force step.",
   "seam": "hooks.lifecycle.owned registration, policy table, audit review and existing sweep integration",
   "tests": [
+    "tests/lifecycle/test_owned_unix.py::test_only_reciprocal_private_unix_pairs_can_be_removed_from_unknown_sockets",
+    "tests/lifecycle/test_owned_unix.py::test_unreadable_descriptor_holder_prevents_proving_a_private_pair",
     "tests/lifecycle/test_owned.py::test_policy_table_names_every_started_kind",
     "tests/lifecycle/test_owned.py::test_registration_persists_both_exact_identities",
     "tests/lifecycle/test_owned.py::test_every_process_policy_preserves_live_owner",
