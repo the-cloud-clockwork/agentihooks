@@ -26,6 +26,7 @@
     "tests/quick/test_silence.py::test_a_silent_member_is_replaced_in_place_once_and_the_master_is_told",
     "tests/quick/test_silence.py::test_a_busy_member_and_one_the_operator_talks_to_are_not_replaced",
     "tests/quick/test_silence.py::test_the_five_minute_check_replaces_the_silent_member_through_the_forced_relaunch",
+    "tests/quick/test_silence.py::test_a_start_that_raises_owes_the_successor_and_counts_towards_the_end_of_the_tries",
     "tests/quick/test_silence.py::test_a_replacement_whose_successor_did_not_start_says_so_with_the_command_and_owes_it",
     "tests/quick/test_silence.py::test_the_five_minute_check_starts_the_successor_a_failed_replacement_owes",
     "tests/quick/test_silence.py::test_the_check_starts_no_owed_successor_for_a_seat_that_failed_twice_the_same_way",

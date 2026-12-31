@@ -81,3 +81,16 @@ class OwedForgotten:
             for seat in silence.crew(swarm):
                 rows.append(silence.replace(folder, seat))
         return rows
+
+
+class OwedLast:
+    # ruleid: feature-silent-member-replaced
+    def checks(environ: Any) -> list[str]:
+        rows: list[str] = []
+        for folder in folders(environ):
+            swarm = load(folder)
+            for seat in silence.crew(swarm):
+                rows.append(silence.replace(folder, seat))
+            for seat in silence.owed(folder, swarm):
+                rows.append(silence.finish(folder, seat))
+        return rows

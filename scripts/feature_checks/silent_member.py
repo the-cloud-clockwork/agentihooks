@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from unittest import mock
 
 QUICK = "quick-abc12345"
@@ -47,41 +48,33 @@ def _swarm(home: str) -> Path:
     return folder
 
 
-def _finished() -> bool:
+def _finished(folder: Path, silent: Any, late: float) -> bool:
     """Whether a replacement whose successor did not start is finished at a later check: the pending seat owes one,
     it starts in the seat's bare pane though the dead agent is still listed there, and the debt ends with it."""
     from scripts.quick import registry, silence
 
-    with TemporaryDirectory() as home, mock.patch.dict(os.environ, {"AGENTIHOOKS_HOME": home}):
-        folder = _swarm(home)
-        swarm = registry.load(folder)
-        silent = swarm.seat("eng-2") if swarm else None
-        if silent is None:
-            return False
+    def force(quick: Path, seat: str) -> str:
+        registry.set_state(quick, seat, registry.PENDING)
+        return "pane-busy"
 
-        def force(quick: Path, seat: str) -> str:
-            registry.set_state(quick, seat, registry.PENDING)
-            return "pane-busy"
+    def relaunch(quick: Path, seat: str) -> str:
+        registry.set_state(quick, seat, registry.READY)
+        return "started"
 
-        def relaunch(quick: Path, seat: str) -> str:
-            registry.set_state(quick, seat, registry.READY)
-            return "started"
-
-        late = START + 2 * HOUR
-        first = silence.replace(folder, silent, _Panes(), late, force)
-        waiting = registry.load(folder)
-        debts = silence.owed(folder, waiting) if waiting else []
-        busy = [silence.finish(folder, debt, _Panes("done"), late + 300, relaunch) for debt in debts]
-        done = [silence.finish(folder, debt, _Panes("done", shell=True), late + 600, relaunch) for debt in debts]
-        after = registry.load(folder)
-        return (
-            first == "replaced-pane-busy"
-            and [debt.seat for debt in debts] == ["eng-2"]
-            and busy == [""]
-            and done == ["successor-started"]
-            and after is not None
-            and silence.owed(folder, after) == []
-        )
+    first = silence.replace(folder, silent, _Panes(), late, force)
+    waiting = registry.load(folder)
+    debts = silence.owed(folder, waiting) if waiting else []
+    busy = [silence.finish(folder, debt, _Panes("done"), late + 300, relaunch) for debt in debts]
+    done = [silence.finish(folder, debt, _Panes("done", shell=True), late + 600, relaunch) for debt in debts]
+    after = registry.load(folder)
+    return (
+        first == "replaced-pane-busy"
+        and [debt.seat for debt in debts] == [silent.seat]
+        and busy == [""]
+        and done == ["successor-started"]
+        and after is not None
+        and silence.owed(folder, after) == []
+    )
 
 
 def replaced() -> bool:
@@ -109,7 +102,7 @@ def replaced() -> bool:
         late = go(START + 2 * HOUR)
         again = go(START + 2 * HOUR + 300)
         once = not any(early) and late == ["", "replaced-started", "", ""] and not any(again) and forced == ["eng-2"]
-    return once and _finished()
+        return once and _finished(folder, swarm.seats[3], START + 3 * HOUR)
 
 
 if __name__ == "__main__":

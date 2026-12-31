@@ -44,6 +44,9 @@ class Panes:
     def prompt(self, pane_id: str, text: str) -> bool:
         return True
 
+    def show(self, pane_id: str, text_file: Path) -> bool:
+        return True
+
 
 @pytest.fixture
 def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -270,31 +273,76 @@ def test_the_five_minute_check_replaces_the_silent_member_through_the_forced_rel
     monkeypatch.setattr(launch, "force", fails)
     silence.keep(folder, "eng-1", "typed", NOW + 4 * HOUR)
     failed = tick.checks(dict(os.environ), Panes(), NOW + 6 * HOUR)
-    assert [row["outcome"] for row in failed if row["seat"] == "eng-1"] == ["replace-failed-OSError"]
+    assert [row["outcome"] for row in failed if row["seat"] == "eng-1"] == ["replaced-error-OSError"]
     assert failed[-1]["seat"] == "master"
+    assert (paths.seat_dir(folder, "eng-1") / "successor.owed").exists()
+    assert "no successor started in its pane: error-OSError." in room.unread(folder, "master")[-1]["text"]
 
 
 @pytest.mark.feature("quick-silent-member-replaced")
-def test_a_replacement_whose_successor_did_not_start_says_so_with_the_command_and_owes_it(folder: Path) -> None:
+def test_a_start_that_raises_owes_the_successor_and_counts_towards_the_end_of_the_tries(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.quick import completion, launch
+
+    def force(quick: Path, seat: str, environ: Any, **kept: Any) -> str:
+        registry.set_state(quick, seat, registry.PENDING)
+        raise OSError("herdr is gone")
+
+    def relaunch(quick: Path, seat: str, environ: Any, **kept: Any) -> str:
+        raise OSError("herdr is gone")
+
+    monkeypatch.setattr(launch, "force", force)
+    monkeypatch.setattr(launch, "relaunch", relaunch)
+    monkeypatch.setattr(completion, "start", lambda quick, environ, at: "")
+    room.post(folder, "master", "eng-1", "report your plan", int(NOW))
+    late = NOW + 2 * HOUR
+    dead = Panes(state="done", shell=True)
+
+    def rows(panes: Panes, at: float) -> list[str]:
+        return [row["outcome"] for row in tick.checks(dict(os.environ), panes, at) if row["seat"] == "eng-1"]
+
+    assert rows(Panes(), late) == ["replaced-error-OSError"]
+    assert (paths.seat_dir(folder, "eng-1") / "successor.owed").exists()
+    assert rows(dead, late + 300) == ["successor-error-OSError"]
+    assert rows(dead, late + 600) == ["successor-blocked"]
+
+
+@pytest.mark.feature("quick-silent-member-replaced")
+@pytest.mark.parametrize(
+    ("outcome", "why"),
+    [
+        ("pane-busy", "its pane did not return to a bare shell"),
+        ("failed-2", "its launch ended with exit 2"),
+        ("no account has a free place", "no account has a free place"),
+    ],
+)
+def test_a_replacement_whose_successor_did_not_start_says_so_with_the_command_and_owes_it(
+    folder: Path, outcome: str, why: str
+) -> None:
     room.post(folder, "master", "eng-1", "report your plan", int(NOW))
     owed = paths.seat_dir(folder, "eng-1") / "successor.owed"
     late = NOW + 2 * HOUR
-    assert silence.replace(folder, _engineer(folder), Panes(), late, lambda quick, seat: "pane-busy") == (
-        "replaced-pane-busy"
+    assert silence.replace(folder, _engineer(folder), Panes(), late, lambda quick, seat: outcome) == (
+        f"replaced-{outcome}"
     )
     assert [line["text"] for line in room.unread(folder, "master")] == [
         "eng-1 gave no response for 120 minutes while a room message waits for it, its last sign of life 120 "
-        "minutes ago. Code ended it and wrote its handoff, but no successor started in its pane: pane-busy. The five "
+        f"minutes ago. Code ended it and wrote its handoff, but no successor started in its pane: {why}. The five "
         "minute check starts it once its pane is a bare shell; to start it now run: "
         f"agentihooks quick relaunch eng-1 --folder {folder} --force"
     ]
     assert float(owed.read_text()) == late
     silence.keep(folder, "eng-1", "typed", late + HOUR)
     room.post(folder, "master", "eng-1", "report again", int(late + HOUR))
-    assert silence.replace(folder, _engineer(folder), Panes(), late + 3 * HOUR, lambda quick, seat: "started") == (
-        "replaced-started"
-    )
-    assert not owed.exists()
+    held: list[bool] = []
+
+    def started(quick: Path, seat: str) -> str:
+        held.append(owed.exists())
+        return "started"
+
+    assert silence.replace(folder, _engineer(folder), Panes(), late + 3 * HOUR, started) == "replaced-started"
+    assert held == [True] and not owed.exists()
 
 
 @pytest.mark.feature("quick-silent-member-replaced")
@@ -332,13 +380,13 @@ def test_the_five_minute_check_starts_the_successor_a_failed_replacement_owes(
 
     assert rows(Panes(), late) == ["replaced-pane-busy"]
     assert owed.exists() and calls == []
+    assert ["no successor started in its pane" in line["text"] for line in room.unread(folder, "master")] == [True]
     assert rows(Panes(state="done"), late + 300) == []
     assert rows(Panes(state="done", shell=None), late + 400) == []
     assert calls == []
     dead = Panes(state="done", shell=True)
     assert rows(dead, late + 600) == ["successor-failed-2"]
-    assert owed.exists()
-    room.unread(folder, "master")
+    assert owed.exists() and room.waiting(folder, "master") == 0
     assert rows(dead, late + 900) == ["successor-started"]
     assert calls == [(str(folder), "eng-1", 0.0), (str(folder), "eng-1", 0.0)]
     assert tracked == [("eng-1", "pane-busy"), ("eng-1", "failed-2"), ("eng-1", "started")]
@@ -359,12 +407,13 @@ def test_the_check_starts_no_owed_successor_for_a_seat_that_failed_twice_the_sam
     monkeypatch.setattr(launch, "relaunch", lambda quick, seat, environ, **kept: calls.append(seat) or "started")
     monkeypatch.setattr(completion, "start", lambda quick, environ, at: "")
     registry.set_state(folder, "eng-1", registry.PENDING)
-    (paths.seat_dir(folder, "eng-1") / "successor.owed").write_text(str(NOW))
+    owed = paths.seat_dir(folder, "eng-1") / "successor.owed"
+    owed.write_text(str(NOW))
     recovery.bump_streak(folder, "eng-1", "same reason")
     recovery.bump_streak(folder, "eng-1", "same reason")
     found = tick.checks(dict(os.environ), Panes(state="done", shell=True), NOW + 600)
     assert [row["outcome"] for row in found if row["seat"] == "eng-1"] == ["successor-blocked"]
-    assert calls == []
+    assert calls == [] and owed.exists() and room.waiting(folder, "master") == 0
 
 
 @pytest.mark.feature("quick-silent-member-replaced")

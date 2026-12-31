@@ -276,6 +276,31 @@ def run_round(environ: Mapping[str, str], herdr: Herdr | None = None) -> list[Ro
     return rows
 
 
+def _tried(start: Callable[[], str], folder: Path, seat: str, environ: Mapping[str, str], herdr: Herdr) -> str:
+    """The outcome of one start of the five minute check, kept for the seat's streak; a start that raises is an
+    outcome too, so it reaches the master and the end of the tries."""
+    try:
+        outcome = start()
+    except (OSError, subprocess.SubprocessError, herdr_host.HerdrError) as error:
+        outcome = f"error-{type(error).__name__}"
+    _track(folder, seat, outcome, environ, herdr)
+    return outcome
+
+
+def _row(folder: Path, seat: registry.Seat, outcome: str) -> list[Row]:
+    return [{"folder": str(folder), "seat": seat.seat, "outcome": outcome}] if outcome else []
+
+
+def _replaced(folder: Path, seat: registry.Seat, herdr: Herdr, now: float, force: Relaunch) -> str:
+    """Replace the crew member when it is measured unresponsive; the outcome, empty when nothing was done."""
+    from scripts.quick import silence
+
+    try:
+        return silence.replace(folder, seat, herdr, now, force)
+    except (OSError, subprocess.SubprocessError, herdr_host.HerdrError) as error:
+        return f"replace-failed-{type(error).__name__}"
+
+
 def _successor(folder: Path, seat: registry.Seat, herdr: Herdr, now: float, relaunch: Relaunch) -> str:
     """Start the successor a replacement still owes the seat; the outcome. A seat whose start failed the same way
     twice in a row is tried no more, as in the hourly round."""
@@ -283,10 +308,7 @@ def _successor(folder: Path, seat: registry.Seat, herdr: Herdr, now: float, rela
 
     if recovery.blocked(folder, seat.seat):
         return "successor-blocked"
-    try:
-        return silence.finish(folder, seat, herdr, now, relaunch)
-    except (OSError, subprocess.SubprocessError, herdr_host.HerdrError) as error:
-        return f"successor-failed-{type(error).__name__}"
+    return silence.finish(folder, seat, herdr, now, relaunch)
 
 
 def checks(environ: Mapping[str, str], herdr: Herdr | None = None, now: float | None = None) -> list[Row]:
@@ -300,14 +322,11 @@ def checks(environ: Mapping[str, str], herdr: Herdr | None = None, now: float | 
     at = time.time() if now is None else now
 
     def force(folder: Path, seat: str) -> str:
-        outcome = launch.force(folder, seat, environ, bare=live.bare)
-        _track(folder, seat, outcome, environ, live)
-        return outcome
+        return _tried(lambda: launch.force(folder, seat, environ, bare=live.bare), folder, seat, environ, live)
 
     def relaunch(folder: Path, seat: str) -> str:
-        outcome = launch.relaunch(folder, seat, environ, bare=live.bare, wait_s=0.0)
-        _track(folder, seat, outcome, environ, live)
-        return outcome
+        again = launch.relaunch
+        return _tried(lambda: again(folder, seat, environ, bare=live.bare, wait_s=0.0), folder, seat, environ, live)
 
     rows: list[Row] = []
     for folder in paths.folders(environ):
@@ -316,16 +335,9 @@ def checks(environ: Mapping[str, str], herdr: Herdr | None = None, now: float | 
         if swarm is None or master is None:
             continue
         for seat in silence.owed(folder, swarm):
-            finished = _successor(folder, seat, live, at, relaunch)
-            if finished:
-                rows.append({"folder": str(folder), "seat": seat.seat, "outcome": finished})
+            rows += _row(folder, seat, _successor(folder, seat, live, at, relaunch))
         for seat in silence.crew(swarm):
-            try:
-                replaced = silence.replace(folder, seat, live, at, force)
-            except (OSError, subprocess.SubprocessError, herdr_host.HerdrError) as error:
-                replaced = f"replace-failed-{type(error).__name__}"
-            if replaced:
-                rows.append({"folder": str(folder), "seat": seat.seat, "outcome": replaced})
+            rows += _row(folder, seat, _replaced(folder, seat, live, at, force))
         for text in limits.notices(str(folder), datetime.fromtimestamp(at, UTC)):
             room.post(folder, "time-limits", MASTER, text, int(at))
         check = completion.start(folder, environ, at)

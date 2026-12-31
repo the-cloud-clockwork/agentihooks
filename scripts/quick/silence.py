@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from scripts.quick import paths, recipe, registry, room, seeds
+from scripts.quick import paths, recipe, recovery, registry, room, seeds
 from scripts.quick.layout import MASTER
 
 HOUR_S = 3600
@@ -29,11 +29,11 @@ REPLACEMENT = (
 )
 NOT_STARTED = (
     "{seat} gave no response for {minutes} minutes while {waits}, its last sign of life {quiet} minutes ago. Code "
-    "ended it and wrote its handoff, but no successor started in its pane: {outcome}. The five minute check starts it "
+    "ended it and wrote its handoff, but no successor started in its pane: {why}. The five minute check starts it "
     "once its pane is a bare shell; to start it now run: {restart}"
 )
 SUCCESSOR = "{seat} has its successor now: the five minute check started it in its pane from its handoff."
-OWED, STARTED = "successor.owed", "started"
+OWED, STARTED, FAILED = "successor.owed", "started", "failed-"
 HANDOFF = """# Handoff v2
 ## Intent
 Continue the plan of seat {seat} of this quick swarm. Code wrote this handoff: the agent before you gave no response for {minutes} minutes while {waits}, and was replaced in place on its pane.
@@ -212,13 +212,19 @@ def _minutes(now: float, since: float) -> int:
     return int((now - since) // 60)
 
 
+def _why(outcome: str) -> str:
+    """The outcome of a start that did not start a successor, in words."""
+    if outcome.startswith(FAILED):
+        return f"its launch ended with exit {outcome.removeprefix(FAILED)}"
+    return recovery.REASONS.get(outcome, outcome)
+
+
 def replace(folder: Path, seat: registry.Seat, panes: Panes, now: float, force: Force) -> str:
     """Replace a crew member in place when it is measured unresponsive, once: the signs of life of the replaced member
     are dropped, so its successor is measured only from its own first one, and no second replacement comes within the
-    hour. A replacement whose successor did not start keeps a stamp the five minute check finishes it from, and the
-    master is told the reason and the command that starts it. The outcome, empty when nothing was done."""
-    from scripts.quick import recovery
-
+    hour. The seat keeps a stamp until its successor started, which the five minute check finishes a failed start
+    from, and the master is then told the reason and the command that starts it. The outcome, empty when nothing was
+    done."""
     stamp = _file(folder, seat.seat, REPLACED)
     if now - _number(stamp) <= HOUR_S:
         return ""
@@ -228,20 +234,20 @@ def replace(folder: Path, seat: registry.Seat, panes: Panes, now: float, force: 
     handoff(folder, reading, now)
     stamp.write_text(str(now))
     forget(folder, seat.seat)
-    outcome = force(folder, seat.seat)
     owes = _file(folder, seat.seat, OWED)
+    owes.write_text(str(now))
+    outcome = force(folder, seat.seat)
+    silent = {
+        "seat": seat.seat,
+        "minutes": _minutes(now, reading.since),
+        "quiet": _minutes(now, reading.seen),
+        "waits": reading.waits,
+    }
     if outcome == STARTED:
         owes.unlink(missing_ok=True)
+        told = REPLACEMENT.format(**silent, outcome=outcome)
     else:
-        owes.write_text(str(now))
-    told = (REPLACEMENT if outcome == STARTED else NOT_STARTED).format(
-        seat=seat.seat,
-        minutes=_minutes(now, reading.since),
-        quiet=_minutes(now, reading.seen),
-        waits=reading.waits,
-        outcome=outcome,
-        restart=recovery.restart(folder, seat),
-    )
+        told = NOT_STARTED.format(**silent, why=_why(outcome), restart=recovery.restart(folder, seat))
     room.post(folder, SENDER, MASTER, told, int(now))
     return f"replaced-{outcome}"
 
