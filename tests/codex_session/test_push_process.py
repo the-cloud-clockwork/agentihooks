@@ -80,7 +80,7 @@ def test_served_execution_runs_a_pump_that_resumes_and_delivers_then_retires(
 
     launch_ids: list[tuple[Path, str]] = []
 
-    def spawn(command: list[str], **kwargs: Any) -> "subprocess.Popen[bytes]":
+    def spawn(command: list[str], **kwargs: Any) -> "subprocess.Popen[Any]":
         assert command == [
             sys.executable,
             "-m",
