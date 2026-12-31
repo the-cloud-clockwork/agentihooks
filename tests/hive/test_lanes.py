@@ -696,7 +696,7 @@ def test_a_lane_spoke_takes_a_refused_offer_once_its_lane_may_run_an_open_harnes
     monkeypatch.setattr(spoke.Spoke, "_measure", lambda _self: {"cpus": 32, "load5": 0, "available_mb": 60_000})
     clock = SimpleNamespace(now=1_000)
     bus = open_bus(BusConfig(scoped=True), clock=lambda: clock.now)
-    slots.serve(bus, admitter=cast(Any, hub.hub))
+    slots.serve(cast(Any, bus), admitter=cast(Any, hub.hub))
     lane = {"agent": "codex"}
     store = SimpleNamespace(
         slugs=lambda: ["rig"],

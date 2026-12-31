@@ -423,7 +423,8 @@ def test_a_recovered_started_claim_reports_its_launch_decision_before_taking_wor
     assert rig.spoke.poll() == "retry"
     rig.tasks.launched.assert_not_called()
     rig.bus.events.publish = real_publish
-    monkeypatch.setattr(spoke.admission, "room", lambda value, **_: SimpleNamespace(room=0))
+    full = spoke.admission.Room(0, spoke.admission.CPU, "busy")
+    monkeypatch.setattr(spoke.admission, "room", lambda value, **_: full)
 
     assert rig.spoke.poll() == "started"
 
