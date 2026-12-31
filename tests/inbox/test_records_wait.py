@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from scripts.events.nats import Refusals
 from scripts.inbox import records
 from scripts.inbox.records import Record, Records
 
@@ -95,7 +96,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 
 def client(connection: Connection) -> Records:
     config = SimpleNamespace(credentials=None)
-    bus: Any = SimpleNamespace(_config=config, _nc=connection, _js=connection)
+    bus: Any = SimpleNamespace(_config=config, _nc=connection, _js=connection, _refusals=Refusals())
     return Records(bus, "proof", asyncio.run)
 
 
