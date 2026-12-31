@@ -7,13 +7,14 @@ from typing import Any
 import pytest
 
 from scripts.events.envelope import Envelope
-from scripts.hive import scope
+from scripts.hive import auth, scope
 from scripts.inbox import relay
 from scripts.inbox.store import Contended, Gone, InboxError, InboxStore, Item
 from scripts.swarm.store_faults import Changed, StoreGone
 from tests.hub.test_inbox_wake import rig as rig
 
 pytestmark = pytest.mark.unit
+MEMBERS = scope.members
 
 
 @pytest.fixture
@@ -138,6 +139,27 @@ def test_hub_relay_uses_the_observed_item_instead_of_reading_pending_stores(
     monkeypatch.setattr(mail.source.redis, "scan_iter", whole_read)
     observe(mail, "arrival")
     assert mail.rig.inbox.get(mail.item.id).state == "pending"
+
+
+@pytest.mark.parametrize("how", ["arrival", "outbox"])
+@pytest.mark.feature("hub-relay-reads-members-once")
+def test_the_hub_reads_the_member_records_once_for_all_mail_it_sees_together(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    reads: list[object] = []
+
+    def members(client: object) -> dict[str, dict[str, Any]]:
+        reads.append(client)
+        return {"hive": {}}
+
+    monkeypatch.setattr(scope, "members", MEMBERS)
+    monkeypatch.setattr(auth, "members", members)
+    observe(mail, how)
+    assert mail.rig.inbox.get(mail.item.id).state == "pending"
+    assert mail.source.get(mail.item.id).reason == relay.RELAYED
+    assert len(reads) == 1
+    observe(mail, how)
+    assert len(reads) == 2
 
 
 @pytest.mark.parametrize("how", ["arrival", "outbox", "pass"])
