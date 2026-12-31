@@ -8,6 +8,7 @@ first pass of a scheduler retires the promotion work stored under its own head a
 import json
 import weakref
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -190,6 +191,21 @@ def test_a_free_lab_grades_the_dev_head_a_gate_run_names_before_a_newer_push(lab
     _emptied(run, 1500)
     assert _on_dev(run) == [HEAD_A, HEAD_B, HEAD_C]
     assert run.lab.client.hgetall(scheduler.WAITING) == {}
+
+
+@pytest.mark.feature("lab-gate-head-whole-grade-first")
+def test_the_newest_push_a_gate_run_names_against_another_base_is_graded_whole_once(lab: Callable[..., Run]) -> None:
+    named = replace(plan({"lint": (unit(2),)}), grader="9" * 40)
+    run = lab({HEAD_A: plan({"lint": (unit(1),)}), HEAD_B: named})
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    _pushed(run, HEAD_B)
+    run.tick(1100)
+    _gated(run, HEAD_B)
+    run.tick(1200)
+    _emptied(run, 1300)
+    _emptied(run, 1400)
+    assert _on_dev(run) == [HEAD_A, HEAD_B]
 
 
 @pytest.mark.feature("lab-gate-head-whole-grade-first")
