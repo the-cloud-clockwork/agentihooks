@@ -134,15 +134,26 @@ def process_role(pid: str) -> str:
 
 
 def monitor_children(done: threading.Event, roles: dict[int, str]) -> None:
-    children = Path(f"/proc/self/task/{os.getpid()}/children")
     while not done.is_set():
-        for value in children.read_text().split():
-            try:
-                role = process_role(value)
-            except (OSError, ValueError):
+        pending = [os.getpid()]
+        seen: set[int] = set()
+        while pending:
+            parent = pending.pop()
+            if parent in seen:
                 continue
-            if role != "unclassified":
-                roles[int(value)] = role
+            seen.add(parent)
+            try:
+                children = Path(f"/proc/{parent}/task/{parent}/children").read_text().split()
+            except OSError:
+                continue
+            for value in children:
+                pending.append(int(value))
+                try:
+                    role = process_role(value)
+                except (OSError, ValueError):
+                    continue
+                if role != "unclassified":
+                    roles[int(value)] = role
         time.sleep(0.01)
 
 
@@ -201,10 +212,27 @@ def owner_snapshot() -> list[dict[str, Any]]:
     return result
 
 
+def stop_resident_mcp(roles: dict[int, str], stopped: dict[int, float]) -> None:
+    children = set(Path(f"/proc/self/task/{os.getpid()}/children").read_text().split())
+    for pid, role in roles.copy().items():
+        if role != "hooks.mcp" or str(pid) not in children:
+            continue
+        try:
+            if pid not in stopped:
+                os.kill(pid, signal.SIGTERM)
+                stopped[pid] = time.monotonic()
+            elif time.monotonic() - stopped[pid] >= 15:
+                os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            continue
+
+
 def drain(roles: dict[int, str], folder: Path) -> list[dict[str, Any]]:
     rows = []
-    deadline = time.monotonic() + (90 if os.environ.get("OTEL_LANGFUSE_ENABLED") == "true" else 15)
+    stopped: dict[int, float] = {}
+    deadline = time.monotonic() + (90 if os.environ.get("OTEL_LANGFUSE_ENABLED") == "true" else 45)
     while time.monotonic() < deadline:
+        stop_resident_mcp(roles, stopped)
         try:
             pid, status, usage = os.wait4(-1, os.WNOHANG)
         except ChildProcessError:
@@ -214,6 +242,7 @@ def drain(roles: dict[int, str], folder: Path) -> list[dict[str, Any]]:
                 {
                     "pid": pid,
                     "role": roles.get(pid, "unclassified"),
+                    "resident_fixture_shutdown": pid in stopped,
                     "exit_code": os.waitstatus_to_exitcode(status),
                     "cpu_seconds": usage.ru_utime + usage.ru_stime,
                 }
@@ -261,10 +290,16 @@ def session(folder: Path, target: str) -> None:
             "whole_cpu": whole,
             "hook_cpu": hook_cpu,
             "detached_cpu": detached_cpu,
+            "mcp_resident_cpu": sum(row["cpu_seconds"] for row in detached if row.get("role") == "hooks.mcp"),
             "trace_cpu": sum(
-                row["cpu_seconds"] for row in detached if row.get("role") in ("trace_flush", "trace_recovery")
+                row["cpu_seconds"]
+                for row in detached
+                if row.get("role") in ("trace_flush", "trace_recovery", "hooks.observability.trace_flush")
             ),
             "trace_count": sum(row.get("role") in ("trace_flush", "trace_recovery") for row in detached),
+            "observed_upload_attempts": sum(
+                role == "hooks.observability.trace_flush" for role in roles.copy().values()
+            ),
             "driver_cpu": whole - hook_cpu - detached_cpu,
             "detached_count": len(detached),
             "detached": detached,
@@ -343,22 +378,22 @@ def event_table(lines: list[str], report: dict[str, Any]) -> None:
         "Isolated event owners exit after one event, so each row includes its final exporter drain.",
         "The coherent session table above measures coalesced requests across a realistic tool sequence.",
         "",
-        "| Harness | Event | Hook CPU s | Detached CPU s | Trace CPU s | Other detached CPU s | Driver CPU s | Whole CPU s | HTTP batches |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| Harness | Event | Hook CPU s | Trace CPU s | MCP CPU s | Other detached CPU s | Driver CPU s | Whole CPU s | Observed attempts | HTTP batches |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for row in report["event_traces"]:
         values = [
             row["hook_cpu"],
-            row["detached_cpu"],
             row["trace_cpu"],
-            row["detached_cpu"] - row["trace_cpu"],
+            row["mcp_resident_cpu"],
+            row["detached_cpu"] - row["trace_cpu"] - row["mcp_resident_cpu"],
             row["driver_cpu"],
             row["whole_cpu"],
         ]
         lines.append(
             f"| {row['target']} | {row['isolated_event']} | "
             + " | ".join(f"{v:.6f}" for v in values)
-            + f" | {row['uploads']} |"
+            + f" | {row['observed_upload_attempts']} | {row['uploads']} |"
         )
 
 
@@ -369,30 +404,36 @@ def table(report: dict[str, Any], folder: Path) -> None:
         "Controlled coherent sessions: start, prompt, five before and after tool pairs, stop and end. "
         "A Linux child subreaper counts the session owner and every adopted detached subtree once. "
         "CPU includes all waited descendants; the loopback collector CPU is excluded. "
-        "No workstation sample is added. No direct uploader request occurs in the tool events.",
+        "No workstation sample is added. No direct uploader request occurs in the tool events. "
+        "Shared MCP startup and proof driver CPU are retained separately. "
+        "Observed attempts are a polling lower bound and their CPU is already included in trace subtree CPU.",
         "",
-        "| Harness | Trace enabled | Tool pair CPU | All hook CPU/action | Detached CPU/action | Driver CPU/action | Whole CPU/action | Session wall | HTTP batches |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| Harness | Trace enabled | Tool pair CPU | All hook CPU/action | Trace CPU/action | MCP CPU/action | Other detached CPU/action | Driver CPU/action | Whole CPU/action | Session wall | Observed attempts | HTTP batches |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for row in report["sessions"]:
+        other = row["detached_cpu"] - row["trace_cpu"] - row["mcp_resident_cpu"]
         values = [
             row["tool_pair_cpu"],
-            *(row[key] / row["tools"] for key in ("hook_cpu", "detached_cpu", "driver_cpu", "whole_cpu")),
+            *(row[key] / row["tools"] for key in ("hook_cpu", "trace_cpu", "mcp_resident_cpu")),
+            other / row["tools"],
+            row["driver_cpu"] / row["tools"],
+            row["whole_cpu"] / row["tools"],
             row["wall_seconds"],
         ]
         lines.append(
             f"| {row['target']} | {row['trace_enabled']} | "
             + " | ".join(f"{v:.6f}" for v in values)
-            + f" | {row['uploads']} |"
+            + f" | {row['observed_upload_attempts']} | {row['uploads']} |"
         )
     lines += [
         "",
-        "| Harness | Source turns | Worker mode | Stage | CPU s | Wall s | Exit | Accepted bytes | Deferred |",
-        "|---|---:|---|---|---:|---:|---:|---:|---|",
+        "| Harness | Source turns | Worker mode | Stage | CPU s | Export path CPU s | Wall s | Exit | Source bytes | Accepted bytes | Deferred |",
+        "|---|---:|---|---|---:|---:|---:|---:|---:|---:|---|",
     ]
     for row in report["uploader"]:
         lines.append(
-            f"| {row['target']} | {row['turns']} | {row['mode']} | {row['stage']} | {row['cpu_seconds']:.6f} | {row['wall_seconds']:.6f} | {row['exit_code']} | {row['accepted_bytes']} | {row['deferred']} |"
+            f"| {row['target']} | {row['turns']} | {row['mode']} | {row['stage']} | {row['cpu_seconds']:.6f} | {row['export_path_cpu']:.6f} | {row['wall_seconds']:.6f} | {row['exit_code']} | {row['source_bytes']} | {row['accepted_bytes']} | {row['deferred']} |"
         )
     lines += [
         "",

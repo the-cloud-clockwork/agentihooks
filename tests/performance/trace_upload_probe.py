@@ -39,6 +39,7 @@ def measure(session: str, source: Path, first: bool, profiled: bool) -> dict[str
         "export_path_cpu": usage.ru_utime + usage.ru_stime - entry_cpu,
         "harness_bootstrap_cpu": entry_cpu if first else 0.0,
         "wall_seconds": elapsed,
+        "source_bytes": source.stat().st_size,
         "accepted_bytes": state.get("source", {}).get("accepted_bytes", 0),
         "deferred": bool(state.get("deferred_source") or state.get("overflow") or state.get("pending")),
         "functions": costs.snapshot(),
@@ -100,7 +101,6 @@ def uploads(folder: Path, endpoint: str) -> list[dict[str, Any]]:
                             turns=count,
                             mode=mode,
                             stage=row.get("stage", stage),
-                            source_bytes=source.stat().st_size,
                         )
                     rows.extend(measured)
                     (folder / "uploader.json").write_text(json.dumps(rows, sort_keys=True))
