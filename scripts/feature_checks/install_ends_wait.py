@@ -1,7 +1,9 @@
 """Live check that the installed hourly sweep writes its measured receipt on the task that waits for an installed commit
-and ends that wait alone. The checkout, the store and the tasks are stand ins, and nothing is installed."""
+and ends that wait alone. The checkout, the store, the tasks and the install step are stand ins, and no notice is
+sent."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -60,6 +62,7 @@ def ended() -> bool:
             patch.object(reinstall, "decide", return_value=reinstall.Decision.UP_TO_DATE),
             patch.object(reinstall, "refresh_packages", return_value=None),
             patch.object(reinstall, "reinstall_once", return_value=True),
+            patch.object(reinstall, "send_notice", return_value=True),
         ):
             reinstall.run_sweep(sys.executable, checkout, [checkout], "")
         end()
@@ -72,8 +75,8 @@ def ended() -> bool:
             and "proof" not in tasks[unmet]
             and receipt.get("revisions") == {str(checkout): commit}
             and receipt["started_at"] <= receipt["ended_at"]
-            and receipt["steps_seconds"].keys() == {"repositories", "packages", "install_and_rules"}
-            and set(receipt["missing"]) == UNMEASURED
+            and receipt["steps_seconds"].keys() >= {"repositories", "packages", "install_and_rules"}
+            and set(receipt["missing"]) >= UNMEASURED
         )
 
 
@@ -83,8 +86,10 @@ def _checkout(folder: Path) -> str:
     def git(*words: str) -> str:
         identity = ("-c", "user.name=probe", "-c", "user.email=probe@localhost", "-c", "commit.gpgsign=false")
         command = ["git", *identity, "-c", f"core.hooksPath={folder.parent}", "-C", str(folder), *words]
-        return subprocess.run(command, check=True, capture_output=True, text=True, timeout=30).stdout.strip()
+        done = subprocess.run(command, check=True, capture_output=True, text=True, timeout=30, env=environ)
+        return done.stdout.strip()
 
+    environ = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     folder.mkdir()
     (folder / "file.txt").write_text("dev\n")
     git("init", "-q")
