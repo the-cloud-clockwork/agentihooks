@@ -1,25 +1,19 @@
 version: 1
 documents:
-  role-package-planner:
+  role.package.planner:
     path: role-sections.md
     title: Planner reference
-    roles:
-    - planner
+    roles: [planner]
 sections:
   role.package.planner.1:
-    document: role-package-planner
-    heading: '1'
-    title: Plans
+    document: role.package.planner
+    title: Plans versus standalone tasks
     level: request
-    roles:
-    - planner
-    digest: Before expanding a task into a plan, read the specification, slice and publication boundaries.
+    roles: [planner]
+    digest: Before turning a task into a plan, read when work needs a plan, what makes a spec build ready and how a plan is ingested.
   role.package.planner.2:
-    document: role-package-planner
-    heading: '2'
-    title: Delivery scope
+    document: role.package.planner
+    title: Related delivery scope
     level: request
-    roles:
-    - planner
-    digest: Before splitting related work or refreshing a queue head, read delivery size, repository and checked
-      decision requirements.
+    roles: [planner]
+    digest: Before slicing related work, read how much one delivery holds, the file cap and when a sibling task is right.

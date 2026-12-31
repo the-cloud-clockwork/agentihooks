@@ -2,11 +2,19 @@
   "id": "role-texts-fit",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-role-texts-fit",
-  "behaviour": "Role startup fits four thousand UTF-16 units while every original role instruction remains verbatim in startup or numbered role-scoped request sections with bounded digests; master golden rules and quoted operator orders remain intact and named at startup.",
-  "seam": "Role CLAUDE.md and doctrine.yaml files, hooks.doctrine.loader.load, scripts.doctrine.compile.compile",
+  "behaviour": "A role's start text fits four thousand UTF-16 units and every sentence of the old role text stands in it or in the role's numbered sections, each with its roles and a digest of at most 400 units. A home with disclosure names and serves each section whole, a home without it starts with them, and the master's golden rules and quoted orders stay word for word and are named at the start.",
+  "seam": "Role CLAUDE.md, role-sections.md and doctrine.yaml files, hooks.doctrine.loader.load, scripts.doctrine.compile.compile, scripts.profiles.render.render_claude, scripts.profiles.doctrine.read",
   "tests": [
-    "tests/doctrine/test_role_texts_fit.py::test_original_role_text_survives_disclosure",
-    "tests/doctrine/test_role_texts_fit.py::test_real_role_compiles_within_budget",
-    "tests/doctrine/test_role_texts_fit.py::test_master_golden_rules_and_quoted_orders_stay_verbatim"
+    "tests/doctrine/test_role_texts_fit.py::test_a_text_is_compared_sentence_by_sentence",
+    "tests/doctrine/test_role_texts_fit.py::test_every_sentence_of_the_old_role_text_stands_in_the_start_or_a_section",
+    "tests/doctrine/test_role_texts_fit.py::test_the_package_role_compiles_within_the_limit",
+    "tests/doctrine/test_role_texts_fit.py::test_the_doctrine_check_finds_nothing_in_the_role_sections",
+    "tests/doctrine/test_role_texts_fit.py::test_the_golden_rules_and_the_floors_stay_whole_and_are_named_at_the_start",
+    "tests/profiles/test_role_sections.py::test_a_disclosed_home_names_each_section_and_serves_it_whole",
+    "tests/profiles/test_role_sections.py::test_a_later_layer_replaces_a_section_of_the_same_id",
+    "tests/profiles/test_role_sections.py::test_a_home_without_disclosure_starts_with_the_sections",
+    "tests/profiles/test_role_sections.py::test_the_file_of_the_sections_is_a_traced_source",
+    "tests/profiles/test_role_sections.py::test_a_section_without_its_heading_refuses_the_render_by_name",
+    "tests/profiles/test_role_sections.py::test_a_manifesto_document_adds_no_second_copy"
   ]
 }

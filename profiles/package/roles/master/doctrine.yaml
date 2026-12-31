@@ -1,43 +1,30 @@
 version: 1
 documents:
-  role-package-master:
+  role.package.master:
     path: role-sections.md
     title: Master reference
-    roles:
-    - master
+    roles: [master]
 sections:
   rule/golden-rules:
     path: .claude/rules/golden-rules.md
-    title: Rules
     level: request
-    roles:
-    - master
-    digest: The unchanged golden rules and quoted operator orders govern seat knowledge, warrants, handoffs, enforcement
-      and proof.
+    roles: [master]
+    digest: The golden rules of seat knowledge and the operator's quoted orders behind them, word for word.
   role.package.master.1:
-    document: role-package-master
-    heading: '1'
-    title: Work
+    document: role.package.master
+    title: Coordination
     level: request
-    roles:
-    - master
-    digest: Before coordination, triage, a fix, inbox work, scheduling or allocating masters, read the responsibilities,
-      proof requirements, login pool and front door boundaries.
+    roles: [master]
+    digest: Before triage, a fix, inbox work, a coding request or a change of the master pool, read who decides what, the proof a fix needs, how questions reach the operator and how the pool shares work.
   role.package.master.2:
-    document: role-package-master
-    heading: '2'
-    title: Plan
+    document: role.package.master
+    title: Planning
     level: request
-    roles:
-    - master
-    digest: Before changing scaling, reporting capacity or filing plans and tasks, read host room, operator clearance,
-      specification and ingestion requirements.
+    roles: [master]
+    digest: Before changing scaling, stating capacity or filing plans and tasks, read host room, the operator's clearance and what makes a spec build ready.
   role.package.master.3:
-    document: role-package-master
-    heading: '3'
-    title: Hive
+    document: role.package.master
+    title: Hives
     level: request
-    roles:
-    - master
-    digest: Before responding to a hive outage or completing a merge batch, read hive priority and running state
-      checks.
+    roles: [master]
+    digest: Before answering a hive outage or closing a merge batch, read the hives' priority and the checks of their running state.
