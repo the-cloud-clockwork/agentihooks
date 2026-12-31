@@ -126,7 +126,7 @@ def test_a_class_seat_on_a_refused_login_is_freed_with_the_handoff_of_its_task(s
 @pytest.mark.parametrize("asked", ["on-a-login", "on-the-pool"])
 @pytest.mark.parametrize("room", [True, False])
 def test_a_dead_class_seat_reopens_by_the_quota_of_the_route_it_ran_on(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch, asked: str, room: bool
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, asked: str, room: bool
 ) -> None:
     on_login = asked == "on-a-login"
     agent = replace(_seat(store, ROW, "interactive" if on_login else "subscription", "claude"), conversation_id="c1")
@@ -134,9 +134,8 @@ def test_a_dead_class_seat_reopens_by_the_quota_of_the_route_it_ran_on(
     monkeypatch.setattr(login, "drained", lambda account, now: on_login and not room)
     runtime = Mock(live_names=set[str])
     runtime.resume.side_effect = SpawnError("reached")
-    monkeypatch.setattr("os.path.isdir", lambda path: True)
     context = resume.RestoreContext(runtime, NOW, "ledger", lambda *_: room if not on_login else not room)
-    outcome = resume._attempt(store, "sw", agent, "/wt", context, _restored(store, agent))  # pyright: ignore[reportPrivateUsage]
+    outcome = resume._attempt(store, "sw", agent, str(tmp_path), context, _restored(store, agent))  # pyright: ignore[reportPrivateUsage]
     refused = seat_classes.NO_ROOM if on_login else "account third out of quota"
     assert outcome.reason == ("resume failed to start: reached" if room else refused)
 
@@ -144,14 +143,13 @@ def test_a_dead_class_seat_reopens_by_the_quota_of_the_route_it_ran_on(
 @pytest.mark.feature("seat-class-last-places")
 @pytest.mark.parametrize(("room", "said"), [(True, "reached"), (False, "started anew")])
 def test_a_class_seat_lost_in_an_outage_reopens_by_the_quota_of_its_login(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch, room: bool, said: str
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, room: bool, said: str
 ) -> None:
     agent = replace(_seat(store, ROW, "master-login", "claude"), conversation_id="c1")
     monkeypatch.setattr(login, "logins", lambda: {2: "second", 3: "third"})
     monkeypatch.setattr(login, "drained", lambda account, now: not room)
     monkeypatch.setattr(resume.agent_choice, "account_has_quota", lambda *_: not room)
-    monkeypatch.setattr(snapshot, "worktrees", lambda repo, names: {agent.name: "/wt"})
-    monkeypatch.setattr("os.path.isdir", lambda path: True)
+    monkeypatch.setattr(snapshot, "worktrees", lambda repo, names: {agent.name: str(tmp_path)})
     monkeypatch.setattr(resume, "_recovery_current", lambda *_: True)
     monkeypatch.setattr(resume, "_restart_from_handoff", lambda *_: "started anew")
     context = Mock(at=NOW)
