@@ -67,7 +67,7 @@ POLICIES = {
         protected=True,
     ),
     "tool-server": Policy(
-        "process", "service or probe", "owner identity and active clients", 60, 30, "TERM", "KILL", True
+        "process", "service or probe", "owner identity and active clients", 60, 30, "TERM", "KILL", True, ends=True
     ),
     "hook-helper": Policy(
         "process",
@@ -77,23 +77,38 @@ POLICIES = {
         30,
         "TERM",
         "KILL",
+        ends=True,
     ),
     "serena-server": Policy(
-        "process", "router or worktree", "owner identity and bindings", 60, 30, "TERM", "KILL", True
+        "process", "router or worktree", "owner identity and bindings", 60, 30, "TERM", "KILL", True, ends=True
     ),
     "codex-app-server": Policy(
-        "process", "execution supervisor", "exact execution identity and clients", 60, 30, "TERM", "KILL", True
+        "process",
+        "execution supervisor",
+        "exact execution identity and clients",
+        60,
+        30,
+        "TERM",
+        "KILL",
+        True,
+        ends=True,
     ),
-    "codex-attach": Policy("process", "execution", "exact execution identity", 30, 30, "TERM", "KILL"),
-    "codex-inbox": Policy("process", "execution supervisor", "exact execution identity", 30, 30, "TERM", "KILL"),
+    "codex-attach": Policy("process", "execution", "exact execution identity", 30, 30, "TERM", "KILL", ends=True),
+    "codex-inbox": Policy(
+        "process", "execution supervisor", "exact execution identity", 30, 30, "TERM", "KILL", ends=True
+    ),
     "herdr-pane": Policy(
         "pane", "execution", "agent and pane identity", 60, 30, "close request", "close after fresh observation"
     ),
     "herdr-session": Policy(
-        "process", "task or hive", "session identity and all pane occupants", 60, 30, "TERM", "KILL", True
+        "process", "task or hive", "session identity and all pane occupants", 60, 30, "TERM", "KILL", True, ends=True
     ),
-    "trial-server": Policy("process", "trial", "exact trial owner and clients", 30, 30, "TERM", "KILL", True),
-    "proof-server": Policy("process", "proof", "exact proof owner and clients", 30, 30, "TERM", "KILL", True),
+    "trial-server": Policy(
+        "process", "trial", "exact trial owner and clients", 30, 30, "TERM", "KILL", True, ends=True
+    ),
+    "proof-server": Policy(
+        "process", "proof", "exact proof owner and clients", 30, 30, "TERM", "KILL", True, ends=True
+    ),
     "install-folder": Policy(
         "directory",
         "installation",
@@ -113,7 +128,7 @@ POLICIES = {
         "kill verified container",
     ),
     "scheduler-supervisor": Policy(
-        "process", "machine service", "unit or store ownership and consumers", 60, 30, "TERM", "KILL"
+        "process", "machine service", "unit or store ownership and consumers", 60, 30, "TERM", "KILL", ends=True
     ),
     "bounded-child": Policy(
         "process",
@@ -123,6 +138,7 @@ POLICIES = {
         30,
         "TERM",
         "KILL",
+        ends=True,
     ),
 }
 
