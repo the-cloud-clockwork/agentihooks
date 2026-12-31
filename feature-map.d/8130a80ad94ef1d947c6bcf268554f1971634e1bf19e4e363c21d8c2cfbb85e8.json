@@ -26,7 +26,8 @@
     "tests/test_plain_linux_runtime.py::test_profile_discovery_cleans_path_before_lookup",
     "tests/test_plain_linux_runtime.py::test_hive_unit_path_is_clean_before_any_child_starts",
     "tests/test_plain_linux_runtime.py::test_native_service_child_inherits_a_clean_environment",
-    "tests/test_plain_linux_runtime.py::test_shared_helper_import_is_independent_and_has_no_side_effects"
+    "tests/test_plain_linux_runtime.py::test_shared_helper_import_is_independent_and_has_no_side_effects",
+    "tests/test_plain_linux_runtime.py::test_sparse_policy_import_handles_only_the_absent_helper"
   ],
   "smoke": [
     "tests/test_plain_linux_runtime.py::test_wsl_uses_the_linux_terminal_builder"

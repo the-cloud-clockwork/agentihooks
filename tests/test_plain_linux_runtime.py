@@ -298,3 +298,36 @@ def test_shared_helper_import_is_independent_and_has_no_side_effects() -> None:
         check=True,
     )
     assert done.stdout.strip() == "[true, false, false]"
+
+
+@pytest.mark.feature("plain-linux-runtime")
+@pytest.mark.parametrize("helper", ["absent", "broken"])
+def test_sparse_policy_import_handles_only_the_absent_helper(tmp_path: Path, helper: str) -> None:
+    root = Path(__file__).resolve().parents[1]
+    package = tmp_path / "scripts"
+    package.mkdir()
+    for name in ("__init__.py", "gh_config.py"):
+        (package / name).write_bytes((root / "scripts" / name).read_bytes())
+    if helper == "broken":
+        (tmp_path / "agentihooks_environment.py").write_text(
+            'raise ModuleNotFoundError("synthetic dependency", name="synthetic_dependency")\n'
+        )
+    code = f"import sys; sys.path.insert(0, {str(tmp_path)!r}); import scripts; print('started')"
+    done = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", code],
+        env={
+            "GITHUB_ACTIONS": "true",
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "GH_CONFIG_DIR": str(tmp_path / "gh"),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if helper == "absent":
+        assert done.returncode == 0, done.stderr
+        assert done.stdout.strip() == "started"
+    else:
+        assert done.returncode != 0
+        assert "synthetic dependency" in done.stderr
