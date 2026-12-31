@@ -23,6 +23,8 @@ SERVICE_FLAGS = [
     "--set",
     "workers.replicas=1",
     "--set",
+    "workers.rollout.enabled=true",
+    "--set",
     "workers.credentialSecret.name=worker-join",
     "--set",
     "workers.credentialSecret.key=credential",
