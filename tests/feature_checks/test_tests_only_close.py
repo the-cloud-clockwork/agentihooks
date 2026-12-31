@@ -66,3 +66,9 @@ def test_the_check_fails_when_the_changed_job_is_not_seen(
 ) -> None:
     with patch.object(ci_only_sources.Tree, "changed", return_value=answer):
         assert fresh_proof.CHECKS[NAME]() is False
+
+
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
+def test_the_check_fails_when_a_job_only_the_merge_queue_starts_is_waited_for() -> None:
+    with patch.object(ci_only_sources, "EVENTS", ("merge_group",)):
+        assert fresh_proof.CHECKS[NAME]() is False

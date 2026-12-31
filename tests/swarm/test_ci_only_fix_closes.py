@@ -1,5 +1,6 @@
 """A fix whose whole landing lives in CI files closes on a green dev run of each job it changed, and on nothing less."""
 
+import json
 from typing import Any
 
 import pytest
@@ -132,6 +133,144 @@ def test_every_leg_of_a_changed_job_must_pass(github: GitHub, ended: str, closes
         {"name": "patterns (two, 2)", "conclusion": ended},
     ]
     assert (refusal() == "") is closes
+
+
+GATE = ".github/workflows/test.yml"
+RERUN = f"job unit-rerun of {GATE}"
+LIMITS = """
+on: {merge_group: {types: [checks_requested]}, workflow_dispatch: {}}
+jobs:
+  admission:
+    if: github.event_name == 'workflow_dispatch' && !(github.ref == 'refs/heads/dev' && github.run_attempt == 1)
+    steps: []
+  queue-order:
+    if: github.event_name == 'merge_group'
+    steps: []
+  unit:
+    name: unit (${{ matrix.python-version }}, ${{ matrix.shard }})
+    if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['unit'] != true }}
+    needs: [admission, queue-order]
+    timeout-minutes: MINUTES
+    steps: []
+  unit-lost:
+    if: ${{ !cancelled() && github.event_name == 'merge_group' && (needs.unit.result == 'failure' || needs.unit.result == 'cancelled') }}
+    needs: [unit]
+    steps: []
+  unit-rerun:
+    name: unit-rerun (${{ matrix.shard }})
+    if: ${{ !cancelled() && needs.unit-lost.result == 'success' }}
+    needs: [unit-lost]
+    timeout-minutes: RETRY
+    steps: []
+"""
+
+
+def limits(github: GitHub, minutes: int, ended: str) -> None:
+    """The landing 4a42f12ba5 with the conditions of its jobs: the limit of unit-rerun rose, that of unit to minutes."""
+    now, before = LIMITS.replace("RETRY", "38"), LIMITS.replace("RETRY", "28").replace("MINUTES", "28")
+    github.sources, github.before = {GATE: now.replace("MINUTES", str(minutes))}, {GATE: before}
+    github.workflow, github.changed = "test.yml", [GATE]
+    github.jobs = [
+        {"name": "unit (3.12, 1)", "conclusion": "success"},
+        {"name": "unit (3.12, 2)", "conclusion": ended},
+        {"name": "unit-rerun", "conclusion": "skipped"},
+    ]
+
+
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
+def test_a_changed_job_only_the_merge_queue_starts_is_named_and_not_waited_for(
+    github: GitHub, caplog: pytest.LogCaptureFixture
+) -> None:
+    limits(github, 38, "success")
+    assert refusal() == ""
+    assert RERUN in caplog.text
+
+
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
+def test_a_red_job_beside_one_only_the_merge_queue_starts_holds_the_fix(github: GitHub) -> None:
+    limits(github, 38, "failure")
+    waits, _, rest = refusal().partition(" before it closes")
+    assert waits.endswith(f"{WAITS}job unit of {GATE}")
+    assert RERUN in rest
+
+
+@pytest.mark.parametrize("beside", [[], ["tests/test_example.py"]], ids=["alone", "beside-a-test"])
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
+def test_a_landing_of_only_jobs_the_merge_queue_starts_stays_refused(github: GitHub, beside: list[str]) -> None:
+    limits(github, 28, "success")
+    github.changed += beside
+    assert CHECK in refusal()
+    assert RERUN in refusal()
+
+
+QUEUE, SKIPPING = "github.event_name == 'merge_group'", "steps: [], if: \"github.event_name == 'merge_group'\""
+
+
+def conditioned(github: GitHub, needs: str, condition: str) -> str:
+    """The refusal of a landing that changed the green job lint and the skipped job patterns under this condition."""
+    jobs = (
+        f"queue: {{{SKIPPING}}}\n  late: {{needs: queue, steps: []}}\n  lint: {{steps: [], timeout-minutes: MINUTES}}"
+    )
+    text = (
+        f"on: push\njobs:\n  {jobs}\n  patterns:\n    timeout-minutes: MINUTES\n    needs: {needs}\n"
+        f"    if: {json.dumps(condition)}\n    steps: []\n"
+    )
+    github.sources[WORKFLOW], github.before[WORKFLOW] = text.replace("MINUTES", "20"), text.replace("MINUTES", "10")
+    rows(github, lint="success", patterns="skipped")
+    return refusal()
+
+
+@pytest.mark.parametrize(
+    ("needs", "condition"),
+    [
+        ("[]", QUEUE),
+        ("[]", "${{ github.event_name == 'MERGE_GROUP' }}"),
+        ("[]", "github.event_name == 'pull_request' || github.event_name == 'merge_group'"),
+        ("[]", f"always() && {QUEUE}"),
+        ("[]", f"(failure() || cancelled()) && {QUEUE}"),
+        ("queue", ""),
+        ("[lint, queue]", "github.event_name != 'pull_request'"),
+        ("late", ""),
+        ("late", "!cancelled() && needs.late.result == 'success'"),
+        ("[lint, queue]", "always() && needs.lint.result == 'success' && needs.queue.result != 'skipped'"),
+    ],
+)
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
+def test_a_condition_no_event_of_a_dev_run_meets_leaves_the_job_out(github: GitHub, needs: str, condition: str) -> None:
+    assert conditioned(github, needs, condition) == ""
+
+
+@pytest.mark.parametrize(
+    ("needs", "condition"),
+    [
+        ("[]", ""),
+        ("[]", "github.event_name != 'merge_group'"),
+        ("[]", f"{QUEUE} || github.event_name == 'schedule'"),
+        ("[]", "failure()"),
+        ("[]", "cancelled()"),
+        ("lint", "needs.lint.result == 'failure' && failure()"),
+        ("queue", "always()"),
+        ("queue", "!cancelled() && needs.queue.result == 'skipped'"),
+        ("[]", f"contains(github.event_name, 'merge') && {QUEUE}"),
+        ("[]", f"inputs.queue && {QUEUE}"),
+        ("[]", f"{QUEUE} &&"),
+        ("[]", f"${{{{ {QUEUE} }}}} now"),
+        ("absent", "always() && needs.absent.result == 'success'"),
+        ("patterns", "needs.patterns.result == 'success'"),
+    ],
+)
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
+def test_a_job_a_dev_run_may_start_or_whose_condition_is_unread_is_still_waited_for(
+    github: GitHub, needs: str, condition: str
+) -> None:
+    assert PATTERNS in conditioned(github, needs, condition)
+
+
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
+def test_a_condition_with_too_many_cases_is_still_waited_for(github: GitHub) -> None:
+    needed = [f"one{number}" for number in range(40)]
+    asked = " && ".join(f"needs.{name}.result != 'failure'" for name in needed)
+    assert PATTERNS in conditioned(github, f"[{', '.join(needed)}]", f"always() && {asked} && {QUEUE}")
 
 
 @pytest.mark.feature("ci-only-fix-closes-on-its-jobs")

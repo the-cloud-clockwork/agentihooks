@@ -2,7 +2,7 @@
   "id": "ci-only-fix-closes-on-its-jobs",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ci-only-fix-closes",
-  "behaviour": "A fix whose own commits changed only GitHub workflows, actions and CI data files, beside tests, changelog fragments, pages or feature records, closes when each changed workflow job ran and passed in a finished dev run that holds the landed commit. The job is compared as parsed at each commit and at its parent. A skipped, cancelled or red job, or a red leg of it, does not count, and the refusal names the job and its workflow. A job that calls a workflow counts by the last jobs of that workflow. A change outside every job needs a run with a passed last job and no red one. A changed action counts through a green step or job that uses it at the commit of the run. One script, product, profile or hook file keeps the session check as before, and so do a CI data file or a removal alone and a workflow or action no dev run can show. The jobs of a finished run are read once.",
+  "behaviour": "A fix whose own commits changed only GitHub workflows, actions and CI data files, beside tests, changelog fragments, pages or feature records, closes when each changed workflow job ran and passed in a finished dev run that holds the landed commit. The job is compared as parsed at each commit and at its parent. A skipped, cancelled or red job, or a red leg of it, does not count, and the refusal names the job and its workflow. A changed job whose condition, or that of a job it needs, holds for no event of a dev run is left out and named by the refusal or the close; a condition that cannot be read counts as one a dev run may meet, and a landing of only such jobs stays refused. A job that calls a workflow counts by the last jobs of that workflow. A change outside every job needs a run with a passed last job and no red one. A changed action counts through a green step or job that uses it at the commit of the run. One script, product, profile or hook file keeps the session check as before, and so do a CI data file or a removal alone and a workflow or action no dev run can show. The jobs of a finished run are read once.",
   "seam": "scripts.swarm.fresh_proof.require over scripts.swarm.ci_only_sources.place and scripts.swarm.tests_only_proof",
   "tests": [
     "tests/swarm/test_ci_only_fix_closes.py::test_a_changed_job_that_did_not_pass_holds_the_fix_and_is_named",
@@ -30,6 +30,13 @@
     "tests/swarm/test_ci_only_fix_closes.py::test_the_outage_rules_proof_job_of_this_repository_closes_on_its_own_run",
     "tests/swarm/test_ci_only_fix_closes.py::test_a_ci_file_of_this_repository_waits_for_a_run_or_asks_for_a_session_check",
     "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_a_changed_job_counts_without_a_green_run",
-    "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_the_changed_job_is_not_seen"
+    "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_the_changed_job_is_not_seen",
+    "tests/swarm/test_ci_only_fix_closes.py::test_a_changed_job_only_the_merge_queue_starts_is_named_and_not_waited_for",
+    "tests/swarm/test_ci_only_fix_closes.py::test_a_red_job_beside_one_only_the_merge_queue_starts_holds_the_fix",
+    "tests/swarm/test_ci_only_fix_closes.py::test_a_landing_of_only_jobs_the_merge_queue_starts_stays_refused",
+    "tests/swarm/test_ci_only_fix_closes.py::test_a_condition_no_event_of_a_dev_run_meets_leaves_the_job_out",
+    "tests/swarm/test_ci_only_fix_closes.py::test_a_job_a_dev_run_may_start_or_whose_condition_is_unread_is_still_waited_for",
+    "tests/swarm/test_ci_only_fix_closes.py::test_a_condition_with_too_many_cases_is_still_waited_for",
+    "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_a_job_only_the_merge_queue_starts_is_waited_for"
   ]
 }
