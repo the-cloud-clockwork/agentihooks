@@ -471,16 +471,26 @@ class Admission:
         timer = _StepTimer(self.clock, begun)
         if older := self._outdated(request["hive"]):
             refused(slug, request, older)
-            return {hive_admission.HELD: older}
+            return self._keeper_noted(slug, request, {hive_admission.HELD: older})
         timer.mark("release")
         try:
             answer = self._admitted(slug, request, started, timer)
         except Moved:
             refused(slug, request, SWARM_BUSY)
             return {hive_admission.HELD: SWARM_BUSY}
-        if answer is None or hive_admission.HELD in answer:
-            return answer
+        if answer is None:
+            return None
+        if hive_admission.HELD in answer:
+            return self._keeper_noted(slug, request, answer)
         return {**answer, **session_bands.ceiling_answer(os.environ)}
+
+    def _keeper_noted(self, slug: str, request: dict[str, Any], answer: dict[str, Any]) -> dict[str, Any]:
+        """The held answer, its reason kept for the spawn stall finding when the task keeps the next free place."""
+        from scripts.swarm import swarm_priority
+
+        reason = answer[hive_admission.HELD]
+        swarm_priority.note_refusal(self.store, slug, request["task"], request["hive"], reason, self.clock())
+        return answer
 
     def _admitted(self, slug: str, request: dict[str, Any], started: int, timer: _StepTimer) -> dict[str, Any] | None:
         offer, redis = self._key(slug, request), self.store.redis
@@ -689,23 +699,11 @@ class Admission:
         return f"release {named} below hub release {hub}" if reported and floor and reported < floor else ""
 
     def _unplaceable(self, row: dict[str, Any], hive: str, pod: str = "") -> str:
-        """Why a draining hive or asking pod, a hive whose record excludes the task's lane or the role it runs, a workstation task
-        off the root hive, a task pinned to another hive or one needing what the hive lacks is never admitted; empty
-        when the hive may take the task."""
-        from scripts.hive import placement, registry
-        from scripts.hive.launch import ROLE_PROFILES
+        """Why the hive, or its asking pod, is never admitted for the task; empty when the hive may take it."""
+        from scripts.hive import registry
 
         record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
-        if placement.YES in (record.get("draining"), record.get("members", {}).get(pod, {}).get("draining")):
-            return "the hive is draining"
-        lane = row.get("lane")
-        excluded = set(record.get("excluded") or [])
-        roles = [role for role, runs in ROLE_PROFILES.items() if runs == lane]
-        if named := [name for name in (lane, *roles) if name in excluded]:
-            return f"the hive excludes {named[0]}"
-        if not readiness.placeable(row, hive, readiness.declared(self.store, hive)):
-            return "the task is workstation off the root hive, pinned to another hive or needs what the hive lacks"
-        return ""
+        return readiness.unplaceable(row, hive, record, pod)
 
     def refusal(self, slug: str, row: dict[str, Any], hive: str) -> str:
         """Why the hive takes no launch of the task whatever seats it has free; empty when only seats can refuse it."""

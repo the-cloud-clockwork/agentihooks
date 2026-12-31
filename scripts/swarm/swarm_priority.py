@@ -14,6 +14,9 @@ from scripts.swarm_v2 import masters as master_seats
 
 READY = "ready-handoffs"
 FRESH_MS = 120_000
+HOLD = "swarm_priority.hold"
+REFUSAL = "place-keeper-refusal"
+REFUSAL_MS = 3_600_000
 
 
 def handoffs(
@@ -54,7 +57,24 @@ def handoffs(
         if lane_places.read(store, view.slug, row["lane"], agents, now_ms, row["id"]).refusal(row["id"]):
             continue
         result.append({"task": row["id"], "lane": row["lane"], "at": at})
+    result = _with_a_hive(store, view, result, now_ms)
     return sorted(result, key=lambda row: (not row.get("focused"), row["at"], row["task"]))
+
+
+def _with_a_hive(
+    store: Any, view: readiness.Snapshot, ranked: list[dict[str, Any]], now_ms: int
+) -> list[dict[str, Any]]:
+    """The ranked tasks at least one live hive may take; all of them while no live hive is on record."""
+    from scripts.hive import registry
+
+    hives = [hive for hive in registry.hives(store.redis) if registry.live(hive, now_ms)] if ranked else []
+    if not hives:
+        return ranked
+    return [
+        row
+        for row in ranked
+        if any(not readiness.unplaceable(view.rows[row["task"]], hive["id"], hive) for hive in hives)
+    ]
 
 
 def publish(store: Any, slug: str, waiting: list[dict[str, Any]], now_ms: int) -> None:
@@ -100,10 +120,19 @@ def hold(
         return f"{live} of {cap} agents in the swarm" if live >= cap else decision.reason
     if request.rank < seat_priority.Request("worker", "eng").rank:
         return ""
-    if not hold_expiry.live(store.redis, "swarm_priority.hold"):
+    if not hold_expiry.live(store.redis, HOLD):
         return ""
+    ranked = _ranking(store, slug, now_ms)
+    if ranked is None:
+        print(f"hub: handoff ranking not read swarm={slug}: kept ranking missing, old or unreadable", file=sys.stderr)
+        return ""
+    first = _first(store, slug, ranked, now_ms)
+    return "" if first is None or first["task"] == task else f"place kept for {_label(first)}"
+
+
+def _ranking(store: Any, slug: str, now_ms: int) -> list[dict[str, Any]] | None:
+    """The kept ranking; None when it is missing, old or unreadable."""
     raw = store.redis.get(store.key(slug, READY))
-    waiting: dict[str, Any] = {}
     try:
         decoded: object = json.loads(raw) if raw else {}
         waiting = cast(dict[str, Any], decoded)
@@ -121,12 +150,14 @@ def hold(
             )
         )
     except (ValueError, KeyError, TypeError):
-        usable = False
-    if not usable:
-        print(f"hub: handoff ranking not read swarm={slug}: kept ranking missing, old or unreadable", file=sys.stderr)
-        return ""
+        return None
+    return waiting["tasks"] if usable else None
+
+
+def _first(store: Any, slug: str, ranked: list[dict[str, Any]], now_ms: int) -> dict[str, Any] | None:
+    """The first ranked task that still waits and whose lane has room for it."""
     agents = store.agents(slug)
-    for candidate in waiting.get("tasks", []):
+    for candidate in ranked:
         wanted = candidate["task"]
         if not candidate.get("focused") and not store.redis.exists(store.key(slug, "handoff-envelope", wanted)):
             continue
@@ -136,9 +167,39 @@ def hold(
             continue
         if lane_places.read(store, slug, candidate["lane"], agents, now_ms, wanted).refusal(wanted):
             continue
-        label = "ordered focused task" if candidate.get("focused") else "waiting handoff"
-        return "" if wanted == task else f"place kept for {label} {wanted}"
-    return ""
+        return candidate
+    return None
+
+
+def _label(candidate: dict[str, Any]) -> str:
+    return f"{'ordered focused task' if candidate.get('focused') else 'waiting handoff'} {candidate['task']}"
+
+
+def note_refusal(store: Any, slug: str, task: str, hive: str, reason: str, now_ms: int) -> None:
+    """Keeps why the hub refused the task, when that task leads the kept ranking."""
+    ranked = _ranking(store, slug, now_ms)
+    if ranked and ranked[0]["task"] == task:
+        row = {"task": task, "hive": hive, "reason": reason, "at": now_ms}
+        store.redis.set(store.key(slug, REFUSAL), json.dumps(row), px=REFUSAL_MS)
+
+
+def refusal(store: Any, slug: str, task: str, since: int) -> str:
+    """The hive and reason of the task's last kept refusal at or after ``since``; empty without one."""
+    raw = store.redis.get(store.key(slug, REFUSAL))
+    row: dict[str, Any] = json.loads(raw) if raw else {}
+    return f"{row['hive']}: {row['reason']}" if row.get("task") == task and row["at"] >= since else ""
+
+
+def keeper(store: Any, slug: str, now_ms: int, since: int) -> str:
+    """The task the next free place is kept for and why it gets none; empty when no place is kept."""
+    if not hold_expiry.live(store.redis, HOLD):
+        return ""
+    first = _first(store, slug, _ranking(store, slug, now_ms) or [], now_ms)
+    if first is None:
+        return ""
+    refused = refusal(store, slug, first["task"], since)
+    why = f"last refused on {refused}" if refused else "which no hive asked for"
+    return f"The next free place is kept for {_label(first)}, {why}"
 
 
 def started(store: Any, slug: str, request: seat_priority.Request) -> None:

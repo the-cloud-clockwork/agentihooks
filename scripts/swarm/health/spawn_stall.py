@@ -10,7 +10,7 @@ from scripts.hive import admission, hive_names, placement_waits
 from scripts.hive.placement import LOCAL_FULL
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import CLOSED, InboxStore
-from scripts.swarm import blockers, capacity, freeze, master_pin, panic, tick_activity, timing
+from scripts.swarm import blockers, capacity, freeze, master_pin, panic, swarm_priority, tick_activity, timing
 from scripts.swarm.health.findings import Finding
 from scripts.swarm.ledger_client import LedgerGone, pass_state
 from scripts.swarm.store import RedisStore
@@ -151,6 +151,8 @@ def findings(store, slug: str) -> list[Finding]:
     local = json.loads(store.redis.get(store.key(slug, LOCAL_REFUSAL)) or "{}")
     if refused := refusals(placement_waits.read(store, slug), local, state["since"]):
         evidence += (refused,)
+    if kept := swarm_priority.keeper(store, slug, state["at"], state["since"]):
+        evidence += (kept,)
     if "at" in failure and failure["at"] >= state["since"]:
         evidence += (f"Last failed step {failure['step']}: {failure['error']}",)
     return [Finding("spawn stall", slug, "No agent has launched for ten minutes", evidence, "ten minutes", 1)]

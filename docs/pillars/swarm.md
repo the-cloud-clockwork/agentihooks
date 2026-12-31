@@ -8565,6 +8565,7 @@ play through the after window, with 116 local cap observations between 09:34 and
 | summary | `No agent has launched for ten minutes` |
 | evidence, first line | `A lane has a free seat, quota and claimable work` |
 | evidence, when present | `Admission refusals, latest first: ...`, each hive refusal reason with its host and task count, and the local cap as `local cap on <machine> (<taken> of <maximum> agents)` when it refused during the stall |
+| evidence, when present | `The next free place is kept for ordered focused task <task>, last refused on <hive>: <reason>`, the task or waiting handoff every other ready task waits behind; `which no hive asked for` when the hub refused it on no hive during the stall |
 | evidence, when present | `Last failed step <step>: <error>`, the latest tick step that failed during the stall |
 
 The first pass that sees the finding sends one inbox item from `swarm` to the swarm's master seat,
