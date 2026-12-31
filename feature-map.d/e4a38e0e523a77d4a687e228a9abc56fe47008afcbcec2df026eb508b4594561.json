@@ -29,6 +29,7 @@
     "tests/quick/test_silence.py::test_each_firing_is_followed_by_what_code_measured_of_the_crew",
     "tests/quick/test_silence.py::test_the_hooks_keep_the_signs_of_life_of_a_quick_member_and_of_nobody_else",
     "tests/quick/test_silence.py::test_the_registered_check_passes_on_this_build",
-    "tests/quick/test_silence.py::test_the_check_fails_once_the_hour_or_the_protection_of_a_busy_member_is_lost"
+    "tests/quick/test_silence.py::test_the_check_fails_once_the_hour_or_the_protection_of_a_busy_member_is_lost",
+    "tests/quick/test_silence.py::test_a_failure_while_the_time_or_the_sign_of_life_is_kept_is_logged_and_never_reaches_the_hook"
   ]
 }

@@ -317,6 +317,24 @@ def test_the_hooks_keep_the_signs_of_life_of_a_quick_member_and_of_nobody_else(
 
 
 @pytest.mark.feature("quick-silent-member-replaced")
+@pytest.mark.parametrize("broken", ["life", "grace"])
+def test_a_failure_while_the_time_or_the_sign_of_life_is_kept_is_logged_and_never_reaches_the_hook(
+    monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    logged: list[tuple[str, Any]] = []
+
+    def fails(moment: str, payload: Any) -> None:
+        raise OSError("the seat folder is gone")
+
+    for name in ("AGENTIHOOKS_QUICK_SEAT", "AGENTIHOOKS_QUICK_DIR", "HERDR_PANE_ID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(quick_swarm, broken, fails)
+    monkeypatch.setattr(hook_manager, "log", lambda message, data=None: logged.append((message, data)))
+    hook_manager._quick_grace("worked", {"session_id": "s1"})
+    assert logged == [("quick master time not kept", {"moment": "worked", "error": "the seat folder is gone"})]
+
+
+@pytest.mark.feature("quick-silent-member-replaced")
 def test_the_registered_check_passes_on_this_build() -> None:
     assert fresh_proof.CHECKS["silent-member-replaced"] is silent_member.replaced
     assert silent_member.replaced() is True
