@@ -19,7 +19,7 @@
     "tests/gates/test_intent_plan.py::test_a_weaken_fail_stored_beside_its_ruling_is_judged_again",
     "tests/gates/test_intent_plan.py::test_a_coverage_ruling_is_judged_once_and_kept_when_a_scope_ruling_follows",
     "tests/gates/test_intent_plan.py::test_a_coverage_ruling_taken_back_before_the_pass_clears_nothing",
-    "tests/gates/test_intent_plan.py::test_a_low_coverage_stays_refused_until_the_classifier_answers_on_the_ruling",
+    "tests/gates/test_intent_plan.py::test_an_unanswered_coverage_rejudge_replaces_the_old_refusal",
     "tests/gates/test_intent_plan.py::test_a_coverage_ruling_clears_plan_lines_left_out_and_no_added_scope",
     "tests/swarm/test_trace_plan.py::test_a_coverage_ruling_carries_its_author_time_and_reason",
     "tests/swarm/test_fresh_checks.py::test_the_coverage_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much",
