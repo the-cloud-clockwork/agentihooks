@@ -10,6 +10,7 @@ from scripts.events import deadlines
 from scripts.events.bus import Bus, StateConflict
 from scripts.events.envelope import Envelope
 from scripts.events.subjects import subject
+from scripts.hive import scope
 from scripts.hub import lease
 from scripts.hub.inbox_wake_store import WakeRecords
 from scripts.hub.registry import Reactor
@@ -71,6 +72,7 @@ class InboxWake:
     def expiry_reactor(self) -> Reactor:
         return Reactor("inbox-wake-expiry", "swarm.*.deadline.expired", self.handle, singleton=True)
 
+    @scope.one_pass()
     def handle(self, event: Envelope) -> None:
         if event.type == "inbox.wake" and event.entity == "inbox-wake":
             self.store = self.store or connect()
@@ -96,6 +98,7 @@ class InboxWake:
     def _key(self, swarm: str, item: str) -> str:
         return hashlib.sha256(f"{swarm}\0{item}".encode()).hexdigest()
 
+    @scope.one_pass()
     def flush(self, guard: Callable[[], bool] = lambda: True) -> None:
         self.store = self.store or connect()
         self._clear_alerts(guard)
