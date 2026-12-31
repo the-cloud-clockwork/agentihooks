@@ -14,6 +14,7 @@ from functools import partial
 from itertools import islice
 from typing import Any
 
+from hooks.config import DEFAULT_COMPACT_LIMIT
 from scripts.gates import catalog, lift, modes, progress
 from scripts.gates import log as gate_log
 from scripts.gates import quiet as quiet_gate
@@ -104,7 +105,6 @@ from scripts.swarm_v2 import front_door, telemetry
 from scripts.swarm_v2.reconciliation import accounts as account_reconciliation
 from scripts.swarm_v2.runtime import observe
 
-DEFAULT_COMPACT_LIMIT = 600
 MIN_COMPACT_LIMIT = 100
 UNCLASSIFIED = "unclassified"
 PAUSED_WHILE_SLOW = ("idle with claim", "stale claim")
