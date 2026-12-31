@@ -12,6 +12,7 @@ brain client settings `agentibrain install` writes there are adopted.
 
 import importlib
 import os
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -38,6 +39,17 @@ _SCRUB = (
 def _write_env(path, mapping):
     """Build an env file without spelling KEY=VALUE literals in this source."""
     path.write_text("".join(f"{k}={v}\n" for k, v in mapping.items()), encoding="utf-8")
+
+
+def _bearer_sent() -> str | None:
+    """The bearer a request carries: the connector keeps it to itself, so no setting tells it."""
+    from hooks import _brain_http
+
+    answer = MagicMock()
+    answer.__enter__.return_value.read.return_value = b"{}"
+    with patch("agentibrain.connector.source.urlopen", return_value=answer) as opened:
+        assert _brain_http.get("/feed") == {}
+    return opened.call_args.args[0].get_header("Authorization")
 
 
 @pytest.fixture
@@ -67,7 +79,7 @@ def test_the_brain_env_alone_wires_the_adapter(homes):
 
     config = load()
     assert config.BRAIN_URL == "http://127.0.0.1:8103"
-    assert config.BRAIN_HTTP_TOKEN == "t1"
+    assert _bearer_sent() == "Bearer t1"
     # BRAIN_URL resolving is what flips both defaults on.
     assert config.BRAIN_ENABLED is True
     assert config.BRAIN_WRITER_ENABLED is True
@@ -144,8 +156,8 @@ def test_a_rotated_bearer_is_picked_up_on_reload(homes):
     env = brain / ".env"
     _write_env(env, {_URL: "http://127.0.0.1:8103", _TOKEN: "before"})
     config = load()
-    assert config.BRAIN_HTTP_TOKEN == "before"
+    assert _bearer_sent() == "Bearer before"
 
     _write_env(env, {_URL: "http://127.0.0.1:8103", _TOKEN: "after"})
     config.reload_brain_env(force=True)
-    assert config.BRAIN_HTTP_TOKEN == "after"
+    assert _bearer_sent() == "Bearer after"

@@ -1,0 +1,11 @@
+{
+  "id": "brain-settings-without-connector",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t6-2",
+  "behaviour": "Where no brain connector is installed, or an older one cannot tell its settings, every brain setting answers its off value: the brain is off, and the brain identity and the feed file lookup still answer.",
+  "seam": "hooks.config attribute reads and hooks.connectors.brain",
+  "tests": [
+    "tests/test_brain_defaults.py::test_a_brain_no_connector_tells_of_is_off_and_nothing_breaks",
+    "tests/test_brain_defaults.py::test_what_a_connector_leaves_unsaid_keeps_its_off_value"
+  ]
+}

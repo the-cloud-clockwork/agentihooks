@@ -53,7 +53,7 @@ def same_names(monkeypatch):
 
 def client(monkeypatch, url, *, swarm=False, reference="SWARM_BRAIN_API_TOKEN", token="first"):
     monkeypatch.setattr("hooks.config.BRAIN_URL", url)
-    monkeypatch.setattr("hooks.config.BRAIN_HTTP_TOKEN", token)
+    monkeypatch.setenv("BRAIN_HTTP_TOKEN", token)
     if swarm:
         binding = {"status": brain_binding.BOUND, "api": url, "api_env": reference}
         monkeypatch.setenv(brain_binding.VARIABLE, json.dumps(binding))

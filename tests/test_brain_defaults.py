@@ -275,3 +275,53 @@ def test_brain_compatibility_reload_delegates_to_the_host(monkeypatch: pytest.Mo
     monkeypatch.setattr(host, "reload_settings", reload, raising=False)
     assert config.reload_brain_env(force=True) == {"reloaded": True}
     reload.assert_called_once_with(force=True)
+
+
+class _Without:
+    """A connector of a package that is older than the settings reader."""
+
+    every = 0
+
+
+@pytest.mark.feature("brain-settings-without-connector")
+@pytest.mark.parametrize("offered", [{}, {"agentibrain": _Without()}], ids=["not installed", "older"])
+def test_a_brain_no_connector_tells_of_is_off_and_nothing_breaks(
+    offered: dict[str, object], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from unittest.mock import Mock
+
+    from hooks import config
+    from hooks.connectors import brain, discovery, host
+    from hooks.context import project_cache
+
+    logged = Mock()
+    monkeypatch.setenv("BRAIN_URL", "http://127.0.0.1:8103")
+    monkeypatch.setattr(discovery, "installed", lambda: offered)
+    monkeypatch.setattr(discovery, "load", offered.__getitem__)
+    monkeypatch.setattr(host, "log", logged)
+
+    assert (config.BRAIN_ENABLED, config.BRAIN_WRITER_ENABLED) == (False, False)
+    assert (config.BRAIN_URL, config.BRAIN_SOURCE_TYPE) == ("", "none")
+    assert config.BRAIN_WRITER_OUTBOX == str(config.AGENTIHOOKS_HOME / "brain-outbox")
+    assert brain.brain_id() == project_cache.namespace().brain == "none"
+    assert brain.feed_file().is_relative_to(config.AGENTIHOOKS_HOME)
+    reloaded = config.reload_brain_env(force=True)
+    assert (reloaded["brain_enabled"], reloaded["brain_writer_enabled"]) == (False, False)
+    logged.assert_not_called()
+    with pytest.raises(AttributeError):
+        getattr(config, "BRAIN_NO_SUCH_SETTING")
+
+
+@pytest.mark.feature("brain-settings-without-connector")
+def test_what_a_connector_leaves_unsaid_keeps_its_off_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from hooks import config
+    from hooks.connectors import discovery
+
+    told = SimpleNamespace(settings=lambda: {"BRAIN_ENABLED": True, "BRAIN_URL": "http://brain"})
+    monkeypatch.setattr(discovery, "installed", lambda: {"agentibrain": told})
+    monkeypatch.setattr(discovery, "load", lambda name: told)
+
+    assert (config.BRAIN_ENABLED, config.BRAIN_URL) == (True, "http://brain")
+    assert (config.BRAIN_WRITER_ENABLED, config.BRAIN_CHANNEL) == (False, "brain")

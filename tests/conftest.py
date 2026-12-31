@@ -12,6 +12,7 @@ import zlib
 from collections.abc import Generator, Iterator, MutableMapping
 from contextlib import contextmanager
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -307,6 +308,12 @@ def monkeypatch(
     return monkeypatch
 
 
+def _forget_brain_answers(config: ModuleType) -> None:
+    """Undoing a patch of a setting the module only answers on request leaves the old answer standing in it."""
+    for name in [name for name in vars(config) if name.startswith("BRAIN_")]:
+        delattr(config, name)
+
+
 @pytest.fixture(autouse=True)
 def _isolate_real_user_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
@@ -436,6 +443,7 @@ def _isolate_real_user_paths(
         "OTEL_LANGFUSE_SECRET_KEY",
     ):
         monkeypatch.setattr(bound_config, _bound, "")
+    _forget_brain_answers(bound_config)
 
     # hooks.config binds AGENTIHOOKS_HOME at import, so these would otherwise run
     # the operator's real condition scripts and write the real cache and counters.
