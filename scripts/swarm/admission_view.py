@@ -226,10 +226,19 @@ class Narrow:
 
         records: list[dict[str, Any]] = self._ledger.freezes(slug)
         targets = dict.fromkeys(row["target"] for row in records if row.get("verb") == "focus")
+        named: dict[str, list[str]] = {"tasks": [], "phases": []}
         ids: set[str] = set()
         for target in targets:
+            collection, _, item_id = target.partition("/")
+            if collection in named and item_id:
+                named[collection].append(item_id)
+                continue
             rows: list[dict[str, Any]] = self._ledger.focus_tasks(slug, target)
             ids.update(row["id"] for row in rows if row.get("state") == "open")
+        ids.update(named["tasks"])
+        if named["phases"]:
+            rows = self._ledger.tasks_where(slug, phases=named["phases"], states=("open",), fields=("state",))
+            ids.update(row["id"] for row in rows)
         return [
             row
             for row in self._rows(slug, sorted(ids), HANDOFF_ROWS, states=("open",), fields=fields)
