@@ -3280,6 +3280,12 @@ mutation units of <run>: <head> waits on dev`, or `ended <n> pending units of <r
 on dev`. A release gate reads its own grade in the pull request class, which
 this never touches. Later heads lose the cached results the dropped units would have stored.
 
+A gate run names a head of `dev` for a whole grade. Its own gate grade is in the pull request class and runs no test
+unit, and by the time the gate run starts a newer push has often replaced the push of that head. `named_heads.hold` keeps
+the head under its own waiting field, `<repo>|dev|3|named`, and the free `dev` lane grades it before the newest push,
+which keeps its place and is graded after it. A later gate run replaces the head an earlier one named, and a head that
+has its whole grade gets no second one. The pass prints `received <head> on dev, named by a gate run`.
+
 The lab also ends the work of pull request heads nobody wants graded any more, in three ways.
 
 - A head's lane is the `lane` its envelope names, else its `branch`, else the head itself. A pull

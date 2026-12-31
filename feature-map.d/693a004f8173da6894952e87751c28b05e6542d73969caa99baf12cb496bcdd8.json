@@ -6,6 +6,9 @@
   "seam": "scripts.ci_lab.scheduler.Scheduler through Scheduler.tick over its fakes: the waiting hash and the live grades",
   "tests": [
     "tests/ci_lab/test_scheduler_push_lane.py::test_a_free_lab_grades_the_dev_head_a_gate_run_names_before_a_newer_push",
-    "tests/ci_lab/test_scheduler_push_lane.py::test_a_gate_run_of_a_dev_head_with_a_whole_grade_asks_for_no_second_one"
+    "tests/ci_lab/test_scheduler_push_lane.py::test_a_gate_run_of_a_dev_head_with_a_whole_grade_asks_for_no_second_one",
+    "tests/ci_lab/test_named_heads.py::test_a_gate_head_without_a_whole_grade_is_held_for_one",
+    "tests/ci_lab/test_named_heads.py::test_no_other_head_is_held",
+    "tests/ci_lab/test_named_heads.py::test_only_the_other_heads_of_the_same_repository_wait_behind_a_named_one"
   ]
 }
