@@ -8,7 +8,9 @@ from unittest.mock import Mock, patch
 
 from scripts.codex_session.binding import RECORDS, VIEWERS, TransportRecord
 from scripts.hive import auth
-from scripts.scheduler import pane_probe
+from scripts.inbox import cli
+from scripts.inbox.store import InboxError
+from scripts.scheduler import pane_hosts, pane_probe
 from scripts.scheduler.pane_watch import Watch
 from scripts.swarm import naming
 
@@ -107,6 +109,18 @@ def departed_viewer() -> bool:
     return len(rows) == 1 and rows[0].get("execution") == record.execution_id and rows[0]["agent_alive"] is False
 
 
+def background_notice() -> bool:
+    with (
+        patch.object(pane_hosts, "run", return_value="") as sent,
+        patch.object(cli, "registered_name", return_value=""),
+    ):
+        pane_hosts.Hosts({}).notify("probe", "agent process ended")
+        try:
+            return cli.identity(sent.call_args.args[1]) in cli.NOTICE_SENDERS
+        except InboxError:
+            return False
+
+
 def probe() -> bool:
     backend = Herdr()
     with tempfile.TemporaryDirectory() as folder:
@@ -116,6 +130,7 @@ def probe() -> bool:
         evidence = Watch(root, backend).last_day(1480)
         return (
             departed_viewer()
+            and background_notice()
             and "swarm:pane-watch" in auth.writable_keys("watch-proof")
             and backend.actions == 3
             and backend.notices == 1

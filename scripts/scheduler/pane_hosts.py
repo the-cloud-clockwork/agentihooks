@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from scripts.hive import machine, registry
+from scripts.inbox.cli import SWARM
 from scripts.scheduler import pane_probe
 from scripts.scheduler.pane_watch import Watch
 from scripts.swarm_v2.herdr import publications
@@ -26,7 +27,8 @@ def run(argv: list[str], environ: dict[str, str], incoming: str | None = None) -
         env=environ,
     )
     if done.returncode:
-        raise RuntimeError(f"{Path(argv[0]).name} did not complete successfully ({done.returncode})")
+        said = done.stderr.strip()[-500:]
+        raise RuntimeError(f"{Path(argv[0]).name} did not complete successfully ({done.returncode}): {said}")
     return done.stdout
 
 
@@ -120,7 +122,10 @@ class Hosts:
             self._remote(machine_id, action, json.dumps(row))
 
     def notify(self, slug: str, reason: str) -> None:
-        run(["agentihooks", "msg", "send", f"master@{slug}", reason], self.environ)
+        run(
+            ["agentihooks", "msg", "send", f"master@{slug}", reason],
+            {**self.environ, "AGENTIHOOKS_AGENT_NAME": SWARM},
+        )
 
     def slugs(self) -> list[str]:
         return publications.connect(self.environ).slugs()
