@@ -133,6 +133,18 @@ def test_a_scratch_folder_needs_both_swarm_and_task_else_it_uses_the_session(rep
     assert naming.scratch({**AGENT, "AGENTIHOOKS_SWARM_TASK": "DN 1"}, linked) == "agentihooks/rig-dn-1"
 
 
+def test_a_scratch_folder_takes_the_session_it_is_asked_for_in_any_harness(repo):
+    _, linked = repo
+    asked = "0a1b2c3d-0000-4000-8000-000000000001"
+    assert naming.scratch({}, linked, asked) == "agentihooks/session-0a1b2c3d"
+    assert naming.scratch(SESSION, linked, asked) == "agentihooks/session-0a1b2c3d"
+    assert naming.scratch(AGENT, linked, asked) == "agentihooks/rig-dn1"
+    assert naming.own_scratch({}, linked, asked) == "agentihooks/session-0a1b2c3d"
+    assert naming.own_scratch(AGENT, linked, asked) == "agentihooks/rig-dn1/session-0a1b2c3d"
+    with pytest.raises(naming.NamingError, match="no swarm agent name and no session id"):
+        naming.own_scratch(AGENT, linked, "")
+
+
 def test_plan_slugs_trim_separators_and_fall_back_to_plan():
     assert naming.plan_slug("/plans/--A b--.md", "2026-10-06") == "a-b-2026-10-06"
     assert naming.plan_slug("/plans/!!!.md", "2026-10-06") == "plan-2026-10-06"

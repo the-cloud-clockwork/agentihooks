@@ -66,10 +66,11 @@ def test_a_session_start_lays_the_markdown_once_and_never_writes_over_it(tmp_pat
     assert markdown.read_text() == "## Intent\nkeep the rig alive\n"
 
 
-@pytest.mark.feature("compaction-handoff")
-def test_an_order_he_typed_is_kept_word_for_word(tmp_path: Path) -> None:
+def test_an_order_he_typed_is_kept_word_for_word(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    profile_home(tmp_path, monkeypatch)
     for text in ("do A period.  send ti and bring it back", "stop ther edont design anything yet"):
         compaction_handoff.order(event(tmp_path, prompt=text))
+    compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
     data, _ = files(tmp_path)
     kept = json.loads(data.read_text())["orders"]
     assert [row["text"] for row in kept] == [
@@ -77,6 +78,95 @@ def test_an_order_he_typed_is_kept_word_for_word(tmp_path: Path) -> None:
         "stop ther edont design anything yet",
     ]
     assert all(row["at"] for row in kept)
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_an_order_is_appended_to_its_own_file_and_the_json_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profile_home(tmp_path, monkeypatch)
+    compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+    data, _ = files(tmp_path)
+    before = data.read_bytes()
+    for text in ("first order", "second order\nwith two lines"):
+        compaction_handoff.order(event(tmp_path, prompt=text))
+    assert data.read_bytes() == before
+    lines = (data.parent / compaction_handoff.ORDERS_NAME).read_text().splitlines()
+    assert [json.loads(line)["text"] for line in lines] == ["first order", "second order\nwith two lines"]
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_orders_the_json_held_before_stay_and_no_order_stands_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profile_home(tmp_path, monkeypatch)
+    data, _ = files(tmp_path)
+    data.parent.mkdir(parents=True)
+    data.write_text(json.dumps({"orders": [{"at": "2026-12-31T15:59:45+00:00", "text": "an order of the first hour"}]}))
+    compaction_handoff.order(event(tmp_path, prompt="a later order"))
+    for _ in range(2):
+        compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+    kept = json.loads(data.read_text())["orders"]
+    assert [row["text"] for row in kept] == ["an order of the first hour", "a later order"]
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_two_sessions_of_one_swarm_task_keep_two_pairs(tmp_path: Path) -> None:
+    seat = {"AGENTIHOOKS_SWARM": "rig", "AGENTIHOOKS_SWARM_TASK": "expert-22"}
+    other = "9f8e7d6c-0000-4000-8000-000000000002"
+    first = compaction_handoff.pair(SESSION, str(tmp_path / "repo"), seat)
+    second = compaction_handoff.pair(other, str(tmp_path / "repo"), seat)
+    assert first and second and first[0] != second[0] and first[1] != second[1]
+    shared = tmp_path / "scratchpad" / "repo" / "rig-expert-22"
+    assert first[0].parent == shared / "session-0a1b2c3d"
+    assert second[0].parent == shared / "session-9f8e7d6c"
+    assert (first[0].name, first[1].name) == ("compaction-handoff.json", "compaction-handoff.md")
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_json_is_read_and_written_under_its_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import fcntl
+
+    profile_home(tmp_path, monkeypatch)
+    data, _ = files(tmp_path)
+    seen: dict[str, bool] = {}
+
+    def held(step: str) -> None:
+        with Path(f"{data}.lock").open("a") as other:
+            try:
+                fcntl.flock(other.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                seen[step] = True
+            else:
+                fcntl.flock(other.fileno(), fcntl.LOCK_UN)
+                seen[step] = False
+
+    read, write = compaction_handoff._read, compaction_handoff._write
+
+    def reading(path: Path) -> dict[str, Any]:
+        held("read")
+        return read(path)
+
+    def writing(path: Path, doc: dict[str, Any]) -> None:
+        held("write")
+        write(path, doc)
+
+    monkeypatch.setattr(compaction_handoff, "_read", reading)
+    monkeypatch.setattr(compaction_handoff, "_write", writing)
+    compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+    assert seen == {"read": True, "write": True}
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_draft_another_process_left_does_not_stand_in_the_way(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profile_home(tmp_path, monkeypatch)
+    data, _ = files(tmp_path)
+    data.with_name(f"{data.name}.tmp").mkdir(parents=True)
+    compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+    assert json.loads(data.read_text())["compactions"][0]["trigger"] == "auto"
+    assert not [path.name for path in data.parent.iterdir() if path.is_file() and path.name.endswith(".tmp")]
 
 
 @pytest.mark.feature("compaction-handoff")
