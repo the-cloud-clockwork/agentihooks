@@ -31,9 +31,10 @@ class DetachedState:
         folder = os.environ.get("AGENTIHOOKS_MCP_DETACHED_STATE")
         self.folder = Path(folder) if folder else None
         self.port = mcp_daemon.configured_port() if folder else None
+        self.stateless = os.getenv("MCP_STATELESS_HTTP", "").strip().lower() not in ("0", "false", "no", "off")
 
     def retire(self) -> None:
-        if self.folder is None or self.port is None:
+        if self.folder is None or self.port is None or not self.stateless:
             return
         try:
             self.folder.stat()

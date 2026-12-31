@@ -2,7 +2,7 @@
   "id": "mcp-missing-state",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lost-mcp-servers-end",
-  "behaviour": "A detached tool server records its own absolute state folder at launch and ends itself after that folder disappears and its last connected client leaves. An unmarked shared server, an existing launch folder and uncertain socket evidence keep the process alive. Caller home changes do not replace the launch folder.",
+  "behaviour": "A detached stateless HTTP tool server records its own absolute state folder at launch and ends itself after that folder disappears and its last connected client leaves. An unmarked shared server, an existing launch folder, sessionful HTTP and uncertain socket evidence keep the process alive. Caller home changes do not replace the launch folder.",
   "seam": "scripts.mcp_daemon._spawn_detached and the real HTTP server content watch loop",
   "tests": [
     "tests/test_mcp_missing_state.py::test_a_detached_server_keeps_a_client_then_ends_after_its_own_folder_is_removed",
