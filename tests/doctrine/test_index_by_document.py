@@ -21,7 +21,6 @@ from tests.doctrine import master_world
 from tests.doctrine.master_world import EXPECTED, body, named
 from tests.mcp_homes import caller, reply, write_home
 
-FEATURE = pytest.mark.feature("doctrine-index-by-document")
 MCP = pytest.mark.xdist_group("mcp-sdk")
 ADDRESSES = {address: label for label, addresses in EXPECTED.items() for address in addresses}
 EXCLUDED = ["delivery-requirements-manifesto", "anton-platform-setup"]
@@ -57,7 +56,7 @@ def _server() -> Any:
     return build_server(["doctrine", "disclosure"])
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 def test_one_parser_finds_every_id_of_the_master_within_the_limits(layers: list[Layer]) -> None:
     built = _built(layers)
     assert len(ADDRESSES) == 146
@@ -71,7 +70,7 @@ def test_one_parser_finds_every_id_of_the_master_within_the_limits(layers: list[
     assert built == _built(layers)
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 def test_a_row_gives_id_title_moments_and_address(layers: list[Layer]) -> None:
     rows = _built(layers).index.splitlines()
     assert (
@@ -84,7 +83,7 @@ def test_a_row_gives_id_title_moments_and_address(layers: list[Layer]) -> None:
     )
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 def test_a_document_that_stands_alone_keeps_its_own_address(tmp_path: Path) -> None:
     found = parse({"version": 1, "sections": {"python": {"title": "Python style"}}}, tmp_path)
     assert compile(found, [("engineer", "R")], "claude").index == (
@@ -92,7 +91,7 @@ def test_a_document_that_stands_alone_keeps_its_own_address(tmp_path: Path) -> N
     )
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 @MCP
 @pytest.mark.asyncio
 async def test_every_address_of_the_index_reads_back_through_the_client(layers: list[Layer], served: Path) -> None:
@@ -108,7 +107,7 @@ async def test_every_address_of_the_index_reads_back_through_the_client(layers: 
             assert body(marker) in getattr(resource, "text", ""), address
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 @MCP
 @pytest.mark.asyncio
 async def test_each_title_and_exact_tool_stays_in_the_resource_the_lookup_and_the_trigger_table(
@@ -147,7 +146,7 @@ async def test_each_title_and_exact_tool_stays_in_the_resource_the_lookup_and_th
     }
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 @MCP
 @pytest.mark.asyncio
 async def test_every_id_the_server_lists_and_both_rule_spellings_stay_readable(served: Path) -> None:
@@ -164,7 +163,7 @@ async def test_every_id_the_server_lists_and_both_rule_spellings_stay_readable(s
             assert body("dev/4.2") in (await reply(client, "doctrine_read", id=name))["text"], name
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 @MCP
 @pytest.mark.asyncio
 async def test_a_document_declared_under_another_name_than_its_file_is_read_by_that_name(
@@ -183,7 +182,7 @@ async def test_a_document_declared_under_another_name_than_its_file_is_read_by_t
         assert "CHANGES" in getattr((await client.read_resource("doctrine://dev/4.2"))[0], "text", "")
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 def test_the_record_of_a_compiled_home_knows_the_declared_document_names(layers: list[Layer]) -> None:
     plan = doctrine.Plan([], [], {}, {"ci": ["OTHER"]}, {})
     aliases = compiled.record(plan, _built(layers)).aliases
@@ -212,7 +211,7 @@ def _twice(root: Path, roles: str) -> tuple[list[Layer], dict[str, Path]]:
     return [Layer("bundle", root)], {file.name: file}
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 def test_a_rule_declared_twice_gives_one_name_one_rule_file_and_one_trigger_row(tmp_path: Path) -> None:
     found = compiled.origins(*_twice(tmp_path / "bundle", "[engineer]"))
     built = compiled.build(found, [("engineer", tmp_path)])
@@ -228,7 +227,7 @@ def test_a_rule_declared_twice_gives_one_name_one_rule_file_and_one_trigger_row(
     assert "SHELL BODY" in (home / "rules" / "shell.md").read_text()
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 def test_a_rule_entry_of_another_role_leaves_the_section_named_on_request(tmp_path: Path) -> None:
     found = compiled.origins(*_twice(tmp_path / "bundle", "[master]"))
     built = compiled.build(found, [("engineer", tmp_path)])
@@ -236,7 +235,7 @@ def test_a_rule_entry_of_another_role_leaves_the_section_named_on_request(tmp_pa
     assert not built.triggers and not built.path_rules
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 def test_a_request_rule_whose_file_names_paths_keeps_them(layers: list[Layer]) -> None:
     built = _built(layers)
     assert ADDRESSES["doctrine://rule/agent-class"] == REQUEST
@@ -246,7 +245,7 @@ def test_a_request_rule_whose_file_names_paths_keeps_them(layers: list[Layer]) -
     }
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 def test_an_excluded_manifesto_is_not_named(layers: list[Layer]) -> None:
     left = named(_built(layers, EXCLUDED).index)
     gone = ("doctrine://delivery/", "doctrine://anton-platform-setup/")
@@ -254,7 +253,7 @@ def test_an_excluded_manifesto_is_not_named(layers: list[Layer]) -> None:
     assert len(ADDRESSES) - len(left) == 31
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 def test_the_profile_that_excludes_a_manifesto_hands_its_name_to_the_compiler(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -311,7 +310,7 @@ def _kernel(layers: list[Layer]) -> str:
     return compile(loader.load(layers), [("engineer", "R")], "claude").kernel
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 def test_a_floor_taken_by_heading_stands_word_for_word_and_once(tmp_path: Path) -> None:
     layers = _floor(tmp_path / "bundle", "{path: floors.md, heading: Security}")
     kernel = _kernel(layers)
@@ -323,7 +322,7 @@ def test_a_floor_taken_by_heading_stands_word_for_word_and_once(tmp_path: Path) 
     assert row.file.name == "floors.md"
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 def test_a_floor_is_found_by_its_title_without_the_number_and_whole_without_a_heading(tmp_path: Path) -> None:
     assert "## 5. Other\n\nOTHER" in _kernel(_floor(tmp_path / "one", "{path: floors.md, heading: Other}"))
     whole = _kernel(_floor(tmp_path / "two", "{path: floors.md}"))
@@ -331,7 +330,7 @@ def test_a_floor_is_found_by_its_title_without_the_number_and_whole_without_a_he
     assert "priority: 1" not in whole
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 def test_a_floor_whose_heading_is_gone_is_refused_by_name(tmp_path: Path) -> None:
     layers = _floor(tmp_path / "bundle", "{path: floors.md, heading: Gone}")
     with pytest.raises(DoctrineError, match="shared/security names no heading of floors.md: Gone"):
@@ -340,7 +339,7 @@ def test_a_floor_whose_heading_is_gone_is_refused_by_name(tmp_path: Path) -> Non
     assert "kernel entry shared/security names no heading of floors.md: Gone" in found
 
 
-@FEATURE
+@pytest.mark.feature("doctrine-index-by-document")
 def test_a_kernel_entry_never_takes_the_text_of_a_manifesto(tmp_path: Path) -> None:
     layers = _floor(tmp_path / "bundle", "{path: manifestos/LAW-MANIFESTO.md, heading: Law}")
     (tmp_path / "bundle" / "manifestos").mkdir()
