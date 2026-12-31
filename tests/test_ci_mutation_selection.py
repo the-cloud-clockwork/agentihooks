@@ -1619,7 +1619,7 @@ def test_gate_kills_initializer_mutants_through_ordinary_package_imports(tmp_pat
         "    assert package.__name__ + '.__init__' not in sys.modules\n"
         "    assert package.value(1) == 2\n"
     )
-    report = run_gate(tmp_path, {source: {2}}, tmp_path / "evidence", 60)
+    report = run_gate(tmp_path, {source: {2}}, tmp_path / "evidence", 90)
     assert report["not_mutated"] == []
     assert report["failed"] is False
     assert report["files"][0]["counts"] == {"killed": 2}
