@@ -159,7 +159,7 @@ def _admit(number: int, name: str, environ: Mapping[str, str], run: Callable[...
     account = CodexAccount(name, f"{CODEX_TOKEN_PREFIX}{name}")
     reading = codex_router.quotas([account], environ).get(name)
     if reading and reading.expired:
-        reading = codex_router.probe(account, environ, run)
+        reading = cast("Callable[..., CodexQuota | None]", codex_router.probe)(account, environ, run)
         if reading and reading.expired:
             raise RoutingError(EXPIRED.format(number=number, name=name))
     if environ.get(reservation.AGENT_NAME) and not reservation.is_master_session(environ):
@@ -284,7 +284,8 @@ def listing(environ: Mapping[str, str], run: Callable[..., Any] = subprocess.run
     tokens = {name: token for name in slots.values() if (token := saved(name, environ, now))}
     active = {**environ, **{f"{CODEX_TOKEN_PREFIX}{name}": token for name, token in tokens.items()}}
     pool = [CodexAccount(name, f"{CODEX_TOKEN_PREFIX}{name}") for name in tokens]
-    readings = codex_router.fresh_quotas(pool, active, now, run)
+    fresh = cast("Callable[..., dict[str, CodexQuota | None]]", codex_router.fresh_quotas)
+    readings = fresh(pool, active, now, run)
     for number in sorted({*numbers(), *slots}):
         name = slots.get(number)
         if name is None:
@@ -294,7 +295,8 @@ def listing(environ: Mapping[str, str], run: Callable[..., Any] = subprocess.run
         week = _week_left(readings.get(name), now)
         left = codex_login.UNKNOWN if week is None else f"{week:.0f}% left"
         ends = f"{'ended' if _ends(token) <= now else 'ends'} {_date(token)}" if token else "no login"
-        plan = (_claims(token).get(codex_router.OPENAI_AUTH_CLAIM) or {}).get("chatgpt_plan_type")
+        auth = cast("dict[str, Any]", _claims(token).get(codex_router.OPENAI_AUTH_CLAIM) or {})
+        plan = auth.get("chatgpt_plan_type")
         print(
             f"slot {number}: {name}, plan {plan or codex_login.UNKNOWN}, week {left}, {ends}, {_used(name, sessions)}"
         )

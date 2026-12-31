@@ -311,7 +311,7 @@ def test_two_sign_ins_to_one_empty_slot_keep_the_first_account(home: Path, monke
     codes: dict[str, int] = {}
 
     def slow(stage: Path, name: str, access: str, old: tuple[str, ...]) -> None:
-        second.wait(1)
+        assert not second.wait(1)
         keep(stage, name, access, old)
 
     monkeypatch.setattr(codex_login, "_keep", slow)

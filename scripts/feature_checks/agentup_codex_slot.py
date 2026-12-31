@@ -6,13 +6,11 @@ import json
 import os
 import subprocess
 import time
-from contextlib import redirect_stdout
-from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from scripts import codex_login, codex_slots, install
+from scripts import agentup, codex_login, codex_slots
 from scripts.codex_router import RoutingError
 
 STARTS = {
@@ -25,18 +23,12 @@ RENEWAL = "check-renewal-key"
 
 
 def _started(home: Path) -> dict[str, str]:
-    """What each typed line hands to a stand in for agentihooks, in a shell that reads the installed block."""
+    """What each typed line hands to a stand in for agentihooks, in a shell that reads the lines of the block."""
     rc = home / "shellrc"
-    rc.write_text("agentup() { echo older; }\n")
+    rc.write_text("agentup() { echo older; }\n" + agentup.shell_lines())
     stub = home / "agentihooks"
     stub.write_text('#!/usr/bin/env bash\necho "$*"\n')
     stub.chmod(0o755)
-    with (
-        patch.object(install, "_BASHRC", rc),
-        patch.object(install, "_ENV_FILE_DST", home / "state" / ".env"),
-        redirect_stdout(StringIO()),
-    ):
-        install._update_bashrc_block()  # pyright: ignore[reportPrivateUsage]
     env = {"HOME": str(home), "PATH": f"{home}:{os.environ['PATH']}"}
     found: dict[str, str] = {}
     for typed in STARTS:
