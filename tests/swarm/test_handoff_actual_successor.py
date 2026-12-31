@@ -119,7 +119,7 @@ def test_rebinding_preserves_a_concurrent_confirmation_or_owner(
                     current["successor"] = other
                 store.redis.hset(store.key(slug, "transfers"), transfer, json.dumps(current))
             elif race == "live":
-                store.put_agent(slug, first)
+                store.execution_registry.revive(slug, first, taken_back=True)
             elif race == "seat":
                 store.seats.occupy(first.seat, first.name, 5)
             else:
