@@ -237,7 +237,7 @@ def test_a_busy_member_and_one_the_operator_talks_to_are_not_replaced(folder: Pa
         == ""
     )
     assert refused == [] and room.waiting(folder, "master") == 0
-    assert not paths.handoff(folder, "eng-1").exists()
+    assert paths.read_text(paths.handoff(folder, "eng-1")) == ""
 
 
 @pytest.mark.feature("quick-silent-member-replaced")

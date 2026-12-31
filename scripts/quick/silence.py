@@ -177,13 +177,14 @@ def handoff(folder: Path, reading: Reading, now: float) -> str:
     """The handoff the successor of a silent member opens with: the one the member wrote itself since its launch, or
     with no launch on record, else one code writes from the seat's plan."""
     target = paths.handoff(folder, reading.seat)
-    if target.exists():
+    own = paths.read_text(target)
+    if own.strip():
         try:
             launched = paths.opening(folder, reading.seat).stat().st_mtime
         except OSError:
-            return target.read_text()
+            return own
         if target.stat().st_mtime >= launched:
-            return target.read_text()
+            return own
     done, total, _ = seeds.plan_state(paths.read_text(paths.plan(folder, reading.seat)))
     text = HANDOFF.format(
         seat=reading.seat,
