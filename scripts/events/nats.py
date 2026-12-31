@@ -796,34 +796,9 @@ MARKS_STREAM = "KV_hub-versions"
 
 
 async def reconcile_marks_age(js: JetStreamContext, age: float | None) -> dict[str, str]:
-    failed: dict[str, str] = {}
-    if age is not None:
-        offset = 0
-        found: set[str] = set()
-        try:
-            if not math.isfinite(age) or age <= 0:
-                raise ValueError("handled marks age must be positive and finite")
-            while True:
-                page = cast(StreamsListIterator, await js.streams_info_iterator(offset=offset))
-                for info in page:
-                    name = info.config.name
-                    if name is None or not re.fullmatch(r"AGENTIHOOKS[-_](?:[0-9a-f]+[-_])?EVENTS", name):
-                        continue
-                    found.add(name)
-                    event_age = info.config.max_age
-                    if event_age is None or not math.isfinite(event_age) or event_age <= 0 or 2 * event_age >= age:
-                        failed[name] = f"events age {event_age} must be finite and less than half marks age {age}"
-                offset += len(page.streams)
-                if offset >= page.total:
-                    break
-                if not page.streams:
-                    raise RuntimeError("NATS stream inventory did not advance")
-            if not found.intersection({"AGENTIHOOKS-EVENTS", "AGENTIHOOKS_EVENTS"}):
-                failed[EVENT_STREAM] = "shared events stream is absent from inventory"
-        except Exception as error:
-            failed["inventory"] = f"{type(error).__name__}: {error}"
-        if failed:
-            return failed
+    failed = {} if age is None else await _marks_age_blockers(js, age)
+    if failed:
+        return failed
     try:
         info = await js.stream_info(MARKS_STREAM)
         if info.config.max_age == age or not info.config.max_age and age is None:
@@ -832,6 +807,35 @@ async def reconcile_marks_age(js: JetStreamContext, age: float | None) -> dict[s
         await update(config=replace(info.config, max_age=age))
     except Exception as error:
         failed[MARKS_STREAM] = f"{type(error).__name__}: {error}"
+    return failed
+
+
+async def _marks_age_blockers(js: JetStreamContext, age: float) -> dict[str, str]:
+    offset = 0
+    found: set[str] = set()
+    failed: dict[str, str] = {}
+    try:
+        if not math.isfinite(age) or age <= 0:
+            raise ValueError("handled marks age must be positive and finite")
+        while True:
+            page = cast(StreamsListIterator, await js.streams_info_iterator(offset=offset))
+            for info in page:
+                name = info.config.name
+                if name is None or not re.fullmatch(r"AGENTIHOOKS[-_](?:[0-9a-f]+[-_])?EVENTS", name):
+                    continue
+                found.add(name)
+                event_age = info.config.max_age
+                if event_age is None or not math.isfinite(event_age) or event_age <= 0 or 2 * event_age >= age:
+                    failed[name] = f"events age {event_age} must be finite and less than half marks age {age}"
+            offset += len(page.streams)
+            if offset >= page.total:
+                break
+            if not page.streams:
+                raise RuntimeError("NATS stream inventory did not advance")
+        if not found.intersection({"AGENTIHOOKS-EVENTS", "AGENTIHOOKS_EVENTS"}):
+            failed[EVENT_STREAM] = "shared events stream is absent from inventory"
+    except Exception as error:
+        failed["inventory"] = f"{type(error).__name__}: {error}"
     return failed
 
 
