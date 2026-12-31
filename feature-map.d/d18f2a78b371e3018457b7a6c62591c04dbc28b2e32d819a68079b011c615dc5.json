@@ -3,11 +3,14 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-automation-stand-in-proof",
   "behaviour": "The isolated GitHub workstation loss drill proves one automation choice at normal recovery, spare selection, launch, forced launch and placement fallbacks with and without a preferred host. Automation has zero worker places at every graded stage. Two worker hives remain excluded at every stage; missing stages, worker choices and duplicate front door execution fail the evidence grade.",
-  "seam": "Registry backed master placement and GitHub failover drill evidence",
+  "seam": "Registry backed master placement and GitHub failover drill evidence and installed fresh session evidence grading check",
   "tests": [
     "tests/integration/test_automation_failover.py::test_automation_choices_are_required_in_every_fallback_stage",
     "tests/integration/test_automation_failover.py::test_a_worker_or_duplicate_or_missing_stage_cannot_pass",
     "tests/integration/test_automation_failover.py::test_the_github_drill_runs_the_automation_proof",
-    "tests/integration/test_automation_failover.py::test_the_registry_selectors_move_one_front_door_to_automation"
+    "tests/integration/test_automation_failover.py::test_the_registry_selectors_move_one_front_door_to_automation",
+    "tests/feature_checks/test_automation_only_failover.py::test_registered_check_grades_evidence_without_external_commands",
+    "tests/feature_checks/test_automation_only_failover.py::test_check_refuses_a_grader_that_accepts_a_worker",
+    "tests/feature_checks/test_automation_only_failover.py::test_check_refuses_a_grader_that_rejects_valid_evidence"
   ]
 }
