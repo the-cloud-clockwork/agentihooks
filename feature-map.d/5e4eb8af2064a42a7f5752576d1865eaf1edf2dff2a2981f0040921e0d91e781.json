@@ -12,7 +12,8 @@
     "tests/test_deps_preflight.py::test_dependency_check_records_the_observed_failure_without_child_output",
     "tests/test_deps_preflight.py::test_hive_dependency_cache_fresh_check_uses_only_isolated_state",
     "tests/test_deps_cache_journal.py::test_full_run_records_why_a_saved_result_was_not_reused",
-    "tests/test_deps_cache_journal.py::test_fresh_results_do_not_append_run_events",
+    "tests/test_deps_cache_journal.py::test_fresh_results_record_reuse_without_running_checks",
+    "tests/test_deps_cache_journal.py::test_exit_one_can_satisfy_an_absent_dependency",
     "tests/test_deps_cache_journal.py::test_separate_and_overlapping_callers_share_the_saved_result"
   ]
 }

@@ -33,6 +33,36 @@ def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return {"manifest": manifest, "tool": tool, "calls": calls, "now": now}
 
 
+@pytest.mark.feature("hive-deps-check-reuse")
+def test_exit_one_can_satisfy_an_absent_dependency(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
+    manifest = tmp_path / "deps.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "deps": [
+                    {
+                        "id": "removed-plugin",
+                        "kind": "claude-plugin",
+                        "state": "absent",
+                        "check": [sys.executable, "-c", "raise SystemExit(1)"],
+                    }
+                ]
+            }
+        )
+    )
+    monkeypatch.setattr(deps_preflight, "manifest_paths", lambda: [manifest])
+    assert deps_preflight._checked() == []
+    records = events()
+    assert any(event.get("reason") == "exit" and event.get("exit_code") == 1 for event in records)
+    outcome = next(event for event in records if event.get("event") == "dependency")
+    assert outcome["id"] == "removed-plugin"
+    assert outcome["present"] is False
+    assert outcome["satisfied"] is True
+    assert records[-1]["failed"] == []
+
+
 def events() -> list[dict[str, Any]]:
     return [json.loads(line) for line in deps_preflight.checks_log().read_text().splitlines()]
 
@@ -78,6 +108,11 @@ def test_full_run_records_why_a_saved_result_was_not_reused(
         assert finish["ts"] >= start["ts"]
         assert finish["checked"] == 1
         assert finish["failed"] == []
+        assert start["caller"] == "checked"
+        assert start["force"] is (reason == "forced" and start is starts[-1])
+        assert finish["digest_before"] == start["digest_before"]
+        assert finish["digest_after"]
+        assert start["digest_after"]
         assert set(start["inputs"]) == {"manifest", "tools", "interpreter"}
         assert all(len(value) == 64 for value in start["inputs"].values())
     assert cache["calls"] == ["probe", "probe"]
@@ -85,13 +120,19 @@ def test_full_run_records_why_a_saved_result_was_not_reused(
 
 
 @pytest.mark.feature("hive-deps-check-reuse")
-def test_fresh_results_do_not_append_run_events(cache: dict[str, Any]) -> None:
+def test_fresh_results_record_reuse_without_running_checks(cache: dict[str, Any]) -> None:
     deps_preflight.checked()
-    before = deps_preflight.checks_log().read_text()
     for _ in range(60):
         deps_preflight.checked()
     assert cache["calls"] == ["probe"]
-    assert deps_preflight.checks_log().read_text() == before
+    reused = [event for event in events() if event.get("event") == "reuse"]
+    assert len(reused) == 60
+    for event in reused:
+        assert event["caller"] == "checked"
+        assert event["force"] is False
+        assert event["pid"] == os.getpid()
+        assert event["digest_before"] == event["digest_after"]
+        assert event["reason"] == "fresh"
 
 
 @pytest.mark.feature("hive-deps-check-reuse")
@@ -113,7 +154,7 @@ def test_separate_and_overlapping_callers_share_the_saved_result(
     )
     worker = (
         "import sys\nfrom pathlib import Path\nfrom scripts import deps_preflight as d\n"
-        "d.manifest_paths=lambda: [Path(sys.argv[1])]\nassert d.checked() == []\n"
+        "d.manifest_paths=lambda: [Path(sys.argv[1])]\nassert [dep.id for dep in d.checked()] == ['probe']\n"
     )
     command = [sys.executable, "-c", worker, str(manifest)]
     processes = [subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
