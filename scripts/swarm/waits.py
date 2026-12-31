@@ -18,11 +18,11 @@ from scripts.gates import intent
 from scripts.gates.verdicts import Verdicts
 from scripts.hive import scope
 from scripts.inbox.store import CLOSED, Gone, InboxError, InboxStore
-from scripts.swarm import idle, lab_wait, merge_queue, run_wait, timing
+from scripts.swarm import idle, install_wait, lab_wait, merge_queue, run_wait, timing
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import AgentRecord, SwarmError
 
-KINDS = ("checks", "merge", "reply", "task", "intent", "lab", "time")
+KINDS = ("checks", "merge", "reply", "task", "intent", "lab", "time", "install")
 BARE_MAX_MINUTES = 60
 CHECKED_MINUTES = 12 * 60
 HOUR_MS = 60 * 60_000
@@ -48,10 +48,12 @@ def dependency(held: dict, task: dict, rows: dict, github: Callable) -> bool:
     return False
 
 
-def on(kind, target, task=""):
+def on(kind: str, target: str, task: str = "") -> dict[str, Any]:
     if kind not in KINDS:
         raise SwarmError(f"wait on one of: {', '.join(KINDS)}")
-    return {"kind": kind, "target": target, **({"task": task} if kind == "intent" else {})}
+    if kind == "install" and not task:
+        raise SwarmError("an install wait needs its own task")
+    return {"kind": kind, "target": target, **({"task": task} if kind in {"intent", "install"} else {})}
 
 
 def on_all(pairs: list[list[str]], task: str) -> dict[str, Any]:
@@ -182,6 +184,12 @@ def target_problem(
     kind: str, target: str, mine: str, rows: dict[str, dict[str, Any]], get: Callable[[str], object] | None
 ) -> str:
     """Why the target cannot be waited on, or '' when the tick can check it."""
+    if kind == "install":
+        return (
+            ""
+            if mine and install_wait.COMMIT_URL.fullmatch(target)
+            else "wait on install needs its own task and a full GitHub commit url"
+        )
     if kind == "checks":
         known = PULL_URL.fullmatch(target) or run_wait.RUN_URL.fullmatch(target)
         return "" if known else f"wait on checks needs a pull request url or an Actions run url, not {target}"
@@ -265,6 +273,8 @@ def resolution(
     kind, target = held["kind"], held["target"]
     if kind not in KINDS:
         return f"{kind} {target}, now ended; wait on one of: {', '.join(KINDS)}"
+    if kind == "install":
+        return ""
     if kind == "intent":
         return intent_resolution(held, verdicts.read(held["task"]), github)
     if kind == "lab":
@@ -306,15 +316,20 @@ def end_one(store: Any, slug: str, agent: AgentRecord, held: dict[str, Any], rea
     while it holds or another writer changed the wait first."""
     previous = json.dumps(held)
     with timing.acting(agent.name):
-        outcome = timing.timed(
-            resolution,
-            held["on"],
-            reads.rows,
-            reads.inbox,
-            reads.github,
-            reads.reread,
-            now_ms - held["at"] < FRESH_MS,
-            reads.verdicts,
+        installed = held["on"]["kind"] == "install"
+        outcome = (
+            install_wait.resolution(store.redis, slug, agent.name, held)
+            if installed
+            else timing.timed(
+                resolution,
+                held["on"],
+                reads.rows,
+                reads.inbox,
+                reads.github,
+                reads.reread,
+                now_ms - held["at"] < FRESH_MS,
+                reads.verdicts,
+            )
         )
         outcome = (
             ""
