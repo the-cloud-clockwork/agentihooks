@@ -73,6 +73,8 @@ def test_every_job_that_runs_the_suite_installs_the_brain_after_its_own_packages
                 (served if ".github/scripts/brain-package.sh" in after else missing).add(name)
     assert missing - {"workflows/test.yml", "workflows/proofs.yml"} == RUN_NO_SUITE
     assert {"workflows/test.yml", "workflows/proofs.yml", "workflows/feature-suite.yml"} <= served
+    smoke = (ROOT / ".github/workflows/brain-smoke.yml").read_text()
+    assert re.search(r'--python (\S+) .*-e "\.\[all\]"\n +bash \.github/scripts/brain-package\.sh \1\n', smoke)
 
 
 @pytest.mark.feature("brain-package-in-images")
