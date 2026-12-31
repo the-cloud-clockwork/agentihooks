@@ -69,5 +69,8 @@ def test_registered_watch_check_catches_a_notice_without_a_sender(monkeypatch: p
     def unnamed(self: pane_hosts.Hosts, slug: str, reason: str) -> None:
         pane_hosts.run(["agentihooks", "msg", "send", f"master@{slug}", reason], self.environ)
 
+    assert dead_pane_watch.background_notice() is True
+    assert dead_pane_watch.probe() is True
     monkeypatch.setattr(pane_hosts.Hosts, "notify", unnamed)
+    assert dead_pane_watch.background_notice() is False
     assert dead_pane_watch.probe() is False

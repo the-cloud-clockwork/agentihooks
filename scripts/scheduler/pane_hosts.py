@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from hooks.secrets import redact
 from scripts.hive import machine, registry
 from scripts.inbox.cli import SWARM
 from scripts.scheduler import pane_probe
@@ -27,7 +28,7 @@ def run(argv: list[str], environ: dict[str, str], incoming: str | None = None) -
         env=environ,
     )
     if done.returncode:
-        said = done.stderr.strip()[-500:]
+        said = redact(done.stderr.strip(), mode="strict")[-500:]
         raise RuntimeError(f"{Path(argv[0]).name} did not complete successfully ({done.returncode}): {said}")
     return done.stdout
 
