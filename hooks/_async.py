@@ -28,6 +28,7 @@ from typing import Any, Callable, NoReturn
 
 from hooks.config import AGENTIHOOKS_HOME
 from hooks.logfile import append_text, rotate_if_full
+from scripts import owned_launches
 
 _LOG_FILE = AGENTIHOOKS_HOME / "logs" / "async-hooks.log"
 _WORKER = "import sys; from hooks._async import run_job; run_job(*sys.argv[1:])"
@@ -65,8 +66,21 @@ def fork_and_call(
     except Exception as e:  # noqa: BLE001
         _best_effort_log(f"{task_name}: job not serializable: {type(e).__name__}: {e}")
         return
+    home = Path.home() / ".agentihooks"
+    try:
+        scope = str(Path.cwd())
+        record_id = owned_launches.prepare_job("hook-helper", timeout_sec, home=home, scope=scope)
+        intermediate_id = (
+            owned_launches.prepare_job("bounded-child", timeout_sec, home=home, scope=scope)
+            if sys.platform != "win32"
+            else ""
+        )
+    except (OSError, ValueError) as e:
+        os.unlink(job)
+        _best_effort_log(f"{task_name}: ownership preparation failed: {e}")
+        return
     argv = [sys.executable, "-c", _WORKER, job, str(timeout_sec), task_name]
-    env = _worker_env()
+    env = _worker_env() | {"AGENTIHOOKS_OWNED_LAUNCH": record_id, "AGENTIHOOKS_OWNED_HOME": str(home)}
     if sys.platform == "win32":
         import subprocess
 
@@ -74,7 +88,8 @@ def fork_and_call(
         flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
         try:
             with open(_LOG_FILE, "ab") as log, open(os.devnull, "rb") as devnull:
-                subprocess.Popen(argv, env=env, stdin=devnull, stdout=log, stderr=log, creationflags=flags)
+                proc = subprocess.Popen(argv, env=env, stdin=devnull, stdout=log, stderr=log, creationflags=flags)
+            _claim_launch(record_id, proc.pid, home)
         except OSError as e:
             os.unlink(job)
             _best_effort_log(f"{task_name}: spawn failed: {e}")
@@ -86,10 +101,13 @@ def fork_and_call(
         _best_effort_log(f"{task_name}: fork failed: {e}")
         return
     if pid > 0:
+        _claim_launch(intermediate_id, pid, home)
         try:
-            os.waitpid(pid, 0)
+            reaped, status = os.waitpid(pid, 0)
         except ChildProcessError:
             pass
+        else:
+            _record_reaped(intermediate_id, reaped, status, home)
         return
 
     try:
@@ -109,6 +127,29 @@ def fork_and_call(
         os.execve(argv[0], argv, env)
     finally:
         os._exit(1)
+
+
+def _claim_launch(record_id: str, pid: int, home: Path) -> None:
+    try:
+        owned_launches.claim_process(record_id, pid, home=home)
+    except (OSError, ValueError, TypeError) as exc:
+        _best_effort_log(f"ownership claim failed: {type(exc).__name__}: {exc}")
+
+
+def _record_reaped(record_id: str, pid: int, status: int, home: Path) -> None:
+    try:
+        owned_launches.record_reaped(record_id, pid, status, home=home)
+    except (OSError, ValueError, TypeError) as exc:
+        _best_effort_log(f"reaped child record failed: {type(exc).__name__}: {exc}")
+
+
+def _record_result(ticket: tuple[str, Path] | None, outcome: str) -> None:
+    if ticket is None:
+        return
+    try:
+        owned_launches.record_outcome(ticket[0], os.getpid(), outcome, home=ticket[1])
+    except (OSError, ValueError, TypeError) as exc:
+        _best_effort_log(f"worker result record failed: {type(exc).__name__}: {exc}")
 
 
 def _detach_stdio() -> None:
@@ -181,16 +222,19 @@ def leave(code: int) -> NoReturn:
 
 
 def run_job(job: str, timeout_sec: str, task_name: str) -> None:
-    """Entry point of the fresh interpreter ``fork_and_call`` execs; never returns."""
+    ticket: tuple[str, Path] | None = None
     try:
         _install_alarm(int(timeout_sec), task_name)
+        ticket = owned_launches.claim_environment()
         with open(job, "rb") as handle:
             func, args, kwargs = pickle.load(handle)
         os.unlink(job)
         func(*args, **kwargs)
     except Exception as e:  # noqa: BLE001
         sys.stderr.write(_stamped(f"[async] {task_name}: FAILED: {type(e).__name__}: {e}"))
+        _record_result(ticket, f"failed: {type(e).__name__}")
         leave(1)
+    _record_result(ticket, "completed")
     leave(0)
 
 

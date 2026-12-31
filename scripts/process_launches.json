@@ -1,5 +1,5 @@
 {
-  "hooks/_async.py:fork_and_call:os.fork:1": "hook-helper",
+  "hooks/_async.py:fork_and_call:os.fork:1": "bounded-child",
   "hooks/_async.py:fork_and_call:os.fork:2": "hook-helper",
   "hooks/_async.py:fork_and_call:subprocess.Popen:1": "hook-helper",
   "hooks/context/conditions.py:execute:subprocess.Popen:1": "hook-helper",
