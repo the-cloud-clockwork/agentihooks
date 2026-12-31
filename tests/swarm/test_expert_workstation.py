@@ -136,7 +136,7 @@ def test_a_workstation_wait_leaves_remote_hub_workers_free(
     answer = rig.admitter.admit(SLUG, ask())
     assert answer is not None
     assert "held" not in answer
-    assert not expert_lineage.hold_runs(rig.store, SLUG, lineage, "hive-a", rig.admitter.clock())
+    assert rig.store.redis.keys("*expert-room-holds*") == []
     assert rig.admitter._expert_rooms_kept().get("hive-a", 0) == 0
 
 
@@ -257,7 +257,7 @@ def test_a_named_wait_holds_no_other_hives_worker_room(
     answer = rig.admitter.admit(SLUG, ask())
     assert answer is not None
     assert "held" not in answer
-    assert not expert_lineage.hold_runs(rig.store, SLUG, lineage, "hive-a", rig.admitter.clock())
+    assert rig.store.redis.keys("*expert-room-holds*") == []
 
 
 @pytest.mark.parametrize("target", ["remote", "other"])

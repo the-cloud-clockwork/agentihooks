@@ -331,11 +331,11 @@ def test_the_hub_keeps_worker_room_available_past_the_old_hold_limit(
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
 def test_the_count_of_the_expert_room_starts_no_hold(hives: Any, capsys: pytest.CaptureFixture[str]) -> None:
     found = hives(hive_a=48)
-    lineage = _expert_waits(found)
+    _expert_waits(found)
     _measured(found.rig, "48", 1)
     found.rig.admitter.count_waiting()
 
-    assert not expert_lineage.hold_runs(found.rig.store, SLUG, lineage, "hive-a", found.wall)
+    assert found.rig.store.redis.keys("*expert-room-holds*") == []
     found.offer(PLAIN)
     assert found.run("hive-a") == ["started"]
     assert _refusals(capsys) == 0

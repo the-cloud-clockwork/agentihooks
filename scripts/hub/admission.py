@@ -391,13 +391,7 @@ class Admission:
             if available:
                 chosen = min(
                     available,
-                    key=lambda hive: (
-                        not (
-                            expert_lineage.hold_runs(self.store, slug, lineage.id, hive["id"], now)
-                            or (hive.get(registry.EXPERT_ROOM) or {}).get("count", 0)
-                        ),
-                        hive["id"],
-                    ),
+                    key=lambda hive: (not (hive.get(registry.EXPERT_ROOM) or {}).get("count", 0), hive["id"]),
                 )
                 selected.setdefault(chosen["id"], []).append((slug, lineage.id))
         return selected

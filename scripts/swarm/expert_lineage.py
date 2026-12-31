@@ -23,7 +23,6 @@ PROOFS = "expert-proofs"
 LAUNCHES = "expert-launches"
 FAILURES = "expert-launch-failures"
 WAITS = "expert-launch-waits"
-ROOM_HOLDS = "expert-room-holds"
 HOLD_MS = OPEN_MS = 15 * 60_000
 CLOSING = "expert-closing"
 RUNNING = "running"
@@ -243,16 +242,6 @@ def waiting(store: Any, slug: str, agents: Iterable[Any]) -> list[Lineage]:
     waits on the reap, waits for the successor the expert seats step places."""
     live = {agent.task for agent in agents if agent.lane == expert_launch.LANE and agent.state not in TERMINAL_STATES}
     return [lineage for lineage in running(store, slug) if lineage.id not in live]
-
-
-def hold_runs(store: Any, slug: str, name: str, hive: str, now: int) -> bool:
-    """Whether a hold ``room_held`` started on the hive for the next expert of the lineage still runs; starts none."""
-    started = store.redis.get(_hold_key(store, slug, name, hive))
-    return started is not None and now - int(started) < HOLD_MS
-
-
-def _hold_key(store: Any, slug: str, name: str, hive: str) -> str:
-    return store.key(slug, ROOM_HOLDS, name, str(launches(store, slug, name)), hive)
 
 
 def _indexed(store: Any, slug: str, index: str) -> list[Lineage]:
