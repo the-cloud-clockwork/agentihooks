@@ -43,7 +43,7 @@ def gate_held() -> bool:
 def check() -> bool:
     kept = {name: value for name, value in os.environ.items() if not name.startswith("AGENTIHOOKS_")}
     with TemporaryDirectory() as home:
-        environ = {**kept, "AGENTIHOOKS_HOME": home, "PYTHONPATH": str(SOURCE)}
+        environ = {**kept, "AGENTIHOOKS_HOME": home, "HOME": home, "PYTHONPATH": str(SOURCE)}
         return subprocess.run([sys.executable, "-c", PROBE], cwd=SOURCE, env=environ, timeout=60).returncode == 0
 
 

@@ -9,6 +9,7 @@ from typing import Any
 from hooks import config
 from hooks.context import compaction_handoff as handoff
 from hooks.context import context_usage
+from hooks.targets import current_target
 from hooks.targets.capabilities import tells_instruction_loads
 from hooks.targets.normalizer import exec_calls
 
@@ -18,7 +19,7 @@ ORDERS_BUDGET = 8_000
 PASSING_TOOLS = frozenset(
     {"Read", "Glob", "Grep", "LS", "NotebookRead", "ToolSearch", "FetchInboxMessage", "mcp__inbox__reply"}
 )
-READ_COMMANDS = frozenset({"cat", "head", "tail", "ls", "grep", "rg", "wc", "nl"})
+READ_COMMANDS = frozenset({"cat", "head", "tail", "ls", "grep", "wc", "nl"})
 OWN_FILES = frozenset({"CLAUDE.md", "AGENTS.md"})
 REFUSAL = (
     "BLOCKED: this session was compacted, so what it knew at its start may be gone. Run agentihooks compaction brief "
@@ -34,6 +35,7 @@ PREPARE = (
 )
 WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit"})
 HANDS_OVER = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_QUICK_SEAT")
+UNTOLD = "This harness does not tell which instruction files it loaded again: read yours again when you need them."
 PUT_BACK = "Codex puts its start context back after a compaction, the AGENTS.md chain included: nothing to read again."
 
 
@@ -50,14 +52,23 @@ def arm(session: str) -> None:
         marker.write_text("0")
 
 
+def _program(command: str) -> str:
+    if "exec_command" not in command:
+        return command
+    from scripts.gates.first_read import EXEC_PROGRAM
+
+    calls = exec_calls(command) if EXEC_PROGRAM.fullmatch(command) else []
+    return str(calls[0].get("cmd") or "") if len(calls) == 1 else command
+
+
 def _words(command: str) -> list[str]:
-    calls = exec_calls(command)
-    text = str(calls[0].get("cmd") or "") if len(calls) == 1 else "" if calls else command
-    if not text or any(mark in text for mark in "$`\n"):
+    text = _program(command)
+    if not text or any(mark in text for mark in ("$(", "${", "`", "\n")):
         return []
     try:
         lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
         lexer.whitespace_split = True
+        lexer.commenters = ""
         words = list(lexer)
     except ValueError:
         return []
@@ -93,8 +104,8 @@ def _refused(marker: Path) -> int:
 def _open(marker: Path, session: str) -> None:
     refused = _refused(marker)
     marker.unlink(missing_ok=True)
-    found = handoff.own_pair(session, "", {})
-    if found and found[0].exists():
+    found = handoff.own_pair(session, "", os.environ)
+    if found:
         handoff.lifted(found[0], session, refused)
 
 
@@ -113,7 +124,7 @@ def _prepare(tool_name: str, tool_input: Mapping[str, Any], words: list[str], se
     if tokens < edge * 1000:
         asked.unlink(missing_ok=True)
         return None
-    found = handoff.own_pair(session, "", {})
+    found = handoff.own_pair(session, "", os.environ)
     if not found:
         return None
     if not asked.exists():
@@ -181,12 +192,14 @@ def _markdown(markdown: Path) -> list[str]:
 def _instruction_files(session: str, compacted_at: datetime | None, room: int) -> list[str]:
     lines = ["## Instruction files"]
     if not tells_instruction_loads():
-        return [*lines, PUT_BACK]
+        return [*lines, PUT_BACK if current_target() == "codex" else UNTOLD]
+    if not compacted_at:
+        return [*lines, "No compaction yet: what the harness loaded still stands in the context."]
     again: list[str] = []
     rest: list[str] = []
     for row in handoff.instructions(session):
         path, at = Path(str(row.get("path"))), _time(row.get("at"))
-        if not compacted_at or (row.get("reason") == "compact" and at and at >= compacted_at):
+        if row.get("reason") == "compact" and at and at >= compacted_at:
             again.append(str(path))
         elif path.name not in OWN_FILES:
             rest.append(f"- {path}: bound to paths, the harness loads it again when a file under them is read.")

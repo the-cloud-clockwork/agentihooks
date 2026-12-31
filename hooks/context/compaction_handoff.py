@@ -168,12 +168,11 @@ def refresh(data: Path) -> dict[str, Any]:
 def lifted(data: Path, session: str, refused: int) -> None:
     with file_lock(_lock(data)):
         doc = _read(data)
-        rows: list[dict[str, Any]] = doc.get("compactions") or []
-        if rows:
-            rows[-1].update(
-                refused=refused, gate_lifted_at=_now(), context_tokens_after=context_usage.used_tokens(session)
-            )
-            _write(data, doc)
+        rows: list[dict[str, Any]] = doc.setdefault("compactions", [])
+        if not rows or rows[-1].get("gate_lifted_at"):
+            rows.append({"at": _now(), "trigger": None, "context_tokens": None})
+        rows[-1].update(refused=refused, gate_lifted_at=_now(), context_tokens_after=context_usage.used_tokens(session))
+        _write(data, doc)
 
 
 def start(payload: Mapping[str, Any]) -> str:

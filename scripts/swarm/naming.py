@@ -218,9 +218,9 @@ def scratch(environ: Mapping[str, str], cwd: Path | str, session: str = "") -> s
 
 
 def own_scratch(environ: Mapping[str, str], cwd: Path | str, session: str) -> str:
-    """The scratch folder of one session alone: its own, or the folder of its session below that of its swarm task."""
-    shared = scratch(environ, cwd, session)
-    return f"{shared}/{session_folder(session)}" if _task_folder(environ) else shared
+    """The scratch folder of one session alone: its own, or the folder of its session below the one it shares."""
+    shared, own = scratch(environ, cwd, session), session_folder(session)
+    return shared if shared.endswith(f"/{own}") else f"{shared}/{own}"
 
 
 def scratch_folder(swarm, task):

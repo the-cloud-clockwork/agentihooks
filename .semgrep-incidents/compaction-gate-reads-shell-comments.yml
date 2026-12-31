@@ -1,0 +1,19 @@
+rules:
+  - id: compaction-gate-reads-shell-comments
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A gate that lets one command through reads it with shlex, which drops everything after a hash sign as a
+      comment while the shell runs it: a brief command with a hash sign, a semicolon and a second command behind it
+      passed the compaction gate as the brief alone in the review of 31 December 2026. Set commenters to the empty
+      string on the lexer before reading its words.
+    paths:
+      include:
+        - /hooks/context/compaction_gate.py
+        - compaction-gate-reads-shell-comments.py
+    patterns:
+      - pattern: $LEXER = shlex.shlex(...)
+      - pattern-not-inside: |
+          $LEXER = shlex.shlex(...)
+          ...
+          $LEXER.commenters = ""
