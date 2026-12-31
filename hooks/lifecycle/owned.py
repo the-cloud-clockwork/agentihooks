@@ -154,9 +154,12 @@ def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tu
     if connected is not False:
         return False, "client connected" if connected is True else "client state uncertain"
     since = record.get("orphaned_at")
-    if since is None or not math.isfinite(float(since)) or not math.isfinite(snap.uptime):
-        return False, "owner gone, confirmation grace remains"
-    if snap.uptime - float(since) < policy.grace_seconds:
+    if (
+        since is None
+        or not math.isfinite(float(since))
+        or not math.isfinite(snap.uptime)
+        or snap.uptime - float(since) < policy.grace_seconds
+    ):
         return False, "owner gone, confirmation grace remains"
     return True, "owner gone and no client"
 

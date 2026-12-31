@@ -163,16 +163,26 @@ def test_fresh_worker_claims_before_calling_the_job_and_records_its_result(
 
 
 @pytest.mark.feature("owned-resource-provenance")
-def test_hook_ownership_import_survives_a_platform_without_fcntl() -> None:
-    code = """
+@pytest.mark.parametrize("missing", ["fcntl", "O_DIRECTORY"])
+def test_hook_ownership_import_survives_a_platform_without_fcntl(missing: str) -> None:
+    code = f"""
 import builtins
+import os
+import tempfile
+from pathlib import Path
 original = builtins.__import__
 def without_fcntl(name, *args, **kwargs):
     if name == "fcntl":
         raise ModuleNotFoundError(name)
     return original(name, *args, **kwargs)
-builtins.__import__ = without_fcntl
+if {missing!r} == "fcntl":
+    builtins.__import__ = without_fcntl
+else:
+    del os.O_DIRECTORY
 import hooks._async
+from scripts import owned_launches
+with tempfile.TemporaryDirectory() as folder:
+    owned_launches.prepare_job("hook-helper", 1, home=Path(folder))
 """
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=10, check=False)
     assert result.returncode == 0, result.stderr
