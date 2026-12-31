@@ -519,14 +519,15 @@ def test_a_stored_pass_stands_when_a_ruling_lands(scope: Scope) -> None:
 
 
 @pytest.mark.feature("intent-check-scope-ruling")
-def test_a_fail_stands_until_the_classifier_answers_on_the_ruling(scope: Scope) -> None:
+def test_an_unanswered_scope_rejudge_replaces_the_old_refusal(scope: Scope) -> None:
     assert scope.check() == "fail"
     scope.down = True
-    assert scope.check(ruling()) == "fail"
-    assert not scope.done().allowed
+    assert scope.check(ruling()) == "unchecked"
+    assert scope.done().allowed
+    assert Verdicts(SLUG, "intent", scope.home).read(TASK)["verdict"] == "unchecked"
     assert log_rows(scope.home)[-1]["kind"] == "count"
     scope.down = False
-    assert scope.check(ruling()) == "pass"
+    assert scope.check(ruling(at=NOW + 20)) == "pass"
 
 
 @pytest.mark.feature("intent-check-scope-ruling")
@@ -770,13 +771,14 @@ def test_a_coverage_ruling_taken_back_before_the_pass_clears_nothing(low: Scope)
 
 
 @pytest.mark.feature("intent-check-coverage-ruling")
-def test_a_low_coverage_stays_refused_until_the_classifier_answers_on_the_ruling(low: Scope) -> None:
+def test_an_unanswered_coverage_rejudge_replaces_the_old_refusal(low: Scope) -> None:
     assert low.check() == "fail"
     low.down = True
-    assert low.check(covering(), now=NOW + 10) == "fail"
-    assert not low.done().allowed
+    assert low.check(covering(), now=NOW + 10) == "unchecked"
+    assert low.done().allowed
+    assert Verdicts(SLUG, "intent", low.home).read(TASK)["verdict"] == "unchecked"
     low.down = False
-    assert low.check(covering(), now=NOW + 20) == "pass"
+    assert low.check(covering(at=NOW + 20), now=NOW + 20) == "pass"
 
 
 @pytest.mark.feature("intent-check-coverage-ruling")
