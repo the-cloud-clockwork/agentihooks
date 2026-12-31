@@ -277,10 +277,42 @@ def test_the_holder_is_awaited_until_it_owns_the_lease(docker: Docker, clock: Cl
 
 @pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_holder_without_a_lease_is_refused_at_the_deadline(docker: Docker, clock: Clock) -> None:
-    docker.answer = lambda args: "one" if args[1] == "-d" else '{"holder": null}'
-    with pytest.raises(RuntimeError, match="^scheduler holder never acquired its lease$"):
+    slow_looks(docker, clock, [20.0] * 5, '{"holder": null}')
+    with pytest.raises(RuntimeError) as refused:
         drill.Drill("net", "image", 3).holder()
-    assert clock.now == 115.0
+    assert str(refused.value) == (
+        "scheduler holder never acquired its lease in 5 looks: "
+        "vm ready 20.0s, vm ready 20.0s, vm ready 20.0s, vm ready 20.0s, vm ready 20.0s"
+    )
+    assert clock.now == 200.4
+
+
+def slow_looks(docker: Docker, clock: Clock, seconds: list[float], last: str) -> None:
+    left = list(seconds)
+
+    def answer(args: tuple[str, ...]) -> str:
+        if args[1] == "-d":
+            return "one"
+        clock.sleep(left.pop(0))
+        return '{"holder": null}' if left else last
+
+    docker.answer = answer
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("seconds", [[16.5, 2.0], [14.9, 4.0, 3.0], [100.0, 40.0, 5.0]])
+def test_slow_looks_do_not_end_the_wait_for_the_holder(docker: Docker, clock: Clock, seconds: list[float]) -> None:
+    slow_looks(docker, clock, seconds, '{"holder": {"pid": 7}}')
+    subject = drill.Drill("net", "image", 3)
+    assert subject.holder() == ("one", {"pid": 7})
+    assert subject.steps == [f"vm ready {look:.1f}s" for look in seconds]
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_three_looks_are_taken_even_past_the_deadline(docker: Docker, clock: Clock) -> None:
+    slow_looks(docker, clock, [100.0, 40.0, 5.0], '{"holder": null}')
+    with pytest.raises(RuntimeError, match="in 3 looks: vm ready 100.0s, vm ready 40.0s, vm ready 5.0s$"):
+        drill.Drill("net", "image", 3).holder()
 
 
 class World:

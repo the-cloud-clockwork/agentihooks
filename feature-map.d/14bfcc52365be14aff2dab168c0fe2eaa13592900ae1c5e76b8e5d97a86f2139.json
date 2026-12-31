@@ -45,6 +45,8 @@
     "tests/integration/test_failover_drill.py::test_isolation_is_read_from_the_containers",
     "tests/integration/test_failover_drill.py::test_the_holder_is_awaited_until_it_owns_the_lease",
     "tests/integration/test_failover_drill.py::test_a_holder_without_a_lease_is_refused_at_the_deadline",
+    "tests/integration/test_failover_drill.py::test_slow_looks_do_not_end_the_wait_for_the_holder",
+    "tests/integration/test_failover_drill.py::test_three_looks_are_taken_even_past_the_deadline",
     "tests/integration/test_failover_drill.py::test_each_scenario_takes_its_own_steps_and_keeps_what_it_saw",
     "tests/integration/test_failover_drill.py::test_a_dead_source_and_a_living_holder_are_reported_as_seen",
     "tests/integration/test_failover_drill.py::test_evidence_passes_only_what_the_hosts_answered",
