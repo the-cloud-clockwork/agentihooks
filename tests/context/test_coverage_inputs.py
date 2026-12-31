@@ -46,32 +46,45 @@ def test_brain_session_start_controls_refresh_and_task_recall(
         inject.assert_not_called()
 
 
-def test_brain_http_without_authentication(monkeypatch):
-    from hooks import _brain_http, config
+def test_brain_http_without_authentication(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks import config
+    from hooks.connectors import host
 
-    monkeypatch.setattr(config, "BRAIN_HTTP_TOKEN", "")
+    monkeypatch.setattr(
+        host,
+        "connector_settings",
+        lambda name="agentibrain": {
+            "BRAIN_HTTP_TOKEN_ENV": "BRAIN_HTTP_TOKEN",
+            "BRAIN_HTTP_TOKEN_SET": False,
+        },
+    )
+    assert config.BRAIN_HTTP_TOKEN_ENV == "BRAIN_HTTP_TOKEN"
+    assert config.BRAIN_HTTP_TOKEN_SET is False
+    with pytest.raises(AttributeError):
+        config.__getattr__("BRAIN_HTTP_TOKEN")
 
-    assert _brain_http._auth_headers() == {}
 
+def test_brain_http_url_error_is_logged_and_returns_no_payload(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks import _brain_http
 
-def test_brain_http_url_error_is_logged_and_returns_no_payload(monkeypatch):
-    from hooks import _brain_http, config
-
-    monkeypatch.setattr(config, "BRAIN_URL", "http://brain.invalid")
-    monkeypatch.setattr(config, "BRAIN_HTTP_TOKEN", "")
-    monkeypatch.setattr(config, "BRAIN_HTTP_TIMEOUT", 1)
+    monkeypatch.setenv("BRAIN_URL", "http://brain.invalid")
+    monkeypatch.setenv("BRAIN_HTTP_TIMEOUT", "1")
     request = Mock(side_effect=URLError("offline"))
-    monkeypatch.setattr(_brain_http, "urlopen", request)
-    log = Mock()
-    monkeypatch.setattr(_brain_http, "log", log)
+    monkeypatch.setattr("agentibrain.connector.source.urlopen", request)
+    logged = Mock()
+    monkeypatch.setattr("hooks.common.log", logged)
 
     assert _brain_http.get("/feed") is None
-
     request.assert_called_once()
     assert request.call_args.args[0].full_url == "http://brain.invalid/feed"
     assert request.call_args.kwargs == {"timeout": 1.0}
-    log.assert_called_once_with(
-        "brain_http: url error", {"method": "GET", "url": "http://brain.invalid/feed", "error": "offline"}
+    logged.assert_any_call(
+        "brain_http: url error",
+        {
+            "method": "GET",
+            "url": "http://brain.invalid/feed",
+            "error": "offline",
+        },
     )
 
 

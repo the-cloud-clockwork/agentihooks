@@ -86,8 +86,8 @@ def connector_settings(name: str = "agentibrain") -> dict[str, Any]:
     read = getattr(connector, "settings", None)
     if not callable(read):
         return {}
-    result = attempt(read)
-    return dict(result.answer) if isinstance(result.answer, Mapping) else {}
+    result = attempt(cast(Callable[[], object], read))
+    return dict(cast(Mapping[str, Any], result.answer)) if isinstance(result.answer, Mapping) else {}
 
 
 def reload_settings(force: bool = False) -> dict[str, Any]:
@@ -97,9 +97,9 @@ def reload_settings(force: bool = False) -> dict[str, Any]:
     connector = _loaded("agentibrain")
     reload = getattr(connector, "reload_settings", None)
     if callable(reload):
-        result = attempt(lambda: reload(force=force))
+        result = attempt(lambda: cast(Callable[..., object], reload)(force=force))
         if isinstance(result.answer, Mapping):
-            changed = changed or bool(result.answer.get("reloaded"))
+            changed = changed or bool(cast(Mapping[str, Any], result.answer).get("reloaded"))
     values = connector_settings()
     return {
         "brain_enabled": values.get("BRAIN_ENABLED", False),
@@ -117,7 +117,7 @@ def connector_request(asked: HttpRequest) -> dict[str, Any] | None:
     if not callable(request):
         return None
     result = attempt(
-        lambda: request(
+        lambda: cast(Callable[..., object], request)(
             asked.method,
             asked.path,
             params=asked.params,
@@ -126,7 +126,7 @@ def connector_request(asked: HttpRequest) -> dict[str, Any] | None:
             surface_http_errors=asked.surface_http_errors,
         )
     )
-    return dict(result.answer) if isinstance(result.answer, Mapping) else None
+    return dict(cast(Mapping[str, Any], result.answer)) if isinstance(result.answer, Mapping) else None
 
 
 def _ask(name: str, connector: Connector, caller: Caller, method: str, prompt: str = "") -> tuple[object, str]:
