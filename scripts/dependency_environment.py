@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def executable_path(environ: Mapping[str, str] | None = None) -> str:
-    from scripts import clean_environment
+    from agentihooks_environment import clean_environment
 
     source = clean_environment(os.environ if environ is None else environ)
     paths = source.get("PATH", os.defpath).split(os.pathsep)
@@ -19,7 +19,7 @@ def executable_path(environ: Mapping[str, str] | None = None) -> str:
 
 
 def environment() -> dict[str, str]:
-    from scripts import clean_environment
+    from agentihooks_environment import clean_environment
 
     result = clean_environment(os.environ)
     result["PATH"] = executable_path(result)
