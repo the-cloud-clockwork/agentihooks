@@ -1,5 +1,6 @@
 import asyncio
 import signal
+import socket
 import subprocess
 import threading
 from contextlib import nullcontext
@@ -29,6 +30,29 @@ def test_the_list_change_check_refuses_missing_notifications(tmp_path: Path, mon
 
     monkeypatch.setattr(lifespan, "NOTIFICATIONS", ())
     assert mcp_list_change.probe(tmp_path) is False
+
+
+@pytest.mark.feature("mcp-layer-lifespan")
+def test_the_list_change_check_refuses_a_server_that_never_answers_and_leaves_no_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.feature_checks import mcp_list_change
+
+    piped = mcp_list_change.owned_exec.piped
+    started: list[subprocess.Popen[str]] = []
+
+    def recorded(command: list[str], **options: Any) -> subprocess.Popen[str]:
+        started.append(piped(command, **options))
+        return started[-1]
+
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        url = f"http://127.0.0.1:{silent.getsockname()[1]}/mcp"
+        monkeypatch.setattr(mcp_list_change, "_served", lambda _server: nullcontext(url))
+        monkeypatch.setattr(mcp_list_change.owned_exec, "piped", recorded)
+        monkeypatch.setattr(mcp_list_change, "TOLD_SECONDS", 0.2)
+        assert mcp_list_change.probe(tmp_path) is False
+
+    assert [client.returncode for client in started] == [-signal.SIGKILL] * 2
 
 
 @pytest.mark.feature("mcp-list-change-once-without-sessions")
