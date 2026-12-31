@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -15,6 +16,7 @@ import pytest
 from hooks.lifecycle import owned_unix
 from hooks.lifecycle.liveness import take_snapshot
 from hooks.lifecycle.owned_clients import clients
+from hooks.proc import find
 from scripts import owned_launches
 from scripts.profiles import certify
 
@@ -142,15 +144,36 @@ def test_real_idle_http_server_is_told_idle_beside_an_ended_process_nobody_reape
             os.waitpid(ended, 0)
 
 
+HIDDEN = (
+    "import ctypes, time\n"
+    "assert ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) == 0\n"
+    "print('hidden', flush=True)\n"
+    "time.sleep(120)\n"
+)
+LEAVE = (
+    "import subprocess, sys\n"
+    "child = subprocess.Popen([sys.executable, '-c', sys.argv[1]], stdout=subprocess.PIPE)\n"
+    "assert child.stdout.readline() == b'hidden\\n'\n"
+    "print(child.pid, flush=True)\n"
+)
+
+
+@contextmanager
+def hidden_neighbour() -> Generator[None]:
+    """A hidden process of this user that no process of this test is a parent of, as another test run leaves one."""
+    started = subprocess.run([sys.executable, "-c", LEAVE, HIDDEN], stdout=subprocess.PIPE, check=True, timeout=30)
+    neighbour = int(started.stdout)
+    try:
+        assert refused_process(Path("/proc") / str(neighbour)).endswith("same user")
+        yield
+        assert find(neighbour) is not None
+    finally:
+        os.kill(neighbour, signal.SIGKILL)
+
+
 @contextmanager
 def hidden_process() -> Generator[None]:
-    script = (
-        "import ctypes, time\n"
-        "assert ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) == 0\n"
-        "print('hidden', flush=True)\n"
-        "time.sleep(120)\n"
-    )
-    with subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE) as child:
+    with subprocess.Popen([sys.executable, "-c", HIDDEN], stdout=subprocess.PIPE) as child:
         try:
             assert child.stdout is not None
             assert child.stdout.readline() == b"hidden\n"
@@ -172,6 +195,14 @@ def test_real_idle_http_server_is_kept_by_a_younger_hidden_process_of_its_user_a
         assert observe(record, registry, False) is False, descriptor_evidence(server.pid)
         with hidden_process():
             assert clients(record, take_snapshot(), registry, Path("/proc")) is None
+        assert observe(record, registry, False) is False, descriptor_evidence(server.pid)
+
+
+@pytest.mark.feature("owned-resource-provenance")
+def test_real_idle_http_server_is_told_idle_beside_a_younger_hidden_process_of_another_test_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with serving(tmp_path, monkeypatch) as (record, _, server, registry), hidden_neighbour():
         assert observe(record, registry, False) is False, descriptor_evidence(server.pid)
 
 
