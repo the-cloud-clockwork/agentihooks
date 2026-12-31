@@ -213,16 +213,16 @@ def test_a_handoff_without_a_lane_place_does_not_hold_another_lane(rig: SimpleNa
     assert rig.admitter.admit(SLUG, ask(task="t2", lane="ci"))["task"]["id"] == "t2"
 
 
-@pytest.mark.parametrize("waiting", ["expert", "handoff"])
+@pytest.mark.parametrize("waiting", ["master", "handoff"])
 @pytest.mark.feature("downscale-cap-counts-everyone")
 def test_a_dispatcher_cannot_take_the_place_of_waiting_higher_priority_work(store: RedisStore, waiting: str) -> None:
     from scripts import seat_priority
     from scripts.swarm import swarm_priority
 
     store.update("sw", max_agents=3, max_eng=2)
-    if waiting == "expert":
+    if waiting == "master":
         seat_priority.remember(
-            store.redis, "swarm:sw", seat_priority.Request("sw/expert-1", "expert"), "awaiting a place"
+            store.redis, "swarm:sw", seat_priority.Request("sw/master", "master"), "awaiting a place"
         )
     else:
         store.put_handoff("sw", "resume", "continuation", envelope={"reason": "quota"})
@@ -274,8 +274,9 @@ def test_a_dry_successor_check_does_not_create_a_wait(store: RedisStore) -> None
     resource = "swarm:sw"
     seat_priority.remember(store.redis, resource, seat_priority.Request("sw/expert-1", "expert"), "awaiting a place")
     before = store.redis.hgetall(seat_priority.key(resource))
-    assert "waiting expert" in swarm_priority.hold(
-        store, "sw", seat_priority.Request("sw/future", "eng"), lease.now_ms(store), dry_run=True
+    assert (
+        swarm_priority.hold(store, "sw", seat_priority.Request("sw/future", "eng"), lease.now_ms(store), dry_run=True)
+        == ""
     )
     assert store.redis.hgetall(seat_priority.key(resource)) == before
 
