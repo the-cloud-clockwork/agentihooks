@@ -9,10 +9,9 @@ import pytest
 from hooks.serena_router.pool import BackendConfig
 from scripts import owned_launches
 
-pytestmark = pytest.mark.feature("owned-resource-provenance")
-
 
 @pytest.mark.parametrize("project", [False, True])
+@pytest.mark.feature("owned-resource-provenance")
 def test_serena_sdk_transport_reserves_the_exact_owner_and_wraps_the_original_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, project: bool
 ) -> None:

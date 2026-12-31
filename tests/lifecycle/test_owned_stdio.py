@@ -22,6 +22,7 @@ pytestmark = [
 
 @pytest.mark.parametrize("close_input,close_output", [(False, False), (True, False), (False, True), (True, True)])
 @pytest.mark.parametrize("extra_socket", [False, True])
+@pytest.mark.feature("owned-resource-provenance")
 def test_claimed_stdio_requires_both_peers_gone_and_keeps_unknown_sockets(
     tmp_path: Path, close_input: bool, close_output: bool, extra_socket: bool
 ) -> None:
@@ -66,6 +67,7 @@ def test_claimed_stdio_requires_both_peers_gone_and_keeps_unknown_sockets(
                 child.wait(timeout=5)
 
 
+@pytest.mark.feature("owned-resource-provenance")
 def test_stdio_evidence_change_is_unknown_and_does_not_read_protocol_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -79,6 +81,7 @@ def test_stdio_evidence_change_is_unknown_and_does_not_read_protocol_bytes(
     assert observe(record, Path("/proc")) is None
 
 
+@pytest.mark.feature("owned-resource-provenance")
 def test_stdio_pipe_inspection_failure_is_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
     observe = getattr(owned_clients, "stdio_clients")
     record: dict[str, Any] = {
