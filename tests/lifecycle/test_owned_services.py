@@ -10,8 +10,8 @@ from unittest.mock import Mock
 import pytest
 
 from hooks.lifecycle import owned
-from hooks.lifecycle.owned_records import directory_identity, identity, read_records, state_home
 from scripts import owned_launches, serena_router_daemon
+from scripts.owned_launches import directory_identity, identity, read_records, state_home
 from scripts.scheduler import service
 from tests.lifecycle.test_owned import process, snapshot
 
