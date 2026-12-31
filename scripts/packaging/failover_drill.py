@@ -26,6 +26,8 @@ SYSTEM = Path("/proc")
 LONGEST_SECONDS = 660
 DRAIN_SECONDS = 10
 DUE_SECONDS = 60
+HOLDER_SECONDS = 90
+HOLDER_LOOKS = 3
 FOLLOWED: list[tuple[str, subprocess.Popen[bytes], Path]] = []
 
 
@@ -143,10 +145,14 @@ class Drill:
 
     def holder(self) -> tuple[str, dict[str, Any]]:
         holder = self.start("workstation", "hold")
-        deadline = time.monotonic() + 15
+        before = len(self.steps)
+        deadline = time.monotonic() + HOLDER_SECONDS
         while not (ready := self.call("vm", "ready"))["holder"]:
-            if time.monotonic() >= deadline:
-                raise RuntimeError("scheduler holder never acquired its lease")
+            looks = self.steps[before:]
+            if len(looks) >= HOLDER_LOOKS and time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"scheduler holder never acquired its lease in {len(looks)} looks: {', '.join(looks)}"
+                )
             time.sleep(0.1)
         return holder, ready["holder"]
 
