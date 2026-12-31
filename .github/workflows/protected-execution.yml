@@ -174,7 +174,9 @@ jobs:
         repository: the-cloud-clockwork/agentihooks
         ref: ${{ job.workflow_sha }}
         path: policy
-        sparse-checkout: '/scripts/__init__.py
+        sparse-checkout: '/agentihooks_environment.py
+
+          /scripts/__init__.py
 
           /scripts/gh_config.py
 

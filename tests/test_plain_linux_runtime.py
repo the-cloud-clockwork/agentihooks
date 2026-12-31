@@ -281,3 +281,20 @@ def test_native_service_child_inherits_a_clean_environment(monkeypatch: pytest.M
         check=True,
     )
     assert "/mnt/c" not in done.stdout
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_shared_helper_import_is_independent_and_has_no_side_effects() -> None:
+    code = (
+        "import json,os,sys; before=os.environ['PATH']; import agentihooks_environment; "
+        "print(json.dumps([os.environ['PATH']==before, 'scripts' in sys.modules, 'hooks' in sys.modules]))"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "PATH": "/usr/bin:/mnt/c/Windows:/bin"},
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    )
+    assert done.stdout.strip() == "[true, false, false]"

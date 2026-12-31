@@ -28,9 +28,7 @@ def unset() -> bool:
         home.mkdir()
         (home / "hive.env").write_text("".join(f"{name}=probe\n" for name in names))
         (root / "scripts").mkdir(parents=True)
-        (root / "scripts" / "__init__.py").write_text(
-            f"__path__.append({str(SOURCE / 'scripts')!r})\n" + (SOURCE / "scripts" / "__init__.py").read_text()
-        )
+        (root / "scripts" / "__init__.py").touch()
         (root / "scripts" / "install.py").write_text(STAND_IN)
         with mock.patch.dict(os.environ, {"AGENTIHOOKS_HOME": str(home), "PYTHONPATH": str(SOURCE)}):
             return reinstall.run_init(sys.executable, root)

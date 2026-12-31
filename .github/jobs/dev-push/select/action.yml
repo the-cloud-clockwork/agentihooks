@@ -24,6 +24,7 @@ runs:
         fetch-depth: 100000
         filter: tree:0
         sparse-checkout: |
+          /agentihooks_environment.py
           /scripts/__init__.py
           /scripts/gh_config.py
           /scripts/ci_gate_dispatch.py
