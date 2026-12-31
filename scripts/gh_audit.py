@@ -5,7 +5,6 @@ GraphQL commands are left out: they draw on a separate limit from the core one t
 
 import os
 import re
-import shlex
 import sys
 import time
 from contextlib import contextmanager
@@ -15,7 +14,7 @@ from pathlib import Path
 REST_GROUPS = frozenset({"cache", "label", "release", "ruleset", "run", "secret", "variable", "workflow"})
 REST_PULL = frozenset({"diff"})
 UNCHARGED = ContextVar("gh_uncharged", default=False)
-SEPARATORS = frozenset("|&;()")
+SEPARATORS = frozenset("|&;()\n")
 WRAPPERS = frozenset(
     {"command", "do", "else", "env", "exec", "nice", "sudo", "then", "time", "timeout", "until", "while", "xargs"}
 )
@@ -99,10 +98,10 @@ def audit(event: str, args: tuple) -> None:
 
 
 def commands(text: str) -> list[list[str]]:
+    from scripts import shell_text
+
     try:
-        lexer = shlex.shlex(text.replace("\n", ";"), posix=True, punctuation_chars=True)
-        setattr(lexer, "whitespace_split", True)
-        words = list(lexer)
+        words = list(shell_text.lexer(text, "();<>|&\n"))
     except ValueError:
         return []
     found, current = [], []

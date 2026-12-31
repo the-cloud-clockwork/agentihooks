@@ -190,8 +190,8 @@ def test_the_check_fails_once_a_reader_stops_at_the_sign(monkeypatch: pytest.Mon
 
     lexer = shell_text.lexer
 
-    def stops(command: str, separators: str | bool = True) -> Any:
-        found = lexer(command, separators)
+    def stops(command: str, *separators: str) -> Any:
+        found = lexer(command, *separators)
         found.commenters = "#"
         return found
 

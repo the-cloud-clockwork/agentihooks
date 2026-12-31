@@ -149,16 +149,16 @@ def emit(event, text):
 
 def expanded(command: str) -> str:
     """The command with each $NAME or ${NAME} put in from the command's own assignments or the environment."""
+    from scripts import shell_text
+
     assigned: dict[str, str] = {}
 
     def value(found: re.Match[str]) -> str:
         name = found[1] or found[2]
         return assigned.get(name, os.environ.get(name, ""))
 
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-    setattr(lexer, "whitespace_split", True)
     try:
-        words = list(lexer)
+        words = list(shell_text.lexer(command))
     except ValueError:
         words = []
     for word in words:

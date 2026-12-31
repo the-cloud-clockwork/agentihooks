@@ -1,9 +1,9 @@
 """The identity pin: in a swarm session, agentihooks ledger, swarm and msg act only as the session's own agent."""
 
 import re
-import shlex
 from pathlib import PurePosixPath
 
+from scripts import shell_text
 from scripts.gates.base import Decision, Who
 
 PINNED_CLIS = frozenset({"ledger", "swarm", "msg"})
@@ -40,11 +40,8 @@ def rewrite_refusal(who):
 
 
 def _tokens(text):
-    lexer = shlex.shlex(text, posix=True, punctuation_chars="".join(CONTROL))
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = True
     try:
-        return list(lexer)
+        return list(shell_text.lexer(text, "".join(CONTROL)))
     except ValueError:
         return text.split()
 

@@ -1,7 +1,6 @@
 import json
 import os
 import re
-import shlex
 import time
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
@@ -11,6 +10,7 @@ from typing import Any
 from hooks.config import AGENTIHOOKS_HOME, COMPACT_LIMIT, HANDOFF_MARGIN
 from hooks.context import keep_going, master_coding
 from hooks.context.context_usage import left_pct, used_tokens
+from scripts import shell_text
 from scripts.aicode_tokens import atomic_write
 from scripts.codex_context import codex_context
 from scripts.handoff import check as handoff_check
@@ -329,8 +329,7 @@ def _single_command(command: str) -> list[str] | None:
     if any(mark in command for mark in _SUBSTITUTION):
         return None
     try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
+        lexer = shell_text.lexer(command)
         tokens = list(lexer)
     except ValueError:
         return None
