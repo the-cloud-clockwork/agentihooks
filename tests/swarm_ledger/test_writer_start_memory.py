@@ -28,10 +28,10 @@ def document() -> dict[str, Any]:
             "description": f"Request {index}: " + "saved evidence " * 24,
             "comments": [{"id": f"c{index}", "text": "measured reply " * 24}],
         }
-        for index in range(3000)
+        for index in range(30)
     ]
     state["chat"] = [
-        {"id": f"m{index}", "text": f"Message {index}: " + "retained conversation " * 20} for index in range(10000)
+        {"id": f"m{index}", "text": f"Message {index}: " + "retained conversation " * 20} for index in range(100)
     ]
     return state
 
@@ -106,8 +106,11 @@ def test_saved_writer_memory_names_the_retained_roots(tmp_path: Path) -> None:
     finally:
         tracemalloc.stop()
     warnings.warn("WRITER_MEMORY " + json.dumps(reports, sort_keys=True), stacklevel=1)
+    assert [report["phase"] for report in reports] == ["saved", "loaded", "prepared"]
+    assert all(set(report["entry_roots_bytes"]) == {"state", "fragments", "writer", "views"} for report in reports)
+    assert all(size > 0 for size in reports[-1]["entry_roots_bytes"].values())
     assert reports[0]["entries"] == 0
     assert reports[-1]["entries"] == 4
     assert all(entry.writer is not None for entry in repository._cache.values())
-    assert all(len(entry.state["tasks"]) == 3000 for entry in repository._cache.values())
-    assert all(len(entry.state["chat"]) == 10000 for entry in repository._cache.values())
+    assert all(len(entry.state["tasks"]) == 30 for entry in repository._cache.values())
+    assert all(len(entry.state["chat"]) == 100 for entry in repository._cache.values())

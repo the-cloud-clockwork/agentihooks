@@ -2,7 +2,7 @@
   "id": "ledger-writer-start-memory",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-writer-memory-and-old-stack",
-  "behaviour": "A saved-copy startup replay names the warm writer's retained state, fragments, private writer and view objects, measures Python allocations and resident memory, and preserves every saved ledger's task and chat rows. A slow saved-copy writer retains only its running entry and latest pending entry for one ledger, and eventually saves the latest generation.",
+  "behaviour": "A bounded four-ledger saved-copy startup replay across saved, loaded and prepared phases names the warm writer's retained state, fragments, private writer and view objects, measures Python allocations and resident memory, and preserves every saved ledger's task and chat rows. A slow saved-copy writer retains only its running entry and latest pending entry for one ledger, and eventually saves the latest generation.",
   "seam": "warm_writer.load_saved over the real SQLite repository and saved host entries",
   "tests": [
     "tests/swarm_ledger/test_writer_copy_memory.py::test_saved_copy_coalescing_preserves_purge_order_and_other_ledgers",
