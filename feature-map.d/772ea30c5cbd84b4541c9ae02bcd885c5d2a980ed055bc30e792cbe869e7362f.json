@@ -95,6 +95,10 @@
     "tests/test_owned_proof_runner.py::test_owned_proof_runner_reserves_before_spawn_and_preserves_group_cleanup_output_and_arguments",
     "tests/test_owned_proof_runner.py::test_failed_proof_ticket_starts_no_runner_or_group_cleanup",
     "tests/test_owned_proof_runner.py::test_fresh_probe_environment_retains_the_selected_registry_even_on_the_direct_run_path",
-    "tests/test_owned_proof_runner.py::test_real_owned_proof_runner_claims_before_its_payload_and_keeps_raw_client_mode"
+    "tests/test_owned_proof_runner.py::test_real_owned_proof_runner_claims_before_its_payload_and_keeps_raw_client_mode",
+    "tests/test_owned_proof_server.py::test_direct_proof_server_reserves_before_spawn_and_preserves_its_marker_and_original_settings",
+    "tests/test_owned_proof_server.py::test_direct_proof_ticket_failure_starts_no_server",
+    "tests/test_owned_proof_server.py::test_parent_proof_claim_failure_still_kills_and_reaps_its_exact_child",
+    "tests/test_owned_proof_server.py::test_real_direct_proof_server_self_claims_its_http_mode_in_the_selected_registry"
   ]
 }
