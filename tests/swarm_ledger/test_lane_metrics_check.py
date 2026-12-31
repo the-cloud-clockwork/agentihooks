@@ -55,12 +55,12 @@ def test_the_check_fails_once_the_rows_break(kept: str, broken: str) -> None:
 
 def answers_when_node_needs(monkeypatch: pytest.MonkeyPatch, needed_s: float) -> bool:
     """What the check answers when the start of node takes this long, without waiting for it."""
-    started = subprocess.run
+    real_run = subprocess.run
 
     def run(argv: list[str], *, timeout: float, **options: Any) -> subprocess.CompletedProcess[str]:
         if needed_s > timeout:
             raise subprocess.TimeoutExpired(argv, timeout)
-        return started(argv, timeout=timeout, **options)
+        return real_run(argv, timeout=timeout, **options)
 
     monkeypatch.setattr(subprocess, "run", run)
     return swarm_lane_metrics.answers()
@@ -84,11 +84,12 @@ def test_a_node_that_never_answers_is_ended_after_one_start(monkeypatch: pytest.
     node.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(swarm_lane_row_pick, "WITHIN_S", 1)
-    started, starts = subprocess.run, list[list[str]]()
+    real_run = subprocess.run
+    starts: list[list[str]] = []
 
     def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
         starts.append(argv)
-        return started(argv, **options)
+        return real_run(argv, **options)
 
     monkeypatch.setattr(subprocess, "run", run)
     with pytest.raises(lab_start_check.CannotTell, match="no answer: TimeoutExpired"):
