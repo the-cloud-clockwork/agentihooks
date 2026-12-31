@@ -3,6 +3,7 @@ import base64
 import functools
 import hashlib
 import logging
+import math
 import os
 import re
 import socket
@@ -22,6 +23,7 @@ from nats.aio.msg import Msg
 from nats.errors import NoRespondersError, NoServersError
 from nats.errors import TimeoutError as FetchTimeout
 from nats.js import JetStreamContext, api
+from nats.js.api import StreamsListIterator
 from nats.js.errors import (
     APIError,
     BadRequestError,
@@ -789,6 +791,50 @@ async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1, 
     return await js.key_value(bucket)
 
 
+HANDLED_MARKS_MAX_AGE_S = 45 * 24 * 3600.0
+MARKS_STREAM = "KV_hub-versions"
+
+
+async def reconcile_marks_age(js: JetStreamContext, age: float | None) -> dict[str, str]:
+    failed: dict[str, str] = {}
+    if age is not None:
+        offset = 0
+        found: set[str] = set()
+        try:
+            if not math.isfinite(age) or age <= 0:
+                raise ValueError("handled marks age must be positive and finite")
+            while True:
+                page = cast(StreamsListIterator, await js.streams_info_iterator(offset=offset))
+                for info in page:
+                    name = info.config.name
+                    if name is None or not re.fullmatch(r"AGENTIHOOKS[-_](?:[0-9a-f]+[-_])?EVENTS", name):
+                        continue
+                    found.add(name)
+                    event_age = info.config.max_age
+                    if event_age is None or not math.isfinite(event_age) or event_age <= 0 or 2 * event_age >= age:
+                        failed[name] = f"events age {event_age} must be finite and less than half marks age {age}"
+                offset += len(page.streams)
+                if offset >= page.total:
+                    break
+                if not page.streams:
+                    raise RuntimeError("NATS stream inventory did not advance")
+            if not found.intersection({"AGENTIHOOKS-EVENTS", "AGENTIHOOKS_EVENTS"}):
+                failed[EVENT_STREAM] = "shared events stream is absent from inventory"
+        except Exception as error:
+            failed["inventory"] = f"{type(error).__name__}: {error}"
+        if failed:
+            return failed
+    try:
+        info = await js.stream_info(MARKS_STREAM)
+        if info.config.max_age == age or not info.config.max_age and age is None:
+            return {}
+        update = cast(Callable[..., Awaitable[api.StreamInfo]], js.update_stream)
+        await update(config=replace(info.config, max_age=age))
+    except Exception as error:
+        failed[MARKS_STREAM] = f"{type(error).__name__}: {error}"
+    return failed
+
+
 class NatsWorkQueue:
     def __init__(
         self,
@@ -1193,6 +1239,25 @@ class NatsBus:
         for name, reason in failed.items():
             _log.warning("hub: event age unchanged for %s: %s", name, reason)
         return failed
+
+    def reconcile_marks_age(self, age: float | None = HANDLED_MARKS_MAX_AGE_S) -> dict[str, str]:
+        try:
+            failed = self._loop.run(reconcile_marks_age(self._js, age))
+        except Exception as error:
+            failed = {"inventory": f"{type(error).__name__}: {error}"}
+        for name, reason in failed.items():
+            _log.warning("hub: handled marks age unchanged for %s: %s", name, reason)
+        return failed
+
+    def marks_age_status(self) -> dict[str, float | int | str]:
+        request = cast(Callable[..., Awaitable[dict[str, Any]]], getattr(self._js, "_api_request"))
+        info = self._loop.run(request(f"{nkey.api_name(self._config.credentials)}.STREAM.INFO.{MARKS_STREAM}"))
+        state = info["state"]
+        return {
+            "age_s": float(info["config"].get("max_age") or 0) / 1_000_000_000,
+            "messages": int(state["messages"]),
+            "oldest": str(state.get("first_ts", "unknown")) if state["messages"] else "empty",
+        }
 
     def reader_position_counts(self) -> dict[str, int]:
         from .nats_readers import position_counts
