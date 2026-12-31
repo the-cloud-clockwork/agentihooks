@@ -1,0 +1,27 @@
+{
+  "id": "hive-beat-no-claude",
+  "origin": "operator",
+  "operator_words": "the swarm should never do any fucking thing on windows drive we can be runnign directly on linux",
+  "ordered_at": "2026-12-31",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-beat-starts-no-claude",
+  "behaviour": "Hive heartbeat authentication retains the last Claude Code answer while the plain login file time size and inode are unchanged. Service start and changed metadata ask once. A missing login starts no Claude process. Failed questions retry no sooner than ten minutes. Signed in, signed out and API token answers preserve the interactive unrouted row. Session admission checks still ask Claude directly. A fresh check watches the installed user hive service for at least one minute and three completed beats without a Claude descendant.",
+  "seam": "scripts.hive.daemon.claude_signed_in and scripts.feature_checks.hive_beat_no_claude.check",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.hive_beat_no_claude"
+  ],
+  "tests": [
+    "tests/hive/test_heartbeat_login.py::test_unchanged_login_starts_no_claude_on_second_beat",
+    "tests/hive/test_heartbeat_login.py::test_no_login_file_starts_no_process",
+    "tests/hive/test_heartbeat_login.py::test_changed_metadata_asks_once",
+    "tests/hive/test_heartbeat_login.py::test_cached_answers_preserve_interactive_row",
+    "tests/hive/test_heartbeat_login.py::test_failed_questions_retry_only_after_ten_minutes",
+    "tests/hive/test_beat_no_claude_check.py::test_installed_service_has_three_new_beats_and_no_claude_for_one_minute",
+    "tests/hive/test_beat_no_claude_check.py::test_any_claude_descendant_fails_the_observation",
+    "tests/hive/test_beat_no_claude_check.py::test_stalled_complete_beats_do_not_pass",
+    "tests/hive/test_beat_no_claude_check.py::test_replaced_service_does_not_pass",
+    "tests/hive/test_beat_no_claude_check.py::test_missing_installed_service_is_not_a_pass",
+    "tests/hive/test_beat_no_claude_check.py::test_descendants_are_read_from_every_service_thread_and_no_other_parent"
+  ]
+}
