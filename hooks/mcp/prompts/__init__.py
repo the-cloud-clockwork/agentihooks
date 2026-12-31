@@ -143,7 +143,6 @@ def words() -> list[PromptArgument]:
 
 
 def joined(arguments: dict[str, Any] | None) -> dict[str, Any]:
-    """The arguments with the words of a split request put back into request."""
     from fastmcp.exceptions import PromptError
 
     values = dict(arguments or {})

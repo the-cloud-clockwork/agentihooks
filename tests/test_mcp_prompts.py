@@ -201,6 +201,7 @@ async def test_a_workflow_receives_every_word_claude_code_splits(tmp_path: Path,
     ) as client:
         split = await typed(client, name, SENTENCE)
         named = prompt_text(await client.get_prompt(name, {"request": SENTENCE}))
+        quoted = await typed(client, name, '"two words"  and more')
         long = await typed(client, name, "word " * 500)
         with pytest.raises(Exception, match="4000"):
             await client.get_prompt(name, {"request": "x" * 3999, "word_2": "yz"})
@@ -208,6 +209,7 @@ async def test_a_workflow_receives_every_word_claude_code_splits(tmp_path: Path,
             await client.get_prompt(name, {"request": "one", "word_1": "two"})
     assert f"Asked for: {SENTENCE}\n" in split
     assert split == named
+    assert "Asked for: two words and more\n" in quoted
     assert "the command line holds the whole request" in long
     assert "the command line holds the whole request" not in split
 
