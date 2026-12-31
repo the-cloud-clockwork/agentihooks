@@ -147,6 +147,70 @@ def test_a_withheld_manifesto_still_refuses_an_unknown_section(
         _render(doctrine_world, sidecar)
 
 
+def _declared_in_the_package(world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, role: str) -> None:
+    from hooks import config
+
+    text = f"---\nroles: [{role}]\n---\n\n# Development Manifesto\n\n## 4. The Cycle\n\n### 4.1 Direct Work\n\nWORK\n"
+    _write(world["package"] / "manifestos" / "DEVELOPMENT-MANIFESTO.md", text)
+    documents = "version: 1\ndocuments:\n  dev:\n    path: manifestos/DEVELOPMENT-MANIFESTO.md\n"
+    _write(world["package"] / "doctrine.yaml", documents)
+    monkeypatch.setattr(config, "PACKAGE_MANIFESTOS", world["package"] / "manifestos")
+
+
+@pytest.mark.feature("profile-doctrine-sidecar")
+@pytest.mark.parametrize("section_id", ["dev.4", "dev#4", "development.4", "DEVELOPMENT-MANIFESTO#4"])
+def test_a_bundle_entry_names_a_package_manifesto_by_its_declared_id(
+    doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, section_id: str
+) -> None:
+    from scripts.profiles import doctrine
+
+    _declared_in_the_package(doctrine_world, monkeypatch, "engineer")
+
+    found = doctrine.record(_render(doctrine_world, SIDECAR + f"  {section_id}:\n    triggers: [bash.gh]\n"))
+
+    assert found["sidecar"]["sections"]["DEVELOPMENT-MANIFESTO#4"]["triggers"] == ["bash.gh"]
+    assert sorted(found["aliases"]) == ["anton-core-ci", "ci", "development"]
+
+
+@pytest.mark.feature("profile-doctrine-sidecar")
+@pytest.mark.parametrize("section_id", ["dev.4", "development.4", "DEVELOPMENT-MANIFESTO#4"])
+def test_a_bundle_entry_for_a_package_manifesto_the_role_does_not_receive_is_skipped(
+    doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, section_id: str
+) -> None:
+    from scripts.profiles import doctrine
+
+    _declared_in_the_package(doctrine_world, monkeypatch, "master")
+
+    home = _render(doctrine_world, SIDECAR + f"  {section_id}:\n    triggers: [bash.gh]\n")
+
+    assert list(doctrine.record(home)["sidecar"]["sections"]) == [SECTION]
+
+
+@pytest.mark.feature("profile-doctrine-sidecar")
+@pytest.mark.parametrize("role", ["engineer", "master"])
+@pytest.mark.parametrize("section_id", ["dev.9", "development.9", "DEVELOPMENT-MANIFESTO#9", "devel.4"])
+def test_a_bundle_entry_with_an_unknown_id_stays_refused(
+    doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, section_id: str, role: str
+) -> None:
+    _declared_in_the_package(doctrine_world, monkeypatch, role)
+
+    with pytest.raises(ValueError, match=f"unknown doctrine id {section_id}"):
+        _render(doctrine_world, SIDECAR + f"  {section_id}:\n    triggers: [bash.gh]\n")
+
+
+@pytest.mark.feature("profile-doctrine-sidecar")
+@pytest.mark.parametrize("role", ["engineer", "master"])
+def test_a_section_only_the_replaced_manifesto_holds_stays_refused(
+    doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, role: str
+) -> None:
+    _declared_in_the_package(doctrine_world, monkeypatch, "engineer")
+    text = f"---\nroles: [{role}]\n---\n\n# Development Manifesto\n\n## 5. Another Cycle\n\nOTHER\n"
+    _write(doctrine_world["bundle"] / "manifestos" / "DEVELOPMENT-MANIFESTO.md", text)
+
+    with pytest.raises(ValueError, match="unknown doctrine id dev.4"):
+        _render(doctrine_world, SIDECAR + "  dev.4:\n    triggers: [bash.gh]\n")
+
+
 @pytest.mark.feature("profile-doctrine-sidecar")
 @pytest.mark.parametrize(
     ("text", "refusal"),
