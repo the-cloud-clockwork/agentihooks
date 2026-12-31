@@ -1,6 +1,3 @@
-"""Live check that a new session with no setting of its own compacts at 600 thousand tokens in Claude Code and in Codex
-and never while idle. It reads the installed build in a process that has no agentihooks variable and an empty home."""
-
 import json
 import os
 import subprocess
@@ -15,8 +12,6 @@ PROBE = "import sys; from scripts.feature_checks import compaction_handoff as fe
 
 
 def held() -> bool:
-    """Whether the build of this process writes the 600 thousand limit for both harnesses and holds idle compaction
-    off."""
     from scripts import compaction_limit
 
     claude = compaction_limit.apply(json.loads((BASE / "settings.base.json").read_text()), "claude")
