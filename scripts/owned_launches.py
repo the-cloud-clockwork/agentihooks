@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import math
 import os
 import stat
 import time
@@ -60,7 +61,15 @@ POLICIES = {
     "tool-server": Policy(
         "process", "service or probe", "owner identity and active clients", 60, 30, "TERM", "KILL", True
     ),
-    "hook-helper": Policy("process", "calling agent", "exact owner identity", 30, 30, "TERM", "KILL"),
+    "hook-helper": Policy(
+        "process",
+        "calling agent or bounded hook execution",
+        "caller identity or boot-scoped execution deadline",
+        30,
+        30,
+        "TERM",
+        "KILL",
+    ),
     "serena-server": Policy(
         "process", "router or worktree", "owner identity and bindings", 60, 30, "TERM", "KILL", True
     ),
@@ -98,7 +107,15 @@ POLICIES = {
     "scheduler-supervisor": Policy(
         "process", "machine service", "unit or store ownership and consumers", 60, 30, "TERM", "KILL", True
     ),
-    "bounded-child": Policy("process", "waiting caller", "exact caller identity", 30, 30, "TERM", "KILL"),
+    "bounded-child": Policy(
+        "process",
+        "waiting caller or bounded execution",
+        "caller identity or execution deadline",
+        30,
+        30,
+        "TERM",
+        "KILL",
+    ),
 }
 
 
@@ -281,12 +298,102 @@ def claim_process(
         atomic(path, record)
 
 
-def claim_environment(*, stateless_http: bool, proc: Path = Path("/proc")) -> None:
+def claim_environment(*, stateless_http: bool | None = None, proc: Path = Path("/proc")) -> tuple[str, Path] | None:
     record_id = os.environ.pop("AGENTIHOOKS_OWNED_LAUNCH", "")
     raw_home = os.environ.pop("AGENTIHOOKS_OWNED_HOME", "")
     if not record_id:
-        return
+        return None
     home = Path(raw_home)
     if not raw_home or not home.is_absolute():
         raise ValueError("launch ticket needs an absolute durable home")
     claim_process(record_id, os.getpid(), home=home, proc=proc, stateless_http=stateless_http)
+    return record_id, home
+
+
+def prepare_job(
+    kind: str,
+    timeout_sec: int,
+    *,
+    home: Path,
+    proc: Path = Path("/proc"),
+    parent_pid: int | None = None,
+    scope: str = "",
+) -> str:
+    policy = POLICIES.get(kind)
+    if policy is None or policy.resource != "process":
+        raise ValueError(f"unregistered process kind: {kind}")
+    if not all((policy.owner, policy.liveness, policy.graceful, policy.forced)) or type(timeout_sec) is not int:
+        raise ValueError("incomplete job ownership")
+    launcher = identity(os.getpid() if parent_pid is None else parent_pid, proc)
+    try:
+        uptime = float((proc / "uptime").read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        uptime = float("nan")
+    owner = (
+        {
+            "kind": "execution",
+            "boot_id": launcher["boot_id"],
+            "launcher": launcher,
+            "deadline": uptime + max(1, timeout_sec),
+        }
+        if launcher is not None and math.isfinite(uptime) and uptime >= 0
+        else None
+    )
+    record_id = uuid4().hex
+    atomic(
+        record_path(home, record_id),
+        {
+            "id": record_id,
+            "kind": kind,
+            "identity": None,
+            "owner": owner,
+            "created_at": time.time(),
+            "scope": scope,
+            "protected": policy.protected,
+            "phase": "pending",
+        },
+    )
+    return record_id
+
+
+def record_reaped(record_id: str, pid: int, status: int, *, home: Path) -> None:
+    path = record_path(home, record_id)
+    with (home / "owned-launches.lock").open("a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        record = _read_record(path, record_id)
+        target = record.get("identity")
+        if (
+            type(pid) is not int
+            or pid <= 0
+            or target is not None
+            and (not valid_identity(target) or target["pid"] != pid)
+        ):
+            raise ValueError("reaped child identity differs")
+        record.update(
+            phase="reaped", reaped_pid=pid, outcome=f"reaped with exit code {os.waitstatus_to_exitcode(status)}"
+        )
+        atomic(path, record)
+
+
+def record_outcome(record_id: str, pid: int, outcome: str, *, home: Path, proc: Path = Path("/proc")) -> None:
+    path = record_path(home, record_id)
+    with (home / "owned-launches.lock").open("a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        record = _read_record(path, record_id)
+        current = identity(pid, proc)
+        if current is None or current != record.get("identity"):
+            raise ValueError("result publisher does not own the recorded worker")
+        record["outcome"] = outcome
+        atomic(path, record)
+
+
+def _read_record(path: Path, record_id: str) -> dict[str, Any]:
+    if path.is_symlink():
+        raise ValueError("launch ticket is a symbolic link")
+    value = json.loads(path.read_text())
+    if not isinstance(value, dict):
+        raise ValueError("invalid launch ticket")
+    record = cast(dict[str, Any], value)
+    if record.get("id") != record_id:
+        raise ValueError("invalid launch ticket identity")
+    return record

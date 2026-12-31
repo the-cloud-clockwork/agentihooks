@@ -23,8 +23,23 @@ from hooks.proc import find
 __all__ = ["POLICIES", "approve_audit", "publish_clients", "read_records", "record_process", "sweep_owned"]
 
 
-def observation(value: Any, proc: Path) -> str:
+def observation(value: Any, proc: Path, *, uptime: float | None = None) -> str:
     owner = cast(dict[str, Any], value) if isinstance(value, dict) else {}
+    if owner.get("kind") == "execution":
+        launcher, deadline = owner.get("launcher"), owner.get("deadline")
+        if (
+            not valid_identity(launcher)
+            or owner.get("boot_id") != launcher["boot_id"]
+            or boot_id(proc) != launcher["boot_id"]
+            or not isinstance(deadline, (int, float))
+            or isinstance(deadline, bool)
+            or not math.isfinite(deadline)
+            or uptime is None
+            or not math.isfinite(uptime)
+            or uptime < 0
+        ):
+            return "unknown"
+        return "alive" if uptime < deadline else "gone"
     if owner.get("kind") == "directory":
         path, device, inode = owner.get("path"), owner.get("device"), owner.get("inode")
         if (
@@ -100,6 +115,16 @@ def fingerprint(record: dict[str, Any]) -> str:
 
 def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tuple[bool, str]:
     policy = POLICIES.get(record.get("kind", ""))
+    if (
+        not record.get("error")
+        and policy is not None
+        and policy.resource == "process"
+        and record.get("phase") == "reaped"
+        and type(record.get("reaped_pid")) is int
+        and record["reaped_pid"] > 0
+        and isinstance(record.get("outcome"), str)
+    ):
+        return False, "resource gone"
     if record.get("error") or not valid_identity(record.get("identity")):
         return False, "unproven launch identity"
     if policy is None or policy.resource != "process":
@@ -115,7 +140,7 @@ def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tu
         return False, "resource gone" if status == "gone" else "resource identity uncertain"
     if record.get("protected"):
         return False, "operator or protected service"
-    owner = observation(record.get("owner"), proc)
+    owner = observation(record.get("owner"), proc, uptime=snap.uptime)
     if owner != "gone":
         return False, "owner alive" if owner == "alive" else "owner uncertain"
     if protected_agent(target["pid"], snap, proc):
@@ -226,6 +251,7 @@ def plan_record(record: dict[str, Any], snap: Snapshot, home: Path, act: bool, p
         "kind": record.get("kind"),
         "identity": record.get("identity"),
         "owner": record.get("owner"),
+        "outcome": record.get("outcome", ""),
     }
     try:
         candidate, row["reason"] = reason(record, snap, home, proc)
@@ -241,7 +267,9 @@ def plan_record(record: dict[str, Any], snap: Snapshot, home: Path, act: bool, p
 
 def retire_record(record: dict[str, Any], home: Path, proc: Path, audit_id: str) -> None:
     try:
-        if observation(record["identity"], proc) == "gone":
+        if observation(record["identity"], proc) == "gone" or (
+            record.get("phase") == "reaped" and record["identity"] is None
+        ):
             record_path(home, record["id"]).unlink(missing_ok=True)
             (home / "owned-clients" / f"{record['id']}.json").unlink(missing_ok=True)
     except OSError as exc:
