@@ -1709,8 +1709,6 @@ def test_the_expert_room_check_fails_once_waiting_priority_opens_or_never_releas
 
     check = fresh_proof.CHECKS["expert-room-hold"]
     assert check()
-    with patch.object(Admission, "_expert_hold", return_value="room held for an expert"):
-        assert check()
     with patch.object(Admission, "_full", return_value="full"):
         assert not check()
     with patch.object(expert_lineage, "waiting", return_value=[SimpleNamespace(id="expert-1")]):

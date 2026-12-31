@@ -2155,7 +2155,7 @@ def expert_room_hold() -> bool:
     unread = cast(Any, SimpleNamespace())
     admission = cast(Any, Admission(cast(Any, store), unread, unread, lambda: now[0]))
 
-    def refusal(room: int, lineages: list[Any]) -> str:
+    def refusal(lineages: list[Any]) -> str:
         def waiting(_listed: agent_lists.Listed | None = None) -> dict[str, list[tuple[str, str]]]:
             return {"probe": [("probe", row.id) for row in expert_lineage.waiting(store, "probe", [])]}
 
@@ -2163,17 +2163,16 @@ def expert_room_hold() -> bool:
             patch.object(registry, "show", return_value={"max_agents": 48, "excluded": []}),
             patch.object(expert_lineage, "running", return_value=lineages),
             patch.object(Admission, "_expert_waiting", side_effect=waiting),
-            patch.object(Admission, "_expert_room", return_value=room),
         ):
             return admission._full("probe", 47)
 
     waiting = [SimpleNamespace(id="expert-1")]
-    kept = all(not refusal(room, waiting) for room in (1, 13, 26, 1))
-    released = not refusal(1, [])
+    kept = not refusal(waiting)
+    released = not refusal([])
     now[0] += expert_lineage.HOLD_MS
-    after_hold = not refusal(26, waiting)
+    after_hold = not refusal(waiting)
     now[0] += expert_lineage.OPEN_MS
-    return kept and released and after_hold and not refusal(1, waiting)
+    return kept and released and after_hold and not refusal(waiting)
 
 
 def inbox_every_hive() -> bool:

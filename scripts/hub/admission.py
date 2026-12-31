@@ -905,27 +905,6 @@ class Admission:
             return f"{live} of {cap} agents on the hive{kept}"
         return result.reason
 
-    def _expert_hold(self, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
-        return ""
-
-    def _expert_room(self, hive: str) -> int | None:
-        """The room an expert launch reads on the hive; None without a fresh headroom reading."""
-        from scripts.hive.launch import loaded_hives
-
-        found = next((each for each in loaded_hives(self.store) if each["id"] == hive), None)
-        return None if found is None else self._room_for_expert(found)
-
-    def _room_for_expert(self, hive: dict[str, Any]) -> int | None:
-        """The room an expert launch reads on that loaded hive; None without a fresh headroom reading."""
-        from scripts.hive import headroom, placement
-        from scripts.swarm import expert_launch
-        from scripts.swarm import lease as swarm_lease
-
-        if headroom.read(self.store.redis, hive["id"], swarm_lease.now_ms(self.store)) is None:
-            return None
-        room: int = hive[placement.FIRST_ROOM if placement.first(expert_launch.LANE, hive) else "room"]
-        return room
-
     def _claim(
         self,
         slug: str,
