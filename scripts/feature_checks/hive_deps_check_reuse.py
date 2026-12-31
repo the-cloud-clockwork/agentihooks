@@ -1,5 +1,6 @@
 import json
 import sys
+from math import isclose
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
@@ -36,4 +37,4 @@ def holds() -> bool:
                 if cast(Any, config)._deps() != ["healthy"]:
                     return False
             stamp = json.loads((root / "deps.stamp").read_text())
-            return calls == ["healthy", "failing", "failing"] and stamp["ok_at"] == 100_000.0
+            return calls == ["healthy", "failing", "failing"] and isclose(stamp["ok_at"], 100_000.0)

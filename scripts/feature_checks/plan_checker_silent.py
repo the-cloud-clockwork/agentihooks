@@ -1,3 +1,4 @@
+from math import isclose
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -36,7 +37,7 @@ def _retry(probability: float) -> bool:
             if build.plan_areas(folder, who, (), state) != (trace_plan.UNCHECKED, []):
                 return False
         record, blocked = trace_plan.run(folder, state, object(), who, "enforce", home=folder, now_ms=3)
-        expected = trace_plan.PASS if probability == 0.9 else trace_plan.FAIL
+        expected = trace_plan.PASS if isclose(probability, 0.9) else trace_plan.FAIL
         return (
             calls[0] == 3
             and record["verdict"] == expected
