@@ -721,6 +721,34 @@ def test_a_lane_spoke_takes_a_refused_offer_once_its_lane_may_run_an_open_harnes
     bus.close()
 
 
+@pytest.mark.feature("idle-lane-spoke-names-its-reason")
+def test_a_lane_spoke_logs_a_new_reason_for_taking_no_offer_once_with_the_harness_it_may_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    closed = capacity.Account("claude", "claude-a", "CLOSED", 0, None, 4, 0)
+    rows = [closed]
+    queues = {"eng": Circulating(replace(offer(), data={**offer().data, "quota": {"requires_harness": "claude"}}))}
+    store, bus, held = lane_spokes(rows, queues)
+    kept = held["rig", "eng"]
+    told = "hive spoke for swarm rig lane eng, which may run any harness, takes no offer: "
+
+    def lines() -> list[str]:
+        lanes.run_once(store, bus, Mock(), "hive-a", ("eng",), 0, held)
+        return [line.removeprefix(told) for line in capsys.readouterr().err.splitlines()]
+
+    assert [lines(), lines()] == [["no account is open"], []]
+    rows.append(capacity.Account("codex", "codex-a", "OPEN", 0, None, 90, 6))
+    assert [lines(), lines()] == [["no open account for the offer"], []]
+    waiting, queues["eng"].waiting = queues["eng"].waiting, []
+    assert lines() == []
+    queues["eng"].waiting = waiting
+    assert lines() == []
+    kept.config = replace(kept.config, fit=lambda _event: False)
+    assert [lines(), lines()] == [["the offer does not fit this hive now"], []]
+    kept.measure = lambda: None
+    assert [lines(), lines()] == [["no room (missing telemetry: no fresh headroom reading)"], []]
+
+
 @pytest.mark.feature("kept-lane-spoke-reads-lane-settings")
 @pytest.mark.parametrize("renewed", [True, False])
 def test_the_kept_spoke_check_passes_only_while_kept_spokes_read_the_lane_settings(
