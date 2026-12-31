@@ -45,6 +45,7 @@ def test_the_list_change_check_refuses_a_server_that_tells_a_client_with_every_r
     assert mcp_list_change.probe(tmp_path) is False
 
 
+@pytest.mark.feature("mcp-layer-lifespan")
 @pytest.mark.parametrize("leaving", [None, RuntimeError, asyncio.CancelledError])
 async def test_the_client_of_the_list_change_check_is_ended_and_waited_for_off_the_event_loop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, leaving: type[BaseException] | None
