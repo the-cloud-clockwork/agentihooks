@@ -1,0 +1,12 @@
+{
+  "id": "ledger-load-request-metrics",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/promo-52930709990-1",
+  "behaviour": "Ledger load evidence retains authenticated server request timing summaries after its measurement window and supports older revisions without the metrics endpoint.",
+  "seam": "The write service metrics probe and load gate evidence collection",
+  "tests": [
+    "tests/ledger_load/test_gate.py::test_the_load_retains_request_steps_after_the_measured_window",
+    "tests/ledger_load/test_gate.py::test_request_metrics_supports_older_bases_without_hiding_other_failures",
+    "tests/swarm_ledger/test_api_service_routes.py::test_the_writer_metrics_probe_preserves_authentication"
+  ]
+}

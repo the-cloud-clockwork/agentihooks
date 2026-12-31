@@ -507,8 +507,13 @@ class Front(ResourceClient):
 
 def request_metrics(port: int, token: str) -> dict[str, Any]:
     request = urllib.request.Request(f"http://127.0.0.1:{port}/api/v1/metrics", headers={"X-Ledger-Token": token})
-    with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
-        return json.loads(response.read())
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+            return json.loads(response.read())
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+        return {}
 
 
 def load(write_port: int, read_port: int, token: str, pids: list[int], seconds: float) -> dict:
@@ -541,11 +546,13 @@ def load(write_port: int, read_port: int, token: str, pids: list[int], seconds: 
         thread.start()
     for thread in threads:
         thread.join()
-    results["request_metrics"] = {
-        "writer": request_metrics(write_port, token),
-        "reader": request_metrics(read_port, token),
+    return {
+        **results,
+        "request_metrics": {
+            "writer": request_metrics(write_port, token),
+            "reader": request_metrics(read_port, token),
+        },
     }
-    return results
 
 
 def run(folder: Path) -> tuple[list[str], float | None]:
