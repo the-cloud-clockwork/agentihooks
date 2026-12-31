@@ -4,6 +4,8 @@ import json
 import os
 import pickle
 import signal
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -158,3 +160,19 @@ def test_fresh_worker_claims_before_calling_the_job_and_records_its_result(
         signal.alarm(0)
     assert exited.value.code == 0
     assert owned.read_records(home)[0]["outcome"] == "completed"
+
+
+@pytest.mark.feature("owned-resource-provenance")
+def test_hook_ownership_import_survives_a_platform_without_fcntl() -> None:
+    code = """
+import builtins
+original = builtins.__import__
+def without_fcntl(name, *args, **kwargs):
+    if name == "fcntl":
+        raise ModuleNotFoundError(name)
+    return original(name, *args, **kwargs)
+builtins.__import__ = without_fcntl
+import hooks._async
+"""
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=10, check=False)
+    assert result.returncode == 0, result.stderr
