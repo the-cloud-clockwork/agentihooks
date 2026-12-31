@@ -17,13 +17,17 @@ RULE = "feature-probe"
 REFUSED = f"unmapped rule: ['{RULE}']"
 
 
-def _commit(root: Path, files: dict[str, str]) -> None:
+def _git(root: Path, *words: str) -> None:
     settings = [part for setting in SETTINGS for part in ("-c", setting)]
+    subprocess.run(["git", *settings, "-C", str(root), *words], check=True, capture_output=True, timeout=30)
+
+
+def _commit(root: Path, files: dict[str, str]) -> None:
     for name, text in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text)
-    for words in (["add", "."], ["commit", "-q", "-m", "probe"]):
-        subprocess.run(["git", *settings, "-C", str(root), *words], check=True, capture_output=True, timeout=30)
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "probe")
 
 
 def verdict(owned: bool) -> str:
@@ -34,9 +38,10 @@ def verdict(owned: bool) -> str:
     entry = {**ENTRY, "semgrep_rule": RULE} if owned else ENTRY
     with TemporaryDirectory() as folder, patch.object(ci_prepush, "_redis", return_value=None):
         root = Path(folder) / "repo"
-        subprocess.run(["git", "init", "-q", "-b", "base", str(root)], check=True, capture_output=True, timeout=30)
+        root.mkdir()
+        _git(root, "init", "-q", "-b", "base")
         _commit(root, {ci_prepush.FEATURE_GRADER: "", ci_prepush.FEATURE_MAP: json.dumps({"features": [ENTRY]})})
-        subprocess.run(["git", "-C", str(root), "switch", "-q", "-c", "new"], check=True, capture_output=True)
+        _git(root, "switch", "-q", "-c", "new")
         rule = {".semgrep/features/probe.yml": f"rules:\n  - id: {RULE}\n"}
         _commit(root, {**rule, ci_prepush.FEATURE_MAP: json.dumps({"features": [entry]})})
         step = dict(ci_prepush.plan(root, "base", Path(folder))).get("feature rule ownership")
