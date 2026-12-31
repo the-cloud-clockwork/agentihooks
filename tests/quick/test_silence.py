@@ -143,8 +143,13 @@ def test_a_member_inside_a_tool_call_or_one_the_operator_talks_to_is_never_unres
     assert _state(folder, late, Panes(state="working")) == "busy"
     assert _state(folder, late, Panes(state="blocked")) == "unresponsive"
     assert _state(folder, late, Panes(state="idle")) == "unresponsive"
-    silence.keep(folder, "eng-1", "done", NOW + 2, "call-1")
+    assert _state(folder, late) == "busy"
+    assert "eng-1: inside a tool call, no response for 299 minutes" in silence.lines(folder, NOW + late)
+    silence.keep(folder, "eng-1", "seen", NOW + 2)
+    assert _state(folder, late, Panes(state="working")) == "busy"
+    silence.keep(folder, "eng-1", "done", NOW + 3, "call-1")
     assert _state(folder, late, Panes(state="working")) == "unresponsive"
+    assert _state(folder, late) == "unresponsive"
 
 
 @pytest.mark.feature("quick-silent-member-replaced")
@@ -174,14 +179,19 @@ def test_code_writes_a_valid_handoff_for_a_silent_member_and_keeps_one_it_wrote_
     reading = silence.measure(folder, _engineer(folder), NOW + 2 * HOUR, Panes())
     text = silence.handoff(folder, reading, NOW + 2 * HOUR)
     assert check.problems(text, handoff.resolver(folder)) == []
-    assert "gave no sign of life for 119 minutes while a room message waits for it" in text
-    assert "- 1 of 2 stages of the plan are ticked; hypothesis" in text and "- seat:eng-1" in text
+    assert "gave no response for 119 minutes while a room message waits for it" in text
+    assert "- hypothesis: 1 of 2 stages of the plan are ticked" in text and "- seat:eng-1" in text
+    assert "120 minutes before code replaced it" in text
     assert paths.handoff(folder, "eng-1").read_text() == text
     paths.handoff(folder, "eng-1").write_text("its own handoff")
     os.utime(paths.handoff(folder, "eng-1"), (NOW + 30, NOW + 30))
     assert silence.handoff(folder, reading, NOW + 2 * HOUR) == "its own handoff"
     os.utime(paths.handoff(folder, "eng-1"), (NOW - 30, NOW - 30))
     assert silence.handoff(folder, reading, NOW + 2 * HOUR) == text
+    paths.handoff(folder, "eng-1").write_text("its own handoff")
+    os.utime(paths.handoff(folder, "eng-1"), (NOW - 30, NOW - 30))
+    paths.opening(folder, "eng-1").unlink()
+    assert silence.handoff(folder, reading, NOW + 2 * HOUR) == "its own handoff"
 
 
 @pytest.mark.feature("quick-silent-member-replaced")
@@ -201,10 +211,15 @@ def test_a_silent_member_is_replaced_in_place_once_and_the_master_is_told(folder
     assert check.problems(paths.handoff(folder, "eng-1").read_text(), handoff.resolver(folder)) == []
     told = [line["text"] for line in room.unread(folder, "master")]
     assert told == [
-        "eng-1 gave no sign of life for 120 minutes while a room message waits for it, and code replaced it in "
-        "place on its pane with its handoff: started."
+        "eng-1 gave no response for 120 minutes while a room message waits for it, its last sign of life 120 "
+        "minutes ago, and code replaced it in place on its pane with its handoff: started."
     ]
-    assert silence.replace(folder, _engineer(folder), Panes(), late + HOUR + 1, force) == "replaced-started"
+    assert not (paths.seat_dir(folder, "eng-1") / "seen.at").exists()
+    assert silence.replace(folder, _engineer(folder), Panes(), late + 9 * HOUR, force) == ""
+    silence.keep(folder, "eng-1", "typed", late + 9 * HOUR)
+    assert silence.replace(folder, _engineer(folder), Panes(), late + 10 * HOUR, force) == ""
+    assert silence.replace(folder, _engineer(folder), Panes(), late + 10 * HOUR + 1, force) == "replaced-started"
+    assert forced == ["eng-1", "eng-1"]
 
 
 @pytest.mark.feature("quick-silent-member-replaced")
@@ -249,6 +264,15 @@ def test_the_five_minute_check_replaces_the_silent_member_through_the_forced_rel
     assert tick.checks(dict(os.environ), Panes(), NOW + 2 * HOUR + 300)[-1]["seat"] == "master"
     assert len(calls) == 1
 
+    def fails(quick: Path, seat: str, environ: Any, **kept: Any) -> str:
+        raise OSError("herdr is gone")
+
+    monkeypatch.setattr(launch, "force", fails)
+    silence.keep(folder, "eng-1", "typed", NOW + 4 * HOUR)
+    failed = tick.checks(dict(os.environ), Panes(), NOW + 6 * HOUR)
+    assert [row["outcome"] for row in failed if row["seat"] == "eng-1"] == ["replace-failed-OSError"]
+    assert failed[-1]["seat"] == "master"
+
 
 @pytest.mark.feature("quick-silent-member-replaced")
 def test_each_firing_is_followed_by_what_code_measured_of_the_crew(
@@ -262,9 +286,9 @@ def test_each_firing_is_followed_by_what_code_measured_of_the_crew(
     )
     silent = silence.lines(folder, NOW + 601 + HOUR)
     assert silent == (
-        "Crew, measured by code:\n- eng-1: UNRESPONSIVE, no sign of life for 70 minutes while a room message waits "
-        "for it; the five minute check replaces it in place with its handoff, unless the operator talks to it or it "
-        "works on a long command."
+        "Crew, measured by code:\n- eng-1: UNRESPONSIVE, no response for 60 minutes while a room message waits for "
+        "it, last sign of life 70 minutes ago; the five minute check replaces it in place with its handoff, unless "
+        "the operator talks to it or it works on a long command."
     )
     assert root_cron.following(folder, NOW + 601 + HOUR) == f"{root_cron.lines(folder)}\n{silent}"
     monkeypatch.setenv("HERDR_PANE_ID", live_swarm.MASTER_PANE)
@@ -285,6 +309,8 @@ def test_the_hooks_keep_the_signs_of_life_of_a_quick_member_and_of_nobody_else(
         monkeypatch.setenv(key, value)
     hook_manager._quick_grace("worked", {"session_id": "s1", "tool_use_id": "call-1"})
     assert seen.exists() and list(paths.read_object(seen.with_name("tools.json"))) == ["call-1"]
+    hook_manager._quick_grace("answered", {"session_id": "s1", "agent_id": "sub-1"})
+    assert list(paths.read_object(seen.with_name("tools.json"))) == ["call-1"]
     hook_manager._quick_grace("done", {"session_id": "s1", "tool_use_id": "call-1"})
     assert not seen.with_name("tools.json").exists()
     assert not list(folder.glob("seats/*/done.at"))

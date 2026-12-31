@@ -297,7 +297,11 @@ def checks(environ: Mapping[str, str], herdr: Herdr | None = None, now: float | 
         if swarm is None or master is None:
             continue
         for seat in silence.crew(swarm):
-            if replaced := silence.replace(folder, seat, live, at, force):
+            try:
+                replaced = silence.replace(folder, seat, live, at, force)
+            except (OSError, subprocess.SubprocessError, herdr_host.HerdrError) as error:
+                replaced = f"replace-failed-{type(error).__name__}"
+            if replaced:
                 rows.append({"folder": str(folder), "seat": seat.seat, "outcome": replaced})
         for text in limits.notices(str(folder), datetime.fromtimestamp(at, UTC)):
             room.post(folder, "time-limits", MASTER, text, int(at))

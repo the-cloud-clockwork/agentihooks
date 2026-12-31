@@ -1287,7 +1287,6 @@ def _scheduled_prompt(payload: dict[str, Any]) -> None:
 
     record(payload)
     session_crons.record(payload)
-    _quick_grace("done", payload)
 
 
 def _operator_mode(payload: dict, typed: bool) -> None:
@@ -2028,6 +2027,7 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
     _trace_session_id = payload.get("session_id", "")
     _operator_words(payload)
     _scheduled_prompt(payload)
+    _quick_grace("done", payload)
     _swarm_after_tool(payload)
     _fresh_receipt_retry(payload)
     _conditions = None

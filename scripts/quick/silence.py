@@ -18,25 +18,26 @@ from scripts.quick.layout import MASTER
 HOUR_S = 3600
 SEEN, TOOLS, REPLACED = "seen.at", "tools.json", "replaced.at"
 WORKED, DONE = "worked", "done"
+CLOSES = ("typed", "answered")
 READY = ("idle", "done")
 RESPONSIVE, IDLE, UNRESPONSIVE = "responsive", "idle", "unresponsive"
 BUSY, OPERATOR, UNKNOWN = "busy", "operator", "unknown"
 SENDER = "root-cron"
 REPLACEMENT = (
-    "{seat} gave no sign of life for {minutes} minutes while {waits}, and code replaced it in place on its pane with "
-    "its handoff: {outcome}."
+    "{seat} gave no response for {minutes} minutes while {waits}, its last sign of life {quiet} minutes ago, and code "
+    "replaced it in place on its pane with its handoff: {outcome}."
 )
 HANDOFF = """# Handoff v2
 ## Intent
-Continue the plan of seat {seat} of this quick swarm. Code wrote this handoff: the agent before you gave no sign of life for {minutes} minutes while {waits}, and was replaced in place on its pane.
+Continue the plan of seat {seat} of this quick swarm. Code wrote this handoff: the agent before you gave no response for {minutes} minutes while {waits}, and was replaced in place on its pane.
 ## Done
-- {done} of {total} stages of the plan are ticked; hypothesis, the agent that ticked them confirmed none before it went silent.
+- hypothesis: {done} of {total} stages of the plan are ticked, and the agent that ticked them went silent before it confirmed them.
 ## Stopped at
-Its last sign of life was at {seen} UTC. Code replaced it at {now} UTC.
+Its last sign of life was at {seen} UTC, {quiet} minutes before code replaced it at {now} UTC.
 ## Decisions and promises
-None
+Unknown: the silent agent put none on record here, so read its notes for them.
 ## Next
-- Read the plan, the notes and the learned notes of this seat, then tell the master what you found and continue at the first open stage: {upcoming}
+- Read the plan, the notes and the learned notes of this seat, tell the master what you found, then continue at the first open stage of the plan.
 ## Read first
 - seat:{seat}
 <!-- handoff complete -->
@@ -88,20 +89,29 @@ def _open(folder: Path, seat: str) -> dict[str, Any]:
 
 def keep(folder: Path, seat: str, moment: str, now: float, call: str = "") -> None:
     """Keep a sign of life of the seat. A tool call that began stands as open until it returns; a prompt or the end of
-    the turn closes every one."""
+    the seat's own turn closes every one; any other moment, a sub agent's end among them, is a sign of life only."""
     target = _file(folder, seat, SEEN)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(str(now))
-    standing = _open(folder, seat) if moment in (WORKED, DONE) else {}
-    if moment == WORKED:
-        standing[call or "call"] = now
+    if moment in CLOSES:
+        standing: dict[str, Any] = {}
     else:
-        standing.pop(call, None)
+        standing = _open(folder, seat)
+        if moment == WORKED:
+            standing[call or "call"] = now
+        elif moment == DONE:
+            standing.pop(call, None)
     tools = _file(folder, seat, TOOLS)
     if standing:
         tools.write_text(json.dumps(standing))
     else:
         tools.unlink(missing_ok=True)
+
+
+def forget(folder: Path, seat: str) -> None:
+    """Drop the signs of life of the seat's last occupant, so its successor is measured from its own first one."""
+    for name in (SEEN, TOOLS):
+        _file(folder, seat, name).unlink(missing_ok=True)
 
 
 def seen(folder: Path, seat: str) -> float:
@@ -120,9 +130,10 @@ def _waiting(folder: Path, seat: str, alive: float) -> tuple[float, str]:
 
 
 def measure(folder: Path, seat: registry.Seat, now: float, panes: Panes | None = None) -> Reading:
-    """The reading of one crew member. Without ``panes`` it is read from the seat's files alone; with them a turn that
-    never ended waits too, and the operator's text and an open tool call of a working agent are seen. A member that
-    never gave a sign of life is unknown: the hour starts at one, never at a seat that was only launched."""
+    """The reading of one crew member. Without ``panes`` it is read from the seat's files alone, where an open tool
+    call reads as busy; with them a turn that never ended waits too, the operator's text is seen and only a working
+    agent's open tool call reads as busy. A member that never gave a sign of life is unknown: the hour starts at one,
+    never at a seat that was only launched."""
     alive = seen(folder, seat.seat)
     if not alive:
         return Reading(seat.seat, UNKNOWN, 0.0, 0.0, "")
@@ -131,17 +142,18 @@ def measure(folder: Path, seat: registry.Seat, now: float, panes: Panes | None =
     if panes and status not in (*READY, "unknown") and not since:
         since, waits = alive, "its turn never ended"
     started = max(alive, since)
+    inside = bool(_open(folder, seat.seat))
     if not since:
         state = IDLE
     elif now - started <= HOUR_S:
         state = RESPONSIVE
     elif panes is None:
-        state = UNRESPONSIVE
+        state = BUSY if inside else UNRESPONSIVE
     elif panes.bare(seat.pane_id) is not False or status == "unknown":
         state = UNKNOWN
     elif panes.typed(seat.pane_id):
         state = OPERATOR
-    elif status == "working" and _open(folder, seat.seat):
+    elif status == "working" and inside:
         state = BUSY
     else:
         state = UNRESPONSIVE
@@ -162,34 +174,40 @@ def _clock(at: float) -> str:
 
 
 def handoff(folder: Path, reading: Reading, now: float) -> str:
-    """The handoff code writes for a member that went silent, unless it left one of its own since its launch; the
-    text the successor opens with."""
+    """The handoff the successor of a silent member opens with: the one the member wrote itself since its launch, or
+    with no launch on record, else one code writes from the seat's plan."""
     target = paths.handoff(folder, reading.seat)
-    try:
-        own = target.stat().st_mtime > paths.opening(folder, reading.seat).stat().st_mtime
-    except OSError:
-        own = False
-    if own:
-        return target.read_text()
-    done, total, upcoming = seeds.plan_state(paths.read_text(paths.plan(folder, reading.seat)))
+    if target.exists():
+        try:
+            launched = paths.opening(folder, reading.seat).stat().st_mtime
+        except OSError:
+            return target.read_text()
+        if target.stat().st_mtime >= launched:
+            return target.read_text()
+    done, total, _ = seeds.plan_state(paths.read_text(paths.plan(folder, reading.seat)))
     text = HANDOFF.format(
         seat=reading.seat,
-        minutes=int((now - reading.since) // 60),
+        minutes=_minutes(now, reading.since),
+        quiet=_minutes(now, reading.seen),
         waits=reading.waits,
         done=done,
         total=total,
         seen=_clock(reading.seen),
         now=_clock(now),
-        upcoming="see the plan" if total else "the seat has no plan yet",
     )
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text)
     return text
 
 
+def _minutes(now: float, since: float) -> int:
+    return int((now - since) // 60)
+
+
 def replace(folder: Path, seat: registry.Seat, panes: Panes, now: float, force: Force) -> str:
-    """Replace a crew member in place when it is measured unresponsive, once: its successor has an hour of its own.
-    The outcome, empty when nothing was done."""
+    """Replace a crew member in place when it is measured unresponsive, once: the signs of life of the replaced member
+    are dropped, so its successor is measured only from its own first one, and no second replacement comes within the
+    hour. The outcome, empty when nothing was done."""
     stamp = _file(folder, seat.seat, REPLACED)
     if now - _number(stamp) <= HOUR_S:
         return ""
@@ -198,9 +216,15 @@ def replace(folder: Path, seat: registry.Seat, panes: Panes, now: float, force: 
         return ""
     handoff(folder, reading, now)
     stamp.write_text(str(now))
+    forget(folder, seat.seat)
     outcome = force(folder, seat.seat)
-    minutes = int((now - reading.since) // 60)
-    told = REPLACEMENT.format(seat=seat.seat, minutes=minutes, waits=reading.waits, outcome=outcome)
+    told = REPLACEMENT.format(
+        seat=seat.seat,
+        minutes=_minutes(now, reading.since),
+        quiet=_minutes(now, reading.seen),
+        waits=reading.waits,
+        outcome=outcome,
+    )
     room.post(folder, SENDER, MASTER, told, int(now))
     return f"replaced-{outcome}"
 
@@ -216,7 +240,7 @@ def lines(folder: Path, now: float | None = None) -> str:
 
 
 def _line(folder: Path, reading: Reading, now: float) -> str:
-    quiet = int((now - reading.seen) // 60)
+    quiet = _minutes(now, reading.seen)
     replaced = _number(_file(folder, reading.seat, REPLACED))
     again = f"; replaced in place at {_clock(replaced)} UTC" if replaced else ""
     if reading.state == UNKNOWN:
@@ -225,8 +249,10 @@ def _line(folder: Path, reading: Reading, now: float) -> str:
         return f"- {reading.seat}: last sign of life {quiet} minutes ago, nothing waits for it{again}."
     if reading.state == RESPONSIVE:
         return f"- {reading.seat}: last sign of life {quiet} minutes ago, {reading.waits}{again}."
+    silent = f"no response for {_minutes(now, reading.since)} minutes while {reading.waits}, last sign of life {quiet}"
+    if reading.state == BUSY:
+        return f"- {reading.seat}: inside a tool call, {silent} minutes ago; it is not replaced{again}."
     return (
-        f"- {reading.seat}: UNRESPONSIVE, no sign of life for {quiet} minutes while {reading.waits}; the five minute "
-        "check replaces it in place with its handoff, unless the operator talks to it or it works on a long "
-        f"command{again}."
+        f"- {reading.seat}: UNRESPONSIVE, {silent} minutes ago; the five minute check replaces it in place with its "
+        f"handoff, unless the operator talks to it or it works on a long command{again}."
     )

@@ -48,12 +48,16 @@ def grace(moment: str, payload: Mapping[str, Any]) -> None:
 
 def life(moment: str, payload: Mapping[str, Any]) -> None:
     """Keep a sign of life of the quick swarm member whose session ran this hook event, and whether a tool call of it
-    began or returned: the silent hour of a crew member is measured from these."""
+    began or returned: the silent hour of a crew member is measured from these. The end of a sub agent is a sign of
+    life and closes no tool call of its parent."""
     from scripts.quick import member, silence
 
     found = member.find(os.environ)
-    if found is not None:
-        silence.keep(found.folder, found.seat.seat, moment, time.time(), str(payload.get("tool_use_id") or ""))
+    if found is None:
+        return
+    ended = payload.get("agent_id") and moment in silence.CLOSES
+    call = str(payload.get("tool_use_id") or "")
+    silence.keep(found.folder, found.seat.seat, "seen" if ended else moment, time.time(), call)
 
 
 def _typed_to(payload: Mapping[str, Any]) -> str:
