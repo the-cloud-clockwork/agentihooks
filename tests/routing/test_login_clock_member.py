@@ -9,7 +9,7 @@ from scripts import master_claude_login as login
 from scripts.events import config, factory, memory
 from scripts.events.config import BusConfig
 from scripts.events.record_names import LOGIN_BUCKET, bucket_of
-from scripts.hive import auth, machine, registry
+from scripts.hive import auth, hive_state, machine, registry
 from scripts.hub import slots
 from scripts.routing import login_clock
 from scripts.routing import login_clock_holders as holders
@@ -63,6 +63,7 @@ class Fleet:
         ]
 
     def beat(self, hive: str, report: dict[str, int] | None = None) -> None:
+        hive_state.indexed(self.hub, hive, True)
         registry.beat(self.hub, hive, {"heartbeat_at": registry.wall_ms(), "slots": []})
         self.hub.set(f"{registry.key(hive)}:sessions", json.dumps(report or {}))
 
@@ -128,6 +129,7 @@ def test_a_silent_member_or_hive_protects_every_slot_and_an_old_host_name_none(
     if member:
         auth.mint(fleet.hub, "silent")
     if hive:
+        hive_state.indexed(fleet.hub, "stopped", True)
         registry.beat(fleet.hub, "stopped", {"heartbeat_at": 1, "slots": []})
     assert set(holders.snapshot().protected) == ({1, 2} if member or hive else {2})
 
