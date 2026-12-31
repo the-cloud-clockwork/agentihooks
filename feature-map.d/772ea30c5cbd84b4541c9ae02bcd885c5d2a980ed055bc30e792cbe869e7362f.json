@@ -60,6 +60,10 @@
     "tests/codex_session/test_ownership.py::test_failed_inbox_ticket_stops_the_server_and_finishes_its_execution",
     "tests/codex_session/test_supervisor.py::test_a_launch_admits_one_server_binds_its_thread_and_opens_once",
     "tests/codex_session/test_supervisor.py::test_a_server_whose_socket_never_appears_is_never_connected",
-    "tests/codex_session/test_push_process.py::test_served_execution_runs_a_pump_that_resumes_and_delivers_then_retires"
+    "tests/codex_session/test_push_process.py::test_served_execution_runs_a_pump_that_resumes_and_delivers_then_retires",
+    "tests/codex_session/test_owned_pane_order.py::test_original_dead_pane_evidence_is_saved_and_master_notified_before_close",
+    "tests/codex_session/test_owned_pane_order.py::test_failed_master_notice_keeps_the_pane_and_retries_before_closing",
+    "tests/codex_session/test_owned_pane_order.py::test_unowned_live_and_uncertain_panes_send_no_close_notice",
+    "tests/codex_session/test_owned_pane_order.py::test_dead_pane_notice_uses_strictly_redacted_original_evidence"
   ]
 }
