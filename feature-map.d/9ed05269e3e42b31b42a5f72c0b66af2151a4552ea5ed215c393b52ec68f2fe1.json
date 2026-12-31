@@ -1,0 +1,18 @@
+{
+  "id": "owned-install-folders",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-owned-process-collector",
+  "behaviour": "A rendered profile home is recorded when it is made. The sweep keeps one that is the newest of its profile, in use, just made, replaced or uncertain, names one unused for a day, removes it only when its kind is switched on, and reports homes without a record.",
+  "seam": "scripts.profiles.homes.fresh and hooks.lifecycle.owned_folders called by sweep_owned",
+  "tests": [
+    "tests/lifecycle/test_owned_folders.py::test_a_new_home_is_recorded_by_its_device_and_inode",
+    "tests/lifecycle/test_owned_folders.py::test_a_home_is_made_though_its_record_cannot_be_written",
+    "tests/lifecycle/test_owned_folders.py::test_an_unused_home_waits_a_day_and_stays_while_its_kind_is_off",
+    "tests/lifecycle/test_owned_folders.py::test_a_switched_on_kind_removes_the_home_logs_why_and_keeps_its_conversations",
+    "tests/lifecycle/test_owned_folders.py::test_a_home_somebody_may_use_is_kept",
+    "tests/lifecycle/test_owned_folders.py::test_an_older_process_that_cannot_be_read_does_not_hold_a_home",
+    "tests/lifecycle/test_owned_folders.py::test_a_home_used_again_starts_its_day_over",
+    "tests/lifecycle/test_owned_folders.py::test_a_launch_between_the_plan_and_the_removal_keeps_the_home",
+    "tests/lifecycle/test_owned_folders.py::test_a_home_without_a_record_is_reported_and_never_removed"
+  ]
+}
