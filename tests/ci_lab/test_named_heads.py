@@ -16,7 +16,7 @@ WHOLE: dict[str, Any] = {"class": "promotion", "lane": "dev", "conclusion": "fai
 
 
 def _engine(*grades: dict[str, Any]) -> Mock:
-    return Mock(grades_of=Mock(return_value=[*grades]))
+    return Mock(grades_of=Mock(return_value=[*grades]), client=Mock(hget=Mock(return_value=None)))
 
 
 @pytest.mark.feature("lab-gate-head-whole-grade-first")
@@ -40,6 +40,16 @@ def test_a_gate_head_without_a_whole_grade_is_held_for_one(grades: list[dict[str
     assert (held["lane"], held["ref"], held["since"]) == ("dev", "", 9)
     asked = held["request"]
     assert (asked["head"], asked["base"], asked["tier"], asked["gate"]) == (HEAD, BASE, Priority.PROMOTION, False)
+    engine.client.hdel.assert_not_called()
+
+
+@pytest.mark.feature("lab-gate-head-whole-grade-first")
+@pytest.mark.parametrize(("head", "left"), [(HEAD, 1), ("c" * 40, 0)], ids=["same-head", "newer-head"])
+def test_only_the_waiting_push_of_the_named_head_leaves(head: str, left: int) -> None:
+    engine = _engine()
+    engine.client.hget.return_value = json.dumps({"request": {"head": head}})
+    named_heads.hold(engine, GATE, 9)
+    assert engine.client.hdel.call_count == left
 
 
 @pytest.mark.feature("lab-gate-head-whole-grade-first")

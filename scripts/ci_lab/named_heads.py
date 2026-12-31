@@ -32,12 +32,16 @@ def _whole(grade: Mapping[str, Any]) -> bool:
 def hold(engine: Scheduler, request: GradeRequest, now_ms: int) -> list[str]:
     """Hold the head of a gate request for a whole grade on the dev lane, in place of the head an earlier gate run
     named, and return the line that tells so; none for another request, a head with no base yet or one that has its
-    whole grade."""
+    whole grade. The waiting push of the same head leaves the hash, since its other base would open a second grade."""
     if not request.gate or not request.base or any(_whole(grade) for grade in engine.grades_of(request.head)):
         return []
     named = replace(request, tier=Priority.PROMOTION, gate=False, asked_ms=0, named_base="")
     held = {"request": asdict(named), "lane": "dev", "ref": "", "since": now_ms}
     engine.client.hset(WAITING, field(request.repo), json.dumps(held))
+    push = f"{request.repo}|dev|{int(Priority.PROMOTION)}"
+    raw = engine.client.hget(WAITING, push)
+    if raw is not None and json.loads(raw)["request"]["head"] == request.head:
+        engine.client.hdel(WAITING, push)
     return [f"received {request.head} on dev, named by a gate run"]
 
 
