@@ -3,39 +3,44 @@ from types import SimpleNamespace
 
 import pytest
 
+from hooks import hook_manager
 from hooks.lifecycle import evict, guard
+from scripts.feature_checks.hive_reading_survives_dead_drive import windows_reads
 
 
 @pytest.mark.feature("hive-reading-survives-dead-drive")
-@pytest.mark.parametrize("operation", ["stat", "usage"])
-def test_optional_unreadable_disk_is_skipped_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], operation: str
+@pytest.mark.parametrize("free", [5, 120])
+def test_tool_call_and_eviction_never_access_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, free: int
 ) -> None:
-    windows = Path("/mnt/c")
-    original_is_dir = Path.is_dir
+    from hooks import common
+
+    warnings: list[str] = []
+    kicked: list[bool] = []
+    probed: list[Path] = []
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(guard, "_home", lambda: tmp_path)
-    monkeypatch.setattr(evict, "EXTRA_FILESYSTEMS", (str(windows),))
-
-    def is_dir(path: Path) -> bool:
-        if path in (windows, windows / "Windows"):
-            if operation == "stat":
-                raise OSError(5, "Input/output error", str(path))
-            return True
-        return original_is_dir(path)
+    monkeypatch.setattr(guard, "claim", lambda _payload: "")
+    monkeypatch.setattr(guard, "kick", lambda force=False, home=None: kicked.append(force))
+    monkeypatch.setattr(common, "inject_context", lambda text, **kwargs: warnings.append(text))
+    monkeypatch.setenv("LIFECYCLE_GC_ENABLED", "true")
+    monkeypatch.setenv("AGENTIHOOKS_DISK_WARN_GB", "100")
 
     def usage(path: Path) -> SimpleNamespace:
-        if path == windows:
-            raise OSError(5, "Input/output error", str(path))
-        return SimpleNamespace(free=120 * 2**30)
+        probed.append(Path(path))
+        return SimpleNamespace(free=free * 2**30)
 
-    monkeypatch.setattr(Path, "is_dir", is_dir)
     monkeypatch.setattr(guard.shutil, "disk_usage", usage)
-    for _ in range(2):
-        assert guard.free_gb() == 120
-        assert evict.free_gb(tmp_path) == 120
-    output = capsys.readouterr().err
-    assert output.count("/mnt/c") == 1
+    with windows_reads() as attempted:
+        hook_manager.on_pre_tool_use(
+            {"tool_name": "Read", "tool_input": {"file_path": str(tmp_path / "document")}, "cwd": str(tmp_path)}
+        )
+        assert guard.free_gb() == free
+        assert evict.free_gb(tmp_path / "missing") == free
+    assert attempted == []
+    assert probed and set(probed) == {tmp_path}
+    assert any("disk space is low" in warning for warning in warnings) == (free < 100)
+    assert kicked == ([True] if free < 100 else [])
 
 
 @pytest.mark.feature("hive-reading-survives-dead-drive")

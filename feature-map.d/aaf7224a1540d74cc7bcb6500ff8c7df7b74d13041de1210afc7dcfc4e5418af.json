@@ -1,16 +1,17 @@
 {
   "id": "hive-reading-survives-dead-drive",
   "origin": "regression",
-  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-reading-survives-dead-drive",
-  "behaviour": "An unreadable optional disk preserves hive telemetry and lifecycle checks while required disk floors remain enforced",
-  "seam": "headroom.measure and publish; lifecycle free_gb",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-no-c-drive-reads",
+  "behaviour": "Tool call hooks, hive readings and worktree creation access only their Linux disk and preserve low space protections",
+  "seam": "headroom.measure and publish; lifecycle pretool and free_gb; wt.sh new",
   "tests": [
-    "tests/hive/test_headroom.py::test_unreadable_windows_keeps_published_agents_and_front_door_room",
+    "tests/hive/test_headroom.py::test_no_windows_access_keeps_published_agents_and_linux_limits",
     "tests/hive/test_headroom.py::test_unreadable_required_disk_keeps_admission_closed",
-    "tests/lifecycle/test_unreadable_disk.py::test_optional_unreadable_disk_is_skipped_once",
+    "tests/lifecycle/test_unreadable_disk.py::test_tool_call_and_eviction_never_access_windows",
+    "tests/test_worktree_skill.py::Limits::test_new_never_accesses_windows_and_keeps_the_linux_disk_floor",
     "tests/lifecycle/test_unreadable_disk.py::test_required_disk_error_is_not_treated_as_free_space",
     "tests/swarm/test_hive_reading_survives_dead_drive.py::test_fresh_check_publishes_all_other_figures_and_keeps_resource_refusals",
-    "tests/swarm/test_hive_reading_survives_dead_drive.py::test_fresh_check_detects_the_original_unreadable_windows_failure",
+    "tests/swarm/test_hive_reading_survives_dead_drive.py::test_fresh_check_detects_any_windows_access",
     "tests/swarm/test_hive_reading_survives_dead_drive.py::test_fresh_check_refuses_an_invented_clean_reading"
   ]
 }

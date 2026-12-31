@@ -813,6 +813,44 @@ class Limits(WtBase):
             self.assertNotEqual(result.returncode, 0, args)
             self.assertIn("already has 1 worktrees (cap 1", result.stderr)
 
+    @pytest.mark.feature("hive-reading-survives-dead-drive")
+    def test_new_never_accesses_windows_and_keeps_the_linux_disk_floor(self) -> None:
+        root = Path(self.tmp)
+        attempts = root / "windows-attempts"
+        probes = root / "disk-probes"
+        shell_env = root / "guard.bash"
+        shell_env.write_text(
+            "set -T\n"
+            'trap \'case "${target:-}" in /mnt/c|/mnt/c/*) printf "%s\\n" "$target" >> "$WINDOWS_ATTEMPTS"; exit 91;; esac; '
+            'case "${probe:-}" in /mnt/c|/mnt/c/*) printf "%s\\n" "$probe" >> "$WINDOWS_ATTEMPTS"; exit 91;; esac\' DEBUG\n'
+        )
+        df = self.bin / "df"
+        df.unlink()
+        df.write_text(
+            "#!/usr/bin/env bash\nset -euo pipefail\n"
+            'printf \'%s\\n\' "$*" >> "$DISK_PROBES"\n'
+            "printf 'Filesystem 1024-blocks Used Available Capacity Mounted\\nlinux 999999999 0 %s 0 /\\n' \"$LINUX_FREE_KB\"\n"
+        )
+        df.chmod(0o755)
+        self.env.update(
+            {
+                "BASH_ENV": str(shell_env),
+                "WINDOWS_ATTEMPTS": str(attempts),
+                "DISK_PROBES": str(probes),
+                "WT_MIN_FREE_GB": "50",
+            }
+        )
+        for name, free, admitted in (("ample", 100, True), ("scarce", 1, False)):
+            with self.subTest(free=free):
+                self.env["LINUX_FREE_KB"] = str(free * 1048576)
+                result = self.run_wt("new", name, "--repo", str(self.primary))
+                self.assertFalse(attempts.exists(), attempts.read_text() if attempts.exists() else result.stderr)
+                self.assertEqual(result.returncode == 0, admitted, result.stderr)
+                if not admitted:
+                    self.assertIn("below the 50 GB floor", result.stderr)
+                    self.assertFalse((self.worktree_root / "primary" / name).exists())
+        self.assertNotIn("/mnt/c", probes.read_text())
+
 
 class Eviction(WtBase):
     def setUp(self):

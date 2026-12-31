@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from scripts.feature_checks.hive_reading_survives_dead_drive import windows_reads
 from scripts.hive import cli, daemon, headroom, registry
 
 if TYPE_CHECKING:
@@ -45,19 +46,17 @@ def agents(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def disk(tmp_path, monkeypatch):
-    probed = []
+def disk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    probed: list[Path] = []
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setattr(Path, "home", lambda: home)
     monkeypatch.delenv("WORKTREE_ROOT", raising=False)
     monkeypatch.delenv("WT_MIN_FREE_GB", raising=False)
-    monkeypatch.setattr(headroom, "WINDOWS", tmp_path / "no-windows")
 
-    def usage(path):
+    def usage(path: Path) -> SimpleNamespace:
         probed.append(Path(path))
-        free = 3 * 2**30 if Path(path) == headroom.WINDOWS else int(9.9 * 2**30)
-        return SimpleNamespace(total=100 * 2**30, used=90 * 2**30, free=free)
+        return SimpleNamespace(total=100 * 2**30, used=90 * 2**30, free=int(9.9 * 2**30))
 
     monkeypatch.setattr(shutil, "disk_usage", usage)
     return probed
@@ -105,46 +104,33 @@ def test_measure_follows_the_worktree_root_and_floor_the_hive_sets(proc, disk, t
     assert (measured["disk_free_gb"], measured["disk_floor_gb"], disk) == (9, 80, [tmp_path])
 
 
-def test_measure_takes_the_smaller_of_the_worktree_root_and_the_windows_drive_like_wt_sh(
-    proc, disk, tmp_path, monkeypatch
-):
-    monkeypatch.setattr(headroom, "WINDOWS", tmp_path)
-    assert headroom.measure(1, proc)["disk_free_gb"] == 3
-    assert disk == [tmp_path / "home", tmp_path]
+def test_measure_reads_only_the_worktree_disk(proc: Path, disk: list[Path], tmp_path: Path) -> None:
+    with windows_reads() as attempted:
+        reading = headroom.measure(1, proc)
+    assert attempted == []
+    assert reading is not None
+    assert reading["disk_free_gb"] == 9
+    assert "unreadable_disks" not in reading
+    assert disk == [tmp_path / "home"]
 
 
 @pytest.mark.feature("hive-reading-survives-dead-drive")
-@pytest.mark.parametrize("operation", ["stat", "usage"])
-def test_unreadable_windows_keeps_published_agents_and_front_door_room(
-    proc: Path, agents: dict, redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+def test_no_windows_access_keeps_published_agents_and_linux_limits(
+    proc: Path, agents: dict, redis: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.hive import admission
 
-    windows = tmp_path / "windows"
-    windows.mkdir()
-    monkeypatch.setattr(headroom, "WINDOWS", windows)
-    original_is_dir = Path.is_dir
-
-    def is_dir(path: Path) -> bool:
-        if path == windows and operation == "stat":
-            raise OSError(5, "Input/output error", str(path))
-        return original_is_dir(path)
-
-    def usage(path: Path) -> SimpleNamespace:
-        if path == windows:
-            raise OSError(5, "Input/output error", str(path))
-        return SimpleNamespace(free=100 * 2**30)
-
-    monkeypatch.setattr(Path, "is_dir", is_dir)
-    monkeypatch.setattr(shutil, "disk_usage", usage)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _path: SimpleNamespace(free=100 * 2**30))
     monkeypatch.setattr(headroom.os, "cpu_count", lambda: 32)
     for pid in range(100, 114):
         agents["claude"][pid] = {}
         session(proc, pid)
-    headroom.publish(redis, "box", 5_000, proc)
+    with windows_reads() as attempted:
+        headroom.publish(redis, "box", 5_000, proc)
+    assert attempted == []
     reading = headroom.read(redis, "box", 5_000)
     assert reading is not None
-    assert reading["unreadable_disks"] == [str(windows)]
+    assert "unreadable_disks" not in reading
     assert reading["disk_free_gb"] == 100
     assert reading["agents"] == {"claude": 14, "codex": 0}
     assert len(reading["sessions"]["claude"]) == 14

@@ -1,9 +1,13 @@
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from hooks.lifecycle.evict import free_gb, make_room
 from hooks.lifecycle.lease import add_holder
 from hooks.lifecycle.locks import lock_file
 from hooks.lifecycle.model import Finding, Holder, Root
+from scripts.feature_checks.hive_reading_survives_dead_drive import windows_reads
 
 from .conftest import age, git, process, snap
 
@@ -152,20 +156,20 @@ def test_free_space_exactly_at_the_floor_evicts_nothing(repo, tmp_path):
     assert kept.exists()
 
 
-def test_free_gb_takes_the_smaller_filesystem_and_skips_missing_ones(tmp_path, monkeypatch):
-    from collections import namedtuple
-
+def test_free_gb_reads_only_the_worktree_filesystem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.lifecycle import evict
 
-    usage = namedtuple("usage", "total used free")
-    mount = tmp_path / "mnt"
-    mount.mkdir()
-    sizes = {tmp_path: 80 << 30, mount: (30 << 30) + (1 << 29)}
-    monkeypatch.setattr(evict.shutil, "disk_usage", lambda path: usage(0, 0, sizes[Path(path)]))
-    monkeypatch.setattr(evict, "EXTRA_FILESYSTEMS", (str(mount),))
-    assert free_gb(tmp_path / "absent" / "deeper") == 30
-    monkeypatch.setattr(evict, "EXTRA_FILESYSTEMS", (str(tmp_path / "nowhere"),))
-    assert free_gb(tmp_path) == 80
+    probed: list[Path] = []
+
+    def usage(path: Path) -> SimpleNamespace:
+        probed.append(Path(path))
+        return SimpleNamespace(free=(80 << 30) + (1 << 29))
+
+    monkeypatch.setattr(evict.shutil, "disk_usage", usage)
+    with windows_reads() as attempted:
+        assert free_gb(tmp_path / "absent" / "deeper") == 80
+    assert attempted == []
+    assert probed == [tmp_path]
 
 
 def test_a_worktree_younger_than_a_minute_is_never_evicted(repo, tmp_path):
