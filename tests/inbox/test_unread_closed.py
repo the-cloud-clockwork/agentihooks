@@ -49,7 +49,7 @@ def test_closed_pointers_do_not_inflate_notices_or_suppress_real_alerts(one_pass
         one_pass(inbox, working(), ledger, real.created_at + number * W)
 
     [notice] = inbox.inbox(MASTER_NAME)
-    assert notice.text.startswith(f"Nobody has read 1 messages to {READER}. The oldest is message {real.id}")
+    assert notice.text.startswith(f"Nobody has read message {real.id} from {SENDER} to {READER}:")
     assert ledger.alert_keys == [("inbox", real.id)]
     assert inbox.get(closed.id).state == "done"
 
