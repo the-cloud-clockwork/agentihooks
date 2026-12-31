@@ -31,7 +31,7 @@ from hooks.logfile import append_text, rotate_if_full
 from scripts import owned_launches
 
 _LOG_FILE = AGENTIHOOKS_HOME / "logs" / "async-hooks.log"
-_WORKER = "import sys; from hooks._async import run_job; run_job(*sys.argv[1:])"
+_WORKER = "import sys; from hooks._async import run_job; sys.argv[0] = 'hook-job'; run_job(*sys.argv[1:])"
 
 
 def fork_and_call(
