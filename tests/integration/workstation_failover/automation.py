@@ -9,8 +9,7 @@ from typing import Any
 from scripts.hive import placement, registry
 from scripts.hive.launch import HiveLaunch, Selection, loaded_hives
 from scripts.packaging.automation_drill import WORKERS
-from scripts.scheduler import lease
-from scripts.swarm import master_move
+from scripts.swarm import lease, master_move
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2.masters import MasterSeats
 
@@ -26,7 +25,7 @@ def beat(client: Any) -> None:
         [
             f"ui={'yes' if worker or host == 'workstation' else 'no'}",
             f"excluded={'master' if worker else ''}",
-            "max_agents=32",
+            "max-agents=32",
         ],
     )
     registry.beat(
@@ -97,7 +96,7 @@ def prove(store: RedisStore, config: SwarmConfig) -> dict[str, Any]:
                 "fallback": choice.fallback if isinstance(choice, placement.Choice) else "",
             }
         )
-    launcher = HiveLaunch(store, config.slug, lease.Lease("fixture", "fixture"), SimpleNamespace())
+    launcher = HiveLaunch(store, config.slug, lease.Lease("fixture", 1, now + 60_000), SimpleNamespace())
     for stage, forced in (("launch", False), ("forced", True)):
         selected = launcher._master_selection(config, None, hives, now, [], {"seat": front.seat, "forced": forced})
         stages.append(receipt(stage, selected, hives))
