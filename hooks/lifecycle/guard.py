@@ -113,13 +113,10 @@ def unreadable_disk(path: Path) -> None:
     import sys
 
     stamp = _home() / f"gc-unreadable-disk-{str(path).replace('/', '_')}"
-    try:
-        if stamp.exists() and time.time() - stamp.stat().st_mtime < WARN_EVERY:
-            return
-        stamp.parent.mkdir(parents=True, exist_ok=True)
-        stamp.touch()
-    except OSError:
+    if stamp.exists() and time.time() - stamp.stat().st_mtime < WARN_EVERY:
         return
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.touch()
     print(f"WARNING: unreadable optional disk {path}; measuring the remaining disks.", file=sys.stderr)
 
 
