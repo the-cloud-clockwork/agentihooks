@@ -19,7 +19,7 @@
     "tests/feature_checks/test_landed_fix_checks.py::test_the_section_page_check_fails_once_every_growing_page_is_serialized",
     "tests/feature_checks/test_landed_fix_checks.py::test_the_ranking_hold_check_fails_once_the_hold_stays_or_its_reader_has_no_grant",
     "tests/feature_checks/test_landed_fix_checks.py::test_the_long_wait_check_fails_once_the_retired_hold_stays",
-    "tests/feature_checks/test_landed_fix_checks.py::test_the_lost_layer_check_fails_once_the_home_is_built_without_its_bundle",
+    "tests/feature_checks/test_lost_layer_catalogue.py::test_the_lost_layer_check_fails_once_the_home_is_built_without_its_bundle",
     "tests/feature_checks/test_landed_fix_checks.py::test_the_login_table_check_fails_once_a_login_has_a_browser",
     "tests/feature_checks/test_landed_fix_checks.py::test_the_drill_check_fails_once_slow_looks_end_the_wait",
     "tests/feature_checks/test_landed_fix_checks.py::test_a_file_the_checkout_lacks_is_read_from_dev"

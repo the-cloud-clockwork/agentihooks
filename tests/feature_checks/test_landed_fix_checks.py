@@ -22,7 +22,6 @@ from scripts.feature_checks import (
     expert_texts,
     lab_notes_folded,
     login_browser_table,
-    lost_layer_catalogue,
     mail_refusal_reason,
     node_supervisor_process,
     proof_missing_names,
@@ -35,7 +34,6 @@ from scripts.feature_checks import (
     swarm_lane_row_pick,
 )
 from scripts.hive import nats_grant
-from scripts.mcp_serving import lifespan
 from scripts.packaging import failover_drill
 from scripts.swarm import fresh_proof, hold_expiry, long_wait, progress_email, seat_words_smoke, swarm_priority
 from scripts.swarm_ledger.api import resources
@@ -327,15 +325,6 @@ def test_the_long_wait_check_fails_once_the_retired_hold_stays(monkeypatch: pyte
     else:
         asked = ' if hold_expiry.live(work.store.redis, "long-wait") else None'
         changed(monkeypatch, long_wait, "run", asked, "")
-    assert check() is False
-
-
-@pytest.mark.feature("landed-fix-session-checks")
-def test_the_lost_layer_check_fails_once_the_home_is_built_without_its_bundle(monkeypatch: pytest.MonkeyPatch) -> None:
-    check = fresh_proof.CHECKS["lost-layer-keeps-catalogue"]
-    assert check is lost_layer_catalogue.kept
-    assert check() is True
-    changed(monkeypatch, lifespan, "source_home", " or _layer_gone(rendered)", "")
     assert check() is False
 
 
