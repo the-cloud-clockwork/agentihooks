@@ -325,7 +325,9 @@ def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], 
                 held[slug, lane] = Spoke(spoke_config, bus, runtime, tasks, view=lambda: None)
                 queue = readiness.queue_name(slug, lane)
                 print(f"hive spoke for swarm {slug} lane {lane} takes {queue}", file=sys.stderr)
-            current.append(held[slug, lane])
+            kept = held[slug, lane]
+            kept.config = replace(kept.config, swarm=config)
+            current.append(kept)
     committed.spokes = current
     return current
 

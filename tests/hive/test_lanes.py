@@ -721,6 +721,19 @@ def test_a_lane_spoke_takes_a_refused_offer_once_its_lane_may_run_an_open_harnes
     bus.close()
 
 
+@pytest.mark.feature("kept-lane-spoke-reads-lane-settings")
+@pytest.mark.parametrize("renewed", [True, False])
+def test_the_kept_spoke_check_passes_only_while_kept_spokes_read_the_lane_settings(
+    monkeypatch: pytest.MonkeyPatch, renewed: bool
+) -> None:
+    from scripts.feature_checks import kept_spoke_settings
+
+    if not renewed:
+        monkeypatch.setattr(lanes, "replace", lambda config, **_fields: config)
+
+    assert kept_spoke_settings.read_each_pass() is renewed
+
+
 @pytest.mark.feature("root-hive-lane-spokes")
 @pytest.mark.parametrize(
     "deployment",

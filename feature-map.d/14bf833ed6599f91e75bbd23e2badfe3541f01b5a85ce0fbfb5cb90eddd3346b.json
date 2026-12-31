@@ -5,6 +5,7 @@
   "behaviour": "A lane spoke a hive keeps across its passes judges every offer by the lane settings of that pass, so once a lane whose harness has no open account may run another harness, the offers it refused are taken on the next pass, as a spoke built anew takes them, with no wait for the store connection to be rebuilt.",
   "seam": "scripts.hive.lanes.spokes through scripts.hive.spoke.Spoke._poll and scripts.swarm.offer_quota.Fit",
   "tests": [
-    "tests/hive/test_lanes.py::test_a_lane_spoke_takes_a_refused_offer_once_its_lane_may_run_an_open_harness"
+    "tests/hive/test_lanes.py::test_a_lane_spoke_takes_a_refused_offer_once_its_lane_may_run_an_open_harness",
+    "tests/hive/test_lanes.py::test_the_kept_spoke_check_passes_only_while_kept_spokes_read_the_lane_settings"
   ]
 }
