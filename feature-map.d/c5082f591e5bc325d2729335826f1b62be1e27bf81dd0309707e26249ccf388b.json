@@ -20,6 +20,9 @@
     "tests/lifecycle/test_install_wait_receipt.py::test_a_checkout_moved_during_install_has_no_proven_revision",
     "tests/lifecycle/test_install_wait_receipt.py::test_receipt_delivery_failure_does_not_change_successful_install",
     "tests/lifecycle/test_install_wait_receipt.py::test_failed_measurement_is_named_and_does_not_change_the_install",
-    "tests/lifecycle/test_install_wait_receipt.py::test_hourly_sweep_keeps_one_install_and_its_hourly_pace"
+    "tests/lifecycle/test_install_wait_receipt.py::test_hourly_sweep_keeps_one_install_and_its_hourly_pace",
+    "tests/lifecycle/test_install_ends_wait_check.py::test_the_registered_check_passes_on_this_build",
+    "tests/lifecycle/test_install_ends_wait_check.py::test_the_check_fails_once_the_install_delivers_no_receipt",
+    "tests/lifecycle/test_install_ends_wait_check.py::test_the_check_fails_once_every_commit_or_none_counts_as_installed"
   ]
 }
