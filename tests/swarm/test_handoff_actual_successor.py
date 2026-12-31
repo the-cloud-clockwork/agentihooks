@@ -98,8 +98,9 @@ def test_rebinding_preserves_a_concurrent_confirmation_or_owner(
     attached: tuple[RedisStore, AgentRecord, dict[str, Any]], monkeypatch: pytest.MonkeyPatch, race: str
 ) -> None:
     store, first, original = attached
+    first = store.start_execution("sw", first)
     store.put_agent("sw", replace(first, state="finished"))
-    replacement = replace(first, name=store.next_name("sw", "eng"))
+    replacement = replace(first, name=store.next_name("sw", "eng"), execution_id="", generation=0)
     store.put_agent("sw", replacement)
     store.seats.occupy(first.seat, replacement.name, 4)
     read = transfers.get
