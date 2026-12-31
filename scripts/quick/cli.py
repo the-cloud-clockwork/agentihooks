@@ -114,7 +114,7 @@ def parser() -> argparse.ArgumentParser:
     rooted = sub.add_parser(
         "root-cron", help="Print the master's Session Root Cron and its reminders, or add and remove a reminder"
     )
-    rooted.add_argument("action", nargs="?", choices=("add", "remove"), default="", help="Change the reminders")
+    rooted.add_argument("action", nargs="?", choices=("add", "remove"), help="Change the reminders")
     rooted.add_argument("value", nargs="?", default="", help="The reminder to add, or the number of one to remove")
     rooted.add_argument(
         "--durable",
