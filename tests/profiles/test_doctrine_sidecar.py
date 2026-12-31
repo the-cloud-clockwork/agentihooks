@@ -212,6 +212,24 @@ def test_a_section_only_the_replaced_manifesto_holds_stays_refused(
 
 
 @pytest.mark.feature("profile-doctrine-sidecar")
+@pytest.mark.parametrize("section_id", ["dev.4", "development.4"])
+def test_a_package_entry_for_a_section_the_bundle_replaced_is_skipped(
+    doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, section_id: str
+) -> None:
+    from scripts.profiles import doctrine
+
+    _declared_in_the_package(doctrine_world, monkeypatch, "engineer")
+    package = doctrine_world["package"] / "doctrine.yaml"
+    package.write_text(package.read_text() + f"sections:\n  {section_id}:\n    triggers: [bash.gh]\n")
+    text = "---\nroles: [engineer]\n---\n\n# Development Manifesto\n\n## 5. Another Cycle\n\nOTHER\n"
+    _write(doctrine_world["bundle"] / "manifestos" / "DEVELOPMENT-MANIFESTO.md", text)
+
+    home = _render(doctrine_world, SIDECAR)
+
+    assert list(doctrine.record(home)["sidecar"]["sections"]) == [SECTION]
+
+
+@pytest.mark.feature("profile-doctrine-sidecar")
 @pytest.mark.parametrize(
     ("text", "refusal"),
     [

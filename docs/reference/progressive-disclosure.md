@@ -215,9 +215,10 @@ sections:
 | `enforcements` | Enforcement IDs, condition names or hook module names that hold the section |
 | `assets` | Files inside the layer, copied to `doctrine/assets/` in the home; the record names each copy. No command prints them yet |
 
-A section key is a document ID or a citation. A key can also name a manifesto by the ID a layer declares for it under
-`documents`, as in `dev.4.1`. When two layers describe the same section, the later layer replaces the whole entry. A
-section of a manifesto the role does not receive is skipped, whichever layer owns the manifesto. Sections with triggers add a `Doctrine triggers` list to the persona.
+A section key is a document ID or a citation. A key can also name a manifesto by the ID a layer declares for it
+under `documents`, as in `dev.4.1`. When two layers describe the same section, the later layer replaces the whole
+entry. A section of a manifesto the role does not receive is skipped, whichever layer owns the manifesto. Sections
+with triggers add a `Doctrine triggers` list to the persona.
 
 On the first tool call that matches one of its triggers, the session gets the section's digest and its read command.
 It is told once per session and per sub agent, and once more after a compaction. Codex accepts no context before a
