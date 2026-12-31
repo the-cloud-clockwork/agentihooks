@@ -141,8 +141,6 @@ def test_default_prune_batch_fits_record_limit_with_distinct_task_and_seat_index
         assert removed <= ended
         assert len(removed) <= transfers.PRUNE_BATCH
         assert actions == ([f"removed {len(removed)} handoff transfers"] if removed else [])
-        if after == retained:
-            break
     assert ids(store) == retained
     assert set(store.redis.zrange(transfers._index(store, "sw", "at"), 0, -1)) == retained
     assert store.redis.smembers(transfers._index(store, "sw", "seats")) == {f"{name}@sw" for name in retained}
