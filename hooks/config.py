@@ -578,11 +578,6 @@ def _resolve_manifesto_paths(
     ]
 
 
-def _resolve_manifesto_path() -> str:
-    paths = _resolve_manifesto_paths()
-    return paths[0] if paths else ""
-
-
 CI_MANIFESTO_PATHS: list[str] = _resolve_manifesto_paths()
 CI_MANIFESTO_PATH: str = CI_MANIFESTO_PATHS[0] if CI_MANIFESTO_PATHS else ""
 
