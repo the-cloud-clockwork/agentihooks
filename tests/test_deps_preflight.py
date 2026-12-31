@@ -606,6 +606,7 @@ def test_session_start_kick_waits_for_a_fast_check(tmp_path, monkeypatch):
 
 class _OutlivingCheck:
     pid = 4242
+    returncode = None
 
     def __init__(self):
         self.waits = []
@@ -614,7 +615,8 @@ class _OutlivingCheck:
         self.waits.append(timeout)
         if len(self.waits) == 1:
             raise subprocess.TimeoutExpired("agentihooks", timeout)
-        return -signal.SIGKILL
+        self.returncode = -signal.SIGKILL
+        return self.returncode
 
 
 def test_session_start_kick_reaps_a_check_that_outlives_the_bounded_wait(tmp_path, monkeypatch):

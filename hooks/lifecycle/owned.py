@@ -132,8 +132,10 @@ def reaped(record: dict[str, Any]) -> bool:
 
 
 def day_old(record: dict[str, Any], snap: Snapshot) -> bool:
-    created = record.get("created_at")
-    return type(created) in (int, float) and math.isfinite(created) and snap.now - created > DAY_SECONDS
+    created: object = record.get("created_at")
+    if not isinstance(created, (int, float)) or isinstance(created, bool):
+        return False
+    return math.isfinite(created) and snap.now - created > DAY_SECONDS
 
 
 def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tuple[bool, str]:

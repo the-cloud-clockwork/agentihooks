@@ -331,9 +331,11 @@ def test_a_scheduler_runner_is_owned_by_its_supervisor_and_leaves_no_record_when
 
 
 @pytest.mark.feature("owned-detached-starts")
-@pytest.mark.parametrize("given", [{}, {"owner_pid": 1, "seconds": 5}])
-def test_a_start_needs_exactly_one_owner_and_still_starts(given: dict[str, int], capsys: Any) -> None:
+@pytest.mark.parametrize(("owner_pid", "seconds"), [(None, None), (1, 5)])
+def test_a_start_needs_exactly_one_owner_and_still_starts(
+    owner_pid: int | None, seconds: int | None, capsys: pytest.CaptureFixture[str]
+) -> None:
     child = Mock(pid=os.getpid())
-    assert owned_launches.recorded("hook-helper", lambda: child, **given) is child
+    assert owned_launches.recorded("hook-helper", lambda: child, owner_pid=owner_pid, seconds=seconds) is child
     assert owned.read_records(owned_launches.state_home()) == []
     assert "started without an ownership record" in capsys.readouterr().err
