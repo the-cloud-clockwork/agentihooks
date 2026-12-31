@@ -14,8 +14,6 @@ from scripts.claude_quota_balancer import QuotaWindow
 from scripts.codex_quota import CodexQuota
 from tests.codex_fakes import NOW, access_token
 
-pytestmark = pytest.mark.feature("agentup-codex-slot")
-
 FULL = access_token(10, workspace="ws-full")
 SPENT = access_token(10, workspace="ws-spent")
 LATER = access_token(10, workspace="ws-later")
@@ -74,6 +72,7 @@ def _names() -> list[str]:
 
 
 @pytest.mark.parametrize("flag", [["--slot", "2"], ["--slot=2"]])
+@pytest.mark.feature("agentup-codex-slot")
 def test_a_slot_starts_codex_on_its_account_and_never_reaches_codex(home: Path, flag: list[str]) -> None:
     code, started = _codex(home, *flag, "resume", "--last")
     assert code == 0
@@ -82,16 +81,19 @@ def test_a_slot_starts_codex_on_its_account_and_never_reaches_codex(home: Path, 
     assert not [word for word in started.codex[0] if "slot" in word]
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_the_first_run_numbers_every_valid_login_most_week_left_first(home: Path) -> None:
     assert _codex(home, "--slot", "1")[0] == 0
     assert _names() == ["full", "spent"]
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_an_account_the_usage_read_calls_expired_gets_no_number(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _week_used(monkeypatch, {"spent": 80.0, "full": 5.0}, expired=["full"])
     assert codex_slots.assign(ENV) == {"spent": 1}
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_the_number_file_holds_names_and_no_token(home: Path) -> None:
     codex_slots.assign(ENV)
     text = codex_slots.path().read_text()
@@ -100,9 +102,8 @@ def test_the_number_file_holds_names_and_no_token(home: Path) -> None:
     assert stat.S_IMODE(codex_slots.path().stat().st_mode) == 0o600
 
 
-def test_a_number_stays_with_its_account_when_its_login_expires(
-    home: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.mark.feature("agentup-codex-slot")
+def test_a_number_stays_with_its_account_when_its_login_expires(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
     codex_slots.assign(ENV)
     expired = {**ENV, "AH_CX_TOKEN_full": access_token(-1, workspace="ws-full"), "AH_CX_TOKEN_later": LATER}
     assert codex_slots.assign(expired) == {"full": 1, "spent": 2, "later": 3}
@@ -113,6 +114,7 @@ def test_a_number_stays_with_its_account_when_its_login_expires(
 
 
 @pytest.mark.parametrize("chosen", [["--slot", "9"], ["--slot=two"], ["--slot", ""], ["--slot"], ["--slot", "0"]])
+@pytest.mark.feature("agentup-codex-slot")
 def test_a_number_no_account_has_refuses_and_starts_nothing(
     home: Path, chosen: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -121,6 +123,7 @@ def test_a_number_no_account_has_refuses_and_starts_nothing(
     assert "1 full, 2 spent" in capsys.readouterr().err
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_a_slot_whose_token_is_gone_names_the_login(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
     codex_slots.assign(ENV)
     code, started = _codex(home, "--slot", "1", environ={"AH_CX_TOKEN_spent": SPENT})
@@ -128,23 +131,27 @@ def test_a_slot_whose_token_is_gone_names_the_login(home: Path, capsys: pytest.C
     assert "agentihooks codex login full" in capsys.readouterr().err
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_a_slot_and_a_route_together_refuse(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
     code, started = _codex(home, "--slot", "1", "--route", "spent")
     assert (code, started.codex) == (3, [])
     assert "--route" in capsys.readouterr().err
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_a_launch_without_a_slot_writes_no_number(home: Path) -> None:
     assert _codex(home, "--route", "spent")[0] == 0
     assert not codex_slots.path().exists()
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_a_session_routed_to_one_account_gives_no_number(home: Path) -> None:
     assert codex_slots.assign({"AH_CX_TOKEN_spent": SPENT, "CODEX_ACCESS_TOKEN": SPENT}) == {}
     assert not codex_slots.path().exists()
 
 
 @pytest.mark.parametrize("text", ["{", '{"1": "full"}', "[1]"])
+@pytest.mark.feature("agentup-codex-slot")
 def test_a_number_file_that_cannot_be_read_refuses_and_is_left_as_it_is(
     home: Path, text: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -157,6 +164,7 @@ def test_a_number_file_that_cannot_be_read_refuses_and_is_left_as_it_is(
     assert codex_slots.known() == {}
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_the_slots_command_shows_number_name_and_a_login_to_renew(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -168,6 +176,7 @@ def test_the_slots_command_shows_number_name_and_a_login_to_renew(
     assert out[1].split() == ["2", "spent"]
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_the_slots_command_without_a_login_says_how_to_sign_in(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert _codex(home, "slots", environ={})[0] == 1
     assert "agentihooks codex login" in capsys.readouterr().err
@@ -183,6 +192,7 @@ def _login(slug: str, environ: Mapping[str, str], token: str) -> int:
     return codex_login.main([slug, "--no-openbao"], environ, run, console)
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_a_later_login_gets_the_next_free_number_and_prints_it(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
     codex_slots.assign(ENV)
     assert _login("later", ENV, LATER) == 0
@@ -190,6 +200,7 @@ def test_a_later_login_gets_the_next_free_number_and_prints_it(home: Path, capsy
     assert _names() == ["full", "spent", "later"]
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_signing_in_again_keeps_the_number(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
     codex_slots.assign(ENV)
     assert _login("full", ENV, access_token(9, workspace="ws-full")) == 0
@@ -197,11 +208,13 @@ def test_signing_in_again_keeps_the_number(home: Path, capsys: pytest.CaptureFix
     assert _names() == ["full", "spent"]
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_the_first_login_numbers_the_accounts_that_were_there_too(home: Path) -> None:
     assert _login("later", ENV, LATER) == 0
     assert sorted(_names()) == ["full", "later", "spent"]
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_a_login_with_an_unreadable_number_file_still_succeeds(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
     codex_slots.path().parent.mkdir(parents=True)
     codex_slots.path().write_text("{")
@@ -209,6 +222,7 @@ def test_a_login_with_an_unreadable_number_file_still_succeeds(home: Path, capsy
     assert str(codex_slots.path()) in capsys.readouterr().err
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_balance_shows_the_number_beside_the_name(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -222,6 +236,7 @@ def test_balance_shows_the_number_beside_the_name(
     assert shown == {"full": ["slot=1"], "spent": ["slot=2"], "dead": []}
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_a_quota_row_carries_the_number() -> None:
     row = agents_quota.QuotaRow("codex", "full", "OPEN", 0, None, None, None, "", slot=2)
     assert "full slot=2" in agents_quota.render([row], 0)

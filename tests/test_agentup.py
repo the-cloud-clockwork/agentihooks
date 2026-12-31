@@ -8,8 +8,6 @@ import pytest
 
 from scripts import install
 
-pytestmark = pytest.mark.feature("agentup-codex-slot")
-
 OLDER = 'export KEEP=1\nagentup() { echo "older $*"; }\n'
 CLAUDE = ["claude", "--route", "claude-ai", "--slot"]
 THREAD = "0198c0de-0000-7000-8000-000000000001"
@@ -52,6 +50,7 @@ def _agentup(bashrc: Path, *args: str) -> tuple[int, list[str]]:
         (["--", "--codex", "--slot", "2"], [*CLAUDE, "1", "--", "--codex", "--slot", "2"]),
     ],
 )
+@pytest.mark.feature("agentup-codex-slot")
 def test_without_the_flag_claude_starts_as_before(bashrc: Path, typed: list[str], given: list[str]) -> None:
     assert _agentup(bashrc, *typed) == (7, given)
 
@@ -72,11 +71,13 @@ def test_without_the_flag_claude_starts_as_before(bashrc: Path, typed: list[str]
         (["--codex", "--", "-r", "--slot"], ["codex", "--", "-r", "--slot"]),
     ],
 )
+@pytest.mark.feature("agentup-codex-slot")
 def test_the_flag_starts_codex_wherever_it_stands(bashrc: Path, typed: list[str], given: list[str]) -> None:
     assert _agentup(bashrc, *typed) == (7, given)
 
 
 @pytest.mark.parametrize("typed", [["--help"], ["--codex", "--help"]])
+@pytest.mark.feature("agentup-codex-slot")
 def test_help_names_both_and_starts_nothing(bashrc: Path, typed: list[str]) -> None:
     code, said = _agentup(bashrc, *typed)
     text = "\n".join(said)
@@ -84,6 +85,7 @@ def test_help_names_both_and_starts_nothing(bashrc: Path, typed: list[str]) -> N
     assert "Claude Code" in text and "--codex" in text and "--slot" in text
 
 
+@pytest.mark.feature("agentup-codex-slot")
 def test_installing_twice_leaves_one_function_and_every_older_line(bashrc: Path) -> None:
     once = bashrc.read_text()
     install._update_bashrc_block()

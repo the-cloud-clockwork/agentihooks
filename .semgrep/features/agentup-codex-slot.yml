@@ -1,0 +1,19 @@
+rules:
+  - id: feature-agentup-codex-slot
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-31, --slot of agentup --codex picks the Codex account. A number never moves to another account,
+      so only number writes the file of Codex slot numbers: it adds names at the end and holds no token.
+    patterns:
+      - pattern-either:
+          - pattern: $MODULE.atomic_write(...)
+          - pattern: $PATH.write_text(...)
+          - pattern: $PATH.write_bytes(...)
+      - pattern-not-inside: |
+          def number(...):
+              ...
+    paths:
+      include:
+        - /scripts/codex_slots.py
+        - agentup-codex-slot.test.py

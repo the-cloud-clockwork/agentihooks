@@ -1,0 +1,43 @@
+{
+  "id": "agentup-codex-slot",
+  "origin": "operator",
+  "operator_words": "I want to build it in agentup basically with agentup works default with claude code but if I send a new flag --codex it replaces claude code for codex and the --slot will also point to the codex one",
+  "ordered_at": "2026-12-31",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agentup-codex-flag",
+  "behaviour": "agentup of the managed shell block starts Claude Code on a claude ai login slot, slot 1 without --slot, and with --codex anywhere in its arguments it starts Codex, on the account --slot names or else the one the router picks. Each Codex account keeps its number for good: valid logins are numbered most week left first, a later login gets the next free number, and an unknown number or an expired login refuses and starts nothing.",
+  "seam": "agentup in a bash that reads the managed shell block, agentihooks codex --slot, agentihooks codex slots, agentihooks codex login and agentihooks balance",
+  "semgrep_rule": "feature-agentup-codex-slot",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.swarm.fresh_checks"
+  ],
+  "tests": [
+    "tests/test_codex_slots.py::test_a_slot_starts_codex_on_its_account_and_never_reaches_codex",
+    "tests/test_codex_slots.py::test_the_first_run_numbers_every_valid_login_most_week_left_first",
+    "tests/test_codex_slots.py::test_an_account_the_usage_read_calls_expired_gets_no_number",
+    "tests/test_codex_slots.py::test_the_number_file_holds_names_and_no_token",
+    "tests/test_codex_slots.py::test_a_number_stays_with_its_account_when_its_login_expires",
+    "tests/test_codex_slots.py::test_a_number_no_account_has_refuses_and_starts_nothing",
+    "tests/test_codex_slots.py::test_a_slot_whose_token_is_gone_names_the_login",
+    "tests/test_codex_slots.py::test_a_slot_and_a_route_together_refuse",
+    "tests/test_codex_slots.py::test_a_launch_without_a_slot_writes_no_number",
+    "tests/test_codex_slots.py::test_a_session_routed_to_one_account_gives_no_number",
+    "tests/test_codex_slots.py::test_a_number_file_that_cannot_be_read_refuses_and_is_left_as_it_is",
+    "tests/test_codex_slots.py::test_the_slots_command_shows_number_name_and_a_login_to_renew",
+    "tests/test_codex_slots.py::test_the_slots_command_without_a_login_says_how_to_sign_in",
+    "tests/test_codex_slots.py::test_a_later_login_gets_the_next_free_number_and_prints_it",
+    "tests/test_codex_slots.py::test_signing_in_again_keeps_the_number",
+    "tests/test_codex_slots.py::test_the_first_login_numbers_the_accounts_that_were_there_too",
+    "tests/test_codex_slots.py::test_a_login_with_an_unreadable_number_file_still_succeeds",
+    "tests/test_codex_slots.py::test_balance_shows_the_number_beside_the_name",
+    "tests/test_codex_slots.py::test_a_quota_row_carries_the_number",
+    "tests/test_agentup.py::test_without_the_flag_claude_starts_as_before",
+    "tests/test_agentup.py::test_the_flag_starts_codex_wherever_it_stands",
+    "tests/test_agentup.py::test_help_names_both_and_starts_nothing",
+    "tests/test_agentup.py::test_installing_twice_leaves_one_function_and_every_older_line",
+    "tests/swarm/test_agentup_codex_slot_check.py::test_the_registered_check_passes_on_this_build",
+    "tests/swarm/test_agentup_codex_slot_check.py::test_the_check_fails_once_the_block_no_longer_carries_the_function",
+    "tests/swarm/test_agentup_codex_slot_check.py::test_the_check_fails_once_a_later_account_moves_the_numbers"
+  ]
+}
