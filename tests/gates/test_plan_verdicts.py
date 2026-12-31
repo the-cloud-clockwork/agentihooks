@@ -265,3 +265,17 @@ def test_a_fresh_answered_refusal_on_the_ruling_still_reaches_every_machine(
     for where in (WORKSTATION, HIVE):
         rig.acting = where
         assert Verdicts(SLUG, "intent").read(TASK)["reason"] == "fresh refusal"
+
+
+@pytest.mark.feature("intent-ruling-every-machine")
+def test_a_fresh_refusal_replaces_unchecked_on_every_machine(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert [rig.trace(WORKSTATION), rig.trace(HIVE)] == ["fail", "fail"]
+    monkeypatch.setattr(intent, "judged", lambda state: {"verdict": "unchecked", "reason": "no answer"})
+    assert rig.trace(HIVE, SCOPE, at=NOW + 10) == "unchecked"
+    assert [rig.done(WORKSTATION), rig.done(HIVE)] == [True, True]
+    monkeypatch.setattr(intent, "judged", lambda state: {**REFUSED, "reason": "fresh refusal"})
+    amended = {**SCOPE, "at": NOW + 30}
+    assert rig.trace(HIVE, amended, at=NOW + 40) == "fail"
+    assert [rig.done(WORKSTATION), rig.done(HIVE)] == [False, False]
