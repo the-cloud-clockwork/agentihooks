@@ -10,9 +10,8 @@ from scripts.swarm.store import RedisStore
 from tests.hub.test_runner import ReadLedger, _copied_hub
 from tests.hub.test_runner import hive as hive
 
-pytestmark = pytest.mark.feature("hub-ledger-copies-before-claims")
 
-
+@pytest.mark.feature("hub-ledger-copies-before-claims")
 @pytest.mark.parametrize(
     ("failed", "expected"),
     [
@@ -60,6 +59,7 @@ def test_ready_reports_attempted_copy_groups_without_changing_reads(
     assert ready[0].endswith(expected)
 
 
+@pytest.mark.feature("hub-ledger-copies-before-claims")
 @pytest.mark.parametrize("refused", [False, True])
 def test_ready_reports_zero_copy_groups_without_an_events_swarm(
     monkeypatch: pytest.MonkeyPatch,
