@@ -123,7 +123,12 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
     since. The five minute check (`agentihooks quick tick --checks`) then replaces it in place: the pane is kept, the
     agent is ended and its successor starts from the seat's handoff, which code writes from the seat's plan when the
     member left none of its own, and the master is told through the room. It happens once, the successor has an hour
-    of its own. A member nothing waits for is idle however long it is quiet. A member the operator types to, one inside
+    of its own. When the successor does not start, the master is told that instead, with the reason and the command
+    that starts it at once, `agentihooks quick relaunch <seat> --folder <folder> --force`, and the seat keeps
+    `successor.owed` in its folder: each later five minute check starts the successor once the seat's pane is a bare
+    shell, also while herdr still lists the ended agent there, and tells the master when it started. Two failures of
+    the same kind in a row end these tries, as in the hourly round. A member nothing waits for is idle however long it
+    is quiet. A member the operator types to, one inside
     a tool call of a working agent, one whose pane herdr cannot read and one that never gave a sign of life are never
     replaced.
 - Every other recurring session cron of a quick seat is refused, the master's too: it ends with its session. The seat is

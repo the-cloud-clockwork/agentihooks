@@ -276,10 +276,24 @@ def run_round(environ: Mapping[str, str], herdr: Herdr | None = None) -> list[Ro
     return rows
 
 
+def _successor(folder: Path, seat: registry.Seat, herdr: Herdr, now: float, relaunch: Relaunch) -> str:
+    """Start the successor a replacement still owes the seat; the outcome. A seat whose start failed the same way
+    twice in a row is tried no more, as in the hourly round."""
+    from scripts.quick import silence
+
+    if recovery.blocked(folder, seat.seat):
+        return "successor-blocked"
+    try:
+        return silence.finish(folder, seat, herdr, now, relaunch)
+    except (OSError, subprocess.SubprocessError, herdr_host.HerdrError) as error:
+        return f"successor-failed-{type(error).__name__}"
+
+
 def checks(environ: Mapping[str, str], herdr: Herdr | None = None, now: float | None = None) -> list[Row]:
     """The step between the hourly rounds, for every live quick swarm on this host. For its master: its time limits at
     half the time and at the deadline, the task completion round when one is due, and the word that room lines wait.
-    For its crew: a member measured unresponsive for over an hour is replaced in place, once."""
+    For its crew: a member measured unresponsive for over an hour is replaced in place, once, and a replacement whose
+    successor did not start is finished here once the seat's pane is a bare shell."""
     from scripts.quick import launch, silence
 
     live = herdr or LiveHerdr(dict(environ))
@@ -290,12 +304,21 @@ def checks(environ: Mapping[str, str], herdr: Herdr | None = None, now: float | 
         _track(folder, seat, outcome, environ, live)
         return outcome
 
+    def relaunch(folder: Path, seat: str) -> str:
+        outcome = launch.relaunch(folder, seat, environ, bare=live.bare, wait_s=0.0)
+        _track(folder, seat, outcome, environ, live)
+        return outcome
+
     rows: list[Row] = []
     for folder in paths.folders(environ):
         swarm = registry.load(folder)
         master = swarm.seat(MASTER) if swarm else None
         if swarm is None or master is None:
             continue
+        for seat in silence.owed(folder, swarm):
+            finished = _successor(folder, seat, live, at, relaunch)
+            if finished:
+                rows.append({"folder": str(folder), "seat": seat.seat, "outcome": finished})
         for seat in silence.crew(swarm):
             try:
                 replaced = silence.replace(folder, seat, live, at, force)

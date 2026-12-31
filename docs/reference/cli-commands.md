@@ -1205,7 +1205,7 @@ agentihooks quick relaunch <seat> --name <name> [--folder <quick folder>]   # en
 agentihooks quick relaunch <seat> --folder <quick folder> --keep-trying   # try again for about 15 minutes, each reason printed in the pane
 agentihooks quick relaunch <seat> --folder <quick folder> --adopt   # seat this live session and its pane as the seat's occupant
 agentihooks quick tick                    # one quick tick round, as the hourly safety nudge round runs it
-agentihooks quick tick --checks           # the masters' time limits and due task completion rounds, as cron runs it every five minutes
+agentihooks quick tick --checks           # the masters' time limits, due task completion rounds and the replacement of a silent crew member, as cron runs it every five minutes
 agentihooks quick review [--folder <quick folder>]   # one task completion round now; posts what is not finished to the master
 agentihooks quick stop [--now]            # remove the room, each seat's place in it and the registry; seat folders stay; refused while the operator talks to the master, unless --now
 ```

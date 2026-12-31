@@ -27,6 +27,13 @@ REPLACEMENT = (
     "{seat} gave no response for {minutes} minutes while {waits}, its last sign of life {quiet} minutes ago, and code "
     "replaced it in place on its pane with its handoff: {outcome}."
 )
+NOT_STARTED = (
+    "{seat} gave no response for {minutes} minutes while {waits}, its last sign of life {quiet} minutes ago. Code "
+    "ended it and wrote its handoff, but no successor started in its pane: {outcome}. The five minute check starts it "
+    "once its pane is a bare shell; to start it now run: {restart}"
+)
+SUCCESSOR = "{seat} has its successor now: the five minute check started it in its pane from its handoff."
+OWED, STARTED = "successor.owed", "started"
 HANDOFF = """# Handoff v2
 ## Intent
 Continue the plan of seat {seat} of this quick swarm. Code wrote this handoff: the agent before you gave no response for {minutes} minutes while {waits}, and was replaced in place on its pane.
@@ -208,7 +215,10 @@ def _minutes(now: float, since: float) -> int:
 def replace(folder: Path, seat: registry.Seat, panes: Panes, now: float, force: Force) -> str:
     """Replace a crew member in place when it is measured unresponsive, once: the signs of life of the replaced member
     are dropped, so its successor is measured only from its own first one, and no second replacement comes within the
-    hour. The outcome, empty when nothing was done."""
+    hour. A replacement whose successor did not start keeps a stamp the five minute check finishes it from, and the
+    master is told the reason and the command that starts it. The outcome, empty when nothing was done."""
+    from scripts.quick import recovery
+
     stamp = _file(folder, seat.seat, REPLACED)
     if now - _number(stamp) <= HOUR_S:
         return ""
@@ -219,15 +229,48 @@ def replace(folder: Path, seat: registry.Seat, panes: Panes, now: float, force: 
     stamp.write_text(str(now))
     forget(folder, seat.seat)
     outcome = force(folder, seat.seat)
-    told = REPLACEMENT.format(
+    owes = _file(folder, seat.seat, OWED)
+    if outcome == STARTED:
+        owes.unlink(missing_ok=True)
+    else:
+        owes.write_text(str(now))
+    told = (REPLACEMENT if outcome == STARTED else NOT_STARTED).format(
         seat=seat.seat,
         minutes=_minutes(now, reading.since),
         quiet=_minutes(now, reading.seen),
         waits=reading.waits,
         outcome=outcome,
+        restart=recovery.restart(folder, seat),
     )
     room.post(folder, SENDER, MASTER, told, int(now))
     return f"replaced-{outcome}"
+
+
+def owed(folder: Path, swarm: registry.Swarm) -> list[registry.Seat]:
+    """The crew seats a replacement still owes a successor: the pending ones that keep its stamp. A seat that is ready
+    again got its successor another way and loses the stamp."""
+    found: list[registry.Seat] = []
+    for seat in swarm.seats:
+        stamp = _file(folder, seat.seat, OWED)
+        if seat.seat == MASTER or not stamp.exists():
+            continue
+        if seat.state == registry.READY:
+            stamp.unlink(missing_ok=True)
+        elif seat.state == registry.PENDING:
+            found.append(seat)
+    return found
+
+
+def finish(folder: Path, seat: registry.Seat, panes: Panes, now: float, relaunch: Force) -> str:
+    """Start the successor a replacement still owes the seat once its pane is a bare shell, whatever agent herdr still
+    lists there: code ended that one itself. The outcome, empty while the pane is not a bare shell."""
+    if panes.bare(seat.pane_id) is not True:
+        return ""
+    outcome = relaunch(folder, seat.seat)
+    if outcome == STARTED:
+        _file(folder, seat.seat, OWED).unlink(missing_ok=True)
+        room.post(folder, SENDER, MASTER, SUCCESSOR.format(seat=seat.seat), int(now))
+    return f"successor-{outcome}"
 
 
 def lines(folder: Path, now: float | None = None) -> str:

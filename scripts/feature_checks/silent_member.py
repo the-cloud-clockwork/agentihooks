@@ -17,6 +17,7 @@ HOUR = 3600.0
 class _Panes:
     state: str = "idle"
     text: str = ""
+    shell: bool = False
 
     def status(self, pane_id: str) -> str:
         return self.state
@@ -25,7 +26,7 @@ class _Panes:
         return self.text
 
     def bare(self, pane_id: str) -> bool | None:
-        return False
+        return self.shell
 
 
 def _swarm(home: str) -> Path:
@@ -46,9 +47,47 @@ def _swarm(home: str) -> Path:
     return folder
 
 
+def _finished() -> bool:
+    """Whether a replacement whose successor did not start is finished at a later check: the pending seat owes one,
+    it starts in the seat's bare pane though the dead agent is still listed there, and the debt ends with it."""
+    from scripts.quick import registry, silence
+
+    with TemporaryDirectory() as home, mock.patch.dict(os.environ, {"AGENTIHOOKS_HOME": home}):
+        folder = _swarm(home)
+        swarm = registry.load(folder)
+        silent = swarm.seat("eng-2") if swarm else None
+        if silent is None:
+            return False
+
+        def force(quick: Path, seat: str) -> str:
+            registry.set_state(quick, seat, registry.PENDING)
+            return "pane-busy"
+
+        def relaunch(quick: Path, seat: str) -> str:
+            registry.set_state(quick, seat, registry.READY)
+            return "started"
+
+        late = START + 2 * HOUR
+        first = silence.replace(folder, silent, _Panes(), late, force)
+        waiting = registry.load(folder)
+        debts = silence.owed(folder, waiting) if waiting else []
+        busy = [silence.finish(folder, debt, _Panes("done"), late + 300, relaunch) for debt in debts]
+        done = [silence.finish(folder, debt, _Panes("done", shell=True), late + 600, relaunch) for debt in debts]
+        after = registry.load(folder)
+        return (
+            first == "replaced-pane-busy"
+            and [debt.seat for debt in debts] == ["eng-2"]
+            and busy == [""]
+            and done == ["successor-started"]
+            and after is not None
+            and silence.owed(folder, after) == []
+        )
+
+
 def replaced() -> bool:
     """Whether, of four crew members quiet for two hours, only the one something waited for is replaced, once: the
-    idle one, the one the operator types to and the one inside a tool call stay, and before the hour nobody goes."""
+    idle one, the one the operator types to and the one inside a tool call stay, and before the hour nobody goes. And
+    whether a replacement whose successor did not start is finished at a later check."""
     from scripts.quick import registry, silence
 
     with TemporaryDirectory() as home, mock.patch.dict(os.environ, {"AGENTIHOOKS_HOME": home}):
@@ -69,7 +108,8 @@ def replaced() -> bool:
         early = go(START + HOUR)
         late = go(START + 2 * HOUR)
         again = go(START + 2 * HOUR + 300)
-        return not any(early) and late == ["", "replaced-started", "", ""] and not any(again) and forced == ["eng-2"]
+        once = not any(early) and late == ["", "replaced-started", "", ""] and not any(again) and forced == ["eng-2"]
+    return once and _finished()
 
 
 if __name__ == "__main__":

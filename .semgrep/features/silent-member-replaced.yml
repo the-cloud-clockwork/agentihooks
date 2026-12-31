@@ -6,22 +6,39 @@ rules:
       Ordered 2026-12-31, every crew member of a quick swarm that is not responsive for longer than one hour is
       replaced in place on its pane with its handoff. The hour is measured by code: replace must read the member with
       measure and force its relaunch only when the reading is unresponsive, after writing its handoff. Do not force a
-      member on any other ground: one the operator talks to or one inside a tool call is never replaced.
-    patterns:
-      - pattern: |
-          def replace(...):
-              ...
-      - pattern-not: |
-          def replace(..., $FORCE):
-              ...
-              $READING = measure(...)
-              if $READING.state != UNRESPONSIVE:
-                  return ""
-              handoff(...)
-              ...
-              $OUTCOME = $FORCE(...)
-              ...
+      member on any other ground: one the operator talks to or one inside a tool call is never replaced. A member
+      that was ended must get its successor: the five minute check must go through the seats a replacement still owes
+      one, silence.owed(...), in every quick swarm, before it replaces anyone.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def replace(...):
+                  ...
+          - pattern-not: |
+              def replace(..., $FORCE):
+                  ...
+                  $READING = measure(...)
+                  if $READING.state != UNRESPONSIVE:
+                      return ""
+                  handoff(...)
+                  ...
+                  $OUTCOME = $FORCE(...)
+                  ...
+      - patterns:
+          - pattern: |
+              def checks(...):
+                  ...
+          - pattern-not: |
+              def checks(...):
+                  ...
+                  for $FOLDER in $FOLDERS:
+                      ...
+                      for $SEAT in silence.owed(...):
+                          ...
+                      ...
+                  ...
     paths:
       include:
         - /scripts/quick/silence.py
+        - /scripts/quick/tick.py
         - silent-member-replaced.test.py
