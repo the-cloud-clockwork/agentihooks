@@ -21,6 +21,12 @@ WAVE = "argocd.argoproj.io/sync-wave"
 HIVE_WORKLOADS = {"worker.yaml", "worker-hive.yaml"}
 SERVICE_FLAGS = [
     "--set",
+    "workers.replicas=1",
+    "--set",
+    "workers.credentialSecret.name=worker-join",
+    "--set",
+    "workers.credentialSecret.key=credential",
+    "--set",
     "hub.enabled=true",
     "--set",
     "hub.bus.url=nats://nats.swarm:4222",
