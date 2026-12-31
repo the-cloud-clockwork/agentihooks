@@ -6,6 +6,19 @@ The lifecycle sweep calls `sweep_owned` under its existing lock and shares its p
 
 Server cleanup requires both kernel connection evidence and a fresh server-owned client count. A missing publisher, unreadable descriptor, unknown socket or stale zero count preserves the server. A positive client count protects it until the server updates that count.
 
+### Processes that cannot be read
+
+A server wakes itself through an unnamed Unix socket pair. The pair is private when both ends are in the server and no other process holds one of them, so the sweep reads the descriptors of every process. A readable holder keeps the server. A process that refuses the read leaves the answer unknown, unless the kernel gives it no way to hold the pair:
+
+- It vanished while it was read. The sweep lists the processes again until no new one appears, so a child it left behind is still read.
+- It is a zombie without live threads. Exit closed its descriptors, but the kernel refuses to show the folder even to its own user.
+- It is a kernel thread, which has no descriptors of a user process.
+- It belongs to another user, started before the server, and both ends carry the close on exec flag in the server.
+
+The last rule follows from how a descriptor of an unnamed pair can reach a process. The pair has no path, and a socket cannot be opened through `/proc`, so nobody can connect to it or open it. A child inherits it, and a child is never older than its parent; the flag shows that the server did not itself inherit the pair over an exec from an older process. A younger process of another user may come from the server through a program that changes user, so it stays unknown. Two ways remain, and both need an act no server of ours performs or a privilege that already controls the server: the server sends the descriptor in a socket message, or a privileged process copies it with `pidfd_getfd`.
+
+An unreadable live process that shares the real, effective, saved or file system user of the server always stays unknown.
+
 The first confirmed owner loss starts a persisted grace clock based on uptime. Every sweep writes its decision and reason. `act=True` alone permits no signal. A signal needs one of two permissions. The first is the switch of the kind, `ends` in `POLICIES`. It is off for every kind and is turned on by a landing after the log of that kind was compared with live machines; from then on it covers every later leftover of that kind on every machine. The switch passes no guard: a live or uncertain owner, a connected or unknown client, a live agent, a changed identity or a protected record is still kept. The second is a review of exact records. After independent comparison with the live machine, `approve_audit` records comparison evidence for every audited candidate and binds it to that machine boot, policy and exact launch identities. Both TERM and KILL pin a pidfd before repeating identity, owner, live-agent and client checks. A successful TERM is recorded before a later sweep can force termination. An unsuccessful TERM cannot skip to KILL.
 
 Reports include process CPU nanoseconds and child CPU nanoseconds. The audit log rotates at eight MiB with one previous log. Reviewed evidence occupies fixed files. Confirmed completed process registrations are removed only after their final reason is durable.
