@@ -25,8 +25,10 @@ from hooks.context import profile_chain
 from hooks.doctrine import gate, loader
 from hooks.doctrine.layers import Layer
 from hooks.doctrine.schema import Doctrine, Section
+from hooks.mcp import _peer
 from hooks.mcp._library import LIBRARY, Document, Home, etag, file_stamp, named_homes, read_skills
 from hooks.mcp._session import caller_value
+from hooks.proc import start_time
 from scripts.profiles import doctrine as store
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
 from scripts.targets._common import install_module
@@ -34,6 +36,7 @@ from scripts.targets._common import install_module
 logger = logging.getLogger(__name__)
 STATES: WeakKeyDictionary[FastMCP[Any], Changes] = WeakKeyDictionary()
 SESSIONS_KEPT = 1024
+GREETINGS = frozenset({"initialize", "server/discover"})
 _MEMBERSHIP_RECHECK_SECONDS = 2.0
 NOTIFICATIONS = (mt.ResourceListChangedNotification, mt.PromptListChangedNotification, mt.ToolListChangedNotification)
 
@@ -48,6 +51,14 @@ class ChainState(Protocol):
     shared_bundle_path: Callable[[dict[str, Any], Mapping[str, str] | None], Path | None]
     active_profile: Callable[[dict[str, Any]], str | None]
     linked_profiles: Callable[[dict[str, Any]], dict[str, Path]]
+
+
+async def calling_client() -> str:
+    """Who sends the current request, the same for each request of one client though the server keeps no session."""
+    pid = await asyncio.to_thread(_peer.caller_pid)
+    if pid:
+        return f"process:{pid}:{start_time(pid)}"
+    return "names:" + "\n".join(caller_value(name) for name in ("AGENTIHOOKS_AGENT_NAME", *store.HOMES, "PWD"))
 
 
 class Changes(Middleware):
@@ -68,18 +79,19 @@ class Changes(Middleware):
         call_next: CallNext[mt.Request[Any, Any], Any],
     ) -> Any:
         ctx = context.fastmcp_context
-        if ctx is not None and ctx.request_context is not None:
-            identity = caller_value("AGENTIHOOKS_AGENT_NAME") if ctx.session.protocol_version >= "2026-07-28" else ""
-            session = f"caller:{identity}" if identity else ctx.session_id
-            seen = self.seen.setdefault(session, {})
-            pending = {home: self.dirty.get(home, 0) for home in named_homes()}
-            if any(generation > seen.get(home, 0) for home, generation in pending.items()):
-                for notification in NOTIFICATIONS:
-                    await ctx.send_notification(notification())
-                seen.update(pending)
-            self.seen.move_to_end(session)
+        greeting = context.method in GREETINGS
+        homes = named_homes()
+        if homes and ctx is not None and (greeting or ctx.request_context is not None):
+            client = await calling_client()
+            current = {home: self.dirty.get(home, 0) for home in homes}
+            seen = self.seen.setdefault(client, dict(current) if greeting else {})
+            self.seen.move_to_end(client)
             while len(self.seen) > SESSIONS_KEPT:
                 self.seen.popitem(last=False)
+            if not greeting and any(generation > seen.get(home, 0) for home, generation in current.items()):
+                seen.update(current)
+                for notification in NOTIFICATIONS:
+                    await ctx.send_notification(notification())
         return await call_next(context)
 
 
