@@ -178,13 +178,18 @@ def _source_documents(
         documents[identifier] = store.Doc(
             identifier,
             group,
-            section.title or store.describe(text),
+            section.title or section.heading or store.describe(text),
             text,
             skill=old.skill if old else None,
             roles=roles,
         )
         sections[identifier] = section
-    return documents, sections, {name: list(ids) for name, ids in catalogue.aliases.items()}
+    declared = {
+        name: [document.path.stem]
+        for name, document in index.documents.items()
+        if document.path is not None and document.path.parent.name == "manifestos"
+    }
+    return documents, sections, {**declared, **{name: list(ids) for name, ids in catalogue.aliases.items()}}
 
 
 def _layer_gone(rendered: Mapping[str, Any]) -> bool:
@@ -234,6 +239,8 @@ def source_home(home: Home) -> Home:
             section.digest if section else "",
             section.triggers if section else (),
             doc.roles,
+            section.paths if section else (),
+            section.content if section else (),
         )
     paths = (
         "doctrine.yaml",

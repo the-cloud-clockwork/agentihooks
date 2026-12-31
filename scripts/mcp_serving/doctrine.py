@@ -1,20 +1,24 @@
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote, unquote
 
 from hooks.doctrine import slicer
-from hooks.doctrine.index import served, short_name
+from hooks.doctrine.index import DOTTED_RULE, RULE, canonical, conditions, served, short_name
 from hooks.mcp._library import HOMES_KEPT, LIBRARY, Home, etag
 from scripts.profiles import doctrine as store
 from scripts.profiles.sidecar import DoctrineError
 from scripts.updater import installed_version
 
 TEMPLATE = "doctrine://{doc}/{section}{?format,depth}"
+ADDRESS = "doctrine://"
 INDEX = "doctrine://index"
+SECTION = re.compile(r"([^/#]+)/(\d+(?:\.\d+)*|preamble)")
 FORMATS = ("md", "json", "digest")
 
 
@@ -28,9 +32,10 @@ class Entry:
     digest: str
     uri: str
     roles: tuple[str, ...] = ()
+    when: str = ""
 
     def row(self) -> dict[str, str]:
-        return {key: getattr(self, key) for key in ("id", "title", "disclosure", "digest", "uri")}
+        return {key: getattr(self, key) for key in ("id", "title", "disclosure", "when", "digest", "uri")}
 
 
 def identifier(value: str) -> str:
@@ -46,6 +51,23 @@ def entries(home: Home) -> tuple[Entry, ...]:
     return catalogue(home.root, repr((home.index, home.files)))
 
 
+def _spelled(wanted: str) -> tuple[str, ...]:
+    """The id, and for a rule the other way a layer writes it."""
+    if wanted.startswith(DOTTED_RULE):
+        return wanted, canonical(wanted)
+    return (wanted, DOTTED_RULE + wanted.removeprefix(RULE)) if wanted.startswith(RULE) else (wanted,)
+
+
+def _told(home: Home, texts: Mapping[str, str]) -> dict[str, str]:
+    """The exact tools, paths and content each document is told before; a rule file names its own paths."""
+    found: dict[str, str] = {}
+    for key, document in home.documents.items():
+        paths = document.paths or (store.rule_paths(texts[key]) if key.startswith(RULE) else ())
+        if when := conditions(document.triggers, paths, document.content):
+            found[key] = when
+    return found
+
+
 @lru_cache(maxsize=HOMES_KEPT)
 def catalogue(root: Path, _revision: str) -> tuple[Entry, ...]:
     home = LIBRARY.home(root)
@@ -53,10 +75,13 @@ def catalogue(root: Path, _revision: str) -> tuple[Entry, ...]:
 
     texts = home_texts(root)
     found: dict[str, Entry] = {}
+    told = _told(home, texts)
     for document in home.documents.values():
         prefix = short_name(document.group)
         text = texts[document.id]
-        title = next((line.lstrip("# ") for line in text.splitlines() if line.startswith("#")), document.description)
+        headings = [line.lstrip("# ") for line in text.splitlines() if line.startswith("#")]
+        title = document.description if document.description in headings else next(iter(headings), document.description)
+        when = told.get(document.id) or told.get(_spelled(document.id)[-1], "")
         _, numbered, number = document.id.partition("#")
         key, address = served(document.group, document.id)
         parts = slicer.sections(text) if numbered else []
@@ -69,6 +94,7 @@ def catalogue(root: Path, _revision: str) -> tuple[Entry, ...]:
             document.digest or title,
             address,
             document.roles,
+            when,
         )
         for part in parts:
             section_id = f"{prefix}.{part.number}"
@@ -81,10 +107,14 @@ def catalogue(root: Path, _revision: str) -> tuple[Entry, ...]:
                 document.digest or part.title,
                 "doctrine://" + quote(f"{prefix}/{part.number}", safe="/"),
                 document.roles,
+                when if part.number == number else "",
             )
         if numbered and (whole := _group(home, document.group)):
             uri = "doctrine://manifesto/" + quote(prefix, safe="")
             found.setdefault(prefix, replace(whole, id=prefix, uri=uri))
+    for key in [key for key in found if key.startswith(DOTTED_RULE)]:
+        name = canonical(key)
+        found.setdefault(name, replace(found[key], id=name, uri=ADDRESS + quote(name, safe="/")))
     return tuple(found.values())
 
 
@@ -97,11 +127,16 @@ def _group(home: Home, name: str) -> Entry | None:
 
 
 def resolve(home: Home, id: str) -> Entry:
-    wanted = identifier(id)
+    wanted = identifier(id).strip().removeprefix(ADDRESS)
     rows = entries(home)
-    found = next((row for row in rows if row.id == wanted or row.source == wanted), None) or _group(home, wanted)
-    if found is not None:
-        return found
+    for name in _spelled(wanted):
+        for row in rows:
+            if name in (row.id, row.source, unquote(row.uri).removeprefix(ADDRESS)):
+                return row
+    if whole := _group(home, wanted):
+        return whole
+    if section := SECTION.fullmatch(wanted):
+        wanted = f"{section[1]}#{section[2]}"
     record = store.record(home.root)
     known = {value for row in rows for value in (row.source, row.id)}
     selected = store.resolve(
@@ -141,7 +176,12 @@ def render(home: Home, id: str, format: str = "md", depth: int = 1) -> tuple[str
 
 
 def resource_id(home: Home, uri: str) -> str:
-    return next((row.id for row in entries(home) if row.uri == uri), "")
+    if found := next((row.id for row in entries(home) if row.uri == uri), ""):
+        return found
+    try:
+        return resolve(home, uri).id
+    except ValueError:
+        return ""
 
 
 def lookup(home: Home, query: str, limit: int) -> list[dict[str, str | float]]:

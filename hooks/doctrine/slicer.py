@@ -2,8 +2,11 @@ import re
 from dataclasses import dataclass
 
 from hooks import config
+from hooks.doctrine.schema import DoctrineError, KernelEntry
 
 NUMBERED = re.compile(r"^(?:##|###) (\d+(?:\.\d+)*)\.?[ \t]+(.+)")
+HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*$", re.M)
+NUMBER = re.compile(r"^\d+(?:\.\d+)*\.?[ \t]+")
 FENCE = re.compile(r"(```|~~~)")
 
 
@@ -42,3 +45,37 @@ def slice(text: str, number: str, depth: int | None = None) -> str:
         if depth is None or part.number.count(".") - number.count(".") <= depth:
             selected.append(part.text)
     return "".join(selected)
+
+
+def passage(text: str, heading: str = "") -> str:
+    """The part under one heading, its deeper headings included, word for word; the whole body without a heading."""
+    body = config.manifesto_body(text=text)
+    if not heading:
+        return body.strip()
+    kept: list[str] = []
+    level, fenced = 0, False
+    for line in body.splitlines(keepends=True):
+        found = None if fenced else HEADING.match(line)
+        if FENCE.match(line):
+            fenced = not fenced
+        if found and level and len(found[1]) <= level:
+            break
+        if found and not level and heading in (found[2], NUMBER.sub("", found[2])):
+            level = len(found[1])
+        if level:
+            kept.append(line)
+    if not kept:
+        raise KeyError(heading)
+    return "".join(kept).strip()
+
+
+def kernel_text(entry: KernelEntry) -> str:
+    """What a kernel entry puts into the start text: its own words, else the part of its file it names."""
+    if entry.text or entry.path is None:
+        return entry.text
+    if entry.path.parent.name == "manifestos":
+        raise DoctrineError(f"kernel entry {entry.id} names the manifesto {entry.path.name}, which stays on demand")
+    try:
+        return passage(entry.path.read_text(), entry.heading)
+    except KeyError as exc:
+        raise DoctrineError(f"kernel entry {entry.id} names no heading of {entry.path.name}: {entry.heading}") from exc
