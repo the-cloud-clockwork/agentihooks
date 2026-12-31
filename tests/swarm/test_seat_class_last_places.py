@@ -122,6 +122,14 @@ def test_a_class_seat_on_a_refused_login_is_freed_with_the_handoff_of_its_task(s
     assert "workspace:expert-20/progress" in row["handoff"] and "inbox:expert" not in row["handoff"]
 
 
+@pytest.fixture
+def kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lineage and the handoff of a dead expert, which its reopening reads."""
+    monkeypatch.setattr(resume.expert_lineage, "resumed", lambda store, slug, agent: agent)
+    monkeypatch.setattr(resume, "continuity_text", lambda *_: "")
+
+
+@pytest.mark.usefixtures("kept")
 @pytest.mark.feature("seat-class-last-places")
 @pytest.mark.parametrize("asked", ["on-a-login", "on-the-pool"])
 @pytest.mark.parametrize("room", [True, False])
@@ -140,6 +148,7 @@ def test_a_dead_class_seat_reopens_by_the_quota_of_the_route_it_ran_on(
     assert outcome.reason == ("resume failed to start: reached" if room else refused)
 
 
+@pytest.mark.usefixtures("kept")
 @pytest.mark.feature("seat-class-last-places")
 @pytest.mark.parametrize(("room", "said"), [(True, "reached"), (False, "started anew")])
 def test_a_class_seat_lost_in_an_outage_reopens_by_the_quota_of_its_login(
