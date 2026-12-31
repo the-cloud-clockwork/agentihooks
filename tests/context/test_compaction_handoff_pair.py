@@ -107,7 +107,8 @@ def test_the_snapshot_before_a_compaction_holds_the_primitives_of_the_session(
     }
     assert [row["text"] for row in doc["orders"]] == ["no session above 600k"]
     assert [row["trigger"] for row in doc["compactions"]] == ["auto", "manual"]
-    assert doc["compactions"][0]["context_tokens"] == context_usage.used_tokens(SESSION) > 0
+    used = context_usage.used_tokens(SESSION)
+    assert used and doc["compactions"][0]["context_tokens"] == used
     assert doc["numbers"]["compactions"] == 2
     assert doc["numbers"]["compact_at"] == 600_000
     assert doc["numbers"]["markdown_written_at"]
