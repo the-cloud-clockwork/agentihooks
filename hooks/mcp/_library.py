@@ -318,6 +318,8 @@ class Library:
         try:
             fresh = self._read(root, "")
         except UNREADABLE:
+            if (root / doctrine.DIR / doctrine.INDEX).is_file():
+                return
             fresh = None
         with self._lock:
             if self._left.get(root) is not left:

@@ -73,9 +73,17 @@ class Changes(Middleware):
         for home in homes:
             self.dirty[home] = self.dirty.get(home, 0) + 1
 
+    def _known(self, client: str, first: dict[Path, int]) -> dict[Path, int]:
+        """What the client was told of, first when it is new; the clients asked for longest ago are forgotten."""
+        seen = self.seen.setdefault(client, first)
+        self.seen.move_to_end(client)
+        while len(self.seen) > SESSIONS_KEPT:
+            self.seen.popitem(last=False)
+        return seen
+
     def heard(self, client: str, homes: frozenset[Path]) -> None:
         """Note that a client was told of these homes as they stand now, on the stream it listens to."""
-        self.seen.setdefault(client, {}).update({home: self.dirty.get(home, 0) for home in homes})
+        self._known(client, {}).update({home: self.dirty.get(home, 0) for home in homes})
 
     async def on_request(
         self,
@@ -89,10 +97,7 @@ class Changes(Middleware):
         if ctx is not None and (greeting or (changed and ctx.request_context is not None)):
             client = await calling_client()
             current = {home: self.dirty.get(home, 0) for home in homes}
-            seen = self.seen.setdefault(client, dict(current) if greeting else {})
-            self.seen.move_to_end(client)
-            while len(self.seen) > SESSIONS_KEPT:
-                self.seen.popitem(last=False)
+            seen = self._known(client, dict(current) if greeting else {})
             if not greeting and any(generation > seen.get(home, 0) for home, generation in current.items()):
                 seen.update(current)
                 for notification in NOTIFICATIONS:
