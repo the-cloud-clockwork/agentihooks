@@ -13,6 +13,7 @@ import pytest
 from scripts.codex_session import attach, supervisor
 from scripts.codex_session.binding import CONNECTED, TransportRecord
 from scripts.scheduler import pane_hosts, pane_probe
+from scripts.scheduler.pane_watch import Watch
 from scripts.swarm import naming
 from scripts.swarm.health import pane_watch
 from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord
@@ -112,6 +113,45 @@ def test_remote_watch_uses_the_installed_package_command(monkeypatch: pytest.Mon
     assert backend._remote("machine", action, incoming) == "[]"
     assert called.call_args.args[0][-1] == f"agentihooks-pane-probe {action} --session 'named session'"
     assert called.call_args.args[2] == incoming
+
+
+SHELL_LINE = "[agentienv] loaded 3 env file(s)\n"
+
+
+def answering(monkeypatch: pytest.MonkeyPatch, answer: str) -> tuple[pane_hosts.Hosts, list[list[str]]]:
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], environ: dict[str, str], incoming: str | None = None) -> str:
+        calls.append(argv)
+        if argv[:3] == ["herdr", "machine", "list"]:
+            return json.dumps([{"id": "machine", "target": "ssh://worker@hive:2222"}])
+        return answer if argv[0] == "ssh" else "[]"
+
+    monkeypatch.setattr(pane_hosts, "run", run)
+    return pane_hosts.Hosts({}), calls
+
+
+@pytest.mark.feature("dead-pane-watch-reads-past-shell-line")
+@pytest.mark.parametrize("before", ["", SHELL_LINE, SHELL_LINE + "Welcome\n\n"])
+@pytest.mark.parametrize("rows", [[], [{"pane": "w1:p1", "last_lines": "one\ntwo"}]])
+def test_remote_answer_is_read_behind_earlier_shell_lines(
+    monkeypatch: pytest.MonkeyPatch, before: str, rows: list[dict[str, Any]]
+) -> None:
+    backend, _ = answering(monkeypatch, f"{before}{json.dumps(rows)}\n")
+    backend.machines()
+    assert backend.observe("machine") == rows
+
+
+@pytest.mark.feature("dead-pane-watch-reads-past-shell-line")
+@pytest.mark.parametrize("answer", ["", "\n", SHELL_LINE, SHELL_LINE + '[{"pane": "w1', SHELL_LINE + "{}\n", "3\n"])
+def test_remote_answer_without_a_whole_list_stays_unreachable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: str
+) -> None:
+    backend, calls = answering(monkeypatch, answer)
+    watch = Watch(tmp_path, backend)
+    watch.run_pass(1000)
+    assert [(row["machine"], row["outcome"]) for row in watch.last_day(1000)] == [("machine", "unreachable")]
+    assert len(calls) == 3
 
 
 @pytest.mark.feature("dead-pane-watch-installed-interpreter")

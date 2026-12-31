@@ -1,0 +1,12 @@
+{
+  "id": "dead-pane-watch-reads-past-shell-line",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-pane-watch-reads-past-shell-line",
+  "behaviour": "The pane watch reads a remote machine whose shell prints lines before the probe answer, an answer without a whole list stays unreachable with no pane touched, and the managed shell block reports its loaded files on standard error only.",
+  "seam": "Hosts.observe for a remote machine and the shell block _update_bashrc_block writes",
+  "tests": [
+    "tests/codex_session/test_pane_watch_adapters.py::test_remote_answer_is_read_behind_earlier_shell_lines",
+    "tests/codex_session/test_pane_watch_adapters.py::test_remote_answer_without_a_whole_list_stays_unreachable",
+    "tests/test_install.py::TestAgentienvMultilineValues::test_a_non_interactive_shell_reports_the_loaded_files_on_standard_error_only"
+  ]
+}
