@@ -113,6 +113,57 @@ def test_measure_takes_the_smaller_of_the_worktree_root_and_the_windows_drive_li
     assert disk == [tmp_path / "home", tmp_path]
 
 
+@pytest.mark.parametrize("operation", ["stat", "usage"])
+def test_unreadable_windows_keeps_published_agents_and_front_door_room(
+    proc: Path, agents: dict, redis: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    from scripts.hive import admission
+
+    windows = tmp_path / "windows"
+    windows.mkdir()
+    monkeypatch.setattr(headroom, "WINDOWS", windows)
+    original_is_dir = Path.is_dir
+
+    def is_dir(path: Path) -> bool:
+        if path == windows and operation == "stat":
+            raise OSError(5, "Input/output error", str(path))
+        return original_is_dir(path)
+
+    def usage(path: Path) -> SimpleNamespace:
+        if path == windows:
+            raise OSError(5, "Input/output error", str(path))
+        return SimpleNamespace(free=100 * 2**30)
+
+    monkeypatch.setattr(Path, "is_dir", is_dir)
+    monkeypatch.setattr(shutil, "disk_usage", usage)
+    monkeypatch.setattr(headroom.os, "cpu_count", lambda: 32)
+    for pid in range(100, 114):
+        agents["claude"][pid] = {}
+        session(proc, pid)
+    headroom.publish(redis, "box", 5_000, proc)
+    reading = headroom.read(redis, "box", 5_000)
+    assert reading is not None
+    assert reading["unreadable_disks"] == [str(windows)]
+    assert reading["disk_free_gb"] == 100
+    assert reading["agents"] == {"claude": 14, "codex": 0}
+    assert len(reading["sessions"]["claude"]) == 14
+    assert admission.front_door_room(reading).room > 0
+    assert admission.front_door_room({**reading, "load5": 1000}).room == 0
+    assert admission.front_door_room({**reading, "available_mb": 0}).room == 0
+    assert admission.front_door_room({**reading, "disk_free_gb": 49}).reason == admission.DISK
+
+
+def test_unreadable_required_disk_keeps_admission_closed(proc: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import admission
+
+    def usage(path: Path) -> SimpleNamespace:
+        raise OSError(5, "Input/output error", str(path))
+
+    monkeypatch.setattr(shutil, "disk_usage", usage)
+    assert headroom.measure(5_000, proc) is None
+    assert admission.front_door_room(headroom.measure(5_000, proc)).room == 0
+
+
 def test_measure_reads_an_empty_worktree_root_or_floor_as_unset_like_wt_sh(proc, disk, tmp_path, monkeypatch):
     monkeypatch.setenv("WORKTREE_ROOT", "")
     monkeypatch.setenv("WT_MIN_FREE_GB", "")
