@@ -326,3 +326,29 @@ def test_a_failed_diagnostic_does_not_replace_the_read_failure_or_skip_cleanup(
         read(connection, ["a", "b"])
     assert raised.value is lost
     assert list(connection.messages) == []
+
+
+@pytest.mark.feature("record-listing-replies")
+def test_a_fast_server_status_is_logged_without_changing_the_fallback(
+    clock: Clock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    connection = Connection(clock, [(0.0, NEWEST)])
+
+    async def refused(timeout: float) -> SimpleNamespace:
+        return SimpleNamespace(data=b"private-error", headers={"Status": "503"})
+
+    monkeypatch.setattr(connection, "next_msg", refused)
+    assert read(connection, ["private-a", "private-b"]) == (
+        {"private-a": Record(b"leader", NEWEST), "private-b": Record(b"leader", NEWEST)},
+        False,
+    )
+    reports = [row for row in caplog.messages if row.startswith("record-listing-answer ")]
+    assert len(reports) == 1
+    report = json.loads(reports[0].removeprefix("record-listing-answer "))
+    assert report["last_status"] == "503"
+    assert report["phase"] == report["outcome"] == "status"
+    assert report["replies"] == 1
+    assert report["last_sequence"] == 0
+    assert report["wall_ms"] == 0
+    assert "private" not in reports[0]
+    assert list(connection.messages) == []

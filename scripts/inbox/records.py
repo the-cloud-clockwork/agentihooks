@@ -443,7 +443,7 @@ class Records:
                 headers: dict[str, str] = message.headers or {}
                 status = headers.get("Status")
                 if status not in (None, END_OF_BATCH):
-                    phase = "status"
+                    phase, outcome = "status", "status"
                     return held, -1, 0
                 if int(headers[BEFORE]) != sent:
                     raise BusTimeout

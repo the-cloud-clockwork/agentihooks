@@ -7,6 +7,7 @@
   "tests": [
     "tests/inbox/test_records_wait.py::test_a_failed_answer_names_its_reply_progress_without_values",
     "tests/inbox/test_records_wait.py::test_only_a_slow_completed_answer_logs_its_terminal_reply",
-    "tests/inbox/test_records_wait.py::test_a_failed_diagnostic_does_not_replace_the_read_failure_or_skip_cleanup"
+    "tests/inbox/test_records_wait.py::test_a_failed_diagnostic_does_not_replace_the_read_failure_or_skip_cleanup",
+    "tests/inbox/test_records_wait.py::test_a_fast_server_status_is_logged_without_changing_the_fallback"
   ]
 }
