@@ -809,7 +809,6 @@ class WriteHandler(BaseHandler, Writes):
                 self.send_header("Access-Control-Allow-Private-Network", "true")
         self.end_headers()
 
-    @request_metrics.endpoint
     def do_GET(self) -> None:
         """Answer the health probe; the ledger server serves every read."""
         if self.refused():
