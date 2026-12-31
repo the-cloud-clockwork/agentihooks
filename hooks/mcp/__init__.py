@@ -164,8 +164,9 @@ def serve() -> None:
     The identity of the shell that started the process names one session, so the process drops it. What the start loads
     lives as long as the process, so garbage collection waits until then and never walks it again.
     """
-    from scripts import local_secret
+    from scripts import local_secret, owned_launches
 
+    owned_launches.claim_environment(stateless_http=_stateless())
     _share_arenas()
     _current.remember()
     set_env_fallback_allowed(False)

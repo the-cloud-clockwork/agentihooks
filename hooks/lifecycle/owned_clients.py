@@ -77,7 +77,7 @@ def clients(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> b
     if connected is not False:
         return connected
     policy = POLICIES[record["kind"]]
-    if not policy.server:
+    if not policy.server or record.get("client_mode") == "stateless-http":
         return False
     try:
         report = json.loads((home / "owned-clients" / f"{record['id']}.json").read_text())

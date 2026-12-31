@@ -436,14 +436,22 @@ def _roll_log_if_large() -> None:
 
 
 def _spawn_detached(python: str, transport: str, cwd: str, *, start_new_session: bool = True) -> int:
+    from scripts import owned_launches
+
     logfile().parent.mkdir(parents=True, exist_ok=True)
     _roll_log_if_large()
+    home = Path.home() / ".agentihooks"
+    record_id = owned_launches.prepare_process("tool-server", owner_directory=state_dir(), home=home)
+    environment = _child_env(transport) | {
+        "AGENTIHOOKS_OWNED_LAUNCH": record_id,
+        "AGENTIHOOKS_OWNED_HOME": str(home),
+    }
     log = open(logfile(), "ab")  # noqa: SIM115 - handed to the child, closed below
     try:
         proc = subprocess.Popen(  # noqa: S603
             [python, "-m", "hooks.mcp"],
             cwd=cwd,
-            env=_child_env(transport),
+            env=environment,
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=log,
@@ -451,6 +459,7 @@ def _spawn_detached(python: str, transport: str, cwd: str, *, start_new_session:
         )
     finally:
         log.close()
+    owned_launches.claim_process(record_id, proc.pid, home=home)
     return proc.pid
 
 
