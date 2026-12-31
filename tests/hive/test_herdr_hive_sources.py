@@ -167,3 +167,18 @@ def test_a_successful_status_command_with_no_server_still_starts_the_dedicated_s
     ]
     assert "ACCOUNT_TOKEN" not in opened.call_args.kwargs["env"]
     assert runtime.server is opened.return_value
+
+
+@pytest.mark.feature("dead-pane-watch-reads-past-shell-line")
+def test_the_pane_list_of_a_hive_is_read_behind_its_shell_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    answer = '[agentienv] loaded 3 env file(s)\n{"result":{"panes":[{"pane_id":"w1:p1"}]}}\n'
+    monkeypatch.setattr(subprocess, "run", Mock(return_value=subprocess.CompletedProcess([], 0, answer, "")))
+    assert hive_session.Runtime("fixture-session", {}).panes(TARGETS["0"]) == [{"pane_id": "w1:p1"}]
+
+
+@pytest.mark.feature("dead-pane-watch-reads-past-shell-line")
+@pytest.mark.parametrize("answer", ["", "[agentienv] loaded 3 env file(s)\n"])
+def test_a_pane_list_without_an_answer_is_still_refused(monkeypatch: pytest.MonkeyPatch, answer: str) -> None:
+    monkeypatch.setattr(subprocess, "run", Mock(return_value=subprocess.CompletedProcess([], 0, answer, "")))
+    with pytest.raises(ValueError):
+        hive_session.Runtime("fixture-session", {}).panes(TARGETS["0"])
