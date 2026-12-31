@@ -1,0 +1,27 @@
+rules:
+  - id: feature-compaction-handoff
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-31, every session compacts at one limit and never while idle. The number stands once in the
+      code, as DEFAULT_AUTO_COMPACT_AT in hooks/config.py; read that constant instead of typing a second default,
+      and never turn idle compaction on.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: os.getenv("AGENTIHOOKS_AUTO_COMPACT_AT", $N)
+              - pattern: os.environ.get("AGENTIHOOKS_AUTO_COMPACT_AT", $N)
+              - pattern: os.getenv("AGENTIHOOKS_AUTO_COMPACT_AT") or $N
+              - pattern: os.environ.get("AGENTIHOOKS_AUTO_COMPACT_AT") or $N
+              - pattern: DEFAULT_AUTO_COMPACT_AT = $N
+          - metavariable-regex:
+              metavariable: $N
+              regex: ^["']?\d+["']?$
+      - pattern: $DOC["idleCompaction"] = True
+    paths:
+      include:
+        - /scripts/
+        - /hooks/
+        - '*.test.py'
+      exclude:
+        - /hooks/config.py
