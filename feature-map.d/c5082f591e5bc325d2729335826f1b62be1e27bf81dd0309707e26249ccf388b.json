@@ -1,0 +1,11 @@
+{
+  "id": "install-ends-task-wait",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-install-tells-waiting-tasks",
+  "behaviour": "A task can wait for an ordinary hourly install containing a named full commit. A successful stable install writes its exact start, end, measured step seconds, missing measurements and revision on the task before the matching checked wait ends. Failed, unrelated, older or unstable installs cannot satisfy it. Replaced waits and slave owned fresh session checks stay unchanged. Measurement or receipt delivery failures do not change install success or hourly cadence.",
+  "seam": "Hourly run_sweep completion, install wait registration, task receipt and checked wait resolution",
+  "tests": [
+    "tests/swarm/test_install_wait.py",
+    "tests/lifecycle/test_install_wait_receipt.py"
+  ]
+}
