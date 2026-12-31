@@ -102,7 +102,7 @@ def test_brain_http_get_sends_bearer(monkeypatch):
         captured["headers"] = dict(req.header_items())
         return _fake_http_response({"hot_arcs": [], "inject_blocks": [], "entries": []})
 
-    with patch("hooks._brain_http.urlopen", side_effect=fake_urlopen):
+    with patch("agentibrain.connector.source.urlopen", side_effect=fake_urlopen):
         out = bh.get("/feed")
     assert out == {"hot_arcs": [], "inject_blocks": [], "entries": []}
     assert captured["url"].endswith("/feed")
@@ -123,7 +123,7 @@ def test_brain_http_post_serializes_body_and_idem_key(monkeypatch):
         captured["method"] = req.get_method()
         return _fake_http_response({"ok": True})
 
-    with patch("hooks._brain_http.urlopen", side_effect=fake_urlopen):
+    with patch("agentibrain.connector.source.urlopen", side_effect=fake_urlopen):
         out = bh.post("/marker", {"type": "lesson", "content": "x"}, idempotency_key="k-1")
     assert out == {"ok": True}
     assert captured["method"] == "POST"
@@ -144,7 +144,7 @@ def test_brain_http_swallows_http_error(monkeypatch):
     def boom(*_a, **_kw):
         raise HTTPError(url="http://kb:8080/feed", code=503, msg="bad", hdrs={}, fp=BytesIO(b"down"))
 
-    with patch("hooks._brain_http.urlopen", side_effect=boom):
+    with patch("agentibrain.connector.source.urlopen", side_effect=boom):
         assert bh.get("/feed") is None
 
 
@@ -172,7 +172,7 @@ def test_http_brain_source_parses_feed_payload(monkeypatch):
         "generated_at": "2026-04-22T00:00:00+00:00",
         "hash": "abc",
     }
-    with patch("hooks._brain_http.urlopen", return_value=_fake_http_response(payload)):
+    with patch("agentibrain.connector.source.urlopen", return_value=_fake_http_response(payload)):
         entries = ba.HttpBrainSource().fetch()
 
     assert [e.id for e in entries] == ["hot-arcs-today", "inject", "intent"]
@@ -188,7 +188,7 @@ def test_http_brain_source_preserves_state_on_failure(monkeypatch):
     importlib.reload(bh)
     importlib.reload(ba)
 
-    with patch("hooks._brain_http.urlopen", side_effect=OSError("boom")):
+    with patch("agentibrain.connector.source.urlopen", side_effect=OSError("boom")):
         with pytest.raises(ba.BrainSourceUnavailable):
             ba.HttpBrainSource().fetch()
 
@@ -236,7 +236,7 @@ def test_brain_writer_http_posts_each_marker(monkeypatch):
         calls.append(req.full_url)
         return _fake_http_response({"ok": True})
 
-    with patch("hooks._brain_http.urlopen", side_effect=fake_urlopen):
+    with patch("agentibrain.connector.source.urlopen", side_effect=fake_urlopen):
         count, failed = bw._publish_to_http(markers, session_id="sess-abc")
     assert count == 2
     assert failed == []
@@ -252,7 +252,7 @@ def test_brain_writer_http_failure_returns_pending(monkeypatch):
     importlib.reload(bw)
 
     markers = [{"type": "lesson", "content": "x", "attrs": {}}]
-    with patch("hooks._brain_http.urlopen", side_effect=OSError("boom")):
+    with patch("agentibrain.connector.source.urlopen", side_effect=OSError("boom")):
         count, failed = bw._publish_to_http(markers, session_id="s")
     assert count == 0
     assert failed == markers

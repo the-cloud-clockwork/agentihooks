@@ -1,4 +1,4 @@
-"""Channel + brain MCP tools — publish to broadcast channels.
+"""Channel MCP tools — publish to broadcast channels.
 
 Subscriptions are not exposed as MCP tools — they are operator-configured via
 the `AGENTIHOOKS_BASE_CHANNELS` env var (settings.overrides.json env block,
@@ -13,7 +13,6 @@ from typing import Any
 import anyio.to_thread
 
 from hooks.common import log
-from hooks.mcp._tags import DEPRECATED, replaced_by
 
 _VALID_CHANNEL_NAME = re.compile(r"^[a-zA-Z0-9._-]+$")
 
@@ -77,69 +76,16 @@ async def channel_publish(channel: str, message: str, severity: str = "info", tt
     return await anyio.to_thread.run_sync(action)
 
 
-async def brain_refresh() -> str:
-    """Force the brain adapter to re-read its source.
-
-    An older name for connector_refresh with the name brain.
-
-    Returns:
-        JSON with success status and whether the content changed.
-    """
-
-    def action() -> str:
-        try:
-            from hooks.connectors import brain
-            from hooks.mcp.connectors import caller
-
-            published = brain.refresh(caller())
-            return json.dumps({"success": True, "published": published})
-        except Exception as e:
-            log("MCP brain_refresh failed", {"error": str(e)})
-            return json.dumps({"success": False, "error": str(e)})
-
-    return await anyio.to_thread.run_sync(action)
-
-
-async def brain_status() -> str:
-    """Return current brain adapter state: source type, path, entry count, channel.
-
-    An older name for connector_status with the name brain.
-
-    Returns:
-        JSON with brain adapter status details.
-    """
-
-    def action() -> str:
-        try:
-            from hooks.connectors import brain
-            from hooks.mcp.connectors import caller
-
-            status = brain.status(caller())
-            return json.dumps({"success": True, **status})
-        except Exception as e:
-            log("MCP brain_status failed", {"error": str(e)})
-            return json.dumps({"success": False, "error": str(e)})
-
-    return await anyio.to_thread.run_sync(action)
-
-
-TOOLS = (
-    channel_publish,
-    brain_refresh,
-    brain_status,
-)
-READERS = (brain_status,)
+TOOLS = (channel_publish,)
+READERS: tuple[object, ...] = ()
 
 
 def register(mcp: Any) -> None:
     from mcp.types import ToolAnnotations
 
     for function in TOOLS:
-        replacement = {"brain_refresh": "connector_refresh", "brain_status": "connector_status"}.get(function.__name__)
         mcp.tool(
             function,
             output_schema=None,
-            tags={DEPRECATED} if replacement else None,
             annotations=ToolAnnotations(read_only_hint=function in READERS),
-            meta=replaced_by(replacement) if replacement else None,
         )

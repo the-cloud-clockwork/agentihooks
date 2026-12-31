@@ -38,6 +38,16 @@ class Caller:
     target: str
 
 
+@dataclass(frozen=True)
+class HttpRequest:
+    method: str
+    path: str
+    params: Mapping[str, Any] | None = None
+    body: Mapping[str, Any] | None = None
+    extra_headers: Mapping[str, str] | None = None
+    surface_http_errors: bool = False
+
+
 @dataclass
 class Said:
     """What connectors said at one moment: text for the session, the same by connector for each that answered, and
@@ -69,6 +79,67 @@ def _loaded(name: str) -> Connector | None:
 def loads(name: str) -> bool:
     """Whether the connector can run; one that cannot leaves the older path of its text in place."""
     return _loaded(name) is not None
+
+
+def _brain(name: str = "agentibrain") -> Connector | None:
+    return _loaded(name) if name in discovery.installed() else None
+
+
+def _brain_off() -> dict[str, Any]:
+    from hooks import config
+
+    return {**config._BRAIN_OFF, "BRAIN_WRITER_OUTBOX": str(Path(config.AGENTIHOOKS_HOME) / "brain-outbox")}
+
+
+def connector_settings(name: str = "agentibrain") -> dict[str, Any]:
+    """The brain's settings from its connector; every one stands for a brain that is off where none can tell them."""
+    connector = _brain(name)
+    read = getattr(connector, "settings", None)
+    if not callable(read):
+        return _brain_off()
+    result = attempt(cast(Callable[[], object], read))
+    if not isinstance(result.answer, Mapping):
+        return _brain_off()
+    return {**_brain_off(), **cast(Mapping[str, Any], result.answer)}
+
+
+def reload_settings(force: bool = False) -> dict[str, Any]:
+    from hooks import config
+
+    changed = config.reload_environment(force=force)
+    connector = _brain()
+    reload = getattr(connector, "reload_settings", None)
+    if callable(reload):
+        result = attempt(lambda: reload(force=force))
+        if isinstance(result.answer, Mapping):
+            changed = changed or bool(cast(Mapping[str, Any], result.answer).get("reloaded"))
+    values = connector_settings()
+    return {
+        "brain_enabled": values.get("BRAIN_ENABLED", False),
+        "brain_url": values.get("BRAIN_URL", ""),
+        "brain_source_type": values.get("BRAIN_SOURCE_TYPE", "none"),
+        "brain_source_path": values.get("BRAIN_SOURCE_PATH", ""),
+        "brain_writer_enabled": values.get("BRAIN_WRITER_ENABLED", False),
+        "reloaded": changed,
+    }
+
+
+def connector_request(asked: HttpRequest) -> dict[str, Any] | None:
+    connector = _brain()
+    request = getattr(connector, "request", None)
+    if not callable(request):
+        return None
+    result = attempt(
+        lambda: request(
+            asked.method,
+            asked.path,
+            params=asked.params,
+            body=asked.body,
+            extra_headers=asked.extra_headers,
+            surface_http_errors=asked.surface_http_errors,
+        )
+    )
+    return dict(cast(Mapping[str, Any], result.answer)) if isinstance(result.answer, Mapping) else None
 
 
 def _ask(name: str, connector: Connector, caller: Caller, method: str, prompt: str = "") -> tuple[object, str]:

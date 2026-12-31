@@ -27,6 +27,14 @@ def installed() -> dict[str, EntryPoint]:
     return found
 
 
+def spelled(name: str, named: Mapping[str, object]) -> str:
+    """The name under which a home names this connector: a package may offer one connector under two names."""
+    points = installed()
+    if name in named or name not in points:
+        return name
+    return next((own for own in named if own in points and points[own].value == points[name].value), name)
+
+
 @cache
 def load(name: str) -> Connector:
     """The connector of this name, made once per process; ConnectorError says why there is none."""

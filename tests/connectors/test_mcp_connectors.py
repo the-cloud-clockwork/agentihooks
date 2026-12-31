@@ -152,10 +152,15 @@ async def test_a_connector_that_fails_to_offer_or_to_start_leaves_the_server_who
 
 
 @pytest.mark.feature("connector-mounts")
-async def test_a_proxy_sends_no_header_of_the_caller() -> None:
+async def test_a_proxy_sends_no_header_of_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastmcp.server import create_proxy
+
     from scripts.mcp_serving import connectors
 
-    client: Any = connectors._proxy("http://127.0.0.1:1/mcp").client_factory()
+    factory = Mock(wraps=create_proxy)
+    monkeypatch.setattr("fastmcp.server.create_proxy", factory)
+    connectors._proxy("http://127.0.0.1:1/mcp")
+    client: Any = factory.call_args.args[0]
     assert client._transport_options.forward_incoming_headers is False
 
 
@@ -248,7 +253,6 @@ async def test_a_proxy_client_that_cannot_load_is_logged_by_name_and_takes_no_ot
 async def test_the_status_names_what_is_installed_and_how_often_each_refreshes(
     home: Homes, install: Install, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hooks.context.brain_adapter.get_status", Mock(return_value={"enabled": False}))
     install(fake=Fake(every=7), offers=Offers(every=9))
     async with caller(_server(), home({"fake": {}, "offers": {"every": 2, "max_bytes": 10}})) as client:
         said = await reply(client, "connector_status")
@@ -258,10 +262,8 @@ async def test_the_status_names_what_is_installed_and_how_often_each_refreshes(
     assert {name: (row["every"], row.get("facets")) for name, row in rows.items()} == {
         "fake": (7, []),
         "offers": (2, ["provider"]),
-        "brain": (0, None),
     }
     assert rows["fake"]["status"] == {"asked": 1}
-    assert (rows["brain"]["served_by"], rows["brain"]["status"]) == ("adapter", {"enabled": False})
     assert refused == {
         "success": False,
         "error": "your home names no connector 'project-rules'; it names: fake, offers",
@@ -309,20 +311,79 @@ def test_inside_its_own_process_the_caller_is_the_session_of_the_environment(
 
 
 @pytest.mark.feature("connector-tools")
-async def test_the_two_brain_tools_ask_the_adapter_until_a_brain_connector_serves_the_caller(
+async def test_the_two_brain_tools_are_agentibrain_aliases(home: Homes, install: Install) -> None:
+    install(agentibrain=Fake(says={"refresh": [Block("feed")]}))
+    server = _server()
+    async with caller(server, home({"agentibrain": {}})) as client:
+        direct = await reply(client, "connector_status", name="agentibrain")
+        alias = await reply(client, "brain_status")
+        assert alias["success"] is True
+        assert alias["installed"] == direct["installed"]
+        assert set(alias["connectors"]) == {"agentibrain"}
+        assert await reply(client, "brain_refresh") == await reply(client, "connector_refresh", name="agentibrain")
+    async with caller(server, home()) as client:
+        assert await reply(client, "brain_status") == await reply(client, "connector_status", name="agentibrain")
+        assert await reply(client, "brain_refresh") == await reply(client, "connector_refresh", name="agentibrain")
+
+
+@pytest.mark.feature("connector-tools")
+async def test_brain_aliases_reach_the_existing_overlay_name(
     home: Homes, install: Install, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    status, refresh = Mock(return_value={"enabled": True}), Mock(return_value=True)
-    monkeypatch.setattr("hooks.context.brain_adapter.get_status", status)
-    monkeypatch.setattr("hooks.context.brain_adapter.force_refresh", refresh)
+    from importlib.metadata import EntryPoint
+
+    from hooks.connectors import discovery
+
     install(brain=Fake(says={"refresh": [Block("feed")]}))
+    points = discovery.installed()
+    alias = EntryPoint("agentibrain", points["brain"].value, discovery.GROUP)
+    monkeypatch.setattr(discovery, "installed", lambda: {**points, "agentibrain": alias})
     server = _server()
-    async with caller(server, home()) as client:
-        assert await reply(client, "brain_status") == {"success": True, "enabled": True}
-        assert await reply(client, "brain_refresh") == {"success": True, "published": True}
-        assert (await reply(client, "connector_refresh", name="brain"))["published"] == 1
-    assert (status.call_count, refresh.call_count) == (1, 2)
     async with caller(server, home({"brain": {}})) as client:
-        assert (await reply(client, "brain_status"))["status"] == {"asked": 1}
-        assert await reply(client, "brain_refresh") == {"success": True, "published": True}
-    assert (status.call_count, refresh.call_count) == (1, 2)
+        status = await reply(client, "brain_status")
+        refreshed = await reply(client, "brain_refresh", session_id="one")
+    assert status["success"] is True
+    assert set(status["connectors"]) == {"brain"}
+    assert (refreshed["success"], refreshed["text"].splitlines()) == (True, ["=== CONNECTOR: brain ===", "feed"])
+    async with caller(server, home()) as client:
+        assert (await reply(client, "brain_status"))["success"] is False
+
+
+@pytest.mark.feature("connector-mounts")
+@pytest.mark.parametrize("proxied", [False, True])
+async def test_brain_feed_is_namespaced_and_hidden_without_the_overlay(
+    proxied: bool, home: Homes, install: Install
+) -> None:
+    from fastmcp import FastMCP
+
+    from scripts.mcp_serving import connectors as providers
+
+    feed = FastMCP("brain-feed")
+
+    @feed.resource("brain://feed")
+    def read_feed() -> str:
+        return "feed"
+
+    class BrainFeed(Fake):
+        def provider(self) -> object:
+            return feed
+
+    class BrainProxy(Fake):
+        def proxy(self) -> providers.ProxySpec:
+            return providers.ProxySpec(feed)
+
+    connector = BrainProxy() if proxied else BrainFeed()
+    pairs = providers.connector_providers({"agentibrain": connector})
+    assert len(pairs) == 1
+    assert pairs[0][1] == "agentibrain"
+    install(agentibrain=connector)
+    server = _server()
+    async with caller(server, home({"agentibrain": {}})) as client:
+        assert {str(resource.uri) for resource in await client.list_resources()} == {"brain://agentibrain/feed"}
+        assert [
+            getattr(content, "text", None) for content in await client.read_resource("brain://agentibrain/feed")
+        ] == ["feed"]
+    async with caller(server, home()) as client:
+        assert await client.list_resources() == []
+        with pytest.raises(Exception, match="(?i)not found|unknown"):
+            await client.read_resource("brain://agentibrain/feed")
