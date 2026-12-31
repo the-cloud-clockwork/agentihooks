@@ -88,7 +88,9 @@ agentihooks hive install          # user service that runs agentihooks hive run
   running, it reads the git revision of the checkout it loaded its code from;
   when that revision moved, as after a `dev` pull, it prints
   `the hive <pid> restarts on the new code: the checkout moved from <old> to <new>` and exits, so the service starts it
-  again on the new code. Working agent servers and their viewers keep running while the daemon and its helper threads end. A revision it cannot
+  again on the new code. Where the machine has the unit file, it first runs `hive install` on the new code, for sixty
+  seconds at most, so the service starts on the unit that code writes; a failure prints
+  `hive unit not renewed: <reason>` and the restart goes on, and a launch that began meanwhile holds the restart. Working agent servers and their viewers keep running while the daemon and its helper threads end. A revision it cannot
   read, as in an image with no git checkout, keeps it running. A revision it could not read at start and reads later
   restarts it once, since the code it loaded is then unknown. The hive keeps every resume order process it starts, so
   a resume in flight finishes on the old code before the restart. A lane spoke counts as launching from the offer it

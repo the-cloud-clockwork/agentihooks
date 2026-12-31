@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-no-windows-bridge",
   "behaviour": "Linux including WSL launches Linux terminals and browsers with child command lookup restricted to Linux paths.",
-  "seam": "init_agent launch builder, login browser and native completion, child environment builders",
+  "seam": "init_agent launch builder, login browser and native completion, child environment builders, hive service restart on a moved checkout",
   "tests": [
     "tests/test_plain_linux_runtime.py::test_wsl_uses_the_linux_terminal_builder",
     "tests/test_plain_linux_runtime.py::test_child_environment_keeps_only_linux_command_lookup",
@@ -32,7 +32,12 @@
     "tests/test_image_package_contexts.py::test_image_context_check_refuses_an_unavailable_declared_module",
     "tests/test_image_package_contexts.py::test_startup_works_with_only_the_existing_editable_package_roots",
     "tests/test_image_package_contexts.py::test_script_startup_matches_the_pure_path_helper",
-    "tests/test_image_package_contexts.py::test_herdr_source_overlay_carries_every_shipped_package"
+    "tests/test_image_package_contexts.py::test_herdr_source_overlay_carries_every_shipped_package",
+    "tests/hive/test_daemon_checkout_restart.py::test_a_moved_checkout_writes_the_unit_once_before_the_restart",
+    "tests/hive/test_daemon_checkout_restart.py::test_a_moved_checkout_installs_no_unit_where_none_is",
+    "tests/hive/test_daemon_checkout_restart.py::test_a_failed_unit_install_is_told_and_still_restarts",
+    "tests/hive/test_daemon_checkout_restart.py::test_a_launch_begun_during_the_unit_install_holds_the_restart",
+    "tests/hive/test_daemon_checkout_restart.py::test_the_real_unit_install_replaces_a_stale_unit_and_leaves_an_equal_one"
   ],
   "smoke": [
     "tests/test_plain_linux_runtime.py::test_wsl_uses_the_linux_terminal_builder"

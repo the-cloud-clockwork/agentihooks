@@ -12,9 +12,13 @@ Native Windows target installation and command wrappers keep their Windows behav
 
 Service unit generation filters the executable search path before discovering
 tools. The hive unit and native children receive the same Linux path even when
-the installing shell inherited drive folders. After installation, regenerate
-the hive unit with `agentihooks hive install` and restart the hive user service
-so its process inherits the new unit environment.
+the installing shell inherited drive folders. An installed hive unit renews
+itself: when an install moves the checkout, the hive service runs `hive install`
+on the new code before its one restart, so a unit written by older code is
+replaced and an equal one is left alone. A unit written before a release with
+this step is replaced at the second install that moves the checkout, because the
+first one still ends the old code. `agentihooks hive install` followed by a
+restart of the hive user service does the same at once.
 
 Installed workstation acceptance traces children of the running hive service
 for one minute: every child has a Linux search path and the trace records no
