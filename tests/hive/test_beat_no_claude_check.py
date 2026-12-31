@@ -19,6 +19,7 @@ def watching(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return now
 
 
+@pytest.mark.feature("hive-beat-no-claude")
 def test_installed_service_has_three_new_beats_and_no_claude_for_one_minute(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import hive_beat_no_claude as check
 
@@ -28,6 +29,7 @@ def test_installed_service_has_three_new_beats_and_no_claude_for_one_minute(monk
 
 
 @pytest.mark.parametrize("name", ["claude", "claude.exe"])
+@pytest.mark.feature("hive-beat-no-claude")
 def test_any_claude_descendant_fails_the_observation(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     from scripts.feature_checks import hive_beat_no_claude as check
 
@@ -36,6 +38,7 @@ def test_any_claude_descendant_fails_the_observation(monkeypatch: pytest.MonkeyP
     assert check.check() is False
 
 
+@pytest.mark.feature("hive-beat-no-claude")
 def test_stalled_complete_beats_do_not_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import hive_beat_no_claude as check
 
@@ -44,6 +47,7 @@ def test_stalled_complete_beats_do_not_pass(monkeypatch: pytest.MonkeyPatch) -> 
     assert check.check() is False
 
 
+@pytest.mark.feature("hive-beat-no-claude")
 def test_replaced_service_does_not_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import hive_beat_no_claude as check
 
@@ -52,6 +56,7 @@ def test_replaced_service_does_not_pass(monkeypatch: pytest.MonkeyPatch) -> None
     assert check.check() is False
 
 
+@pytest.mark.feature("hive-beat-no-claude")
 def test_missing_installed_service_is_not_a_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import hive_beat_no_claude as check
 
@@ -61,6 +66,7 @@ def test_missing_installed_service_is_not_a_pass(monkeypatch: pytest.MonkeyPatch
         check.check()
 
 
+@pytest.mark.feature("hive-beat-no-claude")
 def test_descendants_are_read_from_every_service_thread_and_no_other_parent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -81,3 +87,20 @@ def test_descendants_are_read_from_every_service_thread_and_no_other_parent(
         (tmp_path / str(pid) / "comm").write_text(name)
     monkeypatch.setattr(check, "PROC", tmp_path)
     assert check.descendants(10) == {11: "python", 13: "helper", 14: "claude"}
+
+
+@pytest.mark.feature("hive-beat-no-claude")
+def test_a_descendant_exiting_during_traversal_does_not_hide_the_service(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.feature_checks import hive_beat_no_claude as check
+
+    thread = tmp_path / "10" / "task" / "10"
+    thread.mkdir(parents=True)
+    (thread / "children").write_text("11")
+    (tmp_path / "11").mkdir()
+    (tmp_path / "11" / "comm").write_text("python")
+    monkeypatch.setattr(check, "PROC", tmp_path)
+    assert check.descendants(10) == {11: "python"}
+    with pytest.raises(FileNotFoundError):
+        check.descendants(20)

@@ -356,6 +356,10 @@ def test_only_the_copy_a_mutation_run_tests_keeps_the_package_its_changed_files_
 def test_every_registered_check_passes_on_the_code_that_registers_it(
     name: str, capfd: pytest.CaptureFixture[str], request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if name == "hive-beat-no-claude":
+        from tests.hive.test_beat_no_claude_check import watching
+
+        watching(monkeypatch)
     if name == "hive-image-names-commit":
         monkeypatch.setattr(fresh_proof, "SOURCE", request.getfixturevalue("clone"))
     started = time.monotonic()

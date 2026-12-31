@@ -30,7 +30,13 @@ def descendants(pid: int) -> dict[int, str]:
     seen = {pid}
     while pending:
         parent = pending.pop()
-        for thread in (PROC / str(parent) / "task").iterdir():
+        try:
+            threads = list((PROC / str(parent) / "task").iterdir())
+        except FileNotFoundError:
+            if parent == pid:
+                raise
+            continue
+        for thread in threads:
             try:
                 children = (thread / "children").read_text().split()
             except FileNotFoundError:

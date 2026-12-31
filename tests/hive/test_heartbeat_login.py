@@ -37,6 +37,7 @@ def rows(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     return daemon._subscriptions({}, {"claude": {}}, 0)[0]
 
 
+@pytest.mark.feature("hive-beat-no-claude")
 def test_unchanged_login_starts_no_claude_on_second_beat(
     login: Path, question: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -45,6 +46,7 @@ def test_unchanged_login_starts_no_claude_on_second_beat(
     assert question.call_args.args[0] == ["claude", "auth", "status", "--json"]
 
 
+@pytest.mark.feature("hive-beat-no-claude")
 def test_no_login_file_starts_no_process(login: Path, question: Mock) -> None:
     login.unlink()
     assert daemon.claude_signed_in() is False
@@ -53,6 +55,7 @@ def test_no_login_file_starts_no_process(login: Path, question: Mock) -> None:
 
 
 @pytest.mark.parametrize("change", ["time", "size", "inode"])
+@pytest.mark.feature("hive-beat-no-claude")
 def test_changed_metadata_asks_once(login: Path, question: Mock, change: str) -> None:
     assert daemon.claude_signed_in() is True
     before = login.stat()
@@ -79,6 +82,7 @@ def test_changed_metadata_asks_once(login: Path, question: Mock, change: str) ->
         (0, {"loggedIn": True, "authMethod": "api_key"}, False),
     ],
 )
+@pytest.mark.feature("hive-beat-no-claude")
 def test_cached_answers_preserve_interactive_row(
     login: Path, question: Mock, monkeypatch: pytest.MonkeyPatch, code: int, answer: dict, interactive: bool
 ) -> None:
@@ -101,6 +105,7 @@ def test_cached_answers_preserve_interactive_row(
         Mock(returncode=0, stdout="{}"),
     ],
 )
+@pytest.mark.feature("hive-beat-no-claude")
 def test_failed_questions_retry_only_after_ten_minutes(
     login: Path, question: Mock, monkeypatch: pytest.MonkeyPatch, failure: object
 ) -> None:
@@ -116,6 +121,7 @@ def test_failed_questions_retry_only_after_ten_minutes(
     assert question.call_count == 2
 
 
+@pytest.mark.feature("hive-beat-no-claude")
 def test_missing_login_discards_old_answer(login: Path, question: Mock) -> None:
     assert daemon.claude_signed_in() is True
     login.unlink()
