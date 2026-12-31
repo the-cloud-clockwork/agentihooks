@@ -101,8 +101,9 @@ def test_a_standalone_machine_keeps_its_own_ledger(machine: Path, monkeypatch: p
 
 @pytest.mark.feature("hosted-machines-have-no-local-ledger")
 @pytest.mark.parametrize("hosted", [False, True])
+@pytest.mark.parametrize("joined", [False, True])
 def test_install_retires_only_hosted_ledger_containers_and_preserves_data(
-    machine: Path, monkeypatch: pytest.MonkeyPatch, hosted: bool
+    machine: Path, monkeypatch: pytest.MonkeyPatch, hosted: bool, joined: bool
 ) -> None:
     settings = machine / ".agentihooks"
     settings.mkdir()
@@ -110,7 +111,9 @@ def test_install_retires_only_hosted_ledger_containers_and_preserves_data(
     stopgap.write_text("LEDGER_AUTOSTART=0\n")
     if hosted:
         monkeypatch.setenv(hosted_probe.HOSTED_ENV, HOSTED)
-    rows = "swarm one\napi two\nfront three\nswarm-tailnet four\ncontroller five\nnats six\nredis seven\nredis-tailnet eight\nhive nine\nnats-tailnet ten\n"
+    rows = "swarm one\napi two\nfront three\nswarm-tailnet four\ncontroller five\nnats six\nredis seven\nredis-tailnet eight\n"
+    if joined:
+        rows += "hive nine\nnats-tailnet ten\n"
     run = Mock(return_value=subprocess.CompletedProcess([], 0, rows, ""))
     ledger_servers.retire_hosted(machine, os.environ, run)
     assert (machine / "kept.json").read_text() == "{}"
@@ -120,9 +123,8 @@ def test_install_retires_only_hosted_ledger_containers_and_preserves_data(
     else:
         assert not stopgap.exists()
         removals = [call.args[0] for call in run.call_args_list if "rm" in call.args[0]]
-        assert removals == [
-            ["docker", "container", "rm", "--force", "one", "two", "three", "four", "five", "six", "seven", "eight"]
-        ]
+        expected = ["one", "two", "three", "four", "five"] + ([] if joined else ["six"]) + ["seven", "eight"]
+        assert removals == [["docker", "container", "rm", "--force", *expected]]
         assert all("--volumes" not in call.args[0] and "-v" not in call.args[0] for call in run.call_args_list)
 
 
