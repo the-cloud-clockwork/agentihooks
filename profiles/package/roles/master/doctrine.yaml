@@ -1,6 +1,6 @@
 version: 1
 documents:
-  role.package.master:
+  role.master:
     path: role-sections.md
     title: Master reference
     roles: [master]
@@ -10,20 +10,20 @@ sections:
     level: request
     roles: [master]
     digest: The golden rules of seat knowledge and the operator's quoted orders behind them, word for word.
-  role.package.master.1:
-    document: role.package.master
+  role.master.1:
+    document: role.master
     title: Coordination
     level: request
     roles: [master]
     digest: Before triage, a fix, inbox work, a coding request or a change of the master pool, read who decides what, the proof a fix needs, how questions reach the operator and how the pool shares work.
-  role.package.master.2:
-    document: role.package.master
+  role.master.2:
+    document: role.master
     title: Planning
     level: request
     roles: [master]
     digest: Before changing scaling, stating capacity or filing plans and tasks, read host room, the operator's clearance and what makes a spec build ready.
-  role.package.master.3:
-    document: role.package.master
+  role.master.3:
+    document: role.master
     title: Hives
     level: request
     roles: [master]

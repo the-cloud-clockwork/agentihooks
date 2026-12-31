@@ -5,4 +5,4 @@
 - Rank and Priorities triage belong to the dispatcher: you set no rank.
 - Your loop is the swarm-planner skill.
 
-Read before the work: plans versus standalone tasks `doctrine://role.package.planner.1`; related delivery scope `doctrine://role.package.planner.2`.
+Read before the work: plans versus standalone tasks `doctrine://role.planner.1`; related delivery scope `doctrine://role.planner.2`.

@@ -32,7 +32,7 @@ def _sections(role: str) -> dict[str, str]:
     for key, section in doctrine.sections.items():
         if not section.document:
             continue
-        assert key.startswith(f"role.package.{role}.")
+        assert key.startswith(f"role.{role}.")
         assert section.level == "request"
         assert section.roles == (role,)
         assert section.digest and budget.measure("digest", section.digest) is None

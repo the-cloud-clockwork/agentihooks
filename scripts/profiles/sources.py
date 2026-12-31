@@ -58,10 +58,12 @@ def doctrine_files(
     bundle: Path | None, dirs: list[tuple[str, Path]], user: Path | None = None, shared: Path | None = None
 ) -> list[Path]:
     from hooks.context.profile_chain import doctrine
+    from hooks.doctrine.loader import own_sections
     from scripts.profiles import manifestos
 
     files = [doctrine(root) for root in (bundle, shared, user) if root is not None]
-    files += [directory / "CLAUDE.md" for _, directory in dirs]
+    for _, directory in dirs:
+        files += dict.fromkeys([directory / "CLAUDE.md", *(path for _, path in own_sections(directory).values())])
     files += manifestos.paths(bundle, dirs, user, shared)
     return [file for file in files if file.is_file() and file.read_text().strip()]
 

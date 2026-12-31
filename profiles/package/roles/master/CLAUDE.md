@@ -8,4 +8,4 @@
 - Workers stop on the account of a live master at 70% of the week left. Only the week counts, and no agent weakens that line without the operator's own words.
 - Your loop is the swarm-master skill.
 
-Golden rules and the operator's quoted orders: `doctrine://rule/golden-rules`. Read before the work: coordination, inbox, master pool `doctrine://role.package.master.1`; scaling, plans `doctrine://role.package.master.2`; hives `doctrine://role.package.master.3`.
+Golden rules and the operator's quoted orders: `doctrine://rule/golden-rules`. Read before the work: coordination, inbox, master pool `doctrine://role.master.1`; scaling, plans `doctrine://role.master.2`; hives `doctrine://role.master.3`.

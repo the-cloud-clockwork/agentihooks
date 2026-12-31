@@ -88,7 +88,9 @@ def load(layers: Sequence[Layer]) -> Doctrine:
             continue
         try:
             found = _source(parse(yaml.safe_load(path.read_text()), layer.root), layer, rank)
-        except (yaml.YAMLError, ValueError) as exc:
+        except yaml.YAMLError as exc:
+            raise DoctrineError(f"{path}: is not valid YAML: {exc}") from exc
+        except ValueError as exc:
             raise DoctrineError(f"{path}: {exc}") from exc
         files.update(doc.path for doc in found.documents.values() if doc.path is not None)
         files.update(template.path for template in found.templates.values())
@@ -124,3 +126,16 @@ def load(layers: Sequence[Layer]) -> Doctrine:
     if len(_CACHE) > 32:
         _CACHE.popitem(last=False)
     return merged
+
+
+def own_sections(root: Path) -> dict[str, tuple[Section, Path]]:
+    """The numbered sections the doctrine file of *root* cuts from a document of its own, each with that document's
+    file. A manifesto is no such document: it has ids of its own."""
+    held = load([Layer(root.name, root)])
+    return {
+        key: (section, path)
+        for key, section in held.sections.items()
+        if (owner := held.documents.get(section.document)) is not None
+        and (path := owner.path) is not None
+        and path.parent.name != "manifestos"
+    }

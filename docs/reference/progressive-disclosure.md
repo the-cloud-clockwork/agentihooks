@@ -37,6 +37,32 @@ The skills an overlay ships in its own `.claude/skills` folder are listed too, w
 profile the chain allows under `allowedOverlays`, or one of `kind: overlay` with `wears`. Do not name such a skill in
 the profile: a render without the overlay would refuse it. An overlay's skills never turn disclosure on by themselves.
 
+## Numbered sections of a profile
+
+The start text of a role holds at most 4,000 characters. What a role does not need at the start stands in a file of
+its own beside `CLAUDE.md`, under numbered headings, and the profile's `doctrine.yaml` names each part:
+
+```yaml
+version: 1
+documents:
+  role.planner:
+    path: role-sections.md
+    roles: [planner]
+sections:
+  role.planner.1:
+    document: role.planner
+    title: Plans versus standalone tasks
+    level: request
+    roles: [planner]
+    digest: Before turning a task into a plan, read when work needs a plan.
+```
+
+A section ID is the document ID, a dot and the number of its heading. A home with disclosure lists each section in its
+index and serves it whole; the document ID alone serves the whole file. A home without disclosure keeps no documents on
+demand, so its start text holds the file after `CLAUDE.md`. A section whose heading the file lacks refuses the render of
+a home with disclosure. When two layers use one ID, the later layer's section stands, so give each layer IDs of its own.
+An installed package older than these sections refuses a bundle that names them: update every machine first.
+
 ## Compiled homes
 
 `disclosure: on` in a `profile.yml` gives the rendered homes of the chain a compiled start text; `disclosure: off`
