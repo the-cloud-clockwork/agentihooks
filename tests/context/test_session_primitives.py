@@ -732,14 +732,50 @@ def test_an_untouched_markdown_with_an_older_key_map_still_counts_as_empty(tmp_p
     compaction_handoff.start(event(tmp_path, source="startup"))
     data, markdown = files(tmp_path)
     head = compaction_handoff.TEMPLATE.split("## Key map")[0]
-    older = "## Key map\n\n| JSON key | Holds | After a compaction |\n|---|---|---|\n| `session` | An older row | - |\n"
-    markdown.write_text(head + older)
+    markdown.write_text(head + OLDER_MAP)
 
     brief = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
     compaction_handoff.end(event(tmp_path, reason="other"))
 
     assert brief is not None and "It still is the empty template" in brief
     assert not markdown.exists() and not data.parent.exists()
+
+
+OLDER_MAP = "## Key map\n\n| JSON key | Holds | After a compaction |\n|---|---|---|\n| `session` | An older row | - |\n"
+
+
+@pytest.mark.parametrize(
+    "laid",
+    [
+        "# Compaction handoff\n\n## Intent\n\nKeep the deploy green.\n",
+        "# Compaction handoff\n\n## Intent\n\nKeep the deploy green.\n\n" + OLDER_MAP,
+        "# Compaction handoff\n\n## Intent\n\nKeep the deploy green.\n" + "the deploy stays green\n" * 900 + OLDER_MAP,
+    ],
+)
+@pytest.mark.feature("compaction-handoff")
+def test_the_brief_prints_the_key_map_of_this_code_whatever_the_markdown_holds(tmp_path: Path, laid: str) -> None:
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    files(tmp_path)[1].write_text(laid)
+    rows = [line for line in compaction_handoff.TEMPLATE.splitlines() if line.startswith("| `")]
+
+    brief = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
+
+    assert brief is not None and len(brief) <= compaction_gate.BUDGET
+    assert "Keep the deploy green." in brief and "An older row" not in brief
+    assert len(rows) == 13 and all(brief.count(row) == 1 for row in rows)
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_what_the_agent_wrote_below_the_key_map_is_printed_and_keeps_the_pair(tmp_path: Path) -> None:
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    data, markdown = files(tmp_path)
+    markdown.write_text(compaction_handoff.TEMPLATE + "\n## Late notes\n\nNever roll the hive before the backup.\n")
+
+    brief = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
+    compaction_handoff.end(event(tmp_path, reason="other"))
+
+    assert brief is not None and "Never roll the hive before the backup." in brief
+    assert "It still is the empty template" not in brief and markdown.exists()
 
 
 @pytest.mark.feature("compaction-handoff")
