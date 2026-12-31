@@ -1,0 +1,12 @@
+{
+  "id": "gate-hang-guards-hold-full-machines",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-hang-guards-fit-evening-load",
+  "behaviour": "The limits of the full gate that only guard against a hang hold healthy work on full CI machines: the tests of a unit leg may take 30 minutes and each Semgrep scan worker 480 seconds, and the capture deadline, step and job limits around them end in the right order.",
+  "seam": "Run tests, unit and unit-rerun in .github/workflows/test.yml and the last step of job scan in .github/workflows/semgrep.yml",
+  "tests": [
+    "tests/ci/test_gate_hang_guards.py::test_both_hang_guards_hold_the_work_full_machines_cut_with_room_to_spare",
+    "tests/ci/test_gate_hang_guards.py::test_the_limits_around_the_tests_of_a_leg_end_after_them",
+    "tests/ci/test_gate_hang_guards.py::test_the_step_of_a_scan_ends_after_its_worker_and_the_kill_grace"
+  ]
+}

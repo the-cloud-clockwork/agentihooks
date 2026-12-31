@@ -201,10 +201,10 @@ def test_run_tests_records_deadline_before_preamble() -> None:
     workflow = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/test.yml").read_text())
     steps = workflow["jobs"]["unit"]["steps"]
     step = next(step for step in steps if step.get("name") == "Run tests")
-    assert step["timeout-minutes"] == 20
+    assert step["timeout-minutes"] == 30
     first = step["run"].splitlines()[0]
     assert first.startswith("export CI_LEG_CAPTURE_DEADLINE=")
-    assert "time.monotonic() + 1140" in first
+    assert "time.monotonic() + 1740" in first
 
 
 @pytest.mark.feature("pytest-native-timeout-regular-file")
