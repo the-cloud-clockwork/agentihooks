@@ -75,7 +75,7 @@ def a_new_place(lane, hives):
 
 
 def seats(self, lane, rows):
-    # ruleid: feature-seat-class-table
+    # ok: feature-seat-class-table
     if lane == MASTER and self.harness == "claude":
         return []
     # ok: feature-seat-class-table

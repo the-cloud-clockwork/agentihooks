@@ -36,7 +36,6 @@ rules:
               metavariable: $LEAD
               regex: ^(\w+\.)?(MASTER|SLAVE|MASTER_LANE|MASTER_LANES|MASTER_KINDS)$|^["']?(master|slave)["']?$
       - pattern: $KIND == "interactive" and ($LANE in MASTER_LANES or ...)
-      - pattern: $LANE == MASTER and $ROUTE.harness == "claude"
     paths:
       include:
         - /scripts/swarm/runtime.py

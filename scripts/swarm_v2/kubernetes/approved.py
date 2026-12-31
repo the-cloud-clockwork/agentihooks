@@ -3,7 +3,7 @@ from collections.abc import Callable, Collection, Mapping
 
 from scripts import quota_state, session_bands
 from scripts.account_names import CODEX_TOKEN_PREFIX, codex_token_env
-from scripts.swarm import quota_handoff, seat_classes
+from scripts.swarm import quota_handoff
 from scripts.swarm.capacity import Account, offered, reserved_accounts
 from scripts.swarm.store import MASTER
 from scripts.swarm_v2.kubernetes.client import ApiRefused, PodApi
@@ -89,9 +89,9 @@ class AccountRoute:
         return [self._row(quota, key, cap, held.get(key, 0), now, None) for key in sorted(self.keys())]
 
     def seats(self, cap: int, predecessor: tuple[str, str] | None = None, lane: str = "") -> list[session_bands.Seat]:
-        """Quota seats for ``lane``; every lane but the master sees the reserved master account closed. A lane whose
-        class starts on a claude ai login gets no Claude one, because a pod carries only an account token."""
-        if self.harness == "claude" and seat_classes.slotted(seat_classes.settings(None, lane).login):
+        """Quota seats for ``lane``; every lane but the master sees the reserved master account closed. A Claude master
+        gets none, because a pod carries only an account token and never a claude ai login."""
+        if lane == MASTER and self.harness == "claude":
             return []
         rows = self.rows(cap, self.quota.clock() / 1000)
         rows = rows if lane == MASTER else reserved_accounts(rows, dict(os.environ))
