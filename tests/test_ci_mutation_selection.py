@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
@@ -1494,6 +1494,7 @@ def test_only_the_timing_half_of_each_budget_test_carries_the_wall_clock_marker(
         assert "pytest.mark.wall_clock" not in decorators[functional], functional
 
 
+@pytest.mark.usefixtures("read_only_stats_source")
 def test_parallel_stats_merge_every_shard_and_fail_on_any_red_shard(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1501,7 +1502,6 @@ def test_parallel_stats_merge_every_shard_and_fail_on_any_red_shard(
 
     from scripts.ci_mutation.selection import collect_parallel_stats
 
-    monkeypatch.chdir(tmp_path)
     saved = []
     environment = os.environ.get("MUTANT_UNDER_TEST")
     engine = SimpleNamespace(tests_by_mangled_function_name=defaultdict(set), duration_by_test={}, stats_time=None)
@@ -1530,7 +1530,8 @@ def test_parallel_stats_merge_every_shard_and_fail_on_any_red_shard(
                 raise RuntimeError("boom")
             return 3 if "tests/test_red.py" in tests else 0
 
-    collect_parallel_stats(runner, TestRunner(), [["tests/test_a.py"], ["tests/test_b.py"]], tmp_path)
+    with capsys.disabled():
+        collect_parallel_stats(runner, TestRunner(), [["tests/test_a.py"], ["tests/test_b.py"]], tmp_path)
     assert os.environ.get("MUTANT_UNDER_TEST") == environment
     assert engine.tests_by_mangled_function_name == {"m.x_f": {"tests/test_a.py::t", "tests/test_b.py::t"}}
     assert engine.duration_by_test == {"tests/test_a.py::t": 1.5, "tests/test_b.py::t": 1.5}
@@ -1548,6 +1549,18 @@ def test_parallel_stats_merge_every_shard_and_fail_on_any_red_shard(
     assert empty.value.code == 1
     assert capsys.readouterr().out == "failed to collect stats: no selected test reaches a mutated function\n"
     assert len(saved) == 1
+
+
+@pytest.fixture
+def read_only_stats_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    source = tmp_path / "read-only-source"
+    source.mkdir()
+    source.chmod(0o555)
+    monkeypatch.chdir(source)
+    try:
+        yield
+    finally:
+        source.chmod(0o755)
 
 
 def _gate_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
