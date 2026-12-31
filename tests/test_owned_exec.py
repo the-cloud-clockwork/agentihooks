@@ -174,11 +174,11 @@ def test_piped_child_is_claimed_before_target_execution_without_a_python_bootstr
     calls = []
     claimed = owned_exec.owned_launches.claim_process
 
-    def claim(record_id: str, pid: int, *, home: Path) -> None:
+    def claim(record_id: str, pid: int, *, home: Path, exec_digest: str) -> None:
         time.sleep(0.1)
         assert not marker.exists()
-        claimed(record_id, pid, home=home)
-        calls.append((record_id, pid, home))
+        claimed(record_id, pid, home=home, exec_digest=exec_digest)
+        calls.append((record_id, pid, home, exec_digest))
 
     def wrapped(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("the synchronous child must not start a Python bootstrap")
@@ -207,6 +207,7 @@ def test_piped_child_is_claimed_before_target_execution_without_a_python_bootstr
     assert record["phase"] == "running"
     assert record["identity"]["pid"] == process.pid
     assert record["owner"]["pid"] == os.getpid()
+    assert record["exec_digest"] == calls[0][3]
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX pipe gate integration")
@@ -222,9 +223,10 @@ def test_failed_piped_claim_reaps_the_child_without_executing_the_target(
         children.append(process)
         return process
 
-    def claim(record_id: str, pid: int, *, home: Path) -> None:
+    def claim(record_id: str, pid: int, *, home: Path, exec_digest: str) -> None:
         time.sleep(0.1)
         assert not marker.exists()
+        assert len(exec_digest) == 64
         raise ValueError("claim unavailable")
 
     monkeypatch.setattr(subprocess, "Popen", started)
@@ -252,11 +254,13 @@ def test_piped_launch_claims_before_releasing_input_or_keeps_the_portable_wrappe
     process.communicate = lambda: events.append("reap")
 
     def reserve(*args: Any, **kwargs: Any) -> str:
+        assert kwargs["exec_digest"] == owned_exec.command_digest(["program"], False)
         events.append("reserve")
         return "ticket"
 
-    def claim(record_id: str, pid: int, *, home: Path) -> None:
+    def claim(record_id: str, pid: int, *, home: Path, exec_digest: str) -> None:
         assert (record_id, pid, home) == ("ticket", process.pid, tmp_path)
+        assert exec_digest == owned_exec.command_digest(["program"], False)
         assert process.stdin.getvalue() == ""
         events.append("claim")
         if failed:

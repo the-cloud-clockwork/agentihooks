@@ -52,7 +52,8 @@ def piped(argv: Sequence[str], *, kind: str, env: Mapping[str, str], cwd: str | 
         raise ValueError("owned command is empty")
     home = owned_launches.state_home().resolve()
     if os.name == "posix":
-        record_id = owned_launches.prepare_process(kind, owner_pid=os.getpid(), home=home)
+        binding = command_digest(argv, False)
+        record_id = owned_launches.prepare_process(kind, owner_pid=os.getpid(), home=home, exec_digest=binding)
         child_env = dict(env)
         child_env.pop("AGENTIHOOKS_OWNED_LAUNCH", None)
         child_env.pop("AGENTIHOOKS_OWNED_HOME", None)
@@ -73,7 +74,7 @@ def piped(argv: Sequence[str], *, kind: str, env: Mapping[str, str], cwd: str | 
     )
     if os.name == "posix":
         try:
-            owned_launches.claim_process(record_id, process.pid, home=home)
+            owned_launches.claim_process(record_id, process.pid, home=home, exec_digest=binding)
             assert process.stdin is not None
             process.stdin.write("ready\n")
             process.stdin.flush()
