@@ -112,6 +112,92 @@ def test_a_home_that_lost_its_place_is_still_reported_once_when_it_changes(tmp_p
     assert not library.refresh()
 
 
+@pytest.mark.feature("mcp-same-list-told-to-nobody")
+@pytest.mark.parametrize("kept", [1, 2])
+def test_a_home_written_again_is_reported_only_when_what_it_serves_differs(tmp_path: Path, kept: int) -> None:
+    from tests.mcp_homes import skill
+
+    docs = {"skill/one": skill("one")}
+    root, last = tmp_path / "home", write_home(tmp_path / "last", {"rule/last": "LAST"})
+
+    def written(text: str = "FORM", **options: Any) -> None:
+        write_home(root, docs, assets={"skill/one": {"form.md": text}}, **options)
+
+    written()
+    library = Library(kept=kept)
+    library.home(root)
+    library.home(last)
+    index = root / "doctrine" / "index.json"
+    for position in range(2):
+        written()
+        os.utime(index, ns=(position, position))
+        assert not library.refresh()
+    written(instructions="Hello.")
+    assert library.refresh() == {root}
+    written(instructions="Hello.")
+    os.utime(index, ns=(5, 5))
+    assert not library.refresh()
+    if kept == 2:
+        assert library.home(root).reloaded
+        written("ANOTHER FORM", instructions="Hello.")
+        assert library.refresh() == {root}
+
+
+@pytest.mark.feature("mcp-same-list-told-to-nobody")
+@pytest.mark.parametrize("kept", [1, 2])
+def test_a_request_that_reads_a_home_written_again_reports_no_change_and_gives_no_notice(
+    tmp_path: Path, kept: int
+) -> None:
+    root, last = (write_home(tmp_path / name, {"rule/one": name}) for name in ("home", "last"))
+    library = Library(kept=kept)
+    library.home(root)
+    library.home(last)
+    os.utime(root / "doctrine" / "index.json", ns=(1, 1))
+    assert library.home(root).reloaded == ""
+    assert not library.refresh()
+    write_home(root, {"rule/one": "changed"})
+    os.utime(root / "doctrine" / "index.json", ns=(2, 2))
+    library.home(last)
+    library.home(root)
+    assert library.refresh() == {root}
+
+
+@pytest.mark.feature("mcp-list-change-once-without-sessions")
+@pytest.mark.parametrize("kinds", [KINDS, 1])
+@pytest.mark.usefixtures("library")
+async def test_a_client_that_listens_and_asks_is_told_once_of_a_change(tmp_path: Path, kinds: int) -> None:
+    from hooks.mcp import build_server
+    from scripts.mcp_serving.watch import refresh
+
+    home = write_home(tmp_path / "home", {"rule/one": "ONE"})
+    server = build_server(["doctrine", "disclosure"])
+    heard: list[str] = []
+    answered: list[str] = []
+
+    async def hear(message: Any) -> None:
+        if (method := getattr(message, "method", "")).endswith("/list_changed"):
+            answered.append(method)
+
+    wanted = {"tools_list_changed": True}
+    if kinds == KINDS:
+        wanted |= {"prompts_list_changed": True, "resources_list_changed": True}
+    async with caller(server, home, mode="auto", message_handler=hear) as client:
+        await client.list_resources()
+        async with client.listen(**wanted) as events:
+            reader = asyncio.create_task(_heard(events, heard))
+            for number in (1, 2):
+                write_home(home, {"rule/one": f"text {number}"})
+                assert await refresh(server) is True
+                await _until(lambda number=number: len(heard) == kinds * number)
+                for _ in range(3):
+                    await client.list_resources()
+                await asyncio.sleep(0.2)
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+    assert len(heard) == kinds * 2
+    assert len(answered) == (0 if kinds == KINDS else KINDS * 2)
+
+
 @pytest.mark.feature("mcp-home-change-own-sessions")
 def test_a_changed_home_is_read_again_while_the_other_homes_are_answered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
