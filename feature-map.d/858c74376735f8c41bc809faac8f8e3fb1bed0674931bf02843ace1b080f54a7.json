@@ -79,7 +79,6 @@
     "tests/context/test_session_primitives.py::test_the_task_list_keeps_what_is_not_done",
     "tests/context/test_session_primitives.py::test_a_created_task_is_kept_until_it_is_completed_or_deleted",
     "tests/context/test_session_primitives.py::test_a_call_that_holds_no_primitive_writes_nothing_and_a_sub_agent_is_not_kept",
-    "tests/context/test_session_primitives.py::test_the_kept_lists_survive_a_snapshot_and_stay_short",
     "tests/context/test_session_primitives.py::test_the_key_map_and_the_docs_name_every_primitive_the_hook_writes",
     "tests/context/test_session_primitives.py::test_the_brief_prints_the_primitives_within_its_budget",
     "tests/context/test_session_primitives.py::test_a_full_brief_leaves_rows_out_and_says_where_they_stand",
@@ -97,6 +96,15 @@
     "tests/lifecycle/test_handoff_pairs.py::test_the_sweep_removes_no_folder_that_does_not_carry_the_name_of_the_session",
     "tests/lifecycle/test_handoff_pairs.py::test_the_sweep_keeps_to_its_scope_and_survives_a_pin_it_cannot_read",
     "tests/lifecycle/test_handoff_pairs.py::test_the_hourly_sweep_reports_the_compaction_handoffs_it_took",
-    "tests/lifecycle/test_handoff_pairs.py::test_the_sweep_never_takes_the_pair_of_a_session_whose_process_holds_the_lease"
+    "tests/lifecycle/test_handoff_pairs.py::test_the_sweep_never_takes_the_pair_of_a_session_whose_process_holds_the_lease",
+    "tests/context/test_session_primitives.py::test_a_schedule_no_time_can_hold_leaves_a_gap_and_the_snapshot_is_written",
+    "tests/context/test_session_primitives.py::test_two_sources_of_one_key_that_fail_both_stand_in_its_gap",
+    "tests/context/test_session_primitives.py::test_a_markdown_that_cannot_be_read_is_kept_when_the_session_ends",
+    "tests/context/test_session_primitives.py::test_the_pin_keeps_the_transcript_of_the_session_beside_its_folder",
+    "tests/context/test_session_primitives.py::test_every_background_command_is_kept_and_the_brief_leaves_the_oldest_out",
+    "tests/lifecycle/test_handoff_pairs.py::test_the_sweep_keeps_the_typed_orders_of_a_session_that_can_be_resumed",
+    "tests/lifecycle/test_handoff_pairs.py::test_the_sweep_takes_an_idle_pair_without_typed_orders_though_its_session_could_be_resumed",
+    "tests/lifecycle/test_handoff_pairs.py::test_the_scratch_sweep_keeps_the_folder_that_holds_orders_of_a_session_that_can_be_resumed",
+    "tests/lifecycle/test_handoff_pairs.py::test_the_hourly_sweep_leaves_the_folder_of_such_orders_to_no_other_step"
   ]
 }

@@ -3,12 +3,13 @@ import time
 from pathlib import Path
 
 import pytest
-from hooks.lifecycle.handoff_pairs import sweep_pairs
 
 from hooks.lifecycle import run
+from hooks.lifecycle.handoff_pairs import resumable, sweep_pairs
 from hooks.lifecycle.lease import add_holder
 from hooks.lifecycle.liveness import Snapshot
 from hooks.lifecycle.model import Holder, Root
+from hooks.lifecycle.scratch import classify_scratch
 
 from .conftest import process
 
@@ -27,17 +28,27 @@ def roots(tmp_path: Path, idle_days: float = 7) -> list[Root]:
     return [Root("scratchpad", str(tmp_path / "scratchpad"), "scratch", idle_days)]
 
 
-def laid(tmp_path: Path, age_days: float, folder: str = "session-0a1b2c3d", session: str = SESSION) -> Path:
+def laid(
+    tmp_path: Path,
+    age_days: float,
+    folder: str = "session-0a1b2c3d",
+    session: str = SESSION,
+    transcript: Path | None = None,
+    orders: bool = True,
+) -> Path:
     pair = tmp_path / "scratchpad" / "agentihooks" / "rig-expert-22" / folder
     pair.mkdir(parents=True, exist_ok=True)
     stamp = time.time() - age_days * DAY
-    for name in ("compaction-handoff.md", "compaction-handoff.json", "compaction-handoff.orders.jsonl"):
+    names = ("compaction-handoff.md", "compaction-handoff.json", "compaction-handoff.orders.jsonl")
+    for name in names if orders else names[:2]:
         (pair / name).write_text("kept")
         os.utime(pair / name, (stamp, stamp))
-    os.utime(pair, (stamp, stamp))
+    for aged in (pair, pair.parent):
+        os.utime(aged, (stamp, stamp))
+    pin = f"{pair}\n{transcript}" if transcript else str(pair)
     for name in STATE:
         (tmp_path / "state" / name).mkdir(parents=True, exist_ok=True)
-        (tmp_path / "state" / name / session).write_text(str(pair) if name == STATE[0] else "0")
+        (tmp_path / "state" / name / session).write_text(pin if name == STATE[0] else "0")
     return pair
 
 
@@ -137,3 +148,61 @@ def test_the_hourly_sweep_reports_the_compaction_handoffs_it_took(tmp_path: Path
 
     assert report["compaction_handoffs"] == [{"session": SESSION, "path": str(pair), "action": "removed"}]
     assert not pair.exists() and pair.parent.is_dir()
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_sweep_keeps_the_typed_orders_of_a_session_that_can_be_resumed(tmp_path: Path) -> None:
+    talk = tmp_path / "talk.jsonl"
+    talk.write_text("{}")
+    pair = laid(tmp_path, age_days=30, transcript=talk)
+
+    assert sweep_pairs(snap(), tmp_path / "state", roots(tmp_path), act=True) == []
+    assert (pair / "compaction-handoff.orders.jsonl").exists() and state(tmp_path) == [True, True, True]
+
+    talk.unlink()
+
+    assert len(sweep_pairs(snap(), tmp_path / "state", roots(tmp_path), act=True)) == 1
+    assert not pair.exists() and state(tmp_path) == [False, False, False]
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_sweep_takes_an_idle_pair_without_typed_orders_though_its_session_could_be_resumed(tmp_path: Path) -> None:
+    talk = tmp_path / "talk.jsonl"
+    talk.write_text("{}")
+    pair = laid(tmp_path, age_days=30, transcript=talk, orders=False)
+
+    assert len(sweep_pairs(snap(), tmp_path / "state", roots(tmp_path), act=True)) == 1
+    assert not pair.exists()
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_scratch_sweep_keeps_the_folder_that_holds_orders_of_a_session_that_can_be_resumed(tmp_path: Path) -> None:
+    talk = tmp_path / "talk.jsonl"
+    talk.write_text("{}")
+    pair = laid(tmp_path, age_days=30, transcript=talk)
+    root = roots(tmp_path)[0]
+
+    kept = resumable(tmp_path / "state")
+    found = classify_scratch(root, snap(), set(), kept)
+
+    assert kept == frozenset({str(pair)})
+    assert [(item.path, item.action, item.reason) for item in found] == [
+        (str(pair.parent), "keep", "holds the orders of a session that can be resumed")
+    ]
+
+    talk.unlink()
+
+    assert resumable(tmp_path / "state") == frozenset()
+    assert [item.action for item in classify_scratch(root, snap(), set(), frozenset())] == ["remove"]
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_hourly_sweep_leaves_the_folder_of_such_orders_to_no_other_step(tmp_path: Path) -> None:
+    talk = tmp_path / "talk.jsonl"
+    talk.write_text("{}")
+    pair = laid(tmp_path, age_days=30, transcript=talk)
+
+    report = run.sweep(roots(tmp_path), snap(), tmp_path / "state", scope=str(tmp_path / "scratchpad"), act=True)
+
+    assert report["compaction_handoffs"] == []
+    assert [(item["path"], item["action"]) for item in report["findings"]] == [(str(pair.parent), "keep")]

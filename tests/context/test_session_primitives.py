@@ -361,18 +361,6 @@ def test_a_call_that_holds_no_primitive_writes_nothing_and_a_sub_agent_is_not_ke
 
 
 @pytest.mark.feature("compaction-handoff")
-def test_the_kept_lists_survive_a_snapshot_and_stay_short(tmp_path: Path) -> None:
-    for number in range(40):
-        answer = {"backgroundTaskId": f"b{number:02d}", "backgroundOutputPath": OUTPUT}
-        called(tmp_path, "Bash", {"command": "x" * 2000, "run_in_background": True}, answer)
-
-    background = written(tmp_path)["background"]
-
-    assert [row["id"] for row in background] == [f"b{number:02d}" for number in range(20, 40)]
-    assert all(len(row["command"]) < 400 for row in background)
-
-
-@pytest.mark.feature("compaction-handoff")
 def test_the_key_map_and_the_docs_name_every_primitive_the_hook_writes(tmp_path: Path) -> None:
     compaction_handoff.start(event(tmp_path, source="startup"))
     doc = written(tmp_path)
@@ -519,7 +507,7 @@ def test_the_hook_handlers_hand_tool_calls_untyped_prompts_and_the_end_to_the_pa
         for node in ast.walk(function):
             if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_compaction_handoff":
                 steps.setdefault(function.name, set()).update(
-                    part.value for part in ast.walk(node.args[0]) if isinstance(part, ast.Constant)
+                    str(part.value) for part in ast.walk(node.args[0]) if isinstance(part, ast.Constant)
                 )
 
     assert "tool" in steps["_scheduled_prompt"]
@@ -532,3 +520,77 @@ def test_the_live_check_holds_the_primitives_and_the_cleanup() -> None:
     from scripts.feature_checks import compaction_handoff as live
 
     assert live.primitives_held() is True
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_schedule_no_time_can_hold_leaves_a_gap_and_the_snapshot_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("scripts.scheduler.Scheduler", lambda: Held([entry(SESSION, due=float("inf"))]))
+
+    doc = written(tmp_path)
+
+    assert "OverflowError" in doc["gaps"]["schedules"]
+    assert doc["schedules"] == [] and doc["compactions"][0]["trigger"] == "auto"
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_two_sources_of_one_key_that_fail_both_stand_in_its_gap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def lost(now: float | None = None) -> dict[str, Any]:
+        raise OSError("the cron file is unreadable")
+
+    def gone() -> Held:
+        raise ConnectionError("the scheduler does not answer")
+
+    monkeypatch.setattr("hooks.context.session_crons.jobs", lost)
+    monkeypatch.setattr("scripts.scheduler.Scheduler", gone)
+
+    gap = written(tmp_path)["gaps"]["schedules"]
+
+    assert "the cron file is unreadable" in gap and "the scheduler does not answer" in gap
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_markdown_that_cannot_be_read_is_kept_when_the_session_ends(tmp_path: Path) -> None:
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    _, markdown = files(tmp_path)
+    markdown.unlink()
+    markdown.mkdir()
+
+    compaction_handoff.end(event(tmp_path, reason="other"))
+
+    assert markdown.is_dir() and (tmp_path / "state" / "compaction-handoff" / SESSION).exists()
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_pin_keeps_the_transcript_of_the_session_beside_its_folder(tmp_path: Path) -> None:
+    compaction_handoff.order(event(tmp_path, prompt="never push to main"))
+    pin = tmp_path / "state" / "compaction-handoff" / SESSION
+    folder = files(tmp_path)[0].parent
+    assert pin.read_text().splitlines() == [str(folder)]
+
+    talk = tmp_path / "talk.jsonl"
+    compaction_handoff.start(event(tmp_path, source="resume", transcript_path=str(talk)))
+    compaction_handoff.start(event(tmp_path, source="resume", transcript_path=str(tmp_path / "other.jsonl")))
+
+    assert pin.read_text().splitlines() == [str(folder), str(talk)]
+    assert compaction_handoff.own_pair(SESSION, "/elsewhere", {}) == files(tmp_path)
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_every_background_command_is_kept_and_the_brief_leaves_the_oldest_out(tmp_path: Path) -> None:
+    for number in range(60):
+        answer = {"backgroundTaskId": f"b{number:02d}", "backgroundOutputPath": OUTPUT}
+        called(tmp_path, "Bash", {"command": "x" * 2000, "run_in_background": True}, answer)
+    data = files(tmp_path)[0]
+
+    background = written(tmp_path)["background"]
+    brief = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
+
+    assert [row["id"] for row in background] == [f"b{number:02d}" for number in range(60)]
+    assert all(len(row["command"]) < 400 for row in background)
+    assert brief is not None and len(brief) <= compaction_gate.BUDGET
+    assert '"id": "b59"' in brief and '"id": "b00"' not in brief
+    assert f"Left out of this print, read them in {data}:" in brief and "of `background`" in brief
