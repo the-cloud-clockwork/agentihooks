@@ -96,6 +96,8 @@ def test_reading_the_inbox_a_handoff_and_the_seat_brief_pass_the_closed_gate(tmp
         "agentihooks msg reply dec749c55bfa 'both pieces are on dev'",
         "agentihooks swarm rig-grade-swarm handoff /home/me/scratchpad/handoff.md",
         "cat /home/me/scratchpad/notes.md",
+        'agentihooks msg reply dec749c55bfa "it costs $5"',
+        'await tools.exec_command({cmd: "agentihooks seat brief"})',
     ):
         assert compaction_gate.check("Bash", {"command": command}, SESSION) is None
     for command in (
@@ -104,6 +106,12 @@ def test_reading_the_inbox_a_handoff_and_the_seat_brief_pass_the_closed_gate(tmp
         "agentihooks msg reply x done && git push origin HEAD",
         "agentihooks seat brief; git push origin HEAD",
         "agentihooks msg reply x $(git push origin HEAD)",
+        "agentihooks msg reply x ${HOME}",
+        "agentihooks msg reply x hi#;git push origin HEAD",
+        "agentihooks compaction brief#;git push origin HEAD",
+        'git push origin HEAD # tools.exec_command({cmd: "agentihooks compaction brief"})',
+        "rg --pre sh x /home/me/scratchpad/notes.md",
+        "agentihooks seat brief\ngit push origin HEAD",
     ):
         assert compaction_gate.check("Bash", {"command": command}, SESSION)
     assert compaction_gate.check("Bash", PUSH, SESSION)
@@ -120,6 +128,58 @@ def test_the_brief_command_opens_the_gate_and_the_json_records_the_compaction(tm
     row = json.loads(data.read_text())["compactions"][-1]
     assert row["trigger"] == "auto" and row["refused"] == 2 and row["gate_lifted_at"]
     assert row["context_tokens_after"] == context_usage.used_tokens(SESSION)
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_command_hidden_behind_the_brief_does_not_open_the_gate(tmp_path: Path) -> None:
+    compacted(tmp_path)
+    for command in (
+        "agentihooks compaction brief#;git push origin HEAD",
+        'git push origin HEAD # tools.exec_command({cmd: "agentihooks compaction brief"})',
+    ):
+        assert compaction_gate.check("Bash", {"command": command}, SESSION)
+    assert compaction_gate.check("Bash", PUSH, SESSION)
+    assert (
+        compaction_gate.check(
+            "Bash", {"command": 'await tools.exec_command({cmd: "agentihooks compaction brief"})'}, SESSION
+        )
+        is None
+    )
+    assert compaction_gate.check("Bash", PUSH, SESSION) is None
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_compaction_whose_snapshot_failed_is_still_recorded_and_its_files_printed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock(monkeypatch, "2026-12-31T10:00:00")
+    loaded(tmp_path / "sub" / "CLAUDE.md", "nested_traversal")
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    clock(monkeypatch, "2026-12-31T11:00:00")
+    compaction_handoff.start(event(tmp_path, source="compact"))
+    assert compaction_gate.check("Bash", PUSH, SESSION)
+    assert compaction_gate.check("Bash", BRIEF, SESSION) is None
+    found = compaction_handoff.pair(SESSION, str(tmp_path / "repo"), {})
+    assert found is not None
+    rows = json.loads(found[0].read_text())["compactions"]
+    assert len(rows) == 1 and rows[0]["refused"] == 1 and rows[0]["gate_lifted_at"] and rows[0]["at"]
+    told = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
+    assert told is not None and "words of sub/CLAUDE.md" in told
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_named_agent_whose_first_event_is_a_tool_call_keeps_one_pair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0002")
+    (tmp_path / "repo").mkdir()
+    monkeypatch.chdir(tmp_path / "repo")
+    context_usage.record_context_usage(SESSION, {"context_window_size": 1_000_000, "used_percentage": 56.0})
+    refusal = compaction_gate.check("Bash", PUSH, SESSION)
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    found = compaction_handoff.own_pair(SESSION, str(tmp_path / "repo"), os.environ)
+    assert found and refusal and str(found[1]) in refusal
+    assert found[1].parent == tmp_path / "scratchpad" / "repo" / "engineer-a1b2c3-0002" / "session-0a1b2c3d"
 
 
 @pytest.mark.feature("compaction-handoff")

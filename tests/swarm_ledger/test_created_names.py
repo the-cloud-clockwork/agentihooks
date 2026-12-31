@@ -141,6 +141,8 @@ def test_a_scratch_folder_takes_the_session_it_is_asked_for_in_any_harness(repo)
     assert naming.scratch(AGENT, linked, asked) == "agentihooks/rig-dn1"
     assert naming.own_scratch({}, linked, asked) == "agentihooks/session-0a1b2c3d"
     assert naming.own_scratch(AGENT, linked, asked) == "agentihooks/rig-dn1/session-0a1b2c3d"
+    named = {"AGENTIHOOKS_AGENT_NAME": "engineer@a1b2c3-0002"}
+    assert naming.own_scratch(named, linked, asked) == "agentihooks/engineer-a1b2c3-0002/session-0a1b2c3d"
     with pytest.raises(naming.NamingError, match="no swarm agent name and no session id"):
         naming.own_scratch(AGENT, linked, "")
 

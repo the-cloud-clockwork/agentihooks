@@ -125,6 +125,15 @@ def test_two_sessions_of_one_swarm_task_keep_two_pairs(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("compaction-handoff")
+def test_two_sessions_under_one_agent_name_keep_two_pairs(tmp_path: Path) -> None:
+    named = {"AGENTIHOOKS_AGENT_NAME": "engineer@a1b2c3-0002"}
+    first = compaction_handoff.pair(SESSION, str(tmp_path / "repo"), named)
+    second = compaction_handoff.pair("9f8e7d6c-0000-4000-8000-000000000002", str(tmp_path / "repo"), named)
+    assert first and second and first[0] != second[0]
+    assert first[0].parent == tmp_path / "scratchpad" / "repo" / "engineer-a1b2c3-0002" / "session-0a1b2c3d"
+
+
+@pytest.mark.feature("compaction-handoff")
 def test_the_json_is_read_and_written_under_its_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import fcntl
 
