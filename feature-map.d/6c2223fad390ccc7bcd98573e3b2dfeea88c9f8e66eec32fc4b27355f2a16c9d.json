@@ -1,0 +1,20 @@
+{
+  "id": "member-learns-login-holders",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-automation-machine-renewal-protected",
+  "behaviour": "A member machine learns from the hub which machines are recorded, by name only, so its login clock sees which stored logins are held and which are free without a grant for the login records. A silent hub, an older one, which is named as the reason, or a malformed answer protects every slot. Only a master capable member takes the shared lock of the clock. A hive beat observes the holders once for all its logins.",
+  "seam": "scripts.routing.login_clock_holders.snapshot; scripts.hive.recorded_machines.names; scripts.hub.slots.handle; scripts.routing.login_clock_state.alone; scripts.hive.daemon.beat",
+  "tests": [
+    "tests/routing/test_login_clock_member.py::test_a_member_refused_the_login_records_learns_the_true_holders",
+    "tests/routing/test_login_clock_member.py::test_a_machine_only_the_hub_can_name_protects_every_slot_until_it_beats",
+    "tests/routing/test_login_clock_member.py::test_a_hub_that_names_no_machine_protects_every_slot",
+    "tests/routing/test_login_clock_member.py::test_a_machine_that_is_no_member_reads_the_records_itself",
+    "tests/routing/test_login_clock_member.py::test_a_signed_member_login_gets_the_holders_and_still_no_login_record",
+    "tests/routing/test_login_clock_member.py::test_an_older_hub_is_named_as_the_reason_every_slot_is_protected",
+    "tests/routing/test_login_clock_member.py::test_a_master_capable_member_takes_and_frees_the_shared_lock_of_the_clock",
+    "tests/routing/test_login_clock_member.py::test_a_member_without_master_rights_signs_nothing_in",
+    "tests/routing/test_login_clock_member.py::test_the_fresh_check_fails_once_a_member_reads_the_records_itself",
+    "tests/hive/test_master_login_advertisement.py::test_a_beat_observes_the_holders_once_for_all_its_logins",
+    "tests/hub/test_slots.py::test_the_hub_names_the_recorded_machines_and_nothing_else_of_the_login_records"
+  ]
+}

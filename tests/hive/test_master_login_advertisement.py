@@ -63,11 +63,29 @@ def test_a_login_row_carries_the_end_and_the_last_try_its_slot_has_and_no_key(
     result = "the browser authorization ended in captcha"
     known: dict[int, dict[str, object]] = {4: {"ends": 1_798_804_800_000, "tried": 1_798_200_000_000, "result": result}}
     monkeypatch.setattr(daemon.master_claude_login, "readers", lambda: {4: 2})
-    monkeypatch.setattr(login_clock, "shown", lambda number, read: known.get(number, {}) if read == {4: 2} else {})
+    monkeypatch.setattr(login_clock, "shown", lambda number, read, observed: known.get(number, {}) if read == {4: 2} else {})
     monkeypatch.setattr(daemon, "_offered_logins", lambda: {1: "login", 4: "spare"})
     monkeypatch.setattr(master_logins, "left", lambda account, now: {"login": 0.0, "spare": 95.0}[account])
     rows = {row["slot"]: row for row in daemon._master_login_inventory()}
     assert rows == {1: advertised()[0], 4: {**advertised()[1], **known[4]}}
+
+
+@pytest.mark.feature("member-learns-login-holders")
+def test_a_beat_observes_the_holders_once_for_all_its_logins(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.routing import login_clock_holders
+
+    taken: list[login_clock_holders.Snapshot] = []
+
+    def observe() -> login_clock_holders.Snapshot:
+        taken.append(login_clock_holders.Snapshot({4: "a master elsewhere"}, {}, ()))
+        return taken[-1]
+
+    monkeypatch.setattr(login_clock_holders, "snapshot", observe)
+    monkeypatch.setattr(daemon.master_claude_login, "readers", lambda: {})
+    monkeypatch.setattr(daemon, "_offered_logins", lambda: {1: "login", 4: "spare"})
+    rows = {row["slot"]: row for row in daemon._master_login_inventory()}
+    assert rows[4]["protected"] == "a master elsewhere" and "protected" not in rows[1]
+    assert len(taken) == 1
 
 
 @pytest.mark.feature("hive-all-master-logins")
