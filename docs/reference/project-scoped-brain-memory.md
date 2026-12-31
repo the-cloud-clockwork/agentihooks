@@ -275,7 +275,7 @@ tasks s1, s2, g7). Two things are worth taking for this work:
 
 ### Behaviour
 
-1. At SessionStart the brain adapter resolves the session's **project identity** from its
+1. At SessionStart the brain connector resolves the session's **project identity** from its
    working folder.
    - Inside a git checkout it uses the repo name of the common dir, so a worktree counts
      as its repo, plus the remote slug.
@@ -416,7 +416,7 @@ Title: **Project scoped memory: a project on every entry, per project intent, pe
 ## Sources
 
 - **agentihooks:**
-  - brain adapter: `HttpBrainSource`, `maybe_refresh_on_tool_call`;
+  - the brain adapter of that time, which the brain connector has replaced;
   - broadcast delivery: `get_pending_broadcasts`, `register_session`;
   - brain writer: `_marker_request`, `_write_to_outbox`, `_drain_outbox`;
   - git helpers: `conditions.repo_root`, `project_bridge`;

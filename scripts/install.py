@@ -5273,7 +5273,7 @@ examples:
     chan_p.add_argument("-t", "--ttl", default=None, help="TTL: 5m, 30m, 1h, 8h, 24h, or seconds")
 
     # --- Brain subcommand ---
-    brain_p = sub.add_parser("brain", help="Manage the brain adapter (knowledge injection)")
+    brain_p = sub.add_parser("brain", help="Show or refresh the brain connector")
     brain_p.add_argument("action", choices=["status", "refresh"], help="Brain action")
 
     # --- Enforcement subcommand ---

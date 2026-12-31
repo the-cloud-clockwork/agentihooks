@@ -588,7 +588,7 @@ settings on each adapter call.
 
 ---
 
-## Brain Adapter
+## Brain Connector
 
 Every variable in this section is owned by Agentibrain and stored in
 ~/.agentibrain/.env. AgentiHooks consumes the allowlisted values without

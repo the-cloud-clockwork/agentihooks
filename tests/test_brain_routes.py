@@ -350,6 +350,30 @@ def test_a_route_that_cannot_be_kept_costs_no_start(monkeypatch: pytest.MonkeyPa
     logged.assert_called_once_with("brain route not kept", {"session_id": "s1", "detail": "full"})
 
 
+@pytest.mark.feature("brain-route-remembered-at-start")
+@pytest.mark.parametrize("receipt", ["5", "[]", "{}", '"routed"', '{"status": "routed", "generation": "2"}'])
+def test_a_receipt_of_another_shape_costs_no_start(home: Home, monkeypatch: pytest.MonkeyPatch, receipt: str) -> None:
+    from hooks.connectors import lifecycle
+
+    environ = home.environ()
+    for name, value in {**environ, brain_routes.RECEIPT: receipt, "AGENTIHOOKS_CONNECTORS": ""}.items():
+        monkeypatch.setenv(name, value)
+    lifecycle.start("s1", "")
+    assert not (brain_routes.store(environ) / "sessions" / "s1.json").exists()
+
+
+@pytest.mark.feature("brain-route-remembered-at-start")
+@pytest.mark.parametrize("kept", ["5", "[1]", "{}", '{"status": "routed", "generation": "2"}'])
+def test_a_stored_receipt_of_another_shape_is_treated_as_fresh(home: Home, kept: str) -> None:
+    environ = home.environ()
+    brain_routes.apply(environ)
+    found = brain_routes.store(environ) / "sessions" / "s1.json"
+    found.parent.mkdir(parents=True)
+    found.write_text(kept, encoding="utf-8")
+    assert brain_routes.remember(environ, "s1") == "fresh"
+    assert _remembered(environ) == json.loads(environ[brain_routes.RECEIPT])
+
+
 @pytest.fixture
 def hook_env(home, monkeypatch):
     from hooks import config

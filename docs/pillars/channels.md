@@ -1,10 +1,10 @@
 ---
-title: "Broadcast Channels + Brain Adapter"
+title: "Broadcast Channels + Brain Connector"
 parent: The Four Pillars
 nav_order: 6
 ---
 
-# Broadcast Channels + Brain Adapter
+# Broadcast Channels + Brain Connector
 {: .no_toc }
 
 Channels target the live Claude Code and Codex sessions of this host. Claude settings examples below use its native `env` hierarchy; configure Codex using its [native settings](../reference/CODEX-COMPAT.md).
