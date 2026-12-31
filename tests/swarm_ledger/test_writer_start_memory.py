@@ -2,6 +2,7 @@ import gc
 import json
 import sys
 import tracemalloc
+import warnings
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from pathlib import Path
@@ -60,16 +61,18 @@ def resident() -> int:
 
 
 @pytest.mark.feature("ledger-writer-start-memory")
-def test_saved_writer_memory_names_the_retained_roots(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_saved_writer_memory_names_the_retained_roots(tmp_path: Path) -> None:
     copies = host_entries.Copies(tmp_path / "entries", "memory-replay")
     database = tmp_path / "ledger.sqlite3"
     repository = SQLiteLedgerRepository(database)
     repository.copies = copies
     for index in range(4):
         repository.import_document(f"memory-{index}", document())
+        repository.current(f"memory-{index}")
     repository.forget()
     gc.collect()
     saved = sum(file.stat().st_size for file in copies.held.iterdir() if file.is_file())
+    assert saved > 0
     reports: list[dict[str, Any]] = []
     tracemalloc.start()
     try:
@@ -99,9 +102,7 @@ def test_saved_writer_memory_names_the_retained_roots(tmp_path: Path, capsys: py
             tracemalloc.reset_peak()
     finally:
         tracemalloc.stop()
-    with capsys.disabled():
-        for report in reports:
-            print("WRITER_MEMORY " + json.dumps(report, sort_keys=True), flush=True)
+    warnings.warn("WRITER_MEMORY " + json.dumps(reports, sort_keys=True), stacklevel=1)
     assert reports[0]["entries"] == 0
     assert reports[-1]["entries"] == 4
     assert all(entry.writer is not None for entry in repository._cache.values())
