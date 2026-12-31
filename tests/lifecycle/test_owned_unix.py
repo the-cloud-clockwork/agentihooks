@@ -69,7 +69,6 @@ def test_unreadable_descriptor_holder_prevents_proving_a_private_pair(
 
 
 @pytest.mark.feature("owned-resource-provenance")
-@pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="needs Linux process descriptors")
 def test_scanning_the_observers_own_descriptors_keeps_a_complete_private_pair_observation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
