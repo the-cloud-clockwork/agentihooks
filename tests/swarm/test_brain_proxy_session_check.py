@@ -24,7 +24,7 @@ def test_the_registered_check_sees_a_bound_session_without_the_other_brain(monke
     assert fresh_proof.CHECKS["seat-sees-one-brain"] is brain_proxy_session.one_brain
     assert brain_proxy_session.one_brain()
 
-    def never(_home: Path, _kind: str) -> bool:
+    def never(_name: str, _home: Path, *_kinds: str) -> bool:
         return False
 
     monkeypatch.setattr("scripts.mcp_serving.visibility.another_brain", never)
@@ -33,7 +33,7 @@ def test_the_registered_check_sees_a_bound_session_without_the_other_brain(monke
 
 @pytest.mark.feature("brain-proxy-session-parity")
 def test_the_registered_check_fails_once_a_refused_session_is_served(monkeypatch: pytest.MonkeyPatch) -> None:
-    def never(_home: Path, _kind: str) -> bool:
+    def never(_name: str, _home: Path, *_kinds: str) -> bool:
         return False
 
     monkeypatch.setattr("scripts.mcp_serving.visibility.another_brain", never)

@@ -4,7 +4,7 @@ import asyncio
 import json
 from typing import Any
 
-from hooks.connectors import brain, contract, discovery, host
+from hooks.connectors import contract, discovery, host
 from hooks.connectors.host import Caller
 from hooks.connectors.settings import settings
 from hooks.mcp import _session
@@ -26,12 +26,6 @@ def caller(session_id: str = "", cwd: str = "") -> Caller:
     return Caller(home, _session.resolve_session_id(session_id), folder, target)
 
 
-def _another_brain(asked: Caller, name: str, kind: str) -> bool:
-    from scripts.mcp_serving.visibility import another_brain
-
-    return name in brain.NAMES and another_brain(asked.home, kind)
-
-
 def connector_status(name: str = "", session_id: str = "", cwd: str = "") -> str:
     """Tell which connectors are installed, which your profile home names, how often each refreshes and its state.
 
@@ -40,6 +34,9 @@ def connector_status(name: str = "", session_id: str = "", cwd: str = "") -> str
         session_id: your own session id, for what a connector keeps for this session.
         cwd: the folder a connector reports on; empty means yours.
     """
+    from scripts.mcp_serving.visibility import another_brain
+    from scripts.swarm.brain_binding import KINDS
+
     try:
         asked = caller(session_id, cwd)
         named = settings(asked.home)
@@ -47,7 +44,7 @@ def connector_status(name: str = "", session_id: str = "", cwd: str = "") -> str
         rows: dict[str, Any] = {}
         for one in wanted:
             if one in named:
-                hidden = _another_brain(asked, one, "mcp") and _another_brain(asked, one, "api")
+                hidden = another_brain(one, asked.home, *KINDS)
                 rows[one] = {"fault": ANOTHER} if hidden else host.status(asked, one)
             else:
                 raise contract.ConnectorError(f"your home names no connector {one!r}; it names: {', '.join(named)}")
@@ -65,6 +62,8 @@ def connector_refresh(name: str, session_id: str = "", cwd: str = "") -> str:
         session_id: your own session id, shown to you at session start.
         cwd: the folder you work in; empty means yours.
     """
+    from scripts.mcp_serving.visibility import another_brain
+
     try:
         asked = caller(session_id, cwd)
         named = settings(asked.home)
@@ -73,7 +72,7 @@ def connector_refresh(name: str, session_id: str = "", cwd: str = "") -> str:
             raise contract.ConnectorError(f"your home names no connector {name!r}")
         if not asked.session:
             raise contract.ConnectorError("no session id resolvable: pass session_id")
-        if _another_brain(asked, name, "api"):
+        if another_brain(name, asked.home, "api"):
             raise contract.ConnectorError(ANOTHER)
         discovery.load(name)
         said = host.ask(asked, contract.REFRESH, [name])

@@ -67,15 +67,18 @@ async def allowed(component: FastMCPComponent) -> bool:
     return _holds(component, frozenset()) or _holds(component, await session_tags())
 
 
-def another_brain(home: Path | None, kind: str) -> bool:
-    """Whether this server's brain is not the calling session's: it was refused one or is bound to one elsewhere.
+def another_brain(name: str, home: Path | None, *kinds: str) -> bool:
+    """Whether this connector is a brain and none of these addresses of the server is that of the session's own brain.
 
-    The binding is that of its process, else that of the launch its home was rendered for.
+    The binding is that of the calling process, else that of the launch its home was rendered for; a session refused a
+    brain has none of its own.
     """
+    if name not in brain.NAMES:
+        return False
     current = cast("Callable[[Mapping[str, str]], dict[str, str] | None]", brain_binding.current)
-    rendered = profile_chain.rendered_brain(home) if home else {}
+    rendered = profile_chain.rendered_brain(home) if home is not None else {}
     binding = current(_session.launched_with(brain_binding.VARIABLE)) or rendered
-    return bool(binding) and not brain_binding.reached(binding, kind, os.environ)
+    return bool(binding) and not any(brain_binding.reached(binding, kind, os.environ) for kind in kinds)
 
 
 async def names_connector(name: str) -> bool:
@@ -83,7 +86,7 @@ async def names_connector(name: str) -> bool:
     home = await _home()
     if home is None or name not in home.connectors:
         return False
-    return name not in brain.NAMES or not await asyncio.to_thread(another_brain, home.root, "mcp")
+    return not await asyncio.to_thread(another_brain, name, home.root, "mcp")
 
 
 async def _shown(components: Sequence[Shown]) -> list[Shown]:
