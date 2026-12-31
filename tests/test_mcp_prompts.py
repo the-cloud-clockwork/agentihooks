@@ -289,6 +289,43 @@ async def test_slot_helper_keeps_the_launch_repository_after_changing_directory(
     assert headers["x-agentihooks-helper-pwd"] == str(home)
 
 
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_release_reads_the_session_repository_when_the_helper_runs_in_the_configuration_folder(
+    tmp_path: Path,
+) -> None:
+    import os
+    import subprocess
+    import sys
+
+    from hooks.mcp import build_server
+
+    home = workflow_home(tmp_path / "profile")
+    (home / "CLAUDE.md").write_text("# Profile without repository release instructions\n")
+    repo = tmp_path / "repository"
+    repo.mkdir()
+    (repo / "CLAUDE.md").write_text("# Repository\n## Release dance\npublish caller repository\n")
+    harness = "import subprocess, sys; subprocess.run(sys.argv[2:], cwd=sys.argv[1], check=True)"
+    done = subprocess.run(
+        [sys.executable, "-c", harness, str(home), sys.executable, "-m", "hooks.mcp", "--headers"],
+        cwd=repo,
+        env={
+            "HOME": str(tmp_path),
+            "AGENTIHOOKS_HOME": str(tmp_path),
+            "PATH": os.defpath,
+            "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+            "CLAUDE_CONFIG_DIR": str(home),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    headers = json.loads(done.stdout)
+    async with caller(build_server(["doctrine", "disclosure"]), home, sent=headers) as client:
+        assert "publish caller repository" in prompt_text(await client.get_prompt("release_dance"))
+    assert headers["x-agentihooks-helper-pwd"] == str(home)
+
+
 @pytest.mark.parametrize("directory", [None, "${PWD:-}"])
 @pytest.mark.feature("mcp-operator-workflows")
 async def test_release_without_a_caller_directory_reports_the_missing_context(
