@@ -64,6 +64,13 @@
     "tests/codex_session/test_owned_pane_order.py::test_original_dead_pane_evidence_is_saved_and_master_notified_before_close",
     "tests/codex_session/test_owned_pane_order.py::test_failed_master_notice_keeps_the_pane_and_retries_before_closing",
     "tests/codex_session/test_owned_pane_order.py::test_unowned_live_and_uncertain_panes_send_no_close_notice",
-    "tests/codex_session/test_owned_pane_order.py::test_dead_pane_notice_uses_strictly_redacted_original_evidence"
+    "tests/codex_session/test_owned_pane_order.py::test_dead_pane_notice_uses_strictly_redacted_original_evidence",
+    "tests/test_owned_exec.py::test_exec_restores_the_original_target_pythonpath",
+    "tests/test_owned_exec.py::test_invalid_target_pythonpath_metadata_refuses_execution",
+    "tests/test_owned_exec.py::test_target_environment_removes_only_wrapper_metadata",
+    "tests/test_herdr_ownership.py::test_shared_herdr_reserves_a_protected_operator_owner_and_preserves_its_filtered_environment",
+    "tests/test_herdr_ownership.py::test_dedicated_herdr_reserves_its_reconciler_before_spawn_and_keeps_the_named_session",
+    "tests/test_herdr_ownership.py::test_an_existing_herdr_server_is_never_adopted_or_replaced",
+    "tests/test_herdr_ownership.py::test_failed_herdr_ticket_starts_no_server"
   ]
 }

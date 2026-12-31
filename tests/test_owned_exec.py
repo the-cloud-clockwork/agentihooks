@@ -110,3 +110,46 @@ def test_non_stdio_wrapper_never_claims_stdio_client_authority(tmp_path: Path, m
     monkeypatch.setattr(api.os, "execvpe", lambda program, args, child_env: events.append(args))
     api.main(["--no-stdio", "--", "codex", "app-server"])
     assert events == [{"stdio": False}, ["codex", "app-server"]]
+
+
+@pytest.mark.feature("owned-resource-provenance")
+@pytest.mark.parametrize("prior", [None, "", "prior-source"])
+def test_exec_restores_the_original_target_pythonpath(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prior: str | None
+) -> None:
+    api = wrapper()
+    original = {"KEPT": "yes"}
+    if prior is not None:
+        original["PYTHONPATH"] = prior
+    argv, env = api.command(("provider",), kind="serena-server", home=tmp_path, env=original, stdio=False)
+    executed: list[dict[str, str]] = []
+    with monkeypatch.context() as scoped:
+        scoped.setattr(api.os, "environ", env)
+        scoped.setattr(api.os, "execvpe", lambda program, args, child_env: executed.append(child_env))
+        api.main(list(argv[3:]))
+    assert executed == [original]
+
+
+@pytest.mark.feature("owned-resource-provenance")
+@pytest.mark.parametrize("saved", ["[]", "12", "invalid-json"])
+def test_invalid_target_pythonpath_metadata_refuses_execution(saved: str) -> None:
+    target_environment = getattr(wrapper(), "target_environment")
+    with pytest.raises(ValueError):
+        target_environment({"AGENTIHOOKS_OWNED_PYTHONPATH": saved})
+
+
+@pytest.mark.feature("owned-resource-provenance")
+def test_target_environment_removes_only_wrapper_metadata() -> None:
+    target_environment = getattr(wrapper(), "target_environment")
+    incoming = {
+        "PYTHONPATH": "wrapper-source",
+        "AGENTIHOOKS_OWNED_PYTHONPATH": '"original-source"',
+        "AGENTIHOOKS_OWNED_LAUNCH": "ticket",
+        "AGENTIHOOKS_OWNED_HOME": "/registry",
+        "AGENTIHOOKS_MCP_DETACHED_STATE": "/retained-state",
+    }
+    assert target_environment(incoming) == {
+        "PYTHONPATH": "original-source",
+        "AGENTIHOOKS_MCP_DETACHED_STATE": "/retained-state",
+    }
+    assert incoming["PYTHONPATH"] == "wrapper-source"
