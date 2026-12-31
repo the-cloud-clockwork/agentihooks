@@ -5,7 +5,7 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -118,7 +118,7 @@ def test_real_reload_proof_server_self_claims_http_in_the_selected_registry(
     children: list[subprocess.Popen[bytes]] = []
 
     def spawn(command: Sequence[str], **kwargs: Any) -> subprocess.Popen[bytes]:
-        child = original(command, **kwargs)
+        child = cast("subprocess.Popen[bytes]", original(command, **kwargs))
         children.append(child)
         return child
 
