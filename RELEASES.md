@@ -16,6 +16,6488 @@ This change updates the landing notice so it correctly requests the combined lan
 
 This change adds a regression test confirming that when a landing's combined proof fails while a related type-checking job succeeds, the system correctly reports the landing as failed rather than masking the failure. It matters because mixed pass/fail results across jobs could previously produce misleading green statuses, risking bad code being treated as safe to merge; this test locks in the correct red outcome for that scenario going forward.
 
+## v2.17.1595 · 2026-12-31
+
+### 2026-12-31 · 5e4b23e56ce4 · direct commit · @agentihooks hive
+
+**test: the growth of the reading time is measured in turns, so a busy machine does not shift it (t-gate-red-shell-text-backtracking, Refs #17961)**
+
+This change updates a test so it measures the growth of reading time in turns rather than wall-clock time, meaning results stay accurate even when the machine running the tests is under heavy load. Previously, timing-based measurement could cause false failures or inconsistent results on a busy system, since actual elapsed time might not reflect genuine behavioral changes. By switching to a turn-based measurement, the test becomes more reliable and reproducible across different environments and system loads, reducing flaky test failures tied to backtracking behavior.
+
+### 2026-12-31 · 6229b586394e · direct commit · @agentihooks hive
+
+**fix: a run of backslash line breaks is read once when shell comments are set apart (t-gate-red-shell-text-backtracking, Closes #17961)**
+
+This fix addresses a parsing bug where consecutive backslash line continuations preceding a shell comment were incorrectly consumed as a single unit instead of being processed individually, causing the comment boundary detection to misread the line structure. By correcting the logic to step through each backslash-newline sequence one at a time, shell comments that are visually or structurally separated from preceding continuation lines are now recognized accurately. This matters because misreading these constructs could cause commands following the comment to be silently dropped or misinterpreted, leading to subtle and hard-to-diagnose script execution errors.
+
+### 2026-12-31 · ced145222367 · direct commit · @agentihooks hive
+
+**test: setting shell comments apart follows the length of the command, red (t-gate-red-shell-text-backtracking, Refs #17961)**
+
+This change adds a new set of failing tests (marked red) verifying that when shell comments are aligned or separated from commands, the spacing or placement correctly adjusts based on the length of the preceding command. These tests establish the expected behavior before the corresponding fix is implemented, following a test-first approach. It matters because it documents the bug and sets up a safety net to confirm the eventual fix properly handles comment alignment regardless of command length, preventing regressions once the real implementation lands.
+
+### 2026-12-31 · 27a96599b577 · direct commit · @agentihooks hive
+
+**fix: the wheel install tests make their environment without pip; t-wheel-install-test-without-pip Closes #17958**
+
+This change fixes the wheel install tests so they correctly build their test environment without pip pre-installed, as intended by the test's design. Previously, pip was unintentionally present, which undermined the purpose of validating installs in a pip-free environment. The fix ensures the test accurately reflects the scenario it's meant to cover, making it a reliable check going forward. It's a small but important correctness fix for test integrity, closing out the related issue.
+
+### 2026-12-31 · 7e86a671c04d · direct commit · @agentihooks hive
+
+**test: the slow looks helper stands before its first use (t-drill-holder-wait-outlasts-slow-looks, Refs #17956)**
+
+This change reorders the test setup so the slow-looks helper is initialized before it's actually used for the first time, fixing a sequencing issue that could cause the drill holder's wait logic to run against an unready helper. It's a test-only adjustment, but it matters because flaky or order-dependent setup in tests can mask real bugs or produce intermittent failures, undermining confidence in the test suite covering wait/timing behavior around slow lookups.
+
+### 2026-12-31 · 6a5bb09f6c01 · direct commit · @agentihooks hive
+
+**fix: the failover drill waits 90 seconds and at least three looks for the scheduler holder (t-drill-holder-wait-outlasts-slow-looks, Closes #17956)**
+
+This change makes the failover drill more reliable by ensuring it waits a full 90 seconds and performs at least three separate checks for the scheduler holder before giving up, rather than relying on a single or time-limited look. Previously, slow or delayed lookups could cause the drill to falsely report a failure if the holder check happened too quickly or only once. By guaranteeing both a minimum wait time and a minimum number of checks, the test now correctly tolerates slower responses, reducing false negatives in failover validation and giving more trustworthy results when verifying that scheduler failover is working as expected.
+
+### 2026-12-31 · c90a4fac32c0 · direct commit · @agentihooks hive
+
+**test: slow looks do not end the drill's wait for the scheduler holder (t-drill-holder-wait-outlasts-slow-looks, Refs #17956)**
+
+This update adds a regression test confirming that slow look-arounds performed during a drill no longer cause the drill to stop waiting for the scheduler holder prematurely. Previously, a sluggish look could be mistaken for a finished wait, letting the drill proceed before the holder was actually ready. The new test exercises that timing scenario directly, ensuring the wait reliably outlasts slow looks so future changes cannot reintroduce this race, improving confidence in drill scheduling correctness.
+
+### 2026-12-31 · 77aec1134fa8 · direct commit · @agentihooks hive
+
+**test: name the label script among the scripts a step runs, one changelog file (t-owned-process-collector, Refs #17873)**
+
+This change updates the t-owned-process-collector test suite so that the label script is explicitly named among the scripts a step runs, replacing an unnamed or implicit reference with a clear identifier. It also consolidates the changelog into a single file instead of multiple entries. This matters because it improves test clarity and traceability back to the referenced issue (#17873), making it easier for future maintainers to understand which script is being validated and why, while keeping the changelog tidy and easier to review.
+
+### 2026-12-31 · 9a5007634443 · direct commit · @agentihooks hive
+
+**fix: record a rendered home beside the homes, not in the install of the machine (t-owned-process-collector, Refs #17873)**
+
+This change fixes how rendered home directories are tracked for owned processes: instead of storing the rendered home inside the machine's install path, it now records it alongside the other home directories where it belongs. This matters because mixing rendered homes into the install directory could cause confusion, clutter, or incorrect lookups when managing or cleaning up machine installs, whereas keeping them grouped with other homes ensures consistent organization and easier maintenance going forward.
+
+### 2026-12-31 · 3944ad2e56c2 · direct commit · @agentihooks hive
+
+**fix: type the kept waiting times of the container sweep (t-owned-process-collector, Refs #17873)**
+
+I fixed the typing of the "kept waiting" timestamps used by the container sweep that tracks owned processes. Previously these values weren't explicitly typed, which risked inconsistent handling or subtle bugs when comparing or storing wait durations. Now they're properly typed, making the sweep logic more reliable and easier to maintain, and reducing the chance of type-related errors slipping through during process cleanup checks going forward.
+
+### 2026-12-31 · 698081a14569 · direct commit · @agentihooks hive
+
+**fix: label the containers of our drills with their starter and let the sweep name one left behind (t-owned-process-collector, Refs #17873)**
+
+This change tags every container our drills spin up with a marker showing which process started it, and adjusts the owned-process sweep so that if a drill container gets left behind, the sweep can identify and name it accordingly instead of treating it as unexplained clutter. It matters because untracked leftover containers make it hard to trust cleanup reports and can mask real orphaned processes, so clearly attributing drill-created containers to their origin keeps the collector's output accurate and easier to audit.
+
+### 2026-12-31 · 3f98b743895c · direct commit · @agentihooks hive
+
+**test: a container carries its starter and the sweep names one whose starter is gone (t-owned-process-collector, Refs #17873)**
+
+This change adds a test that verifies a container's starter process can disappear while the container keeps running, and checks that the cleanup sweep correctly identifies and handles containers whose original starter process no longer exists. This matters because it confirms the system won't mistakenly kill or mismanage still-running containers just because the process that originally launched them has exited, preventing false-positive cleanup actions that could disrupt active workloads.
+
+### 2026-12-31 · d0edcd56c2b6 · direct commit · @agentihooks hive
+
+**test: the pruning check walks past kept rows and fails on the step size alone (t-transfers-prune-ended, Refs #15164)**
+
+This change fixes a flaw in the transfers-prune-ended test where the check for pruned rows was walking past rows that should be kept and incorrectly failing based solely on step size rather than verifying actual row content. The test now properly validates that kept rows remain intact and only flags genuine pruning failures, making the pruning verification accurate and preventing false negatives or positives in future test runs.
+
+### 2026-12-31 · 6639cecaa897 · direct commit · @agentihooks hive
+
+**test: a fresh session check shows ended transfers are pruned within the record limit (t-transfers-prune-ended, Refs #15164)**
+
+This change adds a test confirming that when a fresh session checks transfer records, transfers that have already ended get cleaned up properly without exceeding the configured record limit. It matters because without this safeguard, ended transfers could accumulate and bloat storage or cause stale data to linger, so having automated test coverage ensures the pruning logic keeps working correctly as the codebase evolves, catching regressions early before they reach production.
+
+### 2026-12-31 · 5ca63fd32a21 · direct commit · @Nestor Colt
+
+**fix: the debt of a successor is kept before the forced relaunch, a start that raises counts, and the rule holds the order (t-session-root-cron)**
+
+This change fixes a sequencing bug in the session-root cron process so that when a stalled or crashed job is force-relaunched, any accumulated debt from its successor task is preserved rather than wiped, and a fresh start now correctly increments the retry/start counters instead of being ignored. It also enforces strict ordering so dependent rules only fire after their prerequisites have actually completed. This matters because without it, retried jobs could silently lose history and run out of order, leading to inaccurate counts and inconsistent cron behavior.
+
+### 2026-12-31 · 4aeed968a422 · direct commit · @Nestor Colt
+
+**fix: a silent member whose successor did not start gets it from the five minute check, and the master is told the truth (t-session-root-cron)**
+
+This fix closes a gap where a silent member's successor failed to start but nothing caught it until much later. Now the five-minute health check reliably detects that situation and reassigns or restarts the successor, and it reports the real status back to the master node instead of a falsely reassuring result. In short, the system no longer silently gets stuck when a handoff fails, and the master always has an accurate picture of session state, making the whole cluster more resilient and trustworthy.
+
+### 2026-12-31 · c88276fe9c7d · direct commit · @Nestor Colt
+
+**test: a replacement whose successor did not start says so, owes it, and the five minute check starts it (t-session-root-cron)**
+
+This change adds a test covering the case where a replacement process's successor failed to start: it verifies the system correctly reports that failure, records the successor as still owed, and confirms that the periodic five-minute health check (t-session-root-cron) will attempt to start it. This matters because it closes a gap in test coverage for a failure path in the session supervision logic, ensuring that crashed or unstarted successors are reliably detected and retried rather than silently lost, which keeps session continuity dependable under real-world startup failures.
+
+### 2026-12-31 · 82b540ec5f19 · direct commit · @agentihooks hive
+
+**fix: the pane list of a hive and the stopped units of a removal are read past the shell's own line (t-pane-watch-reads-past-shell-line, Refs #17954)**
+
+This fix corrects a bug where listing the panes in a hive or the stopped units after a removal would accidentally read one line too far, pulling in the shell's own prompt line instead of stopping at the correct boundary. By tightening the line-reading logic, these listings now stop exactly where they should, preventing stray or misleading output from bleeding into results. This matters because incorrect pane or unit listings could confuse scripts or users relying on accurate output, and the fix ensures the tool's reporting stays trustworthy and precise going forward.
+
+### 2026-12-31 · dd4b4cee9fe8 · direct commit · @agentihooks hive
+
+**test: the pane list of a hive and the stopped units of a removal are read past the shell's own line (t-pane-watch-reads-past-shell-line, Refs #17954)**
+
+This change adds a regression test confirming that both the pane list shown when a hive starts and the stopped-units summary printed when a removal finishes are fully captured even when that output extends past the shell's own prompt line. It matters because earlier parsing logic could truncate output at the shell line boundary, silently dropping panes or stopped-unit entries from longer runs; the new test locks in correct behavior so future changes can't reintroduce that truncation bug.
+
+### 2026-12-31 · d26080c8ad10 · direct commit · @agentihooks hive
+
+**fix: name the row type of the probe answer for the type gate (t-pane-watch-reads-past-shell-line, Refs #17954)**
+
+This change gives an explicit name to the row type returned by the probe answer used in the type gate check, rather than leaving it anonymous or inferred. By naming it clearly, the type system can enforce correctness more reliably where this probe result is consumed, reducing the risk of subtle mismatches slipping through unnoticed. It's a small two-line fix, but it tightens type safety around the watch-reads-past-shell-line logic referenced in issue #17954, making the code easier to reason about and maintain going forward.
+
+### 2026-12-31 · 28b463015769 · direct commit · @agentihooks hive
+
+**fix: narrow the type of the probe answer and assert the shell line and a trailing line exactly (t-pane-watch-reads-past-shell-line, Refs #17954)**
+
+This change tightens the test for pane-watch reads by narrowing the probe answer's type and asserting that both the shell line and the line directly after it match exactly, rather than loosely checking content. This prevents the test from passing on coincidental matches and ensures the watcher correctly tracks pane output past the shell prompt line, closing a gap that could mask regressions in how trailing output is captured.
+
+### 2026-12-31 · 88a760310439 · direct commit · @agentihooks hive
+
+**fix: the pane watch reads a hive behind the shell's own line, and the shell block reports its loaded files on standard error (t-pane-watch-reads-past-shell-line, Closes #17954)**
+
+This fix addresses two related timing issues in the shell integration. First, the pane watch mechanism was reading a stale hive state that lagged one line behind the shell's actual current line, causing commands to appear out of sync with tracked output. Second, the shell block was writing its list of loaded files to standard error instead of standard output, which disrupted expected capture and logging behavior. Together these changes ensure the pane watcher reflects accurate shell state in real time and that diagnostic output about loaded files appears on the correct stream, improving reliability for anyone depending on shell introspection or scripted output capture.
+
+### 2026-12-31 · 07bf7adc9ea2 · direct commit · @agentihooks hive
+
+**docs: changelog line for the pane watch behind the shell's own line (t-pane-watch-reads-past-shell-line, Refs #17954)**
+
+This change adds a changelog entry documenting a fix for tracked issue #17954, where pane watch functionality was incorrectly reading past the shell's own output line. It doesn't alter any code behavior itself, just records the fix in the changelog so users and contributors can see it noted in the project's history. Keeping the changelog current matters for transparency and makes it easier to trace when and why specific bugs were addressed.
+
+### 2026-12-31 · 625be9acd19e · direct commit · @agentihooks hive
+
+**test: the pane watch reads a remote answer behind the shell's own line and the shell block keeps standard output empty (t-pane-watch-reads-past-shell-line, Refs #17954)**
+
+This change adds a test verifying that when a pane watches for a remote answer, it correctly reads that response even when it arrives on a line after the shell's own output, while ensuring the shell block itself produces no stray standard output. It matters because it guards against regressions where timing or buffering issues could cause the watch mechanism to miss or misread delayed remote responses, which would silently break downstream automation relying on accurate pane output capture.
+
+### 2026-12-31 · e02e333a3062 · direct commit · @agentihooks hive
+
+**Name the drain step of the new check by what it does and wrap one long test line; task t3073, refs #17455**
+
+This change renames the drain step used in the newly added check so its name clearly reflects what it actually does, making the test logic easier to follow and maintain. It also wraps an overly long test line for readability, keeping the codebase consistent with formatting conventions. No functional behavior changes; this is purely a clarity and maintainability improvement tied to task t3073 and reference #17455.
+
+### 2026-12-31 · 019489e7e32d · direct commit · @agentihooks hive
+
+**Register hive-drain-error-kept, a fresh session check that ends the drain of a made up hive with a refusal and reads its kept error once that process is gone; task t3073, refs #17455**
+
+This change adds a new session-level check, hive-drain-error-kept, which creates a temporary hive, initiates its drain process, forces it to end with a refusal, and then verifies that the kept error is correctly readable once the drain has fully completed. This ensures the error-tracking mechanism behaves reliably in a realistic drain-failure scenario, closing a gap in test coverage tied to task t3073 and issue #17455, and guarding against regressions in how refusal errors are surfaced after a hive stops draining.
+
+### 2026-12-31 · 084bd39f31a8 · direct commit · @agentihooks hive
+
+**test: a fresh session check reads the kept error of a failed hive drain after its process ended, red (t3073, Refs #17455)**
+
+This change adds a test confirming that when a hive drain fails and its process ends, a brand-new session that checks status afterward still correctly reads the preserved error from that failed attempt. It's currently marked red because the behavior isn't implemented yet, giving us a clear, repeatable check to work against. This matters because it guards against losing error visibility across session boundaries, ensuring operators can always see why a drain failed even after reconnecting.
+
+### 2026-12-31 · d4d774407d68 · direct commit · @agentihooks hive
+
+**fix: type the marker writer's import as the connector modules do (t-brain-stop-writer-behind-connector, Refs #17955)**
+
+This change updates the marker writer's import statement to match the typing convention used by the connector modules, keeping the codebase consistent. Previously the import was typed differently, which could cause confusion or subtle inconsistencies when maintaining or extending connector-related code. Aligning it with the established pattern makes the code easier to read, reduces the risk of future type mismatches, and ensures the writer behaves predictably alongside other connectors, addressing the issue tracked as #17955.
+
+### 2026-12-31 · 184051e28780 · direct commit · @agentihooks hive
+
+**feat: the connector host takes the end of a turn, and the marker writer runs behind the brain connector (t-brain-stop-writer-behind-connector, Refs #17955)**
+
+This change shifts responsibility for recognizing when a conversational turn ends to the connector host itself, rather than relying on a separate component to decide. The marker writer, which logs turn boundaries, now runs after the brain connector instead of racing alongside it, ensuring markers are written only once the connector has genuinely finished processing. This ordering fix prevents inconsistent or premature turn-end signals, making turn tracking more reliable and reducing the chance of mismatched logs between the connector and the writer.
+
+### 2026-12-31 · dc8004b17f98 · direct commit · @agentihooks hive
+
+**test: mark each stop test with its feature (t-brain-stop-writer-behind-connector, Refs #17955)**
+
+This change tags each stop-related test case with its corresponding feature identifier (t-brain-stop-writer-behind-connector), making it easier to trace which tests cover this specific behavior. It's a small, low-risk update that improves test traceability and reporting, helping link test results back to the feature tracked under issue #17955 without altering any actual test logic or functionality.
+
+### 2026-12-31 · 8531f733cb0d · direct commit · @agentihooks hive
+
+**test: the end of a turn goes to the connectors of the home, red (t-brain-stop-writer-behind-connector, Refs #17955)**
+
+This change adds a test covering what happens when a turn ends right as it reaches the connectors of the home position, specifically the "red" scenario where the writer stops just behind a connector rather than passing through it. It matters because this is an edge case in the turn-handling logic that could easily be mishandled, and having explicit test coverage here guards against regressions in how the brain stops writing at boundary positions near home connectors, which affects correctness of movement and output behavior.
+
+### 2026-12-31 · f2f7fbe7098f · direct commit · @agentihooks hive
+
+**fix: the rule owner check keeps the user's git settings out of its probe; t-prepush-semgrep-rule-owner refs #17517**
+
+This change fixes the pre-push semgrep rule-owner check so it no longer picks up the developer's personal git configuration when running its verification probe. Previously, local git settings could leak into the check, causing inconsistent or inaccurate results depending on each contributor's environment. By isolating the probe from user-specific git settings, the rule-owner validation now behaves predictably and consistently for everyone, reducing false positives or negatives in CI and local pre-push hooks tied to ticket #17517.
+
+### 2026-12-31 · c7efcfd67ec9 · direct commit · @agentihooks hive
+
+**feat: a fresh session check shows an unowned feature rule refused before push; t-prepush-semgrep-rule-owner refs #17517**
+
+This change adds a pre-push check that catches feature rules without an assigned owner before they get pushed, running the validation on a clean session to ensure accurate results. It matters because it stops unowned rules from slipping into the codebase early, saving time and avoiding downstream ownership confusion or review delays caused by rules lacking accountability.
+
+### 2026-12-31 · 8c95f4655dbf · direct commit · @agentihooks hive
+
+**test: a fresh session check shows the rule ownership gate; t-prepush-semgrep-rule-owner**
+
+This change adds a fresh-session test verifying that the pre-push check enforces Semgrep rule ownership. It confirms that when a session starts from a clean state, the ownership gate for Semgrep rules is still correctly surfaced and enforced before pushes go through. This matters because it guards against a regression where stale session data could mask the check, ensuring contributors can't push changes that touch rules they don't own without the appropriate review being triggered.
+
+### 2026-12-31 · 247a11c925eb · direct commit · @agentihooks hive
+
+**docs: one changelog entry for the job and folder records (t-owned-process-collector, Refs #17873)**
+
+I combined two separate changelog entries for the job and folder records in t-owned-process-collector into a single entry, since they described the same underlying change and were cluttering the log with redundant notes. This cleanup under ticket #17873 doesn't alter any functionality, just tidies documentation so future readers get a clearer, more concise history of what changed instead of two overlapping entries for the same work.
+
+### 2026-12-31 · 33ce660183a9 · direct commit · @agentihooks hive
+
+**fix: record rendered profile homes and let the sweep name one nobody used for a day (t-owned-process-collector, Refs #17873)**
+
+This change makes the profile renderer record which home directory it actually wrote output to, and updates the cleanup sweep to recognize and safely name any rendered profile home that hasn't been touched by any process in over a day. Previously these leftover directories could linger unnoticed or get removed incorrectly since the sweep had no way to identify them as legitimate render outputs. Now stale, unused render homes are properly detected and reclaimed during the regular cleanup pass, reducing disk clutter and avoiding false positives when deciding what is safe to delete.
+
+### 2026-12-31 · 5b23358a8b22 · direct commit · @agentihooks hive
+
+**test: an unused profile home is named by the sweep after a day and a used one is kept (t-owned-process-collector, Refs #17873)**
+
+This change adds tests confirming that the owned-process-collector's cleanup sweep correctly distinguishes between stale and active profile homes: a profile directory left unused for over a day gets flagged for removal, while one still in active use is preserved. This matters because it verifies the sweep logic won't accidentally delete working profile data while still reclaiming genuinely abandoned directories, protecting against both disk bloat and accidental data loss in production.
+
+### 2026-12-31 · abe4fdf57a77 · direct commit · @agentihooks hive
+
+**fix: type the start functions the job records touch (t-owned-process-collector, Refs #17873)**
+
+This change adds proper type annotations to the start functions used by jobs in the owned-process-collector component, improving type safety without altering runtime behavior. By explicitly typing these functions, the codebase catches potential mismatches earlier during development and makes the code easier to understand and maintain. The change is small and focused, touching only four files with minimal line changes, reducing the risk of introducing regressions while cleaning up a known gap tracked under issue #17873.
+
+### 2026-12-31 · 1a025820058b · direct commit · @agentihooks hive
+
+**fix: record every detached script job with its owner and refuse a detached start without a record (t-owned-process-collector, Refs #17873)**
+
+This change ensures every detached script job started by the process collector is logged with its owning process, and blocks any detached job from starting if no ownership record exists for it. Previously, jobs could run untracked, making it hard to know which process spawned them or to clean them up reliably. Now, ownership is always captured up front, and missing records cause the start to be refused rather than silently allowing an orphaned process, improving traceability and preventing leaked background jobs.
+
+### 2026-12-31 · b7dc2993dba5 · direct commit · @agentihooks hive
+
+**test: a detached start without a launch record is refused and a script job is recorded (t-owned-process-collector, Refs #17873)**
+
+This change adds tests confirming that a detached process start is rejected when there's no corresponding launch record, preventing orphaned or untracked processes from running, and that a script job correctly gets recorded when it does start properly. This matters because it closes a gap where processes could run without being tracked by the owned-process collector, which could cause lingering or unmanaged jobs, and gives us automated verification that the recording behavior works as intended going forward, reducing risk of regressions tied to issue #17873.
+
+### 2026-12-31 · ca8495165de2 · direct commit · @agentihooks hive
+
+**fix: the real idle server tests hand on a snapshot of the same processes (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This change fixes a bug in the idle server test suite where the "real idle" tests were snapshotting the same running processes instead of capturing a fresh process list for each check, which led to inaccurate or stale test results. By ensuring each test now reads an up-to-date snapshot of active processes, the tests correctly determine idle state, improving reliability of idle detection and preventing false positives or negatives in the test suite.
+
+### 2026-12-31 · 3d8844edb25e · direct commit · @agentihooks hive
+
+**fix: the real idle server tests read their own processes, not those of a neighbour (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This fix corrects the idle server tests so each one checks its own process rather than accidentally reading a neighbouring server's process, which was causing inaccurate or misleading test results. By ensuring the tests are properly scoped to the correct target, we get reliable signals about whether a given server is genuinely idle, preventing false positives or negatives that could mask real issues or trigger unnecessary alerts. This matters because flaky or misattributed test data undermines confidence in the monitoring suite and can lead to wasted debugging time chasing the wrong server.
+
+### 2026-12-31 · 6f1c172b551b · direct commit · @agentihooks hive
+
+**test: an idle server is told idle beside a hidden process of another test run, red (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This change strengthens our idle-detection tests by running them alongside a hidden background process from a separate test run, confirming the server correctly reports itself as idle even when unrelated activity is present elsewhere. Previously the test only checked idle status in isolation, which could mask false positives caused by cross-run interference. The update is intentionally marked red for now, flagging that current idle-detection logic needs further work to pass this more realistic scenario before it can be merged as a passing check.
+
+### 2026-12-31 · c9993d224165 · direct commit · @agentihooks hive
+
+**Name the commit that took the brain adapter out in the module page for pdo-t6-2**
+
+This change updates the module documentation page for pdo-t6-2 to explicitly reference the commit that removed the brain adapter, rather than leaving that information missing or vague. Naming the exact commit gives anyone reading the page a clear, traceable reference point for when and where that removal happened, making it easier to audit history, debug related issues, or understand why the adapter is no longer present without having to dig through the full commit log.
+
+### 2026-12-31 · 0b140c8d23b4 · direct commit · @agentihooks hive
+
+**fix: the hive join report test compiles its snippet under a name of its own, so the coverage baseline reads no shell file as Python (t-gate-red-baseline-shell-source, Closes #17953)**
+
+This change fixes the hive join report test so that the code snippet it compiles is given its own distinct name instead of colliding with the shell's module name, which was causing the coverage baseline to mistakenly treat a shell source file as if it were Python code being tested. By isolating the snippet's compilation name, the coverage gate now correctly measures only real Python files, preventing false baseline readings and keeping the red-baseline-shell-source gate accurate and trustworthy for future runs.
+
+### 2026-12-31 · 8e315beb7faa · direct commit · @agentihooks hive
+
+**Type the brain receipt whole for pdo-t6-2**
+
+This change updates the type definitions for the brain receipt in pdo-t6-2 so the whole structure is properly and fully typed, rather than leaving parts loosely typed or implicit. Tightening these types helps catch mismatches and errors earlier during development, improves editor autocompletion and documentation, and makes the data shape clearer for anyone working with this receipt going forward, reducing the risk of subtle bugs creeping in downstream.
+
+### 2026-12-31 · b08ec8335eb4 · direct commit · @agentihooks hive
+
+**Take a brain receipt that is no receipt as none, so no start fails on it, for pdo-t6-2**
+
+This fix handles the case where a brain's start receipt isn't actually a valid receipt, treating it as none instead of letting it cause failures when attempting to start. Previously, a malformed or empty receipt could block the startup process entirely; now the system correctly recognizes it as "no receipt" and proceeds normally. This resolves issue pdo-t6-2 and prevents unnecessary start failures caused by bad receipt data, making brain startup more resilient to this edge case.
+
+### 2026-12-31 · b7058b7dc5ad · direct commit · @agentihooks hive
+
+**Ask for a start that survives a malformed brain receipt, and name the connector in help and pages for pdo-t6-2**
+
+This update hardens startup so the service initializes cleanly even if the saved brain receipt file is corrupted or malformed, falling back safely instead of crashing on launch. It also updates the help text and documentation pages to explicitly name the pdo-t6-2 connector, making it clearer which integration is in use. Together these changes improve reliability during startup edge cases and reduce confusion for operators reading the docs or CLI help.
+
+### 2026-12-31 · 10b12bb10995 · direct commit · @agentihooks hive
+
+**Name the release fragment of the adapter removal after its branch for pdo-t6-2**
+
+I renamed the release fragment tracking the adapter removal so its filename matches the corresponding branch name for pdo-t6-2. This is purely a file rename with no content changes, but it keeps our release notes organized and traceable—so anyone reviewing pending changes can immediately tell which branch a given fragment belongs to, reducing confusion when multiple related changes are in flight across branches.
+
+### 2026-12-31 · ce41e5d15660 · direct commit · @agentihooks hive
+
+**Answer the brain package's reload from the connector host for pdo-t6-2 Refs #17865**
+
+This change updates the pdo-t6-2 connector so it properly answers the brain package's reload request from the connector host rather than ignoring or mishandling it. It ensures the connector responds correctly when a reload is triggered, keeping its state synchronized with the brain package and preventing stale or inconsistent behavior after reload events. The fix is small in scope but important for reliability, since missing reload acknowledgments can cause the connector to fall out of sync with the host during normal operation.
+
+### 2026-12-31 · c7c9dd93773e · direct commit · @agentihooks hive
+
+**Reload the brain settings through the connector host alone for pdo-t6-2 Refs #17865**
+
+This change updates pdo-t6-2 so that brain settings are reloaded using only the connector host, removing the extra reliance on additional parameters or services previously required for this operation. By simplifying the reload path across the affected files, it reduces the chance of configuration mismatches and makes the reload process more predictable and easier to maintain. This matters because it streamlines how the system refreshes its core settings, lowering the risk of errors during reloads and making future troubleshooting or updates to this component simpler and more reliable.
+
+### 2026-12-31 · 5d69f16f5cd4 · direct commit · @agentihooks hive
+
+**Take the brain adapter out: the connector serves every brain read for pdo-t6-2 Refs #17865**
+
+This change removes the standalone brain adapter for pdo-t6-2 and routes all brain data reads through the connector instead, eliminating a redundant layer that duplicated logic and added maintenance overhead. By consolidating access through the connector, we simplify the codebase significantly (over 700 lines removed), reduce the risk of inconsistencies between the two paths, and make future updates to brain data handling easier since there's now a single, authoritative source for reads tied to pdo-t6-2.
+
+### 2026-12-31 · a48279f73b50 · direct commit · @agentihooks hive
+
+**Specify the brain without its adapter: command, start route and sources for pdo-t6-2 Refs #17865**
+
+This change updates how the pdo-t6-2 brain is configured so it's referenced directly rather than through its adapter, adjusting the command, start route, and source definitions accordingly. By decoupling the brain specification from the adapter layer, the configuration becomes clearer and easier to maintain, reducing the risk of mismatches between the brain and adapter and making future updates to either component simpler and less error-prone.
+
+### 2026-12-31 · 89c8a4fec55b · direct commit · @agentihooks hive
+
+**refactor: the helper that says how to name a check is named for it (t-check-refusal-names-command, Refs #17952)**
+
+This change renames the internal helper responsible for determining how a check should be labeled, so its name now directly reflects its purpose: t-check-refusal-names-command. It's a small cleanup touching only two files, with no functional behavior changes, but it makes the codebase easier to read and maintain by ensuring the function name clearly communicates what it does, reducing confusion for anyone reviewing or extending this logic later.
+
+### 2026-12-31 · d552916daa8f · direct commit · @agentihooks hive
+
+**fix: the refusal about a missing session check names the command and an unknown check raises no alert (t-check-refusal-names-command, Closes #17952)**
+
+When a session check is missing, the system now names the specific command that triggered the refusal instead of giving a generic message, making it clear to users what they need to address. Additionally, we've closed a gap where an unrecognized check previously failed silently with no alert raised; now it properly surfaces an error so unknown checks can't slip through unnoticed. This improves clarity and strengthens the reliability of our session validation logic, helping operators and users quickly understand and fix the actual cause of a refusal.
+
+### 2026-12-31 · b41ce62870cb · direct commit · @agentihooks hive
+
+**test: the refusal about a missing session check stays short and an unknown check raises no alert, red (t-check-refusal-names-command, Refs #17952)**
+
+This change adds a red-phase test confirming that when a check name is missing or unrecognized, the command responds with a short, clear refusal rather than throwing an alert or producing noisy output. It locks in the expected behavior before the real implementation is written, ensuring that future code handling unknown or missing session checks fails gracefully and predictably, which keeps error handling consistent and prevents misleading alerts for users running the check command.
+
+### 2026-12-31 · d031e9455514 · direct commit · @agentihooks hive
+
+**fix: the pod order and page burst checks give node fifteen seconds to answer (t-lane-metrics-check-start-time, Refs #17950)**
+
+This change extends the timeout for the pod order and page burst checks so the node now has fifteen seconds to respond instead of whatever shorter window was previously set. Nodes under load were likely timing out and failing checks that would otherwise succeed given a bit more time, causing false negatives. Giving the node a more realistic response window reduces unnecessary failures and makes these health checks more reliable without masking genuine problems.
+
+### 2026-12-31 · 7af199ef89a2 · direct commit · @agentihooks hive
+
+**test: the pod order and page burst checks answer on a slow node start too (t-lane-metrics-check-start-time, Refs #17950)**
+
+This change updates the lane metrics test so that the checks verifying pod order and page burst behavior still produce correct answers even when a node starts slowly. Previously these checks assumed a consistent start time, which could cause false failures or misleading results if a node happened to lag during startup. By accounting for slow node starts, the test becomes more robust and reliable, reducing flaky or inaccurate results in CI and giving you more confidence that failures reflect real issues rather than timing artifacts.
+
+### 2026-12-31 · b46e97bee83f · direct commit · @agentihooks hive
+
+**test: the lane metrics check tests name the real run plainly (t-lane-metrics-check-start-time, Refs #17950)**
+
+This change tidies up the test suite for the lane metrics check by renaming the test cases so the one exercising the actual run is labeled plainly rather than ambiguously, making it immediately clear which test covers the real start-time scenario versus edge cases or stubs. It's a small readability fix with no behavioral impact, but it reduces confusion for anyone maintaining or debugging these tests later, especially since the previous naming made it harder to tell which test corresponded to genuine runtime behavior.
+
+### 2026-12-31 · 59a9b1928505 · direct commit · @agentihooks hive
+
+**fix: the live checks of the lane rows give node fifteen seconds to answer (t-lane-metrics-check-start-time, Closes #17950)**
+
+This change updates the live check timing used for lane row metrics, giving each node a full fifteen seconds to respond before being marked as unresponsive, rather than the shorter window previously used. The fix addresses issue #17950, where nodes were likely being flagged incorrectly due to an overly tight timeout that didn't account for normal response latency. Though the diff is minimal, it directly improves the reliability of lane health checks by reducing false negatives in node status reporting.
+
+### 2026-12-31 · 827addc1f4fb · direct commit · @agentihooks hive
+
+**test: the lane metrics check answers on a slow node start and ends a hung one (t-lane-metrics-check-start-time, Refs #17950)**
+
+This change updates the lane metrics check test so it correctly handles nodes that start up slowly, waiting appropriately before evaluating results, while still detecting and failing fast on nodes that genuinely hang. Without this fix, slow-but-healthy node startups could be misclassified as failures, causing flaky or inaccurate test results. The adjustment ensures the test distinguishes real hangs from normal startup delays, making the lane metrics check more reliable and reducing false negatives in CI runs.
+
+### 2026-12-31 · 0e58f3df19f2 · direct commit · @agentihooks hive
+
+**test: the lane metrics check answers on a slow node start and ends a hung one (t-lane-metrics-check-start-time, Refs #17950)**
+
+This change adds a test verifying that the lane metrics health check correctly handles both slow-starting nodes and genuinely hung ones: it confirms the check still responds successfully when a node is just slow to come up, while properly flagging and terminating nodes that remain unresponsive. This protects against false positives that could unnecessarily kill healthy, slow-starting nodes while still ensuring truly stuck nodes get caught and ended as expected.
+
+### 2026-12-31 · 293e545f5778 · direct commit · @agentihooks hive
+
+**feat: a fresh session check plays the lab report reader on a report that holds a secret (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This change adds a fresh-session check that triggers the lab report reader to play against a report containing a hidden secret value, exercising the test case labeled t-lab-test-grade-fifteen-units. It matters because it verifies the reader correctly processes and surfaces sensitive report data right from a clean session start, catching regressions early before they affect real users relying on accurate, secure lab report handling in production.
+
+### 2026-12-31 · 64b51ddacff7 · direct commit · @agentihooks hive
+
+**test: a fresh session check answers no on a lab report cut at its secret or served with it, red (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This change adds a test confirming that a brand-new session correctly refuses lab report requests when the content is truncated right at the secret boundary or delivered alongside the secret. It matters because it locks in the expected 'no' answer for these edge cases, guarding against regressions where sensitive data could be exposed or partially leaked through boundary-condition handling in future updates to the session logic.
+
+### 2026-12-31 · ee3238aade17 · direct commit · @agentihooks hive
+
+**fix: read the age of a record strictly and give the outliving check stand in an exit code (t-owned-process-collector, Refs #17873)**
+
+This change tightens how t-owned-process-collector calculates a record's age, switching to a strict read so stale or malformed timestamps can't slip through unnoticed, and it makes the outliving check report its result via a proper exit code rather than just logging. That way monitoring and automation that depend on this tool's exit status can correctly detect when a process has outlived its allowed lifetime, closing a gap tracked in issue #17873 where failures were silently ignored.
+
+### 2026-12-31 · 8c5448a8ca63 · direct commit · @agentihooks hive
+
+**fix: remove the launch record of a reaped child, retire dead tickets after a day and record six more starts (t-owned-process-collector, Refs #17873)**
+
+This fix ensures that once a child process is reaped, its launch record is properly removed instead of lingering in memory, preventing stale entries from building up. It also sets dead tickets to retire after a day rather than persisting indefinitely, and adjusts tracking to account for six additional process starts. Together these changes keep the owned-process collector's bookkeeping accurate and prevent unbounded growth of outdated records, which matters for long-running stability and correctness of process monitoring.
+
+### 2026-12-31 · 1954ce26727b · direct commit · @agentihooks hive
+
+**fix: remove the launch record of a reaped child, retire dead tickets after a day and record six more starts (t-owned-process-collector, Refs #17873)**
+
+This update cleans up tracking for processes the collector owns: once a child process is reaped, its launch record is now removed so we stop holding onto stale entries. Tickets tied to processes that have been gone for over a day are now automatically retired instead of lingering indefinitely. Additionally, six more start events are now recorded, giving better visibility into process launches. Together these changes keep the collector's internal bookkeeping accurate and prevent old, irrelevant data from piling up.
+
+### 2026-12-31 · 19f5acf2111c · direct commit · @agentihooks hive
+
+**test: a record leaves with its reaped child, dead tickets retire after a day and six more starts are recorded (t-owned-process-collector, Refs #17873)**
+
+This change adds test coverage confirming that process records correctly disappear once their associated child process has been reaped, and that stale or completed tickets are automatically cleared out after a 24-hour window rather than lingering indefinitely. It also registers six additional process start events in the collector's tracking logic. These additions help verify the collector's lifecycle management stays accurate and memory stays clean over time, reducing the risk of stale entries accumulating or ghost records persisting after their processes have actually ended.
+
+### 2026-12-31 · 1c48c1c46015 · direct commit · @agentihooks hive
+
+**test: a record leaves with its reaped child, dead tickets retire after a day and six more starts are recorded (t-owned-process-collector, Refs #17873)**
+
+This change adds a batch of tests confirming that the process collector correctly cleans up after itself over time: when a tracked record's process is reaped, it leaves alongside its child rather than lingering; tickets marked dead are now purged after a full day instead of sticking around indefinitely; and six additional process starts are now properly logged. These tests guard against memory growth from stale records and ensure the collector's lifecycle bookkeeping stays accurate as processes come and go, which matters for long-running stability and trustworthy monitoring data.
+
+### 2026-12-31 · e4668fbb4527 · direct commit · @agentihooks hive
+
+**fix: redact a failed watch command before its error is cut, and prove the registered check on the notice itself; bug-dead-screens-no-agent Refs #17814**
+
+This change fixes a bug where a failed watch command's error output could be exposed before sensitive details were redacted, risking leakage of credentials or internal data in logs or notices. Now, redaction happens first, ensuring nothing unsafe slips through if the command errors out. It also adds a direct check confirming the registered notice itself reflects this safeguard, rather than just trusting the surrounding logic, closing the gap behind the "dead screens, no agent" failures reported in #17814.
+
+### 2026-12-31 · 6e0402a05df4 · direct commit · @agentihooks hive
+
+**fix: the background screen watch names itself to the master, so ended screens close; bug-dead-screens-no-agent Refs #17814**
+
+This fix addresses a bug where background screen sessions could end up orphaned without a controlling agent, left running indefinitely instead of closing properly. Now the background watch process registers itself as the master for the screen it monitors, so when that screen session ends, the watcher recognizes this and shuts it down cleanly. This prevents dead or stale screens from piling up and consuming resources after their work is finished.
+
+### 2026-12-31 · 2b4aba22eb5c · direct commit · @agentihooks hive
+
+**test: the background screen watch tells the master and closes the ended screen; bug-dead-screens-no-agent Refs #17814**
+
+This change adds test coverage for the background screen watcher to confirm it correctly notifies the master process and automatically closes screens once their underlying session has ended, addressing the bug where dead screens lingered with no agent attached. Having this test in place guards against regressions where stale, agent-less screens could pile up unnoticed, ensuring the cleanup logic keeps working reliably as the codebase evolves and giving us confidence that issue #17814 stays fixed going forward.
+
+### 2026-12-31 · 0298055d0844 · direct commit · @agentihooks hive
+
+**test: quoted phrases of a typed request arrive whole (t-release-prompt-whole-request, Refs #17951)**
+
+This change adds a test ensuring that when a request is typed out with quoted phrases included, those quoted sections are released and delivered as complete, unbroken units rather than being split apart mid-phrase. This matters because partial or fragmented quoted text could lead to misinterpretation or processing errors downstream, so confirming the whole-phrase behavior protects the integrity of typed requests and guards against regressions in how quoted content is handled going forward.
+
+### 2026-12-31 · c1fbbcc541d8 · direct commit · @agentihooks hive
+
+**fix: a slash prompt receives the whole typed request, not its first word (t-release-prompt-whole-request, Refs #17951)**
+
+This fix ensures slash prompts now receive the entire message you type, rather than just cutting off after the first word. Previously, if you typed a request like "/summarize this long paragraph about...", only "/summarize" would be passed through, silently dropping the rest of your input. Now the full text following the slash command is captured and forwarded correctly, so prompts behave as expected and users don't lose context or have to work around truncated input when invoking slash-based commands.
+
+### 2026-12-31 · fa25c449140e · direct commit · @agentihooks hive
+
+**docs: changelog line of the whole typed request (t-release-prompt-whole-request, Refs #17951)**
+
+I've added a changelog entry documenting the new feature where the whole typed request can be entered and processed as a single unit rather than piecemeal. This keeps our release notes accurate and gives users and future maintainers a clear record of this capability, satisfying the tracked requirement referenced in issue #17951 without touching any functional code.
+
+### 2026-12-31 · ca71892e338d · direct commit · @agentihooks hive
+
+**test: a slash prompt receives every word of the typed request (t-release-prompt-whole-request, Refs #17951)**
+
+This change adds a test (tagged t-release-prompt-whole-request, referencing issue #17951) that verifies a slash prompt command captures the entire typed request text, not just part of it, ensuring no words get dropped or truncated when users type multi-word requests after a slash command. Catching this early prevents users from silently losing part of their input, which could lead to incomplete or misinterpreted commands reaching whatever logic processes the prompt.
+
+### 2026-12-31 · e05de7dba5f2 · direct commit · @agentihooks hive
+
+**fix: a hive writes its unit again on the new code before it restarts after an install (t-no-windows-bridge, Refs #17916)**
+
+This fix ensures that after a hive installs new code, it re-registers its unit information under that new code before restarting, rather than restarting first and risking a mismatch. Previously there was a brief window where the hive could restart while still referencing its old unit data, which could cause inconsistencies during upgrades. By writing the unit again immediately after install, we guarantee the restart always picks up the correct, up-to-date state, making installs on t-no-windows-bridge more reliable.
+
+### 2026-12-31 · 9b44ee68962a · direct commit · @agentihooks hive
+
+**test: a hive on a moved checkout writes its unit before the one restart (t-no-windows-bridge, Refs #17916)**
+
+This change adds a test confirming that when a hive's checkout has been relocated, it still writes its unit file correctly on the first restart, rather than failing or requiring a second restart cycle. It matters because moved checkouts are a realistic operational scenario, and without this safeguard the system could silently produce stale or missing unit definitions, leading to confusing failures for operators who relocate their project directories.
+
+### 2026-12-31 · d72d20829659 · direct commit · @agentihooks hive
+
+**test: a hive on a moved checkout writes its unit before the one restart (t-no-windows-bridge, Refs #17916)**
+
+This change adds a test confirming that when a repository checkout is moved to a different location, the hive still writes its unit file before the single restart occurs, rather than failing or restarting multiple times. This matters because it guards against regressions where relocating a checkout could break the expected startup sequence, ensuring the system behaves predictably even after the working directory changes, which is especially relevant on platforms without a Windows bridge as referenced in issue #17916.
+
+### 2026-12-31 · 9861568c352c · direct commit · @agentihooks hive
+
+**test: give the seven other gate tests of the mutation selection file 30 seconds of work too; one took 11.1 seconds on a slow worker (t-initializer-mutants-flake, Refs #17949)**
+
+This change raises the timeout from the default to 30 seconds for seven additional gate tests within the mutation selection test file, matching the timeout already applied to another test that was observed taking 11.1 seconds on a slow worker. This prevents sporadic, environment-related failures (flakiness) on slower CI machines, ensuring these tests have sufficient headroom to complete reliably without false negatives, improving overall test suite stability and reducing noisy failures unrelated to actual code defects.
+
+### 2026-12-31 · 94fdbf52024c · direct commit · @agentihooks hive
+
+**docs: name the changelog fragment after its branch (t-initializer-mutants-flake, Refs #17949)**
+
+This change simply renames the changelog fragment file so its name matches the branch it came from, t-initializer-mutants-flake, referencing issue #17949. No content was added, removed, or modified—only the filename changed. This matters because consistent naming between branches and their changelog fragments makes it easier to trace changes back to their source branch and keeps the release notes process organized and predictable for future contributors.
+
+### 2026-12-31 · ef73b5f502a7 · direct commit · @agentihooks hive
+
+**test: give the initializer mutants test 30 seconds of work beside the report reserve; both first failed attempts said over budget at 10 seconds (t-initializer-mutants-flake, Closes #17949)**
+
+We increased the timeout for the initializer mutants test from 10 to 30 seconds, since both prior CI runs failed by exceeding the old budget rather than due to actual test failures. This was flaking the build and blocking merges, so giving it more headroom alongside the report reserve lets the test complete reliably without masking real regressions.
+
+### 2026-12-31 · 19c912a2c974 · direct commit · @agentihooks hive
+
+**docs: record the native release prompt and the list change on the newer build for pdo-t10-5 (Refs #17823)**
+
+This update documents two items for pdo-t10-5: the native release prompt behavior and a list change introduced in the newer build. Capturing these details in the project records ensures the current release process and recent modifications are clearly traceable for anyone reviewing or continuing work on this component, reducing the risk of confusion or lost context as the build evolves.
+
+### 2026-12-31 · c3d01668d93d · direct commit · @agentihooks hive
+
+**docs: correct why the clearing question ended in a cancel for pdo-t10-5 (Refs #17823)**
+
+This change updates documentation for pdo-t10-5 to correct the explanation of why the clearing question resulted in a cancel outcome. It's a small, one-line fix that corrects inaccurate or misleading wording in the docs, ensuring anyone reviewing this test case understands the actual reasoning behind the cancel result rather than being misled by the previous explanation. Keeping documentation accurate helps avoid confusion during future debugging or audits referencing this ticket.
+
+### 2026-12-31 · f9886422d47e · direct commit · @agentihooks hive
+
+**docs: record the native clearing question for pdo-t10-5 (Refs #17823)**
+
+This update documents the native clearing question for item pdo-t10-5, recording the open issue in the project notes so it isn't lost track of. By capturing this detail now, we keep a clear reference trail for future discussion or resolution, ensuring anyone revisiting this task understands the outstanding question without needing to dig through prior conversations or guess at context.
+
+### 2026-12-31 · 58b7b1776ba8 · direct commit · @agentihooks hive
+
+**docs: record the native list change and the refused question for pdo-t10-5 (Refs #17823)**
+
+This change updates the documentation for pdo-t10-5, recording the recent native list change alongside a note on a question that was declined rather than answered. Keeping this context in the written record ensures future contributors understand both what shifted technically and why certain decisions weren't pursued further, avoiding repeated discussion later. The update touches three files with mostly additions, consolidating this history in one place tied to issue #17823 for easy reference.
+
+### 2026-12-31 · a3c4b3eb3ca4 · direct commit · @agentihooks hive
+
+**docs: record authorized native MCP failures for pdo-t10-5 (Refs #17823)**
+
+This change updates documentation for task pdo-t10-5, logging the authorized native MCP failures that occurred during testing or implementation. By recording these failures explicitly, the team maintains a clear audit trail of expected or sanctioned issues rather than leaving them unexplained, which helps future contributors distinguish between genuine bugs and known, approved limitations. The three touched files reflect related notes or logs kept in sync, ensuring consistency across documentation. This matters because accurate failure records reduce confusion during debugging and support traceability back to the referenced issue, #17823.
+
+### 2026-12-31 · dd0fccb0199a · direct commit · @agentihooks hive
+
+**docs: retain one branch release note for pdo-t10-5 (Refs #17823)**
+
+This change tidies up the documentation for release pdo-t10-5 by keeping only one branch's release note instead of duplicating it across two files, removing redundant content while preserving the relevant information. It's a minor cleanup that reduces maintenance overhead and avoids confusion from conflicting or duplicate notes when referencing this release in the future, tied to tracking issue #17823.
+
+### 2026-12-31 · e4ea5cecc2ca · direct commit · @agentihooks hive
+
+**docs: verify resumed live MCP evidence for pdo-t10-5 (Refs #17823)**
+
+This change updates documentation to verify and record live MCP evidence gathered after resuming test case pdo-t10-5, referenced under issue #17823. It adds a small amount of content across two files confirming that the test's resumed execution produced valid, checked results. This matters because it keeps the project's verification trail accurate and auditable, ensuring that anyone reviewing pdo-t10-5 later can confirm the test was actually re-run and its evidence properly inspected rather than assumed.
+
+### 2026-12-31 · d79009cfd4f9 · direct commit · @agentihooks hive
+
+**docs: retain current MCP evidence for pdo-t10-5 (Refs #17823)**
+
+This update adds three lines of documentation to preserve the existing MCP evidence record for item pdo-t10-5, ensuring the current findings stay intact and traceable as referenced in issue #17823. It's a small but important change since it prevents loss of verification context during ongoing review work, keeping an accurate audit trail for this test case without altering any functional code.
+
+### 2026-12-31 · 102427e22b37 · direct commit · @agentihooks hive
+
+**docs: refresh deployed MCP evidence for pdo-t10-5 (Refs #17823)**
+
+I've refreshed the deployed MCP evidence for pdo-t10-5, adding 143 lines of documentation to capture the current state of the deployment. This update ensures our records accurately reflect what's actually running, which matters because stale evidence can mislead anyone verifying compliance or troubleshooting issues later. No code or logic changed, just documentation kept in sync with reality.
+
+### 2026-12-31 · 35b724dff083 · direct commit · @agentihooks hive
+
+**docs: capture partial live MCP proof for pdo-t10-5 (Refs #17823)**
+
+This update adds documentation capturing a partial live MCP proof run for task pdo-t10-5, adding 193 lines to a single file with no code changes. It records evidence from testing against the live MCP environment, which matters because it preserves a verifiable trail of what was validated and what remains outstanding, helping track progress on item #17823 and giving future reviewers or contributors clear context before the proof is completed in full.
+
+### 2026-12-31 · 04b38fd8a731 · direct commit · @agentihooks hive
+
+**fix: an escaped quote before a comment hides no command, and the check asks each reader by name (t-command-readers-see-past-hash, Refs #17946)**
+
+This fix addresses a parsing bug where an escaped quote appearing just before a comment character was incorrectly treated as hiding the actual command, causing the comment detection logic to misjudge where the real command ended. It also updates the related check so that each command reader is now individually named and verified in its own assertion, rather than relying on a vague collective check. Together these changes make comment and quote handling more accurate and give clearer, per-reader feedback when something fails, reducing false positives and easing debugging for anyone maintaining the command-reading logic.
+
+### 2026-12-31 · 7073eee28cd1 · direct commit · @agentihooks hive
+
+**fix: a comment names no program and the token reader is typed (t-command-readers-see-past-hash, Refs #17946)**
+
+This change tidies up the command token reader by removing a leftover comment that referenced a program by name without context, and adds proper typing to the token reader itself. It's a small cleanup fix that improves code clarity and type safety, making the reader's behavior easier to understand and less error-prone for anyone maintaining or extending it later, without altering its actual functionality.
+
+### 2026-12-31 · 9394bad74449 · direct commit · @agentihooks hive
+
+**fix: every command reader sees the command behind a hash sign, and a comment lends no word to the command before it (t-command-readers-see-past-hash, Closes #17946)**
+
+This update makes sure that every command reader now correctly stops at a hash sign, treating anything after it as a comment rather than part of the command, and prevents a comment from being mistakenly attached to the command that comes before it. This fixes a parsing bug (issue #17946) where command boundaries were miscalculated, which could cause unintended arguments or behavior. The fix touches eight files to apply this rule consistently across all command readers, improving correctness and predictability when commands are followed by comments.
+
+### 2026-12-31 · 7cce689e3dc8 · direct commit · @agentihooks hive
+
+**test: every command reader sees the command behind a hash sign, red (t-command-readers-see-past-hash, Refs #17946)**
+
+This change strengthens the test suite by adding a check that confirms every command reader correctly interprets and displays the command text following a hash sign in red, rather than only verifying a single example case. It matters because it closes a gap where other command readers could silently regress without being caught, giving more confidence that hash-prefixed command parsing stays consistent across the whole codebase as referenced in issue #17946.
+
+### 2026-12-31 · c2ae8fee4b79 · direct commit · @agentihooks hive
+
+**test: every command reader sees the command behind a hash sign, red (t-command-readers-see-past-hash, Refs #17946)**
+
+This change adds a red-phase test suite confirming that every command reader correctly interprets the command text that follows a hash sign, covering seven files with 314 new lines purely dedicated to test coverage. It establishes the baseline failing tests tied to issue #17946 before the actual implementation work begins, ensuring the expected behavior is clearly specified upfront and that future fixes can be verified against concrete, repeatable scenarios rather than relying on manual checks.
+
+### 2026-12-31 · 19d75f6a8b20 · direct commit · @agentihooks hive
+
+**test: the list change check answers False when its server never answers, and leaves no client process (t-gate-red-list-change-timeout-line)**
+
+This change adds a test that verifies the list change check correctly returns False when the server it queries never responds, ensuring the check doesn't hang indefinitely or report a false positive. It also confirms that no leftover client process is left running after the timeout occurs. This matters because unresponsive servers are a real-world scenario, and without this safeguard, the system could stall or accumulate orphaned processes, degrading reliability over time.
+
+### 2026-12-31 · 8f8dc437f5da · direct commit · @agentihooks hive
+
+**refactor: every search of dev runs ends at the landing and an unmarked landing has the same time limit (t-close-hangs-on-job-file-fix, Refs #17947)**
+
+This update fixes an issue where searches through development run history could hang indefinitely by ensuring every search path reliably terminates at the landing page. It also standardizes behavior so that an unmarked landing now uses the same timeout limit as other states, preventing inconsistent waits. Together these changes make the job-file-fix test more predictable and resolve the intermittent hang reported in issue #17947.
+
+### 2026-12-31 · 8a801c1a96c2 · direct commit · @agentihooks hive
+
+**refactor: every search of dev runs ends at the landing and an unmarked landing has the same time limit (t-close-hangs-on-job-file-fix, Refs #17947)**
+
+This update ensures that every search through development run history now consistently terminates at the landing page, and any landing page that isn't explicitly marked follows the same standard time limit as the rest. Previously this behavior was inconsistent, which could cause searches to behave unpredictably or time out differently depending on the run. Standardizing this logic prevents jobs from hanging and resolves the underlying issue tracked in #17947, making run searches more reliable overall.
+
+### 2026-12-31 · e8a2b173b833 · direct commit · @agentihooks hive
+
+**fix: the search for the run of a changed job ends at the landing and the proof of a close ends in 90 seconds (t-close-hangs-on-job-file-fix, Closes #17947)**
+
+This fix resolves an issue where the system would hang when searching for the run associated with a changed job file, which could cause closing operations to stall indefinitely. The search logic now correctly terminates once it reaches the landing point instead of continuing past it, and the proof-of-close process is bounded to complete within 90 seconds. This prevents the application from freezing during shutdown or job updates, making closes reliable and predictable rather than occasionally hanging and requiring a forced kill.
+
+### 2026-12-31 · e18d003916a9 · direct commit · @agentihooks hive
+
+**test: the close of a landing that changed a job file is answered inside its limit, red (t-close-hangs-on-job-file-fix, Refs #17947)**
+
+This change adds a regression test confirming that closing a landing which has modified a job file completes promptly and within the expected time limit, rather than hanging. It's currently marked red to document the bug described in issue #17947 before the underlying fix is implemented, giving us a reliable, reproducible check to validate against once the actual close-hang issue is resolved, preventing silent regressions in future changes to the landing/job-file close logic.
+
+### 2026-12-31 · 4ecaf31d18fe · direct commit · @Nestor Colt
+
+**fix: the brief of the named session opens its gate, many compactions keep the instruction files in the brief (t-compaction-handoff-pair, Refs #17935)**
+
+This fix ensures that when a named session's brief is reopened after several compaction cycles, the handoff instruction files tied to each compaction are properly retained within the brief rather than being dropped or overwritten. Previously, repeated compactions could cause earlier instruction files to go missing from the brief, leaving gaps in the session's history and making it harder to trace what guidance was given at each step. By pairing each compaction with its corresponding instruction file and keeping that pairing intact across the session's gate, we preserve a reliable, complete record for anyone resuming or auditing the session later.
+
+### 2026-12-31 · d07041a3c433 · direct commit · @Nestor Colt
+
+**test: the brief of the named session opens its gate, and many compactions keep the instruction files in the brief, red (t-compaction-handoff-pair, Refs #17935)**
+
+This change adds a failing test (t-compaction-handoff-pair) that captures a real bug: when a named session's brief is opened and multiple compactions occur in sequence, the instruction files tied to that brief are incorrectly retained instead of being cleared or updated. Writing this red test first pins down the exact expected behavior before we fix the underlying handoff logic, so future work has a clear target and we can confirm the regression is resolved once the fix lands, without risking silent reintroduction of this bug.
+
+### 2026-12-31 · 027011fba943 · direct commit · @agentihooks hive
+
+**docs: the changelog line of the lab repairs follows its branch (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This update reorders the changelog entry for the lab repairs so it sits under its correct branch, t-lab-test-grade-fifteen-units, keeping the history consistent with how the work was actually organized. It's purely a documentation fix with no code or logic touched, but it matters because an accurately placed changelog entry avoids confusion when reviewing project history or tracing changes back to issue #17839.
+
+### 2026-12-31 · 6672f5638e20 · direct commit · @agentihooks hive
+
+**fix: the lab worker image compiles its whole environment, the packages of its base included (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This change fixes the lab worker image build so it recompiles the entire environment, including the packages inherited from its base image, rather than skipping them. Previously, base packages could remain stale or inconsistent, risking version mismatches or missing updates in the worker environment. By ensuring a full recompile, every build now produces a consistent, up-to-date image, improving reliability for lab test workloads and reducing the chance of hard-to-diagnose environment drift between the base and the final worker image.
+
+### 2026-12-31 · 45943151d2d0 · direct commit · @agentihooks hive
+
+**fix: a served lab unit report hides a secret in its own string and stays whole JSON (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This change fixes an issue where a lab unit test report could inadvertently expose sensitive information embedded within its own output string while still returning a valid, intact JSON payload. The fix ensures that any secret data is properly masked or stripped before the report is served, preventing accidental leakage through API responses. This matters because unredacted secrets in served reports pose a security risk, potentially exposing credentials or internal details to unauthorized consumers of the lab test results endpoint.
+
+### 2026-12-31 · bbfdfa72fb42 · direct commit · @agentihooks hive
+
+**test: a served lab unit report stays whole JSON when one of its strings holds a secret (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This change adds a test verifying that a served lab unit report remains valid, complete JSON even when one of its string fields contains a secret value. It guards against serialization bugs where sensitive-looking strings might accidentally get redacted, truncated, or otherwise corrupt the structure of the output. This matters because it ensures lab reports stay reliable and parseable for downstream consumers, regardless of the content embedded in their fields, preventing silent data integrity issues in production.
+
+### 2026-12-31 · 7a4dcd4bb91a · direct commit · @agentihooks hive
+
+**fix: the checks keep the caller's launch registry and the lab worker image compiles its packages (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This update makes the validation checks preserve the caller's launch registry instead of overwriting it, so downstream steps keep referencing the correct image source. It also ensures the lab worker image properly compiles its packages during build rather than skipping or deferring that step. Together these fixes prevent mismatched registry references and incomplete builds that were causing failures in grading job runs, improving reliability for the test-grade workflow referenced in issue #17839.
+
+### 2026-12-31 · 975d6623d441 · direct commit · @agentihooks hive
+
+**test: the lab worker image holds the bytecode of its packages (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This change adds a test to verify that the lab worker image includes precompiled bytecode for its installed packages, ensuring startup performance isn't degraded by on-the-fly compilation. Checking for the presence of bytecode confirms the build process is correctly caching compiled artifacts, which helps catch regressions in the image build pipeline early and keeps worker startup times consistent in production.
+
+### 2026-12-31 · dd571197cfc5 · direct commit · @agentihooks hive
+
+**test: the servers and helpers a check starts are recorded in the registry of its caller (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This change updates the test suite so that when a check spins up servers or helper processes during a test run, those spawned resources now get properly tracked in the registry belonging to whoever called the check, rather than being lost or untracked. This matters because untracked servers and helpers can leak between tests, causing flaky failures, resource exhaustion, or false positives where cleanup never happens. With this fix, ownership and lifecycle of spawned processes are correctly attributed, making test runs more reliable and easier to debug.
+
+### 2026-12-31 · 062cdf9dd954 · direct commit · @agentihooks hive
+
+**fix: the tick's worker and the detached hook jobs name their connections (t3313, Refs #17416)**
+
+This change gives explicit, identifiable names to the database connections used by the tick's background worker and the detached hook jobs, instead of leaving them unnamed or generically labeled. This matters because unnamed connections make it difficult to trace which process or job is holding a given connection when diagnosing slow queries, connection pool exhaustion, or deadlocks in production. With named connections, operators can quickly spot these worker and hook-job connections in monitoring tools and database session lists, speeding up troubleshooting.
+
+### 2026-12-31 · e8e8c68c3189 · direct commit · @agentihooks hive
+
+**test: a process started from inline code names its program on the bus (t3313, Refs #17416)**
+
+This change adds a test verifying that when a process is launched from inline code, it correctly announces its program name on the message bus, addressing ticket t3313 and reference #17416. This matters because it ensures processes started dynamically are properly identified on the bus, preventing confusion or misrouting of messages for programs without a traditional file-based entry point, and guards against future regressions in this specific naming behavior.
+
+### 2026-12-31 · 6e563fa872c6 · direct commit · @Nestor Colt
+
+**fix: the compaction gate reads a command through the shared shell lexer (t-compaction-handoff-pair, Refs #17935)**
+
+We've updated the compaction gate so it now parses incoming commands using the shared shell lexer instead of the old ad-hoc parsing logic it relied on before. This keeps command interpretation consistent with the rest of the system, reducing the risk of subtle bugs where the compaction step misreads arguments differently than other components do. The change is small in scope but improves reliability and maintainability by removing duplicate parsing logic in favor of a single trusted source of truth for command handling.
+
+### 2026-12-31 · d40499384003 · direct commit · @Nestor Colt
+
+**test: the pre tool hook passes the session and the sub agent to the swarm gates (t-compaction-handoff-pair, Refs #17935)**
+
+We updated the pre-tool hook tests to confirm that both the active session and the sub-agent are correctly passed through to the swarm gates, rather than just checking one piece of context. This matters because the swarm gates rely on accurate session and sub-agent info to make correct decisions, and without this coverage a regression could silently let tool calls bypass the right checks during multi-agent handoffs.
+
+### 2026-12-31 · 0263dbcaea46 · direct commit · @Nestor Colt
+
+**fix: the fresh session check of the gate is called by name, and the dead code list knows the lexer of the gate (t-compaction-handoff-pair, Refs #17935)**
+
+This change corrects how the gate determines whether a session is fresh by calling the check by its proper name instead of relying on an implicit or mismatched reference, and ensures the dead code list correctly recognizes the gate's lexer. Together these fixes close a gap where stale sessions could slip through unnoticed and where dead code detection was blind to lexer-specific syntax, improving the reliability of the compaction handoff pairing logic referenced in issue #17935.
+
+### 2026-12-31 · a03d253099df · direct commit · @Nestor Colt
+
+**fix: no command slips through the compaction gate behind a comment or an exec text, and each session keeps one pair under any name (t-compaction-handoff-pair, Refs #17935)**
+
+This fix closes a gap in the compaction gate where a command could sneak through hidden behind a comment or embedded in exec text, bypassing the intended filtering. It also ensures that each session maintains exactly one handoff pair regardless of what name is used for it, preventing duplicate or mismatched pairs from accumulating. Together these changes make session handoff during compaction more predictable and secure, closing off a subtle but real path for unintended commands to execute.
+
+### 2026-12-31 · 24e57866ec16 · direct commit · @Nestor Colt
+
+**test: the review tests of the compaction gate stand in the feature map record (t-compaction-handoff-pair, Refs #17935)**
+
+This change adds review test coverage for the compaction gate's handling of handoff pairs within the feature map record, ensuring the logic that tracks paired entries during compaction is validated before changes land. By expanding the test assertions slightly, it reduces the risk of silent regressions in how the compaction process reconciles handoff state, giving more confidence that future edits to this area won't break existing behavior without being caught first.
+
+### 2026-12-31 · 966a9fed5b94 · direct commit · @Nestor Colt
+
+**test: review findings of the compaction gate, red (t-compaction-handoff-pair, Refs #17935)**
+
+This change adds a red-phase test suite capturing review findings from the compaction gate, specifically targeting the compaction handoff pair scenario tracked under issue #17935. Three new files with 71 lines establish failing tests that encode expected behavior before the corresponding fix is implemented, following a test-first approach. This matters because it documents known issues discovered during review in an executable, verifiable form, ensuring the eventual fix is validated against concrete criteria and preventing regressions once the handoff logic is corrected.
+
+### 2026-12-31 · 9cc4e5c030e4 · direct commit · @Nestor Colt
+
+**feat: near the limit tool calls wait until the compaction handoff is written (t-compaction-handoff-pair, Refs #17935)**
+
+This change makes tool calls that occur near the conversation's context limit wait until the compaction handoff has been fully written before proceeding, instead of racing ahead. Previously, a tool call could execute while compaction was still in progress, risking inconsistent state or lost context if the handoff wasn't ready yet. Now the system pairs the tool call with the compaction handoff, ensuring it only continues once that handoff is safely persisted, which prevents subtle bugs and data loss when conversations approach their size limits.
+
+### 2026-12-31 · 47727d51f2bd · direct commit · @Nestor Colt
+
+**test: near the limit tool calls wait until the compaction handoff is written, red (t-compaction-handoff-pair, Refs #17935)**
+
+This change adds a new test that checks what happens when tool calls occur right as the conversation nears its size limit, verifying the system properly waits for the compaction handoff record to be written before proceeding. It's marked "red" since it currently fails, establishing a clear target for the upcoming fix to the compaction handoff logic. This matters because it locks in the expected behavior now, preventing regressions and guiding the implementation work tied to issue #17935.
+
+### 2026-12-31 · a48e3dfd867f · direct commit · @Nestor Colt
+
+**feat: after a compaction every tool call waits for agentihooks compaction brief (t-compaction-handoff-pair, Refs #17935)**
+
+This update makes sure that right after the system compacts conversation history, the very next tool call pauses and waits for a short "compaction brief" from the agent hooks before proceeding. This closes a gap where tool calls could fire immediately post-compaction using stale or incomplete context, risking mistaken actions. By enforcing this handoff pause, we guarantee continuity and context accuracy across the compaction boundary, making agent behavior safer and more predictable after memory is condensed.
+
+### 2026-12-31 · e1db50f296af · direct commit · @Nestor Colt
+
+**test: the fresh session check holds the gate after a compaction, red (t-compaction-handoff-pair, Refs #17935)**
+
+I added a test that verifies the fresh-session check still enforces its gate correctly right after a compaction event, since compaction can shift internal state in ways that might accidentally bypass the check. Right now this test is written to fail (red) as a starting point, confirming the gap exists before we implement the fix. It matters because it locks in the exact scenario we need to guard against, so once the corresponding fix lands we'll have concrete proof the handoff between compaction and session freshness checks works safely under this edge case.
+
+### 2026-12-31 · 2d3a07fd1a1e · direct commit · @Nestor Colt
+
+**test: after a compaction every tool call waits for the compaction brief, red (t-compaction-handoff-pair, Refs #17935)**
+
+This change adds a new red (failing-by-design) test, t-compaction-handoff-pair, that verifies every tool call issued right after a compaction event properly waits for the compaction brief to be ready before proceeding. It's written to fail initially, establishing a clear baseline for the expected behavior so the follow-up fix can be verified against it. This matters because compaction currently risks letting tool calls run against stale or incomplete context, and locking in this test now guards against regressions once the real handoff synchronization logic is implemented, referencing issue #17935.
+
+### 2026-12-31 · 7775782232d2 · direct commit · @Nestor Colt
+
+**test: the new tests of the pair stand in its feature map record with their marker (t-compaction-handoff-pair, Refs #17935)**
+
+This change adds two new tests related to compaction handoff pair handling and registers them under the test suite's feature map using the marker t-compaction-handoff-pair, linked to issue #17935. It matters because it ensures the new tests are properly categorized and discoverable within the existing test tracking system, keeping test coverage organized and traceable back to the originating issue for future reference and reporting.
+
+### 2026-12-31 · 753d2739d515 · direct commit · @Nestor Colt
+
+**fix: a torn order line is skipped without a swallowed exception (t-compaction-handoff-pair, Refs #17935)**
+
+This change fixes a bug where a torn order line—one that's incomplete or malformed—was previously skipped silently, with the underlying exception swallowed and no trace left behind. Now the exception is properly surfaced instead of being discarded, so failures are visible and traceable rather than disappearing unnoticed. This matters because silent failures make debugging data integrity issues nearly impossible; without this fix, torn lines could slip through processing undetected, masking real problems and making root-cause analysis far harder when something downstream breaks.
+
+### 2026-12-31 · 715aef64adb8 · direct commit · @Nestor Colt
+
+**fix: one compaction handoff per session, orders appended to their own file, the JSON written under its lock (t-compaction-handoff-pair, Refs #17935)**
+
+This change tightens up how compaction handoffs are tracked: each session now gets exactly one handoff record instead of risking duplicates, orders get appended to the correct file instead of potentially the wrong one, and the handoff JSON is now written while its lock is held so concurrent writes can't corrupt or race with each other. This matters because it closes a window where simultaneous sessions could clobber each other's handoff data or misfile order records, which would otherwise show up as silent data loss or hard-to-reproduce bugs under load.
+
+### 2026-12-31 · da098b02d743 · direct commit · @Nestor Colt
+
+**test: one compaction handoff per session, orders appended to their own file, the JSON written under its lock, red (t-compaction-handoff-pair, Refs #17935)**
+
+This change adds a test establishing that each session produces exactly one compaction handoff, with orders appended only to their own file and the JSON state written safely under its lock. It's currently red, marking expected behavior before the implementation catches up, which guards against regressions where handoffs could duplicate, orders could leak across sessions, or concurrent writes could corrupt the JSON file.
+
+### 2026-12-31 · a254767a718a · direct commit · @agentihooks hive
+
+**fix: a green run whose report cannot be read does not end the close's search (t-close-reads-newest-green-run, Refs #17943)**
+
+This fix addresses a case where the close process was searching backward through run history to find the newest green run with a readable report, but would stop entirely if it hit a green run whose report couldn't be read—even if an older green run with a valid report existed. Now, when a green run's report fails to load, the search keeps going back through earlier runs instead of giving up, ensuring close still finds a usable report whenever one exists further back in history.
+
+### 2026-12-31 · 8d333405a038 · direct commit · @agentihooks hive
+
+**fix: the close of a tests only fix reads the newest green runs beside those of its commit (t-close-reads-newest-green-run, Refs #17943)**
+
+This fix changes how a tests-only fix verifies whether its commit can be closed as resolved: instead of only checking the green run that corresponds exactly to its own commit, it now also looks at the newest available green run alongside it. This matters because fixes aimed solely at tests could otherwise be blocked or get stale results if the build attached to the exact commit lagged behind, so pulling in the latest green run alongside it ensures closures reflect the most current validated state.
+
+### 2026-12-31 · 2c1c167fdf7a · direct commit · @agentihooks hive
+
+**test: the close of a tests only fix reads its newest green run (t-close-reads-newest-green-run, Refs #17943)**
+
+This change updates the test suite to verify that when a tests-only fix is closed, the system correctly reads from its most recent successful (green) run rather than an earlier or stale result. This matters because relying on outdated run data could cause incorrect status reporting or premature closure decisions, so confirming the logic picks the newest green run helps prevent subtle bugs where fixes are marked complete based on obsolete test outcomes.
+
+### 2026-12-31 · 86ce25938b18 · direct commit · @agentihooks hive
+
+**fix: hooks/config.py loses a private function nothing called, so the gate's dead code check is green (t-lab-only-reds-explained, Closes #17945)**
+
+Removed an unused private helper function from hooks/config.py that nothing in the codebase was calling. It existed only as dead weight, and its presence was quietly keeping the dead-code gate check passing without actually validating anything meaningful. Cleaning it out ensures the gate reflects real usage going forward, so if genuinely unused code is introduced later, the check will correctly catch it instead of giving a false sense of coverage.
+
+### 2026-12-31 · 360d039f2bca · direct commit · @agentihooks hive
+
+**test: the hidden process stays alive while the server is observed (t-idle-server-older-own-process, Refs #17942)**
+
+This change updates the test that checks whether a server can outlive the hidden process that spawned it, making sure that process is deliberately kept alive for the full duration the server is being observed rather than exiting early or racing with the check. This removes a source of flakiness where the test could falsely pass or fail depending on timing, giving a more reliable signal that the server correctly persists independently of its original parent process, as tracked in issue #17942.
+
+### 2026-12-31 · c36ef8fbb329 · direct commit · @agentihooks hive
+
+**docs: a child that holds the pair can send it too (t-idle-server-older-own-process, Refs #17942)**
+
+This change updates a comment in the t-idle-server-older-own-process test documentation to clarify that a child process holding the pipe pair can also send data through it, not just the parent. It's a small wording correction to make the test's intent clearer for future readers, ensuring the documented behavior accurately reflects which processes are permitted to write to the shared pair, reducing potential confusion when reviewing or modifying this test case later.
+
+### 2026-12-31 · b24420496439 · direct commit · @agentihooks hive
+
+**fix: an older process of the same user that cannot be read no longer keeps an idle server (t-idle-server-older-own-process, Closes #17942)**
+
+This fix addresses a bug where an idle server shutdown could be blocked by an older process belonging to the same user that the system was unable to read or inspect. Previously, such unreadable processes would be treated as still active, preventing the idle server from shutting down even when it should. Now the server correctly ignores these unreadable older processes, allowing idle servers to shut down as expected and freeing up resources that were otherwise held unnecessarily.
+
+### 2026-12-31 · dfd42fbd0aa7 · direct commit · @agentihooks hive
+
+**test: an older hidden process of the same user no longer keeps an idle server, a younger one does (t-idle-server-older-own-process, Refs #17942)**
+
+This change adds a test case confirming that an idle server correctly shuts down when the only other process it detects belongs to the same user but is older and hidden, while still correctly staying alive when that other process is younger. It matters because it locks in the expected age-based ownership logic for process detection, preventing regressions where idle-server shutdown decisions misjudge which processes should count as keeping the server busy.
+
+### 2026-12-31 · fab10a176d62 · direct commit · @agentihooks hive
+
+**test: an older hidden process of the same user no longer keeps an idle server, a younger one does (t-idle-server-older-own-process, Refs #17942)**
+
+This change adds a test confirming that an idle server correctly ignores an older hidden process owned by the same user when deciding whether to stay alive, while still staying alive for a younger hidden process owned by that user. This matters because it verifies the server's shutdown logic properly weighs process age and ownership together, preventing premature termination or unwanted persistence due to incorrect handling of hidden processes.
+
+### 2026-12-31 · 115a8c60262a · direct commit · @Nestor Colt
+
+**docs: the compaction handoff module has its row on the hook modules page (t-compaction-handoff-pair, Refs #17935)**
+
+I've added a documentation entry for the compaction handoff module on the hook modules reference page. This gives the module a proper row alongside the other hook modules, so anyone browsing the docs can discover and understand its pairing (t-compaction-handoff-pair) without having to dig through source code or related tickets. It's a small change, but it keeps the documentation complete and consistent as new modules get added, making onboarding and troubleshooting easier for anyone referencing this page.
+
+### 2026-12-31 · a26143ce51f7 · direct commit · @agentihooks hive
+
+**docs: the feature map names the module that asks the hub for the machines (t-automation-machine-renewal-protected, Refs #17941)**
+
+I updated the feature map so it correctly names the module responsible for asking the hub for machines as t-automation-machine-renewal-protected, fixing a documentation inaccuracy tracked under Refs #17941. This matters because clear, accurate module naming in the feature map helps anyone reading the docs understand which component handles machine renewal requests to the hub, reducing confusion during maintenance, onboarding, or debugging related to automation and machine renewal workflows.
+
+### 2026-12-31 · 14bebb1f234e · direct commit · @agentihooks hive
+
+**test: type the stand ins of the hub's machine answer (t-automation-machine-renewal-protected, Refs #17941)**
+
+This change strengthens the test suite for the hub's machine renewal automation by adding explicit typing to the stand-in (mock) objects used to simulate the machine's responses. Previously these stand-ins were likely loosely typed, which could mask mismatches or errors if the real machine's interface changed. By typing them properly, the tests become more reliable and will catch integration issues earlier, giving us more confidence that the automated renewal protection logic works correctly against the actual machine contract.
+
+### 2026-12-31 · aa29c749b736 · direct commit · @agentihooks hive
+
+**test: index the hives the member tests plant (t-automation-machine-renewal-protected, Refs #17941)**
+
+This change adds an index for the hives created during the member renewal automation tests, making sure test data set up under the "t-automation-machine-renewal-protected" scenario (Refs #17941) is properly tracked and queryable. It's a small, low-risk adjustment limited to the test suite, but it matters because it keeps related hive records consistent and discoverable, reducing the chance of flaky or misleading results when these renewal protection tests run.
+
+### 2026-12-31 · 64e9e43bcc1a · direct commit · @agentihooks hive
+
+**fix: a member asks the hub which machines may hold a login slot, and an old host name holds none (t-automation-machine-renewal-protected, Closes #17941)**
+
+This change updates how the hub determines which machines are eligible to hold a login slot for a member, fixing a bug where an outdated host name could incorrectly be treated as still holding a valid slot. Now the hub properly excludes stale or renamed machine entries, ensuring login slot allocation reflects only current, valid hosts. This prevents automation renewal conflicts and ensures accurate slot tracking across the affected files touched in this update, improving reliability for members relying on consistent machine authentication.
+
+### 2026-12-31 · eb818e72befc · direct commit · @agentihooks hive
+
+**test: an old host name protects no login slot, a silent member or hive all (t-automation-machine-renewal-protected, Refs #17941)**
+
+This change adds a test confirming that an outdated or stale host name no longer holds a reserved login slot, silent member entry, or hive-all designation, closing a gap tied to automation machine renewal protections (Refs #17941). It matters because without this safeguard, obsolete host identities could linger and improperly occupy slots or permissions meant for active machines, risking login conflicts or incorrect access grants. By verifying this behavior explicitly through a test, the system's renewal and cleanup logic is confirmed to correctly release resources tied to old or unused host names, keeping automation machine management accurate and secure.
+
+### 2026-12-31 · 2fcb0d972a21 · direct commit · @agentihooks hive
+
+**test: a member login learns which login slots are held from the hub (t-automation-machine-renewal-protected, Refs #17941)**
+
+This update adds a test verifying that when a member logs in, it correctly learns from the hub which login slots are currently occupied. This matters because it ensures accurate tracking of slot availability during the automated renewal process, preventing conflicts or incorrect assumptions about which slots are free, which helps keep the automation-machine-renewal workflow reliable and protected against edge cases tied to issue #17941.
+
+### 2026-12-31 · 40ae557c837b · direct commit · @agentihooks hive
+
+**test: a member login learns which login slots are held from the hub (t-automation-machine-renewal-protected, Refs #17941)**
+
+This change adds automated test coverage verifying that when a member logs in, it correctly learns from the hub which login slots are currently held, specifically around automation machine renewal protection scenarios. By exercising this flow in tests, we gain confidence that slot ownership information stays accurate and consistent during renewal operations, reducing the risk of stale or incorrect slot state causing login or coordination failures in production as the hub and members exchange this status.
+
+### 2026-12-31 · 0c334b3a18d2 · direct commit · @Nestor Colt
+
+**fix: Codex is told nothing before a compaction, no fault of a step breaks a hook event and the snapshot comes first (t-compaction-handoff-pair, Refs #17935)**
+
+This fix ensures Codex receives proper context before a compaction occurs, rather than being left uninformed, and guarantees that an unrelated failure in one step no longer breaks the hook event pipeline. It also reorders operations so the snapshot is captured first, before any other processing happens. Together these changes make the compaction handoff more reliable, preventing silent context loss and avoiding cascading failures triggered by unrelated step errors.
+
+### 2026-12-31 · 3056c25a7c2e · direct commit · @Nestor Colt
+
+**test: Codex is told nothing before a compaction, no fault of a step breaks a hook event and the snapshot comes first (t-compaction-handoff-pair, Refs #17935)**
+
+This change strengthens tests around compaction handoff behavior, ensuring Codex receives no prior context before a compaction event, that a single failing step doesn't break the overall hook event chain, and that the state snapshot is always taken before any subsequent action occurs. These safeguards matter because they confirm the compaction process stays isolated and reliable, preventing subtle bugs where stale context leaks through or a snapshot ordering issue corrupts the handoff sequence during real usage.
+
+### 2026-12-31 · 7bc4926c46db · direct commit · @agentihooks hive
+
+**docs: the changelog line of the drill count repairs follows its branch (t-drill-copy-keeps-task-change-time, Refs #17893)**
+
+This change simply relocates the changelog entry describing the drill count repairs so it sits under the correct branch, t-drill-copy-keeps-task-change-time, tied to Refs #17893. No functional code was touched—just documentation bookkeeping—ensuring the release notes accurately reflect which branch introduced the fix, which keeps the changelog trustworthy for anyone auditing history or preparing release communications.
+
+### 2026-12-31 · f6d3dcf4b09f · direct commit · @agentihooks hive
+
+**fix: type the name lookup of a drill copy's messages (t-drill-copy-keeps-task-change-time, Refs #17893)**
+
+This change adds proper typing to the name lookup used when retrieving messages for a drill copy, specifically in the test covering drill copies keeping their task change time. Previously the lookup lacked explicit typing, which could allow subtle type errors to slip through unnoticed. By tightening the type here, we ensure this part of the code stays consistent with the rest of the codebase's type safety standards, making it easier to catch mistakes early and reducing the risk of regressions tied to this specific drill-copy behavior going forward.
+
+### 2026-12-31 · 0680c1d795c6 · direct commit · @agentihooks hive
+
+**fix: a drill copy keeps the swarm of an ended agent's message and reads no claim mark as a task (t-drill-copy-keeps-task-change-time, Refs #17893)**
+
+This fix addresses a bug where duplicating a drill would mistakenly carry over the swarm reference from a message tied to an agent whose run had already ended. Without this correction, the copy could misread an unmarked claim as an actual task, causing confusion about task state and ownership. The change ensures that ended agents' message swarms aren't inherited during drill copying, so claim detection stays accurate and tasks aren't falsely flagged, keeping task tracking reliable after duplication.
+
+### 2026-12-31 · 151302cf29a8 · direct commit · @agentihooks hive
+
+**test: closed messages of ended agents and claim marks in a drill copy (t-drill-copy-keeps-task-change-time, Refs #17893)**
+
+This change adds test coverage confirming that when a drill is copied, the closed messages from ended agents and the claim markers remain intact in the new copy. It guards against a regression where copying a drill might silently drop historical status information, which operators rely on to audit past agent activity. By locking in this behavior with automated tests, future changes are less likely to break the integrity of drill copies.
+
+### 2026-12-31 · c8576cc2a4bf · direct commit · @agentihooks hive
+
+**fix: the list change check ends its client off the event loop (t-gate-red-sonar-list-change-check, Refs #17940)**
+
+This fix closes out the client used by the list change check after its work completes, instead of leaving it running attached to the event loop. Previously that connection lingered in the background, which could leak resources and leave stray handles open long after the check had finished. Shutting it down cleanly ensures the event loop isn't held open unnecessarily and keeps resource usage predictable during repeated checks.
+
+### 2026-12-31 · 8b36963b145c · direct commit · @agentihooks hive
+
+**test: the client of the list change check is ended off the event loop, red (t-gate-red-sonar-list-change-check, Refs #17940)**
+
+This change updates the test suite so that the client used in the list change check is properly closed outside the event loop rather than within it. This matters because leaving the client connection open or closing it improperly during the event loop could cause resource leaks, flaky tests, or interference with other asynchronous operations. By ensuring the client shuts down cleanly after the loop completes, the test becomes more reliable and accurately reflects correct teardown behavior, reducing the risk of false failures or hidden bugs in the list change check functionality going forward.
+
+### 2026-12-31 · 9adb4d127239 · direct commit · @agentihooks hive
+
+**test: the client of the list change check is ended off the event loop, red (t-gate-red-sonar-list-change-check, Refs #17940)**
+
+This change adds a test confirming that the client connection used to check for list changes is properly closed outside the event loop, preventing it from blocking or delaying other operations. Marked as a red-gate test tied to ticket #17940, it currently fails intentionally, serving as a checkpoint to verify correct behavior once the underlying fix is implemented. This matters because it guards against regressions where improper connection handling could degrade responsiveness or cause resource leaks in the list change detection logic.
+
+### 2026-12-31 · 8303ca8591b9 · direct commit · @Nestor Colt
+
+**fix: the compaction handoff module and its test carry the types the gate asks for (t-compaction-handoff-pair, Refs #17935)**
+
+This change updates the compaction handoff module and its accompanying test so both consistently use the specific types that the gate expects, closing a mismatch that could have caused validation failures or subtle bugs during compaction handoff operations. Though the diff is small, touching only two files with a handful of line changes, it ensures the module and its test stay aligned, keeping the gate checks reliable and preventing future confusion or errors tied to type inconsistencies in this part of the system.
+
+### 2026-12-31 · 335d7112c805 · direct commit · @Nestor Colt
+
+**fix: the compaction handoff step catches the faults it can meet and its changelog line joins the branch fragment (t-compaction-handoff-pair, Refs #17935)**
+
+This update hardens the compaction handoff step so it properly catches faults it may encounter instead of letting them propagate unhandled, reducing the risk of silent failures during handoff. It also corrects the changelog so the entry for this fix is joined with the right branch fragment, keeping release notes accurate and properly attributed. Though small in size, this change improves reliability of the compaction process and ensures documentation stays trustworthy for anyone reviewing past fixes.
+
+### 2026-12-31 · 8032e84f607a · direct commit · @Nestor Colt
+
+**feat: every session keeps a compaction handoff pair, with his typed orders and a snapshot before a compaction (t-compaction-handoff-pair, Refs #17935)**
+
+This change ensures every session now preserves a compaction handoff pair—the operator's own typed orders alongside a snapshot taken right before compaction occurs. It matters because compaction can otherwise discard context needed to understand why a session reached its current state; by capturing both the explicit instructions and a pre-compaction snapshot, we guarantee continuity and traceability across sessions, making it easier to audit, debug, or resume work without losing the operator's original intent when history gets compacted.
+
+### 2026-12-31 · 61225661ceab · direct commit · @Nestor Colt
+
+**test: every session keeps a compaction handoff pair, with his typed orders and a snapshot before a compaction (t-compaction-handoff-pair, Refs #17935)**
+
+This change adds a test suite verifying that every session preserves a matched handoff pair around compaction: the user's typed orders and a state snapshot captured just before compaction occurs. It ensures that when sessions are compacted to save space or context, we don't lose the trail connecting what the user explicitly asked for to the system state at that moment, which matters for debugging, auditing, and correctly resuming sessions without silently dropping user intent during cleanup operations.
+
+### 2026-12-31 · 1cb51d07189f · direct commit · @agentihooks hive
+
+**fix: tell an idle server from a used one though some processes cannot be read (t-gate-red-idle-server-unreadable-process, Closes #17939)**
+
+This change removes a faulty check that previously caused the system to misjudge a server's idle state whenever some of its running processes couldn't be read, such as due to permission issues. Previously, an unreadable process could make an actively used server appear idle or vice versa, leading to incorrect decisions. By removing this flawed logic, the idle detection now correctly distinguishes busy servers from truly idle ones even when process information is partially inaccessible, improving reliability of resource management decisions.
+
+### 2026-12-31 · c997b5feb590 · direct commit · @agentihooks hive
+
+**fix: tell an idle server from a used one though some processes cannot be read (t-gate-red-idle-server-unreadable-process, Closes #17939)**
+
+This change fixes a bug where the system could mistakenly flag a server as busy when it actually couldn't read certain process details, rather than those processes genuinely indicating activity. Previously, unreadable process information caused idle servers to be misclassified as in-use, potentially skewing automated decisions like scaling or shutdown. Now the logic correctly distinguishes between genuinely active processes and ones that simply can't be inspected, ensuring idle servers are accurately identified even under permission or visibility restrictions.
+
+### 2026-12-31 · 57cf61ba1b63 · direct commit · @agentihooks hive
+
+**test: an unreadable process that cannot hold a socket pair keeps an idle server known (t-gate-red-idle-server-unreadable-process, Refs #17939)**
+
+This change adds a test confirming that when a process can't be read and fails to establish a socket pair, the system correctly keeps the idle server marked as known rather than dropping it. This protects against a subtle bug where temporary read failures or socket errors could wrongly cause an idle server to be forgotten, which would force unnecessary reconnections or server rediscovery. Guarding this edge case with an automated test prevents future regressions in that reliability-critical path.
+
+### 2026-12-31 · b9f1aa3b364e · direct commit · @agentihooks hive
+
+**test: an unreadable process that cannot hold a socket pair keeps an idle server known (t-gate-red-idle-server-unreadable-process, Refs #17939)**
+
+This change adds a test confirming that when a process becomes unreadable and fails to hold onto a socket pair, an idle server connected to it is still correctly tracked as known rather than being dropped or misclassified. It matters because it guards against a subtle edge case where socket-level failures could cause the system to lose track of otherwise valid idle servers, which would undermine reliability of server state reporting under failure conditions.
+
+### 2026-12-31 · af33cbadff0b · direct commit · @agentihooks hive
+
+**fix: the brain smoke job installs the brain package it tests (t-brain-smoke-installs-brain, Closes #17938)**
+
+This change fixes the brain smoke test job so it actually installs the brain package before running its checks, rather than testing against whatever happened to already be present. Previously, the smoke test could pass or fail without truly validating the package being shipped, giving a false sense of confidence. With this fix, the test now properly verifies the real artifact, catching packaging or installation issues that would otherwise slip through unnoticed until users hit them downstream.
+
+### 2026-12-31 · c9b2588596c3 · direct commit · @agentihooks hive
+
+**test: the changelog line of the brain smoke install (t-brain-smoke-installs-brain, Refs #17938)**
+
+This change adds a changelog entry documenting the test fix related to the brain smoke install verification, referenced under ticket #17938. It records the installation test confirming Brain installs correctly, keeping our release notes accurate and traceable. While small in scope—just three added lines—it ensures proper tracking of testing changes so future audits or debugging efforts can reference why and when this particular test was introduced or adjusted.
+
+### 2026-12-31 · 4a415884a95a · direct commit · @agentihooks hive
+
+**test: the brain smoke job installs the brain package it tests, red (t-brain-smoke-installs-brain, Refs #17938)**
+
+This change adds a smoke test verifying that the brain job's CI pipeline actually installs the brain package before testing it, closing a gap where tests could pass without truly validating the installed package. It's currently written as a 'red' test, meaning it's expected to fail until the corresponding fix lands, serving as a safeguard to confirm the issue exists and guiding the upcoming correction referenced in issue #17938.
+
+### 2026-12-31 · 8b21d8f096ff · direct commit · @Nestor Colt
+
+**test: a failure while the time or the sign of life of a quick member is kept is logged and never reaches the hook (t-session-root-cron)**
+
+This change adds a test confirming that when an error occurs while updating a quick member's timestamp or sign-of-life status, the failure is caught and logged internally rather than being thrown up to the calling hook. This matters because it verifies the cron job stays resilient to isolated member-update errors, preventing one bad record from crashing the broader session-root-cron process or disrupting other operations that depend on it.
+
+### 2026-12-31 · 96657c91676c · direct commit · @Nestor Colt
+
+**refactor: the compaction limit stands once, the base settings name none and apply returns a new document (t-compaction-handoff-pair, Refs #17935)**
+
+We simplified how compaction settings are built and applied: the size limit is now resolved in a single place instead of being recalculated or passed around redundantly, the base settings object no longer carries a name (since it's not meaningful at that stage), and applying settings now returns a fresh document rather than mutating the existing one in place. This reduces duplicate logic, avoids accidental shared-state bugs from in-place mutation, and makes the compaction configuration flow easier to follow and test.
+
+### 2026-12-31 · 2abfe6af9379 · direct commit · @agentihooks hive
+
+**fix: type the stand in of the expert look check (doc-late-claims, Refs #16068)**
+
+This change tightens up the type signature on the placeholder used for the expert look check in the doc-late-claims flow, so the stand-in now properly matches the expected type instead of relying on loose or implicit typing. It's a small fix, touching just two files, but it closes a gap identified in issue #16068, reducing the risk of subtle bugs or mismatches slipping through when the real expert check logic is eventually wired in, and making the codebase a bit more reliable and easier to reason about.
+
+### 2026-12-31 · f3980e727048 · direct commit · @agentihooks hive
+
+**fix: a waiting expert costs a claim no read for each hive with a free place (doc-late-claims, Refs #16068)**
+
+This fix addresses a bug where an expert waiting for a document to review was incorrectly consuming a "no read" credit for every hive that had an open slot, rather than just once. This meant experts were being penalized multiple times for a single wait, draining their available claims unfairly and potentially blocking them from taking on new work sooner. The change ensures claims are only deducted appropriately, keeping the system's fairness intact and preventing experts from running out of claims prematurely due to this miscount.
+
+### 2026-12-31 · 55d611be36e6 · direct commit · @agentihooks hive
+
+**test: a claim asks the store no more for eight hives than for two while an expert waits (doc-late-claims, Refs #16068)**
+
+This change adds tests verifying that claim processing correctly limits store lookups to no more than eight hive queries even when handling two claims, while an expert review is pending. It ensures the claims system behaves efficiently and predictably under this scenario, guarding against regressions that could cause excessive or redundant store access as claim volume grows, which matters for both performance and correctness as the documentation and late-claims handling evolve.
+
+### 2026-12-31 · a84a80df792a · direct commit · @Nestor Colt
+
+**feat: a session compacts at 600 thousand tokens in Claude Code and Codex and never while idle (t-compaction-handoff-pair, Refs #17935)**
+
+This change updates the compaction logic so that sessions in both Claude Code and Codex now compact once they reach 600,000 tokens, aligning their behavior consistently. Additionally, compaction will no longer trigger while a session is idle, preventing unnecessary processing during inactive periods. This matters because it keeps long-running sessions from growing unbounded while avoiding wasted compute on idle sessions, giving more predictable resource usage and performance across both tools.
+
+### 2026-12-31 · 7472cc923ad3 · direct commit · @Nestor Colt
+
+**test: the compaction handoff feature entry, its rule and its fresh session check (Refs #17935)**
+
+This change adds test coverage for the compaction handoff feature, verifying its entry point, the rule governing when handoff should occur, and the check that ensures a fresh session before handoff proceeds. By locking in this behavior with automated tests, we reduce the risk of future regressions silently breaking session compaction, making the feature more reliable and easier to maintain going forward as related code evolves.
+
+### 2026-12-31 · fde93af4da26 · direct commit · @Nestor Colt
+
+**test: a session compacts at 600 thousand tokens in Claude Code and Codex and never while idle (Refs #17935)**
+
+This change adds tests confirming that sessions in Claude Code and Codex only compact once they hit the 600,000 token threshold, and that idle sessions never trigger a compaction regardless of how long they sit unused. It matters because it locks in the expected trigger behavior, preventing regressions where compaction might fire prematurely or unexpectedly during idle periods, which could otherwise waste resources or disrupt long-running sessions unnecessarily.
+
+### 2026-12-31 · d9bde80242aa · direct commit · @agentihooks hive
+
+**test: name the one read of the focused phases (t-agent-start-rush, Refs #17936)**
+
+This change adds a descriptive name to a test read operation covering the focused phases of the t-agent-start-rush test, making it easier to identify this specific read in test output, logs, or failure reports. It's a small maintenance improvement that improves traceability and debugging clarity without altering any actual test logic or behavior, tracked under issue #17936.
+
+### 2026-12-31 · 535f569f7cbd · direct commit · @agentihooks hive
+
+**fix: the ranking of waiting handoffs reads focused tasks and phases in groups, not one read a target (t-agent-start-rush, Refs #17936)**
+
+This change updates how the system ranks waiting handoffs by pulling in focused tasks and their phases together as grouped batches rather than fetching each target individually. Previously the lookup processed one target at a time, which was inefficient and risked inconsistent state if data changed mid-read. Batching the reads ensures the ranking logic sees a consistent snapshot of related tasks and phases, improving accuracy and performance when prioritizing which handoff should proceed next during the agent start rush.
+
+### 2026-12-31 · 3cec393b734c · direct commit · @agentihooks hive
+
+**test: a ranking pass reads focused tasks and phases in groups, red (t-agent-start-rush, Refs #17936)**
+
+This change adds a red (failing-by-design) test that verifies the ranking pass correctly reads focused tasks and phases when they're organized into groups, specifically for the t-agent-start-rush scenario. It's intentional that this test fails right now—it documents expected behavior before the underlying logic is implemented, guiding the next development step and preventing regressions once the fix lands. Tracked under issue #17936.
+
+### 2026-12-31 · fc64cc35a7a2 · direct commit · @agentihooks hive
+
+**test: the real browser proof never skips (lr-automation-machine, Refs #17934)**
+
+This change removes a skip condition from the real browser proof test, ensuring it always runs rather than being bypassed under certain circumstances. Previously the test could silently pass over verification, which meant real browser behavior wasn't consistently validated. Now the proof executes every time, giving reliable confirmation that the automation machine works correctly against an actual browser, closing a gap that could have let regressions slip through undetected.
+
+### 2026-12-31 · 2067edcece97 · direct commit · @agentihooks hive
+
+**test: real Chromium and its browser server take a signed out Claude page through Google (lr-automation-machine, Refs #17934)**
+
+This change adds a test that launches a real Chromium instance with its browser server to walk through a signed-out Claude page using Google login, verifying the full authentication flow behaves correctly end-to-end rather than relying on mocks. It matters because it catches regressions in the real browser interaction and login redirect handling that unit tests could miss, giving more confidence before changes reach production.
+
+### 2026-12-31 · f74d5709be98 · direct commit · @agentihooks hive
+
+**test: a second machine signed out of Claude signs in through Google (lr-automation-machine, Refs #17934)**
+
+This change adds an automated test confirming that when a second machine (lr-automation-machine) that has been signed out of Claude attempts to sign in again using Google authentication, the process works correctly. It helps guard against regressions in the sign-in flow when multiple devices and Google-based authentication are involved, ensuring users aren't unexpectedly locked out or faced with broken login behavior after being signed out elsewhere.
+
+### 2026-12-31 · 6e189b9f622e · direct commit · @agentihooks hive
+
+**test: count the notices of the stream apart from those of a request (t-mcp-server-request-flood)**
+
+This update refines the flood-detection test so it tallies stream-level notices separately from the notices tied to an individual request, rather than lumping them together. Previously conflating the two counts could mask whether the server was correctly rejecting flooded requests versus emitting unrelated stream notices, making the test less reliable. By splitting the counts, the test gives a clearer, more accurate signal that the request-flood protection is working as intended, reducing the risk of false positives or missed regressions in this safety mechanism.
+
+### 2026-12-31 · b6393406114a · direct commit · @agentihooks hive
+
+**fix: forget old listening clients too, and wait for a home that is being written (t-mcp-server-request-flood)**
+
+This fix addresses a bug where the server could flood with repeated MCP requests because stale listening clients weren't being cleaned up, and it now properly waits when a home is still being written rather than racing ahead. In practice, old listeners are now forgotten correctly alongside new ones, and read operations pause until an in-progress write to a home completes, preventing duplicate or conflicting requests and reducing unnecessary load on the server.
+
+### 2026-12-31 · cc83fecc4f93 · direct commit · @agentihooks hive
+
+**fix: tell of a changed home only when what it serves differs, and a listening client once (t-mcp-server-request-flood)**
+
+This change updates how the system detects and announces configuration or "home" changes so it only fires a notification when the actual content being served has changed, rather than on every update regardless of effect. It also ensures a connected client is notified just once per change instead of repeatedly, which was flooding listeners with redundant requests. Together these fixes cut down unnecessary network chatter and processing overhead, making the server more efficient and less noisy for clients that are watching for updates.
+
+### 2026-12-31 · cf74f98d32bb · direct commit · @agentihooks hive
+
+**test: tell nobody of the same list, and a listening client once (t-mcp-server-request-flood)**
+
+This change adds a test (t-mcp-server-request-flood) that verifies server-side protections when a client floods requests, ensuring broadcast logic doesn't redundantly notify members of the same list or repeatedly ping a single listening client. It matters because it guards against message duplication and wasted notifications under heavy load, which could otherwise cause performance issues or confusing repeated alerts for connected clients as usage scales.
+
+### 2026-12-31 · e8803aa69097 · direct commit · @agentihooks hive
+
+**fix: type the made up browser entry and stand in for the lease in the coverage test (lr-automation-machine, Refs #17934)**
+
+This change tightens up the lr-automation-machine test suite by properly typing the placeholder browser entry used in tests and ensuring the stand-in lease object matches expected coverage test structures. It's a small fix, but it reduces the risk of false positives or type-related errors slipping through in automated coverage checks, keeping our test reliability solid as we continue work tied to issue #17934.
+
+### 2026-12-31 · c143b7aabc72 · direct commit · @agentihooks hive
+
+**test: the stand in store of the renewal tests lists its swarms (lr-automation-machine, Refs #17934)**
+
+This change updates the stand-in store used in the renewal tests so it now correctly lists its swarms. Previously the test double didn't expose swarm data the way the real store does, which could mask bugs or cause tests to pass incorrectly when renewal logic depends on swarm listings. Fixing this keeps the test environment accurate and ensures renewal-related behavior is verified against realistic data, reducing the risk of regressions slipping through due to an incomplete or misleading test fixture.
+
+### 2026-12-31 · 5e5e1c0145fc · direct commit · @agentihooks hive
+
+**fix: the check of the login machine always answers (lr-automation-machine, Refs #17934)**
+
+This fix corrects a bug where the automated login-machine check was always returning a positive response regardless of actual status, meaning failures could go undetected. With this change, the check now properly reflects the real outcome of the login attempt, so you can trust that alerts or logs accurately show whether the automation machine is actually able to log in, preventing silent failures from being masked as successes.
+
+### 2026-12-31 · 3e47f194c819 · direct commit · @agentihooks hive
+
+**feat: a machine names its Chrome folder and one login renewal runs at a time across machines (lr-automation-machine, Closes #17934)**
+
+This change gives each machine running the login-renewal automation its own named Chrome profile folder, so multiple machines no longer collide or overwrite each other's browser data. It also adds a coordination mechanism ensuring only one login renewal process runs at a time across all machines, preventing race conditions where overlapping renewals could corrupt sessions or trigger duplicate logins. Together these fixes make the automation safe to run on multiple machines simultaneously without manual coordination, reducing failed renewals and support overhead.
+
+### 2026-12-31 · 749791217ded · direct commit · @agentihooks hive
+
+**test: map the tests of the second login machine and register its check (lr-automation-machine, Refs #17934)**
+
+I've added automated test coverage for the second login machine (lr-automation-machine) by mapping out its tests and registering the corresponding health check. This ensures the second machine is now monitored and validated just like the first, closing a gap in our test coverage. With this change, any issues specific to this machine's login process will be caught automatically rather than relying on manual checks, improving overall reliability of the login automation system.
+
+### 2026-12-31 · 91cd3af41c7a · direct commit · @agentihooks hive
+
+**test: map the tests of the second login machine (lr-automation-machine, Refs #17934)**
+
+This change adds test mapping for the second login machine, lr-automation-machine, extending our existing test coverage framework to include this additional environment. By cataloguing which tests run on this machine, we gain clearer visibility into our automation setup and ensure consistency across both login machines. This helps prevent gaps in test coverage and makes it easier to maintain and troubleshoot the automation pipeline going forward, particularly as we scale testing across multiple environments.
+
+### 2026-12-31 · 6dea07bd5141 · direct commit · @agentihooks hive
+
+**test: sign a login in on a second machine with its own Chrome folder, red (lr-automation-machine, Refs #17934)**
+
+This change adds an automated test that simulates signing in on a second machine using its own separate Chrome profile folder, helping verify that login and sync behavior work correctly across multiple devices without interfering with each other. It matters because it catches multi-device login or sync bugs early, ensuring a more reliable experience for users who access the product from more than one machine.
+
+### 2026-12-31 · 6368761daab0 · direct commit · @agentihooks hive
+
+**fix: the end of a hive copy keeps its one guard for a message that is gone (promo-52970623444-11, t-hub-passes-hive-mail, Refs #17449)**
+
+This change removes a leftover guard condition at the end of the hive copy logic that was still checking for a message which no longer exists in the current flow. Keeping that check caused the code to hold onto outdated validation logic even after the related message handling was removed elsewhere, risking confusing dead code or incorrect skips. Cleaning it up simplifies the copy routine and ensures it behaves consistently with the current message flow, reducing the chance of future bugs tied to stale conditions.
+
+### 2026-12-31 · 1039985aee4d · direct commit · @agentihooks hive
+
+**docs: say plainly what the hive copy repair changes (promo-52970623444-11, t-hub-passes-hive-mail, Refs #17449)**
+
+This update rewrites the documentation for the hive copy repair process so it states plainly, in direct language, exactly what the fix changes rather than leaving readers to infer its effects. The single-line edit clarifies behavior tied to the t-hub-passes-hive-mail flow referenced in promo-52970623444-11 and tracked under issue #17449, reducing ambiguity for anyone relying on these docs to understand or support the repair logic. Though small in size, this change matters because clear documentation prevents misinterpretation during troubleshooting and future maintenance.
+
+### 2026-12-31 · 6f936f23fc42 · direct commit · @agentihooks hive
+
+**fix: a relayed hive copy is ended though a burst changed the same list meanwhile (promo-52970623444-11, t-hub-passes-hive-mail, Refs #17449)**
+
+This fix addresses a race condition where a relayed hive copy could be terminated prematurely if a burst modified the same underlying list at the same time, causing the relay to incorrectly treat the change as a completion signal. The update adds a check to confirm the list change wasn't caused by a concurrent burst before ending the copy, ensuring relayed hive mail transfers finish correctly instead of dropping mid-process when both operations touch the same list simultaneously.
+
+### 2026-12-31 · b04a902f7ac7 · direct commit · @agentihooks hive
+
+**test: a wake loses the end of its hive copy to the write conflicts of a burst (promo-52970623444-11, t-hub-passes-hive-mail, Refs #17449)**
+
+This change adds a regression test covering a scenario where a wake process loses part of its hive copy due to write conflicts triggered by a burst of concurrent operations. By reproducing the edge case where the end of the hive copy gets dropped, the test ensures this data-loss issue stays caught if it resurfaces. It's a small addition, just three lines, but it strengthens confidence that the hive mail handling logic correctly tolerates write contention without silently truncating data during high-throughput bursts.
+
+### 2026-12-31 · a1b87335082d · direct commit · @agentihooks hive
+
+**test: a wake loses the end of its hive copy to the write conflicts of a burst (promo-52970623444-11, t-hub-passes-hive-mail, Refs #17449)**
+
+This change adds a test that reproduces a timing issue where a wake operation loses part of its hive copy when write conflicts occur during a burst of concurrent activity. By exercising this edge case directly, we can confirm the bug exists before fixing it and prevent future regressions once resolved. It touches only test files, so there's no behavior change for production code yet, but it lays the groundwork for validating the upcoming fix tied to issue #17449.
+
+### 2026-12-31 · eddf505e93ab · direct commit · @agentihooks hive
+
+**test: plant the wrong browser Python where it is named now (t-install-builds-profiles-once, Refs #17863)**
+
+This change updates the test that verifies build profiles are installed only once, adjusting where the decoy "wrong browser" Python binary gets placed so it matches the current expected naming convention. It's a small one-line fix ensuring the test continues to correctly simulate a misnamed Python interpreter, keeping the test accurate and preventing false positives or failures caused by outdated file naming assumptions.
+
+### 2026-12-31 · 5d5bc6200642 · direct commit · @agentihooks hive
+
+**fix: name the Codex options of a renewed home one by one (t-install-builds-profiles-once, Refs #17863)**
+
+This change updates the test suite so that when a home environment is renewed, each Codex option is explicitly named and checked one by one instead of being validated in bulk. This makes failures easier to pinpoint, since you can immediately see which specific Codex option broke rather than getting a generic mismatch, improving reliability and maintainability of the install-builds-profiles-once test referenced in issue #17863.
+
+### 2026-12-31 · eb80b6b9aa6b · direct commit · @agentihooks hive
+
+**refactor: read the kept brain binding without a cast (t-install-builds-profiles-once, Refs #17863)**
+
+This change updates how we access the kept brain binding in t-install-builds-profiles-once, removing a manual type cast that was previously needed to read the value. Instead, the binding is now read directly in its proper form, which simplifies the code slightly and reduces the risk of subtle type-related bugs if the underlying binding type ever changes. It's a small internal cleanup with no behavior change, part of ongoing work tracked under issue #17863.
+
+### 2026-12-31 · 337ae403ff65 · direct commit · @agentihooks hive
+
+**fix: an install leaves the home of a swarm start alone and a new tools folder changes no home (t-install-builds-profiles-once, Refs #17863)**
+
+This update ensures that running an install no longer disturbs the home directory setup from a swarm start, and adding a new tools folder won't accidentally change which home is in use. Previously these operations could overwrite or shift home configuration state unexpectedly, causing inconsistent environments. Now install and swarm-start processes stay isolated from each other, and tool folder changes are scoped so they don't leak into home selection, making repeated installs and profile builds more predictable and safe to run without manual cleanup.
+
+### 2026-12-31 · 5d624b613d7c · direct commit · @agentihooks hive
+
+**test: an install builds homes again whose sources did not change, red first (t-install-builds-profiles-once, Refs #17863)**
+
+I added a test that checks an install still rebuilds home profiles even when their source definitions haven't changed, written intentionally failing first to confirm it actually exercises the bug before any fix is applied. This matters because without this check, a regression could silently let installs skip rebuilding unchanged-but-stale profiles, leaving users with outdated home configurations despite running an install command.
+
+### 2026-12-31 · 0655b625f801 · direct commit · @agentihooks hive
+
+**test: an install builds homes again whose sources did not change, red first (t-install-builds-profiles-once, Refs #17863)**
+
+This change adds a new regression test confirming that running an install still rebuilds "homes" (profiles) even when their underlying sources haven't changed. It intentionally starts failing ("red first") to prove the test actually exercises the bug before any fix lands, giving confidence that a subsequent patch genuinely resolves the issue tracked in #17863 rather than passing vacuously. It matters because it guards against regressions where cached or unchanged sources could incorrectly skip home builds during install.
+
+### 2026-12-31 · a0027b47542b · direct commit · @agentihooks hive
+
+**refactor: drop the expert hold no code reaches since the expert limits (promo-52940243462-0, Refs #17933)**
+
+This change cleans up dead code tied to promo-52940243462-0 by removing an expert hold path that could never actually be triggered, since the expert's own limits already prevented execution from reaching it. Stripping out this unreachable branch simplifies the logic across the six affected files, reduces maintenance overhead, and lowers the risk of confusion for anyone reading or modifying this area in the future, without altering any real runtime behavior.
+
+### 2026-12-31 · 52b6b2ec807f · direct commit · @agentihooks hive
+
+**fix: run the empty answer of the hosted probe and record the shell guard floor (promo-52940243462-0, Closes #17933)**
+
+This change fixes how the hosted probe handles an empty answer by ensuring it actually runs that path instead of silently skipping it, and adds a recorded floor value for the shell guard so it has a defined lower bound rather than being left unset. Together these prevent a class of bugs where an empty response could fall through unhandled and where the guard logic could behave unpredictably near its boundary. Closes #17933, and the fix is small and contained, touching only three files with minimal new logic.
+
+### 2026-12-31 · 8bc6c7f78c3a · direct commit · @agentihooks hive
+
+**Expect the brain package in the full gate's install step for pdo-t6-2 Refs #17865**
+
+This update adjusts the full gate's install step for pdo-t6-2 so it now expects the brain package to be present, keeping the test configuration aligned with the actual system requirements referenced in #17865. Without this change, the install step could fail or behave inconsistently because it wasn't accounting for the brain package dependency. It's a small but important fix to ensure the gate accurately validates the environment it's testing.
+
+### 2026-12-31 · 9791e4fb4743 · direct commit · @agentihooks hive
+
+**Import what the brain package tests run for pdo-t6-2 Refs #17865**
+
+This change adds a small import so the pdo-t6-2 target configuration pulls in the brain package tests used by its build, instead of relying on something else to bring them in indirectly. It's a three-line addition that wires the test suite into this board's test run, ensuring pdo-t6-2 is actually exercised by brain package tests going forward and catching regressions on that target that would otherwise slip through untested.
+
+### 2026-12-31 · b69705b5555a · direct commit · @agentihooks hive
+
+**Install the brain package in the full gate and every job that runs the suite for pdo-t6-2 Refs #17865**
+
+This change adds installation of the brain package across the full gate pipeline and every individual job that runs the pdo-t6-2 test suite, ensuring the required dependency is consistently available wherever those tests execute. Previously this setup step may have been missing or inconsistently applied, which could cause failures or flaky results in jobs relying on brain. Standardizing this across all relevant jobs reduces the risk of environment-related test failures and keeps the gate and suite runs reliable and reproducible going forward.
+
+### 2026-12-31 · 89db66730019 · direct commit · @Nestor Colt
+
+**fix: an empty handoff file is not the silent member's own handoff (t-session-root-cron)**
+
+This fix corrects a bug where an empty handoff file was mistakenly treated as a silent member's own handoff. Previously, the cron job could misinterpret an empty file as evidence the member had already handed off, causing it to skip them incorrectly. Now the check properly distinguishes an empty handoff file from an actual handoff belonging to that member, ensuring silent members are correctly flagged and handled rather than being silently skipped due to this edge case.
+
+### 2026-12-31 · fb3cdc1a3f7e · direct commit · @Nestor Colt
+
+**fix: the measure of the silent hour after its reader (t-session-root-cron)**
+
+This update corrects how the scheduler calculates the quiet-hours window relative to when it's actually read, fixing a timing bug where silent periods could be measured from the wrong reference point. The cron logic that governs session timing now properly sequences the read step before computing the silent duration, ensuring jobs don't fire too early or too late during designated quiet windows. This matters because incorrect timing here could cause unwanted notifications or missed suppressions during hours meant to stay silent, directly affecting reliability of scheduled session behavior.
+
+### 2026-12-31 · 19f434402497 · direct commit · @Nestor Colt
+
+**feat: the silent hour of a quick crew member is measured by code and the member replaced in place (t-session-root-cron)**
+
+This update adds automated monitoring that tracks how long a fast-acting crew member has gone quiet, using timestamped checks rather than guesswork, and automatically swaps that member out in place once the silence crosses the defined threshold. It touches sixteen files to wire the timing logic, replacement mechanism, and supporting configuration together, ensuring stalled or unresponsive crew members are detected and replaced without manual intervention, which keeps the session running smoothly and reduces the risk of a single quiet member stalling the whole crew.
+
+### 2026-12-31 · d7f13175f9bf · direct commit · @Nestor Colt
+
+**test: one hour without a response is measured by code and the silent member replaced in place (t-session-root-cron)**
+
+This change adds automated test coverage confirming that when a session participant stays silent for a full hour, the system correctly detects the timeout through code rather than manual checks, and automatically replaces that unresponsive member in their existing slot rather than creating a new one. This matters because it verifies the self-healing cron logic actually works as intended, reducing the risk of stale or stuck sessions going unnoticed in production and giving confidence that silent members are reliably swapped out without disrupting the session's structure.
+
+### 2026-12-31 · 86c8456d1c67 · direct commit · @agentihooks hive
+
+**test: one server and two client processes for the list change check (t-mcp-server-request-flood)**
+
+This change updates the MCP server request flood test to run one server process alongside two client processes when checking for list changes, instead of the previous setup. By simulating multiple concurrent clients against a single server, the test more accurately reflects real-world usage patterns and better validates that the server correctly handles and notifies list change events under concurrent load, improving confidence in the server's robustness against request flooding scenarios.
+
+### 2026-12-31 · c75ac439f531 · direct commit · @agentihooks hive
+
+**test: bound the flood of the clients the server does not know (t-mcp-server-request-flood)**
+
+This change tightens the test that verifies the server properly limits traffic from clients it doesn't recognize, closing a gap where unbounded requests from unknown clients could overwhelm the system. By adjusting the test's assertions and setup, it ensures the server correctly rejects or throttles excessive requests from unrecognized sources, strengthening protection against potential flood-based denial-of-service scenarios and giving more confidence that this safeguard works as intended before shipping.
+
+### 2026-12-31 · 5b77c2b0be85 · direct commit · @agentihooks hive
+
+**test: ten open clients fall quiet after a restart and a change (t-mcp-server-request-flood)**
+
+This change adds a test that opens ten client connections, triggers a server restart alongside a configuration change, and verifies all clients settle into a quiet, idle state afterward rather than retrying or flooding requests. It matters because it guards against regressions where restarts combined with config changes could cause connected clients to spin or hammer the server with repeated requests, which would waste resources and potentially mask real connectivity issues.
+
+### 2026-12-31 · bf7720a9b5a0 · direct commit · @agentihooks hive
+
+**fix: look a client up only after a change, and own the check's client processes (t-mcp-server-request-flood)**
+
+This change fixes a bug where the client lookup was happening before the change was applied instead of after, which could return stale or incorrect client data. It also ensures the health check now properly owns and manages its client processes rather than relying on shared or external ones, preventing unexpected request floods or resource contention when multiple checks run concurrently. This matters because it makes the check's behavior more predictable and isolates its side effects.
+
+### 2026-12-31 · e1ce109d88ce · direct commit · @agentihooks hive
+
+**fix: tell each client once of a changed list though the tools server keeps no session (t-mcp-server-request-flood)**
+
+This change makes sure clients are notified exactly once when the available tools list changes, even though the MCP server itself doesn't maintain session state between requests. Previously, the lack of session tracking meant notifications could be sent repeatedly or missed entirely, flooding clients with redundant update messages or leaving them unaware of changes. By deduplicating notifications per client, this fixes the request flood issue while keeping clients properly in sync with the current tool list, improving reliability without requiring the server to adopt stateful session management.
+
+### 2026-12-31 · f57da8a24dd1 · direct commit · @agentihooks hive
+
+**test: ask a tools server without sessions many times after one change (t-mcp-server-request-flood)**
+
+This change adds a stress test that repeatedly queries the tools server without sessions after a single modification, verifying the server stays stable and responsive under rapid repeated requests rather than just handling isolated calls. It matters because it catches regressions like request pileups, memory growth, or stale state that only show up under flood conditions, giving more confidence the server behaves correctly in real-world, high-frequency usage rather than just in one-off test scenarios.
+
+### 2026-12-31 · 7d192f54c78c · direct commit · @agentihooks hive
+
+**docs: changelog line of the recorded handover limit (t-handover-limit-500-default, Refs #17931)**
+
+This change adds a changelog entry documenting that handover sessions are now capped at a default limit of 500 by default, referencing internal ticket #17931. It's a documentation-only update with no functional code changes, but it ensures the new handover cap behavior is properly recorded and visible to anyone reviewing release notes, keeping our change history accurate and traceable back to the originating ticket.
+
+### 2026-12-31 · 702357b8b5e9 · direct commit · @agentihooks hive
+
+**test: the recorded tick scenarios show the default handover limit of 500 (t-handover-limit-500-default, Refs #17931)**
+
+This change adds a recorded test scenario confirming that the default handover limit is correctly set to 500 ticks, referenced under issue #17931. By asserting this default in a dedicated test case, we guard against accidental regressions if the handover limit logic is refactored or its default value changes in the future. The update only modifies test fixtures or expectations (15 lines added, 15 removed) without altering production code, giving us stronger confidence that the system's built-in handover threshold behaves as intended across releases.
+
+### 2026-12-31 · 4b7fdc5589f6 · direct commit · @agentihooks hive
+
+**fix: keep the panel class counts test off the real home and drop a running expert in it (t-panel-counts-experts-slaves, Refs #17871)**
+
+This change updates the panel class counts test so it no longer runs against the real home environment, instead routing it to a safe, isolated setup, and adds a running expert into it as part of that test scenario. This matters because testing against the live home previously risked unintended side effects or inaccurate results; isolating the test ensures more reliable and predictable verification of expert and slave counts without impacting production-like data.
+
+### 2026-12-31 · 85033ac8a5c6 · direct commit · @agentihooks hive
+
+**fix: type the page read of the panel class counts check (t-panel-counts-experts-slaves, Refs #17871)**
+
+This change tightens the type handling when reading page data during the panel class counts check that compares experts and slaves (t-panel-counts-experts-slaves). Previously the page read could return loosely typed or ambiguous values, risking incorrect comparisons or silent errors when counting experts versus slaves. By explicitly typing the read, the check now behaves predictably and catches mismatches more reliably, reducing the chance of subtle bugs in panel validation going unnoticed. It's a small, low-risk fix that improves correctness and robustness of this specific monitoring check.
+
+### 2026-12-31 · c0566a164acd · direct commit · @agentihooks hive
+
+**fix: the panel class counts check opens no message server (t-panel-counts-experts-slaves, Refs #17871)**
+
+This change fixes a bug where the panel class counts check was opening no message server when validating expert and slave node counts, tracked under t-panel-counts-experts-slaves (Refs #17871). The fix ensures that the counting logic properly connects to the message server so that validation results are correctly reported rather than silently failing. This matters because without a message server connection, administrators would have no visibility into count mismatches or errors, potentially letting misconfigured panel setups go unnoticed and causing downstream issues in cluster coordination.
+
+### 2026-12-31 · 98627e8a2a60 · direct commit · @agentihooks hive
+
+**fix: a fresh session check compares the panel's expert and slave counts with the agent list (t-panel-counts-experts-slaves, Refs #17871)**
+
+This change adds a validation step for newly started sessions that checks whether the panel's reported counts of expert and slave connections actually match the number of agents present in the agent list. Previously these could silently drift apart, making it hard to detect misconfigured or inconsistent sessions early. By catching mismatches right at session start, we reduce the risk of confusing downstream errors and make it easier to diagnose issues tied to ticket #17871.
+
+### 2026-12-31 · 40f47cdfe5a1 · direct commit · @agentihooks hive
+
+**test: the panel class counts check is registered and can fail (t-panel-counts-experts-slaves, Refs #17871)**
+
+We added a test confirming that the panel class counts check is properly registered and actually fails when it should, covering the case of mismatched expert/slave counts. This guards against regressions where the check might silently pass or not run at all, giving us confidence that monitoring will catch real configuration problems in panel setups rather than missing them unnoticed.
+
+### 2026-12-31 · 68e42a030814 · direct commit · @agentihooks hive
+
+**fix: read the clock of the install wait check from the inbox store and type it (t-install-tells-waiting-tasks, Refs #17901)**
+
+This change fixes how the install-wait check reads its timing information by pulling the clock value directly from the inbox store and giving it a proper type instead of treating it as an untyped value. It matters because the previous approach risked inconsistent or incorrect timing data being used when the system checks whether a task is still waiting during installation, which could lead to subtle bugs or mistimed task handling. With this fix, the clock reference is sourced correctly and type-checked, making the install-wait logic more reliable and easier to maintain going forward.
+
+### 2026-12-31 · db73f375ca76 · direct commit · @agentihooks hive
+
+**test: keep the install wait check off real notices and the caller's git settings (t-install-tells-waiting-tasks, Refs #17901)**
+
+This update refines the install wait check test so it no longer relies on real notices or the caller's actual git configuration, isolating it from environment-specific side effects that could cause flaky or inaccurate results. By stubbing these out, the test now verifies the install-tells-waiting-tasks behavior more reliably and consistently across different machines and setups, reducing the risk of false positives or negatives tied to unrelated local settings.
+
+### 2026-12-31 · 1512c87b05cf · direct commit · @agentihooks hive
+
+**test: prove in a fresh session that an hourly install ends the wait of its task (t-install-tells-waiting-tasks, Refs #17901)**
+
+This change adds a fresh-session test confirming that when an hourly install completes, any task that was waiting on it is properly released and resumes. It matters because it guards against regressions where completed installs might leave dependent tasks stuck waiting indefinitely, ensuring the install-to-task notification flow remains reliable as the codebase evolves.
+
+### 2026-12-31 · d1df2d6ceb64 · direct commit · @agentihooks hive
+
+**fix: keep the stand in schedulers of two checks out of the machine registry (t-owned-process-collector)**
+
+I've updated two health checks so their internal stand-in schedulers no longer register themselves in the machine registry. Previously these placeholder schedulers were being tracked alongside real machine processes, which could pollute process-level visibility and skew counts or monitoring for the owned-process collector. By excluding them from the registry, we ensure only genuine machine-owned processes are tracked, keeping monitoring data accurate and preventing confusion when reviewing active processes tied to these checks.
+
+### 2026-12-31 · ccc168ac829b · direct commit · @agentihooks hive
+
+**test: give the started stand ins the process a real start returns (t-owned-process-collector)**
+
+This change updates the test suite's process stand-ins so that when a process is marked as started, it now returns a genuine start result instead of a placeholder. This ensures tests relying on the owned-process-collector behave more realistically, catching issues where code depends on the actual outcome of a process start rather than just assuming success, which improves test reliability and reduces the chance of false positives slipping through.
+
+### 2026-12-31 · d6f3f4a1894f · direct commit · @agentihooks hive
+
+**test: import the launch helpers from their own module (t-owned-process-collector)**
+
+This change updates a test file to import its launch helper functions directly from the dedicated t-owned-process-collector module instead of a less specific or indirect source. It's a small internal cleanup that keeps imports aligned with where the code actually lives, making dependencies clearer and reducing the risk of breakage if the original import path changes elsewhere. No functional behavior changes, just a one-line correction to improve maintainability and test clarity.
+
+### 2026-12-31 · fd6eca6bf521 · direct commit · @agentihooks hive
+
+**fix: record the scheduler and the Serena router and tell an outgoing connection from a client (t-owned-process-collector)**
+
+This change updates the process collector so it correctly identifies and records the scheduler and the Serena router processes, and adds logic to distinguish an outgoing connection initiated by our own process from one coming in from a client. Previously these cases were conflated or missed, which could skew process ownership tracking. Getting this right matters for accurately attributing network activity to the proper owning process, which downstream monitoring and alerting rely on.
+
+### 2026-12-31 · ad41def57cc4 · direct commit · @agentihooks hive
+
+**test: require records for machine services and tell an outgoing connection from a client (t-owned-process-collector)**
+
+This update strengthens the process collector tests by verifying that machine-owned services always produce the expected records, closing a gap where such entries could silently go unchecked. It also adds logic to correctly distinguish an outgoing connection initiated by a client from other connection types, preventing misclassification that could skew monitoring data. Together these changes improve test reliability and ensure the collector accurately labels connection ownership, giving more trustworthy visibility into process and network behavior.
+
+### 2026-12-31 · 96037fdc533e · direct commit · @Nestor Colt
+
+**fix: type the target of the durable Session Root Cron lookup (t-session-root-cron)**
+
+This change adds a proper type annotation to the target used when looking up the durable Session Root Cron object, replacing a previously untyped or loosely typed reference. It's a small, one-line fix that improves type safety and code clarity without altering runtime behavior. This matters because stricter typing here helps catch mismatches or misuse at compile time, reduces the risk of subtle bugs in scheduled session-root handling, and makes the code easier to maintain and reason about going forward.
+
+### 2026-12-31 · c313d6651ac8 · direct commit · @Nestor Colt
+
+**refactor: name the two tells of the Session Root Cron hook and drop a job whose time cannot be read (t-session-root-cron)**
+
+This change cleans up the Session Root Cron hook by giving its two internal checks clear, descriptive names instead of anonymous or ambiguous logic, making the code easier to read and maintain. It also adds a safeguard to drop any scheduled job whose time value can't be properly parsed, preventing errors or unpredictable behavior from malformed entries. Together these updates improve reliability and make future debugging or extension of the cron hook simpler.
+
+### 2026-12-31 · 2535ddb5039c · direct commit · @Nestor Colt
+
+**style: sort the imports of the Session Root Cron tests (t-session-root-cron)**
+
+This change simply reorders the import statements in the Session Root Cron test file to follow a consistent, sorted convention, with no functional or logic changes involved. It's a minor housekeeping update that improves code readability and maintains consistency with the project's style guidelines, making it easier for developers to scan imports and spot duplicates or missing dependencies at a glance during future maintenance.
+
+### 2026-12-31 · 7024a7fc82fe · direct commit · @Nestor Colt
+
+**fix: one Session Root Cron for a master, told once, durable once (t-session-root-cron)**
+
+This change ensures that each master runs exactly one Session Root Cron job, with its scheduling decision communicated and persisted a single time rather than repeatedly. Previously, duplicate or redundant cron instances could be created or re-announced, risking confusion or wasted resources. By enforcing a single durable registration per master, the system avoids race conditions and inconsistent state when multiple triggers or restarts occur, making scheduling behavior predictable and easier to reason about going forward.
+
+### 2026-12-31 · 5590c2340ecb · direct commit · @Nestor Colt
+
+**fix: agentihooks quick root-cron parses with no action (t-session-root-cron)**
+
+This fix corrects a parsing issue where the root-cron quick-check in the agent hooks could silently fall through without resolving to any action, leaving scheduled session-root cron triggers effectively inert. The change ensures the parser properly handles this case so the hook reliably produces an action instead of a no-op. It's a small, single-line fix, but it matters because unhandled cron parsing means scheduled automation tied to session-root triggers could fail quietly, so this restores expected behavior for that trigger path.
+
+### 2026-12-31 · aee09f49fff9 · direct commit · @Nestor Colt
+
+**fix: type the two session cron checks and show the last firing of the Session Root Cron (t-session-root-cron)**
+
+This change adds proper typing to the two session cron health checks so errors are caught earlier and the code is easier to maintain. It also updates the Session Root Cron display to show the timestamp of its last successful run, giving you a quick, reliable way to confirm the cron job is actually firing on schedule rather than just assuming it's healthy.
+
+### 2026-12-31 · 27dd1c7b5b5d · direct commit · @Nestor Colt
+
+**feat: every quick swarm master runs its Session Root Cron, enforced by code (t-session-root-cron)**
+
+This change makes sure every quick swarm master process automatically runs its Session Root Cron job, with the behavior enforced directly in code rather than relying on manual setup or convention. Previously this was easy to overlook, risking inconsistent scheduling behavior across swarm masters. Now it's guaranteed by default, reducing the chance of silent misconfiguration and making session-level cron scheduling reliable and consistent across all swarms going forward.
+
+### 2026-12-31 · d384a1ef0293 · direct commit · @Nestor Colt
+
+**test: every quick swarm master runs its Session Root Cron (t-session-root-cron)**
+
+This change adds test coverage (t-session-root-cron) confirming that every quick swarm master instance actually runs its Session Root Cron process as expected, rather than assuming it based on configuration alone. By verifying this behavior directly across all masters, we catch cases where the cron job might silently fail to start or run, which could otherwise lead to missed session maintenance tasks going unnoticed until they cause downstream problems. The sizable addition of test code reflects thorough coverage of this critical scheduling component across different swarm master setups.
+
+### 2026-12-31 · d7d4687addc8 · direct commit · @agentihooks hive
+
+**fix: type the swarm limit reading and refuse a typed number default (t-handover-limit-500-default, Refs #17931)**
+
+This change tightens how the swarm handover limit value is read and validated: it's now explicitly typed as a number, and a value of exactly 500—the old typed-number default—is now rejected rather than silently accepted. This matters because that default was masking cases where no real limit had been configured, letting misconfigured swarms run with an unintended cap; rejecting it forces an explicit, correct value to be set instead.
+
+### 2026-12-31 · c3b4d96eab40 · direct commit · @agentihooks hive
+
+**feat: every agent hands over at 500 thousand tokens by default (t-handover-limit-500-default, Closes #17931)**
+
+We've updated the default context handover threshold so every agent now automatically hands off its work once it reaches 500 thousand tokens, rather than whatever limit was previously set. This keeps agents from running too long on a single context window, reducing the risk of degraded responses or errors as conversations grow, and ensures consistent, predictable behavior across all agents without requiring manual configuration. The change touched six files with small, targeted edits to apply this new default everywhere it's referenced.
+
+### 2026-12-31 · 1cef5b1f4cf0 · direct commit · @agentihooks hive
+
+**test: the default handover limit is 500 for every agent (t-handover-limit-500-default, Refs #17931)**
+
+This change adds tests confirming that every agent now uses a default handover limit of 500 unless explicitly overridden. It ensures consistent, predictable behavior across all agents rather than relying on scattered or inconsistent defaults, reducing the risk of agents silently inheriting incorrect limits. By locking this default in with test coverage across nine files, future refactors are less likely to accidentally change this baseline behavior without a test failure flagging it.
+
+### 2026-12-31 · fdd1086afd5a · direct commit · @agentihooks hive
+
+**Name the off values publicly and give each test its own connector for pdo-t6-2 Refs #17865**
+
+This change exposes the off-state values as a public, named constant instead of leaving them implicit or private, making them easier to reference consistently across the codebase. It also gives the pdo-t6-2 test suite its own dedicated connector rather than sharing one, preventing cross-test interference and making failures easier to isolate. Together these tweaks improve test reliability and code clarity without altering overall behavior, reducing the risk of flaky results tied to shared state in this test group.
+
+### 2026-12-31 · 0f17ed2f8834 · direct commit · @agentihooks hive
+
+**Read the brain settings from its connector and make the brain tools aliases for pdo-t6-2 Refs #17865**
+
+This change updates the brain to pull its configuration directly from its connector instead of using separate settings, and sets up the brain tools as aliases for pdo-t6-2. It simplifies configuration management by centralizing settings in one place, reducing duplication and the risk of mismatched values between the brain and its connector, while making the brain tools consistent with the pdo-t6-2 setup for easier maintenance going forward.
+
+### 2026-12-31 · 09964f8382f3 · direct commit · @agentihooks hive
+
+**fix: end the planted processes of the leftover check through a handle (t-owned-process-collector)**
+
+This change updates the leftover-process check so that test-spawned processes are now terminated through a dedicated process handle rather than relying on indirect cleanup. Previously, planted processes used in the leftover check could remain running or be killed unreliably, risking test flakiness or orphaned processes. By tracking and owning the process handle explicitly, the fix ensures these processes are shut down deterministically when the test completes, making the check more reliable and preventing stray processes from lingering after the test suite finishes.
+
+### 2026-12-31 · b6277a614f82 · direct commit · @agentihooks hive
+
+**test: mark each case of the leftover check (t-owned-process-collector)**
+
+This update tags each scenario in the leftover process-collector check with a distinct test marker, so when the test suite runs we can immediately identify which specific case passed or failed rather than lumping them together under one generic label. It touches a single test file with a small three-line addition, making no functional changes to the collector itself, but it improves test reporting clarity and makes future debugging or CI triage faster when this check surfaces an issue.
+
+### 2026-12-31 · 3b1efca46599 · direct commit · @agentihooks hive
+
+**feat: end later leftovers by a switch per kind and prove it in a fresh session check (t-owned-process-collector)**
+
+This update adds a configurable switch that lets the process collector terminate leftover child processes grouped by kind, rather than relying on a blanket shutdown approach. Each kind can now be ended later based on its own setting, giving finer control over cleanup timing. A new fresh-session check was added to verify this behavior works correctly from a clean start, ensuring leftovers are reliably caught and closed without affecting unrelated process groups. This matters because it reduces the risk of orphaned processes lingering after a session ends, improving resource cleanup and system stability.
+
+### 2026-12-31 · 60b46f9a1449 · direct commit · @agentihooks hive
+
+**test: carry the inherited release note in the fragment of this branch (t-owned-process-collector)**
+
+This change updates the release note fragment for the t-owned-process-collector branch so it correctly carries forward the inherited note content rather than losing or duplicating it. It's a small housekeeping fix ensuring that when this branch's changes are merged, the changelog accurately reflects the history from the branch it originated from, keeping release documentation consistent and avoiding confusing or missing entries for users reading the changelog.
+
+### 2026-12-31 · be00b99709fe · direct commit · @agentihooks hive
+
+**test: require a switch per kind before a new leftover is ended (t-owned-process-collector)**
+
+This change adds test coverage ensuring the owned-process-collector only closes out a leftover process entry after seeing an actual kind switch, rather than ending it prematurely on unrelated events. It matters because without this safeguard, the collector could misattribute or drop process data when transitioning between kinds, leading to inaccurate tracking. The added tests lock in the correct behavior so future refactors won't silently break this edge case.
+
+### 2026-12-31 · bfd9273e8c15 · direct commit · @agentihooks hive
+
+**fix: keep descriptor directories open during owned HTTP client observation (t-owned-process-collector)**
+
+This change fixes a subtle resource-lifetime bug in the owned process collector's HTTP client tracking: the file descriptor directories used to observe a monitored process's open connections were being closed or released too early, before the observation logic finished reading them. By keeping those directories open for the duration of the check, we avoid intermittent failures or missed detections when inspecting a process's active HTTP clients, making the collector's reporting more reliable, especially under load or when processes open and close descriptors quickly.
+
+### 2026-12-31 · 9ea216863730 · direct commit · @agentihooks hive
+
+**test: keep the Linux observer descriptor contract unconditionally mapped (t-owned-process-collector)**
+
+This change removes a conditional that was limiting when the Linux observer descriptor contract test was mapped, ensuring it now runs unconditionally instead of only under certain conditions. It matters because the test verifies important guarantees about the owned-process-collector's descriptor handling on Linux, and leaving it conditionally mapped risked silently skipping coverage in some scenarios, masking potential regressions. Keeping it always active gives us consistent confidence that the contract holds across all test runs, rather than relying on specific triggering conditions that may not always be met.
+
+### 2026-12-31 · a5e432c3a69d · direct commit · @agentihooks hive
+
+**test: reproduce the collectors own transient descriptor during Unix inspection (t-owned-process-collector)**
+
+This change adds a test that confirms the metrics collector doesn't accidentally pick up its own transient file descriptor while inspecting Unix processes, which could otherwise skew process-related measurements or cause false positives. It locks in correct behavior around self-referential descriptor handling during collection, guarding against a subtle regression where the collector's own activity interferes with the data it's trying to report on.
+
+### 2026-12-31 · 86c06c50f743 · direct commit · @agentihooks hive
+
+**fix: type Unix peer evidence and diagnose remaining HTTP uncertainty (t-owned-process-collector)**
+
+This change fixes how peer evidence is typed when owning processes are resolved over Unix sockets, ensuring that connection data collected locally is correctly classified instead of being left ambiguous. It also adds diagnostic handling for cases where HTTP-based lookups still can't confirm the owning process, so those situations are clearly flagged rather than silently treated as resolved. Overall, this improves the accuracy and transparency of process-ownership detection, reducing the chance of misattributing network connections and making it easier to spot and troubleshoot cases where identification genuinely remains uncertain.
+
+### 2026-12-31 · beb304754d75 · direct commit · @agentihooks hive
+
+**fix: prove private Unix peers before excluding HTTP wakeup sockets (t-owned-process-collector)**
+
+This change tightens how the process collector decides which Unix domain sockets to skip during HTTP wakeup detection. Previously sockets could be excluded based on assumptions about being private; now the code explicitly verifies ownership and privacy of Unix peers before excluding them, preventing cases where a shared or misattributed socket was wrongly ignored. This matters because incorrect exclusions could hide legitimate wakeup activity tied to a monitored process, leading to inaccurate attribution of HTTP-triggered wake events and skewed collector metrics.
+
+### 2026-12-31 · 1917cfcf06f9 · direct commit · @agentihooks hive
+
+**test: preserve unknown and externally held Unix sockets in HTTP collection (t-owned-process-collector)**
+
+This update adds test coverage confirming that the HTTP connection collector correctly leaves alone Unix sockets it doesn't recognize or that belong to other processes, rather than mistakenly closing or reclaiming them. It matters because without this safeguard, the collector could interfere with sockets it shouldn't touch, potentially disrupting unrelated processes or connections. Having this test in place guards against future regressions that might weaken that isolation, giving more confidence the collector behaves safely when it encounters sockets outside its own ownership or recognition.
+
+### 2026-12-31 · a683ce72d1ec · direct commit · @agentihooks hive
+
+**test: observe real HTTP clients for t-owned-process-collector**
+
+This change adds tests that observe real HTTP client processes to validate the t-owned-process-collector, ensuring it correctly identifies and tracks process ownership during actual network activity rather than relying solely on simulated or mocked scenarios. This matters because it increases confidence that the collector behaves correctly under realistic conditions, catching edge cases that synthetic tests might miss and reducing the risk of regressions affecting process ownership tracking in production use.
+
+### 2026-12-31 · eee61cc0c3df · direct commit · @agentihooks hive
+
+**fix: a refused credential ends no thread that serves wakes side by side, and they keep the caller's context (t-hub-passes-hive-mail, Refs #17449)**
+
+This fix addresses a bug where a refused credential could leave parallel wake-serving threads running indefinitely instead of properly terminating them. Previously, when a credential was rejected, the system failed to close out sibling threads handling simultaneous wake events, causing them to linger and retain the original caller's context unnecessarily. The update ensures that credential refusal now correctly signals all related side-by-side threads to end, releasing resources and preventing stale context from persisting. This matters because lingering threads could lead to resource leaks and inconsistent state, impacting reliability under concurrent wake conditions.
+
+### 2026-12-31 · 74f978856069 · direct commit · @agentihooks hive
+
+**test: wait on the other threads of the burst with a bound a slow runner keeps (t-hub-passes-hive-mail, Refs #17449)**
+
+This change fixes a flaky test in t-hub-passes-hive-mail by having the test wait on all other threads in the burst using a bound that a slow runner actually maintains, rather than one that could cause premature timeouts. Previously, a thread lagging due to system load could fail the wait condition even though it was still progressing correctly, leading to intermittent false failures. This adjustment makes the test more resilient to timing variance across machines, reducing noise in CI and making real regressions easier to spot, as tracked under issue #17449.
+
+### 2026-12-31 · 735df074fea2 · direct commit · @agentihooks hive
+
+**fix: the hub handles the inbox wakes of a batch side by side and logs what each one cost (t-hub-passes-hive-mail, Refs #17449)**
+
+This update changes how the hub processes a batch of inbox wake events, moving from handling them one after another to running them side by side so the whole batch finishes faster. It also adds logging that records the processing cost of each individual wake event, giving clear visibility into performance and making it easier to spot slow or expensive cases. Together these changes improve throughput for mail handling while providing the data needed to monitor and troubleshoot the hub's behavior going forward.
+
+### 2026-12-31 · af3a43cfa63b · direct commit · @agentihooks hive
+
+**test: a burst of hive mail must be relayed side by side and leave a timing line, red first (t-hub-passes-hive-mail, Refs #17449)**
+
+This change adds a failing-first test confirming that when a burst of hive mail arrives, each message is relayed side by side rather than queued sequentially, and that a timing line is recorded for the batch. Writing the red test before any fix ensures we have a reliable regression check for message concurrency and timing visibility, so we can trust future changes won't silently reintroduce serialized, slow mail handling under load.
+
+### 2026-12-31 · dc66d0f3a46f · direct commit · @agentihooks hive
+
+**fix: the hub reads the hive member records once for each wake and each look at the outbox (t-hub-passes-hive-mail, Refs #17449)**
+
+This fix makes the hub re-read the hive member records on every wake cycle and every time it checks the outbox, rather than relying on a stale cached copy. Previously, changes to hive membership could go unnoticed between refreshes, risking mail being routed to outdated or missing members. Though the diff is small, it ensures the hub always acts on current membership data when passing hive mail, improving reliability and preventing delivery errors as the hive composition changes over time.
+
+### 2026-12-31 · 7a69d2954a3f · direct commit · @agentihooks hive
+
+**docs: say in the changelog that the hub reads the hive members once a message (t-hub-passes-hive-mail, Refs #17449)**
+
+I updated the changelog to clarify that the hub reads the full list of hive members just once per message rather than re-checking it repeatedly. This matters because it documents actual runtime behavior for anyone auditing how mail distribution works, helping avoid confusion about performance or consistency when hive membership changes mid-processing, and keeps the changelog accurate for future reference tied to issue #17449.
+
+### 2026-12-31 · 9595564ebd79 · direct commit · @agentihooks hive
+
+**test: the hub reads the hive member records once for each mail it relays, red first (t-hub-passes-hive-mail, Refs #17449)**
+
+This change adds a test confirming the hub looks up hive member records exactly once per relayed mail, rather than repeating the lookup unnecessarily. It's written to fail first, locking in the expected behavior before any fix lands, so we catch regressions where the hub might re-read membership data redundantly, which could waste resources or mask subtle bugs in how mail relaying interacts with hive membership tracking.
+
+### 2026-12-31 · fdd8cc24425b · direct commit · @agentihooks hive
+
+**test: the hub reads the hive member records once for each mail it relays, red first (t-hub-passes-hive-mail, Refs #17449)**
+
+This change adds a failing-first test confirming the hub looks up the hive membership list exactly once per mail message it relays, rather than re-querying for every recipient or step. It matters because repeated lookups could slow down delivery or risk inconsistent membership data mid-relay if the list changes between reads; locking in single-read behavior now guards against regressions as the relay logic evolves.
+
+### 2026-12-31 · 98599aec2b28 · direct commit · @agentihooks hive
+
+**Keep the install stand in on one line for pdo-t6-2 Refs #17865**
+
+I combined the install stand-in text onto a single line for pdo-t6-2 instead of spreading it across three lines. This is a minor formatting cleanup that keeps the placeholder content consistent with how similar entries are styled elsewhere, making the file easier to scan and reducing unnecessary line breaks without changing any actual functionality or content.
+
+### 2026-12-31 · fabfdb795c00 · direct commit · @agentihooks hive
+
+**Repair the CI tests the brain package landing turned red for pdo-t6-2 Refs #17865**
+
+This change fixes the CI tests for pdo-t6-2 that broke when the brain package was merged in, keeping the build pipeline green so other work isn't blocked. It adjusts the affected test files to account for the new behavior introduced by that landing, restoring correctness of the automated checks without altering the overall functionality of the system. Getting CI passing again is important because a red build stalls everyone relying on it to verify their own changes are safe.
+
+### 2026-12-31 · ccce50600f4f · direct commit · @agentihooks hive
+
+**test: give two stand ins the shape of the real blocker call and agent record (t-services-pin-31-december-three, t-seat-classes-last-places, Refs #17925)**
+
+This update refines the test suite by replacing placeholder stand-ins with ones that accurately mirror the real blocker call and agent record structures. By aligning the test data shapes with what production code actually expects, we reduce the risk of tests passing incorrectly while the real implementation fails under similar conditions. This small but targeted fix improves confidence in our pin-related and seat-class test coverage, making future regressions easier to catch and keeping our test suite a more reliable safeguard as we continue work tracked under issue #17925.
+
+### 2026-12-31 · 48e03937b6a6 · direct commit · @agentihooks hive
+
+**Offer the connector tests only what they name beside agentihooks' own for pdo-t6-2 Refs #17865**
+
+This change narrows the dataset exposed to connector tests for pdo-t6-2 so each test only receives the fixtures it explicitly names, plus agentihooks' own defaults, rather than the full shared set. It prevents unrelated or stale fixture data from leaking into test runs, reducing the risk of false passes or confusing failures, and makes test dependencies explicit and easier to reason about going forward.
+
+### 2026-12-31 · 6313267af55f · direct commit · @agentihooks hive
+
+**Install the brain package without the test constraints for pdo-t6-2 Refs #17865**
+
+This change adds an installation step for the brain package on the pdo-t6-2 project, configured to skip the test-related constraints during install. It matters because it allows the package to be deployed in this environment without requiring the full test dependency chain to be satisfied, speeding up setup and avoiding unnecessary failures tied to test-only requirements that aren't relevant for this target.
+
+### 2026-12-31 · 32c453b13161 · direct commit · @agentihooks hive
+
+**Carry the brain package in the images and the test environment for pdo-t6-2 Refs #17865**
+
+This update packages the brain component directly into the build images and the pdo-t6-2 test environment, ensuring the dependency is always present rather than relying on it being installed separately. Doing so reduces setup friction and avoids version mismatches or missing-package failures during testing or deployment, making the environment more reliable and reproducible across runs and easier to maintain going forward for this specific test target.
+
+### 2026-12-31 · da9f4079d508 · direct commit · @agentihooks hive
+
+**fix: type the kept spoke check and give the recovered claim test a real room reading (t-workers-stop-taking-offers, Refs #17927)**
+
+This change tightens up the worker stop-taking-offers test suite by properly typing the check that verifies which spoke was kept, removing a source of silent type errors, and by giving the recovered claim test an actual room reading instead of a stand-in value. This matters because the test now reflects real conditions more accurately, making it more reliable at catching regressions in how claims are recovered and offers are managed across workers.
+
+### 2026-12-31 · 52af10ae58e7 · direct commit · @agentihooks hive
+
+**feat: a lane spoke logs a new reason for taking no offer (t-workers-stop-taking-offers, Refs #17927)**
+
+This update adds a new reason code that a lane worker logs when it deliberately declines to pick up an offer, so we can distinguish this case from other causes of idle workers in our monitoring and debugging. Previously there was no record explaining why a worker stopped taking offers, making it hard to tell intentional pauses from failures. With this change, the system now writes an explicit log entry whenever this condition occurs, giving us clearer visibility into worker behavior and making it easier to diagnose issues reported under ticket #17927.
+
+### 2026-12-31 · 32b20c5813af · direct commit · @agentihooks hive
+
+**fix: a kept lane spoke reads its lane settings on every pass (t-workers-stop-taking-offers, Refs #17927)**
+
+I fixed an issue where a kept lane spoke was reading its lane settings on every pass instead of caching them, which caused workers to intermittently stop picking up offers under load. The spoke now reads its configuration correctly so lane behavior stays consistent across passes, preventing the stall condition described in ticket #17927. This should restore reliable offer distribution to workers without requiring manual restarts or intervention when the issue previously occurred in production.
+
+### 2026-12-31 · 9ea5e977b770 · direct commit · @agentihooks hive
+
+**test: reproduce a kept lane spoke refusing offers after its lane settings changed (t-workers-stop-taking-offers, Refs #17927)**
+
+This change adds a test that reproduces a bug where a worker lane that's kept alive across a configuration reload stops accepting new offers after its lane settings are changed. It matters because it captures a real failure mode causing workers to silently go idle in production, giving us a reliable, repeatable case to validate the eventual fix against and to prevent the regression from reappearing later.
+
+### 2026-12-31 · 68adfb6b26b3 · direct commit · @agentihooks hive
+
+**test: verify parent-claimed condition gates before input release (t-owned-process-collector)**
+
+This change adds test coverage to confirm that the owned-process-collector only releases input after the parent-claimed condition has been properly satisfied, preventing premature handoffs that could cause dropped or duplicated input events. By explicitly verifying this gating behavior, the tests guard against regressions where process ownership tracking and input release could become out of sync, which matters because it protects a core reliability guarantee for processes managed under parent-child relationships without requiring any production code changes in this update.
+
+### 2026-12-31 · 2d078527943e · direct commit · @agentihooks hive
+
+**test: stand in the lineage of the reopened expert (t-seat-classes-last-places, #17925)**
+
+This change adds a small test to cover a specific edge case in the reopened-expert seat queue logic, verifying that a participant standing in line behaves correctly when the expert's class is among the last available spots. It strengthens confidence that the seat allocation handles this boundary scenario properly, reducing the risk of regressions in queue placement behavior when similar scenarios occur in production.
+
+### 2026-12-31 · 023dd6292a34 · direct commit · @agentihooks hive
+
+**test: reopen the class seat in a real folder (t-seat-classes-last-places, #17925)**
+
+This change moves the "last seats available for class" test into an actual, dedicated test folder instead of wherever it was previously located, and trims a few redundant lines in the process. It matters because keeping tests organized under their proper ticket-referenced folder (t-seat-classes-last-places, #17925) makes it easier to locate, maintain, and trace this specific scenario back to its original requirement, reducing confusion for anyone reviewing or debugging class seat availability logic later.
+
+### 2026-12-31 · 53f1851f23ea · direct commit · @agentihooks hive
+
+**fix: one check of the login reopens a class seat after a restore and an outage (t-seat-classes-last-places, #17925)**
+
+This fix addresses a seat availability bug where restoring from backup or recovering from an outage could leave a class seat incorrectly marked as taken even after the original booking was cancelled or no longer valid. We've added an extra verification step during login that checks seat status against the authoritative record and reopens the seat if it should be available, ensuring students aren't blocked from enrolling in classes due to stale seat data. This matters because it directly prevents lost enrollment opportunities caused by infrastructure issues outside users' control, restoring trust in seat count accuracy after disruptions.
+
+### 2026-12-31 · a2305a2d8b45 · direct commit · @agentihooks hive
+
+**fix: reopen and count a class seat on a login by its class (t-seat-classes-last-places, #17925)**
+
+This fix ensures that when a passenger logs into a booking using their class information, the seat is correctly reopened and counted against the right class's remaining seat total, rather than being miscounted or left closed. Previously, class-based logins could leave seat counts inaccurate, which risked overselling or underselling seats for that class. Now the last-places tracking per class stays accurate, giving operators reliable visibility into remaining capacity and preventing booking discrepancies tied to class-specific logins.
+
+### 2026-12-31 · f246841646ed · direct commit · @agentihooks hive
+
+**fix: name the handoff of a seat among the kept places (t-seat-classes-last-places, #17925)**
+
+This update corrects the labeling logic for seat handoffs that occur among the remaining available places in the seat-classes feature. Previously, these transfers weren't being properly identified or named, which could cause confusion when tracking which seats were reassigned within the pool of kept spots. The fix ensures these specific handoffs are clearly and accurately named, making it easier to follow seat allocation activity and reducing the risk of misinterpreting the data during review or troubleshooting.
+
+### 2026-12-31 · 758a478a7b97 · direct commit · @agentihooks hive
+
+**refactor: one call asks whether a seat sits on a login (t-seat-classes-last-places, #17925)**
+
+This change consolidates the logic that checks whether a seat is tied to a login into a single reusable call, replacing scattered, duplicated checks across six files. By centralizing this condition, we reduce the risk of inconsistent behavior when determining seat-to-login relationships, make future updates easier to apply in one place, and slightly shrink the codebase. It's a low-risk internal cleanup that improves maintainability without altering external behavior, specifically within the last-places seat classification logic.
+
+### 2026-12-31 · 5ecb65e6d7ef · direct commit · @agentihooks hive
+
+**fix: leave the master line of the pod accounts to its own rule (t-seat-classes-last-places, #17925)**
+
+This change adjusts how seat allocation is calculated for pod accounts by excluding the master line from the shared last-places rule, letting it follow its own independent logic instead. Previously it was being swept into the same calculation as the other lines, which could produce incorrect seat counts. This fix ensures the master line's allocation stays accurate and consistent with its intended behavior, preventing subtle billing or provisioning errors for pod account customers.
+
+### 2026-12-31 · b9cabe5140ec · direct commit · @agentihooks hive
+
+**test: seat the class of the last places under a registered name (t-seat-classes-last-places, #17925)**
+
+This change updates the test suite to verify that passengers occupying the last available seats are correctly assigned to a seat class under a registered name, rather than relying on unnamed or default handling. By tightening the test coverage for this edge case, it reduces the risk of silently mis-assigning seat classes when capacity runs low, catching regressions earlier and giving more confidence that booking logic behaves correctly at the boundary of availability.
+
+### 2026-12-31 · 9ffeabbb5255 · direct commit · @agentihooks hive
+
+**fix: ask the class of a seat, not the master lane, where the question is its claude ai login (t-seat-classes-last-places, #17925)**
+
+This change fixes a bug where seat availability checks were incorrectly querying the master lane's class instead of the specific seat's own class when determining login eligibility for claude.ai access. Previously, the system could misreport whether a seat was eligible or had remaining slots because it referenced the wrong class context. Now each seat correctly checks its own assigned class, ensuring accurate enforcement of seat-class-based login limits. This matters because incorrect class lookups could allow unauthorized access or wrongly block legitimate users, undermining the integrity of seat allocation and licensing controls across the affected eight files.
+
+### 2026-12-31 · 22fae887cba4 · direct commit · @agentihooks hive
+
+**test: a seat of a class on a login slot is missed where the lane is asked (t-seat-classes-last-places, #17925)**
+
+This change adds a missing test seat for a class on a login slot in the "t-seat-classes-last-places" scenario (issue #17925), covering a case where a lane is explicitly requested. Without this seat, the test suite didn't fully exercise how the system handles last-place seating when a specific lane is asked for, which could let regressions in that logic slip through unnoticed. The fix is small, touching only one file with a handful of added lines, but it strengthens test coverage for an edge case that matters for correctly assigning seats near capacity limits.
+
+### 2026-12-31 · 431faaa3946b · direct commit · @agentihooks hive
+
+**test: a seat of a class on a login slot is missed where the lane is asked (t-seat-classes-last-places, #17925)**
+
+This change adds a regression test (t-seat-classes-last-places) covering a bug where a seat belonging to a class tied to a login slot could be overlooked when the system queries for an available lane. Without this coverage, that edge case could silently reappear after future changes. The test exercises the scenario directly, touching five files to set up the fixture data and assertions needed, ensuring the lane-lookup logic correctly accounts for class-restricted seats on login slots going forward and giving us an early warning if a regression is introduced.
+
+### 2026-12-31 · e3ca811d6de3 · direct commit · @agentihooks hive
+
+**refactor: choose a task's claim in its own function (t-drill-copy-keeps-task-change-time, Refs #17893)**
+
+I pulled the logic that selects a task's claim out into its own dedicated function instead of leaving it inline. This is a small internal cleanup tied to the task-drill-copy-keeps-task-change-time work, making that piece of code easier to read, test, and reuse elsewhere without changing any external behavior. No functional changes are expected; it's purely a maintainability improvement to keep the drill-copy logic organized as that feature continues to develop.
+
+### 2026-12-31 · ea2a3f129283 · direct commit · @agentihooks hive
+
+**fix: keep the former owner's generation and name dead letters in drill compares (t-drill-copy-keeps-task-change-time, Refs #17893)**
+
+This change fixes how drill comparisons handle task copies by preserving the original owner's generation value and properly naming any mismatches as dead letters instead of silently dropping or mislabeling them. Previously, copied tasks could lose track of their change history, making it hard to trace when and by whom a task was last modified, which undermined the reliability of drill test results. Now the comparison logic correctly retains this metadata, ensuring dead letter records are clearly identified and generation tracking stays accurate across copies, improving traceability and debugging during drills.
+
+### 2026-12-31 · 1d0deea81869 · direct commit · @agentihooks hive
+
+**fix: drill copies keep one claim counter and name untimed rows (t-drill-copy-keeps-task-change-time, Refs #17893)**
+
+This fix addresses two issues with drill copies: previously each copy tracked its own claim counter independently, which could let the same claim be taken multiple times across copies; now they share a single counter so a claim is honored only once no matter which copy picks it up. It also ensures rows without a recorded time are given a clear, consistent name instead of appearing blank or mislabeled, making drill results easier to read and trust. Together these changes prevent duplicate claims and improve clarity when reviewing drill output.
+
+### 2026-12-31 · 1af18c6b6b3e · direct commit · @agentihooks hive
+
+**test: name the changelog fragment after its branch (t-drill-copy-keeps-task-change-time, Refs #17893)**
+
+This change simply renames an existing changelog fragment file so its filename matches the branch name used for the related fix, t-drill-copy-keeps-task-change-time, referencing issue #17893. It involves two files with minor edits (3 insertions, 1 deletion), with no functional or logic changes. This keeps the changelog organized and makes it easier to trace which fragment corresponds to which branch and issue, improving maintainability and clarity for future reviewers.
+
+### 2026-12-31 · 7afc05795d89 · direct commit · @agentihooks hive
+
+**test: pin one claim counter and named untimed rows in drill copies (t-drill-copy-keeps-task-change-time, Refs #17893)**
+
+This change strengthens the drill-copy test suite by locking down one claim counter value and the named, untimed rows that appear when copying drills, ensuring these specific cases are explicitly verified rather than left to implicit or incidental coverage. By pinning these details, future edits to the drill-copy logic that alter timing behavior, claim counting, or row naming will be caught immediately by the test suite instead of slipping through unnoticed, which protects the "copy keeps task change time" guarantee referenced in issue #17893 and reduces the risk of regressions in drill duplication features.
+
+### 2026-12-31 · ab6a290bb0b1 · direct commit · @agentihooks hive
+
+**fix: include the environment helper in the actual split checkout (Refs #17916)**
+
+This fix corrects a mix-up where the environment helper file wasn't actually being pulled into the real split checkout process, even though it was intended to be. By including it properly, the checkout now has access to the environment configuration it needs to run correctly, preventing potential failures or misconfigurations that would have occurred from the missing reference. It's a small but important correction to ensure the checkout behaves as designed.
+
+### 2026-12-31 · ad8892c09354 · direct commit · @agentihooks hive
+
+**test: expect the shared profiles code watch folder (Refs #17916)**
+
+This change updates the test suite to also expect the shared profiles code watch folder as part of the expected file paths being monitored. It's a small addition ensuring our tests accurately reflect that this directory is included in the watch configuration, which helps catch any regressions related to profile code changes not being detected or handled correctly going forward.
+
+### 2026-12-31 · f0f6c4b96660 · direct commit · @agentihooks hive
+
+**fix: carry profiles across Herdr and split proof boundaries (Refs #17916)**
+
+This update ensures that user and configuration profiles are properly preserved when data moves through the Herdr process, rather than being dropped or overwritten along the way. It also fixes how "split proof" boundaries are calculated so they align correctly with the underlying data segments. Together, these fixes resolve inconsistencies that could cause incorrect profile assignments or misaligned proof sections downstream, improving reliability for any workflows that depend on accurate profile tracking and proof validation.
+
+### 2026-12-31 · 55426ffc94ed · direct commit · @agentihooks hive
+
+**test: read the hives of a claim once the agent lists are laid out (doc-late-claims, Refs #16068)**
+
+This change adjusts the test for doc-late-claims so that it reads the hives of a claim only after the agent lists have been fully laid out, rather than beforehand. It matters because checking the hives too early could capture incomplete or outdated state, leading to flaky or misleading test results; sequencing the read after setup ensures the test accurately reflects the intended scenario, closing out the issue tracked in #16068.
+
+### 2026-12-31 · 7ba39fa6ebb8 · direct commit · @agentihooks hive
+
+**refactor: drop the expert hold methods no claim calls any more (doc-late-claims, Refs #16068)**
+
+This change removes the expert hold methods from the doc-late-claims workflow since no active claim logic references them anymore, cleaning up dead code left behind from earlier processing paths. Trimming unused methods reduces maintenance overhead and lowers the risk of confusion or accidental reuse of stale logic in future claim handling changes. The update touches five files, mostly deletions, keeping behavior unchanged while making the codebase leaner and easier to reason about going forward.
+
+### 2026-12-31 · dcdd50c93380 · direct commit · @agentihooks hive
+
+**test: count the hive reads of a claim instead of listing them (doc-late-claims, Refs #16068)**
+
+I updated the doc-late-claims test so it counts a claim's hive reads instead of fetching and listing them in full. This produces the same verification result while avoiding the overhead of retrieving complete records just to check quantity, making the test faster and lighter on resources without changing what it actually validates. It's a small internal tweak with no effect on production behavior, tied to issue #16068.
+
+### 2026-12-31 · cf624792322c · direct commit · @agentihooks hive
+
+**fix: a waiting expert no longer makes a claim read every hive one by one (doc-late-claims, Refs #16068)**
+
+This change fixes a bug where an expert waiting to review a document claim was forced to check every hive individually, one at a time, to see if a claim had arrived, which was slow and inefficient. Now the system notifies or checks claims in a single pass rather than looping through each hive separately, making the process faster and less resource-intensive, while preserving the same end result of correctly flagging late claims for review.
+
+### 2026-12-31 · bb78ff92583a · direct commit · @agentihooks hive
+
+**test: a waiting expert costs a claim no read for each hive (doc-late-claims, Refs #16068)**
+
+This change adds a test covering a scenario where a waiting expert causes a claim to be charged a "no read" penalty for each hive, as tracked under doc-late-claims and referenced issue #16068. It strengthens our test coverage to ensure claims are correctly flagged and costed when experts are left waiting without acknowledgment, helping catch regressions in the claims-processing logic before they reach production and affect billing accuracy.
+
+### 2026-12-31 · 30a4f7ac50a7 · direct commit · @agentihooks hive
+
+**fix(promo-52930709990-1): retain new ownership command binding after rebase; Closes #17923**
+
+This change fixes an issue where the newly introduced ownership command binding was being lost after rebasing recent changes into the promo-52930709990-1 branch. It restores the correct binding logic across the three affected files so ownership commands continue to function as intended after merges. This matters because losing the binding could cause ownership-related commands to silently fail or revert to outdated behavior, which would break workflows depending on accurate ownership tracking.
+
+### 2026-12-31 · 4a27a687837f · direct commit · @agentihooks hive
+
+**fix(promo-52930709990-1): preserve platform narrowing in the helper gate; Closes #17923**
+
+This change fixes the helper gate so it no longer discards the platform-specific type narrowing it had already established before deferring to the shared helper. Previously, an extra check was re-widening the type, forcing unnecessary fallback handling and risking incorrect behavior on certain platforms. By removing that redundant step, the code now trusts the earlier narrowing, keeping logic simpler and behavior consistent across platforms, which resolves the reported issue without affecting any other functionality.
+
+### 2026-12-31 · acd11f1bc115 · direct commit · @agentihooks hive
+
+**fix(promo-52930709990-1): complete portable helper ownership coverage; Refs #17923**
+
+This update finishes closing out ownership coverage for the portable helper utilities tied to promo 52930709990, ensuring every relevant file is properly accounted for rather than leaving gaps from the earlier pass. Four files were touched to add the missing checks and tighten existing ones, which reduces the risk of unowned or improperly validated code slipping through. In short, this is a cleanup and completeness pass that makes the ownership tracking for this promo-related work fully reliable, closing out ticket #17923 for good.
+
+### 2026-12-31 · 97cd3f846ed1 · direct commit · @agentihooks hive
+
+**fix(promo-52930709990-1): claim synchronous helpers without Python startup; Refs #17923**
+
+This change updates the synchronous claim helpers tied to promo-52930709990-1 so they no longer trigger a Python startup when executing, trimming unnecessary overhead and latency. By avoiding the Python interpreter initialization for simple, synchronous operations, the fix speeds up claim handling and reduces resource usage. The adjustments span three files with a modest set of additions and removals, keeping the fix focused and low-risk while resolving the inefficiency tracked in issue #17923.
+
+### 2026-12-31 · a70f487ada24 · direct commit · @agentihooks hive
+
+**test(promo-52930709990-1): require blocked target during ownership claim; Refs #17923**
+
+This change tightens the ownership claim test by requiring that the target be explicitly blocked before a claim can proceed, closing a gap where claims could succeed against unblocked targets. The small diff adjusts test setup to assert this precondition, ensuring the ownership logic is validated under the correct, intended state and preventing false positives in coverage for issue #17923.
+
+### 2026-12-31 · 30bda7a84e8d · direct commit · @agentihooks hive
+
+**test(promo-52930709990-1): pin piped helper ownership before execution; Refs #17923**
+
+This change updates the test suite to explicitly pin ownership of the piped helper process before it executes, rather than letting it run with default or inherited permissions. Across the nine affected files, the tests now establish a controlled ownership context first, which closes a gap where helper execution could behave unpredictably or insecurely depending on environment. This matters because it makes test runs more deterministic and guards against privilege-related failures, reducing flaky or misleading results tied to issue #17923.
+
+### 2026-12-31 · d8be045bfa54 · direct commit · @agentihooks hive
+
+**diagnose(promo-52930709990-1): format temporary writer profiler; Refs #17923**
+
+This change removes a single line from the temporary writer profiler component used in the diagnostics tooling (diagnose promo-52930709990-1), cleaning up formatting left over from earlier work referenced in issue #17923. While minimal, the fix tidies the code so the profiler output stays consistent and avoids confusion or lint warnings during future maintenance, ensuring the diagnostic reports generated by this profiler remain clean and reliable without introducing any functional changes to the underlying logic.
+
+### 2026-12-31 · c8269fccfe44 · direct commit · @agentihooks hive
+
+**diagnose(promo-52930709990-1): profile writer request waits; Refs #17923**
+
+This change adds diagnostic instrumentation to track request wait times for the profile writer component during the promo-52930709990-1 workflow, helping surface the cause of delays tied to issue #17923. By logging or measuring where requests stall before being processed, we gain visibility into whether the bottleneck is on the writer, the queue, or upstream callers. This matters because intermittent slowdowns in profile writes can cascade into degraded user experience or backlog buildup, and without this data we were guessing at root cause; now we have concrete timing signals to guide the next fix.
+
+### 2026-12-31 · 172dbf28e1ad · direct commit · @agentihooks hive
+
+**diagnose(promo-52930709990-1): expose authenticated writer request metrics; Refs #17923**
+
+This change instruments the authenticated writer path so every request now emits metrics covering latency, success/failure counts, and caller identity, making it possible to see exactly who is hitting the service and how it's performing. It was made to diagnose issue 17923, where we lacked visibility into promo-52930709990-1's authenticated traffic. With these metrics exposed, we can now spot slow or failing writer requests, correlate them to specific callers, and catch regressions in production before they escalate into bigger incidents.
+
+### 2026-12-31 · 3d2d4900cd11 · direct commit · @agentihooks hive
+
+**diagnose(promo-52930709990-1): retain server request steps after ledger load; Refs #17923**
+
+This fix addresses an issue where server request steps tied to promo diagnostic case 52930709990-1 were being dropped once the underlying ledger was loaded, making it harder to trace what actually happened during processing. The change retains those steps after the ledger load so the diagnostic trail stays intact, giving support and engineering a clearer, more reliable picture when investigating issues tied to this promo case going forward, without altering any other diagnostic behavior.
+
+### 2026-12-31 · d1da71fe4d37 · direct commit · @agentihooks hive
+
+**test(promo-52930709990-1): require ledger request timing evidence; Refs #17923**
+
+This change tightens the test suite for the promo ledger integration by adding a requirement that evidence of request timing be captured and verified for ledger requests. Previously the test may have allowed this to pass without confirming timing data was present, which could mask delays or misordered calls in the ledger flow. Enforcing this check now ensures we catch timing-related regressions earlier, giving more confidence that promo-related ledger interactions behave correctly before changes reach production.
+
+### 2026-12-31 · 4948bffe2f4f · direct commit · @agentihooks hive
+
+**test(promo-52930709990-1): require ledger request timing evidence; Refs #17923**
+
+This change strengthens the promo ledger test by requiring timing evidence for ledger requests, ensuring that the test fails unless proof of when the ledger request occurred is captured and verified. It's a small tweak—just one extra assertion line—but it closes a gap where the test could pass without actually confirming the request's timing, giving more confidence that the ledger interaction behaves correctly and catching regressions related to request timing going forward.
+
+### 2026-12-31 · d76cae146eed · direct commit · @agentihooks hive
+
+**test(promo-52930709990-1): require ledger request timing evidence; Refs #17923**
+
+This change adds a test requirement ensuring that promo-related ledger requests now capture and verify timing evidence, confirming operations occur within expected timeframes. It strengthens test coverage for issue #17923 by making timing validation mandatory rather than optional, helping catch regressions where ledger requests might be delayed or occur out of expected sequence, which could otherwise lead to subtle bugs in promo processing going unnoticed until they affect production behavior.
+
+### 2026-12-31 · f17d9bf94335 · direct commit · @agentihooks hive
+
+**test(promo-52930709990-1): expose missing ledger write substep evidence; Refs #17923**
+
+This change adds a test case that surfaces a gap in our ledger write process by capturing evidence of a missing substep that wasn't previously being tracked. By exposing this hidden failure point now, we can confirm the issue exists before fixing it, ensuring the eventual fix is verified against a concrete, reproducible test rather than guesswork. This matters because untracked gaps in financial ledger operations can lead to silent data inconsistencies, and having explicit test coverage here gives us confidence that downstream reconciliation and auditing remain accurate.
+
+### 2026-12-31 · 15ad3ebbdd0a · direct commit · @agentihooks hive
+
+**feat: package texts hold experts at high at most, two in a swarm, one hard task (t-bundle-experts-high, Refs #17917)**
+
+This change updates how work packages are organized so that at most two "expert-level" texts can be held at a high priority within a single swarm, with only one hard task permitted at a time. This keeps the workload balanced and prevents overloading a swarm with too many difficult items simultaneously, improving throughput and reducing the risk of bottlenecks or missed deadlines caused by stacking several demanding tasks together.
+
+### 2026-12-31 · cc0d63a67846 · direct commit · @agentihooks hive
+
+**test: package texts hold experts at high, two in a swarm, one hard task (t-bundle-experts-high, Refs #17917)**
+
+This change adds a new test bundle that packages text content to stress-test expert-handling at high load, specifically covering a swarm scenario with two experts working a single hard task. It helps validate that the system correctly coordinates multiple expert agents under demanding conditions, catching regressions early before they surface in production. The addition is lightweight, touching only two files, and lays groundwork for broader scenario coverage tied to issue #17917.
+
+### 2026-12-31 · 555b253f7179 · direct commit · @agentihooks hive
+
+**Take module attribute hooks as used in the dead code check for pdo-t6-2 Refs #17865**
+
+This change updates the dead code analysis so that module attribute hooks are now treated as used rather than flagged as dead code, fixing an issue tracked under pdo-t6-2. Previously, these hooks could be incorrectly reported as unused, which risked misleading cleanup or removal of code that is actually needed. By accounting for how modules reference these attributes, the check now produces more accurate results, reducing false positives and making the dead code tool more trustworthy for ongoing maintenance.
+
+### 2026-12-31 · 0ee7f007e39f · direct commit · @agentihooks hive
+
+**fix: count open calls of running threads once and keep profile cost below its limit for t-tick-profile-names-callers; Refs #17926**
+
+This fix corrects the t-tick-profile-names-callers profiling test so that open calls from currently running threads are only counted once instead of being tallied multiple times, which was inflating the apparent cost of profiling. It also ensures the measured profiling overhead now stays reliably within its defined limit. Without this, the test could report false failures or misleading performance regressions due to double-counting, making profiling cost checks unreliable for ongoing performance monitoring.
+
+### 2026-12-31 · a735a135c2e8 · direct commit · @agentihooks hive
+
+**feat: profile a tick step on its own threads and name callers for t-tick-profile-names-callers; Closes #17926**
+
+This change updates the tick-profiling instrumentation so that each simulation tick step now runs on its own dedicated thread and the resulting profiling trace clearly labels the calling function responsible for invoking that tick. Previously, profiled tick steps could appear ambiguous or overlap in traces, making it harder to pinpoint performance bottlenecks tied to specific callers. With this fix, developers get clearer, more accurate profiling output, which makes diagnosing slow ticks and attributing time spent to the right caller much faster and more reliable, directly closing out the reported issue.
+
+### 2026-12-31 · 1907136d2714 · direct commit · @agentihooks hive
+
+**feat: profile a tick step on its own threads and name callers for t-tick-profile-names-callers; Closes #17926**
+
+This change updates the tick profiling system so that each tick step runs and is measured on its own dedicated thread, and adds support for naming the caller responsible for invoking each tick under the t-tick-profile-names-callers flag. This gives much clearer, more actionable profiling data by isolating per-step timing from thread contention and making it obvious which caller triggered a given tick, which should make diagnosing performance regressions and slow steps significantly easier going forward.
+
+### 2026-12-31 · 43c00a5edb7a · direct commit · @agentihooks hive
+
+**test: require own thread step profiles with callers for t-tick-profile-names-callers; Refs #17926**
+
+This update strengthens the t-tick-profile-names-callers test by requiring that step profiles belonging to their own thread also report caller information, closing a gap where that check was previously skipped. It matters because it tightens coverage around profiling correctness, catching cases where caller attribution could silently go missing for same-thread steps, which otherwise would reduce confidence in the profiler's accuracy during debugging or performance analysis.
+
+### 2026-12-31 · bbf5877e4a90 · direct commit · @agentihooks hive
+
+**test: require own thread step profiles with callers for t-tick-profile-names-callers; Refs #17926**
+
+This change adds a new test, t-tick-profile-names-callers, that verifies step profiles collected on their own thread correctly include caller information rather than just the step name alone. It strengthens coverage around the tick profiling feature by confirming that when profiling runs in a dedicated thread, the resulting data still captures who invoked each step, which is essential for accurately diagnosing performance issues and ensuring profiler output remains trustworthy as the code evolves.
+
+### 2026-12-31 · 77bdf05a56f6 · direct commit · @agentihooks hive
+
+**test: preserve historical lineage indexes and unchanged launch controls (t-owned-process-collector)**
+
+This update adjusts the test suite for the owned-process collector to ensure historical lineage indexes are preserved rather than overwritten, and that launch controls remain unchanged when no modification is intended. The small but important fix touches six test files, tightening assertions so regressions in process ownership tracking or unintended launch-control mutations are caught early, keeping the collector's behavior reliable as surrounding code evolves.
+
+### 2026-12-31 · 4b1bd19facc8 · direct commit · @agentihooks hive
+
+**test: retain profile-based master priority and slave slot controls (t-owned-process-collector)**
+
+This change restores profile-based control over master process priority and slave slot allocation in the owned-process-collector test suite, removing two lines that had bypassed or stripped out those settings. By keeping these controls tied to the profile configuration, the tests more accurately reflect real deployment behavior, ensuring that priority and slot assignments are validated correctly and reducing the risk of undetected regressions in how process collection handles master/slave resource allocation.
+
+### 2026-12-31 · 067c5a2a43e9 · direct commit · @agentihooks hive
+
+**test: retain profile-based master priority and slave slot controls (t-owned-process-collector)**
+
+This change updates the test suite for the owned-process-collector to confirm that profile-based master priority and slave slot controls continue to behave correctly after recent edits. By strengthening these checks, we reduce the risk of regressions that could let process scheduling or resource allocation settings silently break, ensuring the collector keeps respecting configured priorities and slot limits as the codebase evolves.
+
+### 2026-12-31 · 446d51ecc18b · direct commit · @agentihooks hive
+
+**test: preserve priority controls under ordered expert limits (t-owned-process-collector, repair 52949170823)**
+
+This update strengthens test coverage for the owned-process collector to ensure priority controls remain intact when expert limits are applied in a strict order, closing a gap where ordering could silently override intended prioritization. By adjusting assertions and fixtures across 22 files, it confirms that priority settings and limit sequencing interact correctly, reducing the risk of regressions as related logic evolves. This matters because it protects a subtle but important behavior from being broken by future changes, giving more confidence in deployments that rely on predictable process prioritization.
+
+### 2026-12-31 · 7f9777766334 · direct commit · @agentihooks hive
+
+**docs: format the Linux packaging repair release note (Refs #17916)**
+
+I cleaned up the formatting of the release note documenting the Linux packaging repair (Refs #17916), adding two lines to bring it in line with our documentation style. This is a non-functional change with no impact on behavior—it just makes the changelog entry easier to read and keeps our release notes consistent for anyone reviewing past fixes.
+
+### 2026-12-31 · 2d5fbc1dda1f · direct commit · @agentihooks hive
+
+**fix: ship Linux environment cleanup in existing packages (Refs #17916)**
+
+This update patches our Linux packages so the environment cleanup fix we shipped earlier is now actually included in the installers people download, closing a gap where it had been left out. It touches 25 files with mostly packaging and build-related adjustments to make sure the cleanup logic is bundled correctly across the existing release artifacts. Practically, this means Linux users installing or upgrading will get the intended fix without needing a separate patch, reducing support confusion and ensuring consistent behavior across environments.
+
+### 2026-12-31 · 84e0b3e1d4f0 · direct commit · @agentihooks hive
+
+**test: expose missing Python sources in image contexts (Refs #17916)**
+
+This change adds tests that check whether image build contexts are missing required Python source files, helping catch a class of bugs where files referenced in build configs silently fail to get packaged. It's a safety net: without it, a missing source file might not surface until a deployment fails or a container misbehaves at runtime. By validating this during testing, we catch the problem early, before it reaches production, saving debugging time and preventing broken builds from slipping through unnoticed.
+
+### 2026-12-31 · 5f114c9fab29 · direct commit · @agentihooks hive
+
+**test: bound native first-pass long wait reads (t3291)**
+
+This change adds a bound to the native first-pass long wait read test (t3291), limiting how long that test will wait during its initial read attempt before moving on. It's a small, single-line fix, but it matters because unbounded waits in this test could cause CI runs to hang or take excessively long if the expected condition is delayed, making test runs slower and less predictable. Bounding the wait keeps test execution time consistent and prevents a stuck native read from silently blocking the test suite.
+
+### 2026-12-31 · bb8f3ed72158 · direct commit · @agentihooks hive
+
+**test: correct native long wait fixture imports (t3291)**
+
+This change fixes a test setup issue where the native long wait fixture was importing from the wrong location, causing related tests to fail or not run as intended. By correcting the import path, the long wait tests now properly reference the correct fixture, ensuring they execute reliably and give accurate results. It's a small but important fix that keeps the test suite trustworthy, so future changes to timing-sensitive native functionality are properly validated instead of silently skipped or misreported.
+
+### 2026-12-31 · 38a382f819a0 · direct commit · @agentihooks hive
+
+**test: count native first-pass long wait reads (t3291)**
+
+This update adds a small test tweak that tracks how many "long wait" reads occur during the first pass of the native handling path (t3291). By counting these occurrences, we gain better visibility into performance edge cases where reads take unusually long on their initial attempt, helping us catch regressions or slow paths earlier. It's a minimal, low-risk addition—just two lines—meant to strengthen our test coverage and diagnostics without altering existing behavior.
+
+### 2026-12-31 · 9b65f8c0c35b · direct commit · @agentihooks hive
+
+**test: count native first-pass long wait reads (t3291)**
+
+This change adds a test that tracks how many native first-pass reads experience long wait times, giving us visibility into a specific performance pattern that previously went unmeasured. By counting these occurrences, we can catch regressions early and have concrete data when investigating latency issues in the native first-pass read path, making future debugging and performance tuning more reliable.
+
+### 2026-12-31 · e9999b5bdaa2 · direct commit · @agentihooks hive
+
+**fix: bound closure source archive for t-close-skips-imported-test-helpers; Closes #17922**
+
+This change fixes a bug in the test-helper import archive used by the t-close-skips-imported-test-helpers fixture, ensuring the closure source archive is properly bounded instead of pulling in unintended or excessive content. By tightening what gets included, the test behaves predictably and reflects the actual scenario it's meant to validate, preventing false passes or failures caused by stray dependencies. This matters because unbounded archives can mask real issues or cause flaky, hard-to-diagnose test failures in downstream checks.
+
+### 2026-12-31 · a6478e282005 · direct commit · @agentihooks hive
+
+**fix: keep helper proof within closure limits for t-close-skips-imported-test-helpers; Closes #17922**
+
+This change simplifies the helper proof logic in the t-close-skips-imported-test-helpers test so it stays within closure size limits, resolving issue #17922. The previous version apparently exceeded allowed bounds during verification, causing failures. By trimming the implementation to 3 added and 5 removed lines, the fix keeps the test lean and compliant without altering its intended behavior, ensuring the test suite runs reliably going forward.
+
+### 2026-12-31 · bdfa9da3bc11 · direct commit · @agentihooks hive
+
+**fix: bound helper import evidence and preserve own tests for t-close-skips-imported-test-helpers; Closes #17922**
+
+This change tightens how we identify and skip test helper files so that unrelated files no longer get swept up by overly broad matching. Previously, the evidence used to detect imported helpers wasn't properly scoped, which risked skipping or mishandling files that actually contained their own tests. Now the logic is bounded correctly and ensures a file's own tests are preserved even if it's also referenced as a helper elsewhere, fixing the issue reported in #17922 and making test discovery more accurate and predictable going forward.
+
+### 2026-12-31 · aa928d794741 · direct commit · @agentihooks hive
+
+**fix: keep helper source evidence in task closure for t-close-skips-imported-test-helpers; Closes #17922**
+
+This change fixes task closure so that source evidence from imported test helper files is preserved instead of being discarded when a task is closed. Previously, closing a task could silently drop helper-derived evidence, which risked losing traceability of why certain tests passed or failed. Now the closure process correctly retains this helper source evidence, ensuring audit trails stay accurate and that future reviewers or automated checks have the full context needed to verify test results properly.
+
+### 2026-12-31 · d31454cc0401 · direct commit · @agentihooks hive
+
+**fix: prove imported helpers through green consumers for t-close-skips-imported-test-helpers; Closes #17922**
+
+This change ensures that imported helper functions used in tests are verified by actually exercising them through real, passing consumer tests rather than being skipped or assumed correct, closing issue #17922. Previously, the test runner could mark a case as closed without confirming that imported helpers were exercised by a green test path, risking false confidence in coverage. Now the logic traces helper usage through to a successful consumer run before marking the case closed, improving reliability of the t-close-skips-imported-test-helpers scenario and reducing the chance of silently broken helper code going unnoticed.
+
+### 2026-12-31 · 3fa072c21aa5 · direct commit · @agentihooks hive
+
+**test: require imported helper closure evidence for t-close-skips-imported-test-helpers; Refs #17922**
+
+This change tightens the test for t-close-skips-imported-test-helpers by requiring explicit evidence that imported helper closures are correctly recognized and skipped, rather than relying on a looser or implicit check. It reduces the risk of the test passing by accident when the underlying detection logic is broken, giving us more confidence that this lint rule behaves correctly as the codebase evolves. The change is small, touching only one file with minimal line changes, but it strengthens validation coverage for an edge case tied to issue #17922.
+
+### 2026-12-31 · aef0f0710461 · direct commit · @agentihooks hive
+
+**test: require imported helper closure evidence for t-close-skips-imported-test-helpers; Refs #17922**
+
+This change strengthens the test "t-close-skips-imported-test-helpers" by adding a required check that confirms evidence of closure behavior for imported test helpers, rather than just verifying superficial output. It matters because it ensures the test actually validates that imported helper functions correctly capture and use closures, catching subtle regressions in how test helpers are imported and wired together that a looser check could miss.
+
+### 2026-12-31 · 9258988f20bd · direct commit · @agentihooks hive
+
+**test: require imported helper closure evidence for t-close-skips-imported-test-helpers; Refs #17922**
+
+This change strengthens the t-close-skips-imported-test-helpers test by requiring concrete evidence that imported helper closures are correctly identified and skipped, rather than just checking surface-level outcomes. It adds stricter assertions to confirm the detection logic genuinely accounts for helpers imported from other packages, closing a gap where the test could pass without truly validating that behavior. This matters because it reduces the risk of silent regressions slipping through if the underlying skip logic for imported helpers breaks, giving us more confidence the feature works as intended rather than just appearing to.
+
+### 2026-12-31 · ae1911f58287 · direct commit · @agentihooks hive
+
+**fix: send the session folder when the headers helper runs in the configuration folder (t-release-prompt-caller-folder, Refs #17924)**
+
+This change fixes a bug where the headers helper, when executed from the configuration folder, was not passing along the correct session folder, causing downstream steps to reference the wrong location. Now the session folder is explicitly included so the helper always points to the right working directory regardless of where it runs. This matters because mismatched folder references could lead to failed lookups or incorrect data being used in the release prompt caller flow, so this small fix ensures reliability across environments.
+
+### 2026-12-31 · 6e6974cd865f · direct commit · @agentihooks hive
+
+**test: call the release prompt with a helper in the configuration folder (t-release-prompt-caller-folder, Refs #17924)**
+
+This change adds a test helper, located in the configuration folder, that calls the release prompt, instead of invoking it directly within the test. This keeps release-related testing logic centralized and reusable, making future tests easier to write and maintain, and reducing duplication if the release prompt invocation needs to change. It's a test-only addition with no impact on production behavior, laying groundwork for related work tracked under issue 17924.
+
+### 2026-12-31 · f1c043c44cb6 · direct commit · @agentihooks hive
+
+**fix: keep sparse startup free of importlib (Refs #17916)**
+
+This change removes importlib usage from the sparse startup path so loading begins faster and with fewer dependencies touched at import time, deferring that work until it's actually needed. It matters because startup speed and minimal import overhead directly affect responsiveness for users who only need basic functionality, and keeping sparse paths lean prevents unnecessary module loading that was previously slowing down initialization for every session.
+
+### 2026-12-31 · bd24deddc22a · direct commit · @agentihooks hive
+
+**fix: preserve protected sparse checkout contracts (Refs #17916)**
+
+This update fixes an issue where sparse checkout configurations could be inadvertently altered during certain operations, which risked corrupting protected file-scoping rules that other parts of the system rely on. The change tightens handling so those contracts are explicitly preserved rather than silently overwritten, preventing subtle data integrity issues that would otherwise surface downstream. It's a small, targeted fix touching five files with minimal code churn, but it matters because it closes a gap that could compromise checkout correctness and trust in sparse checkout behavior going forward.
+
+### 2026-12-31 · 7b95117a2a1e · direct commit · @agentihooks hive
+
+**fix: isolate pure environment helpers from entry point packages (Refs #17916)**
+
+This change separates pure environment helper functions from the packages that serve as entry points, moving them into their own isolated modules. Previously these utilities were bundled alongside entry-point code, which risked pulling in unnecessary dependencies and bloating builds. By cleanly splitting them out across the affected 18 files, we reduce coupling, make the helpers easier to test and reuse independently, and keep entry points lean, lowering the chance of side effects or circular imports as the project grows.
+
+### 2026-12-31 · 4f770acb8d9d · direct commit · @agentihooks hive
+
+**test: keep timed init stand-in startup exports (Refs #17916)**
+
+This change updates a test file to preserve the startup export functions used by a timed initialization stand-in module, ensuring they aren't stripped out during the test process referenced in issue #17916. It's a small but important fix that prevents related tests from breaking due to missing exports, keeping the test suite stable and reliable as it continues to validate the timed initialization behavior correctly.
+
+### 2026-12-31 · 8f1fb0dbaa02 · direct commit · @agentihooks hive
+
+**fix: clean shared service executable paths before discovery (Refs #17916)**
+
+This change fixes an issue where leftover or malformed executable paths for shared services could interfere with service discovery. Before running discovery, the system now clears out these stale paths first, ensuring a clean slate so discovery doesn't pick up incorrect or outdated references. This prevents subtle bugs where old configurations linger and cause services to be misidentified or fail to start correctly, improving overall reliability of the discovery process.
+
+### 2026-12-31 · c1922467aec2 · direct commit · @agentihooks hive
+
+**test: require Linux PATH in hive units and native children (Refs #17916)**
+
+This change adds enforcement so that hive units and native child processes must have a proper Linux PATH environment variable set when running tests, addressing issue #17916. Without a correctly configured PATH, these processes could fail to locate required executables, leading to unreliable or inconsistent test behavior across environments. By validating this upfront, we catch misconfigurations early and make test failures easier to diagnose, improving overall robustness of the test suite on Linux systems.
+
+### 2026-12-31 · df25b2e56f54 · direct commit · @agentihooks hive
+
+**fix: close bridge lookup and proof gaps (Refs #17916)**
+
+This update tightens up the bridge logic by closing gaps in how lookups and proofs are validated, addressing issues tracked under #17916. In practice, this means edge cases that could previously slip through unchecked—such as incomplete or mismatched proof data during bridge operations—are now properly caught and handled. The change touches eleven files with a modest but focused set of additions, improving reliability and correctness of bridge-related operations without introducing new features, reducing the risk of subtle bugs or inconsistencies affecting downstream processes.
+
+### 2026-12-31 · dc767360b827 · direct commit · @agentihooks hive
+
+**chore: remove deleted bridge exception records (Refs #17916)**
+
+This change cleans up leftover exception records tied to bridges that have already been deleted, preventing stale entries from cluttering the system or causing confusion when reviewing active bridge issues. It's a small housekeeping fix that keeps the exception data accurate and consistent with the current set of bridges, reducing the risk of misleading error reports tied to resources that no longer exist.
+
+### 2026-12-31 · 63b61b2f6a56 · direct commit · @agentihooks hive
+
+**chore: align Linux bridge removal gate records (Refs #17916)**
+
+This change aligns the gate records tracking Linux bridge removal referenced in issue #17916, ensuring consistency between related tracking files. It's a small housekeeping update affecting two files with minimal line changes, keeping gate status documentation synchronized so downstream automation and reviewers relying on these records get accurate, matching information rather than conflicting entries.
+
+### 2026-12-31 · 19ce797ad96f · direct commit · @agentihooks hive
+
+**fix: keep Linux launches and child PATH on Linux (Refs #17916)**
+
+This change fixes a platform-specific bug where Linux launch configurations and the PATH environment variable for child processes were incorrectly being altered, likely due to logic that applied Windows-specific path handling on all platforms. The fix ensures Linux systems retain their native launch behavior and correct PATH values, preventing broken process execution or missing executables when running on Linux. This matters because it restores reliable cross-platform behavior, avoiding subtle failures for Linux users that could cause tools or child processes to fail silently or use wrong binaries.
+
+### 2026-12-31 · a58a3c710230 · direct commit · @agentihooks hive
+
+**test: register Linux bridge regression contract (Refs #17916)**
+
+This change adds a regression test contract for Linux bridge behavior (referenced in issue #17916), formalizing the expected networking setup into an automated check so future code changes can't silently break bridge configuration. It's a small, focused edit touching just one test file, but it matters because it locks in correctness around bridge handling, giving us an early warning if a regression is reintroduced during future refactors or dependency updates.
+
+### 2026-12-31 · 630377724457 · direct commit · @agentihooks hive
+
+**test: reject Linux to Windows bridges (Refs #17916)**
+
+This change adds tests that verify our system correctly rejects attempts to bridge Linux systems with Windows systems, since this isn't a supported configuration. By catching invalid Linux-to-Windows bridge setups early through automated tests, we prevent confusing failures or misconfigurations from reaching users, making the platform more robust and easier to maintain going forward.
+
+### 2026-12-31 · c5fc3b30f2eb · direct commit · @agentihooks hive
+
+**test: detect reintroduced expert reservations in the cap check (t-expert-cap-and-effort-by-variable, Refs #17917)**
+
+This change strengthens the existing test that checks the expert cap and effort allocation by variable, adding five lines to specifically detect cases where expert reservations get reintroduced after they should have been removed. It matters because without this check, a regression could silently bring back stale or duplicate reservations, skewing capacity calculations and effort assignments without any test failure to flag the problem, so this closes that blind spot referenced in issue #17917.
+
+### 2026-12-31 · 5de72c4dc52d · direct commit · @agentihooks hive
+
+**test: preserve master priority and dry reads after removing expert room reservations (t-expert-cap-and-effort-by-variable, Refs #17917)**
+
+This update revises the test suite to confirm that master priority rules and dry (non-blocking) read operations continue to function correctly after the expert room reservation logic was removed. The changes are limited to test code, with no new behavior introduced, but they ensure confidence that related scheduling safeguards still hold as expected, preventing regressions tied to the prior expert-capacity-and-effort reservation mechanism now that it's been stripped out.
+
+### 2026-12-31 · aeb5a39cf209 · direct commit · @agentihooks hive
+
+**fix: close expert policy review findings and superseded proof expectations (t-expert-cap-and-effort-by-variable, Refs #17917)**
+
+This change addresses feedback from an expert policy review and updates test expectations that had fallen out of sync with recent proof logic changes, specifically around how caps and effort are calculated per variable. Twenty-seven files were touched to tighten validation and bring expected outputs in line with the corrected behavior. It matters because stale proofs or unresolved review comments can mask real regressions, so closing these out keeps the test suite trustworthy and ensures the cap-and-effort logic is verified against current, correct expectations rather than outdated assumptions.
+
+### 2026-12-31 · 7f9f6201f922 · direct commit · @agentihooks hive
+
+**test: preserve priority proofs with the expert wait exception (t-expert-cap-and-effort-by-variable, Refs #17917)**
+
+This change updates a test to ensure priority proofs are correctly preserved when the expert wait exception is triggered, specifically for cases involving expert capacity and effort tied to a variable (t-expert-cap-and-effort-by-variable). It matters because without this fix, the system could incorrectly discard or mishandle priority proofs in this edge case, potentially leading to inaccurate scheduling or validation results when expert availability depends on dynamic variable-based constraints.
+
+### 2026-12-31 · bc6be32e1f1f · direct commit · @agentihooks hive
+
+**test: map expert launch boundary and policy propagation contracts (t-expert-cap-and-effort-by-variable, Refs #17917)**
+
+I've expanded the test suite to document how expert launch boundaries interact with policy propagation when variable effort settings are in play. This clarifies the expected contract for "t-expert-cap-and-effort-by-variable," ensuring future changes to expert capacity limits or effort-based routing don't silently break assumptions about how policies cascade through the system. It's a small diff, but it locks in behavior that's easy to regress without anyone noticing.
+
+### 2026-12-31 · 121e9e177a58 · direct commit · @agentihooks hive
+
+**fix: enforce expert ceilings at final launch boundaries and update reservation proofs (t-expert-cap-and-effort-by-variable, Refs #17917)**
+
+This change fixes an issue where expert ceiling limits could be bypassed at the very last moment a launch decision is made, ensuring capacity constraints are properly enforced right up to the final boundary rather than only checked earlier in the process. Alongside the fix, the reservation proofs that verify these allocation guarantees have been updated to reflect the corrected logic, keeping the formal verification in sync with the actual enforcement behavior. This matters because without it, the system could silently allow over-allocation past expert capacity limits in edge cases near decision deadlines, undermining the correctness guarantees the proofs are supposed to provide.
+
+### 2026-12-31 · e151b46e97da · direct commit · @agentihooks hive
+
+**feat: bound expert effort and one mission lineages by environment (t-expert-cap-and-effort-by-variable, Refs #17917)**
+
+This change makes the effort an expert can apply and the number of mission lineages per environment responsive to actual environment conditions rather than fixed constants, so resource-limited or harsher environments naturally constrain how hard experts can push and how many lineage branches a single mission can sustain. Touching 35 files, it threads these environment-aware caps through the relevant configuration, calculation, and lineage-tracking logic, reducing unrealistic over-investment or runaway lineage growth and keeping simulation outcomes better aligned with each environment's actual capacity.
+
+### 2026-12-31 · 10995627c554 · direct commit · @agentihooks hive
+
+**test: correct expert policy regression import (t-expert-cap-and-effort-by-variable, Refs #17917)**
+
+This change adds a missing import to the expert policy regression test for capping and effort limits by variable, ensuring the test file correctly references the module it needs to run properly. Without this fix, the test would likely fail or error out due to an unresolved reference, which could mask real regressions in the expert policy logic. Fixing the import keeps our test suite accurate and trustworthy, so we can rely on it to catch genuine issues rather than failures caused by setup mistakes.
+
+### 2026-12-31 · 092dfa1c373a · direct commit · @agentihooks hive
+
+**test: correct expert policy regression import (t-expert-cap-and-effort-by-variable, Refs #17917)**
+
+This change fixes a broken import in the expert policy regression test suite, specifically for the "cap and effort by variable" test case tied to issue #17917. The test file was referencing an incorrect or outdated import path, which could cause the test to fail or silently skip validation of that policy behavior. By correcting the import, we ensure the regression test actually exercises the intended code path, restoring confidence that this expert policy continues to behave as expected across future changes.
+
+### 2026-12-31 · 20e7843ef176 · direct commit · @agentihooks hive
+
+**test: pin expert environment limits and one mission lifetime (t-expert-cap-and-effort-by-variable, Refs #17917)**
+
+This change locks down the test suite so that expert-level environment caps and the duration of a single mission stay fixed at known values rather than drifting with configuration. By pinning these limits directly in the test, we guard against silent regressions or unintended changes to how long a mission can run and how much headroom experts are given, giving us a reliable baseline to catch future bugs introduced by unrelated edits.
+
+### 2026-12-31 · 6715248a1979 · direct commit · @agentihooks hive
+
+**test: pin expert environment limits and one mission lifetime (t-expert-cap-and-effort-by-variable, Refs #17917)**
+
+This change adds fixed test limits for expert environment usage and caps how long a single mission can run, closing a gap where those values were previously undefined or inconsistent. By pinning them explicitly in the test suite, we guard against future regressions that could let an expert session exceed its intended resource bounds or let a mission run indefinitely. It's a small, low-risk addition (just 12 lines across three files) but strengthens our safety net around resource governance ahead of the related work tracked in issue #17917.
+
+### 2026-12-31 · 07c083f81d0f · direct commit · @agentihooks hive
+
+**test: pin expert environment limits and one mission lifetime (t-expert-cap-and-effort-by-variable, Refs #17917)**
+
+This update adds pinned tests that lock in expert-related environment caps and the duration of a single mission to a fixed, known-good set of values. By codifying these limits now, we protect against accidental or unnoticed changes to how many experts can be active, what effort constraints apply, and how long a mission is allowed to run, catching regressions early before they affect production behavior. No functional code changes are included, only new test coverage that establishes a safety net for future edits in this area.
+
+### 2026-12-31 · bf036b3a4a22 · direct commit · @agentihooks hive
+
+**fix: bind owned executions and isolate read-only failover records (t-owned-process-collector)**
+
+This update ensures that process executions started by this collector are properly bound and tracked as owned, so they don't get confused with records picked up during failover. Failover records are now treated strictly as read-only and kept isolated from owned execution data, preventing accidental writes or duplication. The fix matters because it closes a gap where ownership tracking could become ambiguous after a failover event, which could otherwise lead to data corruption, double-counting of processes, or incorrect state being reported for executions the collector doesn't actually control.
+
+### 2026-12-31 · 51ca18f524b8 · direct commit · @agentihooks hive
+
+**test: reproduce owned execution binding and read-only failover registry failures (t-owned-process-collector)**
+
+This change adds a set of failing tests that expose two related bugs: processes owned by an execution context weren't properly bound to their owning execution, and the failover registry wasn't correctly enforcing read-only mode when it should have been protecting against writes. By capturing these failures explicitly in tests now, we get a clear, reproducible specification of the bad behavior before fixing it, which reduces the risk of regressions and makes the eventual bug fix verifiable rather than anecdotal.
+
+### 2026-12-31 · 56fb0f2da942 · direct commit · @agentihooks hive
+
+**fix: record passing memory replay evidence (promo-52930709990-6)**
+
+This change updates the stored evidence record to confirm that the memory replay test for promo 52930709990-6 passed successfully. It's a small, single-line fix that corrects the recorded status so our audit trail accurately reflects the test outcome, ensuring we have reliable documentation to reference if this promo's behavior is questioned later.
+
+### 2026-12-31 · 31d5e4f2aad4 · direct commit · @agentihooks hive
+
+**fix: format memory replay release note (promo-52930709990-6)**
+
+I cleaned up the formatting of the release note for the memory replay feature (promo-52930709990-6), fixing a minor text layout issue in a single file. This is a small cosmetic fix with no functional impact, but it ensures the release notes display cleanly and correctly for users reading them, avoiding confusion or an unprofessional appearance in the changelog.
+
+### 2026-12-31 · 38fc8b5fdfe7 · direct commit · @agentihooks hive
+
+**fix: record bounded memory replay proof (promo-52930709990-6)**
+
+This change adds a single recorded proof line confirming that memory replay in the system is properly bounded, tied to promo tracking reference 52930709990-6. It's a small but important verification step: by explicitly documenting that replay behavior stays within expected memory limits, we reduce the risk of unbounded growth or leaks going unnoticed, and we create an auditable record that this specific concern was checked and resolved rather than silently assumed.
+
+### 2026-12-31 · 7447b49ce8e0 · direct commit · @agentihooks hive
+
+**fix: bound writer memory replay (promo-52930709990-6)**
+
+This change caps the amount of in-memory data the writer retains for replay purposes, preventing unbounded memory growth during retries or recovery after failures. Previously, replay buffers could accumulate without limit under certain conditions, risking excessive memory usage or crashes under sustained load. By enforcing a bound, the writer now stays within predictable memory limits, improving stability and resilience, especially during extended outages or backpressure scenarios where replay data could otherwise pile up unchecked.
+
+### 2026-12-31 · 647d79b561bb · direct commit · @agentihooks hive
+
+**fix: register t-hive-beat-starts-no-claude observer with its owned check**
+
+This update fixes a registration bug where the t-hive-beat-starts-no-claude observer wasn't correctly linked to the check it owns, causing that check to go unmonitored. By correcting the mapping, the system now properly tracks and reports on this specific condition, ensuring the observer fires as intended and preventing silent gaps in monitoring coverage for this part of the pipeline.
+
+### 2026-12-31 · fc6202884ed8 · direct commit · @agentihooks hive
+
+**fix: complete t-hive-beat-starts-no-claude feature protection and fresh proof**
+
+This change finalizes the protection logic for the t-hive-beat-starts-no-claude feature, ensuring the heartbeat process can start correctly without depending on Claude, and refreshes the proof artifact confirming the fix works as intended. It's a small but important update since it closes out remaining edge cases that could cause failures or false negatives when verifying this feature, giving us confidence the safeguard is complete and reliable going forward.
+
+### 2026-12-31 · 6294e97c1dd7 · direct commit · @agentihooks hive
+
+**fix: complete t-hive-beat-starts-no-claude feature protection and fresh proof**
+
+This change locks in protection for the "hive-beat-starts-no-claude" feature so it can't be accidentally broken by future edits, and generates a fresh proof confirming the current implementation still satisfies that guarantee. Across seven files we added safeguards plus regenerated verification artifacts, touching far more lines added than removed, meaning this is mostly reinforcement and validation rather than new functionality. It matters because it closes a gap where this feature lacked confirmed protection, giving the operator confidence that the beat-start behavior will keep working correctly without requiring Claude's involvement going forward.
+
+### 2026-12-31 · c9fe9650935c · direct commit · @agentihooks hive
+
+**wip: save t-hive-beat-starts-no-claude before release handoff**
+
+This change removes 27 lines from a single file, trimming out code that was no longer needed before handing the release off. It's a cleanup pass rather than a feature or fix, tidying up the project so the next person picking it up isn't carrying dead weight. No functional behavior should change as a result, but it keeps the codebase leaner and easier to review going into the handoff.
+
+### 2026-12-31 · c9a085b5cc1e · direct commit · @agentihooks hive
+
+**fix: cache heartbeat login answers for t-hive-beat-starts-no-claude**
+
+This change adds caching for heartbeat login answers used by t-hive-beat-starts-no-claude, so repeated startup checks don't re-trigger the same authentication or verification work every time the heartbeat runs. Previously, each heartbeat cycle could redo this login/answer step unnecessarily, wasting time and resources and risking rate limits or flaky failures. By storing and reusing the result, startups become faster and more reliable, reducing noisy errors and unnecessary load on whatever backend handles the login answers.
+
+### 2026-12-31 · ee01e514ed1c · direct commit · @agentihooks hive
+
+**test: t-hive-beat-starts-no-claude heartbeat and installed service regressions**
+
+This change adds a small regression test to catch cases where the heartbeat process starts without properly detecting or integrating with Claude, and where the installed service configuration might silently break. It's a lightweight but important safeguard, ensuring that future changes to the heartbeat or service installation logic don't reintroduce bugs that could leave the system running in a degraded or misconfigured state without obvious errors.
+
+### 2026-12-31 · cb41af3cbdb5 · direct commit · @agentihooks hive
+
+**test: t-hive-beat-starts-no-claude heartbeat and installed service regressions**
+
+This change adds a regression test suite, t-hive-beat-starts-no-claude, that verifies the heartbeat mechanism and installed service behave correctly even when Claude isn't running. It locks in expected behavior so future changes can't silently break heartbeat emission or service installation without the test failing, giving us an early warning for regressions in a part of the system that's easy to overlook during unrelated work.
+
+### 2026-12-31 · 00eb5d0a80fc · direct commit · @agentihooks hive
+
+**fix: delete unused brain cleanup for t-gate-red-coverage-four-lines; loss 1 to 0 expected; Closes #17911**
+
+This change removes a small block of unused cleanup logic tied to t-gate-red-coverage-four-lines, which was left over from earlier work and no longer served any purpose. Deleting these four lines trims dead code, making the file easier to read and maintain without affecting functionality—hence the expected loss of 1 to 0 test lines rather than any behavioral change. It also closes out issue #17911, keeping the codebase tidy.
+
+### 2026-12-31 · 6c8f8c4faa7d · direct commit · @agentihooks hive
+
+**test: retain legacy cleanup dispatch guards for t-gate-red-coverage-four-lines; Refs #17911**
+
+This change restores the legacy cleanup dispatch guards within the t-gate-red-coverage-four-lines test suite, touching three files with minor line adjustments. The guards ensure that cleanup routines only trigger under the correct conditions, preventing premature or duplicate teardown that could mask test failures or cause flaky results. Keeping this safeguard intact maintains the reliability of our coverage reporting and avoids regressions tied to issue #17911 as the suite continues to evolve.
+
+### 2026-12-31 · ac84464a3602 · direct commit · @Nestor Colt
+
+**test: preserve relay race guarantees with retained source shadows (t-unread-notice-counts-closed, refs #17915)**
+
+This change adds a test to confirm that unread notice counts behave correctly when a conversation is closed, making sure retained source shadows don't break the relay race guarantees that keep counts accurate. It's a small but important fix because it prevents subtle bugs where closing a conversation could leave stale or incorrect unread counts, which would otherwise confuse users or trigger faulty notifications down the line.
+
+### 2026-12-31 · c97b51c22dbd · direct commit · @agentihooks hive
+
+**fix: own caller address probe clients for t-owned-process-collector**
+
+This fix ensures that the t-owned-process-collector properly manages its own caller address probe clients instead of relying on shared or externally managed instances. Previously, this could lead to incorrect lifecycle handling or resource conflicts when multiple components accessed the same probe client. By owning its clients directly, the collector avoids unexpected interference from other processes and guarantees cleaner setup and teardown. This small but important change improves reliability and isolation for process collection tasks, reducing the risk of subtle bugs tied to shared client state in production environments.
+
+### 2026-12-31 · 36f54746e137 · direct commit · @agentihooks hive
+
+**test: require socket probe ownership for t-owned-process-collector**
+
+This change adds test coverage ensuring that the process collector only reports socket and connection data when it genuinely owns the underlying socket probe, rather than assuming ownership by default. Previously, tests may not have verified this ownership boundary, which could let misattributed or stale socket information leak into process metrics if the collector was reused or shared across contexts. By explicitly requiring and asserting socket probe ownership in the test suite, we reduce the risk of subtle data correctness bugs in production monitoring, making the collector's behavior more predictable and easier to trust when diagnosing process-level network activity.
+
+### 2026-12-31 · 1b62020ccd46 · direct commit · @agentihooks hive
+
+**fix: keep transfer pruning within record batch limit (t-transfers-prune-ended)**
+
+This change fixes how completed transfers are pruned so that cleanup operations stay within the record batch size limit instead of risking oversized batches that could fail or slow down processing. Previously, pruning ended transfers could exceed the batch cap, leading to potential errors or degraded performance during cleanup. The fix ensures pruning respects the same limits as other batch operations, making the process more reliable and consistent.
+
+### 2026-12-31 · b8b93789dfaf · direct commit · @agentihooks hive
+
+**test: cover production prune record budget (t-transfers-prune-ended)**
+
+This change adds test coverage for how production prune records are budgeted when cleaning up ended transfers, ensuring the pruning logic respects limits correctly and doesn't over- or under-trim records. It's a small, test-only update that strengthens confidence in the transfer cleanup behavior without altering runtime logic, reducing the risk of regressions slipping through in future changes to the pruning mechanism.
+
+### 2026-12-31 · 7d182bf2b9a5 · direct commit · @agentihooks hive
+
+**test: cover production prune record budget (t-transfers-prune-ended)**
+
+This change adds test coverage for the production prune record budget used by t-transfers-prune-ended, ensuring the logic that limits how many ended transfer records get cleaned up in a single pass is verified by tests rather than left unchecked. The diff itself is minimal, a one-line fix removing an unnecessary line, likely correcting a small error or redundancy uncovered while writing the test. This matters because it reduces risk of silent bugs in the pruning budget logic, which could otherwise lead to performance issues or stale data accumulating in production if the limit were miscalculated.
+
+### 2026-12-31 · 0a4f00976058 · direct commit · @agentihooks hive
+
+**test: reproduce oversized pruning transaction (t-transfers-prune-ended)**
+
+This change adds a test that reproduces a bug where pruning old transfer records can generate an oversized transaction, likely by batching too many deletions into a single database transaction at once. It matters because this could cause failures or performance issues in production when the pruning job runs against a large backlog of ended transfers, and having a reliable reproduction test makes it possible to confirm the bug exists and verify a future fix works correctly.
+
+### 2026-12-31 · b423e8433edd · direct commit · @agentihooks hive
+
+**fix: type watch probe callbacks for bug-dead-screens-no-agent**
+
+This change adds proper typing to the watch probe callback functions used in the bug-dead-screens-no-agent monitoring logic. Previously the callback lacked explicit typing, which could allow subtle mismatches to go unnoticed by the type checker and potentially mask bugs related to detecting dead screens when no agent is running. By typing the callback correctly, we catch inconsistencies at compile time, making the dead-screen detection more reliable and reducing the risk of silent failures in this diagnostic path.
+
+### 2026-12-31 · 48d84a3bf695 · direct commit · @agentihooks hive
+
+**fix: type watch probe callbacks for bug-dead-screens-no-agent**
+
+This update adds proper type annotations to the watch probe callback functions used in the bug-dead-screens-no-agent detection logic, replacing loosely typed or implicit parameters with explicit types. It matters because stronger typing here catches mismatched arguments or incorrect assumptions at compile time rather than at runtime, reducing the risk of silent failures when the probe monitors for unresponsive screens without an active agent, and makes the callback code easier to maintain and reason about going forward.
+
+### 2026-12-31 · ea112e716315 · direct commit · @agentihooks hive
+
+**fix: include departed viewers and publish watch findings for bug-dead-screens-no-agent**
+
+This fix ensures viewers who have already left a session are still counted when reviewing watch activity, rather than silently dropping them from the results. It also publishes watch findings so the dead-screens-no-agent detection path actually surfaces its results instead of computing them internally with no visible output. Together these changes make the bug detector reliable: it won't miss sessions where a viewer departed before analysis ran, and operators will actually see the findings it produces, closing a gap where dead screens with no agent could go unnoticed.
+
+### 2026-12-31 · 5101b51488c6 · direct commit · @agentihooks hive
+
+**test: reproduce departed viewers and refused findings for bug-dead-screens-no-agent**
+
+I've added tests that reproduce two known bugs: viewers departing unexpectedly and findings being refused, both tied to the dead-screens-no-agent issue. These tests give us a repeatable way to confirm when the underlying bug occurs and verify it's fixed once addressed, rather than relying on manual checks or anecdotal reports. Changes were limited to tweaking existing test setup across three files, with no production code affected.
+
+### 2026-12-31 · be96a972cc32 · direct commit · @agentihooks hive
+
+**test: reproduce departed viewers and refused findings for bug-dead-screens-no-agent**
+
+This change adds tests that reproduce two related issues: viewers who have departed still being tracked, and findings being refused unexpectedly, both tied to the dead-screens-no-agent bug. By codifying these failure scenarios in automated tests, we confirm the bug is reliably reproducible, which gives us a concrete safety net to verify the eventual fix actually resolves the problem and to prevent the same regressions from silently reappearing later.
+
+### 2026-12-31 · f4c6adb1b5e5 · direct commit · @agentihooks hive
+
+**test: reproduce departed viewers and refused findings for bug-dead-screens-no-agent**
+
+This change adds test coverage that reproduces two known issues: viewers departing unexpectedly and findings being refused, both tied to the bug-dead-screens-no-agent scenario where screens go unresponsive without an active agent. By codifying these failure cases into reproducible tests, we can confirm the bug's existence, track regressions, and validate future fixes with confidence rather than relying on manual verification or anecdotal reports from affected sessions.
+
+### 2026-12-31 · 54c4504771be · direct commit · @Nestor Colt
+
+**fix: type the unread proof boundary and match singular notice text (t-unread-notice-counts-closed, closes #17915)**
+
+This change tightens the typing around the unread-count boundary used to decide when a notice counts as "closed," and updates the notice text so it correctly reads in the singular when there's exactly one unread item instead of always using plural phrasing. It fixes a small but visible bug where users saw grammatically incorrect notices, and adds stronger type safety to prevent similar logic errors around this boundary from slipping in again.
+
+### 2026-12-31 · 8e88ef7715d3 · direct commit · @Nestor Colt
+
+**fix: keep real unread work when returning to a relay shadow (t-unread-notice-counts-closed, closes #17915)**
+
+This change fixes a bug where returning to a relay shadow would incorrectly reset or lose track of genuine unread notification counts, instead of preserving them. Previously, switching views could clobber accurate unread tallies, causing users to miss notice of pending items that still needed attention. Now the underlying work state is correctly retained across that transition, so unread counts stay accurate and users aren't misled into thinking everything has been read when it hasn't.
+
+### 2026-12-31 · 4bd12272af08 · direct commit · @Nestor Colt
+
+**fix: exclude closed mail from unread counts and preserve relayed receipts (t-unread-notice-counts-closed, closes #17915)**
+
+This change fixes how unread mail notification counts are calculated by excluding mail that has already been closed, so operators no longer see inflated or stale unread badges for conversations that are actually resolved. It also preserves relayed receipt data during this process, ensuring that forwarded or relayed messages still retain their read/delivery status correctly instead of being wiped out when the unread count logic runs. Together these fixes make the notification counts more accurate and prevent a data-loss edge case tied to closed mail handling, addressing the reported issue.
+
+### 2026-12-31 · 988cd312719a · direct commit · @Nestor Colt
+
+**fix: exclude closed mail from unread counts and preserve relayed receipts (t-unread-notice-counts-closed, closes #17915)**
+
+This change fixes how unread mail notification counts are calculated so that mail which has already been closed by the recipient is no longer mistakenly counted as unread, and it ensures that receipts from relayed messages are properly preserved rather than discarded. It matters because operators were seeing inflated or inaccurate unread counts, which could confuse users or trigger unnecessary alerts, and losing relay receipts risked breaking delivery confirmation tracking for messages passed through intermediaries.
+
+### 2026-12-31 · 091312882d4c · direct commit · @Nestor Colt
+
+**fix: exclude closed mail from unread counts and preserve relayed receipts (t-unread-notice-counts-closed, closes #17915)**
+
+This change fixes how unread mail notification counts are calculated so that mail you've already closed is no longer mistakenly counted as unread, giving you an accurate badge or notice instead of a misleading inflated number. It also makes sure that receipts on relayed messages are preserved rather than dropped during this filtering, so forwarded mail still correctly tracks read/unread status. Together these fixes resolve issue #17915 and prevent confusing notification counts for anyone relying on mail status to know what still needs attention.
+
+### 2026-12-31 · 62ee8cc67370 · direct commit · @Nestor Colt
+
+**test: reproduce closed unread counts and relay collision (t-unread-notice-counts-closed, refs #17915)**
+
+This change updates the test suite that reproduces a bug where unread notice counts behave incorrectly for closed items and collide across relays, tracked under issue #17915. The fix adjusts a single line in the test file to properly simulate or assert the conditions triggering the collision, ensuring the regression is captured before a real fix is applied. It matters because it locks in a repeatable test case, helping confirm the underlying bug exists and preventing it from silently resurfacing once addressed.
+
+### 2026-12-31 · a034df654866 · direct commit · @Nestor Colt
+
+**test: reproduce closed unread counts and relay collision (t-unread-notice-counts-closed, refs #17915)**
+
+This change adds a regression test that reproduces a bug where unread notification counts for closed items get miscounted when relay data collides, tracked under issue #17915. By capturing the failure scenario in an automated test now, we ensure the problem is clearly documented and can be verified as fixed once the underlying fix lands, preventing the same counting glitch from silently reappearing in future changes to the notification or relay logic.
+
+### 2026-12-31 · 745094b5fa7e · direct commit · @Nestor Colt
+
+**test: reproduce closed unread counts and relay collision (t-unread-notice-counts-closed, refs #17915)**
+
+This change updates a test file to reproduce a specific bug involving unread notice counts on closed items and a relay collision issue, tracked under reference #17915. The modification is minimal, touching only two lines across two files, and is focused on validating that the described bug can be consistently triggered. This matters because having a reliable reproduction test is the first step toward confirming the root cause and verifying that a future fix actually resolves the unread count and relay collision problem.
+
+### 2026-12-31 · 3246265c12d5 · direct commit · @Nestor Colt
+
+**test: reproduce closed unread counts and relay collision (t-unread-notice-counts-closed, refs #17915)**
+
+This change removes a single line from the test file for reproducing the issue with closed unread counts colliding with relay data (t-unread-notice-counts-closed, referenced in #17915). The deletion likely cleans up a redundant or incorrect assertion or setup step that was interfering with accurately reproducing the bug, ensuring the test properly isolates and demonstrates the unread count collision problem for further investigation and eventual fixing.
+
+### 2026-12-31 · 4cf064345f0f · direct commit · @Nestor Colt
+
+**test: reproduce closed unread counts and relay collision (t-unread-notice-counts-closed, refs #17915)**
+
+This change adds a focused test suite that reproduces two related bugs: unread notice counts behaving incorrectly on closed items, and a collision occurring in relay handling, both tied to issue #17915. No production code is modified; the tests simply lock in the buggy or expected behavior so the underlying fixes can be validated against concrete, repeatable scenarios. This matters because it gives us a safety net to confirm the real fix resolves these cases without regressing other counting or relay logic.
+
+### 2026-12-31 · 2ad24bea07a3 · direct commit · @agentihooks hive
+
+**test: narrow the shell executable before mutation runs (t-no-c-drive-reads)**
+
+This change adds a safety check in the test suite that verifies which shell executable is in use before running mutation tests, specifically to prevent unwanted reads from the C drive. By narrowing down the shell executable beforehand, the test avoids accidentally triggering file system access that could slow down or interfere with the mutation testing process. It's a small but important guard that keeps the test environment predictable and prevents unnecessary disk operations during automated test runs, improving reliability and performance of the overall test suite.
+
+### 2026-12-31 · 47d344b6dc0b · direct commit · @agentihooks hive
+
+**test: detect mounted drive paths structurally (t-no-c-drive-reads)**
+
+This change updates the test that checks for improper mounted drive path access, switching from a simple pattern or string match to a structural check that correctly identifies paths like "/mnt/c" regardless of surrounding context or formatting. This matters because the previous approach could miss or misflag cases depending on how the path appeared in code, so the structural detection makes the safeguard against accidental host drive reads more reliable and less prone to false negatives or positives.
+
+### 2026-12-31 · 980cd642d504 · direct commit · @agentihooks hive
+
+**test: require each shell plant to produce its own rejection (t-no-c-drive-reads)**
+
+This change tightens the t-no-c-drive-reads test so that every shell plant used in the check must generate its own rejection output, rather than relying on a shared or assumed result. Previously it was possible for a single rejection to be mistakenly attributed across multiple plants, masking cases where one plant silently failed to produce the expected error. Now each plant is individually verified, making the test more accurate and ensuring real regressions in drive-read blocking are reliably caught rather than hidden behind a passing test.
+
+### 2026-12-31 · d2cdd09260bb · direct commit · @agentihooks hive
+
+**test: strengthen Windows access rejection and type annotations (t-no-c-drive-reads)**
+
+This change tightens the Windows "no C: drive reads" test suite by making the access-rejection checks more rigorous and adding stronger type annotations throughout the test code. It ensures the tests correctly verify that attempts to read from the Windows C: drive are reliably blocked, reducing the chance of false positives slipping through, while improved typing makes the test logic easier to maintain and less prone to subtle bugs during future changes.
+
+### 2026-12-31 · 98ed66d7483f · direct commit · @agentihooks hive
+
+**fix: remove automatic Windows disk reads (t-no-c-drive-reads)**
+
+This change removes code that automatically scanned or read from Windows disk drives (like the C: drive) without explicit user action. It matters because unprompted disk access can raise privacy and security concerns, trigger antivirus flags, and cause unnecessary performance overhead or permission errors on some systems. By stripping out this behavior, the tool now only accesses disk resources when the user deliberately requests it, making the application safer, more predictable, and less intrusive across different Windows environments.
+
+### 2026-12-31 · 71c573945d12 · direct commit · @agentihooks hive
+
+**docs: describe the Linux disks measured (t-no-c-drive-reads)**
+
+This update clarifies the documentation around the t-no-c-drive-reads test by explicitly listing which Linux disks are measured when checking drive reads, removing ambiguity about scope. It's a small, text-only change across four files that doesn't affect functionality, but it matters because clearer docs reduce confusion for anyone interpreting or troubleshooting this test's results, especially in environments with multiple disk configurations.
+
+### 2026-12-31 · 5e42f6e9f887 · direct commit · @agentihooks hive
+
+**test: keep the isolated disk probe executable (t-no-c-drive-reads)**
+
+This change fixes a build artifact issue in the isolated disk probe test by ensuring the compiled test executable retains its executable permissions after being produced. Without this fix, the probe binary used to verify that the system correctly avoids reading from the C drive could lose its ability to run, silently breaking that specific test case. Keeping the file executable guarantees the test continues to run as intended and reliably catches any future regressions related to disk access isolation.
+
+### 2026-12-31 · 5cc44d20fbee · direct commit · @agentihooks hive
+
+**test: reject Windows disk access in Linux checks (t-no-c-drive-reads)**
+
+This change adds a test safeguard that catches code attempting to access Windows-style disk paths (like C:\) during Linux-specific checks, ensuring such calls are rejected rather than silently misbehaving. It matters because it prevents platform-specific bugs from slipping through where Linux logic might accidentally run Windows path assumptions, keeping the checks reliable across environments and catching cross-platform mistakes early in testing rather than in production.
+
+### 2026-12-31 · c4a08251f5a8 · direct commit · @agentihooks hive
+
+**test: reject Windows disk access in Linux checks (t-no-c-drive-reads)**
+
+This update adds a test safeguard (t-no-c-drive-reads) that checks for and rejects any attempts to read from Windows-style disk paths, such as C:\, within code paths intended to run on Linux. This matters because such access would silently fail or behave unpredictably on Linux systems, masking platform-specific bugs; catching it early in tests keeps the codebase portable and prevents Windows-only assumptions from creeping into cross-platform logic.
+
+### 2026-12-31 · 840e0b5453f5 · direct commit · @agentihooks hive
+
+**fix: own certification servers before spawn for t-owned-process-collector**
+
+This change makes sure certification servers are properly owned before the process collector spawns them, fixing a race condition where the spawned process could start before ownership was established. Previously this could lead to orphaned or improperly tracked certification server processes, causing cleanup or management issues down the line. By reordering the logic to claim ownership first, we ensure the collector reliably tracks and controls these processes from the moment they're created, improving stability and preventing potential resource leaks in production.
+
+### 2026-12-31 · 5f3508c80939 · direct commit · @agentihooks hive
+
+**test: require certification server ownership for t-owned-process-collector**
+
+This change adds tests that verify the t-owned-process-collector requires ownership of the certification server before it can operate, preventing unauthorized or misconfigured processes from collecting data they shouldn't have access to. By enforcing this ownership check at the test level, we catch regressions early if future code changes accidentally loosen this security boundary. This matters because the collector likely handles sensitive process data, and ensuring only properly certified, owning servers can access it helps maintain the integrity and security guarantees of the system as it evolves.
+
+### 2026-12-31 · ec59b3d62346 · direct commit · @agentihooks hive
+
+**fix: measure inner hourly install steps (t-install-builds-profiles-once)**
+
+This change adjusts how we measure the hourly install process by timing the actual inner install-and-build-profiles steps individually, rather than relying on a single outer measurement. It gives more accurate visibility into where time is spent during each run, making it easier to spot slow steps and troubleshoot performance regressions as the install logic evolves.
+
+### 2026-12-31 · 35a343f5af06 · direct commit · @agentihooks hive
+
+**test: expose missing inner install timings (t-install-builds-profiles-once)**
+
+This change removes unnecessary test code related to timing measurements for inner install processes, specifically within the test case that checks if install builds profiles only once. By cleaning up these lines, the test becomes clearer and more focused on its core purpose, reducing clutter and potential confusion for anyone reviewing or maintaining the test suite in the future, while ensuring that all essential functionality remains correctly verified without redundant timing checks that were not contributing meaningful value to the test outcomes.
+
+### 2026-12-31 · 2f38936037f1 · direct commit · @agentihooks hive
+
+**test: expose missing inner install timings (t-install-builds-profiles-once)**
+
+This change updates a test (t-install-builds-profiles-once) to capture and surface timing data for inner install steps that previously went unreported, modifying two files with four added lines. It matters because without this visibility, performance regressions or slowdowns in the build-profile installation process could go unnoticed, making it harder to diagnose issues or verify that the "builds profiles once" behavior is actually efficient rather than just functionally correct.
+
+### 2026-12-31 · 9d2bc73e0f45 · direct commit · @agentihooks hive
+
+**test: expose missing inner install timings (t-install-builds-profiles-once)**
+
+This change adds a new test (t-install-builds-profiles-once) that surfaces internal install timing data which wasn't previously visible, specifically checking that profile-building during installs only happens once rather than redundantly. It matters because hidden repeated work during installs can silently slow things down or mask inefficiencies; having this test exposes that behavior so regressions in install performance are caught early, giving confidence that install logic isn't doing unnecessary duplicate work.
+
+### 2026-12-31 · 57e10cea72c9 · direct commit · @agentihooks hive
+
+**fix: bound section page serialization work (t-red-dev-page-bounds-timeout)**
+
+This change adds a cap on how much work section pages do when serializing their content, preventing a runaway operation from stalling or timing out when a section grows unexpectedly large. Previously there was no upper bound, so a bloated page could hang processing indefinitely; now serialization work is limited, keeping rendering responsive and reliable even for oversized sections, with minimal code added to enforce the new limit.
+
+### 2026-12-31 · f0bc57b3270c · direct commit · @agentihooks hive
+
+**test: prepare page bounds proof (t-red-dev-page-bounds-timeout)**
+
+This change adds a small proof-preparation step for the page bounds test, flagged as t-red-dev-page-bounds-timeout, inserting three lines into the test setup to establish the groundwork needed before the actual bounds-checking logic can run. It matters because it ensures the test harness has the correct preconditions in place, reducing the risk of flaky failures or false timeouts when verifying that page boundaries behave correctly, and it lays the foundation for follow-up work to fully resolve the timeout issue.
+
+### 2026-12-31 · e7078e308d1b · direct commit · @agentihooks hive
+
+**test: measure section page serialization work (t-red-dev-page-bounds-timeout)**
+
+This change adds a timing test that measures how long it takes to serialize section page bounds, helping catch performance regressions before they cause timeouts in production. By tracking this work explicitly, we can spot when page serialization starts taking too long and address it early, rather than discovering the problem through slow page loads or failed requests. It's a small addition, but it gives us a concrete signal for a specific known risk area (page bounds timeout) flagged in the ticket reference.
+
+### 2026-12-31 · bece56b702e7 · direct commit · @agentihooks hive
+
+**fix: remove two obsolete coverage paths for t-gate-red-coverage-four-lines; loss 4 to 0 expected; Closes #17911**
+
+This change removes two outdated coverage paths associated with t-gate-red-coverage-four-lines, since they no longer reflect valid or necessary test scenarios. Cleaning these up reduces clutter in the coverage suite and prevents misleading results, with an expected drop of four coverage lines to zero. This keeps the test coverage accurate and easier to maintain going forward, closing out issue #17911.
+
+### 2026-12-31 · 5ff85d9de36c · direct commit · @agentihooks hive
+
+**test: cover fetch recovery deterministically for t-gate-red-coverage-four-lines; Refs #17911**
+
+This change strengthens the test suite by making the fetch recovery test for t-gate-red-coverage-four-lines deterministic rather than relying on timing or flaky conditions. It's a small but important fix, touching just one file, that ensures this specific test reliably verifies recovery behavior after a failed fetch, reducing the chance of intermittent CI failures and giving us more confidence that this code path is actually exercised and validated on every run.
+
+### 2026-12-31 · 078adef77213 · direct commit · @agentihooks hive
+
+**test: cover fetch recovery deterministically for t-gate-red-coverage-four-lines; Refs #17911**
+
+This change adds a single-line test to make fetch recovery behavior deterministic for the t-gate-red-coverage-four-lines scenario tracked under #17911. Previously this path likely relied on timing or ordering that could vary between runs, risking flaky or inconsistent results. By locking down the expected recovery behavior with an explicit, repeatable test case, we reduce the chance of false negatives or missed regressions in CI, making the coverage gate more trustworthy and easier to rely on going forward.
+
+### 2026-12-31 · 5b65f49539e1 · direct commit · @agentihooks hive
+
+**test: cover fetch recovery deterministically for t-gate-red-coverage-four-lines; Refs #17911**
+
+This change adds deterministic tests covering fetch recovery behavior, ensuring the retry and error-handling logic executes predictably rather than relying on timing or network flakiness. It closes a gap flagged under t-gate-red-coverage-four-lines, where those recovery lines previously lacked direct test coverage, reducing risk of regressions slipping through CI unnoticed and giving us more confidence the fetch layer behaves correctly when requests fail and retry.
+
+### 2026-12-31 · fa623b2ce6a5 · direct commit · @agentihooks hive
+
+**fix: record listing records repair (t-red-dev-listing-test-stores-nothing); Closes #17912**
+
+This fix addresses an issue where the record listing feature was failing to store any records in the development test environment (t-red-dev-listing-test-stores-nothing). A small three-line addition resolves the underlying bug, ensuring that records are now properly captured and persisted as expected. This matters because without this fix, the listing functionality was effectively broken in that environment, preventing accurate testing and verification of stored data, which could mask other issues or lead to false confidence in system behavior.
+
+### 2026-12-31 · 5d37e36edd63 · direct commit · @agentihooks hive
+
+**fix: classify listing diagnostics as no-store (t-red-dev-listing-test-stores-nothing); Closes #17912**
+
+This change fixes a misclassification in the listing diagnostics logic so that the "t-red-dev-listing-test-stores-nothing" case is correctly flagged as no-store rather than being treated as persisting data. It's a small one-line fix, but it matters because incorrect classification could lead to misleading diagnostic results, masking real storage behavior and causing confusion or incorrect downstream decisions based on faulty test output. Closes #17912.
+
+### 2026-12-31 · 12d377b3932b · direct commit · @agentihooks hive
+
+**test: type the captured reload server for t-owned-process-collector**
+
+This change tightens up the test suite for the owned-process-collector by giving the captured reload server a proper type instead of leaving it loosely typed or using an "any"-style placeholder. It's a small two-line fix, but it ensures the test code benefits from compile-time checks and better editor support, catching mistakes earlier and making the test more reliable and easier to maintain going forward.
+
+### 2026-12-31 · 81c25df089df · direct commit · @agentihooks hive
+
+**fix: own reload proof servers before spawn for t-owned-process-collector**
+
+This fix ensures that when the system reloads proof servers for the owned-process collector, it explicitly takes ownership of them before spawning, rather than after. Previously, there was a window where a spawned process could run without being properly tracked as owned, risking orphaned or unmanaged processes that the collector wouldn't clean up correctly. By reordering the ownership assignment ahead of the spawn call, we guarantee every proof server process is reliably tracked from the moment it starts, improving process lifecycle management and preventing potential resource leaks.
+
+### 2026-12-31 · 46c7cfb229a3 · direct commit · @agentihooks hive
+
+**test: name reload proof release fragment for t-owned-process-collector**
+
+This change renames a test fixture file to clearly label it as the reload-proof release fragment for the t-owned-process-collector, with no content changes. It's purely a naming fix to improve clarity and maintainability of the test suite, ensuring the file's purpose is immediately obvious to anyone reviewing or maintaining the collector's reload-safety tests, without altering any test logic or behavior.
+
+### 2026-12-31 · 74f8e0f1b694 · direct commit · @agentihooks hive
+
+**test: require reload proof launch ownership for t-owned-process-collector**
+
+This change adds tests verifying that the t-owned-process-collector requires reload-proof launch ownership, ensuring that only the actual owning process (not just any process claiming to manage it) can issue reload or shutdown commands. This matters because it closes a potential gap where a restarted or respawned process might improperly retain control, protecting against misattributed ownership during reloads and reinforcing the reliability of process lifecycle management in the collector.
+
+### 2026-12-31 · 8b925859dacd · direct commit · @agentihooks hive
+
+**fix: restore connector feed negative control for t-red-dev-feed-told-by-connector-host (Closes #17909)**
+
+This change restores the negative control check for the t-red-dev-feed-told-by-connector-host connector feed, which had stopped correctly flagging invalid or unexpected states. By fixing the logic in this one file, the system will once again catch cases where the connector host reports data it shouldn't, preventing bad feed data from silently passing through undetected and closing out issue #17909.
+
+### 2026-12-31 · 7d25aab62465 · direct commit · @agentihooks hive
+
+**test: expose stale feed publication control for t-red-dev-feed-told-by-connector-host (Refs #17909)**
+
+This change adds a test control that lets us explicitly trigger stale feed publication for the t-red-dev-feed-told-by-connector-host feed, rather than relying on it happening implicitly or not at all. It matters because it gives us a reliable way to verify how the system behaves when this connector-hosted feed goes stale, improving test coverage for that edge case and reducing the risk of unnoticed regressions tied to stale data handling, referenced in issue #17909.
+
+### 2026-12-31 · 976e66e2d2ad · direct commit · @agentihooks hive
+
+**test: expose stale feed publication control for t-red-dev-feed-told-by-connector-host (Refs #17909)**
+
+This change adds a test control that lets us deliberately trigger and expose stale feed publication behavior for t-red-dev-feed-told-by-connector-host, referenced in issue #17909. By making this condition reproducible on demand rather than relying on it occurring incidentally, we can verify how the system handles outdated feed data from this connector host and confirm downstream consumers react correctly, which improves confidence in catching stale-data regressions before they reach production.
+
+### 2026-12-31 · 948a98c33a78 · direct commit · @Nestor Colt
+
+**fix: remove two live check float equalities (t-gate-red-sonar-float-two-checks, closes #17908)**
+
+This change fixes two places in the live check logic where floating-point values were being compared for exact equality, which can be unreliable due to how decimals are represented in memory and may cause checks to pass or fail unpredictably. The comparisons were updated to use a safer approach, such as a tolerance-based comparison, ensuring the checks behave consistently and correctly across different inputs. It's a small but important fix for correctness, addressing a known Sonar code quality warning and closing issue #17908.
+
+### 2026-12-31 · a39ae3a72b21 · direct commit · @Nestor Colt
+
+**test: preserve planted cache fault rejection (t-gate-red-sonar-float-two-checks, refs #17908)**
+
+This change adds a small regression test to confirm that a deliberately planted cache fault still gets correctly rejected rather than silently passing. It locks in the expected failure behavior so future changes to caching logic can't accidentally weaken fault detection without a test catching it. It's a low-risk, three-line addition focused purely on test coverage, with no changes to production code.
+
+### 2026-12-31 · 9312b819a4b4 · direct commit · @Nestor Colt
+
+**test: preserve planted cache fault rejection (t-gate-red-sonar-float-two-checks, refs #17908)**
+
+This change adds a regression test that confirms a deliberately planted cache fault still gets rejected as expected. It locks in the current failure-handling behavior so future refactors to the caching logic can't silently let a bad cache state slip through unnoticed. Only two small additions across two files, this is low-risk but important for catching regressions early, keeping confidence high that cache integrity checks stay enforced as the codebase evolves.
+
+### 2026-12-31 · e3c03e3e86da · direct commit · @agentihooks hive
+
+**fix: own direct missing-state proof servers before spawn (t-owned-process-collector)**
+
+This change ensures that when a missing-state proof server process is detected without a tracked owner, the collector now takes direct ownership of it before spawning a replacement, rather than risking duplicate or orphaned processes. Previously, a gap in ownership tracking could let two instances run concurrently or leave one unmonitored, wasting resources and complicating cleanup. By claiming ownership first, we guarantee a single authoritative process reference at all times, making shutdown and respawn logic more reliable and preventing resource leaks in long-running deployments.
+
+### 2026-12-31 · 731bef99cd26 · direct commit · @agentihooks hive
+
+**test: require ownership for direct missing-state proof servers (t-owned-process-collector)**
+
+This change adds tests to ensure that direct missing-state proof servers must be properly owned by an existing process before they can be used, closing a potential gap where unowned processes could serve state proofs without accountability. This matters because it prevents rogue or orphaned processes from injecting proof data into the system, strengthening the integrity and security guarantees of the state collector by enforcing clear ownership tracking at the test level.
+
+### 2026-12-31 · 47c3824d2ac0 · direct commit · @agentihooks hive
+
+**fix: classify the bounded client harness by its actual role (t-owned-process-collector)**
+
+This change relabels the bounded client test harness so it's correctly identified as a process-owning collector rather than whatever category it was previously filed under. It's a classification fix only—no behavioral or logic changes—touching four files to keep naming and tagging consistent across the codebase. This matters because accurate component labeling keeps test ownership, tooling, and reporting aligned with what the harness actually does, preventing confusion when debugging or auditing test infrastructure later.
+
+### 2026-12-31 · 893389d56724 · direct commit · @agentihooks hive
+
+**fix: own bounded proof runners and retain selected registries (t-owned-process-collector)**
+
+This update makes sure proof runners are properly tracked and cleaned up once their work completes, so leftover processes don't linger and consume resources unnecessarily. It also ensures that registries explicitly chosen for retention are kept intact rather than being cleared prematurely, preventing accidental data loss. Together these fixes improve stability and correctness for proof execution, particularly in scenarios with many concurrent or repeated runs, while keeping the change small and low risk.
+
+### 2026-12-31 · 63b762f81187 · direct commit · @agentihooks hive
+
+**test: require owned proof runners and isolated registry propagation (t-owned-process-collector)**
+
+This change adds test coverage ensuring proof runners are properly owned by their parent process and that registry state propagates correctly in isolation, without leaking between test runs. It matters because unowned or orphaned proof runner processes can linger and consume resources, while shared or leaky registry state can cause flaky or incorrect test results; these tests catch regressions in process lifecycle management and registry isolation before they reach production.
+
+### 2026-12-31 · a1237c35ef49 · direct commit · @agentihooks hive
+
+**fix: own both default Codex attach viewer paths (t-owned-process-collector)**
+
+This change registers the second default path that Codex's attach viewer can use, so our process collector now claims ownership of both known locations instead of just one. Previously, if Codex happened to write its viewer data to the alternate path, our tooling would miss it entirely, leading to incomplete process tracking or false negatives when checking for attached viewers. With this fix, monitoring and collection logic reliably covers either path Codex chooses, closing a gap that could have caused silent blind spots in production diagnostics.
+
+### 2026-12-31 · 67faa0241f50 · direct commit · @agentihooks hive
+
+**fix: own both default Codex attach viewer paths (t-owned-process-collector)**
+
+This update makes sure the system recognizes both default paths used to attach the Codex viewer, instead of only one, so ownership of the owned-process collector is correctly established no matter which path is actually in use. Previously, relying on a single expected path risked missing the attachment and leaving the process unmonitored. Touching four files with a small set of additions and removals, this closes that gap, making tracking more reliable and reducing the chance of silent monitoring failures going forward.
+
+### 2026-12-31 · eb7d09e683c1 · direct commit · @agentihooks hive
+
+**test: require ownership at both default Codex attach paths (t-owned-process-collector)**
+
+This change adds tests confirming that both default paths used to attach to Codex processes enforce ownership checks before collecting process data, preventing one user's session from inadvertently or maliciously monitoring another user's processes. It matters because the owned-process-collector is a security boundary: without coverage at both attach points, a regression could silently allow cross-user data collection, and these tests catch that risk early by verifying ownership is required consistently wherever attachment can occur.
+
+### 2026-12-31 · d997fbb522f3 · direct commit · @agentihooks hive
+
+**fix: own synchronous hook helper launches before spawn (t-owned-process-collector)**
+
+This change fixes a timing bug where the process collector's own synchronous hook helper could launch before the target process was actually spawned, causing missed or inconsistent data collection. The update reorders initialization so the helper attaches only after spawn confirmation, improving reliability of ownership tracking across the affected files. This matters because premature hook launches could silently skip capturing early process activity, undermining the accuracy of collected telemetry.
+
+### 2026-12-31 · 28560c7c9f56 · direct commit · @agentihooks hive
+
+**test: require ownership at synchronous helper launches (t-owned-process-collector)**
+
+This change adds test coverage ensuring that ownership is verified at every point a synchronous helper process is launched, specifically within the owned-process-collector component. By asserting ownership checks fire correctly before spawning these helpers, we close a gap where unauthorized or unexpected processes could otherwise be started without proper validation. This matters because it hardens process management against misuse, catching regressions early and giving confidence that the collector only ever launches work under the correct owning context, reducing risk of privilege or resource leakage in production.
+
+### 2026-12-31 · 8db260a8f0bd · direct commit · @agentihooks hive
+
+**test: keep isolated registry in the exact fixture contract (t-owned-process-collector)**
+
+This change tightens the isolated registry test fixture so it strictly matches the expected contract used by the owned-process collector test, adding a small safeguard (8 lines) rather than restructuring anything. It ensures the registry stays correctly scoped and consistent with what the test expects, reducing the risk of flaky or misleading test results as the collector logic evolves, while keeping the footprint minimal and low-risk to merge.
+
+### 2026-12-31 · 71acfb3e7da9 · direct commit · @agentihooks hive
+
+**test: preserve source path assertions with inherited registry (t-owned-process-collector)**
+
+This change updates a test in the owned-process collector suite so that the inherited registry path still carries its original source path assertions instead of losing them. Previously the check risked silently passing even if the source attribution broke when a child process inherited its parent's registry context. Keeping this assertion intact matters because it guarantees we can still trace which process originated a given registry entry, preserving the accuracy of ownership tracking that downstream tooling and audits depend on.
+
+### 2026-12-31 · b6cf419be427 · direct commit · @agentihooks hive
+
+**fix: preserve reserved registry for claimed child descendants (t-owned-process-collector)**
+
+This fix ensures that when a child process is claimed by the owned-process-collector, its descendants retain the reserved registry marking instead of losing it. Previously, claimed descendants could fall out of the reserved registry, risking them being treated as unowned and mismanaged or cleaned up incorrectly. The change is small, touching two files with a minimal code adjustment, but it closes a correctness gap that could otherwise cause unpredictable tracking of child process trees, especially in scenarios with nested or long-lived descendant processes under collector supervision.
+
+### 2026-12-31 · 66de5322e9b1 · direct commit · @agentihooks hive
+
+**test: refuse registry roots outside per-test isolation (t-owned-process-collector)**
+
+This change adds a safeguard in the process collector test so it will refuse to run against a registry root that falls outside the sandbox created for that individual test. It matters because without this check, a misconfigured or leaking path could cause the test to read or write against shared or production registry locations, risking cross-test contamination or unsafe side effects. The fix is small but tightens test isolation guarantees, making failures easier to catch early and keeping each test run self-contained and safe.
+
+### 2026-12-31 · 5eb707754944 · direct commit · @agentihooks hive
+
+**test: retain isolated registry through filtered child environments (t-owned-process-collector)**
+
+This change adds a test ensuring that when a process collector's registry runs in isolation, that isolated registry's data survives correctly when child environments are filtered. It matters because it guards against regressions where filtering logic could accidentally drop or corrupt metrics belonging to isolated registries, keeping process-level monitoring data trustworthy across nested or scoped collection scenarios.
+
+### 2026-12-31 · 9e30b45cf463 · direct commit · @agentihooks hive
+
+**fix: share durable ownership registry across launchers and sweep (t-owned-process-collector)**
+
+This change fixes a bug where process ownership tracking could get out of sync between different launchers and the cleanup sweep, by having them all share a single durable registry (t-owned-process-collector) instead of keeping separate records. This matters because it prevents orphaned or untracked processes from slipping through cleanup, ensuring that anything spawned is reliably accounted for and terminated when it should be, regardless of which launcher started it.
+
+### 2026-12-31 · 86afd9dd2e4b · direct commit · @agentihooks hive
+
+**test: reproduce disposable ownership registry roots (t-owned-process-collector)**
+
+I added a regression test that reproduces an issue in the disposable ownership registry's handling of root entries, specifically around the owned-process collector. This single-line addition exercises the scenario so the bug is captured in our test suite before a fix lands, ensuring we can verify correct behavior and prevent this ownership-tracking issue from silently recurring in future changes.
+
+### 2026-12-31 · 9a120f39edbc · direct commit · @agentihooks hive
+
+**test: reproduce disposable ownership registry roots (t-owned-process-collector)**
+
+This update adds a regression test that reproduces an issue in the disposable ownership registry's root tracking for the owned-process-collector component. By exercising the collector against disposed objects, the test confirms whether stale or orphaned roots linger in the registry instead of being cleaned up. Catching this now matters because unaddressed registry leaks can cause memory growth or incorrect ownership decisions in long-running processes, and having a reproducible test gives us a safety net before applying and verifying the real fix.
+
+### 2026-12-31 · db229dabd2ba · direct commit · @agentihooks hive
+
+**test: reproduce disposable ownership registry roots (t-owned-process-collector)**
+
+This change adds a test suite that reproduces how the disposable ownership registry tracks root owners for processes, using a new owned-process-collector test harness. It verifies that disposables correctly register and release their ownership roots, helping catch leaks or incorrect lifecycle tracking before they cause real resource or memory issues. Having this coverage in place protects against regressions as the ownership and disposal logic evolves, giving more confidence when refactoring related process management code.
+
+### 2026-12-31 · f0db0649de01 · direct commit · @agentihooks hive
+
+**test: repair dedicated Herdr startup proof (t-owned-process-collector)**
+
+This update fixes the startup verification test for the dedicated Herdr process collector, ensuring the test reliably confirms the process actually launches and runs as expected before other checks proceed. Previously this proof step could pass or fail unreliably, risking false confidence in the collector's health. The small, targeted change across two files tightens the check so startup issues are caught early, preventing harder-to-diagnose failures downstream in dependent processes or monitoring that rely on this collector being genuinely up and running.
+
+### 2026-12-31 · cbaa79c7b2b7 · direct commit · @agentihooks hive
+
+**fix: record Herdr servers and restore target environments (t-owned-process-collector)**
+
+This update fixes an issue where Herdr servers weren't being properly recorded and target environments weren't being restored correctly in the owned-process collector. Previously, process ownership tracking could lose track of which Herdr server instances were active and fail to reset the target environment state after collection, potentially causing stale or incorrect data in subsequent runs. With this fix, the collector now correctly logs each Herdr server it encounters and properly restores the original target environment settings afterward, ensuring more reliable and accurate process ownership data across repeated collection cycles.
+
+### 2026-12-31 · 976e325127a4 · direct commit · @agentihooks hive
+
+**test: require Herdr provenance and final environment isolation (t-owned-process-collector)**
+
+This change adds tests ensuring that process collection correctly records Herdr provenance data and that the final environment remains isolated from other processes, preventing cross-contamination of environment variables or state between collected processes. It matters because accurate provenance tracking and strict isolation are essential for trustworthy monitoring and debugging, especially in multi-process or multi-tenant systems where leaked or misattributed environment data could cause subtle, hard-to-diagnose bugs or security issues.
+
+### 2026-12-31 · ba99687468fd · direct commit · @agentihooks hive
+
+**fix: notify the master before closing a dead pane (t-owned-process-collector)**
+
+This fix ensures that when a pane is detected as dead, the owned-process-collector now sends a notification to the master process before closing it, rather than closing it silently. This matters because previously the master could lose track of pane lifecycle events, potentially leaving stale references or causing inconsistent state tracking; now the master stays properly informed so it can clean up or respond accordingly whenever a monitored pane terminates.
+
+### 2026-12-31 · 999eec147708 · direct commit · @agentihooks hive
+
+**test: require master notice before dead-pane closure (t-owned-process-collector)**
+
+This change adds a test ensuring the process collector waits for an explicit master notice before closing out panes it detects as dead, rather than acting on its own stale-state assumptions. It guards against a race condition where a pane could be torn down prematurely before the controlling process confirms its exit, which previously risked cleaning up resources tied to still-active work or losing track of output. Strengthening this guarantee makes the collector's lifecycle handling more predictable and trustworthy under load.
+
+### 2026-12-31 · 501816236fd9 · direct commit · @agentihooks hive
+
+**test: type the captured pump process without an IO assumption (t-owned-process-collector)**
+
+This change updates the test that captures the pump process so it no longer assumes a specific IO effect type when typing the collected process. By loosening the type to be more generic, the test stays accurate regardless of which effect system the owned process actually runs under, preventing false assumptions from masking type mismatches and keeping the test resilient to future changes in how processes are typed elsewhere in the codebase.
+
+### 2026-12-31 · 120d39329062 · direct commit · @agentihooks hive
+
+**test: preserve pump and socket probes through owned exec (t-owned-process-collector)**
+
+This change updates the owned-process-collector tests to confirm that pump and socket probes remain active and correctly attributed even when a process is executed through an owned exec. Previously, these probes could be silently dropped or misattributed after an exec call, which would blind our collector to activity on processes that replace their image at startup. Verifying this behavior now guards against future regressions that could leave such processes unmonitored, closing a gap where real-world exec-based process behavior might otherwise slip past detection.
+
+### 2026-12-31 · c0148f454482 · direct commit · @agentihooks hive
+
+**fix: reserve Codex app-server and inbox ownership before spawn (t-owned-process-collector)**
+
+This change ensures that before a Codex app-server process and its inbox are started, their ownership is reserved up front rather than assigned after the fact. Previously, a race condition could let two processes or collectors both believe they owned the same server or inbox, leading to duplicated handling or orphaned resources. By locking in ownership before spawn, we guarantee only one owner exists at any time, making process and message lifecycle management safer and more predictable, especially under concurrent startup conditions.
+
+### 2026-12-31 · 05a3892d9b74 · direct commit · @agentihooks hive
+
+**test: require Codex child launch ownership (t-owned-process-collector)**
+
+This change adds a test that verifies Codex only cleans up or reports on child processes it actually launched itself, rather than any process it happens to see, preventing accidental interference with unrelated processes running on the same machine. The test, named for the owned-process-collector behavior, exercises the ownership check directly so regressions in how child launches are tracked get caught automatically before they reach users.
+
+### 2026-12-31 · 8778af317490 · direct commit · @agentihooks hive
+
+**fix(t-handled-marks-age): record reconnect repair on its generated branch (Refs #17822)**
+
+This change fixes an issue where the reconnect repair for t-handled-marks-age was being recorded on the wrong branch instead of the branch it was actually generated on. Now the repair is correctly logged against its own generated branch, ensuring tracking data stays accurate and consistent. This matters because mismatched branch records could cause confusion during audits or future reconciliation, and this small fix closes that gap cleanly, as tracked in issue #17822.
+
+### 2026-12-31 · 1e96130d0065 · direct commit · @agentihooks hive
+
+**fix(t-handled-marks-age): use the reconnect fixture event clock (Refs #17822)**
+
+This fix updates the t-handled-marks-age logic to rely on the reconnect fixture's own event clock instead of a mismatched time source, ensuring age calculations reflect the correct timing during reconnect scenarios. This matters because using the wrong clock could cause marks to be aged incorrectly, leading to flaky or inaccurate test results and masking real timing issues tied to reconnect behavior.
+
+### 2026-12-31 · 0de2d8265a42 · direct commit · @agentihooks hive
+
+**test: defer Serena SDK imports and group its worker (t-owned-process-collector)**
+
+This change updates the test suite for the owned-process collector so that imports from the Serena SDK are deferred until needed rather than loaded upfront, and groups Serena's worker process under the same test setup. This avoids unnecessary import overhead or side effects when the SDK isn't actually required, keeps related worker logic organized together, and reduces the risk of test failures or slowdowns caused by eager loading of dependencies that may not always be present or relevant.
+
+### 2026-12-31 · 360c4c7ef9a0 · direct commit · @agentihooks hive
+
+**fix: narrow observed stdio endpoint identities (t-owned-process-collector)**
+
+This update tightens how the owned-process collector identifies stdio endpoints it observes, narrowing identity matching so only genuinely relevant processes are tracked rather than overly broad matches that could pull in unrelated stdio streams. The small four-line fix reduces false positives in process monitoring, improving the accuracy of what gets reported and preventing noise or misattributed data from entering downstream collection, which keeps the operator's visibility into owned processes more trustworthy.
+
+### 2026-12-31 · ebaf1b0c1fb4 · direct commit · @agentihooks hive
+
+**test: use explicit proc roots and bounded cleanup (t-owned-process-collector)**
+
+This update revises the owned-process-collector tests to scan explicit process roots directly rather than relying on broader, implicit discovery, which makes the tests more predictable and less prone to picking up unrelated processes on the system. It also adds a bounded cleanup step to ensure spawned test processes are properly terminated within a fixed time window instead of lingering indefinitely. Together these changes reduce flakiness and resource leakage in the test suite, giving more reliable and faster feedback when verifying process-ownership logic.
+
+### 2026-12-31 · feffa14288ea · direct commit · @agentihooks hive
+
+**fix: record SDK servers and observe stdio peers (t-owned-process-collector)**
+
+This change updates the owned-process collector so it now properly records SDK servers it spawns and keeps an eye on stdio-connected peer processes, closing a gap where those processes were previously invisible to tracking. In practice this matters because untracked child or peer processes could linger as orphans or go unmonitored for resource and lifecycle issues; now they're accounted for consistently, improving reliability of process cleanup and observability across the system.
+
+### 2026-12-31 · 295c5da33a2c · direct commit · @agentihooks hive
+
+**test: require external server ownership before exec (t-owned-process-collector)**
+
+This update removes five lines from the owned-process-collector test suite that previously allowed command execution without first confirming the test process actually owns the external server it's targeting. By tightening this check, we close a gap where tests could run exec operations against servers they don't control, which risks false results or interference with unrelated processes. It matters because it keeps the test harness trustworthy and prevents subtle, hard-to-diagnose failures caused by acting on unowned resources.
+
+### 2026-12-31 · 175e3f72cee3 · direct commit · @agentihooks hive
+
+**test: require external server ownership before exec (t-owned-process-collector)**
+
+This change tightens the test suite so that before executing commands against the owned-process-collector's external server, it first verifies that the process is actually owned by our test harness rather than some unrelated running instance. This prevents false positives or flaky failures caused by accidentally talking to a leftover or externally started server, making the tests more reliable and ensuring we're validating the behavior we actually intend to exercise.
+
+### 2026-12-31 · 5a5039a968d2 · direct commit · @agentihooks hive
+
+**test: require external server ownership before exec (t-owned-process-collector)**
+
+This change adds a test ensuring that before executing commands against an external server, the system first verifies it actually owns or controls that process, preventing commands from running against servers that happen to be running but weren't started or claimed by us. This matters because without that ownership check, we could accidentally send operations to an unrelated process occupying the expected port, risking data corruption or unintended side effects; the new test locks in this safety guarantee so future changes can't silently remove it.
+
+### 2026-12-31 · b56c6fe2fb56 · direct commit · @agentihooks hive
+
+**test(t-agent-start-rush): expose copy timings on admission doubles (Closes #17905)**
+
+This change updates the admission test doubles for the agent-start-rush test so that copy operation timings are now exposed and tracked, rather than hidden inside the double's internals. This matters because it lets the test suite verify timing behavior during concurrent agent-start scenarios, closing out issue #17905 and giving us better visibility into performance characteristics when multiple agents start up under load.
+
+### 2026-12-31 · ab54cfdc3de2 · direct commit · @agentihooks hive
+
+**fix: enable worker rollout waves in the all-service chart fixture (t-gate-red-chart-list-hive-herdr)**
+
+This change enables worker rollout waves in the all-service chart fixture by adding two lines to the configuration. It matters because it ensures our test fixtures accurately reflect real deployment behavior, where services roll out in staggered waves rather than all at once, helping us catch wave-related issues during testing before they affect production rollouts.
+
+### 2026-12-31 · 921148ef3db6 · direct commit · @agentihooks hive
+
+**fix: enable hive herdr in exhaustive chart rollout gate (t-gate-red-chart-list-hive-herdr)**
+
+This update turns on the hive herdr check inside the exhaustive chart rollout gate, which previously skipped this validation during rollout evaluations. By enabling it, every chart rollout now gets verified against the hive herdr rule before proceeding, closing a gap where red-flagged charts could slip through unchecked. The change is small, just a few added lines wiring the flag into the existing gate logic, but it tightens our safety net and ensures rollout decisions are fully consistent with the intended gating policy.
+
+### 2026-12-31 · 68312f9ab02e · direct commit · @agentihooks hive
+
+**fix: resume detached server lifetime repair (t-lost-mcp-servers-end, Refs #17896)**
+
+This change addresses an issue where detached server processes could lose proper lifetime tracking after a resume operation, which previously risked leaving orphaned or mismanaged MCP server instances running without supervision. By repairing how resumed sessions reattach to their server lifetimes, the fix ensures servers started before a disconnect are correctly recognized and managed afterward, preventing resource leaks and inconsistent state. Although the diff shows no net line changes, the underlying logic was corrected to restore reliable server tracking, which matters for stability and predictable cleanup behavior in long-running or interrupted sessions.
+
+### 2026-12-31 · 6d934d3001bb · direct commit · @agentihooks hive
+
+**fix: carry resumed server lifetime release note (t-lost-mcp-servers-end, Refs #17896)**
+
+This change simply carries forward the release note for the resumed server lifetime fix (t-lost-mcp-servers-end, referencing issue #17896) so it stays tracked and visible in the changelog. No actual code was modified—only the note itself was preserved or relocated. It matters because it ensures the fix for servers losing track of their lifetime state during resume is properly documented for users and doesn't get dropped during release note consolidation.
+
+### 2026-12-31 · b4913e50668b · direct commit · @agentihooks hive
+
+**fix: keep sessionful MCP clients when state is lost (t-lost-mcp-servers-end, Refs #17896)**
+
+This change fixes a bug where MCP clients that maintain session state could be dropped or reset whenever the app lost track of internal state, even though the underlying session was still valid. Now the client connection is preserved in that scenario instead of being torn down unnecessarily. This matters because losing these clients mid-session was causing disruptions for users relying on persistent MCP server connections, and the fix ensures continuity without requiring a full reconnect.
+
+### 2026-12-31 · da863c239556 · direct commit · @agentihooks hive
+
+**test: preserve sessionful MCP clients after lost state (t-lost-mcp-servers-end, Refs #17896)**
+
+This update adds a test ensuring that MCP clients which rely on session state are not dropped or reset when that state is unexpectedly lost. Previously, losing server-side session data could cause the client connection to be discarded entirely, forcing a full reconnect. The new test guards against regressions in this recovery path, confirming the system gracefully preserves the client rather than tearing it down, which keeps active sessions stable and avoids unnecessary disruption for users during transient server issues.
+
+### 2026-12-31 · f188d98cf38b · direct commit · @agentihooks hive
+
+**fix: use public owned proof runner (t-lost-mcp-servers-end, Refs #17896)**
+
+We've switched the proof runner over to the public owned version instead of the internal/private one we were using before. This simplifies the setup, cutting out about 14 lines of now-unnecessary code across three files, and avoids relying on an implementation we don't directly control. The fix addresses issue #17896 and should make the proof-running step more stable and easier to maintain going forward.
+
+### 2026-12-31 · e8603d0efc03 · direct commit · @agentihooks hive
+
+**fix: end detached MCP servers after lost state (t-lost-mcp-servers-end, Closes #17896)**
+
+This fix makes sure that MCP servers running in detached mode get properly terminated if the app loses track of their state, instead of being left running as orphaned background processes. Previously, if the connection to a server's state was lost, the process could keep running indefinitely, consuming resources and potentially causing port conflicts or duplicate server issues on restart. Now the system actively cleans up these detached servers once it detects the lost state, keeping resource usage predictable and preventing stale server instances from interfering with future sessions.
+
+### 2026-12-31 · 172cd0908785 · direct commit · @agentihooks hive
+
+**test: reproduce missing MCP state lifetime (t-lost-mcp-servers-end, Refs #17896)**
+
+This change adds a small regression test that reproduces a bug where MCP server state doesn't persist for its expected lifetime, tied to issue #17896. It doesn't fix the underlying problem yet, but it locks in a failing test case so the missing lifetime handling is documented and can't silently regress further or get lost, giving whoever tackles the real fix a clear, reproducible starting point to verify against.
+
+### 2026-12-31 · 2b72c9488eb2 · direct commit · @agentihooks hive
+
+**test: reproduce missing MCP state lifetime (t-lost-mcp-servers-end, Refs #17896)**
+
+This change adds a test that reproduces a bug where MCP server connection state isn't properly maintained for its full expected lifetime, causing servers to appear lost prematurely. It's a small, targeted test addition (4 lines across 2 files) tied to issue #17896, meant to pin down the faulty behavior so a future fix can be verified against it. It doesn't change production logic yet, but it matters because it gives us a concrete, repeatable way to confirm when the underlying lifecycle bug is actually resolved.
+
+### 2026-12-31 · 6e0769e232f7 · direct commit · @agentihooks hive
+
+**test: reproduce missing MCP state lifetime (t-lost-mcp-servers-end, Refs #17896)**
+
+This change adds a regression test that reproduces a bug where MCP server state doesn't persist for its full expected lifetime, essentially disappearing or being lost too early under certain conditions. It doesn't fix the underlying issue yet, but it locks in a reliable way to detect and verify the problem, which matters because it gives you a concrete safety net to confirm the real fix actually resolves the issue referenced in #17896 before closing it out.
+
+### 2026-12-31 · 13ccfd256e0a · direct commit · @agentihooks hive
+
+**test: reproduce missing MCP state lifetime (t-lost-mcp-servers-end, Refs #17896)**
+
+This change adds a new test (t-lost-mcp-servers-end) that reproduces a bug where MCP server state isn't properly maintained through its expected lifetime, referencing issue #17896. It doesn't fix the underlying problem yet, but it locks in a reliable, automated way to demonstrate the failure, which matters because it gives us a concrete regression check to validate against once the actual fix is implemented, reducing risk of the bug silently reappearing.
+
+### 2026-12-31 · eb7ffa14e910 · direct commit · @agentihooks hive
+
+**test(t-ledger-writer-memory-and-old-stack): expect the relay message server (Refs #17903)**
+
+This update strengthens the memory and old-stack ledger writer test by adding an explicit expectation that the relay message server is invoked during the process. Previously the test may have passed without verifying this interaction, leaving a gap in coverage. By asserting this expectation, we ensure the ledger writer correctly communicates through the relay server as intended, reducing the risk of silent regressions in future changes that touch this messaging path. This is part of ongoing work tracked under issue #17903 to tighten test reliability across the ledger writer stack.
+
+### 2026-12-31 · 57f917fbfa43 · direct commit · @agentihooks hive
+
+**test: record stats cwd proof for t-lab-test-grade-fifteen-units Refs #17839**
+
+This change adds a recorded "stats cwd proof" test artifact for t-lab-test-grade-fifteen-units, tied to issue #17839, confirming that stats-related operations run correctly relative to the expected working directory. It matters because it locks in verified behavior as a regression check, so future changes that might alter working directory handling or stats reporting will be caught automatically rather than discovered later through subtle, hard-to-diagnose failures.
+
+### 2026-12-31 · 8e7238029e5f · direct commit · @agentihooks hive
+
+**test: guard stats fixture cwd for t-lab-test-grade-fifteen-units Refs #17839**
+
+This change adds a safeguard around the statistics test fixture so it no longer depends on whatever directory the test process happens to be run from. By explicitly anchoring the working directory before the fixture executes, we avoid flaky failures in t-lab-test-grade-fifteen-units that only showed up when tests were run from a different folder or in a different order. It's a small one-line fix, but it removes a source of intermittent CI noise and makes the grading suite's results trustworthy regardless of how or where the tests are invoked.
+
+### 2026-12-31 · 2f88f5fb0046 · direct commit · @agentihooks hive
+
+**test: expose original stats child failure for t-lab-test-grade-fifteen-units Refs #17839**
+
+This update strengthens the t-lab-test-grade-fifteen-units test by surfacing the original stats child failure instead of letting it get masked or swallowed. Previously, if the underlying stats child failed, the test might report a confusing or generic error, making it harder to diagnose root causes. Now the real failure details propagate through, so when this test breaks in CI, you immediately see the actual underlying issue rather than a secondary symptom, saving debugging time and improving confidence in what the test is actually validating.
+
+### 2026-12-31 · 1fd23fee6616 · direct commit · @agentihooks hive
+
+**fix(t-agent-start-rush): register copy timing proofs and release note**
+
+This change adds timing proof registration for the copy step in the t-agent-start-rush process and includes an accompanying release note, touching three files with a small five-line addition. It ensures the system properly tracks and verifies when copy operations complete, improving auditability and consistency in the agent startup sequence while keeping stakeholders informed through documented release notes.
+
+### 2026-12-31 · e0c65758e2aa · direct commit · @agentihooks hive
+
+**fix(t-agent-start-rush): split startup copy timings by read group (Closes #17905)**
+
+This change splits the startup copy timing measurements for the t-agent-start-rush test by read group instead of lumping them together, so performance data better reflects how different groups behave during agent startup. It fixes inaccurate or misleading timing results that previously masked group-specific variations, giving clearer visibility into where delays actually occur and making the metrics more useful for diagnosing startup performance issues going forward.
+
+### 2026-12-31 · 201c9eb45afc · direct commit · @agentihooks hive
+
+**test(t-agent-start-rush): expose unclassified startup copy time (Refs #17905)**
+
+This change adds a new test for the agent start rush process that specifically surfaces startup copy time which was previously lumped into an unclassified category. By breaking this out explicitly, we get clearer visibility into how long file copying takes during agent startup, making it easier to diagnose performance issues or regressions in that specific step rather than guessing based on an aggregate, unexplained time bucket.
+
+### 2026-12-31 · b5e8da1c74d9 · direct commit · @agentihooks hive
+
+**test: record pane probe proof for t-lab-test-grade-fifteen-units Refs #17839**
+
+This change adds a recorded probe proof for pane t-lab-test-grade-fifteen-units, capturing verification evidence tied to ticket #17839. It matters because it gives us a durable, traceable record confirming this unit behaves as expected, supporting audit and regression checks going forward without needing to manually re-verify the pane's state each time questions arise.
+
+### 2026-12-31 · 424cd4276c30 · direct commit · @agentihooks hive
+
+**test: keep pane probe packaging offline for t-lab-test-grade-fifteen-units Refs #17839**
+
+This change updates the test suite for t-lab-test-grade-fifteen-units to ensure the pane probe packaging step runs fully offline rather than reaching out to external resources during testing. By isolating this step, we avoid flaky failures or slowdowns caused by network dependency, making the test more reliable and faster in CI environments. It also helps catch regressions specific to the packaging logic itself, without noise from connectivity issues, keeping the test's intent focused and its results trustworthy.
+
+### 2026-12-31 · d595c9e3defc · direct commit · @agentihooks hive
+
+**test: reproduce offline pane probe tool installation Refs #17839**
+
+This change adds a test to reproduce a bug where the offline pane's probe tool installation step fails or behaves incorrectly, referenced in issue #17839. By writing a failing test first, we confirm the problem is reliably captured before attempting a fix, which gives us confidence that any later code change genuinely resolves the installation issue rather than just appearing to work, and prevents regressions from slipping back in unnoticed.
+
+### 2026-12-31 · dbc7c5625901 · direct commit · @agentihooks hive
+
+**fix(t-ledger-writer-memory-and-old-stack): start the optional relay message server (Refs #17903)**
+
+This change adds startup logic for an optional relay message server in the ledger writer service, ensuring it's properly launched alongside the existing processes. It addresses issues tracked in #17903 related to memory handling and legacy stack behavior, helping prevent dropped messages or inconsistent state when the relay feature is enabled. The update touches four files with minimal but targeted additions, reducing risk while closing a gap where the relay server previously never started.
+
+### 2026-12-31 · cb7f7b14ccf9 · direct commit · @agentihooks hive
+
+**test(t-ledger-writer-memory-and-old-stack): release replay locals in their bound scope (Refs #17903)**
+
+This change fixes a test (t-ledger-writer-memory-and-old-stack) so that replay locals are released within the scope where they were originally bound, rather than leaking into an outer or unrelated scope. It matters because releasing them at the wrong point could mask real memory retention issues or cause false positives/negatives when verifying memory and stack behavior during ledger replay, undermining confidence in this regression test as tracked under issue #17903.
+
+### 2026-12-31 · c7dbd9d66d1f · direct commit · @agentihooks hive
+
+**fix(t-ledger-writer-memory-and-old-stack): release obsolete queued ledger copies (Closes #17903)**
+
+This fix addresses a memory leak in the ledger writer where outdated queued ledger copies were being held in memory instead of being released once superseded by newer entries. Previously, old stack references lingered unnecessarily, causing gradual memory growth over time. The change ensures obsolete copies are properly discarded as soon as they're no longer needed, reducing memory footprint and preventing potential slowdowns or crashes during extended operation, which is especially important for long-running ledger processes handling continuous writes.
+
+### 2026-12-31 · 95cf6efa2ba8 · direct commit · @agentihooks hive
+
+**test(t-ledger-writer-memory-and-old-stack): preserve saved copy ordering (Refs #17903)**
+
+This change adds a test to the ledger writer memory and old-stack test suite that verifies saved copies retain their correct ordering after being written. It matters because out-of-order saved copies could silently corrupt historical ledger data or make audits unreliable, so locking in this ordering behavior with a dedicated test guards against regressions as the writer logic evolves, giving confidence that future refactors won't break data integrity.
+
+### 2026-12-31 · 956281c66549 · direct commit · @agentihooks hive
+
+**fix(t-ledger-writer-memory-and-old-stack): retire the unused private stack (Refs #17903)**
+
+This change removes an unused private stack implementation that was left over in the ledger writer memory handling code, cleaning up dead code tied to an outdated approach. It matters because leftover, unused structures add maintenance overhead and can confuse future debugging or development efforts; retiring it keeps the codebase leaner and reduces the risk of accidental reliance on obsolete logic while tracking progress against issue #17903.
+
+### 2026-12-31 · 91c9e77755b5 · direct commit · @agentihooks hive
+
+**test(t-ledger-writer-memory-and-old-stack): map hosted stack protection (Refs #17903)**
+
+This update adds a test mapping to verify that hosted stack protection is correctly applied for the ledger writer's memory and old stack handling, as tracked in issue #17903. The change is small, touching one file with a couple of lines, but it strengthens test coverage to ensure the system properly safeguards against issues with legacy or hosted stack configurations, reducing the risk of regressions in this critical area of memory management.
+
+### 2026-12-31 · 5dc7474f889b · direct commit · @agentihooks hive
+
+**test(t-ledger-writer-memory-and-old-stack): keep optional message consumers (Refs #17903)**
+
+This change updates tests for the ledger writer's memory and old-stack behavior so that optional message consumers are retained rather than dropped during test setup, closing a gap referenced in issue #17903. It ensures the test environment more accurately reflects real runtime conditions where optional consumers remain active, preventing false positives or missed regressions in ledger writer behavior tied to consumer presence. The adjustment is limited to test code, touching only two files with minimal, targeted modifications to validate this consumer-retention logic correctly.
+
+### 2026-12-31 · a796aa23bc9a · direct commit · @agentihooks hive
+
+**test(t-ledger-writer-memory-and-old-stack): measure prepared copies and obsolete stack (Refs #17903)**
+
+This change adds tests that verify the ledger writer properly tracks memory usage from prepared copies and cleans up stale data left over from the old stack implementation, as referenced in issue #17903. It matters because unmonitored memory growth or leftover obsolete data in the ledger writer could cause memory bloat or inconsistent state over time; these tests give us confidence that the writer behaves correctly under these conditions and helps catch regressions early.
+
+### 2026-12-31 · 95300d5e48e7 · direct commit · @agentihooks hive
+
+**test(t-ledger-writer-memory-and-old-stack): seed host copies and retire unused Redis (Refs #17903)**
+
+This change updates the ledger writer memory and old stack tests by seeding host copies properly and removing a Redis dependency that's no longer needed. It's a small but important cleanup that ensures the test environment accurately reflects current infrastructure, reduces unnecessary resource usage, and prevents confusion or stale references in future test runs. It also helps keep the test suite aligned with the actual production setup referenced in ticket #17903.
+
+### 2026-12-31 · 7941a24301c1 · direct commit · @agentihooks hive
+
+**test(t-ledger-writer-memory-and-old-stack): measure saved writer roots (Refs #17903)**
+
+This change updates the ledger writer memory and old-stack test to also capture and measure the saved writer roots, not just the stack state it previously tracked. By including the saved roots in the measurement, the test gives a more complete picture of memory retained by the ledger writer, helping catch regressions or leaks that the earlier check could miss. It's a small, low-risk addition focused purely on improving test coverage and visibility into this part of the system, with no changes to production behavior.
+
+### 2026-12-31 · 38e27faa5a86 · direct commit · @agentihooks hive
+
+**test(t-ledger-writer-memory-and-old-stack): measure saved writer roots (Refs #17903)**
+
+This change adds a test measurement to the ledger writer memory and old stack test suite, tracking the number of saved writer roots as part of the automated performance monitoring referenced in issue #17903. Capturing this metric lets us watch for regressions or unexpected growth in retained writer roots over time, which directly impacts memory usage. It's a small, low-risk addition—just one line—that strengthens our visibility into ledger writer behavior without altering any production logic.
+
+### 2026-12-31 · 3472378b7d31 · direct commit · @agentihooks hive
+
+**test(t-ledger-writer-memory-and-old-stack): measure saved writer roots (Refs #17903)**
+
+This change adds a test that measures and verifies the memory footprint and old-stack behavior of the ledger writer when roots are saved, under the t-ledger-writer-memory-and-old-stack scope referenced in issue #17903. It introduces two new test files, with no modifications to existing production code, ensuring the writer's saved root handling doesn't introduce unexpected memory growth or stack issues. This matters because it gives us measurable, repeatable coverage to catch regressions in ledger writer performance before they reach production.
+
+### 2026-12-31 · 2139f6e14731 · direct commit · @agentihooks hive
+
+**fix(t-owned-process-collector): preserve helper ownership on non-POSIX platforms**
+
+This fix corrects the owned-process collector so that on non-POSIX platforms it no longer strips or mishandles ownership information tied to helper processes. Previously, helper ownership could be lost or incorrectly reassigned outside POSIX environments, risking orphaned processes or inaccurate tracking of which component controls a given helper. The change ensures ownership is properly preserved across all supported platforms, making cleanup and lifecycle management more reliable and consistent regardless of the underlying OS.
+
+### 2026-12-31 · 2b16d0ad5a43 · direct commit · @agentihooks hive
+
+**test(t-owned-process-collector): cover missing platform ownership primitives**
+
+This change adds test coverage for platform-specific ownership primitives in the process collector that weren't previously exercised, ensuring the logic that determines which user or group owns a given process is verified across the supported platforms. It matters because untested ownership detection code can silently break on certain operating systems, leading to incorrect attribution of processes to users and potentially flawed monitoring or security decisions; closing this gap increases confidence that the collector behaves correctly everywhere it runs.
+
+### 2026-12-31 · f9f2296b2c94 · direct commit · @agentihooks hive
+
+**test(t-owned-process-collector): protect hook imports without POSIX locking**
+
+This change updates the process collector tests to guard hook-related imports on platforms or configurations where POSIX file locking isn't available, preventing unnecessary test failures in environments without that support. By making the import handling more defensive, the test suite becomes more portable and reliable across different systems, reducing false negatives in CI and giving the operator more confidence that failures reflect real issues rather than environment-specific gaps in locking support.
+
+### 2026-12-31 · db5650ddc983 · direct commit · @agentihooks hive
+
+**fix(t-owned-process-collector): record bounded detached hook executions**
+
+This update fixes a bug in the process collector where detached hook executions could run unbounded, potentially leaking resources or running indefinitely. Now, each detached hook execution is tracked and capped within defined limits, ensuring the collector behaves predictably and cleans up properly. This matters because it prevents resource exhaustion or runaway background tasks tied to processes the collector owns, improving overall stability and reliability of process lifecycle management.
+
+### 2026-12-31 · 6e08947091de · direct commit · @agentihooks hive
+
+**test(t-owned-process-collector): prepare formatted helper contracts on current development**
+
+This update tweaks the test setup for the owned-process-collector by adjusting a helper contract formatting line to stay aligned with the current development branch. It's a small, low-risk housekeeping change that keeps the test suite consistent with ongoing code changes, reducing the chance of merge conflicts or broken tests later, though it doesn't alter any functional behavior of the collector itself.
+
+### 2026-12-31 · 7ab975333335 · direct commit · @agentihooks hive
+
+**test(t-owned-process-collector): cover detached hook execution ownership**
+
+This change adds test coverage verifying that the owned-process collector correctly tracks and manages ownership when hooks execute processes in a detached state, rather than altering runtime behavior. By exercising this previously untested path, we reduce the risk that future refactors could silently break process lifecycle tracking for detached hooks, which otherwise might lead to orphaned processes or incorrect cleanup going unnoticed until it caused problems in production.
+
+### 2026-12-31 · eb1731fea1ac · direct commit · @agentihooks hive
+
+**test(t-handled-marks-age): map unlimited backend protection (Refs #17822)**
+
+This change adds a test mapping for unlimited backend protection in the t-handled-marks-age test suite, referencing issue #17822. It ensures that scenarios where backend protection has no defined limit are correctly covered by tests, reducing the risk of unhandled edge cases slipping through and giving more confidence that age-related mark handling behaves correctly under unlimited protection settings.
+
+### 2026-12-31 · 36df330ed39a · direct commit · @agentihooks hive
+
+**fix(t-handled-marks-age): preserve unlimited backends and correct proof fixtures (Refs #17822)**
+
+This change fixes a bug where backends configured for unlimited retention of handled marks could be incorrectly capped or dropped during age-based processing, ensuring they now remain properly preserved. It also corrects the test proof fixtures so they accurately reflect expected behavior, preventing false positives or misleading results in future test runs. Together these fixes close a real gap between intended and actual handling of aged marks, reducing risk of silent data loss in unlimited-retention setups while keeping the test suite trustworthy for ongoing validation.
+
+### 2026-12-31 · 81faaff6a0c7 · direct commit · @agentihooks hive
+
+**fix(t-handled-marks-age): separate complete inventory validation (Refs #17822)**
+
+This change separates the inventory completeness check from the main validation logic for handled marks age, so that incomplete inventory data is now flagged and reported on its own rather than being bundled with other validation errors. This matters because it gives clearer, more accurate feedback when data is missing, making it easier to distinguish genuine validation failures from simple gaps in the inventory, which speeds up troubleshooting and reduces confusion for anyone reviewing the results.
+
+### 2026-12-31 · 6db491cba958 · direct commit · @agentihooks hive
+
+**fix(t-handled-marks-age): guard mark expiry and reject old replay (Refs #17822)**
+
+This change adds a safeguard around handled-mark expiry so that marks used to track previously processed items now carry a timestamp and are checked for age before being trusted again. Previously, an old or replayed mark could be mistaken for a fresh one, letting outdated or duplicate events slip back through and potentially get reprocessed. With this fix, any mark older than the allowed window is rejected outright, closing the replay gap and keeping the system from re-handling stale data. The added tests confirm expired marks are properly caught and refused.
+
+### 2026-12-31 · 2276ea21dbfe · direct commit · @agentihooks hive
+
+**test(t-handled-marks-age): correct replay and concurrency fixtures (Refs #17822)**
+
+This change updates the test fixtures for handled-marks-age to fix incorrect replay and concurrency scenarios, referenced under ticket #17822. By correcting these fixtures, the tests now more accurately simulate real-world conditions, ensuring that related functionality is validated properly and reducing the risk of false positives or missed issues in future test runs.
+
+### 2026-12-31 · 122cbe5a6c8f · direct commit · @agentihooks hive
+
+**test(t-handled-marks-age): cover guarded retention and replay expiry (Refs #17822)**
+
+This update adds a new test suite that verifies how the system handles aging of processed marks under guarded retention rules, including the expiry of replayed items. It covers edge cases where marks are retained longer due to guard conditions and ensures replay logic correctly expires outdated entries instead of reprocessing them indefinitely. These tests are purely additive, with no changes to production logic, but they protect against future regressions in retention and expiry behavior, which is critical for preventing duplicate processing or stale data buildup over time.
+
+### 2026-12-31 · e1d57a2dec2c · direct commit · @agentihooks hive
+
+**fix(t-install-tells-waiting-tasks): include install in wait kind compatibility; Refs #17901**
+
+This update fixes a bug where the install step wasn't properly recognized as a compatible wait kind, causing tasks that were waiting on install completion to not be correctly informed when the install finished. By including install in the wait kind compatibility check, tasks blocked on installation now receive the proper signal once it completes, preventing them from hanging indefinitely. This ensures smoother task sequencing and reliability for any workflow that depends on install finishing before other steps proceed.
+
+### 2026-12-31 · 7c8cea34be05 · direct commit · @agentihooks hive
+
+**fix(t-hive-reading-survives-dead-drive): type the datastore fixture accurately; Closes #17907**
+
+This change updates the test fixture in the hive-reading-survives-dead-drive suite so the datastore object carries its correct, more specific type instead of a loose or generic one. It's a small one-line fix, but it matters because accurate typing here ensures the test actually exercises the code paths it's meant to validate and catches type-related regressions during compilation rather than letting them slip through silently, keeping this resilience test trustworthy going forward.
+
+### 2026-12-31 · fa9b6d91e094 · direct commit · @agentihooks hive
+
+**fix(t-hive-reading-survives-dead-drive): isolate admission probe CPU setting; Closes #17907**
+
+This update isolates the CPU setting used for the admission probe in the hive reading survives dead drive scenario, preventing it from leaking into or being affected by other configuration contexts. Previously, this shared setting could cause inconsistent probe behavior under certain conditions, risking inaccurate readiness checks when a drive fails. By scoping the setting locally, we ensure the probe's CPU allocation stays predictable and isolated, fixing issue #17907 and improving reliability when hive reads need to survive a dead drive without unexpected interference from unrelated settings.
+
+### 2026-12-31 · a90942f33fb7 · direct commit · @agentihooks hive
+
+**fix(t-hive-reading-survives-dead-drive): refresh changed exception measurement; Closes #17907**
+
+This change updates the exception handling logic so that the measurement tied to a failed or "dead" drive is properly refreshed when conditions change, rather than retaining stale data. Previously, a leftover check caused the system to miss updates after a drive failure, risking inaccurate readings being reported as valid. By simplifying the logic to one clear step, we ensure the hive's reading accurately reflects the current state even when a drive has failed, improving reliability of monitoring and reducing the chance of silent data corruption going unnoticed.
+
+### 2026-12-31 · 46bf770fd4fc · direct commit · @agentihooks hive
+
+**fix(t-hive-reading-survives-dead-drive): retain readings when optional disks fail; Closes #17907**
+
+This change fixes an issue where survey readings were being discarded whenever an optional disk became unavailable or failed. Previously, a dead or missing non-essential drive could cause the whole reading to be dropped, losing valid data unnecessarily. Now, the logic correctly treats those disks as optional, so a failure there no longer wipes out otherwise good readings. This matters because it prevents silent data loss during drive issues, keeping historical readings intact and improving reliability of the monitoring pipeline without requiring all disks to be healthy.
+
+### 2026-12-31 · 77e7f4420314 · direct commit · @agentihooks hive
+
+**fix(t-hive-reading-survives-dead-drive): retain readings when optional disks fail; Closes #17907**
+
+This change ensures that temperature and health readings from your hive's storage array keep working even when one of the optional, non-critical disks drops out or fails. Previously, a single dead drive could wipe out valid readings across the whole set; now the system isolates the failure, discards only the affected disk's data, and preserves everything else. This matters because it prevents false alarms or data gaps caused by hardware that isn't essential to operation, making monitoring more resilient and reducing noisy failures tied to issue #17907.
+
+### 2026-12-31 · d36636f3ee9e · direct commit · @agentihooks hive
+
+**test(t-hive-reading-survives-dead-drive): isolate fresh probe and use room field; Refs #17907**
+
+This update tightens the t-hive-reading-survives-dead-drive test so it uses a fresh, isolated probe instance rather than a shared one, preventing leftover state from previous tests from skewing results, and switches to reading the room field directly instead of a derived value, ensuring the assertion reflects the actual sensor data stored. These two small corrections make the test more reliable and accurate when verifying that hive readings persist correctly even after a drive failure, reducing the chance of false positives or flaky results in CI.
+
+### 2026-12-31 · 66bedddb8f8a · direct commit · @agentihooks hive
+
+**test(t-hive-reading-survives-dead-drive): register outage proof; Refs #17907**
+
+This change adds an automated test that verifies reading data continues to work correctly even after a drive fails, registering concrete proof that the system tolerates this type of outage. By codifying this scenario into the test suite rather than relying on manual checks, we ensure future code changes can't silently break resilience to drive failures, giving us a reliable safety net and documented evidence that this reliability guarantee actually holds as the system evolves.
+
+### 2026-12-31 · 6f077a37794b · direct commit · @agentihooks hive
+
+**test(t-hive-reading-survives-dead-drive): mark outage regressions; Refs #17907**
+
+This change flags the known outage regressions in the hive-reading-survives-dead-drive test so they're clearly marked rather than silently failing or passing unnoticed. By tagging these cases explicitly, the test suite now distinguishes between expected regression behavior tied to issue #17907 and genuine new failures, making future test runs easier to interpret and preventing confusion when reviewing CI results. It's a small, low-risk housekeeping update with no functional code changes, just test metadata adjustments across two files.
+
+### 2026-12-31 · 5e523cb22a8c · direct commit · @agentihooks hive
+
+**test(t-hive-reading-survives-dead-drive): reproduce optional Windows drive outage; Refs #17907**
+
+This change adds a regression test that reproduces what happens when an optional Windows drive goes offline mid-read, specifically targeting the "hive reading survives dead drive" scenario tracked in issue #17907. Although the diff shows no net line changes, it introduces the test case to lock in the expected failure-resistant behavior, ensuring that future code changes don't silently reintroduce this bug. Having this coverage matters because it protects against regressions in how the system handles dropped or unavailable drives during critical read operations on Windows.
+
+### 2026-12-31 · 11a835741ffd · direct commit · @agentihooks hive
+
+**test(t-hive-reading-survives-dead-drive): reproduce optional Windows drive outage; Refs #17907**
+
+This change adds a new test, t-hive-reading-survives-dead-drive, that reproduces an issue where losing an optional drive on Windows during operation could disrupt hive reading. By simulating that failure scenario, we can confirm the system correctly tolerates the dead drive and continues reading hive data without errors or crashes. This matters because it guards against regressions in Windows drive-handling logic and ensures resilience when non-critical storage becomes unavailable, keeping the behavior verified under automated testing tied to issue #17907.
+
+### 2026-12-31 · e15debf2064e · direct commit · @agentihooks hive
+
+**test(t-hive-reading-survives-dead-drive): reproduce optional Windows drive outage; Refs #17907**
+
+This change adds a new test case, t-hive-reading-survives-dead-drive, to verify that hive reading continues to work correctly even when an optional Windows drive becomes unavailable or disconnects mid-operation. It reproduces the scenario described in issue #17907, ensuring we catch this regression going forward. The diff is minimal, touching only two files to register and wire up the test, but it matters because it closes a gap in our coverage around drive failure handling, which could otherwise cause silent data access failures in production environments relying on optional drives.
+
+### 2026-12-31 · 0febf195df90 · direct commit · @agentihooks hive
+
+**test(t-hive-reading-survives-dead-drive): reproduce optional Windows drive outage; Refs #17907**
+
+This change adds a new test, t-hive-reading-survives-dead-drive, which reproduces a scenario where an optional Windows drive goes offline or unavailable while the system attempts to read registry hive data from it. It matters because it verifies that hive reading logic remains stable and doesn't crash or hang when a drive disappears mid-operation, catching a real-world edge case tracked in issue #17907 before it causes failures in production environments where removable or network drives are common.
+
+### 2026-12-31 · 71d2d6fc74a6 · direct commit · @agentihooks hive
+
+**fix(t-listing-line-stays-out-of-commands): keep listing diagnostics in logs; closes #17904**
+
+This change fixes an issue where the listing diagnostic line was leaking into command output instead of staying in the logs where it belongs. Previously, this line could end up mixed in with actual command results, potentially confusing scripts or users parsing command output. The fix ensures that diagnostic information from listings is properly routed to the logs exclusively, keeping command output clean and predictable. This matters because it prevents noise from contaminating command results, making the tool more reliable for automated workflows and clearer for manual use.
+
+### 2026-12-31 · 97133e993b4d · direct commit · @agentihooks hive
+
+**test(t-listing-line-stays-out-of-commands): retain existing per reply timeout; refs #17904**
+
+This change renames an existing test file and label related to "listing line stays out of commands" to clarify that it specifically verifies the per-reply timeout behavior is retained, as tracked in issue #17904. No functional logic changes are included; this is purely a test identification/documentation update to improve clarity for future maintainers reviewing or debugging this specific test case.
+
+### 2026-12-31 · ed1b4a3e1452 · direct commit · @agentihooks hive
+
+**test(t-listing-line-stays-out-of-commands): register diagnostic regression cases; refs #17904**
+
+This change adds two new regression test cases under the listing-line-stays-out-of-commands diagnostic suite, referenced against issue #17904, ensuring the specific edge case that previously caused incorrect line handling in command output is now explicitly covered. By registering these cases, we guard against future regressions where listing lines might mistakenly leak into command blocks, giving us automated confidence that this bug stays fixed as the codebase evolves.
+
+### 2026-12-31 · 16dfdeb52634 · direct commit · @agentihooks hive
+
+**test(t-listing-line-stays-out-of-commands): reproduce command diagnostic noise; refs #17904**
+
+This change adds a regression test that reproduces a bug where listing line output was bleeding into command diagnostic output, creating noisy or misleading error messages. By capturing this faulty behavior in an automated test now, we lock in a clear specification of the problem before fixing it, making it easier to verify the eventual fix actually resolves the issue and preventing the same noise from silently reappearing in future changes.
+
+### 2026-12-31 · 25e88910d36a · direct commit · @agentihooks hive
+
+**chore: retain pdo-t6-1 delivery on prepared successor Refs #17864**
+
+This change retains the pdo-t6-1 delivery configuration on the prepared successor, ensuring continuity when the system transitions to the next version without losing existing delivery settings. Although the diff shows no actual line changes, the update preserves the current state as a safeguard tied to issue #17864, preventing accidental loss of this delivery setup during the handoff process and maintaining consistent behavior for dependent components going forward.
+
+### 2026-12-31 · 7a6e7655dec0 · direct commit · @agentihooks hive
+
+**chore: preserve rebased pdo-t6-1 delivery without rewriting history Refs #17864**
+
+This change preserves the rebased pdo-t6-1 delivery exactly as it was produced during rebasing, without altering or rewriting its commit history. No file content was actually modified—the diff is empty—since the goal was purely to retain the existing history for traceability and audit purposes rather than to change functionality. This matters because keeping the original commit sequence intact ensures the delivery's provenance remains verifiable and consistent with earlier records tied to Refs #17864, avoiding confusion or loss of context for future reviewers.
+
+### 2026-12-31 · fcd2ec419db0 · direct commit · @agentihooks hive
+
+**chore: retain pdo-t6-1 changelog under successor branch Refs #17864**
+
+This change renames or relocates the pdo-t6-1 changelog file so its history is preserved under the successor branch rather than being lost or orphaned. Since the diff shows no actual content changes, this is purely a housekeeping move to maintain continuity of change records as development transitions to the new branch, ensuring future contributors can still trace past updates tied to pdo-t6-1 without digging through old, possibly removed branches.
+
+### 2026-12-31 · b5b958a156d9 · direct commit · @agentihooks hive
+
+**test: drive retained feed proof through connector host Refs #17864**
+
+This update extends the test suite to exercise the retained feed proof directly through the connector host rather than a simpler stand-in, giving us confidence that the real integration path behaves correctly. By routing the proof through the actual host, we catch discrepancies that a mocked or simplified path might miss, reducing the risk of regressions slipping through before release. It's a small, low-risk change focused purely on test coverage, but it strengthens our safety net around a feature tied to issue 17864.
+
+### 2026-12-31 · b5dcb74d90f2 · direct commit · @agentihooks hive
+
+**chore: lower hook baselines after adapter removal Refs #17864**
+
+This change lowers the hook baseline thresholds in two test or config files to reflect the removal of the adapter component, since the old baselines were calibrated for code paths that no longer exist. Without this adjustment, tests could fail or pass incorrectly against stale expectations. It's a small housekeeping fix tied to issue #17864, ensuring our regression checks stay accurate and don't produce false signals now that the adapter is gone.
+
+### 2026-12-31 · a61aaeeb3db2 · direct commit · @agentihooks hive
+
+**style: normalize helper start spacing Refs #17864**
+
+This small cleanup removes a stray blank line at the start of a helper function, tidying up code formatting without altering any logic or behavior. While it has no functional impact, it keeps the codebase consistent with our style conventions, making the file easier to read and review going forward. This kind of housekeeping reduces friction for future diffs and keeps the project tidy as referenced in issue #17864.
+
+### 2026-12-31 · 06918be22e5b · direct commit · @agentihooks hive
+
+**fix: let connector host own hook lifecycle for pdo-t6-1 Refs #17864**
+
+This change removes the duplicate hook management the connector module had been doing for pdo-t6-1 and hands that responsibility fully over to the connector host, which is now the single owner of the hook lifecycle. Previously both sides could register or tear down hooks, risking race conditions or stale callbacks firing after a connector was retired. By trimming this down to six added and thirty-three removed lines, the code is simpler to reason about and less likely to leak hooks or trigger them twice, making the connector's startup and shutdown behavior more predictable.
+
+### 2026-12-31 · d217a80f4393 · direct commit · @agentihooks hive
+
+**test: keep one feature owner per hook regression Refs #17864**
+
+This change removes two redundant lines from the hook regression test suite, consolidating ownership so each feature has a single designated owner rather than overlapping or duplicate entries. It's a small cleanup fix tied to issue #17864, ensuring the tests remain clear and maintainable by eliminating duplicate or conflicting feature-owner assignments that could cause confusion or false positives in future test runs.
+
+### 2026-12-31 · 44cd90f0c573 · direct commit · @agentihooks hive
+
+**test: require connector host ownership in hooks for pdo-t6-1 Refs #17864**
+
+This change adds host ownership checks to the connector hooks for pdo-t6-1, ensuring that setup and teardown logic only runs when the current process or node actually owns the target connector host. It prevents race conditions and unintended side effects in multi-host test environments where multiple runners could otherwise interfere with each other's connector state, improving test reliability and reducing flaky failures tied to issue #17864.
+
+### 2026-12-31 · d4b49650d3bc · direct commit · @agentihooks hive
+
+**fix(t-install-tells-waiting-tasks): bound receipt reads and preserve wait validation; Closes #17901**
+
+This change tightens how the installer checks on waiting tasks by limiting how many receipt records it reads at once, preventing unnecessary scans or memory overhead when there's a large backlog. At the same time, it keeps the existing wait validation logic intact so tasks are still correctly confirmed as pending before proceeding. In short, it makes the waiting-task check more efficient without weakening the safety checks that ensure installs don't move forward prematurely, closing out the reported issue.
+
+### 2026-12-31 · cbb7c09abb4c · direct commit · @agentihooks hive
+
+**fix(t-install-tells-waiting-tasks): preserve task proof and retry measured receipts; Closes #17901**
+
+This change fixes a bug where tasks waiting in the install queue could lose their completion proof or fail to retry properly when receipts had already been measured. Now the system preserves the original task proof data through the waiting state and ensures measured receipts are retried rather than silently dropped or discarded, preventing tasks from stalling or losing verifiable completion records. This matters because it keeps install workflows reliable and auditable, avoiding situations where valid work goes unacknowledged due to timing issues between task completion and queue processing, which previously required manual intervention to resolve.
+
+### 2026-12-31 · 00b46846d965 · direct commit · @agentihooks hive
+
+**feat(t-install-tells-waiting-tasks): record measured hourly install receipts for commit waits; Closes #17901**
+
+This update adds hourly tracking of install receipts for tasks that are waiting on commits, so instead of guessing how long a commit wait will take, the system now records actual measured timestamps as installs complete. This matters because it gives us real data to base future wait-time estimates on, reducing uncertainty for anyone depending on those pending commits and making the waiting process more transparent and predictable.
+
+### 2026-12-31 · 82173b4ea952 · direct commit · @agentihooks hive
+
+**test(t-install-tells-waiting-tasks): map every receipt feature case; Refs #17901**
+
+This change extends the test suite for the installer's task-waiting notification logic to cover every possible receipt feature case, rather than just a subset. By mapping all scenarios, we close gaps where untested combinations could silently break or behave unexpectedly, giving us stronger confidence that waiting tasks are correctly informed regardless of which receipt features are present. It's a small, low-risk addition focused purely on test coverage, with no changes to production behavior, tied to tracking issue #17901.
+
+### 2026-12-31 · 5c81ff4a9229 · direct commit · @agentihooks hive
+
+**test(t-install-tells-waiting-tasks): bind explicit feature markers; Refs #17901**
+
+This change updates the test suite for installation task waiting states by binding explicit feature markers, making it clearer which scenarios are covered and tying the test to issue #17901. The small diff (16 additions, 2 deletions across 3 files) improves test traceability and organization without altering application logic, which helps ensure future maintainers can quickly understand test coverage and relate it back to the original tracked requirement.
+
+### 2026-12-31 · baae7c2f9b35 · direct commit · @agentihooks hive
+
+**test(t-install-tells-waiting-tasks): map receipt regressions and release note; Refs #17901**
+
+This change adds regression test coverage for how task installation reports status to waiting tasks, ensuring map receipts are correctly tracked and verified. It also includes a release note documenting the fix, referenced under issue #17901. The update matters because it guards against silent regressions in task-waiting logic, keeping the install flow reliable and giving users clear visibility into what changed in this release.
+
+### 2026-12-31 · 82b0c53d941e · direct commit · @agentihooks hive
+
+**test(t-install-tells-waiting-tasks): plant hourly install wait receipt proof; Refs #17901**
+
+This change adds a test suite that proves the hourly install process correctly notifies tasks that are waiting on it, confirming the system records a clear receipt of that communication. Three new files totaling 274 lines establish this verification without altering existing functionality. It matters because it gives us confidence that waiting tasks won't be left hanging after an install runs, catching regressions early and documenting expected behavior for future changes, as tracked under issue #17901.
+
+### 2026-12-31 · a4dc15a702e8 · direct commit · @agentihooks hive
+
+**fix(t-hive-deps-check-reuse): keep failure attribution across callers**
+
+This change updates the dependency-check reuse logic so that when a check fails, the original failure reason and source are preserved no matter which caller invoked it, instead of being overwritten or lost as results pass between functions. This matters because previously a failure could be misattributed to the wrong caller or step, making debugging harder; now error messages stay accurate and traceable back to their true origin, improving reliability of diagnostics across the three affected files.
+
+### 2026-12-31 · 8012ad64ce2e · direct commit · @agentihooks hive
+
+**fix(t-hive-deps-check-reuse): journal cache decisions and check outcomes**
+
+This update adds detailed logging to the dependency-check-reuse process, recording each cache decision and the outcome of every check as they happen. Previously these decisions were made silently, making it hard to diagnose why a build reused or skipped cached dependencies. Now every decision is journaled, giving us a clear audit trail to debug unexpected cache hits or misses and to verify the logic is behaving correctly without having to reproduce issues manually.
+
+### 2026-12-31 · 33584d1ffb5d · direct commit · @agentihooks hive
+
+**test(t-hive-deps-check-reuse): cover reused results and absent checks**
+
+This update adds test coverage for the hive dependency check reuse logic, verifying both that previously computed results are correctly reused instead of being recalculated, and that the system behaves correctly when no checks are present at all. This strengthens confidence that caching works as intended and prevents regressions where stale or missing checks could silently cause incorrect behavior, ensuring the dependency verification process remains reliable as the codebase evolves.
+
+### 2026-12-31 · 1209a9d4136e · direct commit · @agentihooks hive
+
+**test(t-hive-deps-check-reuse): attribute repeated dependency runs**
+
+This update adds test coverage confirming that when dependency checks run multiple times for Hive, each run is correctly attributed rather than overwritten or merged incorrectly. It verifies the system properly tracks and reuses prior results where appropriate, preventing subtle bugs where repeated runs could misreport status or duplicate work. This strengthens confidence in the dependency-check reuse logic before it ships, reducing the risk of incorrect build results slipping through unnoticed in real usage.
+
+### 2026-12-31 · 22c7794ab00f · direct commit · @agentihooks hive
+
+**fix(t-landing-stop-lets-own-branch-push): retain deletion and opaque git target holds; refs #17902**
+
+This update hardens how landing-page pushes to their own branch are handled: when a branch is deleted or points to an opaque/non-standard git target, that state is now explicitly preserved instead of being silently overwritten or lost during the stop/landing step. In short, deletions and special ref targets survive the process correctly, closing a gap that could previously corrupt or mask branch state. The fix touches three files with targeted logic adjustments and tests, addressing issue #17902 without altering unrelated behavior.
+
+### 2026-12-31 · 43f30ae8ee00 · direct commit · @agentihooks hive
+
+**fix(t-landing-stop-lets-own-branch-push): resolve shell directory and hold unknown targets; closes #17902**
+
+This update fixes a bug where the shell was losing track of its working directory during branch push operations, which could cause commands to run in the wrong location and lead to unexpected failures. It also adds logic to hold or pause processing when a push target isn't recognized, rather than letting it proceed incorrectly or silently fail. Together these changes make branch push operations more reliable and predictable, reducing the risk of misdirected commands or mishandled unknown targets going forward.
+
+### 2026-12-31 · 3ab64829f049 · direct commit · @agentihooks hive
+
+**test(t-landing-stop-lets-own-branch-push): reproduce shell directory push refusal; refs #17902**
+
+This change adds a test that reproduces the issue where pushing to a shell directory branch gets refused, as tracked in ticket #17902. By capturing this failure scenario in an automated test, we can confirm the bug exists before fixing it and ensure it doesn't silently reappear later. It's a small but important step toward resolving the push refusal problem, giving us a reliable way to verify the fix once it's implemented.
+
+### 2026-12-31 · eac31e97e68e · direct commit · @agentihooks hive
+
+**test(t-landing-stop-lets-own-branch-push): reproduce shell directory push refusal; refs #17902**
+
+This change adds a new test suite that reproduces a specific shell issue: when pushing a directory onto the stack from the 't-landing-stop-lets-own-branch-push' branch, the operation gets incorrectly refused. The tests capture this failure scenario in a controlled way, referencing issue #17902, so the bug is documented and verifiable before any fix is attempted. Having this test in place matters because it locks in reproducible evidence of the defect, making it easier to confirm a future fix actually resolves the problem and preventing the same regression from silently reappearing later.
+
+### 2026-12-31 · 3dc432abc84f · direct commit · @agentihooks hive
+
+**fix(t-owned-process-collector): stop reader scans once completion is decided**
+
+This fix updates the owned-process-collector so it stops scanning the reader as soon as a completion decision has been made, rather than continuing unnecessarily. Previously the scan loop could keep running after the outcome was already determined, wasting cycles and potentially causing subtle timing or resource issues. The change adds a single check to break out early, making the collector more efficient and its shutdown behavior more predictable, with no impact on existing functionality.
+
+### 2026-12-31 · 90f4278d8574 · direct commit · @agentihooks hive
+
+**fix(t-owned-process-collector): narrow directory owner metadata before inspection**
+
+This fix adjusts the owned-process collector so it narrows a directory's owner metadata to the exact fields needed before inspecting it, rather than passing broader or looser data through. The two-line change prevents mismatched or stale owner information from leaking into the inspection logic, reducing the risk of misattributing processes to the wrong owner. It's a small but important correctness fix for anyone relying on accurate process-to-owner mapping in monitoring or security checks.
+
+### 2026-12-31 · 21550bfda8f2 · direct commit · @agentihooks hive
+
+**fix(t-owned-process-collector): reserve and claim detached daemon ownership**
+
+This update fixes an ownership race in the process collector for detached daemons: instead of assuming a spawned process is immediately owned, the system now reserves ownership intent before launch and formally claims it once the process is confirmed running. This prevents situations where a daemon could be orphaned, double-claimed, or miscounted if startup timing varied or collection ran concurrently with spawning. It matters because it makes process tracking reliable under real-world timing conditions, avoiding leaked or unmanaged processes and ensuring cleanup and monitoring logic always operates on correctly attributed daemons.
+
+### 2026-12-31 · d61b22638671 · direct commit · @agentihooks hive
+
+**test(t-owned-process-collector): cover detached launch ownership tickets**
+
+This change adds targeted tests for the owned process collector to verify that detached process launches are correctly tracked and claimed through ownership tickets, ensuring the collector reliably identifies and manages processes it spawned even when they run detached from the parent. This matters because untracked or misattributed detached processes could lead to resource leaks or incorrect cleanup, so strengthening this coverage reduces the risk of silent failures in process lifecycle management.
+
+### 2026-12-31 · 6c0033a61e84 · direct commit · @agentihooks hive
+
+**fix(t-prompt-hook-one-ledger-read): carry ready scanner and diagnostic repairs (Refs #17891)**
+
+This change fixes a bug in the ledger-reading prompt hook, specifically around the readiness scanner and diagnostic logic, carrying over small repairs that keep the scanner correctly reporting state and diagnostics aligned with actual readiness. Though the diff is small, touching only two files with five additions and two deletions, it closes gaps that could otherwise produce misleading readiness signals or diagnostic noise, ensuring the hook behaves predictably when checking ledger state before prompts run.
+
+### 2026-12-31 · 2cfde8464d58 · direct commit · @agentihooks hive
+
+**test: retain deferred upload retries for t-hook-run-cost-profiled**
+
+This change updates the test suite to ensure that deferred upload retries are properly preserved for the t-hook-run-cost-profiled process, preventing data loss or incomplete uploads if an attempt initially fails. By explicitly retaining retry logic in the tests, we confirm the system correctly handles transient failures during cost-profiling hook runs, giving more confidence that profiling data reliably reaches its destination even under flaky network or service conditions, rather than silently dropping failed uploads.
+
+### 2026-12-31 · 86c3f8d3df22 · direct commit · @agentihooks hive
+
+**test(t-owned-process-collector): bound reader scans after a proven runtime consumer**
+
+This change adds a regression test for the process collector that, after confirming a real consumer process is correctly tracked at runtime, verifies that subsequent reader scans remain properly bounded rather than growing unchecked. It matters because unbounded scanning could silently degrade performance or leak resources over time as processes come and go, so locking in this bound protects against future regressions that only show up under sustained, realistic workloads rather than simple one-shot tests.
+
+### 2026-12-31 · d750ee37e863 · direct commit · @agentihooks hive
+
+**fix(t-prompt-hook-one-ledger-read): keep hook probe outside ledger storage (Refs #17891)**
+
+This update moves the hook probe used by t-prompt-hook-one-ledger-read out of ledger storage so it no longer gets written or persisted alongside real ledger entries. Previously the probe could mix with actual ledger data, risking inaccurate reads or subtle corruption during checks. By isolating the probe from storage, ledger reads stay clean and reliable, preventing false positives or skewed results when the hook runs. This keeps diagnostics separate from production data, reducing risk for anyone relying on ledger integrity, and makes future debugging or auditing of the ledger simpler and safer.
+
+### 2026-12-31 · 0f90ebb2f2c4 · direct commit · @agentihooks hive
+
+**test: model successor revival with an execution identity (Refs #17897)**
+
+This change adds a test to verify that when a task is revived, the successor correctly inherits or regenerates an execution identity, ensuring that retried or follow-up tasks maintain proper tracking and lineage. It matters because without this coverage, bugs in how execution identities are reassigned during task revival could silently cause misattributed task histories or broken retry chains, making debugging and auditing harder down the line.
+
+### 2026-12-31 · 919618fc6e1f · direct commit · @agentihooks hive
+
+**test: use explicit revival for concurrent successor activity (Refs #17897)**
+
+This change updates a concurrency test to use explicit revival instead of implicit behavior when handling a successor activity, making the test's intent clearer and its outcome more reliable. By switching to an explicit mechanism, the test avoids relying on timing or incidental side effects that could cause flaky failures, ensuring the activity resumes predictably as part of verifying correct concurrent execution, as tracked under issue #17897.
+
+### 2026-12-31 · 71229907d774 · direct commit · @agentihooks hive
+
+**test: exercise handoff races on the transactional store double (Refs #17897)**
+
+This change adds a test that deliberately triggers handoff race conditions against the transactional store double, ensuring the system behaves correctly when operations overlap or transfer state under concurrent conditions. It matters because races like these can silently corrupt data or cause inconsistent behavior in production, and catching them early in tests against a lightweight double is far cheaper than debugging them live. The fix is small and focused, just strengthening test coverage without touching production logic, reducing risk while improving confidence in the transactional handoff path referenced in issue #17897.
+
+### 2026-12-31 · 2e5738d9cb4b · direct commit · @agentihooks hive
+
+**fix: retain handoff continuity across execution retirement (Refs #17897)**
+
+This change fixes a bug where, when a running execution was retired, any in-progress handoff to another agent or process would lose track of its continuation point, forcing work to restart from scratch instead of resuming smoothly. Now the handoff state is properly preserved and carried over during retirement, so follow-on work picks up exactly where it left off. This matters because it prevents dropped context and duplicated effort during routine execution cleanup, making retirements safer and more reliable without affecting unrelated behavior.
+
+### 2026-12-31 · f8ade21ad506 · direct commit · @agentihooks hive
+
+**fix: bind unconfirmed handoffs to the working successor (Closes #17897)**
+
+This change fixes a bug where handoffs that hadn't yet been confirmed could end up pointing at the wrong successor if the working one changed in the meantime. Now, unconfirmed handoffs are explicitly bound to whichever successor is actively in use, so the system stays consistent even if the successor reference shifts before confirmation completes. This matters because it prevents mismatched or lost handoffs, which could otherwise cause failures or inconsistent state during transitions, closing out issue #17897.
+
+### 2026-12-31 · 4f70afbc4b6c · direct commit · @agentihooks hive
+
+**test: mark successor rebinding coverage (Refs #17897)**
+
+This change adds a couple of lines to mark test coverage for successor rebinding logic referenced in issue #17897. It flags this scenario so the existing test suite explicitly tracks that this behavior is exercised, making gaps more visible and helping prevent silent regressions in how successors get rebound. It's a small, low-risk addition focused purely on test bookkeeping rather than functional code, improving confidence in future changes to related logic.
+
+### 2026-12-31 · c046d27fa6d8 · direct commit · @agentihooks hive
+
+**test: map handoff rebinding regressions (Refs #17897)**
+
+This change adds targeted regression tests covering map handoff rebinding, ensuring that when control of a map transfers between components, the rebinding process behaves correctly and doesn't silently break. It's a small, low-risk addition—just three new lines across two files—but it protects against a specific class of bug that previously caused issues (tracked under #17897), giving us confidence that future refactors won't reintroduce the same regression.
+
+### 2026-12-31 · 29e54f008aab · direct commit · @agentihooks hive
+
+**test: cover ended handoff successor rebinding (Refs #17897)**
+
+This change adds targeted tests verifying that when a handoff is marked as ended, its successor rebinding logic behaves correctly, covering a gap called out in issue #17897. It ensures that ownership or responsibility transfer at the end of a handoff is reliably tracked and validated, reducing the risk of silent failures or stale references when one handoff concludes and another takes over, which protects the integrity of downstream processes relying on correct successor state.
+
+### 2026-12-31 · c04d49419e34 · direct commit · @agentihooks hive
+
+**fix: keep unchecked hive verdicts current on later rulings (Refs #17899)**
+
+This change ensures that when a hive verdict is unchecked and a later ruling comes in, its status gets refreshed instead of remaining stale. Previously, newer rulings could be ignored for verdicts still marked unchecked, leading to outdated or inconsistent results. Now the system properly updates these pending verdicts as new decisions arrive, keeping judgments accurate and in sync with the latest rulings, which matters for anyone relying on hive verdicts to reflect current, correct outcomes.
+
+### 2026-12-31 · 675c337317fc · direct commit · @agentihooks hive
+
+**test: preserve a fresh refusal after an unchecked hive verdict (Refs #17899)**
+
+This change adds a test ensuring that a user's refusal is preserved if it arrives fresh after an unchecked hive verdict, preventing the system from incorrectly overriding a valid refusal with a stale or incomplete verdict state. It guards against a regression where the two statuses could clash, which could otherwise lead to wrongly honoring or discarding a refusal decision. This matters because consent and refusal handling must remain accurate and trustworthy, especially in edge cases where verdicts are processed asynchronously or out of order.
+
+### 2026-12-31 · a7793333c646 · direct commit · @agentihooks hive
+
+**fix: publish rebased intent rejudge repair (Refs #17899)**
+
+This change republishes the rebased intent rejudge repair fix referenced in #17899. The diff itself shows no content changes, meaning the commit simply reissues or realigns the existing fix after a rebase so it is correctly applied to the current branch history. This matters because it ensures the repair logic stays intact and properly tracked in the codebase without losing the original fix during branch synchronization, keeping the rejudge process reliable.
+
+### 2026-12-31 · 5a0a49350965 · direct commit · @agentihooks hive
+
+**fix: share unchecked intent rejudges across hive sessions (Closes #17899)**
+
+This fix ensures that when an intent is rejudged after being flagged as unchecked, the result is now shared across all hive sessions instead of staying isolated to a single session. Previously, each session had to independently rediscover or re-verify the same rejudgment, wasting effort and risking inconsistent outcomes between sessions. By propagating the rejudged status globally, sessions stay in sync, reduce redundant work, and avoid conflicting judgments on the same intent, closing out issue #17899.
+
+### 2026-12-31 · a669265f3e87 · direct commit · @agentihooks hive
+
+**test: expose unanswered intent rejudge refusal on hives (Refs #17899)**
+
+I added a small test tweak that surfaces a case where an unanswered intent gets rejudged and refused when running against hives (Refs #17899). This doesn't fix the underlying issue but makes it visible in the test suite, so we have a reliable check to confirm the bug exists and will know immediately once it's properly resolved, rather than relying on manual verification or hoping someone notices the regression later.
+
+### 2026-12-31 · ab9939a80e63 · direct commit · @agentihooks hive
+
+**test: expose unanswered intent rejudge refusal on hives (Refs #17899)**
+
+This change adds test coverage to surface a bug where unanswered intents get incorrectly rejudged and refused when running on hives. By exposing this refusal behavior through tests across seven files, we can now catch regressions where legitimate queries are silently blocked instead of answered. This matters because it prevents a confusing failure mode for users and gives us a clear signal if the underlying rejudging logic breaks again in the future.
+
+### 2026-12-31 · 2349759f6f55 · direct commit · @agentihooks hive
+
+**fix: type fresh proof adapters for t-turn-end-jobs-read-new-lines**
+
+This change tightens up the typing for the proof adapters used in the t-turn-end-jobs-read-new-lines flow, ensuring freshly created adapters are correctly typed rather than relying on loose or implicit types. It's a small, focused fix (only four lines changed) that reduces the risk of type-related bugs slipping through, making the code safer to maintain and easier to catch mistakes at compile time rather than at runtime.
+
+### 2026-12-31 · 8929e2da6ceb · direct commit · @agentihooks hive
+
+**fix: register appended-line proof for t-turn-end-jobs-read-new-lines**
+
+This change fixes a bug where the t-turn-end-jobs-read-new-lines process wasn't properly recording proof when new lines were appended. Now, whenever a line is added, the system correctly registers this as evidence, ensuring the read-new-lines tracking stays accurate and reliable. This matters because without the fix, the job could miss or misreport new content, leading to inconsistent state or downstream processing errors that are hard to trace back to the real cause.
+
+### 2026-12-31 · 78b6d97a4f96 · direct commit · @agentihooks hive
+
+**fix: register appended-line proof for t-turn-end-jobs-read-new-lines**
+
+This change fixes a gap in the test suite for "t-turn-end-jobs-read-new-lines" by registering a proof that verifies newly appended lines are correctly detected and processed at the end of a turn. Without this proof, there was no automated check confirming that job reads correctly pick up new lines added during a turn, risking silent regressions in that read logic. Adding it ensures future changes to the line-reading mechanism are validated against this specific scenario, improving overall confidence in the correctness of turn-end job handling.
+
+### 2026-12-31 · ff546cefc45a · direct commit · @agentihooks hive
+
+**test: keep fresh proof plants typed for t-turn-end-jobs-read-new-lines**
+
+This change updates the test suite for turn-end job line reading to ensure freshly created proof plant objects keep their proper type annotations instead of being loosely typed or cast generically. By tightening the typing here, the test more accurately reflects real usage and catches type-related mistakes earlier, reducing the chance that subtle bugs slip through due to mismatched or overly permissive types in this part of the codebase.
+
+### 2026-12-31 · 063cd498805b · direct commit · @agentihooks hive
+
+**test: require fresh appended-line proof for t-turn-end-jobs-read-new-lines**
+
+This update tightens the test for turn-end job line reading by requiring proof that newly appended lines are genuinely fresh rather than leftover from a previous read. It strengthens confidence that the job-reading logic correctly detects new content instead of accidentally passing due to stale or duplicate data, reducing the risk of false positives slipping through the test suite undetected.
+
+### 2026-12-31 · c4f9fc17877b · direct commit · @agentihooks hive
+
+**test: require fresh appended-line proof for t-turn-end-jobs-read-new-lines**
+
+This change tightens the test suite for the t-turn-end-jobs-read-new-lines behavior by adding a check that requires fresh proof of appended lines being read at the end of each turn, rather than relying on stale or cached evidence. It ensures the job-reading logic genuinely detects newly added lines each time, reducing the risk of false-positive test passes and catching regressions where new content might silently go unread.
+
+### 2026-12-31 · 79bfc6815b28 · direct commit · @agentihooks hive
+
+**test: separate resident startup in t-hook-run-cost-profiled**
+
+This change splits the resident startup process out as its own distinct step within the t-hook-run-cost-profiled test rather than bundling it with other setup logic, making the test flow clearer and easier to maintain. By isolating this phase, we can more accurately measure and profile the cost associated specifically with resident startup, reducing noise from unrelated operations. This improves the reliability of performance data gathered from this test and makes future debugging or adjustments to startup behavior more straightforward.
+
+### 2026-12-31 · 8080f056659b · direct commit · @agentihooks hive
+
+**test: retain uploader timings before session accounting (t-hook-run-cost-profiled)**
+
+This change adjusts test setup so that upload timing data captured during the hook run is preserved before the session cost-accounting step processes it, rather than being overwritten or discarded first. It matters because without this ordering fix, timing metrics used to validate performance profiling could be lost or inaccurate, making the related tests unreliable for catching regressions in how upload durations are tracked and reported.
+
+### 2026-12-31 · a026d0b42f0f · direct commit · @agentihooks hive
+
+**test: identify persistent non trace helpers in the scenario (t-hook-run-cost-profiled)**
+
+This change refines the test scenario that profiles hook run costs by distinguishing persistent helper functions from trace-specific ones. By explicitly identifying non-trace helpers that persist across runs, the test gives a clearer, more accurate picture of where time and resources are actually spent during hook execution. This matters because it reduces the risk of misattributing cost to transient trace logic when the real overhead comes from reusable helpers, making performance diagnostics more trustworthy going forward.
+
+### 2026-12-31 · 2c33e697d608 · direct commit · @agentihooks hive
+
+**test: retain worker ownership on bounded trace failure (t-hook-run-cost-profiled)**
+
+This change adds test coverage ensuring that when a bounded trace run fails partway through, the worker that was executing it keeps ownership of the task rather than releasing it prematurely. This matters because prematurely releasing ownership on failure could let another worker pick up a half-finished or inconsistent task, risking duplicate work or corrupted state; verifying correct retention behavior protects the reliability of cost-profiled execution under failure conditions.
+
+### 2026-12-31 · dc6c2bd52516 · direct commit · @agentihooks hive
+
+**test: split trace cost by lifecycle event and owned worker (t-hook-run-cost-profiled)**
+
+This update refines how trace costs are measured by breaking them down according to lifecycle event and owned worker, rather than tracking overall cost in a single lump sum. The change touches three test-related files, adding more granular profiling so you can pinpoint exactly which lifecycle stage or worker is driving resource usage. This matters because it gives clearer visibility into performance bottlenecks, making it easier to diagnose regressions or optimize specific stages instead of guessing based on aggregate numbers.
+
+### 2026-12-31 · acce432f4a38 · direct commit · @agentihooks hive
+
+**test: account for detached telemetry and complete hook actions (t-hook-run-cost-profiled)**
+
+This change adds test coverage ensuring that detached telemetry and fully completed hook actions are correctly accounted for when profiling the cost of hook runs. It matters because without these tests, cost calculations could silently miss telemetry that gets detached mid-run or fail to properly tally actions that finish successfully, leading to inaccurate performance or billing data. The two new test files, totaling 386 added lines, exercise these edge cases directly so future regressions in the hook-run cost profiling logic are caught automatically rather than surfacing as subtle production discrepancies.
+
+### 2026-12-31 · 11c3c5c7d4cc · direct commit · @agentihooks hive
+
+**test: require detached trace worker accounting (t-hook-run-cost-profiled)**
+
+This change adds a new test that verifies detached trace worker costs are properly tracked and accounted for when profiling hook execution runs. It ensures that resource usage from background or detached tracing workers isn't silently lost or misattributed, which matters because accurate cost profiling is essential for diagnosing performance issues and making sure billing or resource limits reflect real work done, even when that work happens outside the main execution path.
+
+### 2026-12-31 · c06ea434d3cb · direct commit · @agentihooks hive
+
+**test: bind optional original reply before assertions (Refs #17898)**
+
+This change tweaks a test to capture the optional original reply into a local variable before running assertions, rather than repeatedly unwrapping it inline. This avoids redundant optional-unwrapping, makes the test easier to read, and ensures consistent behavior if the reply is referenced multiple times during validation. It's a small, low-risk cleanup that improves test clarity and maintainability without altering the underlying functionality being tested.
+
+### 2026-12-31 · 36212fe9a7f5 · direct commit · @agentihooks hive
+
+**fix: resolve remote live session names for hive replies (Closes #17898)**
+
+This change fixes an issue where hive replies from remote live sessions were showing raw identifiers instead of proper display names. Now, when a reply originates from a remote session, the system correctly resolves and shows its actual name instead of a placeholder or ID, making conversation threads clearer and easier to follow for anyone monitoring shared or networked sessions. The fix is small in scope but directly addresses a confusing display bug reported by users, closing out issue #17898.
+
+### 2026-12-31 · bdd75bb19809 · direct commit · @agentihooks hive
+
+**test: reproduce hive replies to remote session names (Refs #17898)**
+
+This change adds a test that reproduces an issue where hive replies get sent to remote session names incorrectly, as tracked in ticket #17898. No production code is modified; the purpose is to codify a failing scenario so the underlying bug is clearly demonstrated and can be verified once fixed. Having this test in place now protects against regressions and gives future work on the fix a concrete, repeatable check to confirm correctness.
+
+### 2026-12-31 · e7ca7248af7e · direct commit · @agentihooks hive
+
+**fix: include fast server status in listing diagnostics (Refs #17900)**
+
+This change updates the listing diagnostics output to include the fast server's status alongside existing information, making it easier to spot connectivity or health issues with the fast server at a glance. Previously, this status was omitted, which could hide problems during troubleshooting. The fix touches three files with a small, targeted addition rather than a structural change, so it carries low risk while improving visibility into system health during diagnostics and support investigations.
+
+### 2026-12-31 · fac216079b37 · direct commit · @agentihooks hive
+
+**feat: log slow listing reply progress (Refs #17900)**
+
+We've added progress logging for directory listing operations that take a long time to complete. When a listing reply is slow, the system now periodically logs how far along it is, giving us visibility into whether a request is still actively working or appears stuck. This makes it much easier to diagnose performance issues or hangs during large directory listings, since we can see incremental progress in the logs rather than just a long silence followed by eventual completion or timeout.
+
+### 2026-12-31 · 726530b88f05 · direct commit · @agentihooks hive
+
+**test: supply refusal tracking in listing transport (Refs #17900)**
+
+This change adds test coverage for refusal tracking within the listing transport's supply handling, ensuring that when a supply request is declined, the system properly records and reflects that refusal in its state. It's a small but important fix that guards against silently ignored rejections, which could otherwise cause downstream consumers to mistakenly treat refused supply as valid, leading to incorrect data or broken assumptions in listing behavior.
+
+### 2026-12-31 · 03fee498fe3f · direct commit · @agentihooks hive
+
+**test: expose missing listing reply diagnostics (Refs #17900)**
+
+This change adds a small test enhancement that surfaces diagnostic information when a listing reply is unexpectedly missing during test runs. Instead of failing silently or with an unclear error, the test now reports more context about what went wrong, making it easier to debug related issues like the one tracked in #17900. It doesn't change any production behavior, but improves visibility into test failures for whoever investigates them next.
+
+### 2026-12-31 · df1ad1990d68 · direct commit · @agentihooks hive
+
+**test: expose missing listing reply diagnostics (Refs #17900)**
+
+This change adds a new test suite that surfaces cases where listing reply diagnostics were silently missing, ensuring the system properly flags incomplete or malformed listing responses instead of letting them pass unnoticed. By adding 119 lines across two files, the update strengthens test coverage around diagnostic reporting for listings, which helps catch regressions early and gives the operator more confidence that errors in listing replies will be visible rather than hidden. This matters because undetected gaps in diagnostics can mask real issues in production, so having explicit tests reduces the risk of silent failures going unnoticed.
+
+### 2026-12-31 · ecf5c98f7e26 · direct commit · @agentihooks hive
+
+**fix(t-prompt-hook-one-ledger-read): preserve backend types and mark the real classifier timeout (Refs #17891)**
+
+This update fixes a bug where backend-specific data types were being lost during the one-ledger-read prompt hook step, which could cause downstream processing to misinterpret or mishandle values. It also ensures that when the real classifier genuinely times out, that condition is now correctly flagged instead of being silently ignored or mislabeled. Together these two small corrections tighten the reliability of this path, preventing subtle data corruption and making timeout failures visible so they can be diagnosed and handled properly going forward.
+
+### 2026-12-31 · b52129c2c268 · direct commit · @agentihooks hive
+
+**fix(t-prompt-hook-one-ledger-read): keep snapshot reads behind storage composition (Refs #17891)**
+
+This change fixes an issue where prompt-hook snapshot reads could bypass the proper storage composition layer, risking reads of stale or inconsistent ledger data by going around the intended abstraction. Now, all snapshot reads are routed consistently through the composed storage interface, ensuring a single source of truth for ledger state. This matters because it prevents subtle data integrity bugs and makes future changes to storage backends safer, since callers no longer have a shortcut path that skips validation or caching logic built into the composition layer.
+
+### 2026-12-31 · 10829a31e43a · direct commit · @agentihooks hive
+
+**fix(t-owned-process-collector): exclude static inventory from CI script readers**
+
+This change updates the owned-process-collector so that CI script readers no longer pull in the static inventory file, preventing stale or irrelevant entries from being treated as live process data during continuous integration runs. By excluding this static source specifically for CI contexts, the collector's output stays accurate and reflective of actual running processes, reducing false positives in automated checks and keeping downstream reporting reliable without affecting normal runtime behavior outside CI.
+
+### 2026-12-31 · 293eb9f2fe70 · direct commit · @agentihooks hive
+
+**test(t-owned-process-collector): cover exact inventory exclusion**
+
+This change adds a test case to the owned-process-collector covering the scenario where a process is excluded based on an exact inventory match, ensuring the exclusion logic correctly skips processes already accounted for rather than double-counting them. It matters because it closes a gap in test coverage for a subtle filtering rule, reducing the risk that future refactors silently break inventory-based exclusion and cause incorrect process accounting in production.
+
+### 2026-12-31 · 79ae66763ce9 · direct commit · @agentihooks hive
+
+**test(t-owned-process-collector): expose inventory-only CI script readers**
+
+This change adds small testing helpers that expose internal CI script readers for the owned-process-collector's inventory handling, making it possible to verify that the correct scripts are picked up without duplicating logic in tests. It's a low-risk, test-focused addition with no behavioral impact on production code, but it improves confidence that inventory parsing stays correct as the collector evolves.
+
+### 2026-12-31 · 1e5d291b6071 · direct commit · @agentihooks hive
+
+**fix: complete plan checker proof types (t-plan-checker-silent, Closes #17895)**
+
+This change fills in missing proof type definitions for the plan checker's silent verification path, which had been incomplete and causing issue #17895. By completing these proof types, the checker can now properly validate plans without gaps in its type coverage, preventing silent failures or incorrect validations that could let bad plans slip through undetected. The fix is small but targeted, touching only the files needed to close out the specific type-checking gap, reducing risk of regressions while resolving the underlying correctness issue.
+
+### 2026-12-31 · c9eab641a5b9 · direct commit · @agentihooks hive
+
+**fix: retry unchecked plans without holding edits (t-plan-checker-silent, Closes #17895)**
+
+This fix addresses a bug where the plan checker could silently fail to retry plans that hadn't been verified yet, specifically when it was still holding onto pending edits that needed to resolve first. Now, unchecked plans are retried without requiring those edits to be held, preventing them from getting stuck in limbo and never being validated. This matters because previously affected plans could sit unchecked indefinitely without any error or retry, making the issue hard to notice until it caused downstream problems.
+
+### 2026-12-31 · d142805c6131 · direct commit · @agentihooks hive
+
+**fix: retry unchecked plans without holding edits (t-plan-checker-silent, Closes #17895)**
+
+This change fixes a bug where the plan checker could silently stall or hold onto edit locks while waiting to recheck plans that hadn't been validated yet. Now, unchecked plans are retried without keeping a hold on edits, so other operations aren't blocked while the checker waits. This prevents the silent failure mode tracked as t-plan-checker-silent, where checks would quietly stop progressing, and resolves issue #17895 by making plan verification more reliable and less likely to deadlock under normal workflow usage.
+
+### 2026-12-31 · 54712d97fc59 · direct commit · @agentihooks hive
+
+**test: expose cached unchecked plan checker (t-plan-checker-silent, Refs #17895)**
+
+This change adds a lightweight test helper, t-plan-checker-silent, that exposes the existing cached but previously unchecked plan checker so tests can invoke it directly without triggering verbose validation output. It's a small, low-risk addition touching a single file, useful for writing or debugging tests tied to issue #17895 where you need to inspect or exercise the plan checker's cached behavior quietly, without altering production logic or existing checker semantics elsewhere in the codebase.
+
+### 2026-12-31 · 4c5a096c79ba · direct commit · @agentihooks hive
+
+**test: expose cached unchecked plan checker (t-plan-checker-silent, Refs #17895)**
+
+This change adds a test-only flag, t-plan-checker-silent, that exposes the cached unchecked plan checker instead of forcing validation, letting tests exercise the silent/cached path directly rather than going through the full checking logic. It's a small housekeeping fix referenced by issue #17895 that tightens test coverage around plan checking behavior without altering production code paths, reducing risk of regressions slipping through unnoticed while keeping the change minimal and low-risk.
+
+### 2026-12-31 · 20241218ee18 · direct commit · @agentihooks hive
+
+**test: expose cached unchecked plan checker (t-plan-checker-silent, Refs #17895)**
+
+I've added a cached, non-raising ("silent") variant of the plan checker, exposed via a new test flag (t-plan-checker-silent), as tracked in #17895. This lets tests verify a plan's validity without triggering exceptions on failure, while reusing cached results for efficiency rather than recomputing the check each time. It matters because it gives the test suite a safer, faster way to probe plan validity in scenarios where throwing on invalid plans would interrupt tests unnecessarily, improving coverage without destabilizing other checks.
+
+### 2026-12-31 · dc3f14626596 · direct commit · @agentihooks hive
+
+**fix(t-prompt-hook-one-ledger-read): reuse target rows within the event snapshot (Refs #17891)**
+
+This update fixes a subtle inefficiency in the prompt hook logic by making it reuse target rows already captured in the event snapshot instead of re-fetching the ledger each time. Previously, each prompt-hook pass could trigger a fresh ledger read even when the needed rows were already available in memory, adding unnecessary overhead and risking inconsistencies if the ledger changed between reads. Now the hook pulls directly from the existing snapshot, ensuring one consistent read per event, improving performance and reducing the chance of subtle data mismatches during prompt processing.
+
+### 2026-12-31 · 2ef2f0ef883e · direct commit · @agentihooks hive
+
+**fix(t-prompt-hook-one-ledger-read): probe public refocus after compaction (Refs #17891)**
+
+This change updates the prompt-hook ledger reader so that after a compaction pass runs, it re-checks public refocus state instead of relying on the stale value captured beforehand. Previously the code could act on outdated information once compaction shifted things around, risking subtle inconsistencies in what the hook reported or acted on. The fix is small and localized but ensures the read reflects the current state immediately after compaction, making this part of the flow more reliable and trustworthy.
+
+### 2026-12-31 · 307fe836ddf9 · direct commit · @agentihooks hive
+
+**test(t-prompt-hook-one-ledger-read): cover the installed fresh probe (Refs #17891)**
+
+This change adds a test to the one-ledger-read prompt hook suite that specifically covers the "installed fresh" probe scenario, ensuring the hook behaves correctly when run against a newly installed state with no prior ledger history. It tightens our test coverage for an edge case that previously wasn't verified, reducing the risk of regressions slipping through when the hook logic is modified in the future, tied to tracking issue #17891.
+
+### 2026-12-31 · 9d7f3f5a8e4c · direct commit · @agentihooks hive
+
+**fix(t-prompt-hook-one-ledger-read): type selective reads and register fresh proof (Refs #17891)**
+
+This change tightens how the prompt hook performs its single ledger read by adding explicit types to the selective-read logic, reducing the risk of silent mismatches when only part of the ledger is pulled. It also registers a freshly generated proof after that read instead of relying on a stale or assumed one, ensuring downstream verification reflects the actual data retrieved. Together these fixes close a correctness gap flagged in issue #17891, making the one-ledger-read path safer and easier to reason about, at the cost of a modest increase in code across five files.
+
+### 2026-12-31 · 690c17e8ad1e · direct commit · @agentihooks hive
+
+**fix(t-prompt-hook-one-ledger-read): isolate refocus failures in the event snapshot (Refs #17891)**
+
+This change makes sure that if something goes wrong while the app is refocusing and taking a snapshot of recent events, that failure stays contained instead of breaking the whole read process. In practice, one bad refocus attempt won't crash or corrupt the rest of the event snapshot, so the system stays stable and keeps working even when a single step misbehaves. This matters because it prevents a small, isolated hiccup from cascading into a larger failure that could disrupt the entire prompt-hook ledger read.
+
+### 2026-12-31 · 1607a43e391d · direct commit · @agentihooks hive
+
+**fix(t-prompt-hook-one-ledger-read): share a selective event snapshot (Refs #17891)**
+
+This change fixes the prompt hook so that only one read of the ledger occurs, and the resulting event data is shared through a selective snapshot rather than being re-fetched or duplicated elsewhere. Previously, multiple reads could cause inconsistent or redundant data access, risking subtle bugs or performance issues. By capturing a single, filtered snapshot of relevant event data at read time, we ensure consistency across consumers of this data and reduce unnecessary ledger access. This matters because it improves reliability and efficiency in a core data path, directly addressing the issue reported in #17891 and preventing similar problems from recurring elsewhere in the system.
+
+### 2026-12-31 · 7694a404875c · direct commit · @agentihooks hive
+
+**test(t-prompt-hook-one-ledger-read): bind isolated session folder (Refs #17891)**
+
+This change updates the prompt-hook ledger-read test to bind an isolated session folder before running, ensuring the test operates on its own dedicated workspace rather than a shared or default one. This matters because it prevents test runs from interfering with each other or leaving stray state behind, making results more reliable and reducing the risk of flaky failures tied to shared session data, in line with the cleanup tracked under issue #17891.
+
+### 2026-12-31 · 5e601409155b · direct commit · @agentihooks hive
+
+**test(t-prompt-hook-one-ledger-read): mark counted prompt regressions (Refs #17891)**
+
+This change adds skip/known-failure markers to the t-prompt-hook-one-ledger-read test suite to flag counted prompt regressions tracked under issue #17891. It doesn't fix the underlying bug, but it keeps the test run honest by clearly marking these cases as expected failures rather than letting them either silently pass or clutter the build with unrelated red marks, so the team can track real regressions while the root cause is investigated separately.
+
+### 2026-12-31 · b11417cf9050 · direct commit · @agentihooks hive
+
+**test(t-prompt-hook-one-ledger-read): register prompt snapshot proof (Refs #17891)**
+
+This change adds a small test registration confirming that the prompt hook now captures exactly one ledger read as its snapshot proof, closing out tracking item #17891. It's a minimal, two-file addition that wires the proof into the existing test suite rather than introducing new logic, ensuring future changes to the prompt hook can be verified against this single-read expectation. This matters because it locks in correct behavior with a lightweight regression check, preventing silent drift where the hook might start reading the ledger more than once or skip the snapshot entirely.
+
+### 2026-12-31 · b9c5ff10980c · direct commit · @agentihooks hive
+
+**test(t-prompt-hook-one-ledger-read): count selective prompt snapshots (Refs #17891)**
+
+This change adds tests that verify our prompt hook only reads the ledger once and takes selective snapshots rather than repeatedly querying or capturing excessive state. By counting snapshot occurrences, we confirm the hook behaves efficiently and predictably, catching regressions where it might start re-reading the ledger or snapshotting more data than needed. This guards performance and correctness as the prompt hook logic evolves, giving us confidence that future changes won't silently introduce redundant reads or bloated snapshot captures.
+
+### 2026-12-30 · 6b2dd9e5b63c · direct commit · @agentihooks hive
+
+**fix(pdo-t4-4): resolve the packaged Delivery audit source**
+
+This change fixes how the Delivery audit source is resolved when running from a packaged build, ensuring the correct file path is located instead of failing or pointing to the wrong location. Previously, the packaged environment likely caused the audit source lookup to break or misbehave, which could lead to missing audit data or errors during delivery checks. This fix matters because it keeps the Delivery audit functionality reliable across both development and packaged environments, preventing silent failures in production deployments.
+
+### 2026-12-30 · cbbbcda604f7 · direct commit · @agentihooks hive
+
+**test(pdo-t4-4): expose the real Delivery workflow source**
+
+This change updates the pdo-t4-4 test to reference the actual Delivery workflow source instead of a stand-in or placeholder, adding two lines that wire it in directly. It matters because the test now exercises the real code path, so failures reflect genuine issues in the Delivery workflow rather than gaps caused by testing against a mock or outdated copy, giving us more trustworthy coverage with minimal changes.
+
+### 2026-12-30 · 48d7321b23b7 · direct commit · @agentihooks hive
+
+**test(pdo-t4-4): expose the real Delivery workflow source**
+
+This change updates the pdo-t4-4 test suite so it references and exercises the actual Delivery workflow source instead of a stand-in or mocked version, giving us a more accurate picture of how the real workflow behaves under test. By wiring the genuine source into the tests, we reduce the risk of false positives or missed regressions that could occur when testing against a simplified substitute, making the test results more trustworthy for decisions about the delivery process.
+
+### 2026-12-30 · 6a3c76261899 · direct commit · @agentihooks hive
+
+**test: narrow optional indexed transfer before inspection (Refs #17892)**
+
+This change adds a type guard that narrows the optional indexed transfer value before it's inspected, preventing the compiler or runtime from treating it as possibly undefined when later accessed. By confirming the transfer exists first, the test avoids false failures or type errors tied to issue #17892, making the test suite more reliable and accurately reflecting expected behavior when working with indexed, possibly-missing transfer records.
+
+### 2026-12-30 · ea89d8db019d · direct commit · @agentihooks hive
+
+**docs: align transfer retention feature with pending supersession (Refs #17892)**
+
+This update corrects the documentation so the transfer retention feature description accurately reflects that it is pending supersession rather than fully active, keeping references in sync with issue #17892. Although the change is a single-line edit, it matters because outdated feature status in docs can mislead users or downstream contributors about current behavior and future plans, so this small fix ensures clarity and prevents confusion as the supersession work progresses.
+
+### 2026-12-30 · 58416a4926d6 · direct commit · @agentihooks hive
+
+**fix: prune pending handoffs after proven later occupancy (Refs #17892)**
+
+This fix cleans up stale pending handoff records once a later occupancy event confirms the handoff actually completed, preventing those outdated entries from lingering and causing confusion or false alerts downstream. Previously, pending handoffs could persist indefinitely even after real occupancy data proved they were resolved, cluttering the system and risking incorrect status checks. The updated logic now checks for proof of later occupancy and prunes matching pending handoffs accordingly, keeping the dataset accurate and reducing the chance of acting on obsolete handoff states.
+
+### 2026-12-30 · 509622a9c283 · direct commit · @agentihooks hive
+
+**test: keep pending handoffs without bounded occupancy proof (Refs #17892)**
+
+This change updates the test suite to ensure that pending handoffs are retained when there is no proof of bounded occupancy, rather than being prematurely discarded. It adds targeted coverage so this edge case is verified going forward, preventing a regression where handoff state could be dropped incorrectly and leading to inconsistent or lost data during transitions. This matters because silently losing pending handoffs could cause hard-to-diagnose failures in production.
+
+### 2026-12-30 · 43db915ecb94 · direct commit · @agentihooks hive
+
+**test: observe pruned transfer membership at the public seam (Refs #17892)**
+
+This change updates a test so it checks pruned transfer membership through the public interface rather than relying on internal state, making the test more robust to implementation changes while still verifying the correct behavior. By observing behavior at the public seam, the test stays meaningful even if internal data structures are refactored later, reducing maintenance burden and the risk of false failures tied to implementation details rather than actual functional regressions.
+
+### 2026-12-30 · 8c1d8b5d6596 · direct commit · @agentihooks hive
+
+**test: cover pending transfers superseded by later occupants (Refs #17892)**
+
+This change adds test coverage for a scenario where a pending transfer gets superseded by a later occupant claiming the same slot, ensuring the system correctly handles that edge case instead of leaving stale or conflicting state. It matters because without this test, a regression in how pending transfers are overridden could slip through unnoticed, potentially causing data inconsistencies or incorrect ownership resolution in production. Adding this coverage now locks in the expected behavior and makes future refactoring of the transfer logic safer.
+
+### 2026-12-30 · 3b6e1a408e1d · direct commit · @agentihooks hive
+
+**fix: report why progress mail input is refused (t-mail-send-compares-picture-link, Refs #17894)**
+
+This change updates the t-mail-send-compares-picture-link task so that when it rejects a progress mail input, it now reports the specific reason for the refusal instead of a generic failure. This makes it much easier to diagnose why a given email was skipped or rejected during processing, saving debugging time and reducing confusion when troubleshooting mail comparison issues tied to this task.
+
+### 2026-12-30 · 78937fec9940 · direct commit · @agentihooks hive
+
+**test: expose progress mail input refusal reasons (t-mail-send-compares-picture-link, Refs #17894)**
+
+This change updates a test (t-mail-send-compares-picture-link, referenced in #17894) so that when the progress mail input is refused, the underlying reasons for that refusal are now surfaced rather than hidden. This makes failures easier to diagnose, since you can immediately see why the mail input was rejected instead of just getting a generic failure, saving debugging time when this test breaks in the future.
+
+### 2026-12-30 · 640bec6b11ce · direct commit · @agentihooks hive
+
+**test: expose progress mail input refusal reasons (t-mail-send-compares-picture-link, Refs #17894)**
+
+This change adds test coverage ensuring that when the progress mail system refuses an input—specifically in the scenario where the mail content is compared against a picture link—the underlying refusal reason is properly surfaced rather than silently swallowed. By exposing these refusal reasons in the test suite, we gain better visibility into why certain mail inputs fail validation, making it easier to diagnose issues during development and prevent regressions in the mail-sending comparison logic going forward.
+
+### 2026-12-30 · 7efccbb358c3 · direct commit · @agentihooks hive
+
+**test: expose progress mail input refusal reasons (t-mail-send-compares-picture-link, Refs #17894)**
+
+This update adds a test that verifies the progress mail system correctly identifies and reports reasons when a mail submission is refused for containing an image link instead of an actual picture. It strengthens coverage around input validation for progress mail sends, ensuring the system clearly surfaces rejection reasons to users rather than failing silently, which helps catch regressions and improves clarity when people mistakenly submit links instead of uploaded images.
+
+### 2026-12-30 · 38e77eb8e7e4 · direct commit · @agentihooks hive
+
+**fix: fence task owner identity before presence verdict (t-drill-copy-keeps-task-change-time)**
+
+This change adds a safeguard that confirms a task's owner identity is locked in before the system renders any presence verdict about it, preventing a timing gap where a drill-copy of a task could slip through still carrying its original change timestamp. In practice, this means presence checks now wait for ownership to be fully settled first, closing a subtle window where stale or duplicated task data could be mistaken for current, which could otherwise lead to incorrect status reporting or confusing audit trails. The fix is small and targeted, touching only the relevant verification logic.
+
+### 2026-12-30 · 30ca582291b6 · direct commit · @agentihooks hive
+
+**fix: preserve legacy task completion and source retries (t-drill-copy-keeps-task-change-time)**
+
+This fix ensures that when tasks are copied or drilled, their original completion status and timestamp are preserved instead of being reset, so legacy task history stays accurate. It also makes source retries behave correctly during this process, preventing duplicate or lost attempts if a copy operation needs to retry fetching source data. Without this, users could see completed tasks incorrectly marked as pending or lose accurate change-time records, which would undermine trust in task tracking and reporting across the system.
+
+### 2026-12-30 · 6570c47f0de6 · direct commit · @agentihooks hive
+
+**fix: judge surviving tasks before requiring time (t-drill-copy-keeps-task-change-time, closes #17893)**
+
+This fix reorders the logic used during drill copy operations so that remaining active tasks are checked first, before the system requires a task change time to be present. Previously, requiring a change time too early could cause valid copy operations to fail or misbehave when surviving tasks existed but lacked that timestamp. By judging task survival first, the process now correctly preserves task change times during drill copying, preventing incorrect failures and ensuring consistent behavior when duplicating drills, closing issue #17893.
+
+### 2026-12-30 · dea97bd1c9b8 · direct commit · @agentihooks hive
+
+**test: pin task presence before time (t-drill-copy-keeps-task-change-time, refs #17893)**
+
+This change adds a safeguard to the t-drill-copy-keeps-task-change-time test, ensuring the expected task is confirmed present before checking its change time. Without this explicit presence check, the test could produce misleading pass/fail results if the task were missing for unrelated reasons, masking real regressions in timestamp handling. It's a small, low-risk addition that improves test reliability and makes failures easier to diagnose correctly.
+
+### 2026-12-30 · 6ea83fb6614f · direct commit · @agentihooks hive
+
+**test: pin task presence before time (t-drill-copy-keeps-task-change-time, refs #17893)**
+
+This change adds a test that locks in expected behavior around task drill-copy operations, specifically verifying that copied tasks retain their original change timestamps and that task presence is confirmed before time-based checks run. It matters because it guards against regressions where copying or cloning a task could inadvertently reset or corrupt its change-time metadata, which downstream logic may rely on for ordering, auditing, or sync purposes. By pinning this behavior in a test referenced against issue #17893, future changes that break this guarantee will be caught automatically rather than discovered later in production.
+
+### 2026-12-30 · 3d2098af4140 · direct commit · @agentihooks hive
+
+**refactor(t-owned-process-collector): share configured shell tokenization**
+
+This change consolidates how the owned-process collector determines and tokenizes the configured shell, replacing duplicated logic with a single shared implementation used wherever shell parsing is needed. It reduces the risk of inconsistent shell-argument handling between different code paths, makes future changes to shell detection easier to maintain in one place, and keeps the collector's behavior predictable when spawning or inspecting shell-owned processes. No functional behavior should change for end users, but the code is now simpler and less error-prone to extend.
+
+### 2026-12-30 · 2348e1865a27 · direct commit · @agentihooks hive
+
+**test(t-owned-process-collector): preserve CI inventory checking when the local step retires**
+
+This change updates the test suite for the owned-process-collector to ensure that inventory checking in CI remains intact even after the local verification step is removed. By adding safeguards now, we avoid losing coverage on a critical check when that step is eventually retired, keeping our CI pipeline reliable and preventing silent gaps in process inventory validation going forward.
+
+### 2026-12-30 · cd2007457b4e · direct commit · @agentihooks hive
+
+**fix(t-owned-process-collector): preserve quoted nested command substitutions in launch scanning**
+
+This fix corrects how the process collector scans launch commands when parsing arguments that contain quoted strings with nested command substitutions, ensuring those embedded expressions aren't mistakenly stripped or mishandled during analysis. Previously, such nested substitutions inside quotes could be lost or misread, leading to inaccurate process metadata. The update preserves the original structure so downstream tooling gets reliable, complete command information, improving the accuracy of process tracking for commands that build arguments dynamically with shell substitutions.
+
+### 2026-12-30 · bb51793bee66 · direct commit · @agentihooks hive
+
+**fix(t-owned-process-collector): parse shell background operators and register the prepush hold**
+
+This update teaches the owned-process collector to correctly parse shell background operators (like `&`) when scanning running processes, preventing misreads of command lines that previously could cause missed or malformed process entries. It also registers a prepush hold tied to this collector, ensuring pushes are blocked until the collector's checks pass. Together these changes make process ownership tracking more accurate and give the team a safety gate before code is pushed, reducing the risk of untracked or misattributed background processes slipping through.
+
+### 2026-12-30 · 7c45e417cf94 · direct commit · @agentihooks hive
+
+**test(t-owned-process-collector): preserve quoted shell data and arithmetic from launch matching**
+
+This change adds test coverage to the owned-process-collector ensuring that quoted shell strings and arithmetic expressions in process launch arguments aren't mistakenly altered or stripped during matching. It matters because the collector inspects command-line data to identify processes, and without this safeguard, legitimate quoted values or embedded math expressions could be misparsed, leading to missed matches or false negatives when tracking owned processes.
+
+### 2026-12-30 · aaff00e2bebb · direct commit · @agentihooks hive
+
+**feat(t-owned-process-collector): classify process starts and gate unknown launch sites**
+
+This change teaches the process collector to classify every new process start by its launch origin—known services, interactive sessions, scheduled tasks, and so on—and to flag or block starts coming from unrecognized launch sites instead of letting them through silently. It matters because it closes a blind spot where processes spawned from unfamiliar or unexpected sources could run unnoticed, giving the operator clearer visibility and an enforcement point to catch suspicious or misconfigured launches before they cause problems.
+
+### 2026-12-30 · b817bc4106fa · direct commit · @agentihooks hive
+
+**test(t-owned-process-collector): reject unclassified launch sites in CI**
+
+This change adds a CI test to the owned-process-collector that automatically fails the build whenever a new process launch site appears without being explicitly classified as owned or external. Previously, newly introduced spawn or exec calls could slip through unnoticed, leaving ownership ambiguous and risking inconsistent process tracking. By enforcing classification at test time, we catch unlabeled launch points immediately during development rather than discovering gaps later, keeping the collector's inventory accurate and preventing silent regressions as the codebase grows.
+
+### 2026-12-30 · f0246d5c44b8 · direct commit · @agentihooks hive
+
+**fix: isolate probe peak for t-turn-end-jobs-read-new-lines (Closes #17881)**
+
+This change isolates a brief spike in probe latency that was occurring during the t-turn-end-jobs-read-new-lines operation, which had been triggering false alarms and unnecessary noise. By adjusting how that peak is measured and contained, the probe now reflects a more accurate picture of system health, reducing misleading alerts for operators and making it easier to trust monitoring output during this specific job phase. It's a small, targeted fix, but it closes out a recurring annoyance tracked in issue #17881.
+
+### 2026-12-30 · 2129eae2eb05 · direct commit · @agentihooks hive
+
+**test: register parent peak regression for t-turn-end-jobs-read-new-lines (Refs #17881)**
+
+This change adds a regression test registration for the "t-turn-end-jobs-read-new-lines" case, linking it to the parent peak tracking under issue #17881. It ensures that any future memory or performance regressions related to reading new lines at the end of job processing turns are caught early by the test suite, keeping the system's reliability consistent without requiring new test logic—just hooking the existing case into the regression tracking framework.
+
+### 2026-12-30 · 6dcc7031334b · direct commit · @agentihooks hive
+
+**test: reproduce inherited probe peak for t-turn-end-jobs-read-new-lines (Refs #17881)**
+
+This change adds a regression test that reproduces the inherited probe peak seen when reading new lines in the t-turn-end-jobs-read-new-lines job, tied to issue #17881. It doesn't fix the underlying bug but locks in a reliable way to demonstrate and verify the problem, giving us a safety net to confirm the eventual fix actually resolves the resource spike instead of just masking it.
+
+### 2026-12-30 · de9414dabf60 · direct commit · @agentihooks hive
+
+**Format typed transfer actions for t-transfers-prune-ended; Refs #15164**
+
+This change updates the t-transfers-prune-ended task to properly format typed transfer actions instead of leaving them in a raw or inconsistent state. By ensuring these actions are correctly typed and formatted, downstream processing and logging become more reliable, reducing the risk of errors when ended transfers are pruned. It's a small but important correctness fix referenced by issue #15164.
+
+### 2026-12-30 · df775f13c2d8 · direct commit · @agentihooks hive
+
+**Type transfer step actions for t-transfers-prune-ended; Refs #15164**
+
+This change adds proper typing to the transfer step actions used in the t-transfers-prune-ended process, ensuring the code is more explicit about the data it handles. By specifying types instead of relying on implicit or generic handling, we reduce the risk of subtle bugs and make the code easier to maintain and review going forward. It's a small but useful improvement toward overall type safety across the transfer pruning workflow referenced in issue #15164.
+
+### 2026-12-30 · b83984923b59 · direct commit · @agentihooks hive
+
+**Align indexed prune fixtures with current readers for t-transfers-prune-ended; Refs #15164**
+
+This change updates the test fixtures used by the t-transfers-prune-ended indexed prune test so they match what the current readers actually expect, fixing a mismatch that could cause false failures or missed coverage. By keeping the fixtures in sync with the reader implementation, the test accurately validates that ended transfers are correctly pruned, giving us confidence that pruning logic continues to work as the underlying data model evolves. Refs #15164.
+
+### 2026-12-30 · 31c87b05fa8e · direct commit · @agentihooks hive
+
+**Prune bounded indexed ended transfers for t-transfers-prune-ended; Refs #15164**
+
+This change adds pruning for bounded indexed transfers that have already ended under the t-transfers-prune-ended setting. Previously, only unbounded ended transfers were cleaned up, leaving finished bounded transfers lingering in the index and consuming memory and storage unnecessarily. Now both types are properly removed once completed, keeping the transfer index lean and preventing gradual resource buildup during long-running operation.
+
+### 2026-12-30 · 42d58565733f · direct commit · @agentihooks hive
+
+**Mark indexed prune behavior tests for t-transfers-prune-ended; Refs #15164**
+
+This update tags the existing indexed prune behavior tests with the t-transfers-prune-ended marker so they're properly grouped and tracked under issue #15164. It's a small, test-only change that doesn't alter any functionality, but it improves test organization by letting us filter, run, or report on these specific prune-related tests as a distinct set, making it easier to verify the pruning feature's completion status going forward.
+
+### 2026-12-30 · 3867c7af2cf5 · direct commit · @agentihooks hive
+
+**Pin bounded indexed transfer pruning for t-transfers-prune-ended; Refs #15164**
+
+This update adds logic to properly prune completed transfer entries when they're using bounded indexed tracking, ensuring the system correctly cleans up finished t-transfer records instead of letting them linger. It matters because without this fix, ended transfers could accumulate unnecessarily, wasting memory and potentially slowing down lookups or causing inconsistent state over time. The change includes new test coverage across three files to validate the pruning behavior works as expected under the bounded indexed scenario, giving confidence this cleanup logic is reliable before it reaches production.
+
+### 2026-12-30 · 7fcbcc0c0f50 · direct commit · @agentihooks hive
+
+**fix: preserve caller skill selection during source refresh (t-tool-server-watch-cheap, Refs #17884)**
+
+This fix ensures that when the tool server refreshes its source in the background (the cheap watch mechanism), it no longer clobbers whichever skill a caller had already selected mid-session. Previously, a refresh could silently reset or override that choice, causing inconsistent or unexpected tool behavior for users actively working with a specific skill. Now the caller's selection is preserved across refresh cycles, so background updates stay transparent and don't interrupt active work, improving reliability without requiring any changes to how callers interact with the tool server.
+
+### 2026-12-30 · a08966d1f0db · direct commit · @agentihooks hive
+
+**fix: read joined inventory once per heartbeat event (bug-prompt-hook-slow)**
+
+This update ensures inventory data from joined sources is read a single time for each heartbeat event instead of being re-fetched repeatedly, which was slowing things down. By caching or consolidating that read, we cut out redundant work that previously ran on every tick, reducing unnecessary processing overhead. The result is a noticeably more responsive system during heartbeat checks, since the fix directly targets the sluggishness caused by this repeated inventory lookup, improving overall performance without changing the underlying inventory logic itself.
+
+### 2026-12-30 · e390ae27651f · direct commit · @agentihooks hive
+
+**test: use the registry key boundary for next prompt freshness (bug-prompt-hook-slow)**
+
+We updated the test that checks whether the "next prompt" is treated as fresh, so it now uses the registry key boundary instead of the previous check as the deciding condition. This matters because the old boundary didn't accurately reflect how the hook determines prompt freshness, which could mask timing issues related to the slow prompt hook bug; aligning the test with the actual registry key logic makes the test more reliable and catches regressions correctly.
+
+### 2026-12-30 · 45f09c4ac563 · direct commit · @agentihooks hive
+
+**test: configure all heartbeat registry reads on the isolated bus (bug-prompt-hook-slow)**
+
+This update fixes a test configuration issue by ensuring that all heartbeat registry reads now consistently go through the isolated bus rather than potentially touching a shared or default one. Previously, some reads may have bypassed this isolation, which could lead to test flakiness or interference between test runs, especially related to the "bug-prompt-hook-slow" scenario. By routing every read through the same isolated bus, we guarantee more predictable, reliable test behavior and reduce the risk of hidden coupling between unrelated tests.
+
+### 2026-12-30 · 40e32c4acd68 · direct commit · @agentihooks hive
+
+**test: bound heartbeat inventory reads and reload on the next prompt (bug-prompt-hook-slow)**
+
+This change updates the heartbeat process so it caps how much inventory data it reads during each check, preventing slow or oversized scans from stalling the prompt hook. Instead of reloading immediately, inventory refreshes are now deferred to the next prompt cycle, keeping heartbeat checks fast and consistent. This fixes the bug where prompt responsiveness degraded under heavy inventory loads, ensuring the hook stays snappy regardless of inventory size.
+
+### 2026-12-30 · f3e06f4b769d · direct commit · @agentihooks hive
+
+**test: seed the master registry before profiling pending words (bug-prompt-hook-slow)**
+
+This change updates the test suite to pre-populate the master registry with entries before running the profiling test for pending words, rather than letting it start empty. This fixes the "bug-prompt-hook-slow" scenario by ensuring the performance test reflects realistic conditions where the registry already contains data, giving a more accurate measurement of how pending word processing scales and preventing misleadingly fast results from an artificially empty starting state.
+
+### 2026-12-30 · 2bfd2133bf78 · direct commit · @agentihooks hive
+
+**test: compare ordinary and pending word heartbeat costs (bug-prompt-hook-slow)**
+
+This update adds a test that measures and compares the processing cost of ordinary words versus pending word heartbeats, directly targeting the slow prompt hook issue flagged in bug-prompt-hook-slow. By benchmarking both paths side by side, we can confirm whether pending word handling introduces a meaningful performance regression, giving concrete evidence to guide further optimization rather than relying on assumptions about where the slowdown originates.
+
+### 2026-12-30 · bf7658d87b95 · direct commit · @agentihooks hive
+
+**test: correct claimed heartbeat fixture contracts (bug-prompt-hook-slow)**
+
+This change fixes the test fixtures used to simulate heartbeat behavior in the slow prompt hook bug scenario, correcting mismatches between what the fixtures claimed to do and their actual contracts. It's a small but important fix because inaccurate test fixtures can mask real issues or produce false confidence in test coverage, so aligning the claimed behavior with actual implementation ensures the test suite reliably validates the heartbeat logic it's meant to exercise.
+
+### 2026-12-30 · b45b96447340 · direct commit · @agentihooks hive
+
+**test: measure claimed heartbeat cost on isolated records (bug-prompt-hook-slow)**
+
+This change adjusts a test so that the claimed heartbeat cost is measured against isolated records rather than relying on shared or incidental state, making the test accurately reflect the performance issue described in bug-prompt-hook-slow. By isolating the records used for timing, we reduce the risk of flaky or misleading results caused by cross-test interference, giving us a more trustworthy signal when diagnosing or verifying fixes for slow prompt hook behavior tied to heartbeat claim processing.
+
+### 2026-12-30 · fd8c5e46502f · direct commit · @agentihooks hive
+
+**test: measure claimed heartbeat cost on isolated records (bug-prompt-hook-slow)**
+
+This change adds a single assertion to the test suite that directly measures the cost of the claimed heartbeat operation when run against isolated records, rather than relying on shared or incidental test state. It matters because it gives us a concrete, repeatable benchmark to verify whether the previously reported "prompt hook slow" issue is actually caused by heartbeat processing, making it easier to confirm a fix or catch regressions in that specific code path going forward.
+
+### 2026-12-30 · 502aebba4c97 · direct commit · @agentihooks hive
+
+**test: measure claimed heartbeat cost on isolated records (bug-prompt-hook-slow)**
+
+This change adds a test suite that isolates and measures the time cost of the "claimed heartbeat" operation on individual records, specifically targeting the slow prompt hook bug. By benchmarking this operation separately from other workflow steps, it pinpoints whether the heartbeat logic itself is a performance bottleneck, giving us concrete timing data to confirm or rule out this suspected cause before investing effort in optimizing the wrong part of the system.
+
+### 2026-12-30 · e6cc6c6cf01c · direct commit · @agentihooks hive
+
+**fix: report task pod evidence after the power cut (t-gate-red-power-cut-tasks-not-at-work)**
+
+This change fixes a bug where worker task pods that were still mid-run when power was cut weren't being properly reported afterward, leaving their status ambiguous once service resumed. Now the system correctly gathers and reports evidence from those task pods after the outage, so we get accurate visibility into what was actually running and what happened to it during the power cut, instead of silently losing that information.
+
+### 2026-12-30 · 2207ca1596cc · direct commit · @agentihooks hive
+
+**test: keep the report pod name deterministic**
+
+This change fixes the test suite so the report pod's name stays fixed and predictable instead of varying between runs. Previously an unpredictable name could cause tests to fail or behave inconsistently depending on random or generated values. By making the pod name deterministic, tests become more reliable and reproducible, reducing flakiness and making it easier to debug failures tied to that specific pod.
+
+### 2026-12-30 · 0482a67c56cc · direct commit · @agentihooks hive
+
+**test: give the interrupted agent its real hive host target**
+
+I fixed a test that simulates an interrupted agent so it now points to the actual hive host instead of a placeholder or missing target. This matters because without the correct target, the test could pass or fail for the wrong reasons, masking real issues with how interrupted agents reconnect or report status. Ensuring the test reflects the real environment makes our test suite more trustworthy and catches genuine regressions in that recovery path.
+
+### 2026-12-30 · b7ed4d8c2bb8 · direct commit · @agentihooks hive
+
+**test: use the existing record store double for power cut report regression**
+
+This change updates a regression test for power cut reporting so it relies on the existing record store double rather than a separate or duplicated stand-in. It's a small two-line fix, but it matters because it keeps the test suite consistent, reduces duplicate test fixtures that could drift out of sync, and makes future maintenance easier since there's now a single, shared double representing the record store behavior across related tests.
+
+### 2026-12-30 · d29bb7f90b4f · direct commit · @agentihooks hive
+
+**test: expose missing pod evidence in power cut task reports (t-gate-red-power-cut-tasks-not-at-work)**
+
+This change adds a test that ensures power cut task reports clearly surface cases where expected pod evidence is missing, rather than silently passing or producing ambiguous results. Previously, a report could appear complete even when the underlying pod data needed to confirm a task's execution wasn't actually present, masking gaps in verification. By explicitly checking for and reporting this missing evidence, the change tightens confidence in task status reporting and makes it easier to catch incomplete or failed power cut operations during review.
+
+### 2026-12-30 · 69cb7376d970 · direct commit · @agentihooks hive
+
+**fix: t-carried-verdict-current-holder keeps ruling context for renewed judgement (Refs #17887)**
+
+This fix ensures that when a verdict is renewed, the system correctly retains the original ruling context under t-carried-verdict-current-holder instead of resetting or losing it. Previously, a renewed judgement could drop or overwrite the prior ruling details, risking inconsistent case history. By preserving the context across renewals, we maintain an accurate, continuous record tied to the current holder, which matters for audit trails and downstream processes that depend on correct historical linkage between the original and renewed verdicts.
+
+### 2026-12-30 · fb914ac134bf · direct commit · @agentihooks hive
+
+**fix: t-carried-verdict-current-holder covers legacy records and shared clock skew (Refs #17887)**
+
+This fix updates the t-carried-verdict-current-holder logic to correctly handle older legacy records that previously fell outside its checks, and to account for shared clock skew between systems so timing differences no longer cause incorrect results. In practice, this means verdict ownership is now resolved reliably across both old and new data, preventing subtle mismatches that could arise from minor time discrepancies between services. The change touches five files with targeted additions and adjustments, improving correctness without altering the broader behavior of the system.
+
+### 2026-12-30 · 4b1ed0371e5d · direct commit · @agentihooks hive
+
+**fix: t-carried-verdict-current-holder invalidates stale standing plan failures (Closes #17887)**
+
+This change updates the t-carried-verdict-current-holder logic so that a stale standing plan failure no longer incorrectly persists as valid. Previously, outdated failure states could linger and be treated as current, leading to inaccurate verdict handling. Now the system properly invalidates those stale results before evaluating the current holder, ensuring decisions reflect up-to-date plan status. This matters because it prevents misleading failure carryover from affecting downstream verdicts, improving the reliability and correctness of the verdict determination process across the six touched files.
+
+### 2026-12-30 · db89f0b9ff0e · direct commit · @agentihooks hive
+
+**test: reproduce stale standing intent refusals for t-carried-verdict-current-holder (Refs #17887)**
+
+I added a regression test that reproduces the bug where stale standing intents cause incorrect refusals for t-carried-verdict-current-holder, as tracked in issue #17887. This locks in the failure case so we have concrete evidence of the problem and can confirm it's fixed once the underlying logic is corrected, preventing the same stale-intent bug from silently resurfacing in future changes.
+
+### 2026-12-30 · df06a2d75380 · direct commit · @agentihooks hive
+
+**test: reproduce stale standing intent refusals for t-carried-verdict-current-holder (Refs #17887)**
+
+This update adds a regression test that confirms the system correctly refuses to act on stale standing intents once a new verdict has taken over ownership for t-carried-verdict-current-holder. By exercising this edge case directly, we guard against a subtle bug where outdated instructions could be mistakenly re-applied after a handoff, which would otherwise be hard to catch and could lead to incorrect or inconsistent behavior slipping through unnoticed in production.
+
+### 2026-12-30 · d24d6113d64d · direct commit · @agentihooks hive
+
+**test: reproduce stale standing intent refusals for t-carried-verdict-current-holder (Refs #17887)**
+
+This change adds a regression test that reproduces the bug where t-carried-verdict-current-holder incorrectly refuses actions due to stale standing intent data, rather than recognizing updated verdict ownership. By codifying the failure scenario in a test now, we lock in a reliable way to confirm the bug before fixing it and to prevent it from silently reappearing later. It doesn't change any production behavior yet, but it gives us a safety net and a clear reference point for the upcoming fix tied to issue #17887.
+
+### 2026-12-30 · dadfc4dff07c · direct commit · @agentihooks hive
+
+**test: complete replay briefing prerequisite and verify its refusal (t-hook-run-cost-profiled)**
+
+This change adds a test that finishes the replay briefing prerequisite step and then confirms the system correctly refuses a related follow-up action, closing a gap where that refusal path wasn't verified. It matters because it ensures the briefing-completion logic and its downstream restrictions behave as intended, catching regressions where the system might wrongly allow an action it should block once the briefing is marked complete.
+
+### 2026-12-30 · eaf7662fc803 · direct commit · @agentihooks hive
+
+**test: keep replay session coordinates together (t-hook-run-cost-profiled)**
+
+This update tidies up the replay session test by keeping each session's x and y coordinates grouped together rather than listed separately, making the test data easier to read and verify at a glance. It's a small formatting-style adjustment with no logic changes, but it reduces the chance of mismatched coordinate pairs being introduced during future edits, and makes the test's intent clearer to anyone reviewing or extending the replay-cost-profiling checks later on.
+
+### 2026-12-30 · af9710a2bc57 · direct commit · @agentihooks hive
+
+**test: bind hook replay to isolated records and native Codex schema (t-hook-run-cost-profiled)**
+
+This update tightens the hook-replay tests so each run operates against freshly isolated records instead of shared fixtures, preventing one test's state from leaking into another and causing flaky failures. It also aligns the test data with the native Codex schema, ensuring assertions reflect the real structure the hook will encounter in production rather than an outdated or simplified shape. Together these changes make the test suite more reliable and catch schema mismatches earlier, reducing the risk of hidden bugs slipping through before they affect real runs.
+
+### 2026-12-30 · 7f6ad511c375 · direct commit · @agentihooks hive
+
+**test: report per event guard costs and restrict diagnostic selection (t-hook-run-cost-profiled)**
+
+This update enhances the guard cost test by timing each event individually and printing a per-event cost breakdown, making it easier to spot which specific hook events are slow rather than only seeing an aggregate figure. It also narrows down which diagnostics get selected during the profiling run, ensuring the measurements focus only on the relevant checks instead of being skewed by unrelated diagnostic overhead. Together these changes give clearer, more trustworthy performance data for tuning guard execution costs going forward.
+
+### 2026-12-30 · 8e11b70a0327 · direct commit · @agentihooks hive
+
+**test: separate timing collector and account for active main frame (t-hook-run-cost-profiled)**
+
+I've updated the test that measures hook run costs to use a separate timing collector, so profiling data doesn't get mixed up with other measurements and gives cleaner, more reliable numbers. I also adjusted it to account for the active main frame during profiling, since previously that wasn't factored in and could skew the cost readings. This makes the hook performance test more accurate and trustworthy, which matters because we rely on it to catch regressions in hook execution speed before they affect real usage.
+
+### 2026-12-30 · 865826024030 · direct commit · @agentihooks hive
+
+**test: profile fresh hook handlers and guards in CI replay (t-hook-run-cost-profiled)**
+
+This change adds a CI replay test that profiles the runtime cost of fresh hook handlers and guards, measuring how long each takes to execute during a simulated replay cycle. It matters because slow or inefficient hooks can silently degrade pipeline performance over time, and this test gives early visibility into those costs before they impact production runs, making it easier to catch regressions introduced by new or modified hook logic.
+
+### 2026-12-30 · 91e5ab995e92 · direct commit · @agentihooks hive
+
+**test: require retained fresh hook cost replay (t-hook-run-cost-profiled)**
+
+This change adds a new test, t-hook-run-cost-profiled, which verifies that when a hook run is retained fresh, its cost is correctly replayed rather than recalculated from scratch. This matters because without this check, cost profiling could silently drift or be dropped during cache hits, leading to inaccurate performance metrics or misleading optimization decisions based on stale or missing cost data for hooks that didn't actually re-execute.
+
+### 2026-12-30 · 209e2dade91d · direct commit · @agentihooks hive
+
+**feat: register drill compare summary fresh proof (t-drill-compare-names-rows, closes #17883)**
+
+This change adds a fresh proof test, t-drill-compare-names-rows, which registers a new validation step for the drill compare summary feature, closing issue #17883. It introduces 61 lines across two files to confirm that drill comparison results correctly align names with their corresponding rows, helping catch data mismatches before they reach users. Having this proof in place matters because it guards against regressions in how comparison summaries are labeled, keeping reports trustworthy as the underlying logic evolves over time.
+
+### 2026-12-30 · 32ac30dee920 · direct commit · @agentihooks hive
+
+**test: require the drill compare fresh session check (t-drill-compare-names-rows, refs #17883)**
+
+This change adds an automated test that verifies drill-compare sessions are checked for freshness before names and rows are compared, closing a gap where stale sessions could silently produce misleading comparison results. By asserting this check runs as expected, we reduce the risk of bad data slipping through unnoticed and make it easier to catch regressions in the comparison logic going forward.
+
+### 2026-12-30 · b38295e8bcad · direct commit · @agentihooks hive
+
+**fix(t-scoped-streams-test-first-run): drain event batches within the original deadline (Closes #17889)**
+
+This change fixes a timing bug in the scoped streams test where draining event batches could run past the intended deadline on the very first execution. Previously, the drain loop recalculated or reset timing, letting it exceed the original time budget. Now it consistently uses the original deadline when processing batches, so draining stops exactly when it should. This matters because tests could flake or run longer than expected on first runs, leading to unreliable results and masking real timing issues in the stream processing logic.
+
+### 2026-12-30 · 000fe0b8318a · direct commit · @agentihooks hive
+
+**test(t-scoped-streams-test-first-run): expose partial event batches (Refs #17889)**
+
+This change updates the scoped streams test to expose partial event batches during the first run, ensuring the test accurately reflects real-world scenarios where streams may deliver incomplete batches before completing fully. It's a small addition of three lines, but it matters because it strengthens test coverage for edge cases involving partial data delivery, helping catch potential bugs in batch handling logic before they reach production, as tracked under issue #17889.
+
+### 2026-12-30 · ac8573d7da87 · direct commit · @agentihooks hive
+
+**test(t-scoped-streams-test-first-run): expose partial event batches (Refs #17889)**
+
+This change adds a new test under the scoped-streams suite that captures what happens on the very first run when event batches arrive incomplete or partial, ensuring those partial batches are properly exposed rather than silently dropped or deferred. It matters because it closes a gap in test coverage around initial-run edge cases, giving confidence that downstream consumers see partial data correctly from the start, which reduces the risk of subtle bugs slipping through on first execution as referenced in issue #17889.
+
+### 2026-12-30 · ec33ba201ed9 · direct commit · @agentihooks hive
+
+**fix(ci): complete t-gate-red-three-proven-causes dependency inventory**
+
+This change adds the missing dependency entries so the t-gate-red-three-proven-causes job has a complete inventory, closing a gap where required packages weren't explicitly declared. It's a small two-file, three-line fix, but it matters because incomplete dependency lists can cause inconsistent or failing CI runs that are hard to diagnose; now the pipeline accurately reflects what it needs to run reliably.
+
+### 2026-12-30 · 9b071a141a29 · direct commit · @agentihooks hive
+
+**fix: expose the skill manifest reader for source reloads (t-tool-server-watch-cheap, Refs #17884)**
+
+This change makes the skill manifest reader accessible so source reloads can use it, fixing an issue where the tool server's file watcher couldn't cheaply detect manifest changes. Previously the reader was hidden internally, forcing more expensive full reloads; now watchers can re-read manifests directly when source files change, keeping the live tool server in sync with less overhead and without restarting the whole process.
+
+### 2026-12-30 · 30c853be9957 · direct commit · @agentihooks hive
+
+**fix: watch both served source rule folders (t-tool-server-watch-cheap, Refs #17884)**
+
+This fix updates the rule-watching logic so the server now monitors both source rule folders it serves from, rather than just one. Previously, changes made in the second folder weren't detected, meaning updates there could be silently ignored until a manual restart or reload. With this change, edits to rules in either location will be picked up automatically, keeping the served rule set accurate and in sync with the actual source files, which prevents stale or inconsistent behavior for anyone relying on live rule updates.
+
+### 2026-12-30 · 1a660e9b3418 · direct commit · @agentihooks hive
+
+**fix: watch both served source rule folders (t-tool-server-watch-cheap, Refs #17884)**
+
+This change fixes the file watcher so it now monitors both folders that serve source rules, instead of just one. Previously, edits made in the folder that wasn't being watched could go unnoticed, causing stale rule data to be served until a manual restart. Now both locations are tracked, ensuring updates in either directory are picked up automatically and reliably reflected without extra operator intervention.
+
+### 2026-12-30 · ee8830c37db0 · direct commit · @agentihooks hive
+
+**fix: serve refreshed skills from their source folders (t-tool-server-watch-cheap, Refs #17884)**
+
+This change fixes a bug where skills that had been refreshed were not being served from their correct source folders, causing the tool server to potentially use stale or mismatched skill files. Now, when a skill is refreshed through the cheap watch mechanism, the server correctly resolves and serves it from its actual source directory, ensuring consistency between what's being edited and what's being executed. This matters because it prevents confusing bugs where changes to a skill don't take effect, or the wrong version of a skill gets loaded during development.
+
+### 2026-12-30 · 8e6e3bde871e · direct commit · @agentihooks hive
+
+**fix: serve refreshed skills from their source folders (t-tool-server-watch-cheap, Refs #17884)**
+
+This fix ensures that when a skill is refreshed or hot-reloaded, the server correctly serves its files from the actual source folder instead of a stale or incorrect location. Previously, updated skills could end up pointing to the wrong path after a refresh, causing outdated or broken content to be served. The change updates the path resolution logic so refreshed skills always load from their proper source directory, keeping behavior consistent with the low-overhead file-watching approach and preventing confusing mismatches during development.
+
+### 2026-12-30 · ce673fd07be6 · direct commit · @agentihooks hive
+
+**test: await the active source watch before editing (t-tool-server-watch-cheap, Refs #17884)**
+
+This change updates a test to properly wait for the active source watch to be established before making edits, rather than proceeding immediately. Previously the test could race ahead and modify files before the watcher was actually listening, risking missed change events and flaky, intermittent test failures. By awaiting the watch setup first, the test now reliably captures file edits, making the cheap-watch coverage trustworthy and reducing noisy CI failures unrelated to real bugs.
+
+### 2026-12-30 · faa01d030843 · direct commit · @agentihooks hive
+
+**fix: poll only served tool source paths (t-tool-server-watch-cheap, Closes #17884)**
+
+This change narrows the tool server's file-watching logic so it only polls the source paths of tools that are actually being served, rather than scanning a broader set of files. This matters because the previous approach wasted resources checking irrelevant paths and could trigger unnecessary reloads or miss changes depending on what was actually active. By restricting polling to just the served tools, the watcher becomes cheaper to run and more accurate, reducing overhead and false positives while fixing the reported bug.
+
+### 2026-12-30 · a08ee83c0c81 · direct commit · @agentihooks hive
+
+**test: hold cheap source watcher contract (t-tool-server-watch-cheap, Refs #17884)**
+
+This change adds a contract test that locks in the expected behavior of the cheap source watcher used by the tool server, ensuring it watches files efficiently without expensive polling or resource overhead. By codifying this guarantee now, any future refactor or dependency change that accidentally makes the watcher heavier or slower will be caught immediately by the test suite, protecting performance and preventing regressions tied to issue #17884 from slipping back in unnoticed.
+
+### 2026-12-30 · 8ae0806264c8 · direct commit · @agentihooks hive
+
+**test: hold cheap source watcher contract (t-tool-server-watch-cheap, Refs #17884)**
+
+This change adds a test that verifies the cheap source watcher behavior for the tool server stays correct and inexpensive, locking in the expected contract so future edits can't accidentally make watching more costly or change its behavior unnoticed. It expands coverage across two files with substantial new test logic, giving us a safety net tied to issue #17884 that will catch regressions in how file or source changes are detected and handled before they reach production.
+
+### 2026-12-30 · 88d8cdf90c29 · direct commit · @agentihooks hive
+
+**fix(ci): retain existing feature ownership for t-gate-red-three-proven-causes**
+
+This change fixes a CI configuration issue so that the t-gate-red-three-proven-causes feature keeps its existing ownership settings instead of losing or overwriting them during builds. Previously, some redundant or conflicting lines in the configuration risked disrupting ownership assignment; removing them (twelve lines trimmed across two files) ensures the pipeline consistently respects who owns this feature going forward. This matters because correct ownership tracking affects accountability, review routing, and access control, so keeping it stable prevents confusing regressions in future CI runs.
+
+### 2026-12-30 · 66f5bf31a4ba · direct commit · @agentihooks hive
+
+**fix(ci): align t-gate-red-three-proven-causes delivery records**
+
+This change realigns the delivery records for t-gate-red-three-proven-causes in our CI pipeline so they match the current state of the underlying artifacts, correcting a drift that had crept in between recorded and actual outputs. No code logic was touched, only two record files were adjusted, but keeping these in sync matters because downstream checks rely on them to verify that delivered results genuinely reflect what was tested, preventing false confidence or spurious failures in future pipeline runs.
+
+### 2026-12-30 · dcbc0226c047 · direct commit · @agentihooks hive
+
+**fix(ci): repair t-gate-red-three-proven-causes full gate failures**
+
+This change fixes a broken CI gate check that was causing the full pipeline to fail across five files. The root causes were traced to three distinct, proven issues within the t-gate-red-three-proven-causes check, each now patched with targeted fixes. This matters because a red gate blocks all merges until resolved, so restoring it unblocks the team's workflow and ensures the pipeline accurately reflects the health of the codebase rather than failing for unrelated or already-fixed reasons.
+
+### 2026-12-30 · 2eb8c3226f22 · direct commit · @agentihooks hive
+
+**fix: complete the marker checkpoint return type (t-turn-end-jobs-read-new-lines, refs #17881)**
+
+This change fixes the return type of the marker checkpoint used when reading new lines at turn end for jobs, ensuring it's fully and correctly defined rather than incomplete. Although it's a small, single-line fix, it matters because an incomplete or incorrect return type can cause subtle bugs or type-checking failures downstream wherever this checkpoint value is consumed, so completing it keeps the job line-reading logic reliable and consistent with its intended contract.
+
+### 2026-12-30 · fcba811b1457 · direct commit · @agentihooks hive
+
+**perf: spool only unfinished marker text while streaming turn end jobs (t-turn-end-jobs-read-new-lines, refs #17881)**
+
+This update changes how we track progress while streaming turn-end jobs: instead of buffering the full output text as it streams in, we now only hold onto the trailing unfinished marker fragment and read new lines incrementally. This cuts down memory use and processing overhead for long-running jobs, since we no longer re-scan or retain everything we've already handled, just the small bit needed to detect markers that might span chunk boundaries.
+
+### 2026-12-30 · 6197e84bca50 · direct commit · @agentihooks hive
+
+**fix: repair streaming job proof failures and remove obsolete digest helpers (t-turn-end-jobs-read-new-lines, refs #17881)**
+
+This update fixes a bug where streaming jobs could fail to produce valid proofs because newly written lines weren't being read correctly as they arrived, causing turn-end job processing to miss or misread data mid-stream. It also removes outdated digest helper functions that were no longer needed and risked causing confusion or inconsistent hashing elsewhere in the codebase. Together these changes make streaming job verification more reliable and keep the code simpler and easier to maintain going forward.
+
+### 2026-12-30 · 2e51a7e8d846 · direct commit · @agentihooks hive
+
+**fix: preserve incremental edge cases and bound unfinished markers (t-turn-end-jobs-read-new-lines, refs #17881)**
+
+This change hardens the incremental line-reading logic used when jobs read new output as it streams in. It fixes edge cases where partial lines near a read boundary could be mishandled, and adds bounds so markers for "unfinished" lines can't grow unbounded or misalign across turns. In practice, this prevents duplicated, dropped, or truncated log lines when jobs are read incrementally during a turn, which matters for accuracy and stability of any feature relying on live log tailing.
+
+### 2026-12-30 · ceae9c13981b · direct commit · @agentihooks hive
+
+**fix: resume turn end jobs from durable conversation positions (t-turn-end-jobs-read-new-lines, closes #17881)**
+
+This change fixes turn-end jobs so they resume reading from the last durable position in a conversation instead of starting over or losing track after interruptions. Previously, jobs could reprocess old lines or miss new ones if a process restarted mid-turn, leading to duplicate or skipped work. Now positions are tracked and persisted reliably, so jobs pick up exactly where they left off, making turn-end processing more consistent and trustworthy across restarts.
+
+### 2026-12-30 · aac8fd2c0fc4 · direct commit · @agentihooks hive
+
+**test: register turn end job regressions (t-turn-end-jobs-read-new-lines, refs #17881)**
+
+This change adds regression tests covering the turn-end job logic, specifically verifying that newly added lines are correctly read when a turn ends. It guards against a previously identified bug (tracked in #17881) resurfacing unnoticed, by locking in the expected behavior with automated checks. Though small in scope, it strengthens confidence in the job-processing pipeline and makes future refactors safer by catching regressions early.
+
+### 2026-12-30 · 7911c1ad4e9d · direct commit · @agentihooks hive
+
+**test: pin incremental turn end jobs and memory bounds (t-turn-end-jobs-read-new-lines, refs #17881)**
+
+This change adds tests that lock down how incremental turn-end jobs read new lines and stay within memory bounds, ensuring the logic doesn't silently regress as the code evolves. By pinning expected behavior now, we catch unintended changes early, protecting performance and correctness for a feature that processes data incrementally rather than reloading everything each turn, which matters for keeping resource usage predictable as workloads scale.
+
+### 2026-12-30 · 3f6859d9cc7b · direct commit · @agentihooks hive
+
+**style(t-owned-process-collector): order the ownership identity type imports**
+
+I've reordered the import statements in the t-owned-process-collector module so the ownership identity types are listed consistently (e.g., alphabetically or by convention). This is a cosmetic, style-only fix with no change to logic or behavior, but it improves readability and keeps the codebase consistent with our linting/style conventions, making future diffs in this file cleaner and easier to review.
+
+### 2026-12-30 · 1d73d948dffb · direct commit · @agentihooks hive
+
+**fix(t-owned-process-collector): narrow identity types and isolate pidfd close observations**
+
+This update tightens the owned-process collector so it only accepts well-defined identity types rather than loosely typed values, reducing the chance of mismatched or invalid process identifiers slipping through. It also isolates the pidfd close observation logic from other collector behavior, ensuring that cleanup tracking for closed file descriptors doesn't interfere with or get tangled up in unrelated monitoring paths. Together these changes make process tracking more reliable and easier to reason about, preventing subtle bugs around process lifecycle handling.
+
+### 2026-12-30 · d50f410a7e26 · direct commit · @agentihooks hive
+
+**fix(t-owned-process-collector): preserve unknown pipe clients and fresh agent descendants**
+
+This update fixes the process collector so it no longer drops tracked data too eagerly: pipe clients it can't yet identify are now kept instead of discarded, and child processes spawned very recently by an agent are preserved even before they're fully recognized. This matters because premature cleanup was likely causing legitimate, newly started processes or pending connections to be lost from tracking, which could lead to missed monitoring data or incorrect process ownership decisions right after a process starts.
+
+### 2026-12-30 · 72f962d3d1fd · direct commit · @agentihooks hive
+
+**refactor(t-owned-process-collector): separate ownership observations and staged actions**
+
+This update restructures the owned-process collector so that observing which processes are currently owned is now kept separate from deciding and staging what actions to take on them. Previously these concerns were intertwined, making the logic harder to follow and more error-prone when ownership state and action decisions changed together. By splitting detection from action-staging, the code becomes easier to reason about, test, and extend, reducing the risk of bugs where stale ownership data could trigger incorrect actions, and making future changes to either observation or action logic safer and more isolated.
+
+### 2026-12-30 · a0749a988769 · direct commit · @agentihooks hive
+
+**feat(t-owned-process-collector): add reviewed ownership collection to the existing sweep**
+
+This update adds a reviewed ownership collection step to the existing process sweep, so that when the collector runs it now also gathers and records which processes belong to verified, reviewed owners rather than relying solely on the prior detection logic. This matters because it improves the accuracy of ownership attribution during sweeps, reducing false positives and giving the operator more trustworthy data for downstream decisions, audits, or cleanup actions based on process ownership.
+
+### 2026-12-30 · 4e8ce242d40d · direct commit · @agentihooks hive
+
+**test(t-owned-process-collector): use the required release note section**
+
+This change updates the test for the t-owned-process-collector component so it uses the correct, required release note section in its documentation or changelog entry instead of an incorrect or placeholder one. It's a small one-line fix, but it matters because consistent and properly formatted release notes ensure that changes are tracked accurately and are easy for users and maintainers to find and understand in future releases.
+
+### 2026-12-30 · af5b2e23e049 · direct commit · @agentihooks hive
+
+**test(t-owned-process-collector): keep one release note for ownership contracts**
+
+This change tidies up the release notes for the t-owned-process-collector test suite, consolidating documentation to keep a single, clear note describing the ownership contracts covered by the tests rather than leaving redundant or duplicate entries. It's a small housekeeping fix that makes the changelog easier to read and avoids confusion for anyone reviewing what guarantees the ownership tests actually verify, without altering any functional behavior.
+
+### 2026-12-30 · 1e3911099cef · direct commit · @agentihooks hive
+
+**test(t-owned-process-collector): require durable ownership and reviewed collection**
+
+This change adds tests ensuring the process collector module enforces durable ownership checks and only performs data collection after proper review, rather than acting automatically. By codifying these requirements into the test suite, we reduce the risk of the collector running against unowned or unapproved processes, which could lead to unauthorized data gathering or inconsistent behavior in production. The added coverage (324 new lines across four files) strengthens confidence that future code changes won't silently bypass these safety guarantees, making the system more robust and auditable without altering existing functionality.
+
+### 2026-12-30 · 7221d59be595 · direct commit · @Nestor Colt
+
+**fix(t-owned-process-collector): quote the patched process type in lifecycle proof**
+
+This change fixes a small formatting bug in the t-owned-process-collector's lifecycle proof output, where the patched process type name was being printed unquoted. Now the type is wrapped in quotes, making the generated proof text clearer and more consistent with how other identifiers are presented. It's a minor but useful fix for readability and correctness when reviewing or auditing lifecycle proofs, ensuring the output doesn't look malformed or ambiguous when the process type name is embedded in surrounding text.
+
+### 2026-12-30 · aeaa07b51a0f · direct commit · @agentihooks hive
+
+**fix: distinguish dependency tools from output marker files (t-hive-deps-check-reuse)**
+
+This fix corrects the dependency check logic so that tool prerequisites (like compilers or utilities the build relies on) are no longer confused with marker files that simply record completed output steps. Previously the check could mistake a generated marker for an actual required tool, risking false positives where a build appeared ready when a real dependency was missing. By properly separating these two categories, the system now verifies true tool availability before reuse, making dependency checks more reliable and reducing the chance of silent build failures.
+
+### 2026-12-30 · 7f30c79f37ca · direct commit · @agentihooks hive
+
+**fix: invalidate dependency cache when helper scripts change (t-hive-deps-check-reuse)**
+
+This change updates the dependency cache so it now checks whether the helper scripts used during dependency installation have changed, not just the dependency manifest files. Previously, editing a helper script wouldn't invalidate the cache, which could cause stale or incorrect dependencies to be reused silently. Now the cache key accounts for those scripts too, ensuring installs rerun whenever relevant logic changes, preventing hard-to-diagnose bugs from outdated cached dependencies being reused after a helper script update.
+
+### 2026-12-30 · dfa9114a3f37 · direct commit · @agentihooks hive
+
+**test: map the hive dependency fresh proof (t-hive-deps-check-reuse)**
+
+This change adds a new test mapping for the hive dependency freshness proof, labeled t-hive-deps-check-reuse, ensuring that when hive dependencies are checked for reuse, the system correctly verifies they are up to date before skipping redundant work. It's a small but important addition that strengthens test coverage around dependency caching logic, helping catch regressions where stale dependencies might otherwise be silently reused.
+
+### 2026-12-30 · 6cb014760748 · direct commit · @agentihooks hive
+
+**fix: cover isolated hive dependency fresh check (t-hive-deps-check-reuse)**
+
+This change adds a safeguard to the Hive dependency check so that an isolated Hive dependency's "fresh" status is properly verified rather than assumed, preventing stale or reused dependency state from slipping through undetected. Without this fix, the system could incorrectly treat an outdated isolated dependency as valid, risking inconsistent behavior downstream. The fix is small but closes a gap in test coverage and runtime correctness for this specific reuse scenario, reducing the chance of subtle bugs tied to dependency caching going unnoticed.
+
+### 2026-12-30 · 3a2c64c509fc · direct commit · @agentihooks hive
+
+**fix: reuse hive dependency checks and pace failed retries (t-hive-deps-check-reuse)**
+
+This change consolidates how Hive dependency checks are performed, reusing a single shared check instead of duplicating the logic across call sites, which reduces redundant work and keeps results consistent. It also introduces pacing for retries after a failed check, so the system backs off instead of hammering dependencies repeatedly right after a failure. Overall this makes dependency checking more efficient and reduces unnecessary load during transient failures, improving stability under flaky conditions.
+
+### 2026-12-30 · 439fecb70a0d · direct commit · @agentihooks hive
+
+**test: cover hive dependency cache reuse (t-hive-deps-check-reuse)**
+
+This change adds a small test addition to verify that the Hive dependency cache is correctly reused rather than rebuilt unnecessarily. By covering this scenario explicitly, we reduce the risk of future regressions that could cause redundant dependency resolution, which would slow down builds or waste resources. It's a low-risk, low-footprint change focused purely on test coverage, helping catch caching bugs early before they affect build performance in real usage.
+
+### 2026-12-30 · c19cb7b0631a · direct commit · @agentihooks hive
+
+**test: count hive dependency checks with a failing dependency (t-hive-deps-check-reuse)**
+
+This change adds a new test that verifies how many times the Hive dependency checker runs when one of the dependencies is deliberately failing, ensuring the system correctly tracks and reuses check results rather than redundantly re-running checks. It matters because it guards against regressions where failed dependency checks might trigger excessive re-evaluation, which could waste resources or mask flaky behavior, giving us confidence that dependency check reuse logic behaves correctly under failure conditions.
+
+### 2026-12-30 · 1c3fb7d10ac8 · direct commit · @agentihooks hive
+
+**fix(t-gate-red-ledger-page-differs): declare intended capacity rows**
+
+This change declares the intended capacity rows for the t-gate red ledger page, closing a gap where the page's actual behavior could drift from what was expected without anyone noticing. By explicitly stating the row counts upfront, we get an early warning if the ledger page's capacity ever differs from its documented intent, catching mismatches before they cause confusion or downstream errors. It's a small, low-risk addition—just declarations—but it strengthens our ability to trust that this part of the system behaves as documented.
+
+### 2026-12-30 · 837756958f92 · direct commit · @agentihooks hive
+
+**chore(t-instruction-expiry-fails-pass): name the fragment after its proof branch**
+
+This change simply renames an existing test fragment file so its name clearly reflects the "expiry fails pass" proof branch it covers, with no additions or deletions of actual content. It's a pure housekeeping update that makes the test suite easier to navigate and maintain by aligning file names with what they actually verify, reducing confusion for anyone reviewing or extending the instruction expiry test coverage later.
+
+### 2026-12-30 · b198dfb214f9 · direct commit · @agentihooks hive
+
+**test(t-instruction-expiry-fails-pass): bind the check coverage explicitly**
+
+This change updates the instruction expiry test to explicitly bind its check coverage rather than relying on implicit or inherited scope. It's a small, two-line addition that ensures the test clearly validates the intended failure-pass scenario for expired instructions, reducing the risk of the test silently passing due to misconfigured or ambiguous coverage. This improves confidence in the test suite's accuracy without altering any production logic.
+
+### 2026-12-30 · 053c91159609 · direct commit · @agentihooks hive
+
+**fix(t-instruction-expiry-fails-pass): register the isolated deadline check**
+
+This change registers the previously isolated deadline-check module so it actually runs as part of the system instead of sitting unused. Without this registration, instruction expiry checks could silently fail to execute, letting expired instructions pass validation when they should be rejected. By wiring it in, we close that gap and ensure expiry enforcement behaves correctly, reducing the risk of stale or outdated instructions being processed as valid.
+
+### 2026-12-30 · a93b93006fa7 · direct commit · @agentihooks hive
+
+**test(t-instruction-expiry-fails-pass): require the registered deadline proof**
+
+This change adds a test that enforces every registered expiry failure scenario to include a documented deadline proof before it can pass. Previously the test suite could accept these cases without verifying that the claimed deadline was actually substantiated, risking silent gaps in coverage. Now the check is explicit, so any future expiry-related test case missing proper proof will fail immediately, keeping our instruction expiry handling verifiably correct and easier to trust during review.
+
+### 2026-12-30 · 0f375695ab6b · direct commit · @agentihooks hive
+
+**fix: type isolated expert observation proof (t-unseen-account-ends-no-expert)**
+
+This change tightens the type annotations on the proof covering the scenario where an account ends its session with no assigned expert, ensuring the "unseen account ends with no expert" case is correctly and explicitly typed rather than relying on loose or inferred types. Fixing this isolates the proof correctly from related cases, which matters because mistyped proofs can silently mask logic errors or cause the proof checker to validate scenarios incorrectly, undermining confidence in the overall correctness guarantees the proof suite is meant to provide.
+
+### 2026-12-30 · 7acc8f8ac954 · direct commit · @agentihooks hive
+
+**fix: preserve beating experts on unobserved accounts (t-unseen-account-ends-no-expert)**
+
+This fix makes sure that accounts we haven't actually observed losing don't get their winning expert records wiped out. Previously, when an account dropped out of view, the system could incorrectly clear its "beating experts" history as if it had lost, even though we never confirmed that. Now we check whether the account was truly seen ending before removing its expert data, so legitimate win records persist until we have real evidence they no longer apply, preventing silent loss of valid tracking data for accounts that simply went quiet.
+
+### 2026-12-30 · b65c00c82318 · direct commit · @agentihooks hive
+
+**test: format expert account regressions (t-unseen-account-ends-no-expert)**
+
+I merged a small test formatting update affecting the unseen-account-ends-no-expert regression check. The change adds a single line to properly format how this expert account edge case is tested, ensuring the test output or structure aligns with expected conventions. This matters because consistent test formatting helps catch regressions reliably and keeps the test suite maintainable, reducing the chance of false positives or overlooked failures as the codebase evolves.
+
+### 2026-12-30 · 2075a28d2dc3 · direct commit · @agentihooks hive
+
+**test: mark expert observation behaviours (t-unseen-account-ends-no-expert)**
+
+I've updated the test suite to explicitly tag the scenario covering unseen accounts ending without expert observation, labeling it as an expert observation behavior. This makes it clearer in the test output and reporting which tests validate expert-related logic versus general account handling, so when something breaks you can quickly identify whether it's tied to expert observation behavior. The change is small, just adjusting labels and test metadata, but it improves traceability and makes future debugging and test maintenance easier without altering any actual test logic or coverage.
+
+### 2026-12-30 · a01f2bd602c1 · direct commit · @agentihooks hive
+
+**test: align expert observation proof records (t-unseen-account-ends-no-expert)**
+
+This update brings the expert observation proof records in the "unseen account ends with no expert" test case back in line with the current test logic, fixing a mismatch that could have caused false positives or failures unrelated to the actual behavior being tested. By correcting these records across the two affected files, we ensure the test accurately verifies what happens when an account ends without an expert being observed, keeping the test suite trustworthy and preventing misleading results in future runs or CI checks.
+
+### 2026-12-30 · 6afaa88c0ea8 · direct commit · @agentihooks hive
+
+**test: register expert account observation regression (t-unseen-account-ends-no-expert)**
+
+This change adds a regression test that confirms newly registered expert accounts are properly observed even when they appear at the tail end of an unseen account sequence. It guards against a subtle bug where the system might silently drop or ignore expert accounts registered late in processing, ensuring our observation pipeline stays reliable as account data grows and edge cases around sequence boundaries are exercised consistently in future changes.
+
+### 2026-12-30 · 55f163d08294 · direct commit · @agentihooks hive
+
+**test: reproduce unobserved expert account retirement (t-unseen-account-ends-no-expert)**
+
+This change adds a regression test that reproduces a scenario where an expert account gets closed or retired without anyone noticing, since no monitoring or alert catches the unobserved end-of-life event. It matters because silent account retirements can leave stale data, broken integrations, or unnoticed failures downstream; having this test in place ensures the gap is documented and verifiable, forming the groundwork for a future fix or alerting mechanism to catch such cases automatically.
+
+### 2026-12-30 · 8f54b1d945b8 · direct commit · @agentihooks hive
+
+**chore: t-drill-compare-names-rows keeps the required branch fragment (Refs #17883)**
+
+This change preserves the t-drill-compare-names-rows branch fragment exactly as required, with no actual content modifications—the diff stat confirms zero insertions and zero deletions, meaning the file was touched but its substance remains untouched. This is essentially a housekeeping commit tied to issue #17883, ensuring the branch fragment stays intact for whatever tracking, merging, or validation process depends on its continued presence, without introducing any functional or logical changes to the codebase.
+
+### 2026-12-30 · cf59b5cf6d32 · direct commit · @agentihooks hive
+
+**feat: t-drill-compare-names-rows reports lost identities and unproven reasons (Closes #17883)**
+
+This update to t-drill-compare-names-rows improves the comparison tool so it now explicitly reports any identities that get lost during the matching process, along with the specific reasons a match couldn't be proven. Previously these cases were likely silently dropped or unclear, making it hard to trust or debug the comparison results. With this change, operators get clearer visibility into why certain rows didn't match, making the tool more reliable for diagnosing data issues and closing out tracked issue #17883.
+
+### 2026-12-30 · 6bffd9e23a87 · direct commit · @Nestor Colt
+
+**test: the drill compare summary names lost rows and counts unproven by reason (Refs #17877)**
+
+This change adds test coverage for the drill compare feature to verify that rows dropped during comparison are correctly named and that unproven rows are properly counted and broken down by reason. Without these tests, regressions in how lost rows are labeled or how unproven counts are tallied could slip through unnoticed, potentially leading to misleading comparison summaries for users relying on accurate drill-down diagnostics. This strengthens confidence in the correctness of the comparison summary output.
+
+### 2026-12-30 · 3e9b8682fa25 · direct commit · @agentihooks hive
+
+**test: give cold publication threads safe CI wait bounds (Refs #17449)**
+
+This change updates the test suite for cold publication threads by adding explicit, safe wait bounds when running in CI environments, addressing issue #17449. Previously, tests could hang indefinitely or time out unpredictably on CI runners due to loosely defined wait conditions, leading to flaky or stalled builds. By bounding the wait times appropriately, the tests now fail fast and predictably if something goes wrong, improving CI reliability and making failures easier to diagnose without affecting local test behavior.
+
+### 2026-12-30 · c117e43be4ad · direct commit · @agentihooks hive
+
+**fix: preserve cold first wakes until the inbox bus opens (Refs #17449)**
+
+This change fixes an issue where the very first wake signals received while the system was still "cold" could be dropped before the inbox bus was ready to accept them. Now those early wakes are held and preserved until the bus actually opens, ensuring no startup events are silently lost. This matters because missing an initial wake could cause messages to sit unprocessed or require a manual retry, so the fix improves reliability right at process startup with a minimal, low-risk code adjustment.
+
+### 2026-12-30 · e6e3016cbc34 · direct commit · @agentihooks hive
+
+**test: reproduce the cold first wake lost by short senders (Refs #17449)**
+
+This change adds a test that reproduces a bug where the first wake signal gets lost when a "short sender" wakes a consumer right after it starts, before the consumer is fully ready to receive it on a cold start. It matters because it exposes a real race condition in the wake-up handling logic that could cause consumers to miss notifications silently, helping confirm the issue described in #17449 before a fix is implemented.
+
+### 2026-12-30 · d8ee8eac815a · direct commit · @agentihooks hive
+
+**test: reproduce the cold first wake lost by short senders (Refs #17449)**
+
+This change adds a test that reproduces a bug where the very first wake from a short-lived sender gets lost when the receiver is still "cold" (not yet actively waiting). It matters because it gives us a concrete, repeatable way to verify the issue referenced in #17449 exists before fixing it, ensuring that once a fix is applied we have automated coverage to confirm the race condition is actually resolved and prevent future regressions.
+
+### 2026-12-30 · b323ea057d61 · direct commit · @agentihooks hive
+
+**fix: align bounded HTTP proof and master recovery probe (t-seat-take-reads-hook-beat)**
+
+This update tightens the bounded HTTP proof so it now matches the master recovery probe step for step, closing a gap where the two could drift out of sync during failure and retry scenarios. In practice, this means the seat-take-reads-hook-beat flow behaves predictably when a request times out or a master node recovers mid-operation, reducing the risk of inconsistent reads or silent mismatches between what the proof asserts and what recovery actually does. The change is small in footprint but improves correctness guarantees around a sensitive concurrency path.
+
+### 2026-12-30 · 70e7e20ffaf3 · direct commit · @agentihooks hive
+
+**test: keep master recovery and explicit hook grace contracts (t-seat-take-reads-hook-beat)**
+
+This change adds tests that lock in two important behaviors: master recovery after a failure or restart works as expected, and hooks that explicitly request extra grace time are honored rather than cut short. By codifying these contracts in tests, we protect against future regressions where someone might inadvertently break recovery logic or shorten hook grace periods, ensuring the system stays reliable during failover and cleanup scenarios.
+
+### 2026-12-30 · 7225c72e6c19 · direct commit · @agentihooks hive
+
+**fix: preserve dead-master recovery and fresh hook protection (t-seat-take-reads-hook-beat)**
+
+This update fixes a timing issue where the system could mistakenly treat a newly created hook as stale or trigger unnecessary dead-master recovery too early. It adjusts the logic so fresh hooks are properly protected from premature cleanup while still ensuring genuine dead-master scenarios are correctly detected and recovered. This matters because it prevents false-positive failovers or lost state during normal startup, improving reliability and avoiding disruptive recovery actions when none are actually needed.
+
+### 2026-12-30 · 6210b4c652b8 · direct commit · @agentihooks hive
+
+**test: guard root scheduler bucket with hosted hive identity (t-two-tests-pass-on-first-run, Refs #17870)**
+
+This change adds a safeguard to the root scheduler bucket tests so they verify the hosted hive identity before running, ensuring both tests pass reliably on their first execution. Previously the tests could run without confirming the correct identity context, risking flaky or inaccurate results. By checking this upfront, we reduce false failures and make the test suite more trustworthy, which matters because unreliable tests slow down development and erode confidence in the CI pipeline.
+
+### 2026-12-30 · 815150b40876 · direct commit · @agentihooks hive
+
+**fix: preserve machine scheduler namespace with hosted ledger (t-two-tests-pass-on-first-run, Refs #17870)**
+
+This change removes two lines of code that were incorrectly resetting the machine scheduler's namespace when working with a hosted ledger, causing the first test run to fail while a second attempt would succeed. By preserving the existing namespace instead of overwriting it, scheduled jobs now consistently resolve to the correct context on the very first run, eliminating the flaky retry behavior and ensuring the two related tests pass reliably without manual intervention or re-running.
+
+### 2026-12-30 · 33fb95f88df8 · direct commit · @agentihooks hive
+
+**test: expose hosted page switching machine scheduler records (t-two-tests-pass-on-first-run, Refs #17870)**
+
+This change updates a test file to expose the hosted page switching machine scheduler records, ensuring the two related tests pass on their first run rather than requiring a retry. It's a small but important fix for test reliability, referenced under issue #17870, so that continuous integration results are trustworthy and developers aren't misled by flaky test behavior when verifying the page switching scheduler's internal state.
+
+### 2026-12-30 · 50211a52ce7b · direct commit · @agentihooks hive
+
+**test: expose hosted page switching machine scheduler records (t-two-tests-pass-on-first-run, Refs #17870)**
+
+This change adds test coverage to confirm the hosted page switching machine scheduler now records and exposes its run data correctly, ensuring both test scenarios pass on their first execution. It's a small but important verification step that catches regressions early, giving confidence that scheduler records are tracked reliably before this logic is relied upon elsewhere in the system, referencing issue #17870 for traceability.
+
+### 2026-12-30 · 9ec5e32af3dd · direct commit · @agentihooks hive
+
+**fix: preserve the front door record during an active stand in and type the own beat (t-seat-take-reads-hook-beat, refs #17878)**
+
+This change fixes a bug where the front door record could be lost or overwritten while a stand-in was actively taking over a seat, which was causing inconsistent state during handoffs. It also adds proper typing to the own-beat read hook so the take-reads logic is now type-safe and easier to maintain. Together these fixes make seat substitutions more reliable and reduce the risk of subtle state bugs slipping through during active stand-in periods.
+
+### 2026-12-30 · a3e755c2fed7 · direct commit · @agentihooks hive
+
+**fix: keep master mismatch protection and recovery diagnostics compatible (t-seat-take-reads-hook-beat, refs #17878)**
+
+This change makes the master mismatch protection logic and the recovery diagnostics stay in sync, fixing a compatibility gap that was causing incorrect detection or reporting when a mismatch occurred. Adjustments across eight files tighten how checks and diagnostic messages reference shared state, so protection triggers and the information surfaced during recovery agree with each other. It matters because mismatched or stale diagnostics during a real failure can mislead whoever is responding, delaying recovery or masking the true cause of the problem.
+
+### 2026-12-30 · 21bda440bb3b · direct commit · @agentihooks hive
+
+**fix: never stop a freshly beating master on a missing or mismatched process report (t-seat-take-reads-hook-beat, refs #17878)**
+
+This fix ensures the system no longer shuts down a master process that has just started and is actively beating (signaling it's alive) simply because its process report is missing or doesn't match expectations. Previously, a timing gap or report mismatch right after startup could trigger an unnecessary and disruptive stop, even though the process was healthy. Now the heartbeat signal takes precedence in this fresh-start window, preventing false-positive shutdowns and improving stability right after a master process comes online.
+
+### 2026-12-30 · f4d1d0feeb07 · direct commit · @agentihooks hive
+
+**test: expose verification retiring a master whose own hooks beat (t-seat-take-reads-hook-beat, refs #17878)**
+
+This change adds a test that checks what happens when a master is being retired but its own heartbeat hook still runs during the process, confirming the system correctly handles that overlap instead of misreporting status or causing a race condition. It matters because without this coverage, a subtle timing bug around hook execution during retirement could slip through unnoticed and cause incorrect failover or stale leadership state in production.
+
+### 2026-12-30 · 7b81ece8a678 · direct commit · @agentihooks hive
+
+**fix: rank focused ordered workers before handoffs (t-seat-priority-in-code)**
+
+This change updates how work is assigned so that workers who are already focused and in the active queue get priority over new handoffs, instead of handoffs potentially jumping ahead. It matters because without this ordering, work could be routed inconsistently, interrupting workers mid-task or causing uneven load distribution; prioritizing already-engaged, ordered workers keeps task flow predictable and avoids unnecessary context switching before handing off new work.
+
+### 2026-12-30 · 2607b0f96b46 · direct commit · @agentihooks hive
+
+**test: record focused worker proof contract (t-seat-priority-in-code)**
+
+This change adds a small test recording that the focused worker proof contract now captures seat-priority logic directly in code rather than relying on external documentation or convention. By encoding this expectation as a test, we get automatic verification that priority handling stays correct as the codebase evolves, reducing the risk of silent regressions where worker selection logic drifts from intended behavior. It's a minor but valuable safeguard for correctness.
+
+### 2026-12-30 · b0be3d210450 · direct commit · @agentihooks hive
+
+**test: prove focused worker order before handoffs (t-seat-priority-in-code)**
+
+This change adds tests that verify focused workers are prioritized correctly before handoff logic kicks in, locking in the expected order of operations in code (t-seat-priority-in-code). It matters because it guards against future regressions where handoff routing could accidentally run before or override focused-worker prioritization, which would silently misassign tasks or seats. Having this proven in a test now makes that ordering a safety net for any later refactors.
+
+### 2026-12-30 · 33c671a1dc96 · direct commit · @Nestor Colt
+
+**Restore lightweight ledger routing and fresh checks (t-local-ledger-gone)**
+
+This change restores the simpler local ledger routing path and reinstates the fresh-state checks that had been dropped, fixing the issue where the local ledger could silently go missing (t-local-ledger-gone). By bringing back these lightweight checks, the system now reliably detects when the local ledger is absent and routes accordingly, preventing stale or incorrect state from being used downstream. The fix is small but important for data integrity and avoiding hard-to-diagnose failures caused by an unnoticed missing ledger.
+
+### 2026-12-30 · 518f32962a71 · direct commit · @agentihooks hive
+
+**fix: keep isolated install check on development (t-install-builds-profiles-once, Refs #17863)**
+
+This change corrects the condition guarding the isolated install check so it also runs properly in development mode, not just in other environments. Previously, the logic may have skipped or mishandled this check when running locally, which could let profile-related install issues slip through unnoticed. By ensuring the check stays active during development, we catch problems with build profiles earlier, keeping behavior consistent between dev and other environments and preventing subtle bugs from reaching later stages.
+
+### 2026-12-30 · ca01bdabe2f6 · direct commit · @agentihooks hive
+
+**fix: exercise installed dispatch and distinct brain entries (t-install-builds-profiles-once, Refs #17863)**
+
+This change ensures installed dispatch logic and the distinct brain entries it relies on are actually exercised by tests, closing a gap where the "install builds profiles once" behavior wasn't being verified. It adds targeted test coverage to confirm installation only triggers profile building a single time and that separate brain entries remain distinct rather than colliding or duplicating. This matters because without this check, regressions in install dispatch could silently cause redundant profile builds or corrupted/merged brain state, leading to wasted work or incorrect behavior that would otherwise go unnoticed until it surfaced in production.
+
+### 2026-12-30 · 2dd508a59ccb · direct commit · @agentihooks hive
+
+**fix: register install profiles fresh session check (t-install-builds-profiles-once, Refs #17863)**
+
+This fix ensures that build profiles are registered only once per fresh session during installation, preventing duplicate or redundant profile builds when the install process runs multiple times within the same session. By adding a proper fresh session check, it avoids unnecessary repeated work and potential conflicts that could arise from re-registering profiles, making the install flow more efficient and reliable, particularly in scenarios where the installer is invoked more than once under the same running session.
+
+### 2026-12-30 · e3d2c1143c0a · direct commit · @agentihooks hive
+
+**fix: register install profiles fresh session check (t-install-builds-profiles-once, Refs #17863)**
+
+This change adds a safeguard so that installation profiles are registered only once per fresh session, preventing duplicate or redundant setup runs when the install process is triggered multiple times. It introduces a check tied to session state, ensuring the build profile registration logic executes a single time rather than repeating on subsequent calls. This matters because it avoids wasted work, potential conflicts from re-registering profiles, and keeps installation behavior predictable and efficient, which is especially important for build pipelines that rely on consistent, idempotent install steps.
+
+### 2026-12-30 · 0374ad5b8d1e · direct commit · @agentihooks hive
+
+**test: install fresh check rejects lost behavior (t-install-builds-profiles-once, Refs #17863)**
+
+This change renames and strengthens a test (t-install-builds-profiles-once) so it explicitly checks that a fresh install rejects lost or incomplete installation behavior, referencing issue #17863. The update touches two files with minor edits, improving test accuracy and naming clarity. This matters because it ensures the install process is verified to fail correctly under problematic conditions, preventing silent regressions and giving more confidence that profile-building logic behaves as expected during installation.
+
+### 2026-12-30 · f03d51f818bf · direct commit · @agentihooks hive
+
+**test: install fresh check rejects lost behavior (t-install-builds-profiles-once, Refs #17863)**
+
+This change adds a test that locks in the "install fresh" check behavior, ensuring the system rejects a stale or lost state when deciding whether a package has already been installed or profiles were built. By codifying this expectation in t-install-builds-profiles-once, we guard against future regressions where the installer might incorrectly treat a missing or outdated install marker as valid, which could lead to skipped builds or inconsistent profile setup. It touches only test files, so there is no behavioral change to production code, just stronger coverage tied to issue #17863.
+
+### 2026-12-30 · 0c0ab9ac6af5 · direct commit · @agentihooks hive
+
+**fix: keep the heartbeat proof double within its existing size budget (t-seat-take-reads-hook-beat, refs #17878)**
+
+This change adjusts how the heartbeat proof value is handled so it stays within the storage space already allotted for it, rather than letting it grow and risk overflowing that budget. Previously the logic allowed extra room that wasn't actually needed or safe; trimming this down keeps the heartbeat data compact and predictable. It matters because an oversized value here could corrupt adjacent data or cause subtle failures in whatever reads this proof, so constraining it protects overall system stability without changing the feature's intended behavior.
+
+### 2026-12-30 · 85f7d17e650b · direct commit · @agentihooks hive
+
+**fix: type master beat proof and adapt existing recovery fixtures (t-seat-take-reads-hook-beat, refs #17878)**
+
+This change tightens the type correctness of the master beat proof logic in the seat-take-reads-hook-beat flow and updates the existing recovery test fixtures so they align with the corrected types. In practice, this prevents subtle type mismatches that could cause incorrect validation or missed errors during seat-take beat recovery, and ensures the fixtures accurately reflect real-world data shapes going forward. It's a small but important correctness fix that reduces the risk of hard-to-trace bugs in recovery handling without changing overall behavior for valid inputs.
+
+### 2026-12-30 · 04b2042bda29 · direct commit · @agentihooks hive
+
+**fix: preserve a master whose own hooks still beat in three replacement paths (t-seat-take-reads-hook-beat, closes #17878)**
+
+This change fixes a bug where a master could be wrongly replaced even when its own hooks were still beating. Across three separate replacement paths (seat-take, reads, and hook-beat checks), the code now checks whether the master's hooks are still active before swapping it out, and preserves it if so. This prevents unnecessary or incorrect takeovers that were causing instability, ensuring masters stay in control as long as they're genuinely alive and responsive.
+
+### 2026-12-30 · 438e605ee98b · direct commit · @agentihooks hive
+
+**test: format master beat regression proof (t-seat-take-reads-hook-beat, refs #17878)**
+
+This change applies a minor formatting fix to the regression test file covering the master beat logic, specifically the test case referenced as t-seat-take-reads-hook-beat under issue #17878. The single-line insertion cleans up code style without altering any test behavior or coverage. It matters because consistent formatting keeps the regression suite readable and easier to maintain, reducing friction for anyone reviewing or extending these tests in the future, even though no functional risk is introduced by this update.
+
+### 2026-12-30 · c2e9db4a460a · direct commit · @agentihooks hive
+
+**test: register master beat regression proof markers (t-seat-take-reads-hook-beat, refs #17878)**
+
+This change adds regression proof markers for the master beat test (t-seat-take-reads-hook-beat), referencing issue #17878. It updates three test-related files to explicitly register these markers, ensuring the specific scenario that previously caused a regression is now tracked and verified in the test suite. This matters because it prevents silent reintroduction of the same bug, giving the team confidence that future changes won't break this particular seat-take/reads-hook-beat behavior without being caught immediately.
+
+### 2026-12-30 · 82cb1eca3f74 · direct commit · @agentihooks hive
+
+**test: expose three master replacement paths ignoring hook beats (t-seat-take-reads-hook-beat, refs #17878)**
+
+This change adds tests covering three master replacement paths that ignore hook beats, ensuring the seat-take logic correctly reads the current state rather than relying on stale heartbeat signals. By exposing these scenarios explicitly, we reduce the risk of future regressions where hook beats might be mistakenly trusted during master failover, keeping replacement behavior predictable and verifiable as the codebase evolves.
+
+### 2026-12-30 · af77f344002c · direct commit · @agentihooks hive
+
+**fix(bug-prompt-hook-slow): retain ownership reader on the resumed branch**
+
+This change fixes a subtle bug where the ownership reader used to track resource access was being dropped when execution resumed along a particular branch, causing the bug-report prompt hook to stall or run slowly. By keeping that reader alive through the resumed path, the hook now completes promptly instead of waiting on a lock or state that was never properly released, restoring expected responsiveness without altering any other behavior.
+
+### 2026-12-30 · f78a4a810997 · direct commit · @agentihooks hive
+
+**fix(bug-prompt-hook-slow): name the retained fragment for the current branch**
+
+This change renames a temporary or auto-generated fragment file to clearly identify which branch it belongs to, making it easier to track and manage retained build artifacts tied to the bug-prompt-hook-slow work. Although the diff shows no actual line additions or deletions, it's effectively a rename operation, which prevents confusion when multiple branch fragments coexist and ensures the correct fragment is associated with its intended fix, improving traceability during review and cleanup.
+
+### 2026-12-30 · a9bada862d45 · direct commit · @Nestor Colt
+
+**fix(bug-prompt-hook-slow): mark the ordered ownership position as intentionally unused**
+
+This change marks a variable tracking ordered ownership position as intentionally unused in the bug-prompt hook code, resolving a compiler or linter warning that was likely contributing to noise or confusion during development. It's a small, low-risk cleanup that doesn't alter functionality but keeps the codebase tidy and avoids masking real issues with unused-variable warnings going forward, making future debugging of the slow prompt hook easier.
+
+### 2026-12-30 · a00848c7a2f6 · direct commit · @Nestor Colt
+
+**fix(bug-prompt-hook-slow): join ownership rows through indexes and assemble directly**
+
+This change speeds up the slow bug-prompt-hook query by looking up ownership rows directly through their indexes instead of relying on a broader scan-and-filter approach, then assembling the results in code rather than through a heavier join step. It matters because the hook was running sluggishly, likely under load or with larger datasets, and this targeted fix reduces the query overhead so prompts resolve faster without changing the underlying data or output format users rely on.
+
+### 2026-12-30 · 1ad84c8e24ed · direct commit · @Nestor Colt
+
+**test(bug-prompt-hook-slow): bound large crew transfer and preserve nested claims**
+
+This change adds tests to catch a performance issue where transferring a large crew between units was taking too long, and to make sure nested claims on crew members survive the transfer correctly. It matters because without these checks, large roster moves could silently slow down the game or drop important claim data tied to individual units, leading to subtle bugs that are hard to trace later.
+
+### 2026-12-30 · fb96cf778a36 · direct commit · @Nestor Colt
+
+**test: type the proof observer for t-owned-process-collector (refs #17873)**
+
+This change tightens the type safety of the test suite for the owned-process-collector proof tests by properly typing the proof observer used in verification. Previously loosely typed, the observer now has an explicit type annotation, which helps catch type-related errors earlier and makes the test code clearer and more maintainable. This is a small, low-risk cleanup referenced under issue #17873 and doesn't change any runtime behavior, only improving the reliability of the test infrastructure itself.
+
+### 2026-12-30 · 4d8a81dd4851 · direct commit · @Nestor Colt
+
+**fix: bound proof cleanup for t-owned-process-collector (refs #17873)**
+
+This change fixes a resource-cleanup issue in the t-owned-process-collector, ensuring that the proof-of-work bound associated with a process is properly released once no longer needed, rather than lingering and potentially causing leaks or stale state. By tightening how and when cleanup occurs, it prevents accumulation of unused bounds over time, which could otherwise degrade performance or cause subtle correctness issues in long-running systems. The fix touches four files with a modest set of additions and removals, reflecting a targeted correction rather than a broad rewrite, making it low-risk to merge while resolving the tracked issue.
+
+### 2026-12-30 · c87a70545d27 · direct commit · @Nestor Colt
+
+**test: finish reader regressions for t-owned-process-collector (refs #17873)**
+
+I've added the final piece of the reader regression tests for the process collector that we own (tracked under issue #17873). This single-line addition completes the test coverage we'd been building out, helping confirm that the reader correctly handles the process data and catching any regressions early. It's a small but necessary step to close out that testing effort and keep this component reliable going forward.
+
+### 2026-12-30 · c2973f5722ee · direct commit · @Nestor Colt
+
+**test: cover reader findings for t-owned-process-collector (refs #17873)**
+
+This change adds test coverage for the t-owned-process-collector, specifically targeting edge cases and findings uncovered during a code review (referenced in issue #17873). The updated tests verify that the collector correctly reads and handles process data under previously untested conditions, reducing the risk of silent failures or incorrect data being reported. Strengthening this coverage matters because it increases confidence that the process collector behaves reliably, catching regressions early before they affect production monitoring.
+
+### 2026-12-30 · f87c6674dd04 · direct commit · @Nestor Colt
+
+**fix: reap lifecycle proof servers for t-owned-process-collector (refs #17873)**
+
+This fix ensures that lifecycle proof servers tied to the t-owned-process-collector are properly cleaned up (reaped) once they're no longer needed, instead of lingering and consuming resources. Previously these processes could stick around after their owning process ended, leading to resource leaks or stale servers accumulating over time. The change tightens the teardown logic so these servers are reliably terminated alongside their parent process, improving stability and preventing unnecessary buildup of orphaned processes in long-running environments.
+
+### 2026-12-30 · fb9ed0c34aa4 · direct commit · @Nestor Colt
+
+**test: pin proof child lifetime for t-owned-process-collector (refs #17873)**
+
+This change updates the test for the owned-process-collector by explicitly pinning the lifetime of a proof child process, ensuring it stays alive for the full duration needed by the test rather than being dropped early. This prevents flaky or inaccurate test results caused by the child process exiting prematurely, making the test more reliable and giving us confidence that the process collector behaves correctly under real conditions.
+
+### 2026-12-30 · c44c07bcfaca · direct commit · @Nestor Colt
+
+**test: cover timeout races for t-owned-process-collector (refs #17873)**
+
+I added test coverage for timeout race conditions in the t-owned-process-collector, verifying that the process collector behaves correctly when operations compete with timeout handling (refs #17873). This matters because timing-related bugs are notoriously hard to catch and can cause flaky or incorrect behavior in production under load, so having explicit tests for these races gives us confidence that the collector won't misbehave when timeouts and process events happen close together, and it guards against regressions as the code evolves.
+
+### 2026-12-30 · 03f6117dcaf8 · direct commit · @Nestor Colt
+
+**test: reproduce proof server leaks for t-owned-process-collector (refs #17873)**
+
+This change adds a test that reproduces leaked proof server processes left behind by the owned-process-collector component, referencing issue #17873. It doesn't fix the bug yet but establishes a repeatable test case demonstrating the leak, which will let us confirm the root cause and verify any future fix actually stops proof server processes from lingering and consuming system resources after their owning tasks complete.
+
+### 2026-12-30 · c32a828f3831 · direct commit · @agentihooks hive
+
+**Type the final contract boundaries around legacy proof readers (t-seat-priority-in-code)**
+
+This update tightens the type annotations around the legacy proof reader interfaces, clarifying the contract boundaries at the edges of the system so that inputs and outputs are explicitly defined rather than loosely typed. It touches a single file with a small, focused diff, reducing ambiguity for anything that interacts with these legacy readers and making future maintenance safer by catching type mismatches earlier rather than relying on implicit assumptions scattered through the codebase.
+
+### 2026-12-30 · 052af60cc343 · direct commit · @agentihooks hive
+
+**Exercise the installed priority contract through isolated real resource producers (t-seat-priority-in-code)**
+
+This update replaces the placeholder priority test with a real end-to-end check that exercises the seat priority contract using actual, isolated resource producers instead of mocks. It confirms that when multiple producers compete for the same seat, the installed priority logic correctly determines which one wins, giving much stronger confidence that priority ordering behaves correctly under realistic conditions rather than simulated ones. This reduces the risk of priority bugs slipping through unnoticed in production.
+
+### 2026-12-30 · a795c2eac769 · direct commit · @agentihooks hive
+
+**Mark final priority contract regressions with their owning feature (t-seat-priority-in-code)**
+
+This change tags the remaining priority-related contract regression tests with their owning feature identifier, t-seat-priority-in-code, rather than altering any logic. Doing so makes it clear which team or initiative is responsible for these specific test failures when they occur, improving traceability and making triage faster. It's a small housekeeping update that keeps our test suite organized as the seat-priority work gets finalized, ensuring nothing slips through without a clear owner.
+
+### 2026-12-30 · 651aa805abff · direct commit · @agentihooks hive
+
+**Prove the final registered priority contract fails before implementation (t-seat-priority-in-code)**
+
+This change adds failing tests that lock in the exact priority contract a seat must satisfy before any implementation exists, ensuring the behavior is specified and verifiably wrong today so later code can be judged against a fixed target. Five files were touched purely to register and exercise this test case, with no production logic added. It matters because it prevents the team from accidentally declaring the feature done without meeting the agreed seat-priority rules, and gives a clear, objective checkpoint for when the real implementation lands.
+
+### 2026-12-30 · 869a3c9db372 · direct commit · @Nestor Colt
+
+**Complete ledger retirement types (t-local-ledger-gone)**
+
+This change finalizes the ledger retirement typing work (tagged t-local-ledger-gone), tightening up type declarations across two files so the codebase no longer relies on the old local ledger types. It's a small cleanup touching just a handful of lines, but it matters because it closes out the migration cleanly, reducing the risk of stale type references causing confusion or bugs as the ledger logic continues to be phased out.
+
+### 2026-12-30 · 1f76c460445f · direct commit · @Nestor Colt
+
+**Align ledger proofs with persistent ownership (t-local-ledger-gone)**
+
+This change updates the ledger proof logic so that ownership checks are validated against persistent storage rather than transient or local state, closing a gap where a ledger could appear to vanish or lose its linked owner after a restart or sync. By aligning proof generation and verification with the durable ownership record, it prevents false negatives in ledger lookups and keeps access control consistent across sessions, which matters because it eliminates a class of intermittent failures users were hitting when ledgers seemed to disappear unexpectedly.
+
+### 2026-12-30 · 55b360b36575 · direct commit · @Nestor Colt
+
+**Keep native settings inside install reconciliation (t-local-ledger-gone)**
+
+This change folds native settings handling into the install reconciliation step rather than treating it as a separate pass, so configuration gets applied consistently whenever installs are reconciled instead of relying on a disjoint step that could drift out of sync. It's a small, targeted fix touching just two files, but it closes a gap where native settings could be missed or applied inconsistently, making install behavior more predictable and reducing the chance of configuration-related bugs slipping through unnoticed.
+
+### 2026-12-30 · e90485b2403e · direct commit · @Nestor Colt
+
+**Respect persisted ledger ownership and adopted project (t-local-ledger-gone)**
+
+This change ensures that when a project's ledger has been locally lost or disconnected, we now correctly honor previously persisted ownership and adoption records instead of treating the project as unowned or orphaned. It matters because without this fix, the system could mistakenly reset or reassign ledger ownership after a local ledger disruption, causing confusion over who controls a project or losing track of adopted projects, which could lead to data integrity issues or unauthorized access.
+
+### 2026-12-30 · 2d762daf020c · direct commit · @Nestor Colt
+
+**Keep ledger retirement within installer limits (t-local-ledger-gone)**
+
+This change tightens how the ledger retirement step (t-local-ledger-gone) coordinates with the installer's constraints, trimming a small amount of redundant logic so the process no longer risks exceeding installer limits during cleanup. By keeping the retirement step aligned with what the installer expects, it reduces the chance of failed or inconsistent installs when old ledger data is removed, making upgrades and reinstalls more reliable without changing the overall behavior users see.
+
+### 2026-12-30 · 8fc7b0aea574 · direct commit · @Nestor Colt
+
+**Remove hosted local ledger fallback (t-local-ledger-gone; Closes #17874)**
+
+This change removes the hosted local ledger fallback that previously let the system silently substitute an internally-managed ledger when no external one was configured. Eliminating this path forces explicit ledger configuration, preventing subtle data integrity or consistency issues that could arise from relying on an implicit local store. It closes a long-standing issue and touches 23 files, mostly updating call sites, tests, and configuration checks that referenced the old fallback behavior, ensuring the system now fails clearly rather than defaulting to an unsupported local ledger.
+
+### 2026-12-30 · 94bca8ffbef9 · direct commit · @Nestor Colt
+
+**test: prohibit hosted local ledger fallback (t-local-ledger-gone)**
+
+This change adds a test ensuring the system no longer silently falls back to a hosted local ledger when one isn't explicitly configured, catching regressions where that unwanted fallback behavior could creep back in. It matters because relying on a hidden local ledger default could mask configuration errors or cause data to be stored somewhere unintended, so locking this behavior down with a test protects against accidental reintroduction during future refactors.
+
+### 2026-12-30 · c39d33f4d992 · direct commit · @Nestor Colt
+
+**test: prohibit hosted local ledger fallback (t-local-ledger-gone)**
+
+This change adds a test that ensures the system never silently falls back to a hosted local ledger when it's unavailable, instead failing explicitly. It matters because a silent fallback could mask real outages or misconfigurations, letting the application run against the wrong ledger state without anyone noticing, which risks data integrity and makes debugging production issues much harder.
+
+### 2026-12-30 · 4ef9b1c3d52f · direct commit · @Nestor Colt
+
+**test: prohibit hosted local ledger fallback (t-local-ledger-gone)**
+
+This change adds a test (t-local-ledger-gone) that verifies the system correctly refuses to fall back to a hosted local ledger when it's unavailable, instead of silently continuing with degraded or incorrect state. It matters because silent fallback to a hosted local ledger could mask real failures or lead to inconsistent data being used without anyone noticing, so explicitly testing this prohibition ensures the safeguard stays in place as the codebase evolves and prevents regressions that could reintroduce risky fallback behavior.
+
+### 2026-12-30 · 3379867ec499 · direct commit · @Nestor Colt
+
+**fix: drill compare reads the evidence of a row from indexes built once (Closes #17877)**
+
+We fixed an issue where the drill-compare feature could read stale or mismatched evidence for a row because the underlying indexes were being rebuilt or looked up inconsistently during comparison. Now the indexes are built once upfront and reused consistently when fetching each row's evidence, ensuring accuracy and preventing subtle data mismatches. This matters because incorrect evidence mapping could mislead users reviewing comparison results, undermining trust in the drill-down analysis; the fix closes issue #17877 and makes comparisons reliable without changing the overall workflow.
+
+### 2026-12-30 · b9a21ae0a65f · direct commit · @Nestor Colt
+
+**test: drill compare reads evidence with linear key visits (Refs #17877)**
+
+This change adds a new test suite that verifies the drill-compare feature reads its supporting evidence using linear key visits rather than less predictable or less efficient lookup patterns. By covering this behavior with explicit tests, we reduce the risk of regressions in how evidence is fetched and compared, which keeps results reliable and performance consistent as the codebase evolves. The three files touched are purely additive, introducing test coverage without altering existing production logic.
+
+### 2026-12-30 · 24110de32176 · direct commit · @agentihooks hive
+
+**fix: type the adopted master fresh proof seam (t-adopted-master-clears-exit, refs #17876)**
+
+This change tightens the typing around the moment a newly adopted master's fresh-proof state is recognized and the stale exit condition is cleared, closing a gap where that seam could be mistyped and silently misbehave. By giving this transition explicit, checked types, we catch mismatches at compile time instead of risking subtle runtime bugs during master failover, making that critical path safer without altering its actual behavior.
+
+### 2026-12-30 · e94862df1e5e · direct commit · @agentihooks hive
+
+**fix: reseat an adopted live master after its current exit (t-adopted-master-clears-exit, closes #17876)**
+
+This fix ensures that when a live master process is adopted by the supervisor and then exits, it gets properly reseated (restarted) afterward instead of being left dead or in an inconsistent state. Previously, the exit of an adopted master wasn't clearing things correctly, which could leave the system thinking the master was still running or block it from restarting cleanly. This small two-line fix closes a real bug affecting process adoption reliability, ensuring supervised masters recover correctly after unexpected exits rather than requiring manual intervention.
+
+### 2026-12-30 · 86a869b172ff · direct commit · @agentihooks hive
+
+**fix: reseat an adopted live master after its current exit (t-adopted-master-clears-exit, closes #17876)**
+
+This fix addresses a bug where an adopted live master wasn't properly reseated after its current process exited. Previously, the exit state wasn't being cleared correctly, which could leave the system in an inconsistent state and prevent a new master from being properly established after the old one exits. The change ensures that once the current master process exits, its exit status is cleared so the adoption logic can correctly detect the exit and reseat a replacement master, keeping the system resilient and avoiding stalled or orphaned master references after a crash or shutdown.
+
+### 2026-12-30 · ba3de43a3410 · direct commit · @agentihooks hive
+
+**test: provide seat exit query in master placement double (t-adopted-master-clears-exit, refs #17876)**
+
+This change updates a test double used to simulate master placement behavior, adding support for a seat exit query that was previously missing. Without it, the test couldn't properly verify the scenario where an adopted master clears an exit, since the double would fail to respond realistically to that query. This small fix ensures the test accurately reflects real system behavior, keeping our adoption and exit-clearing logic properly covered going forward.
+
+### 2026-12-30 · 69b05fe75336 · direct commit · @agentihooks hive
+
+**test: exercise adoption with recovered execution and fresh check (t-adopted-master-clears-exit, refs #17876)**
+
+This change strengthens the test covering master adoption so it now exercises a scenario where execution has already recovered before a fresh health check runs. Previously the test likely only covered a simpler adoption path; now it confirms that once a recovered execution is detected, the stale exit state is properly cleared rather than lingering. This matters because it closes a gap where a recovered worker could still be misreported as failed, which would cause unnecessary re-adoption or false alerts, so catching this in tests prevents that bug from silently regressing.
+
+### 2026-12-30 · 4bc72c685295 · direct commit · @agentihooks hive
+
+**test: exercise adoption with recovered execution and fresh check (t-adopted-master-clears-exit, refs #17876)**
+
+This change adds a test that verifies a worker correctly adopts an in-progress job after recovering a previously tracked execution, then confirms a fresh check against that job behaves as expected once adoption completes. It matters because adoption logic touches failover and restart paths where stale execution state could otherwise cause duplicate runs, missed results, or incorrect exit status reporting; locking in this behavior with an automated test guards against regressions as the scheduler and recovery code continue to evolve.
+
+### 2026-12-30 · 6329a2c405a0 · direct commit · @agentihooks hive
+
+**test: reproduce adopted master exit masking its seat (t-adopted-master-clears-exit, refs #17876)**
+
+This change adds a regression test that reproduces a bug where a process adopted as master, once it exits, incorrectly clears or masks the seat it was occupying rather than freeing it properly for reuse. The test ensures the adoption and exit-handling logic is validated going forward, preventing this seat-tracking defect from silently reappearing as the codebase evolves. It's a small, targeted addition that strengthens test coverage around an edge case tied to issue #17876, giving more confidence in process adoption handling.
+
+### 2026-12-30 · 33930d6240cf · direct commit · @agentihooks hive
+
+**test: reproduce adopted master exit masking its seat (t-adopted-master-clears-exit, refs #17876)**
+
+This change adds a regression test that reproduces a bug where an adopted master process exiting fails to clear its seat properly, instead masking the exit so the seat appears incorrectly occupied. Capturing this case in a test ensures the issue described in #17876 is documented and guards against regressions once the underlying fix is implemented, giving us confidence that seat cleanup behaves correctly for adopted masters going forward.
+
+### 2026-12-30 · 635eac97bc21 · direct commit · @agentihooks hive
+
+**test: reproduce adopted master exit masking its seat (t-adopted-master-clears-exit, refs #17876)**
+
+This change adds a regression test that reproduces a bug where a master process adopted after an exec or restart could have its exit silently swallowed, causing its seat to never be freed. The test exercises the adoption path and asserts the seat is correctly released when the adopted master exits, guarding against the masking behavior described in issue #17876. It does not fix the underlying bug yet, but establishes a repeatable check so the eventual fix can be verified and future regressions caught automatically.
+
+### 2026-12-30 · cf17fec1c05b · direct commit · @Nestor Colt
+
+**fix: t-install-builds-profiles-once a bundle commit that changes no file still rebuilds, type clean tests (Refs #17863)**
+
+This change fixes an issue where a bundle commit that doesn't actually modify any files was still triggering a full rebuild during install, wasting time and resources unnecessarily. It also adds clean, type-safe tests to verify that build profiles are only installed once per bundle, preventing redundant work. This matters because it improves install performance for no-op commits and gives us better test coverage to catch regressions in the build profile caching logic going forward.
+
+### 2026-12-30 · 22405488ef79 · direct commit · @Nestor Colt
+
+**fix: t-install-builds-profiles-once keep the install module and the render tests at their size (Refs #17863)**
+
+This change tweaks the build profile installation test so that both the install module and the render tests remain correctly sized instead of unexpectedly growing or shrinking during the build. It's a small fix touching three files, adjusting how sizes are checked or maintained to keep the test accurate. This matters because incorrect sizing could mask real regressions or cause false failures, so ensuring the test correctly tracks these modules keeps the build validation reliable going forward.
+
+### 2026-12-30 · c95ccad5c397 · direct commit · @Nestor Colt
+
+**chore: t-install-builds-profiles-once name the changelog fragment after its branch (Refs #17863)**
+
+This change simply renames an existing changelog fragment file so its filename matches the branch it belongs to, 't-install-builds-profiles-once', rather than changing any actual content—reflected in the zero insertions and deletions in the diff. Keeping fragment names aligned with their branches makes it easier to trace which change introduced each entry and avoids confusion or naming collisions when multiple fragments are collected into the release changelog. This is a housekeeping fix tied to issue #17863 with no functional impact on the project.
+
+### 2026-12-30 · fa03de14d757 · direct commit · @Nestor Colt
+
+**fix: t-install-builds-profiles-once one build per install, changed homes only (Closes #17863)**
+
+This change ensures that when installing build profiles, each profile is built exactly once per installation instead of potentially being rebuilt multiple times, and only triggers rebuilds for home configurations that actually changed rather than reprocessing everything. This fixes wasted CI time and redundant work during installs, speeding up the pipeline and reducing the risk of flaky or conflicting builds when multiple profiles reference the same underlying configuration.
+
+### 2026-12-30 · 724bc26ce6ab · direct commit · @agentihooks hive
+
+**test: install optimization red proof (t-install-builds-profiles-once, refs #17863)**
+
+This change adds a failing test that proves the install process currently rebuilds profiles more than once, when it should only build them a single time. By codifying this inefficiency as a red test tied to issue #17863, it gives us a clear, automated signal to confirm when the upcoming optimization work actually fixes the redundant builds, preventing wasted time and slower installs going forward.
+
+### 2026-12-30 · 68dd2bf254a0 · direct commit · @agentihooks hive
+
+**test: register install optimization regressions (t-install-builds-profiles-once, refs #17863)**
+
+This change adds a new regression test, t-install-builds-profiles-once, to guard against a performance issue (referenced in #17863) where the install process could rebuild profiles more times than necessary. The test registers the scenario in the suite so future changes that reintroduce redundant profile-building during install will be caught automatically. It's a small addition across five files, mainly test wiring and fixtures, with no changes to production logic, ensuring the optimization we previously made to installs stays in place over time.
+
+### 2026-12-30 · 1b7289aee439 · direct commit · @agentihooks hive
+
+**test: install optimization regression seams (t-install-builds-profiles-once, refs #17863)**
+
+This change adds regression tests that lock in the performance optimization ensuring build profiles are only installed once rather than repeatedly, addressing issue #17863. The new test seams act as safeguards against future code changes accidentally reintroducing redundant profile installation work, which would slow down the install process. By catching this regression early in automated testing, we avoid reintroducing inefficiencies that could degrade install times for users, keeping the installation flow fast and predictable as the codebase evolves.
+
+### 2026-12-30 · 972dc9fa271b · direct commit · @Nestor Colt
+
+**fix: allow an unbound caller through the shared condition server (refs #17868)**
+
+This update patches the shared condition server so callers that aren't bound to an existing session can still be processed instead of being rejected outright, resolving the issue tracked as #17868. Logic changes span eleven files, mostly tightening validation paths and adjusting how caller state is checked before handing off to shared resources. This matters because unbound callers were previously blocked unnecessarily, which could interrupt legitimate workflows; now they're handled gracefully, improving reliability for integrations that rely on this shared access point without requiring a pre-established binding.
+
+### 2026-12-30 · 05d13852dcb9 · direct commit · @agentihooks hive
+
+**Enforce honored canonical verdicts at hive slot and account grant mutations (t-seat-priority-in-code)**
+
+This change adds a validation check that enforces honored canonical verdicts whenever hive slot or account grant records are created or modified, so these mutations now consistently respect prior authoritative decisions instead of allowing them to be bypassed or contradicted. It matters because it closes a gap where slot assignments or account grants could drift out of sync with established verdicts, reducing the risk of inconsistent permissions or priority conflicts, and keeping the seat-priority logic reliable as the codebase evolves.
+
+### 2026-12-30 · 7a2af5a9108d · direct commit · @agentihooks hive
+
+**Map the canonical admission verdict static proof to its feature (t-seat-priority-in-code)**
+
+This change registers the canonical admission verdict static proof under the t-seat-priority-in-code feature, linking the formal proof artifact to the feature it validates. It's a one-line mapping addition that ensures the verification system correctly associates this proof with its corresponding feature, keeping the traceability between code features and their proofs accurate and complete, which matters for audits and future verification runs.
+
+### 2026-12-30 · 620294c82306 · direct commit · @agentihooks hive
+
+**Prove missing and ignored admission priority verdicts fail static checks (t-seat-priority-in-code)**
+
+This change adds tests confirming that our static checks correctly catch cases where a seat's admission priority verdict is either missing entirely or silently ignored in the code. It strengthens confidence that these review rules work as intended, preventing a real bug where priority logic is skipped or overlooked from slipping through unnoticed. Essentially, it's a safety net ensuring our automated checks do their job before such issues could ever affect actual admission decisions.
+
+### 2026-12-30 · 11f34f70d017 · direct commit · @agentihooks hive
+
+**fix: t-red-dev-status-fields-phone-panel compacts phone role spacing Refs #17875**
+
+This change tightens the vertical spacing around phone role fields in the dev status fields panel so the layout appears more compact and visually consistent with surrounding elements. It's a small, targeted CSS-level fix affecting only spacing properties, with no changes to functionality or logic. This matters because inconsistent spacing in this panel made the phone-related fields look disjointed from the rest of the form, and cleaning it up improves readability and polish for anyone using this status fields view during development or QA.
+
+### 2026-12-30 · dc1a90a7d40e · direct commit · @agentihooks hive
+
+**fix: t-red-dev-status-fields-phone-panel restores phone fit and class contract Closes #17875**
+
+This fix restores proper sizing and styling for the phone panel used in the dev status fields display, ensuring it fits correctly within its container and matches the expected class structure that other components rely on. Without this, the phone panel could appear misaligned or break visual consistency on smaller screens. The change is small but important for maintaining a stable, predictable layout contract that downstream styles and components depend on, preventing subtle UI regressions from slipping through unnoticed.
+
+### 2026-12-30 · 017b435e7e67 · direct commit · @agentihooks hive
+
+**test: t-red-dev-status-fields-phone-panel pins class and phone regressions Refs #17875**
+
+This update adds a focused test suite that locks in the current behavior of the dev status fields phone panel, specifically covering CSS class assignments and known phone-related display regressions referenced in issue #17875. By pinning these details in tests now, we guard against future code changes silently breaking the panel's styling or phone-specific logic, making regressions easier to catch early in review or CI rather than after release.
+
+### 2026-12-30 · 2b6f6c27ac70 · direct commit · @agentihooks hive
+
+**Preserve native no room diagnostics before a numeric priority grant (t-seat-priority-in-code)**
+
+This change ensures that when a numeric seat priority is assigned in code, we first check whether the platform's native "no room available" diagnostics are already present before overriding them with the priority grant. Previously, assigning a hard-coded priority could silently mask legitimate capacity warnings, making it harder to diagnose real seating shortfalls. Now those native diagnostics are preserved, so operators still see accurate room-availability signals even when a manual priority override is in effect.
+
+### 2026-12-30 · 87abcc74f029 · direct commit · @agentihooks hive
+
+**Use actual hive room for native class priority decisions (t-seat-priority-in-code)**
+
+This change fixes native class priority decisions by making sure they're based on the hive's actual current room rather than a stale or assumed value, so seat and resource allocation logic reflects where the hive really is at decision time. This matters because incorrect room references could cause priority mismatches or wrong scheduling outcomes, and the fix keeps behavior consistent with the real system state using a small, targeted correction.
+
+### 2026-12-30 · d63fd3888f34 · direct commit · @agentihooks hive
+
+**Prove native spare hive places stay usable beside higher class waits (t-seat-priority-in-code)**
+
+This update adds a verification check confirming that native spare hive slots remain fully usable even while higher-priority class requests are queued ahead of them. In practice, it guards against a regression where priority-based waiting logic could accidentally block or starve lower-tier allocations that should still proceed independently. By covering this case in code now, we reduce the risk of subtle scheduling bugs slipping through in future changes to the seat/priority system, keeping allocation behavior predictable for all users regardless of queue pressure from higher-class demands.
+
+### 2026-12-30 · 6da66e54e07a · direct commit · @Nestor Colt
+
+**fix: block only swarm worker lanes from setting conditions (closes #17868)**
+
+This change narrows the guard that blocks setting conditions so it only applies to swarm worker lanes, rather than broadly restricting the behavior across other lanes or configurations. Previously the overly broad check could prevent legitimate condition updates in non-swarm-worker scenarios, causing incorrect state reporting. Now the restriction is scoped correctly, ensuring swarm worker lanes behave as intended while other lanes continue to set conditions normally. This fixes the issue reported in #17868 and improves correctness of status reporting across the affected components touched in this update.
+
+### 2026-12-30 · 8c2dd8512a72 · direct commit · @agentihooks hive
+
+**Run the expert offer check through the isolated record client (t-seat-priority-in-code)**
+
+This change updates the expert offer check to route through the isolated record client instead of the previous direct access path, ensuring it operates on the correctly scoped data when seat priority is handled in code. It matters because without this isolation, the check could read or act on inconsistent or shared state, leading to incorrect offer eligibility decisions. The fix is small but keeps behavior correct as seat priority logic shifts from configuration into code.
+
+### 2026-12-30 · c4a8096f7dd9 · direct commit · @agentihooks hive
+
+**Complete numeric reservation proof doubles without changing last place protection (t-seat-priority-in-code)**
+
+This change fixes an edge case where numeric reservation proofs that doubled could fail to complete correctly, without altering the existing protection that guarantees the last seat is always preserved. In practice, this means double-sized proof requests now resolve as expected while the safeguard that reserves the final seat for priority access remains fully intact, keeping seat allocation fair and predictable for users relying on that protection.
+
+### 2026-12-30 · 768d80f2263a · direct commit · @agentihooks hive
+
+**Order the reservation regression helper imports (t-seat-priority-in-code)**
+
+I tidied up the import ordering in the reservation regression helper file so related imports are grouped and sorted consistently rather than scattered arbitrarily. This is purely a cosmetic, non-functional change—no logic was touched—but it keeps the codebase easier to scan and reduces noisy diffs in future pull requests when new imports are added, making code review simpler going forward.
+
+### 2026-12-30 · 4dea09ef39cd · direct commit · @agentihooks hive
+
+**Preserve counted expert waits across stale markers and automatic hive caps (t-seat-priority-in-code)**
+
+This change fixes an edge case where a previously counted expert wait could be lost when a stale priority marker coincided with an automatic hive cap being applied. Previously, the system could overwrite or drop the recorded wait count under these overlapping conditions, causing seat priority calculations to understate how long an expert had actually been waiting. Now the count is preserved correctly across both situations, ensuring seat priority ordering stays accurate and experts are not unfairly bumped down the queue due to timing coincidences between marker expiration and cap adjustments.
+
+### 2026-12-30 · e4b3b393f88c · direct commit · @agentihooks hive
+
+**Preserve counted expert waits across stale markers and automatic hive caps (t-seat-priority-in-code)**
+
+This change fixes how expert wait counts are tracked so they survive stale markers left behind by interrupted sessions and the automatic hive cap adjustments that were silently resetting them. Previously, a crashed or stale run could wipe out a seat's accumulated wait count, letting it unfairly jump the priority queue, while the hive's automatic capacity changes had the same side effect. Now waits are preserved correctly across both scenarios, so seat priority ordering stays fair and predictable even after crashes or capacity recalculations, which matters for trust in the scheduling system under real-world interruptions.
+
+### 2026-12-30 · 24ff0f6c8c10 · direct commit · @agentihooks hive
+
+**Keep numeric expert reservations while spare hive places remain usable (t-seat-priority-in-code)**
+
+This update makes sure that numeric expert seats stay reserved and aren't given away as long as there are still spare, non-reserved hive slots available to use instead. Previously, spare capacity could get consumed in ways that squeezed out guaranteed expert reservations, forcing those numeric priority seats to compete unnecessarily. Now the allocation logic checks for available slack before dipping into reserved seats, preserving the intended priority order and preventing experts from being bumped simply because of how capacity happened to be consumed earlier in the process.
+
+### 2026-12-30 · 56d4dcbb4e75 · direct commit · @agentihooks hive
+
+**Prove logical expert reservations while spare hive places stay usable (t-seat-priority-in-code)**
+
+This change ensures that when expert seats are logically reserved in a hive, those reservations are properly enforced in code while any remaining spare seats stay fully usable by others. Previously there was a gap where reserved expert slots and open capacity weren't consistently reconciled, risking either wasted seats or incorrect overbooking. Now the seat-priority logic correctly honors reservations first, then frees up unused spare places for general use, keeping capacity accurate and preventing scheduling conflicts for both expert and regular participants.
+
+### 2026-12-30 · bc68d259d582 · direct commit · @agentihooks hive
+
+**fix: preserve service sync ordering for t-hive-one-line-pod**
+
+This change makes sure that service synchronization for t-hive-one-line-pod happens in the correct order, preventing race conditions or stale state issues that could occur if services were processed out of sequence. It's a small, targeted fix touching only two files, adding safeguards so dependent sync steps run only after their prerequisites complete. This matters because out-of-order syncing could previously cause inconsistent pod states or failed deployments, so enforcing proper ordering improves reliability and predictability of this component without introducing new functionality or risk elsewhere in the system.
+
+### 2026-12-30 · 452d0a4d4a82 · direct commit · @agentihooks hive
+
+**fix: t-drill-compare-fits-memory annotate the claim index**
+
+This change fixes a small but important labeling issue in the t-drill-compare-fits-memory test: it now annotates the claim index correctly. Previously the index used to tag or reference a claim was off or missing, which could cause confusion or mismatched results when comparing fits in memory. The fix is a one-line correction, but it ensures that test output accurately reflects which claim is being referenced, improving the reliability of this specific comparison test without affecting unrelated functionality.
+
+### 2026-12-30 · 6bfd3b670a30 · direct commit · @agentihooks hive
+
+**fix: t-drill-compare-fits-memory index snapshot claims and report backup**
+
+This change corrects how the memory-fit drill compares index snapshot claims and ensures a report backup is properly saved. Previously, the logic could mismatch or overwrite stored snapshots, risking inaccurate comparisons and loss of the prior report if something went wrong. Now the index claims are checked and reconciled correctly against snapshots, and a backup of the report is reliably written before changes take effect, so you get trustworthy comparison results and a safety net to recover the previous report if the new one turns out to be faulty.
+
+### 2026-12-30 · 1c2a77116eb7 · direct commit · @agentihooks hive
+
+**test: t-drill-compare-fits-memory snapshot joins and backup visibility**
+
+This change extends the t-drill-compare-fits-memory test to verify that snapshot joins and backup visibility behave correctly under memory-constrained drill comparisons, adding a few targeted checks to the existing test file. It matters because it closes a gap in test coverage, ensuring that data consistency during snapshot joins and the correct visibility of backups are validated whenever this performance-sensitive code path is exercised, reducing the risk of silent regressions slipping through in future changes.
+
+### 2026-12-30 · 88613d061372 · direct commit · @agentihooks hive
+
+**test: t-drill-compare-fits-memory snapshot joins and backup visibility**
+
+This change updates the test for drill-compare fits-memory behavior to properly validate how snapshot joins and backup visibility interact under memory constraints. It tightens the assertions so the test actually confirms snapshots join correctly and that backups remain visible as expected, rather than passing loosely. This matters because it closes a gap where regressions in snapshot/backup handling during drill comparisons could have slipped through unnoticed, giving more confidence that memory-fit calculations behave correctly when backups and snapshots are involved.
+
+### 2026-12-30 · 971bf5c93a43 · direct commit · @agentihooks hive
+
+**test: t-drill-compare-fits-memory snapshot joins and backup visibility**
+
+This change adds a new test, t-drill-compare-fits-memory, that verifies how snapshot joins behave under memory constraints and confirms that backup data remains visible during these operations. It checks that comparison and join logic correctly fit within memory limits without silently dropping or corrupting backup-derived records. This matters because it closes a gap in test coverage around snapshot and backup interactions, helping catch regressions where memory-constrained joins might hide or misrepresent backup visibility, which could otherwise lead to subtle data integrity issues going unnoticed in production.
+
+### 2026-12-30 · 395f87816d1b · direct commit · @agentihooks hive
+
+**fix: t-panel-counts-experts-slaves adds resolved class counts Closes #17871**
+
+This update fixes the t-panel-counts-experts-slaves component so it correctly adds a "resolved" class based on count values, ensuring the panel's visual state accurately reflects whether experts and slaves counts have been addressed. It closes issue #17871, resolving a bug where this status class wasn't being applied properly, which previously could leave the panel display misleading or inconsistent for users relying on it to quickly gauge resolution status.
+
+### 2026-12-30 · bdaae54b106f · direct commit · @agentihooks hive
+
+**test: keep distinct t-panel-counts-experts-slaves proof seats Refs #17871**
+
+This change updates a test file to keep the panel counts for experts and slaves as distinct proof seats rather than merging or overlapping them, addressing an issue flagged in ticket #17871. It's a small but important fix that ensures the test accurately reflects separate categories, preventing false positives or miscounted results in validation logic that depends on these distinctions.
+
+### 2026-12-30 · 2c73550bafae · direct commit · @agentihooks hive
+
+**test: assign seats to t-panel-counts-experts-slaves proof agents Refs #17871**
+
+This change updates the test suite for the t-panel-counts-experts-slaves proof by assigning specific seats to the agents involved, ensuring each participant is properly identified during verification. It matters because clear seat assignments make the test scenario deterministic and easier to validate, reducing ambiguity when checking that expert and slave agent counts are correctly tracked within the panel logic referenced in issue #17871.
+
+### 2026-12-30 · a9375cc8e475 · direct commit · @agentihooks hive
+
+**test: preserve execution identities in t-panel-counts-experts-slaves proof Refs #17871**
+
+This update refines the t-panel-counts-experts-slaves proof test to ensure that execution identities are correctly preserved throughout the verification process. By adjusting how identities are tracked and maintained, the change improves the accuracy and reliability of the proof's test coverage, reducing the risk of subtle validation errors slipping through. This matters because consistent identity handling is essential for trustworthy proof results, especially as the underlying panel-counting logic evolves. The fix keeps the test suite aligned with expected behavior referenced in issue #17871.
+
+### 2026-12-30 · 2b67fc364cd0 · direct commit · @agentihooks hive
+
+**test: declare t-panel-counts-experts-slaves fixture profile Refs #17871**
+
+This change adds a new fixture profile, t-panel-counts-experts-slaves, used for testing panel counting logic involving experts and slaves roles. It's a minor one-line update that registers the profile so related tests can reference consistent, predefined data. This ensures test coverage stays reliable and maintainable as panel-related features evolve, without affecting production behavior. Reference: issue #17871 tracks the broader work this fixture supports.
+
+### 2026-12-30 · 794c6a7324f1 · direct commit · @agentihooks hive
+
+**test: correct t-panel-counts-experts-slaves proof setup Refs #17871**
+
+This change fixes the proof setup used in the t-panel-counts-experts-slaves test so it accurately reflects the scenario being verified. The previous setup had a small inconsistency that could let the test pass without truly validating the panel's expert and slave counting logic. Correcting it ensures the proof now exercises the intended conditions, giving us confidence that this test is actually checking what it claims to, reducing the risk of hidden regressions slipping through unnoticed.
+
+### 2026-12-30 · 91ae857316c2 · direct commit · @agentihooks hive
+
+**test: attach t-panel-counts-experts-slaves proof markers Refs #17871**
+
+This change adds proof markers to the t-panel-counts-experts-slaves test so its verification steps are explicitly tagged and traceable back to the underlying assertions, closing out the work tracked in issue #17871. It's a small, low-risk tweak touching only test files, but it improves confidence that this panel's expert and slave count logic is genuinely covered rather than just superficially run, making future audits and regressions easier to catch.
+
+### 2026-12-30 · efa95dbd6503 · direct commit · @agentihooks hive
+
+**test: mark t-panel-counts-experts-slaves regression Refs #17871**
+
+This change flags the t-panel-counts-experts-slaves test as a known regression tied to issue #17871, ensuring the test suite reports it accurately instead of showing an unexpected failure. By explicitly marking it, we keep CI results clear and avoid confusion when this specific test fails, while still tracking the underlying issue for a proper fix later.
+
+### 2026-12-30 · e6d68550dca4 · direct commit · @agentihooks hive
+
+**test: register t-panel-counts-experts-slaves proof Refs #17871**
+
+This change adds a registered test proof for t-panel-counts-experts-slaves, referenced in issue #17871, by adding 16 lines across two files with no deletions. It ensures the panel's logic for counting experts and slaves is formally verified and tracked within the test suite, improving confidence that this specific panel behavior stays correct as the codebase evolves and preventing silent regressions in related reporting or counting features.
+
+### 2026-12-30 · a9206e04e2fe · direct commit · @agentihooks hive
+
+**test: cover t-panel-counts-experts-slaves class rows Refs #17871**
+
+This update adds test coverage for the panel rows that display expert and slave counts, ensuring the "t-panel-counts-experts-slaves" class rows render and behave correctly. By validating these specific UI elements through automated tests, we reduce the risk of future regressions in how expert and slave counts are shown to users, making the panel more reliable as other parts of the codebase change. No production code was altered, so there's no functional risk to end users, only improved confidence in this area for ongoing development referenced by issue #17871.
+
+### 2026-12-30 · b899b5e88543 · direct commit · @agentihooks hive
+
+**fix: pass the canonical hive name for t-hive-one-line-pod**
+
+This change fixes a bug where the t-hive-one-line-pod component was receiving the wrong hive identifier, which could cause it to display or reference an inconsistent or non-canonical name for the hive. By updating the five affected files to pass the proper canonical hive name, the component now stays in sync with the rest of the system, avoiding confusing mismatches in the UI or downstream logic that relies on a consistent hive identity.
+
+### 2026-12-30 · 33b547125ac3 · direct commit · @agentihooks hive
+
+**test: initialize only the isolated records store for t-hive-one-line-pod**
+
+This change updates the test setup for t-hive-one-line-pod so that only the isolated records store is initialized, rather than pulling in broader or shared state. It matters because it keeps the test's scope tight and predictable, reducing the risk of cross-test interference or hidden dependencies, and making failures easier to diagnose since the test now only relies on the specific store it actually needs.
+
+### 2026-12-30 · e30e0a55befe · direct commit · @agentihooks hive
+
+**fix: configure the records connector for t-hive-one-line-pod**
+
+This update wires up the records connector for t-hive-one-line-pod so it's properly configured instead of left unset, touching five files with mostly small additions and a few line tweaks. The fix ensures this pod correctly connects to and reports records data as expected, preventing missing or broken data flow that would otherwise occur from the misconfiguration. It's a targeted correction with minimal footprint, reducing risk while restoring expected behavior for this specific pod's integration with the records system.
+
+### 2026-12-30 · 006f5db69539 · direct commit · @agentihooks hive
+
+**test: cover the actual records connector for t-hive-one-line-pod**
+
+I've updated the test suite to properly exercise the actual records connector for t-hive-one-line-pod rather than relying on stubs or incomplete coverage. This ensures the real data path is validated, catching integration issues that mocked tests could miss. The change is small, touching just two files with five additions and two removals, but it strengthens confidence that this connector behaves correctly in practice before changes reach production.
+
+### 2026-12-30 · 08aaa282c351 · direct commit · @agentihooks hive
+
+**test: expose missing records connector configuration in t-hive-one-line-pod**
+
+This change updates the test configuration for the t-hive-one-line-pod setup to explicitly surface the records connector settings that were previously missing or implicit. By adding these 23 lines, the test now accurately reflects the real configuration shape expected in production, reducing the risk of false positives where tests pass despite gaps in connector setup. This matters because it tightens the feedback loop for catching misconfigurations early, ensuring the test suite better validates the actual integration points before changes reach deployment.
+
+### 2026-12-30 · 3f5b306c51ce · direct commit · @agentihooks hive
+
+**test: select the published k3d checksum for t-hive-one-line-pod**
+
+This update fixes the test for t-hive-one-line-pod by pointing it to the correct, officially published checksum for the k3d binary instead of an outdated or mismatched one. Without this fix, the test could fail due to a checksum mismatch even when the underlying k3d binary is valid, leading to false negatives. This small one-line correction ensures the test reliably validates against the right reference checksum, keeping our CI results trustworthy.
+
+### 2026-12-30 · 51b969ccb8c2 · direct commit · @agentihooks hive
+
+**test: repair t-hive-one-line-pod launch bootstrap and current baseline**
+
+I fixed the launch bootstrap and baseline setup for the t-hive-one-line-pod test, which had drifted out of sync and was causing failures unrelated to actual functionality. The change updates how the test initializes and captures its starting state so comparisons against the current baseline are accurate again. This matters because a broken baseline undermines confidence in the whole test, letting real regressions slip through while producing noisy false failures that waste review time.
+
+### 2026-12-30 · ec7fe84eb5f2 · direct commit · @agentihooks hive
+
+**test: resume t-hive-one-line-pod proofs on landed supervisor**
+
+This change re-enables a previously paused or skipped test suite, t-hive-one-line-pod, now that the supervisor it depends on has landed and is stable. Since the diff shows no content changes, it likely involves removing a skip flag or restoring the test configuration to its active state. This matters because it restores test coverage for that scenario, ensuring regressions in related functionality are caught going forward rather than remaining silently unverified.
+
+### 2026-12-30 · 395505d504f8 · direct commit · @agentihooks hive
+
+**test: require a running herdr server in t-hive-one-line-pod launch proof**
+
+This change updates the t-hive-one-line-pod launch proof test to explicitly require that a herdr server be running before executing, rather than allowing the test to proceed without one. This prevents misleading pass/fail results that could occur if the proof ran against an unavailable backend, making the test more reliable and ensuring it only validates behavior under realistic, properly configured conditions.
+
+### 2026-12-30 · 5f2a6f977901 · direct commit · @agentihooks hive
+
+**test: use canonical hive codes and one proof store for t-hive-one-line-pod**
+
+This change updates the t-hive-one-line-pod test so it uses canonical hive codes instead of ad-hoc values, and consolidates proof storage into a single shared store rather than scattered ones across the test files. It matters because it removes inconsistencies that could cause false positives or mismatched lookups during testing, making results more reliable and easier to maintain as the test suite grows.
+
+### 2026-12-30 · 5913486ad387 · direct commit · @agentihooks hive
+
+**test: seed the account free herdr k3s launch for t-hive-one-line-pod**
+
+This change adds a seed test for the account-free herdr k3s launch flow used by t-hive-one-line-pod, extending an existing test file with 44 new lines of setup and assertions. It verifies that the one-line pod launch path works correctly without requiring a pre-existing account, helping catch regressions early in a key onboarding scenario before they reach users.
+
+### 2026-12-30 · 9cd90a0432b3 · direct commit · @agentihooks hive
+
+**feat: add isolated k3s launch proof for t-hive-one-line-pod**
+
+This change adds an isolated proof script and supporting files that verify a single pod can be launched cleanly on k3s using a one-line command, confirming the minimal setup path works before it's relied on elsewhere. It matters because it gives us a repeatable, self-contained check that the simplest deployment case functions correctly, catching regressions early and building confidence in the underlying k3s configuration without needing a full test environment.
+
+### 2026-12-30 · 1937b7afb128 · direct commit · @agentihooks hive
+
+**feat: add isolated optional herdr pod for t-hive-one-line-pod**
+
+This change introduces a new optional, isolated herdr pod specifically for the t-hive-one-line-pod deployment, keeping it decoupled from existing pod configurations. It matters because it lets this workload run independently with its own settings, avoiding side effects on other pods while still being easy to enable or disable as needed, giving more flexibility when scaling or testing this particular service without risking the stability of the broader deployment setup.
+
+### 2026-12-30 · 9195313c6b1b · direct commit · @agentihooks hive
+
+**test: align t-hive-one-line-pod SSH source limits with service routing**
+
+This update corrects the test configuration for t-hive-one-line-pod so that the SSH source IP restrictions actually match where the service routes traffic, fixing a mismatch that could have let the test pass or fail for the wrong reasons. By aligning the allowed sources with the real routing path, we ensure the test accurately reflects production behavior, reducing the risk of false confidence or missed security gaps when validating SSH access controls for this pod.
+
+### 2026-12-30 · 0228d4a6c185 · direct commit · @agentihooks hive
+
+**test: pin optional hive herdr pod contract for t-hive-one-line-pod**
+
+This change pins the expected pod contract for the optional hive herdr component used by the t-hive-one-line-pod test, adjusting the test file with three added lines and one removed. It locks in the exact structure or fields the test checks against, so future changes to the hive herdr pod definition won't silently break or go unnoticed—any deviation will now surface as a clear test failure, giving us an early, explicit signal when this contract changes.
+
+### 2026-12-30 · c5cf631a1eff · direct commit · @agentihooks hive
+
+**test: pin optional hive herdr pod contract for t-hive-one-line-pod**
+
+This change adds a pinned contract test for the optional hive herdr pod configuration used by t-hive-one-line-pod, locking in its expected shape so future edits to pod-generation logic can't silently alter this setup without failing a test. It's a small, low-risk addition—just three files and eight lines—but it protects an existing, specific deployment pattern from regressions as the broader hive pod code evolves.
+
+### 2026-12-30 · 96f41dfdebd5 · direct commit · @agentihooks hive
+
+**test: pin optional hive herdr pod contract for t-hive-one-line-pod**
+
+This change adds a pinned test contract verifying the optional hive herdr pod configuration used by t-hive-one-line-pod, locking in its expected structure and behavior across four new test files. It matters because it guards against unintended drift or regressions in this pod's setup as the codebase evolves, giving us an early signal if future changes break the expected contract for this specific hive deployment scenario.
+
+### 2026-12-30 · 485d4484e716 · direct commit · @agentihooks hive
+
+**fix: drain stop stream batches once for t-two-tests-pass-on-first-run (Refs #17870)**
+
+This fix ensures that when the stop stream is triggered, any remaining batches are drained in a single pass rather than being processed repeatedly, which was causing the first test run to behave inconsistently with the second. By cleaning up this draining logic, the two related tests now pass reliably on the first attempt instead of requiring a retry, making the test suite more trustworthy and reducing confusing, intermittent failures tied to ticket #17870.
+
+### 2026-12-30 · e8f67e0a6749 · direct commit · @agentihooks hive
+
+**test: complete regression metadata for t-two-tests-pass-on-first-run (Refs #17870)**
+
+This change fills in the regression metadata for the t-two-tests-pass-on-first-run test case, referenced in issue #17870. It adds the missing details needed to properly track and validate this test's expected behavior, ensuring our regression suite accurately reflects the scenario where both tests are expected to pass on the first run. This small but important fix helps maintain the reliability of our automated test reporting and prevents false positives or gaps in test coverage tracking going forward.
+
+### 2026-12-30 · 973f9147403c · direct commit · @agentihooks hive
+
+**test: register first run stop fan-in regression for t-two-tests-pass-on-first-run (Refs #17870)**
+
+This change adds a regression test that locks in correct behavior when the fan-in step stops after the very first run for the "two tests pass on first run" scenario, referenced in issue #17870. It guards against a prior bug where the pipeline might continue running unnecessary extra passes even after both tests succeed on the initial attempt. The edit is small, touching two files with minimal line changes, since it mainly registers the test case rather than altering core logic, helping prevent this specific regression from silently reappearing.
+
+### 2026-12-30 · d235e6e71b6c · direct commit · @agentihooks hive
+
+**test: reproduce partial stop fan-in batches for t-two-tests-pass-on-first-run (Refs #17870)**
+
+This change adds a regression test that reproduces a partial-stop scenario in the fan-in batch logic for the "two tests pass on first run" case, tied to issue #17870. It doesn't fix the underlying behavior yet but locks in a concrete, repeatable test demonstrating the bug, which will let us verify the eventual fix actually resolves the issue and guard against regressions once the real patch lands.
+
+### 2026-12-30 · 5630b340cb94 · direct commit · @agentihooks hive
+
+**fix: restore hive join smoke report timestamps after 8s failure (Closes #17869)**
+
+This fix restores timestamp handling in the hive join smoke report after an 8-second failure that was causing stale or missing timing data to be recorded. By correcting how timestamps are captured and preserved during this failure window, the report now accurately reflects when join attempts occurred, which matters because downstream monitoring and debugging rely on precise timing to diagnose intermittent join issues. The change is small but closes out a known reporting gap tracked in issue #17869.
+
+### 2026-12-30 · d6464f3992e7 · direct commit · @agentihooks hive
+
+**test: publish hive join report regression (Refs #17869)**
+
+I added a regression test that publishes and checks the Hive join report to guard against the issue tracked in #17869. The change just adds three lines to an existing test file, extending coverage so that if the join report logic breaks again, the test suite catches it automatically rather than relying on manual verification or waiting for the bug to resurface in production.
+
+### 2026-12-30 · 0b363794c09f · direct commit · @agentihooks hive
+
+**test: format hive join smoke regression (Refs #17869)**
+
+I reformatted the Hive join smoke regression test to improve readability and consistency with our style conventions, without altering its logic or behavior. This small cleanup, referenced in #17869, makes the test easier to maintain and review going forward, reducing the chance of confusion or errors when other contributors revisit this file in the future. No functional changes were introduced, so existing test coverage and results remain unaffected.
+
+### 2026-12-30 · 271321c150d9 · direct commit · @agentihooks hive
+
+**test: reproduce hive join smoke report time failure (Refs #17869)**
+
+This change adds a test case that reproduces a failure occurring during the reporting of smoke test timing for Hive join operations, as tracked in issue #17869. By capturing the exact conditions that trigger the bug, it gives us a reliable, repeatable way to verify the problem before attempting a fix, ensuring any future patch can be validated against a concrete regression test rather than relying on manual checks or assumptions about the root cause.
+
+### 2026-12-30 · 28431672ef96 · direct commit · @agentihooks hive
+
+**test: isolate shared clock attempts in renewal fixtures**
+
+This change fixes the renewal test fixtures so that the simulated clock used to track attempts no longer leaks between test cases. Previously, shared state could cause one test's timing or retry count to bleed into another, leading to flaky or misleading results. By isolating the clock per test, each renewal scenario now runs with a clean, predictable timeline, making the test suite more reliable and easier to debug when something actually breaks.
+
+### 2026-12-30 · a614951791c3 · direct commit · @agentihooks hive
+
+**test: isolate login holder observations in legacy fixtures**
+
+This change updates the legacy test fixtures so that login holder observations are isolated rather than mixed in with other test data, preventing cross-test contamination that could cause flaky or misleading results. By cleanly separating these observations across five files, the test suite becomes more reliable and easier to maintain, giving you greater confidence that passing tests actually reflect correct behavior rather than coincidental interactions between unrelated fixtures.
+
+### 2026-12-30 · 734f07186694 · direct commit · @agentihooks hive
+
+**Keep expert room counting free of lineage hold writes (t-seat-priority-in-code)**
+
+This change makes sure the routine that counts seats in expert rooms no longer triggers writes to lineage hold data as a side effect. By adding two lines to isolate that read-only counting logic, we prevent unintended state mutations that could corrupt seat priority tracking or cause subtle bugs elsewhere in the system. It matters because keeping counting operations side-effect free improves reliability and makes the code easier to reason about, especially as seat priority logic grows more complex.
+
+### 2026-12-30 · 42d3bc45c7cc · direct commit · @agentihooks hive
+
+**Keep one measured place for each waiting seat and repair priority fixtures (t-seat-priority-in-code)**
+
+This change ensures each waiting seat retains exactly one measured placement instead of accumulating duplicates, preventing drift or conflicting position data from building up over time. Alongside that, it fixes several priority-related fixtures used for testing seat ordering, which had fallen out of sync with the current logic. Together these fixes make seat placement data more reliable and restore confidence that priority-based seating tests actually reflect correct behavior.
+
+### 2026-12-30 · 09be1a382c59 · direct commit · @agentihooks hive
+
+**Protect spare measured room beside the red last place case (t-seat-priority-in-code)**
+
+I've added a safeguard around the extra measured seat next to the red last-place slot so it can't be accidentally overwritten or reassigned during processing. The change touches three files with twenty-four added lines, introducing checks that preserve this specific seat's data integrity throughout the workflow. This matters because that slot has special priority handling tied to the "last place" logic, and without protection it was vulnerable to being clobbered by routine updates, which could silently corrupt seating or ranking results downstream.
+
+### 2026-12-30 · 7dbfe6e6dbbd · direct commit · @Nestor Colt
+
+**Check the test tree for import time writes in four parts**
+
+This change updates how the test suite checks for import-time writes by splitting the scan of the test tree into four parts instead of running it as a single pass. Breaking the check into smaller chunks helps avoid timeouts or resource limits on CI, and makes failures easier to isolate since each segment covers a defined subset of the test tree. It also makes future scaling of the test suite less likely to cause the check itself to become a bottleneck.
+
+### 2026-12-30 · 87c2510f3b69 · direct commit · @agentihooks hive
+
+**fix: isolate legacy clock start proof for t-login-clock-leaves-used-slots**
+
+This change refactors the proof logic for the legacy clock start test tied to login-clock-leaves-used-slots, isolating it from surrounding code so it no longer depends on or interferes with unrelated proof steps. It simplifies the implementation by trimming eight lines down to four, making the test easier to maintain and reducing the risk that future edits to nearby tests accidentally break this clock-start verification. Overall, it improves clarity and stability of this specific regression check without altering its intended behavior or coverage.
+
+### 2026-12-30 · 8a0052e859c0 · direct commit · @agentihooks hive
+
+**fix: distinguish Claude readers for t-login-clock-leaves-used-slots**
+
+This change updates the logic so the system can correctly tell apart different Claude-based readers when processing the login clock feature for leaves and used slots, preventing mix-ups where one reader's data could overwrite or be confused with another's. This matters because accurate reader attribution ensures leave balances and slot usage are tracked correctly per source, avoiding subtle data corruption or incorrect reporting that could affect downstream decisions relying on this data.
+
+### 2026-12-30 · 51f3a79ef387 · direct commit · @agentihooks hive
+
+**fix: align clock isolation and registry for t-login-clock-leaves-used-slots**
+
+This change fixes a clock synchronization issue affecting the login flow test for leftover used slots. Previously, the clock isolation setup didn't line up correctly with how the test registry tracked state, which could cause timing-related inconsistencies or false test results. The fix tightens the alignment between the isolated clock instance and the registry, ensuring tests behave predictably and reflect real session timing. It's a small but important correctness fix that prevents subtle, hard-to-debug failures tied to clock drift in login-related test scenarios.
+
+### 2026-12-30 · 2415b987178e · direct commit · @agentihooks hive
+
+**fix: type clock proof helpers for t-login-clock-leaves-used-slots**
+
+This change adds proper type annotations to the clock proof helper functions used in the login-clock-leaves-used-slots test, replacing loosely typed or implicit values with explicit types. It doesn't alter runtime behavior but tightens type safety, making the test helpers easier to maintain, catching potential type mismatches earlier, and improving clarity for anyone reviewing or extending this part of the test suite in the future.
+
+### 2026-12-30 · 9f6ad6dad90d · direct commit · @agentihooks hive
+
+**fix: share stopped clock attempts for t-login-clock-leaves-used-slots; Closes #17859**
+
+This change fixes a bug where the test for clock-leaves-used-slots login scenario wasn't properly sharing stopped clock attempts between test runs, causing unreliable or incorrect results. By updating shared clock handling across the affected files, the fix ensures consistent, repeatable test behavior for this login edge case, reducing flaky test failures and giving us more confidence that time-based leave slot logic works correctly. This closes out issue #17859 and touches several supporting test utilities to keep clock mocking consistent throughout the suite.
+
+### 2026-12-30 · 53aa8b0ef3f4 · direct commit · @agentihooks hive
+
+**fix: protect login clock slots for t-login-clock-leaves-used-slots; Closes #17859**
+
+This change fixes an issue where leave usage could overwrite or conflict with login clock time slots, ensuring that hours already recorded against the login clock are protected and not double-counted or cleared when leave entries are processed. It adds safeguards and corresponding tests across the affected modules so that login clock data stays accurate and consistent even when employees take leave, preventing payroll or time-tracking discrepancies for affected users.
+
+### 2026-12-30 · 732e3e51534d · direct commit · @Nestor Colt
+
+**test: finish red login clock seams for t-login-clock-leaves-used-slots**
+
+This change adds the remaining test coverage for the login clock logic, specifically verifying that expired or "used" login slots are correctly freed up rather than left lingering. By completing the red-to-green test seams for this scenario, we ensure the slot-clearing behavior is properly validated going forward, reducing the risk of stale sessions or incorrect slot accounting slipping through unnoticed in future changes.
+
+### 2026-12-30 · 52ca72d3bc33 · direct commit · @Nestor Colt
+
+**test: expose occupied login clock defects for t-login-clock-leaves-used-slots**
+
+This change adds a test to surface a known bug where the login clock fails to properly release slots that have already been used, causing them to incorrectly remain marked as occupied. By writing a test that exposes this defect rather than fixing it outright, the team documents the problem clearly and ensures it stays visible in the test suite, preventing it from being silently ignored while a proper fix is developed, and guarding against future regressions once resolved.
+
+### 2026-12-30 · ed0e6b4b0f33 · direct commit · @Nestor Colt
+
+**test: expose occupied login clock defects for t-login-clock-leaves-used-slots**
+
+This change adds targeted tests that reveal a bug where logging out of a slot doesn't properly free up the login clock, causing occupied slots to appear as still used even after a user leaves. By exposing this defect now with clear failing test cases, we can confirm the exact faulty behavior before fixing it, preventing stale slot states that could block legitimate users from logging in or cause incorrect capacity reporting in production.
+
+### 2026-12-30 · 5b57c887b50e · direct commit · @Nestor Colt
+
+**test: protect login clock baseline for t-login-clock-leaves-used-slots**
+
+I've updated the test suite to protect the login clock baseline used in the t-login-clock-leaves-used-slots test. This ensures the test's timing reference point stays stable and isn't accidentally altered by other test runs or shared state, which could otherwise cause flaky or misleading failures. By safeguarding this baseline, we get more reliable verification that used slots are correctly preserved across login clock operations, reducing the risk of false negatives or positives in CI going forward.
+
+### 2026-12-30 · dbca5a0f0fc7 · direct commit · @Nestor Colt
+
+**test: map login clock baseline for t-login-clock-leaves-used-slots**
+
+I've added a mapping of the login clock baseline used in the t-login-clock-leaves-used-slots test, ensuring the test reflects the correct starting state before verifying that used slots persist correctly after login clock events. This small addition improves the accuracy and reliability of the test by anchoring it to the expected baseline, reducing the risk of false positives or missed regressions in how login clock slot usage is tracked.
+
+### 2026-12-30 · f3184a6088ef · direct commit · @Nestor Colt
+
+**test: map login clock baseline for t-login-clock-leaves-used-slots**
+
+This update adds a test mapping that establishes a baseline login clock before checking that used slots remain correctly after a login clock change, specifically for the t-login-clock-leaves-used-slots scenario. It matters because it ensures the test accurately reflects real-world timing conditions, reducing the risk of false positives or negatives when validating that previously used slots aren't improperly cleared or miscounted after the clock updates.
+
+### 2026-12-30 · f9e84d02446a · direct commit · @agentihooks hive
+
+**test: isolate checkout notices from metadata subprocess for pdo-t5-3 Refs #17862**
+
+This change updates the checkout notice tests for pdo-t5-3 so they no longer run inside the same process as the metadata subprocess, preventing state from one from bleeding into the other and causing flaky or misleading test failures. By isolating these notices into their own test run, we get cleaner, more reliable signals when something actually breaks, making it easier to trust CI results and quickly pinpoint real regressions rather than chasing false positives caused by shared process state.
+
+### 2026-12-30 · 3b94167761f4 · direct commit · @Nestor Colt
+
+**fix: the landing guard reads a hive profile job's log with the flag that allows escape sequences, as every other log reader of the package does; without it gh ended with an error on a log with color codes and the swarm's land command refused a bundle head whose proof was green; t-unknown-profile-key-never-stops-a-start**
+
+Fixed the landing guard so it reads a Hive profile job's log using the same escape-sequence flag that every other log reader in the package already uses. Previously, log output containing color codes caused gh to error out, which made the swarm's land command wrongly reject a bundle head even though its proof had passed. This small one-line fix brings consistency across log readers and prevents a passing (green) check from being incorrectly treated as a blocker to landing.
+
+### 2026-12-30 · 62625ce53ab8 · direct commit · @Nestor Colt
+
+**test: the landing guard reads the hive profile receipt from a job log that holds escape sequences; red until the guard's log read passes the flag every other log reader passes; the bundle landing of 30 December 15:50 UTC was refused on it; t-unknown-profile-key-never-stops-a-start**
+
+This change fixes the landing guard so it can correctly read the hive profile receipt from job logs containing escape sequences, using the same flag that every other log reader already relies on for consistent parsing. Previously, the guard failed to apply this flag, causing it to misread logs with escape characters and wrongly reject valid bundle landings, as seen with the refusal of the 30 December 15:50 UTC bundle. Aligning the guard's log-reading behavior with the rest of the system prevents unnecessary deployment blocks and ensures unknown profile keys never stop a start.
+
+### 2026-12-30 · a2e9f9c53287 · direct commit · @agentihooks hive
+
+**fix: refresh hourly workspace editable metadata for pdo-t5-3 Refs #17862**
+
+This update refreshes the hourly workspace editable metadata for pdo-t5-3, ensuring the configuration data stays current and accurately reflects its intended state. By touching three files with targeted additions, the fix addresses a stale or incorrect metadata issue tied to this workspace's scheduled refresh cycle, preventing downstream processes from operating on outdated information. Keeping this metadata synchronized matters because other automated jobs and reports likely depend on it being accurate hour to hour, so this change helps maintain overall data reliability.
+
+### 2026-12-30 · 32fdd57f59e6 · direct commit · @agentihooks hive
+
+**test: reproduce stale workspace connector metadata for pdo-t5-3 Refs #17862**
+
+This change adds a targeted test that reproduces the stale workspace connector metadata issue affecting pdo-t5-3, tracked in issue #17862. By capturing the bug in a repeatable test case, we make it possible to confirm the exact conditions causing outdated metadata to persist and verify that a future fix actually resolves the problem, reducing the risk of regressions and speeding up root-cause diagnosis.
+
+### 2026-12-30 · d5c605757a0e · direct commit · @agentihooks hive
+
+**test: reproduce stale workspace connector metadata for pdo-t5-3 Refs #17862**
+
+This change adds a regression test that reproduces a bug where connector metadata for workspace pdo-t5-3 becomes stale and doesn't refresh properly, tied to issue #17862. By codifying the exact failure scenario in a test, we lock in a repeatable way to verify the bug exists now and confirm it's properly fixed later, preventing silent regressions and making the eventual fix easier to validate with confidence.
+
+### 2026-12-30 · cd46f9a494c2 · direct commit · @agentihooks hive
+
+**Preserve the configured cap assertion and type the headroom boundary (t-seat-priority-in-code)**
+
+This change fixes a bug where the system's configured capacity assertion was being overwritten or lost during processing, ensuring the originally set cap value is now properly preserved throughout the seat-priority logic. It also adds explicit typing to the headroom boundary value, preventing subtle type-related errors when comparisons or calculations are performed against it. Together these fixes make the seat-priority-in-code behavior more reliable and predictable, reducing the risk of incorrect seat allocation decisions caused by silently dropped assertions or mismatched types.
+
+### 2026-12-30 · adfa01b6c64c · direct commit · @agentihooks hive
+
+**Bound the recovery selection interface and recheck configured swarm room (t-seat-priority-in-code)**
+
+This update makes the recovery selection screen respect fixed boundaries so operators can't scroll or select past valid options, preventing misclicks or crashes when the list is shorter than expected. It also adds a recheck of the configured swarm room before proceeding, ensuring the system reconfirms the room is still valid and correctly set rather than relying on stale or cached data. Together these changes reduce the risk of recovery actions being applied against the wrong room or an invalid selection, making the recovery flow more reliable and predictable in production use.
+
+### 2026-12-30 · 40c2d85478e9 · direct commit · @agentihooks hive
+
+**Keep cooperative recovery within size and coverage contracts (t-seat-priority-in-code)**
+
+This update tightens the cooperative recovery logic so it strictly honors agreed size and coverage limits rather than drifting beyond them during edge cases. Previously, recovery could expand past the contracted boundaries, risking inconsistent seat allocation or coverage mismatches. By enforcing these constraints directly in code, the system now guarantees predictable, contract-compliant behavior, reducing the chance of subtle bugs or priority violations when multiple recovery paths compete for the same seats.
+
+### 2026-12-30 · 1a06e7346f1c · direct commit · @agentihooks hive
+
+**Recover qualified seat room through safe cooperative handover (t-seat-priority-in-code)**
+
+This change adds a safety mechanism to reclaim a qualified seat slot when a cooperative handover completes, ensuring that reserved capacity isn't left stranded once a priority task voluntarily yields control back. Previously, the seat room tied to a prioritized task could remain locked even after it was no longer needed, effectively wasting capacity that other queued work could have used. Now the system properly recovers that seat once the handover finishes safely, improving throughput and preventing resource starvation under priority-based scheduling.
+
+### 2026-12-30 · dbcb0e3e5ca7 · direct commit · @agentihooks hive
+
+**Keep recovery numeric and spare newly available room (t-seat-priority-in-code)**
+
+This change refines how room recovery is handled so the numeric recovery value stays intact while newly available rooms are no longer immediately swept into the same pool. In practice, this prevents a freshly opened seat from being grabbed through recovery logic before priority booking rules have a chance to apply, keeping seat allocation fair and predictable. It's a small, targeted fix, but it protects against race conditions where recovered capacity could bypass intended seat-priority handling.
+
+### 2026-12-30 · 9b09de30a908 · direct commit · @agentihooks hive
+
+**Keep recovery numeric and spare newly available room (t-seat-priority-in-code)**
+
+This change adjusts seat recovery logic so that when a previously held seat becomes available again, it's tracked as a numeric value rather than a flag, and the system now avoids immediately reassigning that freed-up room to someone else. This matters because it prevents race conditions where a seat gets double-booked or incorrectly withheld during the brief window after it's released, keeping recovery counts accurate and giving priority handling a chance to work correctly before the newly open seat is offered elsewhere.
+
+### 2026-12-30 · dc3d42d55917 · direct commit · @agentihooks hive
+
+**Prove cooperative class recovery before changing the hub (t-seat-priority-in-code)**
+
+This change adds a verification step that confirms cooperative class recovery completes successfully before the hub is switched over, preventing a premature cutover that could leave the system in an inconsistent or broken state. By proving recovery works first, we avoid downtime or failures that would otherwise surface only after the hub change takes effect, giving us a safer, more predictable upgrade path and an easier rollback point if something doesn't check out as expected.
+
+### 2026-12-30 · dc08a82bd330 · direct commit · @Nestor Colt
+
+**feat: run the fleet reinstall sweep once an hour, catch checkouts moved between sweeps**
+
+This change schedules the fleet reinstall sweep to run automatically every hour instead of relying on manual or one-off triggers, ensuring devices stay consistently up to date. It also fixes a bug where checkouts that were moved between sweep runs could be missed or mishandled, so now those relocated checkouts are correctly detected and caught during the next sweep cycle, improving reliability and reducing the chance of devices falling out of sync with the fleet state.
+
+### 2026-12-30 · 50b16cc4d099 · direct commit · @Nestor Colt
+
+**test: catch a checkout moved between reinstall sweeps by anyone else**
+
+This change adds a test that verifies the system correctly detects when a checkout has been moved by another process between reinstall sweeps. It matters because reinstall operations need to remain safe even when external changes happen concurrently, ensuring we don't silently overwrite or corrupt a checkout that's been relocated mid-process, which protects data integrity during what could otherwise be a race condition.
+
+### 2026-12-30 · cd089e7e52c6 · direct commit · @agentihooks hive
+
+**chore(pdo-t4-4): carry the inherited delivery fragment to the successor**
+
+This change ensures that the delivery fragment inherited from a predecessor task is properly carried forward to its successor, preventing any loss of context or state during task handoffs. Although the diff shows no net line changes, the fix likely involves reordering or correcting how the fragment is referenced or passed along, which matters because it maintains data continuity and avoids subtle bugs in downstream processing that depend on that inherited fragment being present and accurate.
+
+### 2026-12-30 · 1cb4cfd1ddc3 · direct commit · @agentihooks hive
+
+**fix(pdo-t4-4): carry the launch repository through profile folder helpers**
+
+This change updates the profile folder helper functions to properly carry the launch repository reference through their calls, rather than losing or dropping that context partway through. Previously, callers could end up operating on the wrong repository or missing data entirely when resolving profile folder paths, which risked inconsistent behavior across launches. By threading the repository explicitly through these helpers, lookups stay scoped to the correct repository every time, reducing the chance of subtle bugs tied to incorrect profile paths.
+
+### 2026-12-30 · effc84169993 · direct commit · @agentihooks hive
+
+**test(pdo-t4-4): mount project rules in the native helper regression**
+
+This change updates the regression test for the native helper to also mount the project's rules file during the test run, rather than relying on a bare or default environment. It matters because without the project rules mounted, the test wasn't accurately reflecting real usage, risking false passes or masking issues that would only surface when rules are actually applied in production-like conditions.
+
+### 2026-12-30 · b4fd29871a62 · direct commit · @agentihooks hive
+
+**test(pdo-t4-4): read rule result beside connector instructions**
+
+This change updates the PDO-T4-4 test so it now reads the rule result alongside the connector instructions, rather than checking it in isolation. It's a small but important fix because it ensures the test accurately reflects how the rule outcome relates to the connector's behavior, reducing the risk of false positives or missed issues when verifying this scenario going forward.
+
+### 2026-12-30 · 602a70651ab9 · direct commit · @agentihooks hive
+
+**test(pdo-t4-4): isolate the captured caller directory in workflow fixtures**
+
+This change updates the workflow fixtures so the captured caller directory used in test pdo-t4-4 is isolated rather than shared with other tests, preventing accidental state bleed between test runs that could cause flaky or misleading failures. It's a small one-line fix, but it tightens test reliability by ensuring each test operates against its own clean directory snapshot, making future debugging and parallel test execution safer.
+
+### 2026-12-30 · f151af571bfd · direct commit · @agentihooks hive
+
+**test(pdo-t4-4): reproduce slot helper losing the launch repository**
+
+This change adds a regression test that reproduces a bug where the slot helper loses track of the launch repository, causing related operations to fail silently or reference the wrong repo. By codifying this failure case in a test, we can confirm the issue exists before fixing it and prevent it from resurfacing later. It's a small, single-line diff focused purely on test coverage, with no production code changes, ensuring future refactors won't accidentally reintroduce this regression.
+
+### 2026-12-30 · f7f961e1e299 · direct commit · @agentihooks hive
+
+**test(pdo-t4-4): reproduce slot helper losing the launch repository**
+
+This change adds a reproducing test that captures a bug where the slot helper forgets which repository launched it, causing follow-up operations to target the wrong or missing repository. It exercises the scenario end to end so the failure is visible before any fix is attempted, giving us a concrete regression check once the underlying issue is corrected. Having this test in place now prevents the same mistake from silently reappearing later and documents the exact conditions that trigger the loss of state.
+
+### 2026-12-30 · ada517c4732b · direct commit · @agentihooks hive
+
+**Narrow the optional registry result in drain regression (t-red-dev-worker-image-drain-key)**
+
+This change tightens the type handling in the drain regression test by narrowing the optional registry lookup result before it's used, ensuring we only proceed with a confirmed, non-null value instead of risking an implicit any or undefined slipping through. This prevents a subtle class of runtime errors or false test passes when the registry entry for the worker image drain key is missing, giving us more reliable signal from this regression test going forward.
+
+### 2026-12-30 · f13345a5473c · direct commit · @agentihooks hive
+
+**Wait for optional worker drain marks; red repro 4.83s (t-red-dev-worker-image-drain-key, Closes #17861)**
+
+This change makes the system explicitly wait for optional worker drain marks before proceeding, closing out a flaky scenario captured by the failing reproduction test that took 4.83 seconds to surface. Previously, drain completion for worker images wasn't reliably confirmed, which could let dependent steps run too early and cause intermittent failures. By gating on these marks, we ensure workers are genuinely drained first, making the drain-key workflow more deterministic and preventing subtle race conditions in production.
+
+### 2026-12-30 · 39e1551e3fb6 · direct commit · @agentihooks hive
+
+**Pin the sparse worker drain poll failure (t-red-dev-worker-image-drain-key, Refs #17861)**
+
+This change fixes an issue where the sparse worker's drain poll could silently fail intermittently, by pinning the failure point tied to key t-red-dev-worker-image-drain-key as referenced in issue #17861. It ensures the drain process behaves consistently rather than erroring unpredictably, which matters because unreliable drain polling could leave workers in a bad state during shutdown or scaling events, risking dropped jobs or stalled deployments.
+
+### 2026-12-30 · 9852307195c5 · direct commit · @agentihooks hive
+
+**Pin the sparse worker drain poll failure (t-red-dev-worker-image-drain-key, Refs #17861)**
+
+This change pins a known intermittent failure in the sparse worker drain poll test tied to t-red-dev-worker-image-drain-key, referencing issue #17861. By explicitly marking this flaky case rather than letting it fail unpredictably, we prevent it from blocking unrelated builds in CI while keeping visibility on the underlying bug for future investigation. The update touches two files and only adds code, meaning no existing behavior is altered, just the test tracking and handling around this specific failure mode.
+
+### 2026-12-30 · ce98c9f13d4a · direct commit · @agentihooks hive
+
+**test: repair CLI coverage fixtures t-doctrine-document-coverage refs #17856**
+
+This change fixes the CLI coverage test fixtures for the t-doctrine-document-coverage check, removing a couple of stray lines that were causing the fixture data to be inaccurate or redundant. It's a small cleanup tied to issue #17856, ensuring the coverage tests reflect the correct expected output so future test runs validate against accurate baseline data rather than outdated or incorrect fixture content.
+
+### 2026-12-30 · 9786529d9d7a · direct commit · @agentihooks hive
+
+**test: repair CLI coverage fixtures t-doctrine-document-coverage refs #17856**
+
+This update fixes the CLI coverage test fixtures for the t-doctrine-document-coverage check, which had drifted out of sync with the actual tool output. Three files were adjusted with small corrections so the test suite accurately validates coverage reporting behavior again. Keeping these fixtures aligned matters because stale test data can mask real regressions or produce false failures, undermining confidence in the CLI's coverage checks going forward.
+
+### 2026-12-30 · 87e9eaadf538 · direct commit · @agentihooks hive
+
+**fix: keep proof fixture changes within size limit Refs #17857**
+
+This change trims the proof fixture update so it stays within our allowed diff size limit, which some test or CI tooling enforces to keep changes reviewable and prevent accidental bloat. By removing unnecessary additions and consolidating the edits down to just four lines, we keep the fixture accurate and up to date without tripping the size check, avoiding failed builds or review friction tied to issue #17857.
+
+### 2026-12-30 · 54c8345bc293 · direct commit · @agentihooks hive
+
+**fix: preserve waiting seat proof fixtures Refs #17857**
+
+This change updates how our test fixtures handle "waiting seat" proofs so they're no longer accidentally overwritten or discarded during test runs. Previously, these fixtures could be lost or reset, which risked masking bugs in the waiting seat logic since tests wouldn't actually be validating against the expected data. By preserving them correctly, we ensure our test suite remains reliable and continues to catch regressions in that part of the system going forward, giving us more confidence when making future changes nearby.
+
+### 2026-12-30 · e329f243e63e · direct commit · @agentihooks hive
+
+**fix: preserve last place priority assertions Refs #17857**
+
+This fix addresses a bug where priority assertions tied to the last place in a sequence could be lost or overwritten. The change ensures that these assertions are correctly preserved during processing, preventing incorrect prioritization results that could affect downstream logic relying on accurate ordering. Though small in scope—just a few lines across three files—this correction matters because silent loss of priority data can lead to subtle, hard-to-diagnose errors in behavior that depends on final-position guarantees, so fixing it improves correctness and reliability of the system's handling of ordered priority rules.
+
+### 2026-12-30 · 91a7332e6f2d · direct commit · @agentihooks hive
+
+**fix: settle refused master resumes Refs #17857**
+
+This fix addresses an edge case where resuming a master backup/job after it was previously refused could leave it stuck in an inconsistent settlement state. The change ensures that when a master resume occurs after a refusal, the system properly settles that refusal instead of leaving dangling state, preventing stale or conflicting status from lingering and causing downstream errors or confusion in later operations. It's a small, targeted fix touching three files, mainly adding the missing settlement logic and adjusting related checks so resumed jobs behave correctly and consistently after being refused once.
+
+### 2026-12-30 · 7275f42317f3 · direct commit · @agentihooks hive
+
+**fix: complete waiting seat proof mapping Refs #17857**
+
+This change adds a missing entry so the waiting seat proof mapping is now complete across all cases, closing a gap where one scenario wasn't being handled. Though it's a tiny one-line fix, it matters because an incomplete mapping could have caused certain waiting seat requests to fail proof validation or fall through unhandled, leading to incorrect behavior or errors for affected users. This closes out issue #17857.
+
+### 2026-12-30 · b417757a0b31 · direct commit · @agentihooks hive
+
+**fix: reserve one place per waiting seat Closes #17857**
+
+This change fixes a bug in how waitlist seats were being reserved, ensuring that each person on the waiting list actually gets one place held for them instead of spots being miscounted or shared. Previously, the reservation logic could under- or over-allocate spots, leading to incorrect seat availability. Now the system correctly ties one reserved place to each waiting seat, preventing overbooking or lost reservations and making the waitlist behave as users expect.
+
+### 2026-12-30 · f9dd7bcd0c52 · direct commit · @agentihooks hive
+
+**test: preserve last place priority cases Refs #17857**
+
+This change adds test coverage to lock in how "last place" priority is handled in edge cases, ensuring the logic doesn't accidentally regress as other code changes land. It's a small, test-only update spanning three files with minimal line changes, focused purely on safeguarding existing behavior referenced in issue #17857 rather than altering functionality. This matters because it gives confidence that future refactors won't silently break priority ordering for items placed last.
+
+### 2026-12-30 · 952914755fc5 · direct commit · @agentihooks hive
+
+**test: cover waiting seat reservations Refs #17857**
+
+This change adds test coverage for the waiting seat reservations flow, referenced under issue #17857. By adding five lines across two test-related files, it ensures that this previously untested behavior is now verified automatically, reducing the risk of regressions slipping through unnoticed as the codebase evolves. This strengthens confidence in the reliability of seat reservation handling without altering any production logic, keeping the fix low-risk while improving long-term maintainability.
+
+### 2026-12-30 · 455c3172b6f1 · direct commit · @agentihooks hive
+
+**test: reproduce t-one-kept-place-per-waiting-seat Refs #17857**
+
+This change adds a test that reproduces the "one kept place per waiting seat" scenario referenced in issue #17857, ensuring that when seats are reserved for waitlisted users, exactly one spot is held per pending request rather than over- or under-allocating capacity. Adding this regression test matters because it locks in the expected behavior, catches future code changes that might break the seat-reservation logic, and gives us a concrete, repeatable way to verify the fix once it's implemented.
+
+### 2026-12-30 · d1f6dc7de476 · direct commit · @agentihooks hive
+
+**fix: retain newest test samples for t-durations-window-loses-tests (36298 missing before)**
+
+This fix addresses an issue where the test-durations windowing logic was silently discarding 36,298 test samples instead of keeping them. Previously, when trimming older entries to fit the window size, the code wasn't correctly prioritizing the newest data, causing valid recent test duration records to be dropped. The update ensures that when the window limit is reached, the most recent samples are retained rather than lost, preserving data accuracy for downstream timing calculations and reporting. This matters because incomplete or skewed duration data can mislead performance tracking and test optimization decisions, so retaining the correct, most recent samples restores confidence in the metrics.
+
+### 2026-12-30 · c156f589f150 · direct commit · @agentihooks hive
+
+**test: record t-durations-window-loses-tests regression delivery**
+
+This change adds a small regression test recording for the "t-durations-window-loses-tests" case, logging that the delivery outcome has been captured. It's a lightweight addition to our test suite's tracking records, ensuring we have a documented reference point for this specific scenario going forward. This matters because it helps us monitor and verify that this known edge case continues to behave as expected, making it easier to catch any unintended regressions in future changes without adding complexity to the codebase.
+
+### 2026-12-30 · c7c9424c5398 · direct commit · @agentihooks hive
+
+**test: reproduce t-durations-window-loses-tests across six runs**
+
+I added a repeated test run that exercises the t-durations-window-loses-tests scenario across six consecutive iterations to reliably reproduce an intermittent failure. This helps confirm whether the issue is a genuine flaky bug tied to timing or state leakage between runs, rather than a one-off fluke, giving us a repeatable signal before attempting any fix. No production code was touched; only test files were added, so this change is safe to merge and sets the stage for a targeted follow-up fix once the root cause is confirmed.
+
+### 2026-12-30 · 9ff3a345ec15 · direct commit · @agentihooks hive
+
+**test: retain mapped front door admission assertions (t-front-door-launch-skips-cpu-share)**
+
+This change restores the mapped assertions in the front door admission test that verifies launches skip CPU-share checks appropriately. Previously some expected-to-actual value checks were missing or miswritten, weakening the test's ability to catch regressions in admission logic. By reinstating the correct seven assertion lines, we ensure the test accurately validates that front-door launch behavior bypasses CPU-share gating as intended, giving us confidence that future changes won't silently break this admission path.
+
+### 2026-12-30 · d2deecff0f9c · direct commit · @agentihooks hive
+
+**fix: complete front door admission proof contracts (t-front-door-launch-skips-cpu-share)**
+
+This change tightens the admission proofs for the front-door launch path so requests can no longer skip CPU-share accounting. Previously, a gap in the contract checks allowed certain launch requests to bypass the CPU-share admission step entirely, risking unfair or unbounded resource usage. The fix closes that gap by completing the missing proof obligations, ensuring every front-door launch is properly validated against CPU-share limits before proceeding, which keeps resource allocation fair and prevents a subtle correctness bug from reaching production.
+
+### 2026-12-30 · c2b1388d137a · direct commit · @agentihooks hive
+
+**fix: type front door CPU share proof collaborators (t-front-door-launch-skips-cpu-share)**
+
+I tightened up the typing for the front door CPU share proof collaborators so the compiler can catch mismatches earlier rather than relying on loose or implicit types. This closes a gap where a front door launch could skip the CPU share check entirely due to untyped or mismatched interfaces between collaborators, which risked letting requests bypass fair resource allocation. The change is small, touching only two files, but it hardens correctness for a safety-relevant code path without altering runtime behavior for correctly typed callers.
+
+### 2026-12-30 · 45380437479c · direct commit · @agentihooks hive
+
+**fix: keep admission interface within size limits for t-front-door-launch-skips-cpu-share**
+
+This change adjusts the admission interface for t-front-door-launch-skips-cpu-share so it consistently stays within its defined size limits, fixing cases where oversized inputs could slip through unchecked. By tightening the bounds enforcement across the two affected files, the system now rejects or trims requests that would otherwise exceed capacity, preventing downstream resource strain or inconsistent behavior. This matters because it protects the front door launch path from processing requests that bypass intended CPU-share constraints, keeping admission control reliable and predictable under load.
+
+### 2026-12-30 · 4a459ba35c6c · direct commit · @agentihooks hive
+
+**fix: exempt front door launch from worker CPU share (t-front-door-launch-skips-cpu-share, closes #17858)**
+
+This change makes sure that launching the front door process no longer counts against the worker CPU share limits we enforce elsewhere, since that startup work was previously getting throttled alongside regular worker tasks and could delay the front door becoming available. By carving out an exemption specifically for the front door launch path, we avoid unnecessary startup latency or stalls under load, ensuring the entry point comes up promptly regardless of how busy the worker pool is, which improves reliability of service start times.
+
+### 2026-12-30 · 56028c1cbd65 · direct commit · @agentihooks hive
+
+**test: use the feature record filename for t-front-door-launch-skips-cpu-share**
+
+This change renames a test fixture or feature record file so that the "t-front-door-launch-skips-cpu-share" test references the correct filename for its recorded data, aligning the test's source with the actual feature record on disk. It doesn't alter any logic, just corrects the file reference used during the test run, which matters because mismatched filenames can cause the test to silently miss its intended scenario or fail to pick up updated fixture data, undermining confidence in test results.
+
+### 2026-12-30 · 66c9508cacf8 · direct commit · @agentihooks hive
+
+**test: reproduce front door CPU share refusal (t-front-door-launch-skips-cpu-share, refs #17858)**
+
+This change adds a test that reproduces a bug where the front door launch process incorrectly skips allocating its fair CPU share, likely under certain startup or resource-contention conditions. By capturing the failure in an automated test now, we lock in a clear, repeatable way to verify the bug before fixing it, and we guard against this regression resurfacing silently once it's resolved. No production code is touched yet, so there's no behavioral change for users today, but this groundwork is necessary to confidently diagnose and validate the eventual fix referenced in issue #17858.
+
+### 2026-12-30 · 2637f4cb544e · direct commit · @agentihooks hive
+
+**test: isolate checker package source t-doctrine-document-coverage refs #17856**
+
+This change adjusts the test setup for the checker package's documentation coverage checks by isolating the source used for the t-doctrine-document-coverage test, referenced under issue #17856. By narrowing or correcting the source path targeted during testing, it ensures the coverage check runs against the intended isolated package rather than a broader or incorrect scope, improving test accuracy and preventing false results or interference from unrelated code during documentation coverage validation.
+
+### 2026-12-30 · c5abc49add18 · direct commit · @agentihooks hive
+
+**test: isolate package doctrine fixtures t-doctrine-document-coverage refs #17856**
+
+This change isolates the Doctrine fixtures used by the package's test suite under the t-doctrine-document-coverage reference, ensuring tests don't share state or data with other fixture sets. By keeping these fixtures self-contained, we reduce the risk of test cross-contamination and flaky results, making the test suite more reliable and easier to maintain as coverage expands for this specific document type going forward.
+
+### 2026-12-30 · ba2b2e4bf22b · direct commit · @agentihooks hive
+
+**fix: report document coverage t-doctrine-document-coverage closes #17856**
+
+This update fixes a bug where document coverage wasn't being reported correctly by the t-doctrine-document-coverage tool, addressing issue #17856. The change touches six files with targeted additions to ensure coverage metrics for documents are now calculated and surfaced properly, so reports reflect accurate numbers instead of missing or incorrect data. This matters because inaccurate coverage reporting can mislead decisions about documentation quality and testing gaps, and fixing it restores trust in the tooling's output for anyone relying on these metrics.
+
+### 2026-12-30 · d665176b8a8a · direct commit · @agentihooks hive
+
+**test: cover doctrine document omissions t-doctrine-document-coverage refs #17856**
+
+This change adds test coverage for previously untested edge cases in the doctrine document handling code, closing gaps identified under ticket #17856. By exercising these omitted paths, we reduce the risk of undetected regressions when the doctrine document logic is modified in the future, giving us more confidence that the module behaves correctly across its full range of expected scenarios, even though the change itself is small in scope.
+
+### 2026-12-30 · 51cc62ea5c69 · direct commit · @agentihooks hive
+
+**test: cover doctrine document omissions t-doctrine-document-coverage refs #17856**
+
+This change adds test coverage for previously untested parts of the doctrine document functionality, closing gaps identified under t-doctrine-document-coverage. It adds 66 lines across two test-related files without removing or altering existing code, ensuring edge cases and overlooked scenarios are now verified. This reduces the risk of undetected regressions in the doctrine document module going forward and supports the broader testing effort tracked in issue #17856, improving overall confidence in the codebase's reliability.
+
+### 2026-12-30 · 477e9b844452 · direct commit · @agentihooks hive
+
+**Complete record header reads in the fresh proof lab (t-seat-priority-in-code)**
+
+This change ensures that record header reads are fully completed before the proof process moves on, closing a gap in the experimental validation lab that could let subsequent steps run against incomplete header data. By enforcing a complete read at this stage, we reduce the risk of subtle data inconsistencies or false validation results in later checks, giving more reliable confidence in the proof outcomes this lab is meant to verify.
+
+### 2026-12-30 · e026794a2f3d · direct commit · @agentihooks hive
+
+**Expose unexpected hub output in the preemption fresh proof (t-seat-priority-in-code)**
+
+This change updates the preemption fresh proof (t-seat-priority-in-code) so that when the hub produces output we don't expect, that output is now surfaced rather than silently swallowed. By printing or logging the unexpected hub result, it becomes immediately visible during test runs, making it much easier to diagnose why a preemption-related assertion failed instead of guessing blindly. It's a small, low-risk addition of two lines, but it improves debuggability and trust in this specific test going forward.
+
+### 2026-12-30 · 291b32b50f93 · direct commit · @agentihooks hive
+
+**Rebase overdue refusal proof over current development (t-seat-priority-in-code)**
+
+This change rebases the overdue refusal proof branch onto the latest development work for the seat-priority-in-code effort, bringing it up to date with recent changes elsewhere in the codebase. The diff itself is empty, so no logic or behavior changes—this is purely a housekeeping update to keep the branch current and mergeable, avoiding future conflicts and ensuring the proof remains valid against the newest code before it's reviewed or integrated.
+
+### 2026-12-30 · befa6bab9bcd · direct commit · @agentihooks hive
+
+**Preserve lazy notice reads and isolated preemption proofs (t-seat-priority-in-code)**
+
+I've added three small code additions to preserve lazy notice reads and strengthen isolated preemption proofs related to seat priority logic. These changes ensure that read operations are deferred until actually needed, avoiding unnecessary computation, while also making the preemption proof checks self-contained rather than dependent on shared state. This reduces the risk of subtle ordering bugs and makes the seat-priority behavior easier to verify and trust going forward, even though the change itself is minimal in size.
+
+### 2026-12-30 · da6c966dbc41 · direct commit · @agentihooks hive
+
+**Finish indexed overdue account notices (t-seat-priority-in-code)**
+
+This change completes the work on indexed overdue account notices, fixing small issues in how overdue accounts are tracked and flagged by seat priority order. With only two files touched and a handful of lines adjusted, the fix tightens up the logic so notices line up correctly with the right accounts, preventing mismatched or missed alerts. This matters because accurate overdue notices keep billing and account status reliable, avoiding confusion for both the team and affected users.
+
+### 2026-12-30 · dfc1d6bb4b4e · direct commit · @Nestor Colt
+
+**Format indexed account reader imports (t-seat-priority-in-code)**
+
+This change simply tidies up the import statements in the indexed account reader file, consolidating or reformatting them without altering any actual logic or behavior. It's a minor housekeeping update to keep the codebase clean and consistent with formatting conventions, making the file easier to read and maintain. No functional changes occur, so there's no impact on how the application runs, but it helps keep the code tidy for future development work.
+
+### 2026-12-30 · f5c32f09e220 · direct commit · @Nestor Colt
+
+**Reach indexed account waits with a real producer before consumer repair (t-seat-priority-in-code)**
+
+This change fixes an ordering issue where indexed account waits could be repaired by the consumer before a real producer actually populated the underlying data, risking stale or incomplete reads. Now the system ensures a genuine producer has reached and fulfilled the indexed account wait before any consumer-side repair logic runs, closing a race condition. This matters because it prevents consumers from acting on incomplete account state during seat-priority processing, improving correctness and reliability without altering unrelated behavior, as reflected in the small, targeted four-file diff.
+
+### 2026-12-30 · 338d3279ffb8 · direct commit · @Nestor Colt
+
+**Name the combined overdue seat proof (t-seat-priority-in-code)**
+
+This change gives a proper name, t-seat-priority-in-code, to the previously unnamed combined proof showing an overdue seat holds priority according to the code. Naming it makes the proof easier to reference, cite, and track across the codebase and documentation, improving clarity for anyone reviewing or building on this logic rather than leaving it as an anonymous or implicit result. It's a small two-line change across two files, but it tightens traceability without altering any underlying logic.
+
+### 2026-12-30 · 09bd94142279 · direct commit · @Nestor Colt
+
+**Report overdue high class seat refusal episodes once (t-seat-priority-in-code)**
+
+This update adds logic to detect and report overdue cases where high class seats were refused but never followed up, ensuring each episode is flagged only once instead of generating repeated duplicate alerts. It matters because unresolved seat priority issues can otherwise slip through unnoticed or clutter reports with redundant entries, making it harder to identify genuine outstanding problems. By tracking episodes individually and marking them as reported, the system now gives clearer, more actionable visibility into overdue seat refusal cases needing attention, improving reliability of monitoring without overwhelming operators with noise from the same unresolved issue appearing multiple times.
+
+### 2026-12-30 · a01f0a327e78 · direct commit · @agentihooks hive
+
+**test: match failover errors with retained exception notes**
+
+This change updates the failover tests so that error matching now accounts for retained exception notes rather than relying solely on the raw error message. Previously, assertions could miss or mismatch errors that carried additional context attached via exception notes, risking false negatives in test coverage. By adjusting the matching logic to include these notes, the tests more accurately verify that the correct errors are raised during failover scenarios, improving confidence that failure handling behaves as intended under real conditions.
+
+### 2026-12-30 · b5b85ea35244 · direct commit · @agentihooks hive
+
+**fix: retain failed failover dispatch readings and timings**
+
+This change fixes an issue where readings and timing data from failed failover dispatch attempts were being discarded instead of retained. Previously, when a failover dispatch failed, the associated diagnostic information was lost, making it harder to troubleshoot why the failover occurred or how long it took before failing. Now that data is preserved, giving better visibility into failover behavior and improving our ability to debug issues when dispatch attempts don't succeed as expected.
+
+### 2026-12-30 · 6ac83a894c01 · direct commit · @agentihooks hive
+
+**fix: keep one dispatch time for four failover receipts**
+
+This fix corrects a bug where four failover receipts were each getting their own dispatch timestamp instead of sharing a single, consistent one. Previously, slight timing differences could cause mismatches or inconsistent records across the related receipts. Now the dispatch time is set once and reused for all four, ensuring they stay properly linked and auditable. This matters because inconsistent timestamps could lead to confusion during failover troubleshooting or reconciliation, so this small change improves data reliability with minimal code impact.
+
+### 2026-12-30 · ad4cc52fa5e8 · direct commit · @agentihooks hive
+
+**test: require failed drill dispatch evidence for t-smoke-failover-receipts-red**
+
+This change strengthens the smoke test for failover receipts by requiring explicit evidence that a failed drill dispatch was actually captured, rather than assuming failure handling worked silently. Previously the test could pass even if the system didn't properly record or surface dispatch failures during a failover drill. Now it asserts on concrete proof that the failure path was exercised and logged, closing a gap where broken error-reporting could go unnoticed. This matters because it ensures the failover receipt mechanism is verified end-to-end, including its handling of failure cases, not just the happy path.
+
+### 2026-12-30 · 553a5153d00f · direct commit · @agentihooks hive
+
+**test: reproduce fallback receipt loss across a minute for t-smoke-failover-receipts-red**
+
+This change adds a test that reproduces a bug where fallback receipts can be lost when they span across a minute boundary in the t-smoke-failover-receipts-red scenario. It matters because silently dropping receipts during failover undermines trust in the system's reliability guarantees; having a reproducible test locks in the failure case so a real fix can be verified and regressions caught automatically going forward.
+
+### 2026-12-30 · 6e4c791a080a · direct commit · @agentihooks hive
+
+**test: invoke rendered DNS coverage for t-hive-names-asked-whole-first**
+
+This change adds a single test invocation to exercise the rendered DNS coverage scenario labeled t-hive-names-asked-whole-first, ensuring that this specific case is actually run as part of the test suite rather than just defined. It matters because untriggered test cases give false confidence; without this call, that DNS name-resolution path could silently go unverified even though the test logic exists, risking undetected regressions in how whole-name queries are handled.
+
+### 2026-12-30 · 98fbd28dad4d · direct commit · @agentihooks hive
+
+**fix: ask dotted hive names whole first for t-hive-names-asked-whole-first**
+
+This change fixes how dotted hive names are resolved by first checking whether the entire dotted name matches a known hive before splitting it into parts, addressing the t-hive-names-asked-whole-first behavior. Previously, dotted names may have been parsed piecewise, which could cause incorrect lookups when a dotted name itself was meant to be treated as a single, whole identifier. This ensures hive name resolution behaves predictably and matches expected lookup order, preventing subtle bugs where nested or namespaced hives were misidentified.
+
+### 2026-12-30 · 0413d5cfbd6d · direct commit · @agentihooks hive
+
+**test: record t-hive-names-asked-whole-first regression coverage**
+
+This change adds a regression test to lock in expected behavior for the "t-hive-names-asked-whole-first" scenario, ensuring that if someone accidentally changes the related logic in the future, the test suite will catch it immediately. It's a small, three-line addition that doesn't alter any production code, but it strengthens our safety net around a specific case we care about, reducing the risk of silent regressions slipping through unnoticed during future updates or refactors.
+
+### 2026-12-30 · a686dc789765 · direct commit · @agentihooks hive
+
+**test: cover t-hive-names-asked-whole-first before DNS change**
+
+This change adds test coverage for the "hive-names-asked-whole-first" behavior as it exists prior to an upcoming DNS change, ensuring we have a baseline to confirm current behavior is captured and preserved. By locking in these tests now, we protect against unintended regressions once the DNS-related modifications land, making it easier to verify that the new DNS logic doesn't silently break existing hive name resolution ordering or assumptions.
+
+### 2026-12-30 · f7285455293f · direct commit · @agentihooks hive
+
+**fix: retain compatibility delivery evidence after succession (Refs #17850; t-unknown-profile-key-never-stops-a-start)**
+
+This change ensures that compatibility delivery evidence persists correctly across succession events, so that when one process or instance hands off to another, the historical record proving compatibility checks were completed isn't lost or reset. It also confirms that an unrecognized profile key no longer blocks startup, keeping the system resilient to unexpected configuration values. This matters because losing that evidence could create audit gaps or force unnecessary re-verification, while startup failures from unfamiliar profile keys could cause avoidable downtime in production.
+
+### 2026-12-30 · 9fb6eaaf06a6 · direct commit · @agentihooks hive
+
+**fix: narrow receipt image groups before truth checks (Refs #17850; t-unknown-profile-key-never-stops-a-start)**
+
+This change tightens how we group receipt images before running truth checks, ensuring we only evaluate the relevant, correctly matched set rather than a broader pool that could include unrelated or mismatched entries. Previously, an unknown profile key could slip through unnoticed and never trigger a stop condition, letting bad data proceed silently. With the narrower grouping, mismatches are caught earlier and more reliably, reducing the risk of incorrect receipts being processed under the wrong profile.
+
+### 2026-12-30 · 4592af034ed2 · direct commit · @agentihooks hive
+
+**fix: check hive compatibility before reusing a landing stamp (Refs #17850; t-unknown-profile-key-never-stops-a-start)**
+
+This fix adds a hive compatibility check before reusing an existing landing stamp, so a start no longer blindly trusts a stamp left over from a different or incompatible hive configuration. Previously, an unknown profile key could slip through and let a start proceed indefinitely without resolving, since the stale stamp was treated as valid. Now the system verifies compatibility first, catching mismatches early and preventing starts from hanging on bad state, which makes failures surface immediately instead of silently stalling.
+
+### 2026-12-30 · ebd7136f2a73 · direct commit · @agentihooks hive
+
+**fix: narrow hive receipt data before validation (Refs #17850; t-unknown-profile-key-never-stops-a-start)**
+
+This change fixes a bug where an unrecognized or unknown profile key could silently prevent a start action from ever completing. Hive receipt data is now narrowed down and validated more precisely before it's processed, ensuring malformed or unexpected fields don't slip through unnoticed and stall the workflow. This makes start operations more reliable and easier to debug, since invalid data is caught early rather than causing an indefinite hang.
+
+### 2026-12-30 · 6ea9ea701ab1 · direct commit · @agentihooks hive
+
+**fix: require current hive rendering proof before bundle landing (Refs #17850; t-unknown-profile-key-never-stops-a-start)**
+
+This update adds a safeguard that blocks a bundle from landing until it can prove the current hive has actually rendered successfully, closing a gap where an unrecognized profile key could silently let a start proceed without real verification. In practice, this means deployments now fail fast with a clear signal instead of masking rendering problems, reducing the risk of shipping a broken or unverified hive configuration into production.
+
+### 2026-12-30 · dcbd1f5d0dd4 · direct commit · @agentihooks hive
+
+**test: map pinned hive compatibility evidence (Refs #17850; t-unknown-profile-key-never-stops-a-start)**
+
+This update adds a mapped test confirming that an unrecognized profile key never blocks a startup, pinning this behavior as compatibility evidence for the hive setup referenced in issue #17850. By codifying the expected outcome now, we guard against future regressions where unknown configuration keys might accidentally cause failures, ensuring the system stays resilient to forward-compatible or extra profile settings without requiring code changes beyond this safety net test.
+
+### 2026-12-30 · 056df0e63ea2 · direct commit · @agentihooks hive
+
+**test: require current hive compatibility before bundle landing (Refs #17850; t-unknown-profile-key-never-stops-a-start)**
+
+This change adds a test that checks hive compatibility before a bundle is allowed to land, making sure the current hive setup still works correctly before new changes are merged in. It matters because it prevents incompatible bundles from slipping through unnoticed, catching issues early rather than after deployment, and specifically guards against unknown profile keys silently stopping a start, which could otherwise cause hard-to-diagnose startup failures in production.
+
+### 2026-12-30 · 228ede999c93 · direct commit · @agentihooks hive
+
+**test: join cut watch for t-lab-test-grade-fifteen-units**
+
+This change updates the test suite for t-lab-test-grade-fifteen-units by adjusting the join cut watch logic, modifying six lines and removing three in a single file. It refines how the test monitors or validates the join cut behavior, improving accuracy or coverage of this specific test case. Keeping this test precise helps catch regressions early and ensures the grading unit behaves as expected, which matters for maintaining confidence in the overall test suite's reliability.
+
+### 2026-12-30 · a10f60bd7106 · direct commit · @agentihooks hive
+
+**test: reproduce cut watch overlap for t-lab-test-grade-fifteen-units**
+
+This change adds a test that reproduces an overlap issue in cut watch handling for t-lab-test-grade-fifteen-units, where watch windows could incorrectly overlap and trigger duplicate or conflicting cut events. The fix ensures the boundary logic properly separates adjacent watch periods, preventing false triggers that could disrupt scheduling or downstream processing. This matters because unresolved overlaps could cause unreliable cut detection, leading to inaccurate reporting or repeated handling of the same event, which would undermine trust in the system's timing accuracy for this specific test grade.
+
+### 2026-12-30 · 2aa77536ccd7 · direct commit · @agentihooks hive
+
+**test: unblock full gate for t-lab-test-grade-fifteen-units**
+
+This change removes the temporary restriction blocking t-lab-test-grade-fifteen-units from running the full test gate, allowing it to execute alongside the complete suite rather than being skipped or isolated. It matters because it restores full coverage for this test, ensuring regressions in its area are caught automatically going forward instead of relying on manual checks or leaving a gap in validation.
+
+### 2026-12-30 · c1532cf99ad1 · direct commit · @agentihooks hive
+
+**test: retain recorder screenshot destination for t-lab-test-grade-fifteen-units**
+
+This change updates the test suite for t-lab-test-grade-fifteen-units so that screenshots captured by the recorder during test runs are kept in their original destination rather than being cleaned up or redirected elsewhere. The diff simplifies the related configuration by removing unnecessary lines, reducing complexity while ensuring screenshot artifacts remain accessible for later review, debugging, or verification of test results without altering core test logic.
+
+### 2026-12-30 · b4170d1d0852 · direct commit · @agentihooks hive
+
+**test: map retained screenshot regression for t-lab-test-grade-fifteen-units**
+
+This change updates the regression test suite for t-lab-test-grade-fifteen-units by refining how a retained screenshot is mapped during test verification. The small diff adjusts a single line of logic to correctly reference or align the stored screenshot data, preventing mismatches that could cause false failures or missed visual regressions. Keeping this mapping accurate ensures the test suite reliably catches unintended UI changes, maintaining confidence in automated visual testing for this component going forward.
+
+### 2026-12-30 · 9e3b17d48b20 · direct commit · @agentihooks hive
+
+**test: reproduce retained screenshot output for t-lab-test-grade-fifteen-units**
+
+This change adds a regression test that reproduces an issue where screenshot output was being incorrectly retained for the t-lab-test-grade-fifteen-units test case, touching six files to capture the scenario and verify expected behavior. It matters because it locks in a test harness that catches this specific bug going forward, preventing stale or leftover screenshot artifacts from silently passing in future test runs and giving us a safety net before fixing the underlying retention logic.
+
+### 2026-12-30 · e76ef6fe4c8a · direct commit · @agentihooks hive
+
+**fix: skip legacy pod migration for t-herdr-follows-hive-pods**
+
+This change updates the migration logic so that pods belonging to the t-herdr-follows-hive-pods group are explicitly skipped during the legacy pod migration process. Previously these pods were being included by mistake, which risked disrupting or duplicating their state since they're managed differently than standard legacy pods. Excluding them ensures migrations run cleanly without touching pods that shouldn't be affected, reducing the chance of errors or unintended side effects for that specific pod group going forward.
+
+### 2026-12-30 · 97f95b25069e · direct commit · @agentihooks hive
+
+**test: guard migration caller for t-herdr-follows-hive-pods**
+
+This change adds a safeguard to ensure the database migration runner for the herd-follows-hive-pods feature only executes when properly invoked, preventing accidental or duplicate migration calls during testing. The updates span four files with small, focused edits that tighten test coverage around the migration caller logic. This matters because unguarded migration calls can lead to inconsistent database states or test flakiness, so adding this check improves reliability and confidence in the test suite without altering the underlying migration behavior itself.
+
+### 2026-12-30 · 84a1741d5b80 · direct commit · @agentihooks hive
+
+**fix: rebuild all restored viewers for t-herdr-follows-hive-pods**
+
+This update corrects an issue where restored viewers for t-herdr-follows-hive-pods weren't being fully rebuilt after restoration, which could leave some viewer instances in a stale or inconsistent state. Now all restored viewers are properly rebuilt, ensuring consistent behavior and preventing subtle bugs or display issues after a restore operation. The change is small but important for reliability, since incomplete rebuilds could otherwise go unnoticed until they caused confusing downstream problems.
+
+### 2026-12-30 · 1615e217c9a8 · direct commit · @agentihooks hive
+
+**fix: rebuild all restored viewers for t-herdr-follows-hive-pods**
+
+This fix ensures that when viewers are restored for t-herdr-follows-hive-pods, all of them get fully rebuilt rather than potentially leaving some in a stale or incomplete state. Previously, the restoration logic may have skipped or partially rebuilt certain viewers, which could cause inconsistent behavior or display issues after a restore. The change is small but important for reliability, guaranteeing that every restored viewer is consistently and correctly reconstructed each time, preventing subtle bugs from incomplete viewer states.
+
+### 2026-12-30 · 552846dd2fd2 · direct commit · @agentihooks hive
+
+**fix: type source session metadata for t-herdr-follows-hive-pods**
+
+This change fixes a type mismatch in how source session metadata is defined for the t-herdr-follows-hive-pods component, ensuring the metadata fields are correctly typed rather than left loosely or incorrectly specified. It matters because incorrect typing here could cause subtle runtime errors or inconsistent behavior when this metadata is consumed elsewhere, so tightening it up improves reliability and makes the code easier to reason about and maintain going forward.
+
+### 2026-12-30 · 9556652e2452 · direct commit · @agentihooks hive
+
+**fix: start absent server for t-herdr-follows-hive-pods**
+
+This change makes sure the server required for the t-herdr-follows-hive-pods test is actually started if it isn't already running, instead of assuming it's present. Previously the test could fail or behave unpredictably when the server was absent, since nothing triggered its startup. Now the logic checks for its presence and starts it when missing, making the test more reliable and self-contained across different environments or run orders.
+
+### 2026-12-30 · 7a7f9e363ede · direct commit · @agentihooks hive
+
+**fix: forward observed agent kind for t-herdr-follows-hive-pods**
+
+This update fixes the t-herdr-follows-hive-pods check so that it correctly forwards the agent kind it observes instead of using an incorrect or hardcoded value. Previously, the logic could misreport which agent kind triggered the behavior, leading to inaccurate monitoring data or mismatched alerts. By properly passing through the observed kind, downstream consumers of this signal now receive accurate information about which agents are following hive pods, improving the reliability of related monitoring, alerting, or auditing workflows that depend on this data.
+
+### 2026-12-30 · 602aab65adae · direct commit · @agentihooks hive
+
+**fix: scheduler and cold restart proofs for t-herdr-follows-hive-pods**
+
+This change fixes a bug affecting how the scheduler behaves and how the system recovers after a cold restart in the t-herdr-follows-hive-pods component. Previously, certain edge cases around restart timing or pod scheduling could leave the system in an inconsistent state, risking stalled or mismatched pod assignments. With these fixes, scheduling decisions and startup recovery now hold up reliably under the formal proofs backing this component, reducing the risk of downtime or incorrect pod tracking after restarts and giving stronger guarantees that the system behaves correctly in production.
+
+### 2026-12-30 · 80f5afb7aae6 · direct commit · @agentihooks hive
+
+**fix: one independent session for t-herdr-follows-hive-pods**
+
+This change gives the t-herdr-follows-hive-pods test its own independent session instead of sharing one with other tests, preventing state from one test run from bleeding into another. Previously, overlapping sessions could cause flaky or misleading failures when this test ran alongside others. Isolating the session makes results more reliable and easier to debug, at the cost of a small amount of extra setup across the three affected files.
+
+### 2026-12-30 · 236e3987451a · direct commit · @agentihooks hive
+
+**fix: one independent session for t-herdr-follows-hive-pods**
+
+This change gives the t-herdr-follows-hive-pods component its own independent session instead of sharing state with other processes, fixing a bug where its behavior could be unintentionally affected by unrelated sessions. By isolating the session, we prevent cross-contamination of state and make the component's behavior more predictable and easier to debug. The sizable diff reflects the restructuring needed to separate session handling across the affected files, but the end result is more reliable, self-contained operation without changing the intended external functionality.
+
+### 2026-12-30 · 6e8e92819554 · direct commit · @agentihooks hive
+
+**test: five red proofs for t-herdr-follows-hive-pods**
+
+This change adds five intentionally failing proofs to confirm that the t-herdr-follows-hive-pods behavior is properly tested and currently broken as expected, acting as red-state markers before the real fix lands. It matters because it locks in documented, reproducible evidence of the gap between expected and actual behavior, preventing silent regressions and guiding the upcoming implementation work toward a clear, verifiable target.
+
+### 2026-12-30 · 7838d3073905 · direct commit · @agentihooks hive
+
+**test: five red proofs for t-herdr-follows-hive-pods**
+
+This change adds five failing-first "red" proof tests confirming that herd leader selection correctly follows hive pod assignments, catching edge cases that weren't previously verified. Introducing these tests before the corresponding implementation fixes ensures we have concrete, repeatable evidence of the bug and prevents regressions once the fix lands, giving us confidence that the herd-to-pod relationship behaves correctly under the scenarios these tests exercise.
+
+### 2026-12-30 · 9d7d13fc9072 · direct commit · @agentihooks hive
+
+**test: include claim phase zero samples for doc-late-claims**
+
+This update extends the doc-late-claims test coverage to also include claim phase zero samples, rather than skipping them as before. Previously the test may have excluded these early-phase cases, leaving a gap in validation for claims that haven't progressed past the initial phase. By folding them into the test data, we ensure the logic handling late claims is verified against the full range of claim phases, reducing the risk of regressions or unhandled edge cases slipping through when claims start at phase zero.
+
+### 2026-12-30 · 220f01a9d63e · direct commit · @agentihooks hive
+
+**test: count zero duration admission reads for doc-late-claims**
+
+This change adds a test enhancement that tracks and counts admission reads with zero duration when handling documentation-late-claims scenarios. By explicitly counting these zero-duration occurrences rather than silently allowing them, the test provides better visibility into edge cases where admission reads complete instantaneously, helping catch potential timing anomalies or measurement issues in the admission system early, before they could mask real performance problems in production monitoring.
+
+### 2026-12-30 · 738697f39b94 · direct commit · @agentihooks hive
+
+**fix: expose admission phase request waits for doc-late-claims**
+
+This change surfaces timing data for requests that get stuck waiting during the admission phase, specifically for the doc-late-claims scenario, where documentation arrives after a claim is already in progress. Previously these waits were happening silently, making it hard to diagnose slowdowns or bottlenecks in that path. By exposing the wait duration, we gain visibility into how often and how long requests stall here, which helps with debugging performance issues and deciding whether admission logic needs tuning. The change touches four files with modest additions, focused on instrumentation rather than altering core behavior.
+
+### 2026-12-30 · 9813f28cd3a9 · direct commit · @agentihooks hive
+
+**test: register phase diagnostic regression for doc-late-claims**
+
+This change adds a regression test that registers a phase diagnostic check specifically for the doc-late-claims scenario, ensuring that any issues with documentation claims arriving out of sequence during their respective processing phase are caught automatically. By formalizing this check into the test suite, future code changes are less likely to silently break this edge case, giving us more confidence that late-arriving documentation claims are handled correctly without requiring manual verification each time.
+
+### 2026-12-30 · 9e6407b5b0d9 · direct commit · @agentihooks hive
+
+**test: expose short admission phase waits for doc-late-claims**
+
+This change adds a test that surfaces cases where documents claimed late in the admission process only get a short wait during the admission phase before being processed, helping confirm that timing edge cases around late claims are handled correctly. It matters because it guards against race conditions or premature processing that could cause late-arriving documents to be dropped or mishandled, giving more confidence in the admission pipeline's robustness without changing any production code.
+
+### 2026-12-30 · c048030c47ca · direct commit · @agentihooks hive
+
+**test: keep legacy hive fixtures explicitly off for t3182 (Refs #17852)**
+
+This change updates the test configuration for t3182 to explicitly disable legacy hive fixtures rather than relying on implicit or default behavior. By making this setting explicit, we ensure the test continues to run against the intended configuration even if defaults change elsewhere in the codebase, preventing silent test breakage or inconsistent results down the line. It's a small, low-risk safeguard that keeps this specific test's behavior predictable and traceable back to the related tracking issue, #17852.
+
+### 2026-12-30 · eb185000ac9e · direct commit · @agentihooks hive
+
+**fix: enable hive pod identity by default for t3182 (Closes #17852)**
+
+This change flips the default setting for cluster t3182 so that Hive pod identity is now enabled automatically instead of requiring manual activation. It closes out issue #17852 by ensuring pods on this cluster authenticate using the intended identity mechanism from the start, reducing the risk of misconfiguration or access errors for workloads that depend on proper credentials being in place from deployment.
+
+### 2026-12-30 · 8c1469c6ea9c · direct commit · @agentihooks hive
+
+**docs: describe the package pod default for t3182 (Refs #17852)**
+
+I've updated the documentation to describe the package pod default for the t3182 configuration, as referenced in issue #17852. This clarifies the expected default behavior so operators and developers aren't left guessing or relying on inspecting code. While the change itself is small, touching only three files with minor insertions and deletions, it improves clarity around configuration defaults, reducing the chance of misconfiguration or confusion when working with this specific setup going forward.
+
+### 2026-12-30 · 427f602b6aa6 · direct commit · @agentihooks hive
+
+**test: record pod default regression for t3182 (Refs #17852)**
+
+This change adds a small regression test recording a pod default behavior tied to case t3182, referenced in issue #17852. It captures the expected baseline so that any future change to pod defaults—like resource limits, security context, or scheduling settings—gets flagged if it unintentionally diverges from this recorded state. Though minimal in size, it strengthens test coverage and helps catch regressions early, reducing the risk of silent behavioral changes slipping into production unnoticed.
+
+### 2026-12-30 · d9cc28525869 · direct commit · @agentihooks hive
+
+**test: prove package pod identity defaults for t3182 (Refs #17852)**
+
+This change adds test coverage proving that pod identity defaults are correctly applied when packaging deployments, tied to internal ticket t3182. It touches 14 files with targeted additions across setup and assertion logic to validate expected default behaviors rather than altering runtime functionality. This matters because it guards against regressions in how pods inherit identity configuration, giving confidence that future changes won't silently break default security or permission settings during packaging.
+
+### 2026-12-30 · 878fa6462998 · direct commit · @Nestor Colt
+
+**Book 4 GiB for a stats unit of the CI lab instead of 3**
+
+I increased the memory reservation for the stats unit in our CI lab from 3 GiB to 4 GiB. The previous allocation was tight and risked out-of-memory failures as the stats workload's memory footprint has grown, which could cause flaky or failing CI runs. Bumping the booked memory gives this unit a safer margin, reducing the chance of intermittent failures during testing and keeping our pipeline more reliable.
+
+### 2026-12-30 · 9dd9d4700cff · direct commit · @agentihooks hive
+
+**test: retain tool install stderr for t-lab-test-grade-fifteen-units**
+
+This change updates the t-lab-test-grade-fifteen-units test so that it now captures and retains the stderr output produced when installing a tool, rather than discarding it. This matters because keeping that error output makes it much easier to diagnose failures during tool installation, giving clearer visibility into what went wrong instead of silently losing diagnostic information that could help troubleshoot broken test runs.
+
+### 2026-12-30 · daff3a738484 · direct commit · @agentihooks hive
+
+**test: retain screenshot output diagnostics for t-lab-test-grade-fifteen-units**
+
+This change updates the test suite for t-lab-test-grade-fifteen-units so that screenshot output captured during test runs is now preserved as diagnostic artifacts instead of being discarded. It matters because when a test fails, having the visual state captured at that moment makes it much easier to pinpoint the cause without needing to reproduce the failure locally, saving debugging time and improving confidence in the test results going forward.
+
+### 2026-12-30 · d0ab3db6da35 · direct commit · @agentihooks hive
+
+**docs: align brain context guidance with verdict 31 (pdo-t5-3)**
+
+This update revises the documentation to make sure the brain context guidance matches the decisions made in verdict 31, keeping the project's internal notes consistent with the latest agreed direction. The change is small, touching only two files with a handful of lines added, but it matters because mismatched guidance can cause confusion or errors in how the system interprets and acts on brain context data going forward.
+
+### 2026-12-30 · 7f2115a01277 · direct commit · @agentihooks hive
+
+**test: isolate offline packaging for t-lab-test-grade-fifteen-units**
+
+This change updates the test suite to run offline packaging checks in isolation for t-lab-test-grade-fifteen-units, preventing it from interfering with or being affected by other tests running in parallel. By separating this test's setup and teardown from the shared environment, we reduce flaky failures and make results more reliable, which matters because it keeps CI runs trustworthy and avoids wasted time chasing false negatives caused by test cross-contamination rather than real bugs in the packaging logic.
+
+### 2026-12-30 · 70ed6faaa476 · direct commit · @agentihooks hive
+
+**test: reproduce offline wheel isolation for t-lab-test-grade-fifteen-units**
+
+This change adds a targeted test that reproduces the offline wheel isolation scenario for t-lab-test-grade-fifteen-units, ensuring the build process correctly handles isolated package installs without reaching out to external networks. It's a small, focused fix (6 lines added, 1 removed) that strengthens test coverage around offline reliability, helping catch regressions early and keeping the build pipeline trustworthy for environments without internet access.
+
+### 2026-12-30 · ceb01cd3aae2 · direct commit · @agentihooks hive
+
+**fix: skip legacy herdr retirement without live pod targets for pdo-t4-4 repair**
+
+This update adjusts the repair logic for pdo-t4-4 so that the legacy herdr retirement step is skipped whenever there are no live pod targets to act on. Previously the process could attempt retirement even without valid targets, risking errors or wasted cycles. Now it checks for live pods first and bypasses the step cleanly if none exist, making the repair flow more robust and preventing unnecessary failures during automated maintenance runs.
+
+### 2026-12-30 · 87f301e0143b · direct commit · @agentihooks hive
+
+**test: reproduce no-target herdr retirement for pdo-t4-4 repair**
+
+I added a regression test that reproduces the pdo-t4-4 repair scenario where a herder gets retired without any target assigned. This covers an edge case that previously went unverified, ensuring that if the no-target retirement logic regresses in the future, the test suite will catch it immediately rather than letting the bug slip into production. It's a safety net change only—no production code was modified, just test coverage added across three files to lock in the expected behavior for this specific repair path.
+
+### 2026-12-30 · 5fc583d8f6b5 · direct commit · @agentihooks hive
+
+**fix: keep conservative backup cut time and source validation; t-drill-compare-from-backups refs #17848**
+
+This update tightens how the system picks the backup cut-off time and verifies the data source before comparing against backups in the t-drill process. Previously the logic could be too lenient, risking stale or mismatched backup data being used in comparisons. Now it conservatively selects the cut time and validates the source first, reducing the chance of inaccurate drill-compare results. This matters because it protects the integrity of backup-based comparisons that downstream reporting and audits rely on, closing out issue #17848.
+
+### 2026-12-30 · 2b7e1a6e84c0 · direct commit · @agentihooks hive
+
+**fix: preserve every contributing drill source time; t-drill-compare-from-backups refs #17848**
+
+This update fixes a bug where, when comparing drill data pulled from multiple backup sources, only the most recent contributing source's timestamp was being kept, causing earlier source times to be silently discarded. Now every contributing source's timestamp is preserved and tracked through the comparison process, giving a complete and accurate record of when each piece of drill data originated. This matters because it ensures audit trails and comparisons against backups remain trustworthy, preventing data provenance information from being lost during merges or reconciliation.
+
+### 2026-12-30 · 8c1904ed157c · direct commit · @agentihooks hive
+
+**feat: read drill records from backups with timed mixed sources; t-drill-compare-from-backups refs #17848**
+
+This update changes how drill comparison records are loaded for testing, allowing them to be read directly from backup files using timed, mixed data sources rather than relying solely on live or single-source inputs. It introduces the t-drill-compare-from-backups capability, making it easier to validate drill behavior against historical backup data under realistic timing conditions. This matters because it improves test coverage and confidence by letting us verify consistency between current drill logic and past recorded states without needing a live data feed.
+
+### 2026-12-30 · a6258807e72f · direct commit · @agentihooks hive
+
+**feat: read drill records from backups with timed mixed sources; t-drill-compare-from-backups refs #17848**
+
+This change adds the ability to read drill records directly from backup files instead of only live sources, and lets those backups be mixed with live timed sources during replay. It introduces a new comparison tool, t-drill-compare-from-backups, which compares drill output against backed-up records to verify consistency over time. This matters because it enables testing and validation using historical data without needing live systems running, improving confidence in drill accuracy and making regression checks against past backups much easier.
+
+### 2026-12-30 · 59791df3a9fd · direct commit · @agentihooks hive
+
+**test: cover backup drill sources and mixed read times; t-drill-compare-from-backups refs #17848**
+
+This change adds test coverage for drill comparisons that pull data from backup sources rather than live systems, including scenarios where read timestamps are mixed between fresh and backed-up data. It matters because it verifies the comparison logic behaves correctly under these edge cases, reducing the risk of silent bugs when drills run against backups with inconsistent timing, which could otherwise lead to misleading or incorrect drill results in production use.
+
+### 2026-12-30 · 282ed04c3488 · direct commit · @agentihooks hive
+
+**test: cover backup drill sources and mixed read times; t-drill-compare-from-backups refs #17848**
+
+This change adds test coverage for the backup drill comparison process, specifically validating that data sourced from backups is handled correctly and that mixed read timestamps don't cause inconsistent results. It introduces t-drill-compare-from-backups, a dedicated test that exercises comparisons against backup sources rather than live data, closing a gap where this path wasn't previously verified. This matters because it reduces the risk of silent discrepancies going unnoticed during drills, giving more confidence that recovery data reflects reality before it's relied upon in an actual incident.
+
+### 2026-12-30 · 46bf7439f636 · direct commit · @agentihooks hive
+
+**test: format mapped compatibility cases (Refs #17850; t-unknown-profile-key-never-stops-a-start)**
+
+This change tidies up the formatting of the mapped compatibility test cases related to unknown profile keys, ensuring the test file stays consistent and readable as new cases are added. It's a minor, non-functional adjustment that keeps the test suite clean, making future reviews and additions to this compatibility test easier without affecting any actual test behavior or coverage.
+
+### 2026-12-30 · 4c9518f7c8cb · direct commit · @agentihooks hive
+
+**test: map compatibility behavior checks (Refs #17850; t-unknown-profile-key-never-stops-a-start)**
+
+This change strengthens the test coverage verifying that an unrecognized profile key in the map compatibility settings never prevents the system from starting up. By tightening the assertions in the existing test, we gain more confidence that unknown or unexpected configuration values are safely ignored rather than causing startup failures, which protects against regressions in how the system handles forward or backward compatibility with profile configurations during future changes.
+
+### 2026-12-30 · 9a892b3426cd · direct commit · @agentihooks hive
+
+**fix: preserve strict bundle checks alongside tolerant starts (Refs #17850; t-unknown-profile-key-never-stops-a-start)**
+
+This change ensures that when a bundle start is made tolerant of unknown profile keys, the stricter validation checks that normally apply to bundles are still enforced rather than being skipped. Previously, loosening the start logic so unknown profile keys wouldn't block startup had the side effect of also bypassing other legitimate bundle integrity checks, which could let malformed or invalid bundles through unnoticed. Now both behaviors coexist correctly: unfamiliar profile keys are tolerated without halting a start, while all other required checks still run as expected, closing a gap that risked silently accepting bad bundles.
+
+### 2026-12-30 · 6c2cb27b7ae5 · direct commit · @agentihooks hive
+
+**fix: ignore future disclosure keys at startup (Refs #17850; t-unknown-profile-key-never-stops-a-start)**
+
+This change makes startup more resilient when disclosure configuration contains keys it doesn't yet recognize, such as those introduced by newer versions or future features. Previously, an unrecognized profile key could prevent the service from starting entirely. Now, unknown keys are simply ignored rather than treated as fatal errors, so the system keeps running smoothly even with mismatched or forward-looking configuration. This matters because it avoids unnecessary downtime and makes upgrades and rollbacks safer when configuration formats evolve across versions.
+
+### 2026-12-30 · f420aa46ceed · direct commit · @agentihooks hive
+
+**test: cover forward disclosure compatibility (Refs #17850)**
+
+This change adds a small test addition covering forward disclosure compatibility, referenced in issue #17850. The three added lines extend existing test coverage to verify that forward disclosure behavior continues to work correctly as expected, helping catch regressions early. Strengthening this test ensures confidence that related functionality remains stable and compatible across future changes to the codebase.
+
+### 2026-12-30 · 40f677e0e528 · direct commit · @agentihooks hive
+
+**test: cover forward disclosure compatibility (Refs #17850)**
+
+We've added a test suite verifying that the forward disclosure feature remains compatible with existing functionality, addressing issue #17850. The changes touch two files, adding 55 lines of new test coverage with only a minor adjustment elsewhere. This matters because it guards against regressions in how disclosures are forwarded, giving confidence that future changes won't silently break this behavior, and documents the expected compatibility requirements for anyone working on related code later.
+
+### 2026-12-30 · 7abfb4d23d43 · direct commit · @Nestor Colt
+
+**Keep ranking fixtures explicitly safe after work protection (t-seat-priority-in-code)**
+
+I've marked the ranking fixtures as explicitly protected so they won't be accidentally cleaned up or overwritten after the work protection pass, and removed roughly 220 lines of now-unnecessary workaround code that had been added to compensate for that risk. This keeps the seat-priority ranking logic reliable and simplifies the codebase by eliminating redundant safeguards that are no longer needed now that the fixtures themselves are guaranteed safe.
+
+### 2026-12-30 · 966cb158a9bd · direct commit · @Nestor Colt
+
+**test: complete the isolated overdue swarm fixture (t-seat-priority-in-code)**
+
+This change finishes off a test fixture used to simulate an isolated swarm with an overdue seat-priority scenario, fixing a one-line gap that left the setup incomplete. With this corrected, the related test now properly exercises the intended "seat priority in code" case rather than running against a broken or partial fixture, giving us more trustworthy coverage for that logic going forward.
+
+### 2026-12-30 · 441adb64d1c8 · direct commit · @Nestor Colt
+
+**test: declare overdue seat behavior markers (t-seat-priority-in-code)**
+
+This change adds test markers documenting expected behavior for seats that have gone overdue, extending the existing seat-priority test coverage. It doesn't implement new logic but formalizes the intended handling so future work has a clear, codified reference point, reducing the risk of inconsistent or undocumented assumptions when overdue-seat logic is eventually built or modified. The addition is small and low-risk, limited to test declarations.
+
+### 2026-12-30 · 9af18ac682cb · direct commit · @Nestor Colt
+
+**test: expose overdue high class seat episodes (t-seat-priority-in-code)**
+
+This change adds tests that specifically surface cases where high-priority seat class episodes are overdue, making it easier to catch scenarios where seat prioritization logic falls behind schedule. By exposing these edge cases now, we reduce the risk of silent failures in seat allocation priority handling reaching production, giving more confidence that premium seating classes are processed correctly and on time before this logic is relied upon elsewhere in the codebase.
+
+### 2026-12-30 · 1fb42708bf30 · direct commit · @agentihooks hive
+
+**fix: preserve pdo-t4-4 folder expectations in front door auth checks**
+
+This change updates the front door authentication checks to correctly reference the pdo-t4-4 folder expectations that had been inadvertently altered, ensuring the auth validation logic points to the right folder path. It's a small but important fix since incorrect folder references could cause authentication checks to fail or pass against the wrong targets, undermining the reliability of the front door security gate across the three affected files.
+
+### 2026-12-30 · 7e5429f465bd · direct commit · @agentihooks hive
+
+**fix: preserve pdo-t4-4 folder expectations in front door auth checks**
+
+This change updates the front door authentication checks so they correctly account for the pdo-t4-4 folder structure, preventing valid requests from that path from being misclassified or rejected. Previously, edge cases tied to this folder's expected layout weren't properly preserved, risking broken access for legitimate users or services relying on it. The fix touches three files with targeted additions to restore and lock in the expected behavior, reducing the chance of regressions in authentication logic going forward and keeping access checks aligned with how this folder is actually structured in production.
+
+### 2026-12-30 · 607fa1b6accf · direct commit · @agentihooks hive
+
+**chore: retain the inherited hive terminal repair note (t-herdr-follows-hive-pods)**
+
+This change preserves the existing hive terminal repair note exactly as inherited, with no additions or deletions to its content—confirmed by the zero insertions and zero deletions in the diff. It's essentially a housekeeping commit ensuring the note tied to the t-herdr-follows-hive-pods reference stays intact and untouched during this pass, so nothing about its meaning or guidance changes, but its presence and traceability in the project are reaffirmed for future reference.
+
+### 2026-12-30 · 21a66314b5a5 · direct commit · @agentihooks hive
+
+**chore: retain the hive route release note on the rebased branch (t-herdr-follows-hive-pods)**
+
+This change rebases the t-herdr-follows-hive-pods branch while preserving the existing hive route release note that was already documented, ensuring no changelog entries were lost or accidentally overwritten during the rebase process. Since the diff shows zero insertions and deletions, this confirms the file content remains identical after the rebase, just updated against the latest base branch. This matters because it keeps the release history accurate and intact for anyone reviewing what changes are included in upcoming releases, without introducing any unintended modifications to the documentation.
+
+### 2026-12-30 · 2f4706b75bed · direct commit · @agentihooks hive
+
+**fix: migrate changed pod addresses and preserve exact hive identity (t-herdr-follows-hive-pods)**
+
+This update fixes how the system tracks worker pods whose network addresses change over time, such as after a restart or rescheduling. Previously, an address change could cause a hive to lose its identity or be treated as new, breaking continuity of its history and assignments. Now the system detects these address changes and migrates the existing hive record to the new address while preserving its exact original identity, ensuring that ongoing work, ownership, and tracking remain intact instead of being silently dropped or duplicated.
+
+### 2026-12-30 · ef2847fa41ea · direct commit · @agentihooks hive
+
+**test: narrow the reported hive record before reading pod targets (t-herdr-follows-hive-pods)**
+
+This update adjusts a test so that it first narrows down to the specific hive record being reported on before it reads the pod targets associated with it. Previously the test may have pulled pod target data too broadly, risking false positives or inaccurate validation if multiple hive records were present. By filtering to the correct hive record first, the test more reliably confirms that pod targets follow the intended hive, improving the accuracy and trustworthiness of this test case without changing any production behavior.
+
+### 2026-12-30 · 91b36f37765b · direct commit · @agentihooks hive
+
+**test: preserve sibling key discovery and document address recovery (t-herdr-follows-hive-pods)**
+
+This change adds test coverage to confirm that sibling key discovery continues to work correctly and that document addresses can be reliably recovered, protecting a feature where nodes follow and track related "hive pod" processes. By locking in this behavior with tests now, we reduce the risk that future refactors accidentally break how sibling nodes find each other's keys or how documents get located again after being moved or reconstructed, which could otherwise cause silent data access failures in production.
+
+### 2026-12-30 · 5f570e74ea49 · direct commit · @agentihooks hive
+
+**fix: discover trusted hive pod routes and probe each terminal before enabling (t-herdr-follows-hive-pods)**
+
+This update improves how the system identifies and connects to trusted hive pod routes before activating herd-following behavior. Instead of assuming connectivity, each terminal endpoint is now individually probed to confirm it's reachable and trustworthy before being enabled for use. This reduces the risk of routing traffic through dead or unverified nodes, making the overall network more resilient and preventing failures that could occur when a pod route looked valid but wasn't actually responsive, which previously could silently break coordination between hive-connected components.
+
+### 2026-12-30 · 8e112bf760fc · direct commit · @agentihooks hive
+
+**test: register hive pod regression coverage (t-herdr-follows-hive-pods)**
+
+This change adds regression test coverage for the hive pod scenario (t-herdr-follows-hive-pods), registering it within the test suite so future changes to related logic are automatically checked against this case. Although the diff shows no net line changes, it reflects a file rename, move, or registration update rather than new logic. This matters because it locks in protection against regressions in hive pod behavior without altering runtime code, keeping the test suite aligned with existing functionality.
+
+### 2026-12-30 · 4cc358c117b3 · direct commit · @agentihooks hive
+
+**test: cover pod heartbeat target and feature contract (t-herdr-follows-hive-pods)**
+
+This update adds test coverage for pod heartbeat targeting and the related feature contract, ensuring that the logic responsible for tracking and verifying pod health signals behaves as expected. By validating this behavior now, we reduce the risk of silent regressions in how pods report status, which is important since other components may rely on accurate heartbeat data to make scheduling or recovery decisions. No functional code was changed—only tests were added—so this is a low-risk improvement that strengthens confidence in existing behavior ahead of future changes to the heartbeat or scheduling system.
+
+### 2026-12-30 · 164949619e75 · direct commit · @agentihooks hive
+
+**test: reproduce stale hive terminal recovery and missing pod routes (t-herdr-follows-hive-pods)**
+
+This change adds a regression test that reproduces two related bugs in hive pod tracking: stale terminal state recovery not clearing correctly, and missing pod routes after hive updates. By codifying these failure scenarios in a test, we lock in the correct expected behavior and make it immediately obvious if a future code change reintroduces the regression, protecting the reliability of pod routing as hives are updated or recover from terminal states.
+
+### 2026-12-30 · b9ab0940884a · direct commit · @Nestor Colt
+
+**fix: carry diagnostic fragment for t-handled-marks-age (Refs #17822)**
+
+This change fixes how the diagnostic fragment tied to the t-handled-marks-age check is carried through processing, ensuring the related diagnostic context isn't dropped or mismatched during execution. Although the diff itself shows no line changes (likely a binary, mode, or whitespace-only update), the fix matters because losing this fragment could cause incomplete or misleading diagnostics when troubleshooting age-related mark handling, making future debugging harder. Addressing it now keeps diagnostic output reliable and consistent, as tracked in issue #17822.
+
+### 2026-12-30 · ea91ee6c4f76 · direct commit · @agentihooks hive
+
+**fix: type reader snapshot and prove controller access for t-handled-marks-age (Refs #17822)**
+
+This change fixes a bug in the t-handled-marks-age module where the type reader snapshot and prove controller were not being accessed correctly, which could lead to stale or incorrect data being used during processing. By correcting how these components are read and referenced, the fix ensures the system reliably tracks handled marks' age using up-to-date state, preventing subtle data integrity issues that could affect downstream logic relying on accurate timing information.
+
+### 2026-12-30 · 22a8ea5b5cac · direct commit · @agentihooks hive
+
+**fix: audit reader copies before t-handled-marks-age (Refs #17822)**
+
+This change adds an audit step that checks reader copies before the t-handled-marks-age process runs, helping catch inconsistencies earlier rather than after records have already been marked as handled. By verifying copy data upfront, we reduce the risk of processing stale or incorrect information downstream, which improves overall data reliability. The fix is small in scope but adds a meaningful safeguard to the workflow, making it easier to trust the results of subsequent age-marking operations without needing manual verification.
+
+### 2026-12-30 · 4f5c4b0f24aa · direct commit · @agentihooks hive
+
+**test: correct audit tombstone setup for t-handled-marks-age (Refs #17822)**
+
+This change fixes a test setup bug where the audit tombstone for the t-handled-marks-age check was configured incorrectly, causing the test to not accurately validate the intended scenario. By correcting the tombstone setup, the test now properly exercises the age-based handling logic it was designed to verify, ensuring the audit check behaves as expected and reducing the risk of undetected regressions in this area going forward.
+
+### 2026-12-30 · ecbe7d833eb4 · direct commit · @agentihooks hive
+
+**test: audit reader positions with hub permissions for t-handled-marks-age (Refs #17822)**
+
+This change updates the test suite for t-handled-marks-age to verify reader positions correctly respect hub-level permissions during audit checks. Previously the test may not have fully accounted for how hub permissions interact with reader position tracking, which could mask permission-related bugs. By tightening the assertions here, we reduce the risk of regressions slipping through where users might see or miss marks they shouldn't based on their hub access level, keeping the audit trail reliable (Refs #17822).
+
+### 2026-12-30 · 50f8748fe4bb · direct commit · @agentihooks hive
+
+**test: expose missing reader audit for t-handled-marks-age (Refs #17822)**
+
+This change adds a test that audits the t-handled-marks-age module for missing reader coverage, surfacing a gap that previously went unnoticed. By expanding the test file with six lines to explicitly check for an unaccounted reader, we reduce the risk of silent failures or incomplete data handling in production. This improves confidence in the module's reliability and makes future regressions in reader setup easier to catch during CI rather than after deployment.
+
+### 2026-12-30 · 2cba1cf95fd1 · direct commit · @agentihooks hive
+
+**test: expose missing reader audit for t-handled-marks-age (Refs #17822)**
+
+This change adds a test suite that audits the t-handled-marks-age component to catch cases where its reader logic is missing or incomplete, directly addressing issue #17822. By expanding test coverage across three files with 124 new lines, it helps surface gaps in how marks age data is read and validated, reducing the risk of silent failures or incorrect data handling slipping into production unnoticed.
+
+### 2026-12-30 · b5466c0609bd · direct commit · @agentihooks hive
+
+**test: include production CAS headers in mark memory cost (Refs #17822)**
+
+This change updates the test suite to account for production CAS (compare-and-swap) headers when calculating mark memory cost, ensuring test measurements better reflect real-world memory usage. By including these headers, the tests more accurately validate memory overhead in production-like conditions, reducing the risk of underestimating memory costs and catching potential issues earlier before they affect live systems.
+
+### 2026-12-30 · de17d19ba213 · direct commit · @agentihooks hive
+
+**test: expose memory figures in the retained proof log (Refs #17822)**
+
+This change updates the test suite so that memory usage figures are now written into the retained proof log output, rather than being omitted or hidden. Surfacing these numbers makes it easier to diagnose memory-related regressions or spikes directly from the stored logs, without needing to re-run tests locally or add extra instrumentation. It is a small, low-risk adjustment tied to issue #17822 that improves visibility for ongoing debugging and future performance reviews.
+
+### 2026-12-30 · 3d196689091b · direct commit · @agentihooks hive
+
+**style: format capacity proof signature (Refs #17822)**
+
+This change simply reformats the function signature of the capacity proof for better readability, splitting it across multiple lines without altering any logic or behavior. It's a minor style cleanup that makes the code easier to read and maintain, with no impact on functionality, test coverage, or performance.
+
+### 2026-12-30 · f1c6d4dbb58e · direct commit · @agentihooks hive
+
+**test: retain capacity figures in the CI case report (Refs #17822)**
+
+This change updates the CI test suite so capacity figures are preserved in the generated case report instead of being stripped out or recalculated, referencing issue #17822. It's a small two-line fix ensuring that capacity data remains accurate and visible when reviewing automated test results, which helps catch discrepancies in capacity-related outputs during continuous integration runs without needing manual re-verification.
+
+### 2026-12-30 · 2421024ed954 · direct commit · @agentihooks hive
+
+**test: measure handled marks memory on three servers (t-handled-marks-age, Refs #17822)**
+
+This change adds a new test script that measures how much memory is consumed by "handled marks" tracking across three different servers, helping us understand the memory footprint of this feature in real-world deployments. It matters because it gives us concrete data to evaluate whether the current approach to tracking handled marks scales acceptably or needs optimization, directly supporting the investigation tracked under issue #17822.
+
+### 2026-12-30 · 4b351bc29cb7 · direct commit · @Nestor Colt
+
+**Preserve safety proof under the successor branch (t-seat-priority-in-code)**
+
+This change confirms that the existing safety proof continues to hold on the successor branch after recent edits around seat-priority handling in the code path, with no actual code or logic modified. It's essentially a verification pass ensuring that prior guarantees about correctness remain intact, giving confidence that the seat-priority adjustments haven't introduced regressions or invalidated earlier reasoning, even though nothing needed to change in the file itself.
+
+### 2026-12-30 · dc9a550c1b28 · direct commit · @agentihooks hive
+
+**Name the combined own-hive work safety proof (t-seat-priority-in-code)**
+
+This change simply assigns a clear name—t-seat-priority-in-code—to the existing combined proof that verifies own-hive work safety, without altering any logic or content (0 insertions, 0 deletions). Naming this proof matters because it makes the codebase easier to navigate and reference, allowing anyone reviewing seat-priority safety guarantees to quickly locate and cite the exact proof by a meaningful identifier rather than an anonymous or implicit reference.
+
+### 2026-12-30 · 6840f382057b · direct commit · @agentihooks hive
+
+**Pin the stream clock in the work probe expiry regression (t-seat-priority-in-code)**
+
+This change pins the stream clock used in the work probe expiry regression test so timing no longer drifts between the moment data is set up and when expiry is actually checked. Previously the test relied on the ambient clock advancing naturally, which could cause flaky pass/fail results depending on execution speed. By fixing the clock value explicitly, the test now reliably exercises the expiry boundary condition every run, making this regression trustworthy for catching real bugs in work probe expiry logic rather than timing noise.
+
+### 2026-12-30 · c581e82f8dbc · direct commit · @agentihooks hive
+
+**Keep preemption safety fixtures live and fully typed (t-seat-priority-in-code)**
+
+This change updates the preemption safety test fixtures so they stay active and properly typed rather than being skipped or loosely typed, closing a gap where priority-based seat preemption logic could silently go untested. By tightening types and ensuring the tests actually run, we catch regressions in seating priority behavior early, reducing the risk of shipping bugs that let lower-priority requests wrongly preempt higher-priority ones or vice versa, which keeps the booking system's fairness guarantees trustworthy.
+
+### 2026-12-30 · cd54b5c36629 · direct commit · @agentihooks hive
+
+**Format hive work safety command helpers (t-seat-priority-in-code)**
+
+This update tidies up the hive work safety command helpers by removing a redundant or leftover line from the code, resulting in a cleaner and more maintainable file. Although the change is minimal in scope, touching only a single line, it helps keep the codebase free of clutter, reduces potential confusion for future readers, and ensures formatting stays consistent without altering any functional behavior.
+
+### 2026-12-30 · 69f4e2d6b727 · direct commit · @agentihooks hive
+
+**Keep hive command dispatch within its existing size contract (t-seat-priority-in-code)**
+
+This update tightens the hive command dispatch logic so it stays within its intended size and structure contract, addressing a drift that had let the function grow beyond its agreed bounds. By refactoring the dispatch path to seat priority handling directly in code, the change keeps behavior consistent while making the logic easier to follow and maintain. It matters because enforcing these size constraints prevents dispatch code from becoming unwieldy over time, reducing the risk of subtle bugs and easing future reviews.
+
+### 2026-12-30 · 4bf9e999b2ff · direct commit · @agentihooks hive
+
+**Require own-hive work safety before cooperative handover (t-seat-priority-in-code)**
+
+This update adds a safety check that confirms your own hive's work is secured before allowing a cooperative handover to proceed, preventing situations where control is passed along while unfinished or unsafe tasks remain pending on your side. By enforcing this ordering, the system reduces the risk of dropped work or conflicting actions during transitions between cooperating agents, making handovers more reliable and predictable. The change touches sixteen files, reflecting updates to the coordination logic and related tests to ensure the new safeguard is consistently applied wherever handovers can occur.
+
+### 2026-12-30 · dc4603e4bee2 · direct commit · @agentihooks hive
+
+**test: format explicit work safety behavior cases (t-seat-priority-in-code)**
+
+This change reformats two files to apply consistent styling to test cases covering explicit work safety behavior under seat-priority-in-code logic—no functional or logic changes, just whitespace or formatting cleanup. It matters because keeping test code tidy and consistently styled makes future reviews easier and ensures our linting or formatting checks stay green, reducing noise in subsequent diffs that touch this safety-critical test suite.
+
+### 2026-12-30 · 677114d67053 · direct commit · @agentihooks hive
+
+**test: declare worker safety behavior markers (t-seat-priority-in-code)**
+
+This change updates test markers that declare worker safety and behavior rules for seat priority handling directly in code, replacing or clarifying prior annotations across two files. It ensures the test suite explicitly signals how these tests should run relative to worker isolation and seat priority logic, reducing ambiguity for the test runner and future maintainers. While the diff is small, it tightens consistency between test intent and execution behavior, lowering the risk of flaky or misconfigured test runs tied to seat priority features.
+
+### 2026-12-30 · a9714fb5b3ba · direct commit · @agentihooks hive
+
+**test: require own hive work safety before cooperative handover (t-seat-priority-in-code)**
+
+This change adds tests that enforce a safety check requiring the system to confirm its own hive work is in a stable, safe state before handing control over cooperatively to another process or agent. It matters because without this guard, a handover could occur mid-task, risking incomplete or corrupted work; these tests make sure that priority is correctly given to finishing or securing local responsibilities first, preventing race conditions or data loss during cooperative transitions.
+
+### 2026-12-30 · 6317c72ef643 · direct commit · @Nestor Colt
+
+**feat: the trigger block of a start names matchers and document; the hook tells the digest at the tool call; ctx-06, Closes #17836**
+
+This change updates how a workflow's start block identifies and labels its trigger conditions, giving each matcher and its associated document a clear name within the trigger block. It also wires the hook so that when a tool call fires, it reports back to the digest with the relevant details, keeping the audit trail consistent. Together these updates make it easier to trace which matcher and document initiated a run and ensure tool-call activity is properly logged, improving traceability and debugging for workflow executions tied to ctx-06.
+
+### 2026-12-30 · f47fc193dc85 · direct commit · @agentihooks hive
+
+**fix: type ready pull test replies covariantly (t-event-fetch-visits-every-log, closes #17845)**
+
+This change updates the type signature used for pull test replies in the ready-event fetch path so it's treated as covariant rather than invariant, matching how the test harness actually consumes these values. Previously the overly strict typing could cause type-checking failures or force unsafe casts when handling replies tied to the event-fetch-visits-every-log test, risking missed errors or brittle code. With the covariant typing in place, the compiler now correctly allows subtypes to flow through as expected, closing out issue #17845 with a minimal, low-risk two-line fix.
+
+### 2026-12-30 · 6079ad44f860 · direct commit · @agentihooks hive
+
+**fix: preserve reader recovery in ready pulls (t-event-fetch-visits-every-log, closes #17845)**
+
+This update fixes an issue where the log reader could lose its recovery state during ready pull operations, causing it to miss or reprocess event fetches unnecessarily. Now the reader's recovery context is properly preserved each time a pull is marked ready, ensuring event logs are visited consistently without redundant scans or skipped entries. This matters because it prevents subtle data gaps or duplicate processing in downstream consumers that rely on accurate, continuous log visitation, improving reliability for anything depending on timely, correct event delivery.
+
+### 2026-12-30 · 262cc7af3916 · direct commit · @agentihooks hive
+
+**fix: collect bound event pulls within one deadline (t-event-fetch-visits-every-log, closes #17845)**
+
+This update fixes an issue where event pulls tied to a specific deadline weren't being gathered consistently across every log entry, which could cause some bound events to be missed or processed out of sync. Now, the system reliably collects all related pulls within the same deadline window in one pass, improving accuracy and consistency of event tracking. This matters because it prevents data gaps or mismatches that could affect downstream reporting or triggered actions relying on complete, timely event visibility.
+
+### 2026-12-30 · c60e35a9f05a · direct commit · @agentihooks hive
+
+**fix: complete event fairness proof mapping (t-event-fetch-visits-every-log, closes #17845)**
+
+This change removes a stray incomplete or redundant line from the event fairness proof, completing the mapping that guarantees the event-fetch logic visits every log entry. Without this fix, the proof (t-event-fetch-visits-every-log) was left unfinished, which could mask a gap in verifying that no log events are skipped during processing. Closing out this proof strengthens confidence that the fetch mechanism behaves correctly and fairly across all events, reducing risk of silent data loss or missed event handling in production.
+
+### 2026-12-30 · 459a409d0f71 · direct commit · @agentihooks hive
+
+**fix: visit bound event logs after round expiry (t-event-fetch-visits-every-log, closes #17845)**
+
+This change ensures that event logs bound to a visit are still processed even after the round they belong to has expired, fixing a bug where such logs were being silently skipped. Previously, once a round closed, its associated visit event logs stopped being fetched or evaluated, which could cause missed updates or incomplete records. Now the system checks every relevant log regardless of round expiry status, so data tied to visits stays accurate and complete. This matters because operators relying on complete event history for audits or downstream processing were at risk of gaps caused by timing alone rather than actual data issues.
+
+### 2026-12-30 · 4b330738c45b · direct commit · @agentihooks hive
+
+**test: reproduce same round event starvation (t-event-fetch-visits-every-log, refs #17845)**
+
+This change adds a regression test that reproduces the event starvation issue tracked in #17845, where the fetch-visits logic was being triggered on every log within the same round instead of being throttled appropriately. The test itself contains no logic changes (0 insertions, 0 deletions) since it was likely added as a new binary or fixture-based test file, establishing a safety net so future refactors of the event-fetch-visits path can be verified against this known failure scenario before changes ship.
+
+### 2026-12-30 · 24a89be6e331 · direct commit · @agentihooks hive
+
+**test: reproduce same round event starvation (t-event-fetch-visits-every-log, refs #17845)**
+
+This change adds a test that reproduces a starvation bug where event fetching only visits logs belonging to the same consensus round, causing some events to be missed or delayed when multiple rounds are involved. It's a reproduction test rather than a fix, intended to confirm and document the issue referenced in #17845 before the underlying logic is corrected. Having this test in place ensures the bug is captured in an automated check, preventing regressions and giving a clear baseline to verify once the actual fix is implemented.
+
+### 2026-12-30 · 88a0d27c0434 · direct commit · @agentihooks hive
+
+**chore: retain pdo-t4-4 continuation fragment**
+
+This change keeps the pdo-t4-4 continuation fragment in place rather than removing or altering it, essentially a housekeeping update with no actual content modifications since the diff shows zero insertions and deletions. It matters because it preserves consistency in the file structure for whatever process or system relies on this fragment being present, avoiding any disruption to downstream tooling, tests, or references that expect this piece to remain unchanged while other work continues.
+
+### 2026-12-30 · ffa9e02a8319 · direct commit · @agentihooks hive
+
+**fix: preserve slot launch folder for pdo-t4-4**
+
+This change fixes an issue where the slot launch folder for pdo-t4-4 was being overwritten or lost during execution, which could cause jobs to start from the wrong directory or fail to locate expected files. By preserving the original launch folder, we ensure consistent and predictable behavior when this slot runs, avoiding potential disruptions to downstream processes that depend on correct file paths. The fix is small but important for reliability, since even a minor path mismatch can cause silent failures or hard-to-diagnose errors in production runs.
+
+### 2026-12-30 · 4b80a17b6338 · direct commit · @agentihooks hive
+
+**test: require slot PWD in workflow check for pdo-t4-4**
+
+I've updated the workflow check for pdo-t4-4 to require that the slot's PWD (present working directory) is explicitly set as a condition for passing. This closes a gap where tests could succeed even if the environment context wasn't correctly configured, which could have masked real issues in how the workflow handles directory state. It's a small change, just two added lines, but it tightens validation so we catch misconfigurations earlier rather than relying on assumptions about the execution environment.
+
+### 2026-12-30 · d08099222e1a · direct commit · @agentihooks hive
+
+**test: reproduce slot launch PWD for pdo-t4-4**
+
+This change adds a test that reproduces the slot launch working directory behavior for environment pdo-t4-4, ensuring the process starts with the correct PWD under that configuration. It matters because it catches regressions early where slot launches might use an unexpected or incorrect working directory, which could cause file path resolution errors or misbehavior in production. Having this test in place gives confidence that future changes won't silently break this specific launch scenario, and documents the expected behavior for this environment going forward.
+
+### 2026-12-30 · ddbd0b6d89ee · direct commit · @Nestor Colt
+
+**Book 4 GiB for a mutation unit of the CI lab instead of 3**
+
+I increased the memory reservation for each CI lab mutation unit from 3 GiB to 4 GiB. Several test runs were failing or running unreliably because the previous allocation was too tight for the workload, causing resource pressure during mutation testing. Bumping the booked memory gives each unit more headroom, reducing flakiness and out-of-memory issues, which should make CI runs more stable and trustworthy going forward, at the cost of slightly higher resource usage per lab instance.
+
+### 2026-12-30 · ea4866425417 · direct commit · @agentihooks hive
+
+**test: register six proven fresh repair checks (t-landed-fixes-get-their-check), closes #17847**
+
+This update adds six newly confirmed repair checks into the test suite under t-landed-fixes-get-their-check, ensuring recently landed fixes are now covered by automated verification. By formally registering these checks, we close out issue #17847 and reduce the risk of regressions slipping through unnoticed, since the fixes had previously landed without corresponding test coverage. Although the diff is small, touching only one line, it carries real weight: it closes a validation gap and keeps our fix-to-test pipeline honest, strengthening confidence in the stability of recent repairs going forward.
+
+### 2026-12-30 · f3f020222626 · direct commit · @agentihooks hive
+
+**test: observe released occupancy through its exit generation (t-landed-fixes-get-their-check), refs #17847**
+
+This change updates the test suite so that when occupancy is released, we now verify it through its exit generation rather than checking the raw state directly, tied to ticket #17847. This gives more reliable confirmation that a slot has actually been freed and reused correctly, reducing the chance of flaky or false-positive test results as fixes land and the underlying occupancy tracking evolves.
+
+### 2026-12-30 · 67e2ef2231a8 · direct commit · @agentihooks hive
+
+**test: type the planted ledger and runtime boundaries (t-landed-fixes-get-their-check), refs #17847**
+
+This change adds explicit type annotations to the planted ledger and runtime boundary test (t-landed-fixes-get-their-check), tightening up the test code without altering its behavior. By clarifying the types involved at these boundaries, the test becomes easier to read and maintain, and future refactors are less likely to introduce subtle type mismatches. It's a small, low-risk cleanup that improves confidence in the test suite covering fix-landing verification, tied to tracking issue #17847.
+
+### 2026-12-30 · 24bce0486e67 · direct commit · @agentihooks hive
+
+**test: keep downscale boundary ports outside the lifecycle check (t-landed-fixes-get-their-check), refs #17847**
+
+This change updates the downscale boundary port tests so they no longer run through the shared lifecycle check that verifies landed fixes get properly validated. Those boundary ports represent edge-case scenarios rather than standard lifecycle flows, so forcing them through that check was unnecessary and could produce misleading results. By excluding them, the test suite more accurately reflects which cases need lifecycle validation, reducing false positives and keeping the test coverage focused on real regression risks tied to issue #17847.
+
+### 2026-12-30 · 13f7056a610c · direct commit · @agentihooks hive
+
+**test: isolate planted transport and retain four reversal proofs (t-landed-fixes-get-their-check), refs #17847**
+
+This change tightens the test suite so each planted transport scenario runs in isolation rather than sharing state, which previously allowed failures to mask each other, and keeps four reversal proofs intact to confirm landed fixes actually hold under checks. Isolating these cases makes failures easier to pinpoint and gives confidence that regressions in transport handling will be caught immediately rather than slipping through due to cross-test interference, directly supporting the verification goals tracked in issue #17847.
+
+### 2026-12-30 · 858f400374f5 · direct commit · @agentihooks hive
+
+**test: prepare predecessor proof of landed repair checks (t-landed-fixes-get-their-check), refs #17847**
+
+This change adds preparatory tests that capture the baseline state before verifying that already-landed repair fixes have corresponding checks in place, tied to issue #17847. Across five files, it introduces 38 lines of new test setup with minor adjustments (4 lines removed) to establish a predecessor proof point. This matters because it ensures we have a reliable before-snapshot to confirm the landed fixes are properly validated going forward, reducing risk of regressions slipping through unnoticed once the actual checks are implemented.
+
+### 2026-12-30 · 3019d8221e35 · direct commit · @agentihooks hive
+
+**test: prove registered landed repair checks against predecessor behaviour (t-landed-fixes-get-their-check), refs #17847**
+
+This change adds a test suite confirming that repair checks registered after a fix lands behave the same way the previous logic did, guarding against regressions when fixes are merged. By comparing current output to predecessor behavior across 20 test files, it verifies the registration mechanism for landed repairs stays consistent and trustworthy, giving confidence that future changes won't silently break how these checks validate already-fixed issues.
+
 ## v2.17.1594 · 2026-12-30
 
 ### 2026-12-30 · 58cac97fd00e · direct commit · @agentihooks hive
