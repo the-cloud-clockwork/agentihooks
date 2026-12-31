@@ -32,6 +32,7 @@ def test_trace_workers_are_in_complete_action_cpu() -> None:
     assert all(row["trace_cpu"] > 0 and row["uploads"] > 0 for row in report["event_traces"])
     assert report["uploader"]
     assert all(row["cpu_seconds"] > 0 for row in report["uploader"])
+    assert all(row["exit_code"] == 0 or (row["exit_code"] == 1 and row["deferred"]) for row in report["uploader"])
     completed = {
         (row["target"], row["turns"], row["mode"], row["stage"]): row
         for row in report["uploader"]
@@ -39,7 +40,14 @@ def test_trace_workers_are_in_complete_action_cpu() -> None:
     }
     for target in ("claude", "codex"):
         for turns in (32, 1024):
-            for stage in ("cold", "repeat", "append") if turns == 32 else ("append",):
+            for stage in ("cold", "repeat", "append") if turns == 32 else ("final",):
+                if stage == "final":
+                    for mode in ("fresh", "resident"):
+                        completed[target, turns, mode, stage] = [
+                            row
+                            for row in report["uploader"]
+                            if row["target"] == target and row["turns"] == turns and row["mode"] == mode
+                        ][-1]
                 fresh = completed[target, turns, "fresh", stage]
                 resident = completed[target, turns, "resident", stage]
                 for measured in (fresh, resident):
