@@ -3,7 +3,7 @@ import os
 import re
 import secrets
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -29,6 +29,9 @@ ORDERS_NAME = "compaction-handoff.orders.jsonl"
 STATE = ("compaction-handoff", "compaction-gate", "compaction-prepare")
 SESSION = re.compile(r"[A-Za-z0-9_-]+")
 VERSION = 1
+KEY_MAP = "## Key map"
+Rows = list[dict[str, Any]]
+Mark = Callable[[Rows, Mapping[str, Any], int | None], Rows]
 SUMMARY = (
     "The state of this session is kept in two files, {json} and {markdown}, which the agent reads right after this "
     "compaction. Summarise only what they do not hold: the last exchange, the work in flight and what was decided "
@@ -71,8 +74,8 @@ Paths you will need again, one line each on why.
 | `profile` | The profile home, its chain and its overlays | Know which profile and rules you run under |
 | `instructions` | Every instruction file the harness loaded, with the reason of its last load | A file whose reason is not `compact` was not loaded again: read it when you need it |
 | `orders` | Every prompt the operator typed, word for word, with its time | His words outrank the summary |
-| `numbers` | The context size before the compaction, the limit, the count of compactions and the counts of schedules, live sub agents and open inbox items | Know how often this session compacted and how much it holds |
-| `compactions` | Each compaction with its time, its trigger, the size before and after it, the calls refused after it and when the brief opened the gate | See when the context was last cut |
+| `numbers` | The context size when the JSON was written, the limit, the count of compactions that happened and the counts of schedules, live sub agents and open inbox items | Know how often this session compacted and how much it holds |
+| `compactions` | Each compaction the harness prepared, with the time, the trigger and the size at its event before a compaction; `confirmed_at` and `context_tokens_at_cut` once the session start after it showed that it happened, then the calls refused after it, the size after it and when the brief opened the gate | A row without `confirmed_at` did not happen: the harness prepares a compaction ahead of the cut and a session can end before it |
 | `files` | Where this pair lies | Update the Markdown there |
 | `schedules` | The session crons of the harness and the crons, timers, stopwatches and workflow schedules this session owns in the agentihooks scheduler | A session cron ends with its process: set it again when it is gone. What to do when each fires stands in your Markdown |
 | `subagents` | The sub agents that ran when the JSON was written, with their start | Their answers still arrive: wait for them, do not start them again |
@@ -189,13 +192,34 @@ def refresh(data: Path) -> dict[str, Any]:
     return doc
 
 
+def blank(text: str) -> bool:
+    return text.split(KEY_MAP)[0] == TEMPLATE.split(KEY_MAP)[0]
+
+
+def happened(row: Mapping[str, Any]) -> bool:
+    return bool(row.get("confirmed_at"))
+
+
+def _prepared(rows: Rows, payload: Mapping[str, Any], tokens: int | None) -> Rows:
+    return [*rows, {"at": _now(), "trigger": payload.get("trigger"), "context_tokens": tokens}]
+
+
+def _confirmed(rows: Rows, _payload: Mapping[str, Any], tokens: int | None) -> Rows:
+    seen = {"confirmed_at": _now(), "context_tokens_at_cut": tokens}
+    if rows and not happened(rows[-1]):
+        return [*rows[:-1], {**rows[-1], **seen}]
+    return [*rows, {"at": seen["confirmed_at"], "trigger": None, "context_tokens": None, **seen}]
+
+
 def lifted(data: Path, session: str, refused: int) -> None:
     with file_lock(_lock(data)):
         doc = _read(data)
-        rows: list[dict[str, Any]] = doc.setdefault("compactions", [])
-        if not rows or rows[-1].get("gate_lifted_at"):
-            rows.append({"at": _now(), "trigger": None, "context_tokens": None})
+        rows: Rows = doc.get("compactions", [])
+        if not rows or not happened(rows[-1]) or rows[-1].get("gate_lifted_at"):
+            rows = _confirmed(rows, {}, None)
         rows[-1].update(refused=refused, gate_lifted_at=_now(), context_tokens_after=context_usage.used_tokens(session))
+        doc["compactions"] = rows
+        doc.setdefault("numbers", {})["compactions"] = sum(map(happened, rows))
         _write(data, doc)
 
 
@@ -220,15 +244,19 @@ def _lease(session: str, folder: Path) -> None:
 
 def start(payload: Mapping[str, Any]) -> str:
     own = _own(payload)
-    if own and not own[2].exists():
+    if not own:
+        return ""
+    compacted = payload.get("source") == "compact"
+    if not own[2].exists():
         own[2].parent.mkdir(parents=True, exist_ok=True)
         own[2].write_text(TEMPLATE)
-    if own and payload.get("source") == "compact":
+    if compacted:
         from hooks.context import compaction_gate
 
         compaction_gate.arm(own[0])
-    if own:
-        _lease(own[0], own[2].parent)
+    _lease(own[0], own[2].parent)
+    if compacted:
+        _written(own, payload, _confirmed)
     return ""
 
 
@@ -266,7 +294,7 @@ def end(payload: Mapping[str, Any]) -> str:
             laid = TEMPLATE
         except OSError:
             return ""
-        if laid != TEMPLATE or data.exists() or data.with_name(ORDERS_NAME).exists():
+        if not blank(laid) or data.exists() or data.with_name(ORDERS_NAME).exists():
             return ""
         markdown.unlink(missing_ok=True)
         left = {entry.name for entry in folder.iterdir()} - {_lock(data).name}
@@ -287,10 +315,7 @@ def order(payload: Mapping[str, Any]) -> str:
     return ""
 
 
-def snapshot(payload: Mapping[str, Any]) -> str:
-    own = _own(payload)
-    if not own:
-        return ""
+def _written(own: tuple[str, Path, Path], payload: Mapping[str, Any], rows: Mark) -> None:
     session, data, markdown = own
     home, tokens = doctrine_triggers.session_home(), context_usage.used_tokens(session)
     written = datetime.fromtimestamp(markdown.stat().st_mtime, UTC) if markdown.exists() else None
@@ -298,10 +323,7 @@ def snapshot(payload: Mapping[str, Any]) -> str:
     counts = held.pop("counts")
     with file_lock(_lock(data)):
         doc = _read(data)
-        compactions = [
-            *doc.get("compactions", []),
-            {"at": _now(), "trigger": payload.get("trigger"), "context_tokens": tokens},
-        ]
+        compactions = rows(doc.get("compactions", []), payload, tokens)
         doc.update(
             version=VERSION,
             written_at=_now(),
@@ -323,7 +345,7 @@ def snapshot(payload: Mapping[str, Any]) -> str:
             numbers={
                 "context_tokens": tokens,
                 "compact_at": config.AUTO_COMPACT_AT * 1000,
-                "compactions": len(compactions),
+                "compactions": sum(map(happened, compactions)),
                 "markdown_written_at": written.isoformat(timespec="seconds") if written else None,
                 **counts,
             },
@@ -334,4 +356,11 @@ def snapshot(payload: Mapping[str, Any]) -> str:
             **held,
         )
         _write(data, doc)
-    return SUMMARY.format(json=data, markdown=markdown) if steers_compaction_summary() else ""
+
+
+def snapshot(payload: Mapping[str, Any]) -> str:
+    own = _own(payload)
+    if not own:
+        return ""
+    _written(own, payload, _prepared)
+    return SUMMARY.format(json=own[1], markdown=own[2]) if steers_compaction_summary() else ""

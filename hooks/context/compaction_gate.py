@@ -37,6 +37,8 @@ PREPARE = (
 WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit"})
 HANDS_OVER = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_QUICK_SEAT")
 UNTOLD = "This harness does not tell which instruction files it loaded again: read yours again when you need them."
+LAST = "Last compaction: {confirmed_at}, {trigger}, {context_tokens_at_cut} tokens at the cut, prepared at {at}."
+PREPARED = " Prepared by the harness with no compaction after it: {count}, the last at {at}."
 PUT_BACK = "Codex puts its start context back after a compaction, the AGENTS.md chain included: nothing to read again."
 
 
@@ -189,7 +191,7 @@ def _markdown(markdown: Path) -> list[str]:
     lines = [f"## Your Markdown, {markdown}", text[:MARKDOWN_BUDGET].rstrip()]
     if len(text) > MARKDOWN_BUDGET:
         lines.append(f"Cut here after {MARKDOWN_BUDGET} characters: read the rest in the file.")
-    if text == handoff.TEMPLATE:
+    if handoff.blank(text):
         lines.append("It still is the empty template: fill it now from the summary and the orders below.")
     return lines
 
@@ -254,12 +256,14 @@ def brief(session: str, cwd: str, environ: Mapping[str, str]) -> str | None:
     data, markdown = found
     doc = handoff.refresh(data)
     rows: list[dict[str, Any]] = doc.get("compactions") or []
-    last = rows[-1] if rows else {}
-    said = (
-        f"Last compaction: {last.get('at')}, {last.get('trigger')}, {last.get('context_tokens')} tokens before."
-        if last
-        else "No compaction is recorded yet."
-    )
+    made = [row for row in rows if handoff.happened(row)]
+    waiting = [row for row in rows if not handoff.happened(row)]
+    last = made[-1] if made else {}
+    said = "No compaction is recorded yet."
+    if last:
+        said = LAST.format(**{key: last.get(key) for key in ("confirmed_at", "trigger", "context_tokens_at_cut", "at")})
+    if waiting:
+        said += PREPARED.format(count=len(waiting), at=waiting[-1].get("at"))
     state = {key: value for key, value in doc.items() if key not in ("orders", "instructions")}
     state["compactions"] = rows[-SHOWN_COMPACTIONS:]
     lines = [

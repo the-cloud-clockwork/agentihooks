@@ -58,6 +58,25 @@ def primitives_held() -> bool:
     return removed and kept and {"schedules", "subagents", "inbox", "gaps", "counts"} <= set(read)
 
 
+def confirmed_held() -> bool:
+    from hooks.context import compaction_handoff as pair
+
+    event = {"session_id": "c0f1a3ed-0000-4000-8000-00000000c0de", "cwd": str(SOURCE)}
+    pair.start({**event, "source": "startup"})
+    pair.snapshot({**event, "trigger": "auto"})
+    found = pair.own_pair(event["session_id"], str(SOURCE), os.environ)
+    if not found:
+        return False
+    prepared = json.loads(found[0].read_text())
+    pair.start({**event, "source": "compact"})
+    made = json.loads(found[0].read_text())
+    counted = (prepared["numbers"]["compactions"], made["numbers"]["compactions"]) == (0, 1)
+    return counted and pair.happened(made["compactions"][-1]) and not pair.happened(prepared["compactions"][-1])
+
+
+PARTS = (held, gate_held, primitives_held, confirmed_held)
+
+
 def check() -> bool:
     kept = {name: value for name, value in os.environ.items() if not name.startswith("AGENTIHOOKS_")}
     with TemporaryDirectory() as home:
@@ -67,7 +86,7 @@ def check() -> bool:
                 [sys.executable, "-c", PROBE.format(part.__name__)], cwd=SOURCE, env=environ, timeout=60
             ).returncode
             == 0
-            for part in (held, gate_held, primitives_held)
+            for part in PARTS
         )
 
 

@@ -25,6 +25,14 @@ The setting wins over a profile or bundle layer: a layer can neither raise the w
 turn idle compaction on. A changed value reaches a session with the next install and the
 next start of that session.
 
+Claude Code prepares its compaction ahead of the cut. About 80 thousand tokens before it,
+at 520 thousand with the default, it raises its event before a compaction, asks the model
+for the summary in the background and keeps it in `precompact.json` in the folder of the
+session. At the cut it swaps the summary in and keeps what was said since word for word,
+82 to 113 thousand tokens in the nine automatic compactions of 25 to 30 December 2026. A
+session that ends or hands over between the two never compacts: a seat that runs past 520
+thousand before its handover pays for one summary it never uses.
+
 ## The pair
 
 Every session that is not a sub agent keeps a compaction handoff, two files in its scratch
@@ -35,7 +43,7 @@ its own below it, named `session-` and the first eight characters of its session
 | File | Written by | Holds |
 |---|---|---|
 | `compaction-handoff.md` | the agent, from a template laid at session start and never written over | the intent of the session, the orders in force, pending work and the next step, automations, decisions, files that matter, and the key map of the JSON |
-| `compaction-handoff.json` | the hooks alone | every prompt the operator typed, word for word with its time, the task list and the background commands as the tool calls leave them, and, written before each compaction, the session, its profile chain and overlays, the instruction files with the reason of their last load, the context size, the limit, every compaction and what the session holds: its schedules, live sub agents and open inbox items |
+| `compaction-handoff.json` | the hooks alone | every prompt the operator typed, word for word with its time, the task list and the background commands as the tool calls leave them, and, written at the event before each compaction and again at the session start after it, the session, its profile chain and overlays, the instruction files with the reason of their last load, the context size, the limit, every compaction the harness prepared and what the session holds: its schedules, live sub agents and open inbox items |
 
 In Claude Code the summary writer of a compaction is pointed at the pair and told to
 summarise only what the two files do not hold. Codex takes no text before a compaction,
@@ -45,6 +53,14 @@ A typed prompt is appended as one line to `compaction-handoff.orders.jsonl` besi
 pair, so a prompt never rewrites the JSON; the hooks copy every line into `orders` of the
 JSON before each compaction. The JSON is read and written under a file lock, so two hook
 processes of one session lose no update.
+
+A row under `compactions` is written at the event before a compaction, with `at`, `trigger`
+and `context_tokens`, so it names a compaction the harness prepared. The session start with
+source `compact` confirms the last row that waits: it takes `confirmed_at` and
+`context_tokens_at_cut`, the size the harness last reported before the cut, and the state
+is written again, because the event can lie 80 thousand tokens back. When no row waits, that
+session start writes a confirmed row itself. A row without `confirmed_at` did not happen,
+and `compactions` under `numbers` counts confirmed rows only.
 
 `AGENTIHOOKS_COMPACTION_HANDOFF` (default true) switches the pair off.
 
@@ -59,12 +75,12 @@ counts them whole; `tasks` and `background` hold every row.
 
 | Key | Holds | Read |
 |---|---|---|
-| `schedules` | the session crons of the harness, and the crons, timers, stopwatches and workflow schedules the session owns in the agentihooks scheduler, under its session id or its agent name | before each compaction |
-| `subagents` | the sub agents running at that moment, with their start | before each compaction |
-| `inbox` | the open inbox items of the session, with sender, state, time and text | before each compaction |
+| `schedules` | the session crons of the harness, and the crons, timers, stopwatches and workflow schedules the session owns in the agentihooks scheduler, under its session id or its agent name | before each compaction and at the session start after it |
+| `subagents` | the sub agents running at that moment, with their start | before each compaction and at the session start after it |
+| `inbox` | the open inbox items of the session, with sender, state, time and text | before each compaction and at the session start after it |
 | `tasks` | the task list without what is done, from `TodoWrite`, `TaskCreate` and `TaskUpdate` in Claude Code and `update_plan` in Codex | at each of these tool calls |
 | `background` | each background command and monitor the session started, with its id, command, output file and, for a monitor, the time it expires | when it starts; dropped when `TaskStop` stops it, when its notification says it completed, failed or was killed, and when a monitor has expired |
-| `gaps` | each of the first three keys whose source did not answer, with the error | before each compaction |
+| `gaps` | each of the first three keys whose source did not answer, with the error | before each compaction and at the session start after it |
 
 A source that does not answer, such as a message server that is down, leaves its key in
 `gaps` and the rest of the JSON is written all the same: a key named there is unknown, not
@@ -113,15 +129,15 @@ itself. The command prints, within 24 thousand characters:
 
 | Part | What |
 |---|---|
-| The Markdown | whole, up to 9 thousand characters, and a line when it still is the empty template |
+| The Markdown | whole, up to 9 thousand characters, and a line when it still is the empty template, which it is while its part above the key map is the template's |
 | The orders | every prompt the operator typed, word for word, newest kept when they pass 8 thousand characters; the older ones are named with their file, and one prompt longer than that is cut with a line that names the file |
-| The state | the JSON without its orders and instruction list, with its last five compactions. When the print would pass its size, rows of the longest list are left out, the oldest of `tasks` and `background` first, and a line says how many of which key and names the file |
+| The state | the JSON without its orders and instruction list, with its last five rows under `compactions`. The first line names the last compaction that happened and how many prepared ones no compaction followed. When the print would pass its size, rows of the longest list are left out, the oldest of `tasks` and `background` first, and a line says how many of which key and names the file |
 | The instruction files | In Claude Code, the files the harness loaded again after this compaction are only named. A `CLAUDE.md` or `AGENTS.md` it did not load again is printed, a rule bound to paths is named. Codex puts its start context back after a compaction, the `AGENTS.md` chain included, so there nothing is printed |
 
 Reading, the inbox (`agentihooks msg`), a seat handoff and `agentihooks seat brief` pass the
 closed gate. A seat reads its seat brief first, which its own gate asks for. A sub agent is
-never held. When the gate opens, the last entry of `compactions` in the JSON takes the
-number of calls refused, the time the gate opened and the context size after.
+never held. When the gate opens, the last confirmed entry of `compactions` in the JSON takes
+the number of calls refused, the time the gate opened and the context size after.
 
 `AGENTIHOOKS_COMPACTION_GATE` (default true) switches the gate off; the command still
 prints the brief.
