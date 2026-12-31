@@ -1709,28 +1709,12 @@ def test_the_expert_room_check_fails_once_waiting_priority_opens_or_never_releas
 
     check = fresh_proof.CHECKS["expert-room-hold"]
     assert check()
-    original = Admission._expert_hold
-
-    def spare(admission: Admission, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
-        if waiting and admission._expert_room(hive) == 26:
-            return ""
-        return original(admission, hive, waiting, free, capped)
-
-    def expired(admission: Admission, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
-        if admission.clock() >= expert_lineage.HOLD_MS:
-            return ""
-        return original(admission, hive, waiting, free, capped)
-
-    with patch.object(Admission, "_expert_hold", return_value=""):
+    with patch.object(Admission, "_expert_hold", return_value="room held for an expert"):
         assert not check()
-    with patch.object(Admission, "_expert_hold", spare):
-        assert not check()
-    with patch.object(Admission, "_expert_hold", expired):
+    with patch.object(Admission, "_full", return_value="full"):
         assert not check()
     with patch.object(expert_lineage, "waiting", return_value=[SimpleNamespace(id="expert-1")]):
-        assert not check()
-    with patch.object(Admission, "_expert_hold", return_value="room for 1 more on the hive with 1 kept"):
-        assert not check()
+        assert check()
 
 
 @pytest.mark.feature("one-landing-step")

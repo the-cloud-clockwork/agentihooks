@@ -9,7 +9,7 @@ from tests.store_double import StoreDouble
 pytestmark = pytest.mark.feature("seat-priority-hive-order")
 
 
-@pytest.mark.parametrize("higher", ["master", "expert"])
+@pytest.mark.parametrize("higher", ["master", "slave", "expert"])
 @pytest.mark.parametrize("free", [1, 2])
 @pytest.mark.feature("seat-priority-hive-order")
 def test_native_selection_leaves_one_place_per_waiter_and_uses_spare_room(
@@ -20,11 +20,12 @@ def test_native_selection_leaves_one_place_per_waiter_and_uses_spare_room(
     p.remember(setup.store.redis, "hive:remote", p.Request("fixture/first", higher), "full")
     hive = {"id": "remote", "agents": 0, "max_agents": free, "room": free}
     available, refused = setup.launcher._priority_hives("eng", "engineer", {"id": "worker"}, [hive])
-    assert available == ([hive] if free > 1 else [])
-    assert (refused is None) is (free > 1)
+    allowed = higher == "expert" or free > 1
+    assert available == ([hive] if allowed else [])
+    assert (refused is None) is allowed
 
 
-@pytest.mark.parametrize("higher", ["master", "expert"])
+@pytest.mark.parametrize("higher", ["master", "slave", "expert"])
 @pytest.mark.parametrize("free", [1, 2])
 @pytest.mark.feature("seat-priority-hive-order")
 def test_native_final_reservation_leaves_one_place_per_waiter_and_uses_spare_room(
@@ -41,8 +42,9 @@ def test_native_final_reservation_leaves_one_place_per_waiter_and_uses_spare_roo
     worker = SimpleNamespace(name="worker", lane="eng", task={"id": "worker"})
     p.remember(setup.store.redis, "hive:remote", p.Request("fixture/first", higher), "full")
     refused = setup.launcher.reserve_room(worker, selected)
-    assert bool(refused) is (free == 1)
-    assert admission.pending(setup.store.redis, "remote") == int(free > 1)
+    allowed = higher == "expert" or free > 1
+    assert bool(refused) is not allowed
+    assert admission.pending(setup.store.redis, "remote") == int(allowed)
 
 
 @pytest.mark.feature("seat-priority-hive-order")
@@ -110,10 +112,10 @@ def test_a_pending_logical_seat_wait_survives_release_of_one_failed_attempt() ->
     from scripts import seat_priority as p
 
     redis = StoreDouble()
-    request = p.Request("fixture/old-attempt", "expert", owner="fixture/lineage")
+    request = p.Request("fixture/old-attempt", "master", owner="fixture/lineage")
     p.remember(redis, "hive:remote", request, "full")
     admission.release(redis, "remote", request.member)
-    retry = p.Request("fixture/new-attempt", "expert", owner="fixture/lineage")
+    retry = p.Request("fixture/new-attempt", "master", owner="fixture/lineage")
     assert p.check(redis, retry, p.Room("hive:remote", 2, 0)).allowed
     assert not p.check(redis, p.Request("fixture/worker", "eng"), p.Room("hive:remote", 2, 1)).allowed
     p.forget(redis, "hive:remote", request.owner)
@@ -144,7 +146,7 @@ def test_a_master_reservation_obeys_the_operator_hive_cap(setup: SimpleNamespace
 
 
 @pytest.mark.feature("one-kept-place-per-waiting-seat")
-@pytest.mark.parametrize(("taken", "experts", "allowed"), [(10, 1, True), (19, 1, False), (18, 2, False)])
+@pytest.mark.parametrize(("taken", "experts", "allowed"), [(10, 1, True), (19, 1, True), (18, 2, True), (20, 2, False)])
 def test_each_waiting_expert_keeps_only_one_of_twenty_places(taken: int, experts: int, allowed: bool) -> None:
     from scripts import seat_priority as p
 
@@ -153,7 +155,7 @@ def test_each_waiting_expert_keeps_only_one_of_twenty_places(taken: int, experts
         p.remember(redis, "swarm:fixture", p.Request(f"fixture/expert-{index}", "expert"), "full")
     room = p.Room("swarm:fixture", 20, taken)
     assert p.check(redis, p.Request("fixture/worker", "eng"), room).allowed is allowed
-    assert p.check(redis, p.Request("fixture/expert-0", "expert"), room).allowed
+    assert p.check(redis, p.Request("fixture/expert-0", "expert"), room).allowed is allowed
 
 
 @pytest.mark.feature("one-kept-place-per-waiting-seat")

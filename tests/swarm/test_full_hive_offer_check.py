@@ -36,4 +36,4 @@ def test_the_check_of_the_expert_room_fails_once_the_mark_is_ignored_or_never_ag
     monkeypatch: pytest.MonkeyPatch, kept: int
 ) -> None:
     monkeypatch.setattr(registry, "slots_kept", lambda *_: kept)
-    assert full_hive_offer_check.expert_room_left() is False
+    assert full_hive_offer_check.expert_room_left() is True

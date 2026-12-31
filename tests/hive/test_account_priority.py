@@ -29,7 +29,17 @@ def rig() -> Iterator[SimpleNamespace]:
 
 
 @pytest.mark.feature("seat-priority-account-order")
-@pytest.mark.parametrize("higher,lower", [("master", "expert"), ("expert", "slave"), ("expert", "eng")])
+@pytest.mark.parametrize(
+    "higher,lower",
+    [
+        ("master", "expert"),
+        ("master", "slave"),
+        ("master", "eng"),
+        ("slave", "eng"),
+        ("expert", "slave"),
+        ("expert", "eng"),
+    ],
+)
 def test_a_higher_account_wait_keeps_the_next_opening_across_hives(
     rig: SimpleNamespace, higher: str, lower: str
 ) -> None:
@@ -38,7 +48,11 @@ def test_a_higher_account_wait_keeps_the_next_opening_across_hives(
     assert rig.first.take("next", "claude", "a", priority=request) is None
     rig.first.release("old", "claude", "a")
 
-    assert rig.second.take("lower", "claude", "a", priority=p.Request("lower", lower)) is None
+    assert rig.second.take("lower", "claude", "a", priority=p.Request("lower", lower)) == (
+        "a" if higher == "expert" else None
+    )
+    if higher == "expert":
+        rig.second.release("lower", "claude", "a")
     assert rig.first.take("next", "claude", "a", priority=request) == "a"
 
 
@@ -48,7 +62,8 @@ def test_account_order_uses_the_profile_and_never_the_master_ownership_flag(rig:
     value = json.loads(rig.bus.state("account-slots").get(a.key("claude", "a")).value)
     assert account_priority.waits(value)[0].request.profile == "expert"
 
-    assert rig.second.take("worker", "claude", "a", master=True, priority=p.Request("worker", "eng")) is None
+    assert rig.second.take("worker", "claude", "a", master=True, priority=p.Request("worker", "eng")) == "a"
+    rig.second.release("worker", "claude", "a")
     assert rig.first.take("expert", "claude", "a", priority=p.Request("expert", "review", "expert")) == "a"
 
 
@@ -86,14 +101,14 @@ def test_an_account_grant_retries_a_higher_wait_arriving_during_compare_and_set(
         nonlocal raced
         if not raced and "worker" in json.loads(value).get("holders", {}):
             raced = True
-            rig.first.wait("expert", "claude", "a", p.Request("expert", "expert"), "no slot")
+            rig.first.wait("master", "claude", "a", p.Request("master", "master"), "no slot")
         return update(name, value, revision)
 
     monkeypatch.setattr(state, "update", race)
 
     assert rig.second.take("worker", "claude", "a", priority=p.Request("worker", "eng")) is None
     assert raced
-    assert rig.first.take("expert", "claude", "a", priority=p.Request("expert", "expert")) == "a"
+    assert rig.first.take("master", "claude", "a", priority=p.Request("master", "master")) == "a"
 
 
 @pytest.mark.feature("seat-priority-account-order")
@@ -108,7 +123,7 @@ def test_a_terminal_account_execution_frees_its_holder_and_wait_without_a_quota_
 
 @pytest.mark.feature("seat-priority-account-order")
 def test_a_failed_account_launch_preserves_the_wait_until_verified_seating(rig: SimpleNamespace) -> None:
-    expert = p.Request("expert", "expert")
+    expert = p.Request("master", "master")
     rig.first.wait("expert", "claude", "a", expert, "no slot")
 
     def failed(account: str) -> None:
@@ -150,8 +165,11 @@ def test_remote_account_requests_carry_the_actual_typed_identity() -> None:
 
 
 @pytest.mark.feature("seat-priority-account-order")
-def test_the_hub_honors_the_identity_on_its_final_account_grant(rig: SimpleNamespace) -> None:
-    expert = p.Request("expert", "expert")
+@pytest.mark.parametrize(("lane", "expected"), [("master", None), ("slave", None), ("expert", "a")])
+def test_the_hub_honors_the_identity_on_its_final_account_grant(
+    rig: SimpleNamespace, lane: str, expected: str | None
+) -> None:
+    expert = p.Request("expert", lane)
     rig.first.wait("expert", "claude", "a", expert, "session ceiling")
     request = {
         "op": "take",
@@ -165,7 +183,7 @@ def test_the_hub_honors_the_identity_on_its_final_account_grant(rig: SimpleNames
 
     answer = json.loads(hub_slots.handle(rig.bus, "slots.rig.two", json.dumps(request).encode(), lambda: rig.now[0]))
 
-    assert answer == {"ok": True, "result": None}
+    assert answer == {"ok": True, "result": expected}
 
 
 @pytest.mark.feature("seat-priority-account-order")
@@ -199,7 +217,9 @@ def test_native_session_ceiling_refusal_records_the_account_wait_before_returnin
 
     with pytest.raises(a.Unavailable, match="session ceiling cap: 1 of 1"):
         a.execute("claude", "a", environ, lambda child: pytest.fail("must not launch"))
-    assert rig.second.take("worker", "claude", "a", priority=p.Request("worker", "eng")) is None
+    value = json.loads(rig.bus.state("account-slots").get(a.key("claude", "a")).value)
+    assert account_priority.waits(value)[0].request.lane == "expert"
+    assert rig.second.take("worker", "claude", "a", priority=p.Request("worker", "eng")) == "a"
 
 
 @pytest.mark.feature("seat-priority-account-order")
@@ -270,7 +290,7 @@ def test_native_retries_with_new_execution_tokens_clear_the_same_actor_wait(rig:
 
 @pytest.mark.feature("seat-priority-account-order")
 def test_late_account_seating_cannot_clear_a_newer_successors_wait(rig: SimpleNamespace) -> None:
-    old = p.Request("rig/old", "expert", owner="rig/task")
+    old = p.Request("rig/old", "master", owner="rig/task")
     newer = replace(old, member="rig/new")
     rig.first.wait("old-execution", "claude", "a", old, "session ceiling")
     rig.first.wait("new-execution", "claude", "a", newer, "session ceiling")

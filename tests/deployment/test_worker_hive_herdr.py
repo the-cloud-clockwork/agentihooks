@@ -88,7 +88,11 @@ def test_herdr_off_preserves_the_whole_original_render(tmp_path: Path, members: 
     baseline = tmp_path / "chart"
     shutil.copytree(CHART, baseline)
     (baseline / "templates/hive-herdr.yaml").unlink(missing_ok=True)
-    shutil.copyfile(BASELINE, baseline / "templates/worker-hive.yaml")
+    archived = BASELINE.read_text()
+    marker = "          env:\n"
+    assert archived.count(marker) == 1
+    archived = archived.replace(marker, marker + '            {{- include "swarm.expertEnv" $root | nindent 12 }}\n', 1)
+    (baseline / "templates/worker-hive.yaml").write_text(archived)
     original, current = render(config, baseline), render(config)
     assert original.returncode == 0, original.stderr
     assert current.returncode == 0, current.stderr
@@ -117,6 +121,8 @@ def test_herdr_has_one_small_account_free_pod_and_a_stable_ssh_identity() -> Non
     assert "envFrom" not in container
     env = {item["name"]: item for item in container["env"]}
     assert env["HOME"]["value"] == "/home/worker"
+    assert env["AGENTIHOOKS_EXPERT_AGENT_CAP"]["value"] == "2"
+    assert env["AGENTIHOOKS_EXPERT_EFFORT_MAX"]["value"] == "high"
     assert env["AGENTIHOOKS_SWARM_STORE"]["value"] == "records"
     assert env["AGENTIHOOKS_BUS"]["value"] == "nats"
     assert env["AGENTIHOOKS_BUS_URL"]["valueFrom"]["secretKeyRef"] == {
@@ -133,6 +139,8 @@ def test_herdr_has_one_small_account_free_pod_and_a_stable_ssh_identity() -> Non
         "HIVE_HERDR_TARGETS",
         "HIVE_HERDR_IDENTITY_FILE",
         "HIVE_HERDR_KNOWN_HOSTS_FILE",
+        "AGENTIHOOKS_EXPERT_AGENT_CAP",
+        "AGENTIHOOKS_EXPERT_EFFORT_MAX",
     }
     targets = json.loads(env["HIVE_HERDR_TARGETS"]["value"])
     assert targets == {

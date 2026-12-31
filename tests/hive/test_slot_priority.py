@@ -22,8 +22,9 @@ def test_a_local_claim_cannot_take_a_waiting_higher_class_slot(
     seat_priority.remember(setup.store.redis, "slots:host", seat_priority.Request("first", higher), "no slot")
     request = seat_priority.Request(f"{slug}/next", "eng", owner=f"{slug}/task")
 
-    assert local_slots.claim(setup.store, "host", slug, "task", request, 1) == 1
-    assert setup.store.redis.hgetall(local_slots.key("host")) == {}
+    blocked = higher != "expert"
+    assert local_slots.claim(setup.store, "host", slug, "task", request, 1) == int(blocked)
+    assert set(setup.store.redis.hgetall(local_slots.key("host"))) == (set() if blocked else {request.member})
 
 
 @pytest.mark.feature("seat-priority-slot-order")
@@ -58,7 +59,7 @@ def test_a_worker_successor_cannot_take_a_waiting_expert_slot_or_change_receipts
 ) -> None:
     monkeypatch.setattr(local_slots, "live", lambda: set())
     slug = setup.config.slug
-    seat_priority.remember(setup.store.redis, "slots:host", seat_priority.Request("first", "expert"), "no slot")
+    seat_priority.remember(setup.store.redis, "slots:host", seat_priority.Request("first", "master"), "no slot")
     identity = seat_priority.Request(f"{slug}/next", "eng", owner=f"{slug}/task")
     request = local_slots.Successor("host", slug, "next", 1, priority=identity)
     before = setup.store.redis.hgetall(seat_priority.key("slots:host"))
@@ -74,7 +75,7 @@ def test_a_worker_successor_cannot_take_a_waiting_expert_slot_or_change_receipts
 def test_a_successor_keeps_its_predecessor_when_a_higher_class_waits(setup: SimpleNamespace) -> None:
     assert admission.reserve(setup.store.redis, "host", "old", 1)[0]
     previous = setup.store.redis.zscore(admission.key("host"), "old")
-    seat_priority.remember(setup.store.redis, "hive:host", seat_priority.Request("first", "expert"), "no place")
+    seat_priority.remember(setup.store.redis, "hive:host", seat_priority.Request("first", "master"), "no place")
     request = seat_priority.Request("next", "eng")
 
     assert admission.reserve_successor(setup.store.redis, "host", request, 1, "old") is None
@@ -178,8 +179,11 @@ def test_a_native_slave_cannot_pass_a_waiting_higher_class(
     seat_priority.remember(native_root.store.redis, resource, seat_priority.Request("first", higher), "no place")
     before = native_root.store.redis.hgetall(seat_priority.key(resource))
     native_root.environ.update({launch_admission.LANE: "slave", "AGENTIHOOKS_PROFILE": "slave"})
-    with pytest.raises(RuntimeError, match=higher):
-        launch_admission.check(native_root.environ, "next-slave", "claude", dry_run=True)
+    if higher == "expert":
+        assert launch_admission.check(native_root.environ, "next-slave", "claude", dry_run=True)
+    else:
+        with pytest.raises(RuntimeError, match=higher):
+            launch_admission.check(native_root.environ, "next-slave", "claude", dry_run=True)
     assert native_root.store.redis.hgetall(seat_priority.key(resource)) == before
     assert admission.pending(native_root.store.redis, "root") == 0
     assert native_root.store.redis.hgetall(local_slots.key("root")) == {}

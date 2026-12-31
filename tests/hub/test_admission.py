@@ -2079,14 +2079,11 @@ def test_the_hub_holds_a_launch_on_a_hive_one_below_max_agents_while_a_running_e
 
     admitted = rig.admitter.admit(SLUG, ask())
 
-    assert admitted == {"held": WAITING}
-    assert rig.store.claimant(SLUG, "t1") is None
-    assert {slug: len(rig.store.agents(slug)) for slug in (SLUG, "other")} == before
-    assert rig.ledger.writes == []
-    assert rig.rows["t1"]["state"] == "open"
-    assert capsys.readouterr().err.splitlines() == [
-        f"hub: events admission swarm={SLUG} task=t1 hive=hive-a refused: {WAITING}"
-    ]
+    assert admitted is not None and admitted["hive"] == "hive-a"
+    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
+    assert len(rig.store.agents(SLUG)) == before[SLUG] + 1
+    assert len(rig.store.agents("other")) == before["other"]
+    assert capsys.readouterr().err == ""
 
 
 @pytest.mark.feature("hub-admission-expert-room-reserve")
@@ -2095,8 +2092,9 @@ def test_a_lineage_of_another_swarm_waiting_for_an_expert_also_holds_the_hive(
 ) -> None:
     _lineage_running(rig, monkeypatch, "other", "")
 
-    assert rig.admitter.admit(SLUG, ask()) == {"held": WAITING}
-    assert rig.store.claimant(SLUG, "t1") is None
+    admitted = rig.admitter.admit(SLUG, ask())
+    assert admitted is not None and admitted["hive"] == "hive-a"
+    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
 
 
 @pytest.mark.feature("hub-admission-expert-room-reserve")
@@ -2130,7 +2128,7 @@ def test_the_slot_kept_for_a_waiting_lineage_goes_to_its_successor_and_then_the_
 
     lineage = _lineage_running(rig, monkeypatch, SLUG, "")
 
-    assert rig.admitter.admit(SLUG, ask()) == {"held": WAITING}
+    assert rig.admitter._full("hive-a", 1) == ""
 
     seat = f"{lineage}@{SLUG}"
     successor = AgentRecord(

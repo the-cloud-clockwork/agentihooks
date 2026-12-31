@@ -197,7 +197,7 @@ def test_the_ranking_reactor_has_singleton_ownership() -> None:
 
 
 @pytest.mark.feature("hub-admission-swarm-max-agents")
-@pytest.mark.parametrize("blocked_by", ["", "capacity", "expert", "expert-spare"])
+@pytest.mark.parametrize("blocked_by", ["", "capacity", "expert", "expert-spare", "master", "slave"])
 def test_retiring_kept_handoff_ordering_preserves_capacity_and_class_priority(
     rig: SimpleNamespace, blocked_by: str
 ) -> None:
@@ -215,15 +215,18 @@ def test_retiring_kept_handoff_ordering_preserves_capacity_and_class_priority(
     if blocked_by == "capacity":
         rig.store.update(SLUG, max_agents=1)
         execution(rig, "eng", "working", "hive-b")
-    if blocked_by in ("expert", "expert-spare"):
-        if blocked_by == "expert":
+    if blocked_by in ("expert", "expert-spare", "master", "slave"):
+        if blocked_by != "expert-spare":
             rig.store.update(SLUG, max_agents=1)
         seat_priority.remember(
-            rig.store.redis, f"swarm:{SLUG}", seat_priority.Request("expert", "expert"), "expert awaiting a place"
+            rig.store.redis,
+            f"swarm:{SLUG}",
+            seat_priority.Request("first", "expert" if blocked_by.startswith("expert") else blocked_by),
+            "awaiting a place",
         )
     held = swarm_priority.hold(rig.store, SLUG, seat_priority.Request("worker", "eng"), 7_000, "t1")
-    if blocked_by == "expert":
-        assert "waiting expert" in held
+    if blocked_by in ("master", "slave"):
+        assert f"waiting {blocked_by}" in held
     elif blocked_by == "capacity":
         assert held == "1 of 1 agents in the swarm"
     else:
@@ -272,7 +275,10 @@ def test_a_handoff_waits_for_ordered_focused_work_after_the_class_decision(rig: 
     expert = seat_priority.Request("expert", "expert")
     assert swarm_priority.hold(rig.store, SLUG, expert, 7_000, "expert") == ""
     seat_priority.remember(rig.store.redis, f"swarm:{SLUG}", expert, "expert awaiting a place")
-    assert "waiting expert" in swarm_priority.hold(rig.store, SLUG, worker, 7_000, "t1")
+    assert swarm_priority.hold(rig.store, SLUG, worker, 7_000, "t1") == ""
+    master = seat_priority.Request("master", "master")
+    seat_priority.remember(rig.store.redis, f"swarm:{SLUG}", master, "master awaiting a place")
+    assert "waiting master" in swarm_priority.hold(rig.store, SLUG, worker, 7_000, "t1")
     rig.store.update(SLUG, max_agents=2)
     assert swarm_priority.hold(rig.store, SLUG, worker, 7_000, "t1") == ""
 

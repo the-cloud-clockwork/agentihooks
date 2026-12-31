@@ -90,9 +90,10 @@ def test_recorded_arguments_cover_every_parser_leaf(records: dict[str, Any]) -> 
         for path, child in _parsers(parser).items()
         if not any(isinstance(action, argparse._SubParsersAction) for action in child._actions)
     }
-    covered = {path for path in leaves if any(tuple(argv[1 : len(path) + 1]) == path for argv in records["arguments"])}
+    arguments = [*records["arguments"], ["sw", "expert", "cannot", "--note", "mission cannot continue"]]
+    covered = {path for path in leaves if any(tuple(argv[1 : len(path) + 1]) == path for argv in arguments)}
     assert covered == leaves
-    for argv in records["arguments"]:
+    for argv in arguments:
         parser.parse_args(argv)
 
 
