@@ -175,7 +175,12 @@ def get(store, slug: str, transfer: str) -> dict:
 
 
 def _change(
-    store: RedisStore, slug: str, transfer: str, change: Callable[[dict[str, Any]], None], seat: str = ""
+    store: RedisStore,
+    slug: str,
+    transfer: str,
+    change: Callable[[dict[str, Any]], None],
+    seat: str = "",
+    watched: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Writes the changed row, trying again on the row read fresh when any transfer of the swarm was written between.
     A row whose successor changed between two tries is another writer's and is refused at once."""
@@ -191,6 +196,8 @@ def _change(
                 pipe.watch(key)
                 if seat:
                     pipe.watch(store.seats.key(seat))
+                for watched_key in watched:
+                    pipe.watch(watched_key)
                 row = get(store, slug, transfer)
                 if attempt and row["successor"] != successor:
                     break
@@ -205,19 +212,48 @@ def _change(
     raise SwarmError("The transfer changed; retry the command")
 
 
+def _attachable(store: RedisStore, slug: str, row: dict[str, Any]) -> bool:
+    if row["continuity"]["state"] == "confirmed":
+        return False
+    if not row["successor"]:
+        return True
+    previous = next(iter(store.agents_named(slug, [row["successor"]])), None)
+    return (
+        previous is not None
+        and previous.state in ("ended", "finished")
+        and store.seats.occupant(row["seat"]).occupant != previous.name
+        and store.claimant(slug, row["task"]) != previous.name
+    )
+
+
 def attach(store: RedisStore, slug: str, agent: AgentRecord, seat: str = "") -> dict[str, Any] | None:
     if seat:
         found = latest_for_seat(store, slug, agent.task, seat)
     else:
-        found = next((row for row in _of_task(store, slug, agent.task) if not row["successor"]), None)
-    if found is None or found["successor"]:
+        found = next((row for row in _of_task(store, slug, agent.task) if _attachable(store, slug, row)), None)
+    if found is None or not _attachable(store, slug, found):
         return None
-    occupancy = store.seats.occupant(agent.seat)
 
     def change(row: dict[str, Any]) -> None:
-        row.update(successor=agent.name, seat=agent.seat, generation=occupancy.generation, attached_at=now_ms())
+        if row["successor"] != found["successor"] or not _attachable(store, slug, row):
+            raise SwarmError("The transfer changed; retry the command")
+        occupancy = store.seats.occupant(agent.seat)
+        row.update(
+            successor=agent.name,
+            seat=agent.seat,
+            generation=occupancy.generation,
+            attached_at=now_ms(),
+            binding={"state": "pending"},
+        )
 
-    return _change(store, slug, found["id"], change)
+    return _change(
+        store,
+        slug,
+        found["id"],
+        change,
+        agent.seat,
+        (store.key(slug, "agents"), store.key(slug, "claim", agent.task), store.seats.key(found["seat"])),
+    )
 
 
 def fresh(store: RedisStore, slug: str, transfer: str, at: int) -> dict[str, Any]:

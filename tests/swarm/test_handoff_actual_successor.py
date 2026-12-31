@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from typing import Any
 
@@ -5,7 +6,7 @@ import pytest
 
 from scripts.handoff import transfers
 from scripts.swarm import fresh_proof
-from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
 
 pytestmark = pytest.mark.feature("handoff-actual-successor")
 
@@ -77,3 +78,55 @@ def test_ended_unconfirmed_successor_rebinds_to_the_working_occupant(
     assert result["binding"]["state"] == "live"
     assert result["continuity"]["by"] == replacement.name
     assert result["continuity"]["state"] == "confirmed"
+
+
+@pytest.mark.feature("handoff-actual-successor")
+def test_fresh_check_rejects_a_missing_attachment(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks.handoff_actual_successor import holds
+
+    assert fresh_proof.CHECKS["handoff-actual-successor"] is holds
+    assert holds()
+    monkeypatch.setattr(transfers, "attach", lambda *args, **kwargs: None)
+    assert not holds()
+
+
+@pytest.mark.feature("handoff-actual-successor")
+@pytest.mark.parametrize("race", ["confirmed", "successor", "live", "seat", "task"])
+def test_rebinding_preserves_a_concurrent_confirmation_or_owner(
+    attached: tuple[RedisStore, AgentRecord, dict[str, Any]], monkeypatch: pytest.MonkeyPatch, race: str
+) -> None:
+    store, first, original = attached
+    store.put_agent("sw", replace(first, state="finished"))
+    replacement = replace(first, name=store.next_name("sw", "eng"))
+    store.put_agent("sw", replacement)
+    store.seats.occupy(first.seat, replacement.name, 4)
+    read = transfers.get
+    changed = False
+    other = store.next_name("sw", "eng")
+
+    def concurrent_read(store: RedisStore, slug: str, transfer: str) -> dict[str, Any]:
+        nonlocal changed
+        row = read(store, slug, transfer)
+        if not changed:
+            changed = True
+            if race in ("confirmed", "successor"):
+                current = {**row}
+                if race == "confirmed":
+                    current["continuity"] = {"state": "confirmed", "by": first.name}
+                else:
+                    current["successor"] = other
+                store.redis.hset(store.key(slug, "transfers"), transfer, json.dumps(current))
+            elif race == "live":
+                store.put_agent(slug, first)
+            elif race == "seat":
+                store.seats.occupy(first.seat, first.name, 5)
+            else:
+                assert store.claim(slug, first.task, first.name, 60000)
+        return row
+
+    monkeypatch.setattr(transfers, "get", concurrent_read)
+    with pytest.raises(SwarmError, match="The transfer changed; retry the command"):
+        transfers.attach(store, "sw", replacement)
+    kept = transfers.get(store, "sw", original["id"])
+    assert kept["successor"] == (other if race == "successor" else first.name)
+    assert kept["continuity"]["state"] == ("confirmed" if race == "confirmed" else "pending")
