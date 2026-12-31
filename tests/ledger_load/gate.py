@@ -379,7 +379,7 @@ def start_servers(
         folder,
         write_port,
         log,
-        argv=[sys.executable, "-m", "scripts.swarm_ledger.api_service", "--serve"],
+        argv=[sys.executable, "-m", "tests.ledger_load.write_profile", "--serve"],
         extra_env={"LEDGER_API_HOST": "127.0.0.1", "LEDGER_API_PORT": str(write_port)},
         cwd=str(ROOT),
     )
