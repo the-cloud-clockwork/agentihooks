@@ -94,11 +94,12 @@ def pipe_peer(path: Path, expected: str, *, writing: bool) -> bool | None:
 
 
 def stdio_clients(record: dict[str, Any], proc: Path) -> bool | None:
-    target, expected = record.get("identity"), record.get("stdio")
-    if not valid_identity(target) or not isinstance(expected, dict) or not hasattr(select, "poll"):
+    target = record.get("identity")
+    if not valid_identity(target) or not hasattr(select, "poll"):
         return None
     pid = target["pid"]
-    if identity(pid, proc) != target or stdio_identity(pid, proc) != expected:
+    expected = stdio_identity(pid, proc)
+    if expected is None or expected != record.get("stdio") or identity(pid, proc) != target:
         return None
     try:
         folder = proc / str(pid) / "fd"
