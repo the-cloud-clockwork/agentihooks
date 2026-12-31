@@ -431,6 +431,18 @@ def state_fields(name: str, value: bytes) -> tuple[Record, Record | None]:
     return fields, start
 
 
+def task_fields(task: Record, claim: Record | None) -> tuple[Record, bool]:
+    state = "done" if task.get("done") else task.get("state", "claimed")
+    fields = {"state": state, "owner": task.get("claimed_by", ""), "generation": task.get("claim_generation", 0)}
+    if claim is None or state == "done":
+        return fields, False
+    if not task or claim["generation"] > fields["generation"]:
+        return {**fields, **claim}, True
+    if claim["owner"] != fields["owner"]:
+        fields["former"] = claim
+    return fields, False
+
+
 def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Record], Record]:
     prefix = f"{PREFIX}:{swarm}:claim:"
     claims: dict[str, Record] = {}
@@ -448,22 +460,12 @@ def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Recor
     result: list[Any] = []
     for key in sorted(indexed.keys() | claims.keys()):
         task = indexed.get(key, {})
-        state = "done" if task.get("done") else task.get("state", "claimed")
-        fields = {"state": state, "owner": task.get("claimed_by", ""), "generation": task.get("claim_generation", 0)}
-        claim = claims.get(key)
-        if state == "done":
-            claim = None
-        if claim and key in indexed and claim["generation"] <= fields["generation"]:
-            if claim["owner"] != fields["owner"]:
-                fields["former"] = claim
-            claim = None
-        if claim:
-            fields.update(claim)
+        fields, claimed = task_fields(task, claims.get(key))
         if TIMESTAMPS.get():
             changes = (
                 [milliseconds(task.get("changed_ms", task.get("updated_at", task.get("updated_ms"))))] if task else []
             )
-            if claim:
+            if claimed:
                 changes.extend((redis.changed_ms(prefix + key), redis.changed_ms(prefix + key + ":generation")))
             fields["changed_ms"] = change_bound(*changes)
         result.append(work("task", swarm, key, fields))
