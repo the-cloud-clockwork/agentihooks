@@ -17,4 +17,5 @@ if [[ "$installed" == "$wanted" ]]; then
   echo "The brain package of the lock is installed"
   exit 0
 fi
+unset UV_CONSTRAINT
 bash .github/scripts/pypi-retry.sh "Install the brain package" -- uv pip install --python "$python" --no-deps --require-hashes -r "$lock"
