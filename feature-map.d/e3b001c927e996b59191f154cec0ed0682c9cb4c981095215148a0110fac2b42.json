@@ -1,0 +1,12 @@
+{
+  "id": "drill-task-one-claim-counter",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-drill-copy-keeps-task-change-time",
+  "behaviour": "A drill copy takes a task's owner, generation and time from the ledger, and from the store claim only when that claim is newer or the ledger holds no such task, so a task claimed between two copies never reads as lost.",
+  "seam": "scripts.drills.work_sources.redis_tasks and scripts.drills.work_compare.compare_snapshots",
+  "tests": [
+    "tests/drills/test_work_task_change_time.py::test_ledger_claim_wins_over_a_store_counter_that_trails_it",
+    "tests/drills/test_work_task_change_time.py::test_a_claim_new_in_the_store_is_never_a_lost_task",
+    "tests/drills/test_work_task_change_time.py::test_a_ledger_generation_that_goes_back_is_still_lost"
+  ]
+}

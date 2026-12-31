@@ -61,6 +61,25 @@ def test_summary_keeps_the_counts_names_lost_rows_and_counts_unproven_by_kind_an
                 "changed_ms": 7,
             }
         ],
+        "untimed_rows": [
+            {
+                "id": "five",
+                "kind": "inbox",
+                "swarm": "drill",
+                "key": "work-one",
+                "state": "working",
+                "name": "engineer-one",
+                "owner": "engineer-one",
+                "task": "task-one",
+                "task_generation": 4,
+                "execution": "execution-one",
+                "generation": 2,
+                "event": "offer-one",
+                "source": "redis",
+                "revision": 10,
+            },
+            {"swarm": "drill", "name": "engineer-one", "generation": 2, "kind": "duplicate"},
+        ],
     }
 
 
@@ -68,7 +87,7 @@ def test_summary_keeps_the_counts_names_lost_rows_and_counts_unproven_by_kind_an
 def test_summary_of_a_compare_without_observation_times_has_no_unproven_part() -> None:
     result = {name: [] for name in ("present", "settled", "reclaimed", "lost", "duplicates", "dead_grew")}
 
-    assert summary(result) == {**dict.fromkeys(result, 0), "unproven_reasons": {}, "lost_rows": []}
+    assert summary(result) == {**dict.fromkeys(result, 0), "unproven_reasons": {}, "lost_rows": [], "untimed_rows": []}
 
 
 @pytest.mark.feature("drill-compare-summary-names-rows")

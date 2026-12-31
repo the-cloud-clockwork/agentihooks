@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from scripts.drills import work_ledger, work_sources
-from scripts.drills.work_compare import compare_snapshots
+from scripts.drills.work_compare import compare_snapshots, summary
 from tests.drills.test_work_compare_contract import saved
 
 
@@ -145,3 +145,62 @@ def test_task_copy_keeps_source_time_and_unknown_claim_bounds(claim_time: int | 
     assert row["changed_ms"] == expected
     assert row["owner"] == "successor"
     assert row["generation"] == 3
+
+
+def claimed_copy(task: dict[str, Any], claim: tuple[str, str] | None, claim_time: int | None = 60) -> dict[str, Any]:
+    redis = MagicMock()
+    key = f"{work_sources.PREFIX}:drill:claim:old-task"
+    redis.scan_iter.return_value = iter([key] if claim else [])
+    redis.pipeline.return_value.__enter__.return_value.execute.return_value = list(claim or ())
+    redis.hgetall.return_value = {}
+    redis.changed_ms.return_value = claim_time
+    result = task_copy()
+    token = work_sources.TIMESTAMPS.set(True)
+    try:
+        result["work"], _ = work_sources.redis_tasks(redis, "drill", [{"id": "old-task", "changed_ms": 50, **task}])
+    finally:
+        work_sources.TIMESTAMPS.reset(token)
+    return result
+
+
+@pytest.mark.feature("drill-task-one-claim-counter")
+def test_ledger_claim_wins_over_a_store_counter_that_trails_it() -> None:
+    task = {"state": "claimed", "claimed_by": "engineer", "claim_generation": 7}
+    [row] = claimed_copy(task, ("engineer", "4"), None)["work"]
+    assert (row["owner"], row["generation"], row["changed_ms"]) == ("engineer", 7, 50)
+
+
+@pytest.mark.feature("drill-task-one-claim-counter")
+@pytest.mark.parametrize(
+    ("task", "verdict"),
+    [
+        ({"state": "open", "claimed_by": "", "claim_generation": 6}, "reclaimed"),
+        ({"state": "claimed", "claimed_by": "engineer", "claim_generation": 7}, "present"),
+    ],
+)
+def test_a_claim_new_in_the_store_is_never_a_lost_task(task: dict[str, Any], verdict: str) -> None:
+    before = claimed_copy(task, None)
+    after = claimed_copy({"state": "claimed", "claimed_by": "engineer", "claim_generation": 7}, ("engineer", "4"))
+    result = compare_snapshots(before, after)
+    assert result[verdict] == before["work"]
+    assert result["lost"] == result["unproven"] == []
+
+
+@pytest.mark.feature("drill-task-one-claim-counter")
+def test_a_ledger_generation_that_goes_back_is_still_lost() -> None:
+    before = claimed_copy({"state": "claimed", "claimed_by": "engineer", "claim_generation": 7}, ("engineer", "4"))
+    after = claimed_copy({"state": "claimed", "claimed_by": "former", "claim_generation": 5}, ("former", "3"))
+    assert compare_snapshots(before, after)["lost"] == before["work"]
+
+
+@pytest.mark.feature("drill-compare-summary-names-rows")
+def test_summary_names_an_untimed_task_with_its_second_reading() -> None:
+    before = task_copy()
+    after = copy.deepcopy(before)
+    after["work"][0].update(state="open", owner="", generation=1, input_prompt="private words")
+    before["work"].append({**before["work"][0], "id": "missing", "key": "missing", "input_prompt": "private words"})
+    report = summary(compare_snapshots(before, after))
+    assert report["untimed_rows"] == [
+        {**task_copy()["work"][0], "second": {"state": "open", "owner": "", "generation": 1}},
+        {**task_copy()["work"][0], "id": "missing", "key": "missing", "second": None},
+    ]

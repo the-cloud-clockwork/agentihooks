@@ -20,7 +20,7 @@ def test_registered_check_plays_the_summary_without_external_commands(monkeypatc
 
 
 @pytest.mark.feature("drill-compare-summary-names-rows")
-@pytest.mark.parametrize("broken", ["identities", "reasons", "flat", "payload", "counts", "exit"])
+@pytest.mark.parametrize("broken", ["identities", "reasons", "flat", "untimed", "payload", "counts", "exit"])
 def test_registered_check_rejects_an_incomplete_or_leaking_summary(
     monkeypatch: pytest.MonkeyPatch, broken: str
 ) -> None:
@@ -35,6 +35,8 @@ def test_registered_check_rejects_an_incomplete_or_leaking_summary(
             report.pop("unproven_reasons")
         elif broken == "flat":
             report["unproven_reasons"] = {"inbox": report["unproven"]}
+        elif broken == "untimed":
+            report.pop("untimed_rows")
         elif broken == "payload":
             report["lost_rows"][0]["input_prompt"] = "private payload"
         elif broken == "counts":
