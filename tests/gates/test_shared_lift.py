@@ -152,7 +152,8 @@ def test_a_cli_intent_lift_reaches_the_session_condition_on_each_hive(
         now += 1
         for home in homes:
             assert condition(home) == 0
-            assert Verdicts(SLUG, "intent", home).read(TASK)["reason"] == "fresh refusal"
+            record = Verdicts(SLUG, "intent", home).read(TASK)
+            assert record is not None and record["reason"] == "fresh refusal"
         assert not lift.task_lifted("another-swarm", TASK, "intent", hive_home)
         assert not lift.task_lifted(SLUG, "another-task", "intent", hive_home)
         assert not lift.task_lifted(SLUG, TASK, "subagents", hive_home)

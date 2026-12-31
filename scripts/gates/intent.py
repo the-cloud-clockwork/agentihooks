@@ -930,7 +930,7 @@ def _ruling_moved(record: dict[str, Any], task: dict[str, Any]) -> bool:
 
 def _covered(task: dict[str, Any], record: dict[str, Any] | None) -> dict[str, Any] | None:
     """Return the newest coverage ruling on ``task`` given on the plan fail in ``record``, or the one it holds."""
-    if not record or record["verdict"] != FAIL:
+    if not record or record["verdict"] not in (FAIL, UNCHECKED):
         return None
     held = (record.get("covered") or {}).get("id")
     given = [r for r in trace_plan.coverage_rulings(task) if r["id"] == held or r["at"] > record["at"]]
@@ -1005,10 +1005,10 @@ def _renew_standing(state: Verdicts, who: Who, record: dict[str, Any], task: dic
 
 def _standing(state: Verdicts, who: Who) -> dict[str, Any] | None:
     record: dict[str, Any] | None = state.read(who.task)
-    if not record or record["verdict"] != FAIL or not record.get("planned"):
+    if not record or record["verdict"] not in (FAIL, UNCHECKED) or not record.get("planned"):
         return record
     task = _standing_task(state.slug, who.task)
-    own = record if _same_holder(record, who.name, task) else None
+    own = record if record["verdict"] == UNCHECKED or _same_holder(record, who.name, task) else None
     record = plan_verdicts.newest(state, who.task, own) or record
     if record["verdict"] != FAIL:
         return record

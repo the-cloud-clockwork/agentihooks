@@ -250,7 +250,8 @@ def test_an_unanswered_rejudge_replaces_the_refusal_on_every_machine(
     assert json.loads(rig.client.get(key))["verdict"] == "unchecked"
     for where in (HIVE, WORKSTATION):
         assert rig.done(where)
-        assert Verdicts(SLUG, "intent").read(TASK)["verdict"] == "unchecked"
+        record = Verdicts(SLUG, "intent").read(TASK)
+        assert record is not None and record["verdict"] == "unchecked"
         assert rig.trace(where, ruling, at=NOW + 20) == "unchecked"
 
 
@@ -264,7 +265,8 @@ def test_a_fresh_answered_refusal_on_the_ruling_still_reaches_every_machine(
     assert [rig.done(WORKSTATION), rig.done(HIVE)] == [False, False]
     for where in (WORKSTATION, HIVE):
         rig.acting = where
-        assert Verdicts(SLUG, "intent").read(TASK)["reason"] == "fresh refusal"
+        record = Verdicts(SLUG, "intent").read(TASK)
+        assert record is not None and record["reason"] == "fresh refusal"
 
 
 @pytest.mark.feature("intent-ruling-every-machine")
