@@ -1,0 +1,10 @@
+{
+  "id": "connector-settings-runtime-hook",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t6-2",
+  "behaviour": "The module attribute hook required by connector settings is a Python runtime entry point; ordinary and nested unused functions remain dead code findings.",
+  "seam": "scripts.dead_code.hits on module functions",
+  "tests": [
+    "tests/test_dead_code.py::test_module_getattr_is_live_but_nested_and_ordinary_functions_still_grade"
+  ]
+}
