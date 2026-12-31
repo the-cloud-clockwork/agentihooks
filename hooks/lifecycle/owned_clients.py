@@ -49,32 +49,44 @@ def pipe_clients(pipes: set[str], pid: int, snap: Snapshot, proc: Path) -> bool:
     return False
 
 
-def tcp_clients(sockets: set[str], pid: int, proc: Path) -> bool | None:
+def tcp_clients(sockets: set[str], pid: int, proc: Path, serves: bool = True) -> bool | None:
     accounted: set[str] = set()
+    connected: set[str] = set()
+    listened: set[str] = set()
+    listens = False
     for family in ("tcp", "tcp6"):
         for line in (proc / str(pid) / "net" / family).read_text().splitlines()[1:]:
             fields = line.split()
             if len(fields) < 10:
                 return None
+            port = fields[1].rsplit(":", 1)[-1]
+            if fields[3] == "0A":
+                listened.add(port)
             if fields[9] in sockets:
                 accounted.add(fields[9])
-                if fields[3] != "0A":
-                    return True
+                if fields[3] == "0A":
+                    listens = True
+                else:
+                    connected.add(port)
+    if connected if serves else connected & listened:
+        return True
+    if listens and not serves:
+        return None
     return False if accounted == sockets else None
 
 
-def kernel_clients(pid: int, snap: Snapshot, proc: Path) -> bool | None:
+def kernel_clients(pid: int, snap: Snapshot, proc: Path, serves: bool = True) -> bool | None:
     try:
         links = {item.readlink().as_posix() for item in (proc / str(pid) / "fd").iterdir()}
         pipes = {link for link in links if link.startswith("pipe:[")}
         sockets = {link[8:-1] for link in links if link.startswith("socket:[")}
         if pipes:
             return True if pipe_clients(pipes, pid, snap, proc) else None
-        connected = tcp_clients(sockets, pid, proc) if sockets else False
+        connected = tcp_clients(sockets, pid, proc, serves) if sockets else False
         if connected is not None:
             return connected
         internal = internal_sockets(pid, sockets, proc)
-        return tcp_clients(sockets - internal, pid, proc) if internal else None
+        return tcp_clients(sockets - internal, pid, proc, serves) if internal else None
     except OSError:
         return None
 
@@ -132,10 +144,10 @@ def clients(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> b
         return None
     if record.get("client_mode") == "stdio":
         return stdio_clients(record, proc)
-    connected = kernel_clients(target["pid"], snap, proc)
+    policy = POLICIES[record["kind"]]
+    connected = kernel_clients(target["pid"], snap, proc, policy.server)
     if connected is not False:
         return connected
-    policy = POLICIES[record["kind"]]
     if not policy.server or record.get("client_mode") == "stateless-http":
         return False
     try:

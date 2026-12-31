@@ -18,6 +18,7 @@ from typing import Any, TextIO, cast
 from urllib.parse import urlsplit
 
 from hooks.compat import real_home
+from scripts import owned_launches
 from scripts.scheduler.core import Scheduler
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -585,14 +586,18 @@ def ensure_running(environ: Mapping[str, str] | None = None) -> bool:
             with store_lock(active):
                 pass
             with (runtime_dir(active) / "scheduler.log").open("ab") as log:
-                subprocess.Popen(
-                    _command("supervise"),
-                    cwd=Path(__file__).resolve().parents[2],
-                    env=_spawn_env(active),
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=log,
-                    start_new_session=True,
+                owned_launches.recorded(
+                    "scheduler-supervisor",
+                    lambda: subprocess.Popen(
+                        _command("supervise"),
+                        cwd=Path(__file__).resolve().parents[2],
+                        env=_spawn_env(active),
+                        stdin=subprocess.DEVNULL,
+                        stdout=log,
+                        stderr=log,
+                        start_new_session=True,
+                    ),
+                    runtime_dir(active),
                 )
         return True
     except AlreadyRunning:

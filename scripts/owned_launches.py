@@ -4,7 +4,10 @@ import json
 import math
 import os
 import stat
+import subprocess
+import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypedDict, TypeGuard, cast
@@ -107,7 +110,7 @@ POLICIES = {
         "kill verified container",
     ),
     "scheduler-supervisor": Policy(
-        "process", "machine service", "unit or store ownership and consumers", 60, 30, "TERM", "KILL", True
+        "process", "machine service", "unit or store ownership and consumers", 60, 30, "TERM", "KILL"
     ),
     "bounded-child": Policy(
         "process",
@@ -335,6 +338,25 @@ def claim_process(
                     raise ValueError("launch ticket stdio identity differs")
                 record["stdio"] = endpoints
         atomic(path, record)
+
+
+def recorded(kind: str, start: Callable[[], subprocess.Popen[bytes]], owner_directory: Path) -> subprocess.Popen[bytes]:
+    """Start a machine service with its launch record; the service starts though the record cannot be written."""
+    home, record_id, failure = Path(), "", ""
+    try:
+        home = state_home().resolve()
+        record_id = prepare_process(kind, owner_directory=owner_directory, home=home)
+    except (OSError, ValueError) as exc:
+        failure = str(exc)
+    child = start()
+    if record_id:
+        try:
+            claim_process(record_id, child.pid, home=home)
+        except (OSError, ValueError) as exc:
+            failure = str(exc)
+    if failure:
+        print(f"{kind} started without an ownership record: {failure}", file=sys.stderr)
+    return child
 
 
 def claim_environment(
