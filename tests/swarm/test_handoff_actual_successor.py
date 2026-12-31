@@ -26,6 +26,7 @@ def attached() -> tuple[RedisStore, AgentRecord, dict[str, Any]]:
     return store, first, result
 
 
+@pytest.mark.feature("handoff-actual-successor")
 @pytest.mark.parametrize("scoped", [False, True])
 @pytest.mark.parametrize("protection", ["live", "confirmed", "seat", "task", "missing"])
 def test_attachment_preserves_a_successor_without_proven_release(
@@ -49,6 +50,7 @@ def test_attachment_preserves_a_successor_without_proven_release(
     assert transfers.get(store, "sw", original["id"]) == original
 
 
+@pytest.mark.feature("handoff-actual-successor")
 @pytest.mark.parametrize("scoped", [False, True])
 @pytest.mark.parametrize("same_seat", [False, True])
 @pytest.mark.parametrize("state", ["ended", "finished"])
