@@ -10,6 +10,7 @@ from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING
 
+from scripts import owned_launches
 from scripts.swarm import snapshot, snapshot_job
 from scripts.swarm.store import RedisStore, connect
 
@@ -42,12 +43,14 @@ def spawn(slug):
     log = log_path(slug)
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as errors:
-        subprocess.Popen(
-            [sys.executable, "-m", "scripts.swarm.refresh_job", slug],
-            stdin=subprocess.DEVNULL,
-            stdout=errors,
-            stderr=errors,
-            start_new_session=True,
+        owned_launches.job(
+            lambda: subprocess.Popen(
+                [sys.executable, "-m", "scripts.swarm.refresh_job", slug],
+                stdin=subprocess.DEVNULL,
+                stdout=errors,
+                stderr=errors,
+                start_new_session=True,
+            )
         )
 
 

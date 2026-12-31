@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from hooks.context.account_sessions import CODEX_TOKEN_PREFIX, TOKEN_PREFIX
-from scripts import aicode_tokens, openbao_kv
+from scripts import aicode_tokens, openbao_kv, owned_launches
 from scripts import master_claude_login as login
 from scripts.herdr_host import CLEAR_INPUT
 from scripts.quick import member, paths, registry
@@ -190,14 +190,18 @@ class Rig:
         """Start a server of this computer in a session of its own, its output in the folder."""
         with (self.folder / f"{name}.log").open("ab") as log:
             self.started.append(
-                subprocess.Popen(
-                    command,
-                    env=dict(self.environ if environ is None else environ),
-                    cwd=self.folder / "project",
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=log,
-                    start_new_session=True,
+                owned_launches.recorded(
+                    "proof-server",
+                    lambda: subprocess.Popen(
+                        command,
+                        env=dict(self.environ if environ is None else environ),
+                        cwd=self.folder / "project",
+                        stdin=subprocess.DEVNULL,
+                        stdout=log,
+                        stderr=log,
+                        start_new_session=True,
+                    ),
+                    owner_pid=os.getpid(),
                 )
             )
 
@@ -852,5 +856,7 @@ def after_update(redis: Any, now: float) -> bool:
     log.parent.mkdir(parents=True, exist_ok=True)
     argv = [sys.executable, "-P", "-m", "scripts.install", "swarm", running[0], "seat-words-smoke"]
     with log.open("ab") as out:
-        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
+        owned_launches.job(
+            lambda: subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
+        )
     return True

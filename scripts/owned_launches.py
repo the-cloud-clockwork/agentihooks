@@ -5,10 +5,9 @@ import json
 import math
 import os
 import stat
-import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple, TypedDict, TypeGuard, TypeVar, cast
@@ -16,7 +15,8 @@ from uuid import uuid4
 
 from scripts.platform_compat import account_home, file_lock
 
-Child = TypeVar("Child", bound="subprocess.Popen[Any]")
+Child = TypeVar("Child")
+JOB_SECONDS = 6 * 3600
 
 
 class ProcessIdentity(TypedDict):
@@ -349,9 +349,9 @@ class Ticket(NamedTuple):
     record_id: str = ""
     home: Path = Path()
 
-    def finish(self, child: subprocess.Popen[Any]) -> None:
+    def finish(self, child: object) -> None:
         """Remove the launch record of a reaped child; a child that may still run keeps it."""
-        if self.record_id and child.returncode is not None:
+        if self.record_id and getattr(child, "returncode", None) is not None:
             with contextlib.suppress(OSError, ValueError):
                 record_path(self.home, self.record_id).unlink(missing_ok=True)
 
@@ -381,9 +381,10 @@ def started(
     except (OSError, ValueError) as exc:
         failure = str(exc)
     child = start()
-    if ticket.record_id:
+    pid = getattr(child, "pid", None)
+    if ticket.record_id and type(pid) is int:
         try:
-            claim_process(ticket.record_id, child.pid, home=ticket.home)
+            claim_process(ticket.record_id, pid, home=ticket.home)
         except (OSError, ValueError) as exc:
             failure = str(exc)
     if failure:
@@ -400,6 +401,33 @@ def recorded(
     seconds: int | None = None,
 ) -> Child:
     return started(kind, start, owner_directory, owner_pid=owner_pid, seconds=seconds)[0]
+
+
+def job(start: Callable[[], Child], seconds: int = JOB_SECONDS) -> Child:
+    """Start a detached job owned by its time limit. The records of ended jobs go first: a service pod has no sweep."""
+    with contextlib.suppress(OSError, ValueError):
+        _drop_ended(state_home().resolve(), "bounded-child")
+    return recorded("bounded-child", start, seconds=seconds)
+
+
+def _drop_ended(home: Path, kind: str, proc: Path = Path("/proc")) -> None:
+    for record in read_records(home):
+        target = record.get("identity")
+        if record.get("kind") != kind or not valid_identity(target):
+            continue
+        current = identity(target["pid"], proc)
+        if current != target and (current is not None or not (proc / str(target["pid"])).exists()):
+            record_path(home, record["id"]).unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def waited(start: Callable[[], Child]) -> Generator[Child]:
+    """Start a child this process waits for and owns; its record goes once the child is reaped."""
+    child, ticket = started("bounded-child", start, owner_pid=os.getpid())
+    try:
+        yield child
+    finally:
+        ticket.finish(child)
 
 
 def claim_environment(

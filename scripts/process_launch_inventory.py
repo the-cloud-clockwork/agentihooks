@@ -27,6 +27,17 @@ ASYNC = {
     "concurrent.futures.ProcessPoolExecutor",
 }
 SYNC = {"subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output"}
+RECORDERS = ("scripts.owned_exec.", "scripts.owned_launches.", "hooks.lifecycle.owned_records.")
+MEASURED = "the mutation run ends the whole process group before it returns, inside a CI job that ends with its pod"
+SERVED = "the ledger server sweep of hooks.lifecycle.ledger_servers ends it by its own record"
+SMOKED = "the smoke runs without the package and ends every session it opened when it ends"
+COVERED = {
+    "scripts/claude_slot_smoke.py:World.run:subprocess.Popen:1": SMOKED,
+    "scripts/ci_mutation/runner.py:measure_process:subprocess.Popen:1": MEASURED,
+    "scripts/swarm_ledger/ledger_hook.py:serve_ledgers:subprocess.Popen:1": SERVED,
+    "scripts/swarm_ledger/ledger_server.py:start_server:subprocess.Popen:1": SERVED,
+    "scripts/swarm_ledger/server_handoff.py:spawn:subprocess.Popen:1": SERVED,
+}
 DELEGATED = {
     ("scripts/codex_session/attach.py", "attach", "run"),
     ("scripts/herdr_host.py", "open_pane", "_cli"),
@@ -38,6 +49,7 @@ DELEGATED = {
 class Launch:
     key: str
     bounded: bool
+    unrecorded: bool = False
 
 
 class Starts(ast.NodeVisitor):
@@ -47,6 +59,7 @@ class Starts(ast.NodeVisitor):
         self.stack: list[str] = []
         self.counts: Counter[str] = Counter()
         self.sites: list[Launch] = []
+        self.recording = False
 
     def qualified(self, node: ast.AST) -> str:
         if isinstance(node, ast.Name):
@@ -83,7 +96,9 @@ class Starts(ast.NodeVisitor):
                 operation = self.qualified(default)
                 if operation in ASYNC | SYNC:
                     self.aliases[argument.arg] = operation
+        recording, self.recording = self.recording, self.recording or self.records(node)
         self.generic_visit(node)
+        self.recording = recording
         self.stack.pop()
         self.aliases = aliases
 
@@ -113,8 +128,18 @@ class Starts(ast.NodeVisitor):
         if operation in ASYNC | SYNC or injected or delegated or sdk:
             prefix = f"{self.path}:{function}:{operation}"
             self.counts[prefix] += 1
-            self.sites.append(Launch(f"{prefix}:{self.counts[prefix]}", operation in SYNC))
+            detached = any(
+                word.arg == "start_new_session" and isinstance(word.value, ast.Constant) and word.value.value is True
+                for word in node.keywords
+            )
+            self.sites.append(
+                Launch(f"{prefix}:{self.counts[prefix]}", operation in SYNC, detached and not self.recording)
+            )
         self.generic_visit(node)
+
+    def records(self, node: ast.AST) -> bool:
+        calls = (self.qualified(item.func) for item in ast.walk(node) if isinstance(item, ast.Call))
+        return any(call.startswith(RECORDERS) for call in calls)
 
 
 def shell_starts(path: Path, name: str) -> list[Launch]:
@@ -178,6 +203,8 @@ def check(root: Path, entries: dict[str, str]) -> list[str]:
             errors.append(f"unlisted launch: {site.key}")
         elif kind not in POLICIES:
             errors.append(f"unknown kind {kind}: {site.key}")
+        elif site.unrecorded and not POLICIES[kind].protected and site.key not in COVERED:
+            errors.append(f"detached launch without a record: {site.key}")
     errors.extend(f"stale launch: {key}" for key in sorted(entries.keys() - {site.key for site in sites}))
     return errors
 

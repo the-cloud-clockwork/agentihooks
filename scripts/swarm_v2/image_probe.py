@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from scripts import owned_launches
 from scripts.swarm_v2 import filesystem
 from scripts.swarm_v2.worker_home import Request, bootstrap
 
@@ -76,15 +77,18 @@ def herdr(execution: filesystem.Execution, environ: dict) -> dict:
     )
     Path(environ["HOME"]).mkdir(mode=0o700)
     devnull = subprocess.DEVNULL
-    server = subprocess.Popen(
-        HERDR_SERVER, env=environ, stdin=devnull, stdout=devnull, stderr=devnull, start_new_session=True
+    launched = owned_launches.waited(
+        lambda: subprocess.Popen(
+            HERDR_SERVER, env=environ, stdin=devnull, stdout=devnull, stderr=devnull, start_new_session=True
+        )
     )
-    try:
-        status = server_status(environ)
-        schema = parsed(run(HERDR_SCHEMA, environ, COMMAND_SECONDS).stdout)
-    finally:
-        server.terminate()
-        server.wait(timeout=STOP_SECONDS)
+    with launched as server:
+        try:
+            status = server_status(environ)
+            schema = parsed(run(HERDR_SCHEMA, environ, COMMAND_SECONDS).stdout)
+        finally:
+            server.terminate()
+            server.wait(timeout=STOP_SECONDS)
     found = {"protocol": schema.get("protocol"), "methods": methods(schema)}
     return {"version": version(HERDR_SERVER[0], environ), "status": status, "schema": found}
 

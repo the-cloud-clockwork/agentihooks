@@ -6,6 +6,8 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from scripts import owned_launches
+
 if TYPE_CHECKING:
     from scripts.events.bus import StateStore
 
@@ -154,12 +156,14 @@ def tick(event: dict, delivery_id: str, state: "StateStore") -> None:
     script = json.loads(event["payload"])["script"]
     limit = ["timeout", str(EVERY * 2)] if shutil.which("timeout") else []
     try:
-        subprocess.Popen(
-            [*limit, script],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
+        owned_launches.job(
+            lambda: subprocess.Popen(
+                [*limit, script],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
         )
     except OSError as error:
         from hooks.common import log

@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from scripts import owned_launches
 from scripts.master_login_chain import BUDGET
 from scripts.swarm import master_fallback, master_start
 from scripts.swarm.runtime import SWARM_HOME, HerdrRuntime, deferring
@@ -75,13 +76,15 @@ def start(slug: str, config: Any, store: Any, runtime: Any, at: int, forced: boo
     try:
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("ab") as output:
-            child = subprocess.Popen(
-                [sys.executable, "-P", "-m", MODULE, slug, token],
-                stdin=subprocess.DEVNULL,
-                stdout=output,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-                env=master_fallback.launch_env(os.environ),
+            child = owned_launches.job(
+                lambda: subprocess.Popen(
+                    [sys.executable, "-P", "-m", MODULE, slug, token],
+                    stdin=subprocess.DEVNULL,
+                    stdout=output,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                    env=master_fallback.launch_env(os.environ),
+                )
             )
     except OSError:
         release(store, slug, reservation)

@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from scripts import owned_launches
 from scripts.inbox.store import connect
 from scripts.swarm import workflow_runner
 
@@ -24,15 +25,17 @@ def start(job: Mapping[str, Any]) -> bool:
         payload = folder / "workflow-task.json"
         payload.write_text(json.dumps({"task": job["task"], "repo": job["repo"]}))
         with (folder / "workflow-job.log").open("ab") as log:
-            subprocess.Popen(
-                [sys.executable, "-m", "scripts.swarm.workflow_job", str(lock.fileno()), str(payload)],
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=log,
-                cwd=Path(__file__).resolve().parents[2],
-                start_new_session=True,
-                shell=False,
-                pass_fds=(lock.fileno(),),
+            owned_launches.job(
+                lambda: subprocess.Popen(
+                    [sys.executable, "-m", "scripts.swarm.workflow_job", str(lock.fileno()), str(payload)],
+                    stdin=subprocess.DEVNULL,
+                    stdout=log,
+                    stderr=log,
+                    cwd=Path(__file__).resolve().parents[2],
+                    start_new_session=True,
+                    shell=False,
+                    pass_fds=(lock.fileno(),),
+                )
             )
     return True
 

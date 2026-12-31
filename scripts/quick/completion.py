@@ -11,6 +11,7 @@ from pathlib import Path
 from subprocess import DEVNULL, Popen
 from typing import Any
 
+from scripts import owned_launches
 from scripts.quick import paths, registry, room
 from scripts.quick.layout import MASTER
 from scripts.swarm import limits
@@ -177,13 +178,15 @@ def start(folder: Path, environ: Mapping[str, str], now: float) -> str:
     if now - float(paths.read_text(stamp) or 0) < EVERY_S - SLACK_S:
         return "waiting"
     stamp.write_text(str(now))
-    Popen(
-        [sys.executable, "-m", "scripts.quick.cli", "review", "--folder", str(folder)],
-        cwd=folder,
-        env=dict(environ),
-        stdin=DEVNULL,
-        stdout=DEVNULL,
-        stderr=DEVNULL,
-        start_new_session=True,
+    owned_launches.job(
+        lambda: Popen(
+            [sys.executable, "-m", "scripts.quick.cli", "review", "--folder", str(folder)],
+            cwd=folder,
+            env=dict(environ),
+            stdin=DEVNULL,
+            stdout=DEVNULL,
+            stderr=DEVNULL,
+            start_new_session=True,
+        )
     )
     return "started"

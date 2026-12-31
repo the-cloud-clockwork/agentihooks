@@ -14,6 +14,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from scripts import owned_launches
 from scripts.scheduler.core import Scheduler
 from scripts.scheduler.service import AlreadyRunning, machine_lock, runtime_dir
 from scripts.swarm import tick_stop
@@ -74,13 +75,15 @@ def fire(event: dict, delivery_id: str, state: "StateStore") -> None:
     directory = runtime_dir()
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / "swarm-tick.log").open("ab") as log:
-        subprocess.Popen(
-            [sys.executable, "-m", "scripts.swarm.scheduled_tick"],
-            cwd=ROOT,
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=log,
-            start_new_session=True,
+        owned_launches.job(
+            lambda: subprocess.Popen(
+                [sys.executable, "-m", "scripts.swarm.scheduled_tick"],
+                cwd=ROOT,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+                start_new_session=True,
+            )
         )
 
 
@@ -247,8 +250,11 @@ def main(popen: Callable[..., Tick] = subprocess.Popen, record: bool = True) -> 
             progress, started = str(runtime_dir() / PROGRESS), time.time()
             env = {**environment(os.environ), HELD_FD: str(fd), tick_stop.PROGRESS_ENV: progress}
             tick_stop.progressed(env)
-            tick = popen(command(timer.entry_point()), env=env, pass_fds=(fd,), start_new_session=True)
-            code = _finish(tick, idle=lambda: tick_stop.idle_s(progress, started, time.time()))
+            launched = owned_launches.waited(
+                lambda: popen(command(timer.entry_point()), env=env, pass_fds=(fd,), start_new_session=True)
+            )
+            with launched as tick:
+                code = _finish(tick, idle=lambda: tick_stop.idle_s(progress, started, time.time()))
     except AlreadyRunning:
         return 0
     if record:

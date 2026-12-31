@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from hooks.memory.archive import ObjectStore
+from scripts import owned_launches
 from scripts.events.bus import StateStore
 from scripts.events.config import credentials_from
 from scripts.scheduler.core import OPEN, Scheduler
@@ -103,10 +104,12 @@ def ensure(scheduler: Scheduler, *, now: float | None = None) -> str | None:
 
 
 def fire(event: dict[str, Any], delivery_id: str, state: StateStore) -> None:
-    subprocess.Popen(
-        [sys.executable, "-m", "scripts.drills.scheduled_backup", str(event["scheduled_at"])],
-        stdin=subprocess.DEVNULL,
-        start_new_session=True,
+    owned_launches.job(
+        lambda: subprocess.Popen(
+            [sys.executable, "-m", "scripts.drills.scheduled_backup", str(event["scheduled_at"])],
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
     )
 
 

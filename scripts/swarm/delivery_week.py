@@ -21,6 +21,7 @@ from itertools import compress
 from pathlib import Path
 from typing import Any
 
+from scripts import owned_launches
 from scripts.ci_gate_dispatch import SHORT_RUN
 from scripts.swarm import merge_path
 from scripts.swarm.store import ROOT, SwarmError
@@ -406,13 +407,21 @@ def _spawn(repo: str) -> None:
     log = Path.home() / ".agentihooks" / "logs" / "delivery-week.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as errors:
-        subprocess.Popen(
-            [sys.executable, "-m", "scripts.swarm.delivery_week", "finalize", *(["--repo-dir", repo] if repo else [])],
-            stdin=subprocess.DEVNULL,
-            stdout=errors,
-            stderr=errors,
-            start_new_session=True,
-            cwd=str(Path(__file__).resolve().parents[2]),
+        owned_launches.job(
+            lambda: subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "scripts.swarm.delivery_week",
+                    "finalize",
+                    *(["--repo-dir", repo] if repo else []),
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=errors,
+                stderr=errors,
+                start_new_session=True,
+                cwd=str(Path(__file__).resolve().parents[2]),
+            )
         )
 
 

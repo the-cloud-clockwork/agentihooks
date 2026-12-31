@@ -6,6 +6,7 @@ import sys
 import time
 import uuid
 
+from scripts import owned_launches
 from scripts.swarm import snapshot
 from scripts.swarm.store import RedisStore, connect
 
@@ -28,12 +29,14 @@ def spawn(slug):
     log = log_path(slug)
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as errors:
-        subprocess.Popen(
-            [sys.executable, "-m", "scripts.swarm.snapshot_job", slug],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=errors,
-            start_new_session=True,
+        owned_launches.job(
+            lambda: subprocess.Popen(
+                [sys.executable, "-m", "scripts.swarm.snapshot_job", slug],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=errors,
+                start_new_session=True,
+            )
         )
 
 

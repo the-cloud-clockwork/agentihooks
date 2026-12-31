@@ -105,7 +105,7 @@
   "scripts/quick/launch.py:start_all:subprocess.Popen:1": "agent",
   "scripts/quick/recipe.py:run_program:subprocess.Popen:1": "bounded-child",
   "scripts/quick/recovery.py:detach:subprocess.Popen:1": "bounded-child",
-  "scripts/reinstall_snapshot.py:_start_daemon:subprocess.Popen:1": "tool-server",
+  "scripts/reinstall_snapshot.py:_start_daemon:subprocess.Popen:1": "bounded-child",
   "scripts/routing/login_clock.py:start:subprocess.Popen:1": "operator-session",
   "scripts/routing/login_schedule.py:fire:subprocess.Popen:1": "operator-session",
   "scripts/routing/native_login.py:_run:subprocess.Popen:1": "operator-session",
