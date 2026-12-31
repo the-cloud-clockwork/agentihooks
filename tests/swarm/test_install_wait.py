@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import json
 import subprocess
+from argparse import Namespace
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
@@ -13,6 +13,7 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm import idle, waits
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
 from tests.store_double import StoreDouble
+from tests.swarm.client_class import client_class
 
 pytestmark = pytest.mark.feature("install-ends-task-wait")
 COMMIT = "a" * 40
@@ -52,7 +53,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> tuple[RedisStore, Mock]:
 
     ledger.update_task.side_effect = write
     monkeypatch.setattr("scripts.swarm.store.connect", lambda: store)
-    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", lambda **kwargs: ledger)
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
     return store, ledger
 
 
@@ -71,7 +72,7 @@ def end(store: RedisStore) -> list[str]:
     return waits.end_pass(
         store,
         "sw",
-        {"t1": {"id": "t1", "state": "claimed", "fresh_check": "still-needed"}},
+        {"t1": {"id": "t1", "state": "claimed", "fresh_check": "still-needed"}, "other": {"state": "open"}},
         InboxStore(store.redis),
         lambda _: None,
         1798678810000,
@@ -190,7 +191,9 @@ def test_receipt_for_a_replaced_wait_never_resolves_the_replacement(monkeypatch:
     ledger.update_task.side_effect = write
     install_wait.publish(receipt(), [Path("/repo")])
     assert end(store) == []
-    assert idle.wait(store.redis, "sw", NAME)["on"]["kind"] == "task"
+    replacement = idle.wait(store.redis, "sw", NAME)
+    assert replacement is not None
+    assert replacement["on"]["kind"] == "task"
 
 
 @pytest.mark.feature("install-ends-task-wait")
@@ -201,7 +204,7 @@ def test_wait_command_registers_its_exact_declared_wait(monkeypatch: pytest.Monk
     monkeypatch.setattr(cli, "_me", lambda store, args: store.agents("sw")[0])
     monkeypatch.setattr(cli, "now_ms", lambda: 1798678799000)
     monkeypatch.setattr(install_wait, "contains", lambda repo, commit, revision: True)
-    args = SimpleNamespace(slug="sw", final=False, inbox=False, on=[["install", TARGET]], minutes=None, reason="")
+    args = Namespace(slug="sw", final=False, inbox=False, on=[["install", TARGET]], minutes=None, reason="")
     cli.cmd_wait(store, args)
     assert end(store) == []
     install_wait.publish(receipt(), [Path("/repo")])

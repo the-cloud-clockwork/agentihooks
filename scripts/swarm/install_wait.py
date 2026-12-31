@@ -5,7 +5,7 @@ import json
 import re
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,7 +23,7 @@ class Measurement:
         self.missing = ["init.seconds", "swarm_terminal.seconds", "rules_refresh.seconds"]
 
     @contextmanager
-    def step(self, name: str) -> Iterator[None]:
+    def step(self, name: str) -> Generator[None]:
         try:
             started = time.perf_counter()
         except Exception:
@@ -158,7 +158,7 @@ def _record_task(ledger: Any, slug: str, task_id: str, record: dict[str, Any]) -
 
 
 def publish(record: dict[str, Any], repos: list[Path], history: Path | None = None) -> None:
-    from scripts.swarm import idle, store
+    from scripts.swarm import hash_pages, idle, store
     from scripts.swarm.ledger_client import LedgerClient
 
     records = _receipts(record, history)
@@ -169,7 +169,7 @@ def publish(record: dict[str, Any], repos: list[Path], history: Path | None = No
         ledger = LedgerClient(service=True)
         for slug in shared.slugs():
             key = _key(slug, "waiting")
-            for token, raw in shared.redis.hgetall(key).items():
+            for token, raw in hash_pages.fields(shared.redis, key).items():
                 try:
                     request = json.loads(raw)
                     held, name = request["wait"], request["name"]

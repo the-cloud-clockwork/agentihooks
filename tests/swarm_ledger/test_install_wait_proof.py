@@ -54,7 +54,9 @@ def test_install_receipt_passes_the_real_ledger_writer_and_preserves_existing_pr
             fields={"proof": {"output": "Earlier output", "feature": "slave-owned-reading"}},
         ),
     )
-    assert status == 200 and not state.get("rejected")
+    assert status == 200
+    assert isinstance(state, dict)
+    assert not state.get("rejected")
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig(slug=SLUG, repo="https://github.com/example/project", max_eng=1, max_ci=1))
     store.put_agent(SLUG, AgentRecord(name=WORKER, lane="eng", task=task_id))
@@ -65,6 +67,7 @@ def test_install_receipt_passes_the_real_ledger_writer_and_preserves_existing_pr
     install_wait.publish(receipt(), [Path("/repo")])
     client = LedgerClient(service=True)
     task = client.task(SLUG, task_id)
+    assert task is not None
     assert task["proof"]["feature"] == "slave-owned-reading"
     assert task["proof"]["output"].startswith("Earlier output\n\nHourly install completion\n")
     assert json.loads(task["proof"]["output"].split("Hourly install completion\n", 1)[1]) == receipt()
