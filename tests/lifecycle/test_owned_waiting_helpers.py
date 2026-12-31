@@ -172,8 +172,10 @@ def test_real_waited_helper_claims_before_its_payload_and_keeps_stdin_and_cwd(
     monkeypatch.setattr(config, "CONDITIONS_TIMEOUT_SEC", 30)
     script = tmp_path / "probe.py"
     script.write_text(
-        "import json, os, sys\n"
-        "print(json.dumps({'pid': os.getpid(), 'cwd': os.getcwd(), 'payload': json.load(sys.stdin)}))\n"
+        "import json, os, pathlib, sys\n"
+        "payload = json.load(sys.stdin)\n"
+        f"rows = [json.loads(p.read_text()) for p in pathlib.Path({str(registry)!r}).glob('owned-launches/*.json')]\n"
+        "print(json.dumps({'pid': os.getpid(), 'cwd': os.getcwd(), 'payload': payload, 'records': rows}))\n"
     )
     if name == "condition":
         entry = {"file": "probe.py", "path": str(script), "ext": ".py", "source": "proof"}
@@ -186,7 +188,7 @@ def test_real_waited_helper_claims_before_its_payload_and_keeps_stdin_and_cwd(
         observed = scripts._execute(script, "text", "path", "Read")
         assert isinstance(observed, dict)
         assert observed["payload"] == {"text": "text", "path": "path", "tool": "Read"}
-    [record] = owned_launches.read_records(registry)
+    [record] = observed["records"]
     assert record["identity"]["pid"] == observed["pid"]
     assert record["owner"] == owned_launches.identity(os.getpid(), Path("/proc"))
     assert record["phase"] == "running" and "client_mode" not in record
