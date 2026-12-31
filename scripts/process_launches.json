@@ -24,6 +24,7 @@
   "scripts/claude_slot_smoke.py:World.run:subprocess.Popen:1": "proof-server",
   "scripts/codex_session/attach.py:attach:run:1": "codex-attach",
   "scripts/codex_session/attach.py:spawn_viewer:subprocess.Popen:1": "codex-attach",
+  "scripts/codex_session/attach.py:watched:popen:1": "codex-attach",
   "scripts/codex_session/serve.py:main:subprocess.Popen:1": "codex-inbox",
   "scripts/codex_session/supervisor.py:spawn.start:deps.popen:1": "codex-app-server",
   "scripts/codex_sessions.py:thread_ids:subprocess.Popen:1": "bounded-child",
