@@ -3,9 +3,12 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+from email.parser import BytesParser
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
+from packaging.requirements import Requirement
 
 
 @pytest.fixture(scope="module")
@@ -49,7 +52,25 @@ def test_pane_probe_is_carried_by_tool_and_image_installations(
         "UV_CACHE_DIR": str(tmp_path / "uv-cache"),
     }
     if installation == "tool":
-        argv = ["uv", "tool", "install", "--python", sys.executable, f"{probe_wheel}[all]"]
+        environ.pop("PYTHONPATH", None)
+        with ZipFile(probe_wheel) as wheel:
+            metadata = BytesParser().parsebytes(
+                wheel.read(next(name for name in wheel.namelist() if name.endswith(".dist-info/METADATA")))
+            )
+        excluded = tmp_path / "probe-dependencies.txt"
+        excluded.write_text(
+            "".join(f"{Requirement(str(requirement)).name}\n" for requirement in metadata.get_all("Requires-Dist", []))
+        )
+        argv = [
+            "uv",
+            "tool",
+            "install",
+            "--python",
+            sys.executable,
+            "--excludes",
+            str(excluded),
+            f"{probe_wheel}[all]",
+        ]
         command = tmp_path / "bin" / "agentihooks-pane-probe"
     else:
         prefix = tmp_path / "package"
