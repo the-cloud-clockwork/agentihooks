@@ -16,7 +16,8 @@ def holds() -> bool:
     now = records.now_ms()
     who = naming.build("engineer", "a1b2c3", 9)
     identity = {"AGENTIHOOKS_AGENT_NAME": who, "AGENTIHOOKS_SWARM": "", "AGENTIHOOKS_SWARM_TASK": ""}
-    branch = naming.worktree(identity)
+    names = cast(Any, naming)
+    branch = names.worktree(identity)
     repository = panic.REPOS[0]
     stop = landing_stop.Stop((repository,), now, now + 60_000, "isolated command check", who, ())
     landing_stop.start(redis, stop)

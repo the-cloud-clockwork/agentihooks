@@ -38,6 +38,8 @@ SAFE_PUSH_OPTIONS = frozenset(
         "--no-thin",
         "--delete",
         "-d",
+        "-o",
+        "--push-option",
     }
 )
 PROTECTED = frozenset({"dev", "main", "master"})
@@ -60,10 +62,9 @@ def _configured(command: str) -> bool:
 
 
 def _own_push(path: Path, args: list[str]) -> bool:
-    from scripts.swarm import naming
-
+    naming: Any = import_module("scripts.swarm.naming")
     one_push: Any = import_module("scripts.gates.one_push")
-    if any(word.startswith("-") and word not in SAFE_PUSH_OPTIONS for word in args):
+    if any(word.startswith("-") and word.partition("=")[0] not in SAFE_PUSH_OPTIONS for word in args):
         return False
     current = one_push.git(path, "branch", "--show-current").stdout.strip()
     if (
@@ -115,15 +116,30 @@ def _repositories(path: Path, args: list[str]) -> list[str]:
     return repositories or [""]
 
 
-def _pushed(command: str, cwd: str) -> Iterator[str]:
+def _pushes(command: str, cwd: str) -> Iterator[tuple[Path, list[str]]]:
     one_push: Any = import_module("scripts.gates.one_push")
-    configured = _configured(command)
-    for kind, here, args in one_push.actions(command, cwd):
-        if kind != "push":
+    here = Path(cwd)
+    assigned: dict[str, str] = {}
+    for words in one_push.simple_commands(command):
+        index = one_push.program_index(words)
+        if index is None or words[index] in one_push.DECLARES:
+            for name, value in (word.split("=", 1) for word in words if one_push.ASSIGNED.fullmatch(word)):
+                assigned[name] = one_push.expand(value, assigned)
             continue
-        if configured:
-            yield ""
-            continue
+        program, rest = PurePosixPath(words[index]).name, words[index + 1 :]
+        if program in ("cd", "pushd") and (dirs := [word for word in rest if word == "-" or not word.startswith("-")]):
+            here /= Path("$OLDPWD" if dirs[0] == "-" else one_push.expand(dirs[0], assigned)).expanduser()
+        elif program == "git":
+            where, args = one_push._git_args(here, [one_push.expand(word, assigned) for word in rest])
+            if args[:1] == ["push"] and not {"--dry-run", "-n"}.intersection(args):
+                yield where, args[1:]
+
+
+def _pushed(command: str, cwd: str) -> Iterator[str]:
+    if _configured(command):
+        yield ""
+        return
+    for here, args in _pushes(command, cwd):
         repositories = _repositories(here, args)
         if "" in repositories or not _own_push(here, args):
             yield from repositories
