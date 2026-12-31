@@ -31,6 +31,7 @@
     "tests/quick/test_silence.py::test_the_five_minute_check_starts_the_successor_a_failed_replacement_owes",
     "tests/quick/test_silence.py::test_the_check_starts_no_owed_successor_for_a_seat_that_failed_twice_the_same_way",
     "tests/quick/test_silence.py::test_only_a_pending_crew_seat_with_the_stamp_owes_a_successor",
+    "tests/quick/test_silence.py::test_the_help_of_the_five_minute_check_names_the_replacement",
     "tests/quick/test_silence.py::test_each_firing_is_followed_by_what_code_measured_of_the_crew",
     "tests/quick/test_silence.py::test_the_hooks_keep_the_signs_of_life_of_a_quick_member_and_of_nobody_else",
     "tests/quick/test_silence.py::test_the_registered_check_passes_on_this_build",
