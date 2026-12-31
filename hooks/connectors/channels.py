@@ -47,15 +47,22 @@ def _same(row: Row, other: Row) -> bool:
     return (row["text"], row["severity"]) == (other["text"], other["severity"])
 
 
-def _withdraw(name: str, key: str, channel: str, gone: Row, left: dict[str, Row], generation: int) -> int:
-    if any(_same(gone, row) for row in left.values()):
-        return generation
+def _generation(events: dict[str, Row], event: str, row: Row, last: int) -> int:
+    """The one of the same text in force, so that it is sent once; a new one when the event had another text before."""
+    own = events.get(event)
+    if own:
+        return own["generation"] if _same(own, row) else last + 1
+    return next((held["generation"] for held in events.values() if _same(held, row)), last + 1)
+
+
+def _withdraw(name: str, key: str, channel: str, gone: Row | None, standing: dict[str, Row], last: int) -> int:
     message = f"Connector {name} has withdrawn its blocks from channel {channel}."
-    if left:
+    if gone and standing:
+        if any(_same(gone, row) for row in standing.values()):
+            return last
         message = f"Connector {name} has withdrawn this text from channel {channel}:\n{gone['text']}"
-    row: Row = {"text": "", "severity": "info", "generation": generation + 1}
-    _send(name, key, channel, row, message)
-    return generation + 1
+    _send(name, key, channel, {"text": "", "severity": "info", "generation": last + 1}, message)
+    return last + 1
 
 
 def reconcile(name: str, home: str, event: str, blocks: Sequence[tuple[Block, str]]) -> None:
@@ -70,18 +77,17 @@ def reconcile(name: str, home: str, event: str, blocks: Sequence[tuple[Block, st
             entry = channels.get(channel, {})
             generation = int(entry.get("generation", 0))
             events = cast(dict[str, Row], entry.get("events", {START: entry} if entry.get("text") else {}))
-            left = {} if channel in ended else {other: row for other, row in events.items() if other != event}
+            standing = {} if channel in ended else {other: row for other, row in events.items() if other != event}
             if row := given.get(channel):
-                same = next((held for held in events.values() if _same(held, row)), None)
-                row["generation"] = same["generation"] if same else generation + 1
+                row["generation"] = _generation(events, event, row, generation)
                 _send(name, key, channel, row)
                 generation = max(generation, row["generation"])
-                left[event] = row
-            elif len(left) < len(events):
-                gone = events.get(event) or next(iter(events.values()))
-                generation = _withdraw(name, key, channel, gone, left, generation)
+                standing = {other: row if _same(held, row) else held for other, held in standing.items()}
+                standing[event] = row
+            elif len(standing) < len(events):
+                generation = _withdraw(name, key, channel, events.get(event), standing, generation)
             else:
                 continue
-            channels[channel] = {"generation": generation, "events": left}
+            channels[channel] = {"generation": generation, "events": standing}
 
     state_file.update(KEPT, key, TTL, publish)

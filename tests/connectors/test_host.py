@@ -279,6 +279,21 @@ def test_a_text_two_events_gave_is_sent_once_and_stands_until_both_ended_it(list
 
 
 @pytest.mark.feature("emit-through-inbox")
+def test_a_text_that_comes_back_after_another_is_sent_again_and_only_then(listeners: Listeners) -> None:
+    listeners.ask("start")
+    for text in ("changed", "feed"):
+        listeners.fake.says["refresh"] = [Block(text, channel="brain")]
+        listeners.ask("refresh")
+        listeners.ask("start")
+        listeners.ask("refresh")
+    assert listeners.read() == ["feed", "changed", "feed"]
+    listeners.names.append("late")
+    listeners.ask("start")
+    listeners.ask("refresh")
+    assert listeners.read("late") == ["feed"]
+
+
+@pytest.mark.feature("emit-through-inbox")
 def test_a_channel_text_kept_by_an_older_install_counts_as_the_text_of_a_start(listeners: Listeners) -> None:
     listeners.ask("start")
     key = hashlib.sha256(f"{listeners.caller.home}\0loud".encode()).hexdigest()
