@@ -81,7 +81,8 @@ class Changes(Middleware):
         ctx = context.fastmcp_context
         greeting = context.method in GREETINGS
         homes = named_homes()
-        if homes and ctx is not None and (greeting or ctx.request_context is not None):
+        changed = any(self.dirty.get(home, 0) for home in homes)
+        if ctx is not None and (greeting or (changed and ctx.request_context is not None)):
             client = await calling_client()
             current = {home: self.dirty.get(home, 0) for home in homes}
             seen = self.seen.setdefault(client, dict(current) if greeting else {})

@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Literal, cast
 from unittest.mock import patch
 
-from scripts import mcp_daemon, owned_exec, tool_deps
+from scripts import mcp_daemon, owned_exec, owned_launches, tool_deps
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -128,6 +128,7 @@ async def _told(root: Path, mode: Mode) -> bool:
     env = {
         "HOME": str(root),
         "AGENTIHOOKS_HOME": str(root / "state"),
+        "AGENTIHOOKS_OWNED_REGISTRY_HOME": str(owned_launches.state_home().resolve()),
         "AGENTIHOOKS_BUNDLE_PATH": str(bundle),
         "MCP_HOST": HOST,
         "MCP_PORT": str(_free_port()),
@@ -177,7 +178,12 @@ def read() -> bool:
         done = subprocess.run(
             [str(tool_deps.command_python() or sys.executable), "-m", "scripts.feature_checks.mcp_list_change", folder],
             cwd=ROOT,
-            env={"HOME": folder, "AGENTIHOOKS_HOME": folder, "PATH": os.defpath},
+            env={
+                "HOME": folder,
+                "AGENTIHOOKS_HOME": folder,
+                "AGENTIHOOKS_OWNED_REGISTRY_HOME": str(owned_launches.state_home().resolve()),
+                "PATH": os.defpath,
+            },
             capture_output=True,
             timeout=SECONDS,
         )
