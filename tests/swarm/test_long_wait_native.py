@@ -3,8 +3,9 @@ from pathlib import Path
 
 import pytest
 
+from scripts.hive import scope
 from scripts.inbox.record_client import StoreClient
-from scripts.swarm import host, scope
+from scripts.tick.steps import host
 from tests.inbox.test_record_client import Moving
 from tests.swarm import test_long_wait as cases
 
