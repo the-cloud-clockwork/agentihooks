@@ -863,6 +863,24 @@ The forms `agentihooks codex login` without a slug, `login status`, `login help`
 and `login --<flag>` pass through to native Codex login instead of registering
 a routed account.
 
+### Codex account numbers
+
+`agentihooks codex --slot N` and `agentup --codex --slot N` pick an account by its
+number. The numbers are the order of the names in
+`~/.agentihooks/codex-slots.json`, which holds no token.
+
+- The first command that needs the numbers gives one to every account with a
+  valid login, most week left first.
+- An account signed in later gets the next free number, and the login prints it.
+  An account whose token came from OpenBao gets its number at the next `--slot`,
+  `codex slots` or `balance`.
+- A number stays with its account when the login expires or is removed. Its slot
+  then refuses and names the login command.
+
+`agentihooks codex slots` lists them. A session the router started holds one
+token and gives out no number. A file that cannot be read refuses the launch and
+is never rewritten.
+
 ## Codex logout
 
 ```bash

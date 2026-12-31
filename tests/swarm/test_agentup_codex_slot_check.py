@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import codex_slots, install
+from scripts import agentup, codex_slots
 from scripts.feature_checks import agentup_codex_slot
 from scripts.swarm import fresh_proof
 
@@ -19,7 +19,7 @@ def test_the_check_fails_once_the_block_no_longer_carries_the_function(
 ) -> None:
     empty = tmp_path / "agentup.bash"
     empty.write_text("")
-    monkeypatch.setattr(install, "_AGENTUP", empty)
+    monkeypatch.setattr(agentup, "FUNCTION", empty)
     assert not agentup_codex_slot.picked()
 
 

@@ -161,7 +161,7 @@ def test_a_number_file_that_cannot_be_read_refuses_and_is_left_as_it_is(
     assert (code, started.codex) == (3, [])
     assert str(codex_slots.path()) in capsys.readouterr().err
     assert codex_slots.path().read_text() == text
-    assert codex_slots.known() == {}
+    assert codex_slots.shown([], {}, ENV, NOW) == {}
 
 
 @pytest.mark.feature("agentup-codex-slot")

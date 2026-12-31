@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context.account_sessions import CODEX_TOKEN_PREFIX, INTERNAL_RUN
-from scripts import aicode_tokens, codex_router, openbao_kv, openbao_step, term_colors
+from scripts import aicode_tokens, codex_router, codex_slots, openbao_kv, openbao_step, term_colors
 from scripts.openbao_step import Console, StoreRefused
 from scripts.routing import envs
 
@@ -123,6 +123,11 @@ def main(
     print(term_colors.blue(STEP_BLOCK))
     aicode_tokens.write_rc(rc, {name: tokens["access_token"], REFRESH_FLAG: "true"}, _names(CODEX_TOKEN_PREFIX, old))
     _describe(slug, tokens["access_token"], rc)
+    try:
+        slot = codex_slots.signed_in(slug, tokens["access_token"], environ)
+        print(f"slot {slot}: agentihooks codex --slot {slot}")
+    except (OSError, codex_router.RoutingError) as exc:
+        _fail(str(exc))
     try:
         bao = cast("Callable[..., Any]", openbao_step.target)(options.openbao, environ, console or Console(), opener)
     except StoreRefused as exc:

@@ -571,6 +571,39 @@ launch takes; with every account at its cap the launch falls back to the api.
 When the api is full or absent too, the launch fails with `no Claude account has
 a free session under its quota band`.
 
+## `agentihooks codex`
+
+Launch Codex on one of the `AH_CX_TOKEN_<slug>` accounts, with every other
+argument passed through.
+
+```bash
+agentihooks codex                    # the account the router picks
+agentihooks codex --route work       # AH_CX_TOKEN_work
+agentihooks codex --slot 2           # the account with number 2, never passed on to Codex
+agentihooks codex slots              # number and name of every account, and which login to renew
+```
+
+An unknown number or an expired login refuses with its reason and starts
+nothing. `--slot` and `--route` together refuse. How an account gets its number
+is in [Codex account numbers](account-login.md#codex-account-numbers).
+
+## `agentup`
+
+A shell function in the block `agentihooks init` writes at the end of the shell
+file, so it replaces an older function of the same name above it.
+
+```bash
+agentup                         # agentihooks claude --route claude-ai --slot 1
+agentup --slot 2 -r             # the same on claude ai login slot 2, resuming
+agentup --codex                 # agentihooks codex, on the account the router picks
+agentup --codex --slot 2 -r     # agentihooks codex --slot 2 resume
+agentup --help                  # both, in five lines
+```
+
+`--codex` may stand anywhere before `--`. With it, `-r` and `--resume`, with or
+without a conversation id, become `codex resume`. All other arguments pass
+unchanged. A pane that restarts runs the line again as it was typed.
+
 ## `agentihooks balance`
 
 Probe and rank every Claude account, plus the api row when an endpoint is
@@ -1451,6 +1484,8 @@ agentihooks balance --current    # which account this session runs on
 agentihooks balance --refresh    # ignore the 60-second quota cache
 agentihooks balance --fable      # include the Fable weekly quota
 ```
+
+A Codex account shows its number as `slot=N` behind its name.
 
 `SESSIONS` counts live interactive Claude processes per account from `/proc`;
 sessions on no account are listed under the table as `unrouted`.

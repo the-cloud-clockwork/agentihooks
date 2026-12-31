@@ -737,6 +737,10 @@ def _own_command(args: list[str], environ: Mapping[str, str]) -> int | None:
         from scripts import codex_refresh
 
         return codex_refresh.main(args[1:], environ)
+    if args[:1] == ["slots"] and (len(args) == 1 or args[1].startswith("-")):
+        from scripts import codex_slots
+
+        return codex_slots.main(args[1:], environ)
     if args[:1] == ["login"] and len(args) > 1 and not _passthrough_login(args[1]):
         from scripts import codex_login
 
@@ -797,6 +801,7 @@ def main(
     execvpe: Callable = os.execvpe,
     run: Callable = subprocess.run,
 ) -> int:
+    from scripts import codex_slots
     from scripts.routing import launch_preference, quota_pool
 
     active = dict(os.environ if environ is None else environ)
@@ -806,6 +811,12 @@ def main(
     report, args = _take(pane_restore.launching("codex", argv, active), "--agentihooks-report")
     route, args = _take(args, "--route")
     exclude, args = _take(args, "--agentihooks-exclude")
+    try:
+        route, args = codex_slots.routed(args, route, active, run)
+    except RoutingError as exc:
+        print(f"agentihooks codex: {exc}", file=sys.stderr)
+        _report(report, status="failed", error=str(exc))
+        return 3
     args = codex_sessions.resolve(args, _without_tokens(active))
     for warning in identity_warnings(active):
         print(f"agentihooks codex: warning: {warning}", file=sys.stderr)

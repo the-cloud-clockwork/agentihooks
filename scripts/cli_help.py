@@ -25,8 +25,15 @@ Commands:
         --route SLUG selects AH_CC_TOKEN_<SLUG> directly, ignoring the band.
         Alias: agenti (added to ~/.bashrc by init)
 
-    agentihooks codex [--route SLUG] [codex args]
+    agentihooks codex [--route SLUG | --slot N] [codex args]
         Route to an AH_CX_TOKEN account (the default login only when none is set) and launch Codex.
+        --slot N picks the account by its number.
+
+    agentihooks codex slots
+        Number and name of every Codex account, and which login to renew.
+
+    agentup [--codex] [--slot N] [flags]
+        Shell function added by init: Claude on claude ai login slot N, or Codex with --codex.
 
     agentihooks codex login <slug> [--device-auth] [--openbao|--no-openbao]
         Log in a ChatGPT workspace in its own Codex folder, write AH_CX_TOKEN_<slug> and
