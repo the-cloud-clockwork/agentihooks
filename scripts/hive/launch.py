@@ -228,11 +228,8 @@ def in_few_rounds[T](store: RedisStore, refused: dict[str, str], listed: Callabl
 
 def hosted_profiles(redis: Any, hives: list[dict[str, Any]]) -> dict[str, frozenset[str]]:
     """The profiles each given hive advertises in its configuration snapshot, bundle profiles included."""
-    advertised: dict[str, frozenset[str]] = {}
-    for hive in hives:
-        snapshot: dict[str, list[str]] = hive_config.read(redis, str(hive["id"])) or {}
-        advertised[str(hive["id"])] = frozenset(snapshot.get("profiles", []))
-    return advertised
+    snapshots = hive_config.read_all(redis, [str(hive["id"]) for hive in hives])
+    return {hive_id: frozenset((snapshot or {}).get("profiles", [])) for hive_id, snapshot in snapshots.items()}
 
 
 def hosting(hives: list[dict[str, Any]], profile: str, advertised: dict[str, frozenset[str]]) -> list[dict[str, Any]]:

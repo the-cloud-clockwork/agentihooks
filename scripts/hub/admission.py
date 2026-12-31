@@ -319,8 +319,10 @@ class Admission:
     def _seat_eligibility(self, slugs: list[str] | None = None) -> "Eligibility":
         from scripts.hive import launch
         from scripts.hub.seat_eligibility import Eligibility
+        from scripts.swarm import agent_reads
 
-        hives = launch.loaded_hives(self.store)
+        with agent_reads.one_listing():
+            hives = launch.in_few_rounds(self.store, {}, partial(launch.loaded_hives, self.store))
         return Eligibility(
             self._accounts(slugs if slugs is not None else cast(list[str], self.store.slugs())),
             hives,
@@ -887,16 +889,11 @@ class Admission:
         if hive == readiness.ROOT:
             reading = headroom.read(self.store.redis, hive, swarm_lease.now_ms(self.store))
             live = max(live, reports.sessions_on(self.store, hive, reading))
-        waits = tuple(wait for wait in self._priority_waits(hive, listed) if wait.request.lane != "expert")
         limit = cap if cap is not None else 2**63 - 1
-        if waits and request.rank > 1:
-            measured = self._expert_room(hive)
-            if measured is not None:
-                limit = min(limit, live + reserved + max(0, measured))
         result = seat_priority.check(
             self.store.redis,
             request,
-            seat_priority.Room(f"hive:{hive}", limit, live + reserved, waits=waits),
+            seat_priority.Room(f"hive:{hive}", limit, live + reserved),
             dry_run=dry_run,
         )
         if result.allowed:
@@ -904,12 +901,8 @@ class Admission:
         if dry_run:
             return result.reason
         kept = f" with {reserved} kept for tasks only the root hive takes" if reserved else ""
-        capped = f"{live} of {cap} agents on the hive{kept}"
         if cap is not None and live + reserved >= cap:
-            return capped
-        if waits and request.rank > 1 and "waiting expert" in result.reason:
-            waiting = [(wait.request.member.split("/", 1)[0], wait.request.member.split("/", 1)[1]) for wait in waits]
-            return self._expert_hold(hive, waiting, None if cap is None else cap - live - reserved, capped)
+            return f"{live} of {cap} agents on the hive{kept}"
         return result.reason
 
     def _expert_hold(self, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
