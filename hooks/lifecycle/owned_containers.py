@@ -6,7 +6,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from hooks.lifecycle.liveness import Snapshot
@@ -51,7 +51,8 @@ def _seen(home: Path) -> dict[str, float]:
         found = json.loads((home / SEEN).read_text())
     except (OSError, ValueError):
         return {}
-    return {key: at for key, at in found.items() if isinstance(at, (int, float))} if isinstance(found, dict) else {}
+    times = cast(dict[str, Any], found) if isinstance(found, dict) else {}
+    return {key: at for key, at in times.items() if isinstance(at, (int, float))}
 
 
 def _plan(state: str, waited: float, act: bool) -> tuple[str, str]:
