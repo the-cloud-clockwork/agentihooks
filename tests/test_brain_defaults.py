@@ -234,7 +234,7 @@ def test_the_host_alone_reloads_the_brain_settings(monkeypatch: pytest.MonkeyPat
     assert host.reload_settings(force=True)["reloaded"] is True
     files.assert_called_once_with(force=True)
     reload.assert_called_once_with(force=True)
-    assert not hasattr(config, "reload_brain_env")
+    assert config.reload_brain_env is host.reload_settings
 
 
 class _Without:

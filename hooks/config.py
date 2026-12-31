@@ -374,10 +374,12 @@ _BRAIN_COMPAT_WARNED = False
 def __getattr__(name: str) -> Any:
     global _BRAIN_COMPAT_WARNED
 
-    if not name.startswith("BRAIN_"):
+    if name != "reload_brain_env" and not name.startswith("BRAIN_"):
         raise AttributeError(name)
     from hooks.connectors import host
 
+    if name == "reload_brain_env":
+        return host.reload_settings
     values = host.connector_settings("agentibrain")
     if name not in values:
         raise AttributeError(name)
