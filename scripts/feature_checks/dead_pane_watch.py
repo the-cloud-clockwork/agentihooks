@@ -74,6 +74,7 @@ def departed_viewer() -> bool:
     store = Mock()
     store.slugs.return_value = ["probe"]
     store.agents.return_value = []
+
     def key(slug: str, part: str) -> str:
         return f"{slug}:{part}"
 
