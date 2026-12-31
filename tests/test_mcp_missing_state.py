@@ -69,6 +69,14 @@ def test_uncertain_socket_evidence_keeps_the_server() -> None:
 
 
 @pytest.mark.feature("mcp-missing-state")
+def test_sessionful_http_keeps_the_server_when_connection_absence_cannot_prove_no_client() -> None:
+    extra = '\nimport os\nos.environ["MCP_STATELESS_HTTP"] = "false"\n'
+    with mcp_missing_state.serving(extra=extra) as (state, _port, server):
+        state.rename(state.with_name("removed"))
+        assert mcp_missing_state.alive(server)
+
+
+@pytest.mark.feature("mcp-missing-state")
 @pytest.mark.parametrize("table", ["", "header\nbroken", "header\n0: bad 0 0 0 0 0 0 0 0"])
 def test_unknown_kernel_connection_rows_keep_the_server(table: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Path, "read_text", lambda *args, **kwargs: table)
