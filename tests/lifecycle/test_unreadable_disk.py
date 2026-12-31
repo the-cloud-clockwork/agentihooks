@@ -6,6 +6,8 @@ import pytest
 from hooks.lifecycle import evict, guard
 
 
+pytestmark = pytest.mark.feature("hive-reading-survives-dead-drive")
+
 @pytest.mark.parametrize("operation", ["stat", "usage"])
 def test_optional_unreadable_disk_is_skipped_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], operation: str

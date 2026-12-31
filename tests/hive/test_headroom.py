@@ -113,6 +113,7 @@ def test_measure_takes_the_smaller_of_the_worktree_root_and_the_windows_drive_li
     assert disk == [tmp_path / "home", tmp_path]
 
 
+@pytest.mark.feature("hive-reading-survives-dead-drive")
 @pytest.mark.parametrize("operation", ["stat", "usage"])
 def test_unreadable_windows_keeps_published_agents_and_front_door_room(
     proc: Path, agents: dict, redis: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
@@ -153,6 +154,7 @@ def test_unreadable_windows_keeps_published_agents_and_front_door_room(
     assert admission.front_door_room({**reading, "disk_free_gb": 49}).reason == admission.DISK
 
 
+@pytest.mark.feature("hive-reading-survives-dead-drive")
 def test_unreadable_required_disk_keeps_admission_closed(proc: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.hive import admission
 
