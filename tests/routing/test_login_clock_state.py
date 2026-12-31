@@ -96,3 +96,38 @@ def test_a_stopped_attempt_is_shared_by_machines_and_cleared_once(
     assert not state.blocked(1)
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", str(tmp_path / "first"))
     assert not state.blocked(1)
+
+
+@pytest.mark.feature("login-machine-chosen")
+def test_one_machine_at_a_time_holds_the_renewal(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from scripts.routing import login_clock_state as state
+
+    monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", str(tmp_path / "first"))
+    with state.alone():
+        monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", str(tmp_path / "second"))
+        with pytest.raises(login.LoginRefused, match="another machine"), state.alone():
+            pytest.fail("two machines renew at once")
+    with state.alone():
+        pass
+
+
+@pytest.mark.feature("login-machine-chosen")
+def test_a_sign_in_that_fails_frees_the_renewal_and_keeps_its_own_reason() -> None:
+    from scripts.routing import login_clock_state as state
+
+    with pytest.raises(login.LoginRefused, match="captcha"), state.alone():
+        raise login.LoginRefused("captcha")
+    with state.alone():
+        pass
+
+
+@pytest.mark.feature("login-machine-chosen")
+def test_shared_records_that_do_not_answer_allow_no_renewal(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.routing import login_clock_state as state
+
+    def silent(environ: object) -> None:
+        raise OSError("no answer")
+
+    monkeypatch.setattr(state.swarm_store, "connect", silent)
+    with pytest.raises(login.LoginRefused, match="shared records"), state.alone():
+        pytest.fail("a renewal ran without the shared records")

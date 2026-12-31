@@ -23,6 +23,7 @@ import pytest
 from hooks.context import profile_chain
 from hooks.proc import processes
 from scripts import master_login_browser as browser
+from scripts import master_login_profiles
 from scripts.feature_checks import login_page_clicked
 from scripts.headless import claude
 from scripts.swarm import fresh_proof
@@ -30,6 +31,7 @@ from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
 
+LOCATIONS = master_login_profiles._locations
 EMAIL = "holder@example.com"
 ACCOUNT = "holderatexample_com"
 SERVER = "browser-of-the-holder"
@@ -277,6 +279,52 @@ def test_the_page_of_the_account_is_authorized_with_one_click(environ: Environ, 
     assert browser.authorize(shown.link, ACCOUNT, environ) == "success"
     assert len(shown.clicks) == 1
     assert _gone(shown.session()["child"])
+
+
+@pytest.fixture
+def second_machine(environ: Environ, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Environ:
+    """The machine whose Chrome keeps its data in a folder of its own; its server command is installed."""
+    from scripts import master_login_profiles as profiles
+
+    monkeypatch.setattr(profiles, "_locations", LOCATIONS)
+    command = Path(environ["PATH"].split(os.pathsep)[0]) / "npx"
+    command.write_text("#!/bin/sh\n")
+    command.chmod(0o755)
+    return {**environ, "HOME": str(tmp_path), "AGENTIHOOKS_LOGIN_CHROME_FOLDER": str(tmp_path / "chrome")}
+
+
+@pytest.mark.feature("login-machine-chosen")
+def test_the_page_is_authorized_in_the_chrome_folder_the_machine_names(
+    second_machine: Environ, page: Imitate, tmp_path: Path
+) -> None:
+    opened = tmp_path / "opened"
+    chrome = Path(second_machine["PATH"].split(os.pathsep)[0]) / "google-chrome"
+    chrome.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {opened}.part && mv {opened}.part {opened}\n')
+    shown = page(AUTHORIZE.format(EMAIL))
+    assert browser.authorize(shown.link, ACCOUNT, second_machine) == "success"
+    assert len(shown.clicks) == 1
+    for _ in range(100):
+        if opened.exists():
+            break
+        time.sleep(0.05)
+    assert opened.read_text().splitlines() == [
+        f"--user-data-dir={tmp_path / 'chrome'}",
+        "--profile-directory=Default",
+        shown.link,
+    ]
+
+
+@pytest.mark.feature("login-machine-chosen")
+def test_the_login_check_picks_the_machine_that_names_the_folder_and_leaves_the_other_alone(
+    second_machine: Environ, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.routing import login_clock
+
+    monkeypatch.setattr(login_clock.login, "logins", lambda: {1: ACCOUNT})
+    monkeypatch.setattr(login_clock, "due", lambda now: [1])
+    elsewhere = {key: value for key, value in second_machine.items() if key != "AGENTIHOOKS_LOGIN_CHROME_FOLDER"}
+    assert login_clock._chosen(second_machine) == 1
+    assert login_clock._chosen(elsewhere) is None
 
 
 @pytest.mark.feature("master-login-browser-click")

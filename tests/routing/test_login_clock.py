@@ -348,6 +348,20 @@ def test_a_second_process_ends_while_one_renews(monkeypatch: pytest.MonkeyPatch)
     assert (slots, inner) == ([1], [0])
 
 
+@pytest.mark.feature("login-machine-chosen")
+def test_the_clock_starts_nothing_while_another_machine_renews(
+    renewed: list[int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    _stored(1, 1)
+    with login_clock.state.alone():
+        assert login_clock.main() == 0
+    assert renewed == []
+    assert "another machine" in capsys.readouterr().err
+    assert not login_clock.state.blocked(1)
+    assert login_clock.main() == 0
+    assert renewed == [1]
+
+
 @pytest.mark.feature("master-login-renewal-clock")
 def test_a_login_another_machine_renewed_is_taken_and_not_signed_in_again(
     renewed: list[int], monkeypatch: pytest.MonkeyPatch
