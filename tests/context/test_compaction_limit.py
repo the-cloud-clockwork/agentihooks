@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 import subprocess
@@ -13,6 +14,7 @@ from scripts import compaction_limit, native_settings
 from scripts.feature_checks import compaction_handoff
 from scripts.profiles import render
 from scripts.swarm import fresh_proof
+from scripts.targets._common import _install_module
 
 pytestmark = pytest.mark.unit
 
@@ -41,18 +43,33 @@ def limit_with(home: Path, **setting: str) -> str:
 @pytest.mark.feature("compaction-handoff")
 def test_a_claude_session_compacts_at_600_thousand_and_never_while_idle(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "AUTO_COMPACT_AT", config.DEFAULT_AUTO_COMPACT_AT)
-    for doc in (claude_base(), compaction_limit.apply(claude_base(), "claude")):
-        assert doc["autoCompactWindow"] == 633_000
-        assert doc["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "633000"
-        assert doc["env"]["DISABLE_AUTO_COMPACT"] == "0"
-        assert doc["idleCompaction"] is False
+    doc = compaction_limit.apply(claude_base(), "claude")
+    assert doc["autoCompactWindow"] == 633_000
+    assert doc["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "633000"
+    assert doc["env"]["DISABLE_AUTO_COMPACT"] == "0"
+    assert "DISABLE_COMPACT" not in doc["env"]
+    assert doc["idleCompaction"] is False
 
 
 @pytest.mark.feature("compaction-handoff")
 def test_a_codex_session_compacts_at_600_thousand(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "AUTO_COMPACT_AT", config.DEFAULT_AUTO_COMPACT_AT)
-    for doc in (codex_base(), compaction_limit.apply(codex_base(), "codex")):
-        assert doc["model_auto_compact_token_limit"] == 600_000
+    assert compaction_limit.apply(codex_base(), "codex")["model_auto_compact_token_limit"] == 600_000
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_codex_limit_stands_before_every_table() -> None:
+    doc = compaction_limit.apply({"notice": {"kept": True}, "model_auto_compact_token_limit": 1}, "codex")
+    assert list(doc) == ["model_auto_compact_token_limit", "notice"]
+    assert next(iter(compaction_limit.apply(codex_base(), "codex"))) == "model_auto_compact_token_limit"
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_base_files_name_no_limit_of_their_own() -> None:
+    claude = claude_base()
+    assert not {"autoCompactWindow", "idleCompaction"} & set(claude)
+    assert not {"CLAUDE_CODE_AUTO_COMPACT_WINDOW", "DISABLE_AUTO_COMPACT", "DISABLE_COMPACT"} & set(claude["env"])
+    assert "model_auto_compact_token_limit" not in codex_base()
 
 
 @pytest.mark.feature("compaction-handoff")
@@ -63,9 +80,11 @@ def test_a_layer_can_neither_raise_the_window_nor_turn_idle_compaction_on(monkey
         "idleCompaction": True,
         "env": {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "933000", "DISABLE_AUTO_COMPACT": "1", "KEPT": "yes"},
     }
+    given = copy.deepcopy(layered)
     doc = compaction_limit.apply(layered, "claude")
     assert (doc["autoCompactWindow"], doc["idleCompaction"]) == (633_000, False)
     assert doc["env"] == {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "633000", "DISABLE_AUTO_COMPACT": "0", "KEPT": "yes"}
+    assert layered == given
     assert compaction_limit.apply({"model_auto_compact_token_limit": 900_000}, "codex") == {
         "model_auto_compact_token_limit": 600_000
     }
@@ -89,6 +108,7 @@ def test_another_harness_is_left_as_it_is() -> None:
 @pytest.mark.parametrize("target", ["claude", "codex"])
 def test_both_ways_of_rendering_the_settings_write_the_limit(monkeypatch: pytest.MonkeyPatch, target: str) -> None:
     monkeypatch.setattr(config, "AUTO_COMPACT_AT", 450)
+    monkeypatch.setattr(_install_module(), "_bundle_roots", list)
     key = "autoCompactWindow" if target == "claude" else "model_auto_compact_token_limit"
     wanted = 483_000 if target == "claude" else 450_000
     assert native_settings.native_settings(target, [], None, say=lambda _line: None)[key] == wanted
