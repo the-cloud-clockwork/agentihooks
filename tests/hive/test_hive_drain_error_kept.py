@@ -18,8 +18,8 @@ TRACE = 'Traceback (most recent call last):\n  File "cli.py", line 1, in _drain\
 
 
 def _kept(at: datetime, hive: str = "drain-check", pod: str = "", trace: str = TRACE, error: str = ERROR) -> str:
-    stamp = at.isoformat(timespec="seconds")
-    return f"{stamp} the drain of hive {hive} on pod {pod or socket.gethostname()} failed\n{trace}auth.HiveError: {error}\n"
+    told = f"the drain of hive {hive} on pod {pod or socket.gethostname()} failed"
+    return f"{at.isoformat(timespec='seconds')} {told}\n{trace}auth.HiveError: {error}\n"
 
 
 def _drain(

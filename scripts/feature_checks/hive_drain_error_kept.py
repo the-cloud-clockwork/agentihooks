@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REFUSED = "hive drain refused: "
 
 
-def _drained(home: Path) -> tuple[int, str]:
+def _run_drain(home: Path) -> tuple[int, str]:
     """The exit code and the error output of a drain that must fail, run to its end in a process of its own."""
     env = {"HOME": str(home), "PATH": os.defpath, "AGENTIHOOKS_HOME": str(home), "AGENTIHOOKS_SWARM_STORE": "refused"}
     command = [sys.executable, "-m", "scripts.entry", "hive", "drain", "--wait", "1"]
@@ -34,7 +34,7 @@ def holds() -> bool:
     """Whether the ended drain failed as before and left its time, hive, pod, traceback and error in its home."""
     with tempfile.TemporaryDirectory() as folder:
         began = datetime.now(UTC).replace(microsecond=0)
-        code, said = _drained(Path(folder))
+        code, said = _run_drain(Path(folder))
         ended = datetime.now(UTC)
         log = Path(folder) / "logs" / "hive-drain-failures.log"
         lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
