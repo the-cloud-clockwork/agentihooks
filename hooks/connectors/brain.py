@@ -85,7 +85,7 @@ def refresh(caller: Caller) -> bool:
 
 
 def _write(event: Event) -> None:
-    from hooks.context.brain_writer_hook import write_markers
+    from hooks.context.brain_writer_hook import write_markers  # pyright: ignore[reportUnknownVariableType]
 
     write_markers(event.session, event.transcript, last_message=event.message)
 
