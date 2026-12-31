@@ -1382,6 +1382,7 @@ def test_run_logs_an_unchecked_plan_as_fail_open(ask, tmp_path):
     assert (row["gate"], row["kind"], row["reason"]) == ("trace-plan", "fail-open", "the classifier did not answer")
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("plan-checker-silent")
 @pytest.mark.parametrize("recovered", [0.1, 0.9])
 def test_a_classifier_that_never_answers_allows_work_and_retries_before_landing(

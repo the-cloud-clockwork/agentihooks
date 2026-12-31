@@ -16,7 +16,7 @@ def shared() -> str | None:
     return postgres.url(os.environ)
 
 
-def store(directory: object) -> object:
+def store(directory: Any) -> Any:
     """The shared database when its URL is set, else the ledger folder given."""
     address = shared()
     return postgres.Database(address) if address else directory
