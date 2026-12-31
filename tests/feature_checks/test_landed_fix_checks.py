@@ -1,4 +1,4 @@
-"""The session checks sixteen landed fixes close on: each holds on the code as it is and fails once its repair is
+"""The session checks seventeen landed fixes close on: each holds on the code as it is and fails once its repair is
 taken out."""
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from scripts.feature_checks import (
     cycle_hub_bounds,
     drain_mark_absent,
     drain_proof_bus,
+    drill_slow_looks,
     expert_texts,
     lab_notes_folded,
     login_browser_table,
@@ -34,6 +35,7 @@ from scripts.feature_checks import (
 )
 from scripts.hive import nats_grant
 from scripts.mcp_serving import lifespan
+from scripts.packaging import failover_drill
 from scripts.swarm import fresh_proof, hold_expiry, long_wait, progress_email, seat_words_smoke, swarm_priority
 from scripts.swarm_ledger.api import resources
 from tests.test_bundle_digests import digested_home
@@ -343,6 +345,18 @@ def test_the_login_table_check_fails_once_a_login_has_a_browser(
         with_browser_table(tmp_path, {"someone@example.com": "a browser"} if fault else None)
     loaded(monkeypatch, tmp_path)
     assert login_browser_table.empty() is not bool(fault)
+
+
+@pytest.mark.feature("landed-fix-session-checks")
+@pytest.mark.parametrize(("name", "value"), [("HOLDER_LOOKS", 1), ("HOLDER_LOOKS", 2)])
+def test_the_drill_check_fails_once_slow_looks_end_the_wait(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: int
+) -> None:
+    check = fresh_proof.CHECKS["drill-outlasts-slow-looks"]
+    assert check is drill_slow_looks.outlasted
+    assert check() is True
+    monkeypatch.setattr(failover_drill, name, value)
+    assert check() is False
 
 
 @pytest.mark.feature("landed-fix-session-checks")
