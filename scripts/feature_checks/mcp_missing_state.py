@@ -10,7 +10,7 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts import tool_deps
+from scripts import owned_launches, tool_deps
 from scripts.feature_checks.mcp_template_resources import home, run
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,9 +43,14 @@ def serving(
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
         reservation.close()
+        registry = owned_launches.state_home().resolve()
+        record_id = owned_launches.prepare_process("proof-server", owner_pid=os.getpid(), home=registry)
         env = {
             "HOME": str(root),
             "AGENTIHOOKS_HOME": str(state),
+            "AGENTIHOOKS_OWNED_REGISTRY_HOME": str(registry),
+            "AGENTIHOOKS_OWNED_HOME": str(registry),
+            "AGENTIHOOKS_OWNED_LAUNCH": record_id,
             "CLAUDE_CONFIG_DIR": str(profile),
             "GH_CONFIG_DIR": os.environ.get("GH_CONFIG_DIR", str(Path.home() / ".config" / "gh")),
             "PATH": os.defpath,
@@ -60,6 +65,7 @@ def serving(
         command.append(BOOTSTRAP + extra + '\nrunpy.run_module("hooks.mcp", run_name="__main__")')
         with subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as server:
             try:
+                owned_launches.claim_process(record_id, server.pid, home=registry)
                 deadline = time.monotonic() + 20
                 while time.monotonic() < deadline and server.poll() is None:
                     try:
