@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import importlib
+import io
 import json
 import os
 import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -158,7 +160,7 @@ def test_target_environment_removes_only_wrapper_metadata() -> None:
     assert incoming["PYTHONPATH"] == "wrapper-source"
 
 
-@pytest.mark.feature("condition-helper-claim-before-exec")
+@pytest.mark.skipif(os.name != "posix", reason="POSIX pipe gate integration")
 def test_piped_child_is_claimed_before_target_execution_without_a_python_bootstrap(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -201,7 +203,7 @@ def test_piped_child_is_claimed_before_target_execution_without_a_python_bootstr
     assert record["owner"]["pid"] == os.getpid()
 
 
-@pytest.mark.feature("condition-helper-claim-before-exec")
+@pytest.mark.skipif(os.name != "posix", reason="POSIX pipe gate integration")
 def test_failed_piped_claim_reaps_the_child_without_executing_the_target(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -231,3 +233,60 @@ def test_failed_piped_claim_reaps_the_child_without_executing_the_target(
     assert not marker.exists()
     assert len(children) == 1
     assert children[0].poll() is not None
+
+
+@pytest.mark.feature("condition-helper-claim-before-exec")
+@pytest.mark.parametrize("platform,failed", [("posix", False), ("posix", True), ("nt", False)])
+def test_piped_launch_claims_before_releasing_input_or_keeps_the_portable_wrapper(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str, failed: bool
+) -> None:
+    events = []
+    process = SimpleNamespace(pid=123, stdin=io.StringIO())
+    process.kill = lambda: events.append("kill")
+    process.communicate = lambda: events.append("reap")
+
+    def reserve(*args: Any, **kwargs: Any) -> str:
+        events.append("reserve")
+        return "ticket"
+
+    def claim(record_id: str, pid: int, *, home: Path) -> None:
+        assert (record_id, pid, home) == ("ticket", process.pid, tmp_path)
+        assert process.stdin.getvalue() == ""
+        events.append("claim")
+        if failed:
+            raise ValueError("claim unavailable")
+
+    def command(argv: Any, **kwargs: Any) -> Any:
+        events.append("portable")
+        assert kwargs["stdio"] is False
+        return ("portable-wrapper",), {"KEPT": "value"}
+
+    def start(argv: Any, **kwargs: Any) -> Any:
+        if platform == "posix":
+            assert events == ["reserve"]
+            assert argv[0] == "/bin/sh"
+            assert kwargs["env"]["AGENTIHOOKS_OWNED_REGISTRY_HOME"] == str(tmp_path)
+            assert "AGENTIHOOKS_OWNED_LAUNCH" not in kwargs["env"]
+            assert "AGENTIHOOKS_OWNED_HOME" not in kwargs["env"]
+        else:
+            assert argv == ("portable-wrapper",)
+            assert kwargs["env"] == {"KEPT": "value"}
+        events.append("spawn")
+        return process
+
+    monkeypatch.setattr(owned_exec, "os", SimpleNamespace(name=platform, getpid=lambda: 456))
+    monkeypatch.setattr(owned_launches, "state_home", lambda: tmp_path)
+    monkeypatch.setattr(owned_launches, "prepare_process", reserve)
+    monkeypatch.setattr(owned_launches, "claim_process", claim)
+    monkeypatch.setattr(owned_exec, "command", command)
+    monkeypatch.setattr(subprocess, "Popen", start)
+    env = {"AGENTIHOOKS_OWNED_LAUNCH": "inherited", "AGENTIHOOKS_OWNED_HOME": str(tmp_path)}
+    if failed:
+        with pytest.raises(ValueError, match="claim unavailable"):
+            owned_exec.piped(["program"], kind="bounded-child", env=env)
+        assert events == ["reserve", "spawn", "claim", "kill", "reap"]
+        assert process.stdin.getvalue() == ""
+    else:
+        assert owned_exec.piped(["program"], kind="bounded-child", env=env) is process
+        assert events == (["reserve", "spawn", "claim"] if platform == "posix" else ["portable", "spawn"])
+        assert process.stdin.getvalue() == ("ready\n" if platform == "posix" else "")
