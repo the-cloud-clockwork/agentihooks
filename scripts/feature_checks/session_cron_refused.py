@@ -1,6 +1,6 @@
 """Live check that the installed session cron guard refuses the recurring schedule of every swarm seat, a master seat
-taken by hand and both kinds of quick swarm seat included, and leaves a session outside any swarm its own. The calls are
-only judged, never run."""
+taken by hand and both kinds of quick swarm seat included, lets the master of a quick swarm through with its Session
+Root Cron alone, and leaves a session outside any swarm its own. The calls are only judged, never run."""
 
 import os
 from pathlib import Path
@@ -18,18 +18,22 @@ QUICK = "quick-abc12345"
 ADVICE = "agentihooks cron add"
 
 
-def _refused(session: str, advice: str = ADVICE, **environ: str) -> bool:
+def _told(session: str, call: dict[str, object], **environ: str) -> str | None:
     from hooks.context import session_cron_guard
 
     with mock.patch.dict(os.environ, {**dict.fromkeys(OWN, ""), **environ}):
-        told = session_cron_guard.refusal({"session_id": session, "tool_name": "CronCreate", "tool_input": CALL})
-    return advice in str(told)
+        return session_cron_guard.refusal({"session_id": session, "tool_name": "CronCreate", "tool_input": call})
+
+
+def _refused(session: str, advice: str = ADVICE, **environ: str) -> bool:
+    return advice in str(_told(session, CALL, **environ))
 
 
 def _quick(home: str) -> bool:
     """Whether a quick master, known by its pane, and a quick worker, known by its launch variables, are each told the
-    seat cron of their own address, and that address reaches their quick swarm."""
-    from scripts.quick import paths, registry
+    seat cron of their own address, that address reaches their quick swarm, and the master alone passes with its
+    Session Root Cron word for word while the worker is refused the same call."""
+    from scripts.quick import paths, registry, root_cron
     from scripts.scheduler import commands
     from scripts.scheduler.slots import QuickSlot
 
@@ -45,8 +49,12 @@ def _quick(home: str) -> bool:
         reached = all(isinstance(commands.target_slot("seat", f"{seat.seat}@{QUICK}"), QuickSlot) for seat in seats)
     except commands.CommandError:
         return False
-    master = _refused("quick", f"--seat master@{QUICK} ", **{PANE: "probe:master"})
-    return reached and master and _refused("quick", f"--seat eng-1@{QUICK} ", **worker)
+    sits = {PANE: "probe:master"}
+    root: dict[str, object] = {"cron": root_cron.EXPR, "recurring": True, "prompt": root_cron.PROMPT}
+    master = _refused("quick", f"--seat master@{QUICK} ", **sits) and _refused("quick", root_cron.CALL, **sits)
+    named = _told("quick", root, **sits) is None and _told("quick", {**root, "cron": CALL["cron"]}, **sits) is not None
+    held = _refused("quick", f"--seat eng-1@{QUICK} ", **worker) and _told("quick", root, **worker) is not None
+    return reached and master and named and held
 
 
 def refused() -> bool:

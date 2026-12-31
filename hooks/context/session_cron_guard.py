@@ -1,5 +1,6 @@
 """Refuse a recurring schedule owned by a swarm agent's session before a native tool, the scheduler tool or the shell
-creates it; seat crons, one shot wakes and sessions outside any swarm pass."""
+creates it; seat crons, one shot wakes, sessions outside any swarm and the Session Root Cron of a quick swarm master
+pass."""
 
 import os
 from pathlib import Path
@@ -21,6 +22,7 @@ QUICK_REFUSAL = (
     '--seat {seat} "<prompt>". One shot wakes stay open: agentihooks timer add, ScheduleWakeup or CronCreate with '
     "recurring false."
 )
+ROOT = "The one recurring session cron a quick swarm master sets is its {name}: {call}"
 SESSION = "--session"
 SHORTEST = len("--ses")
 
@@ -39,19 +41,28 @@ def refusal(payload: dict[str, Any]) -> str | None:
         refused = _shell(fields.get("command") or fields.get("cmd"))
     else:
         return None
-    return _seated(payload.get("session_id")) if refused else None
+    return _seated(payload.get("session_id"), fields if name == "croncreate" else None) if refused else None
 
 
-def _seated(session_id: str | None) -> str | None:
+def _seated(session_id: str | None, native: dict[str, object] | None = None) -> str | None:
     """The refusal for a session that holds a seat: launched by the swarm, a master seat taken by hand or a quick swarm
-    seat, which is told its own address; None for every other session."""
-    from scripts.quick import member
+    seat, which is told its own address; None for every other session. The master of a quick swarm passes with one
+    native session cron, its Session Root Cron word for word, and is told that call with every other refusal."""
+    from scripts.quick import member, root_cron
+    from scripts.quick.layout import MASTER
 
     names = (os.environ.get("AGENTIHOOKS_AGENT_NAME"), str(master_coding.seat(session_id).get("name")))
     if any(parse(name) is not None for name in names):
         return REFUSAL
     quick = member.find(os.environ)
-    return QUICK_REFUSAL.format(seat=quick.address) if quick else None
+    if quick is None:
+        return None
+    told = QUICK_REFUSAL.format(seat=quick.address)
+    if quick.seat.seat != MASTER:
+        return told
+    if native is not None and root_cron.named(native):
+        return None
+    return f"{told} {ROOT.format(name=root_cron.NAME, call=root_cron.CALL)}"
 
 
 def _mapping(value: object) -> TypeGuard[dict[str, object]]:

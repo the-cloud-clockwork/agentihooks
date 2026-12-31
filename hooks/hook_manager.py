@@ -351,6 +351,7 @@ def on_session_start(payload: dict[str, Any]) -> None:
     operator_mode.reset(payload)
     rules_refresh.started(payload)
     master_question.start(payload)
+    _quick_root_cron(payload, "start")
     keep_going.compacted(payload)  # pyright: ignore[reportUnknownArgumentType]
     _run_start_conditions(payload)
     try:
@@ -472,10 +473,12 @@ def on_session_end(payload: dict[str, Any]) -> None:
     session_id = payload.get("session_id", "")
     transcript_path = payload.get("transcript_path", "")
     _hive_join(payload, "end")
+    from hooks.context import session_crons
     from hooks.context.scheduled_prompts import forget
     from hooks.lifecycle.guard import session_event
 
     forget(payload)
+    session_crons.forget(payload)
 
     session_event()
 
@@ -629,6 +632,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
 
     his = _keep_typed_time(payload)
     _quick_grace("typed", payload)
+    _quick_root_cron(payload, "fired")
     _prompt_secrets(payload)
     typed = bool(_operator_words(payload))
     keep_going.tell(payload, typed)
@@ -973,9 +977,9 @@ def _recycle_directive(session_id: str, agent_id: str = "") -> str | None:
 
 
 def _stop_block_for(payload: dict) -> str | None:
-    from hooks.context import conditions, master_question
+    from hooks.context import conditions, master_question, quick_root_cron
 
-    return conditions.stop_block(payload) or master_question.stop(payload) or None
+    return conditions.stop_block(payload) or master_question.stop(payload) or quick_root_cron.stop(payload) or None
 
 
 def _quota_refresh_blocks(session_id: str, agent_id: str = "") -> list[tuple[str, str]]:
@@ -1093,6 +1097,24 @@ def _quick_grace(moment: str, payload: dict[str, Any]) -> None:
         grace(moment, payload)
     except (OSError, RuntimeError, ValueError, LookupError, ImportError) as e:
         log("quick master time not kept", {"moment": moment, "error": str(e)})
+
+
+def _quick_root_cron(payload: dict[str, Any], moment: str) -> None:
+    """Tell a quick swarm master at its session start to set its Session Root Cron, and follow each firing of it with
+    the reminders added to it."""
+    if sys.platform == "win32":
+        return
+    try:
+        from hooks.context import quick_root_cron
+
+        told = quick_root_cron.missing(payload) if moment == "start" else quick_root_cron.fired(payload)
+    except (OSError, RuntimeError, ValueError, LookupError, ImportError) as e:
+        log("quick root cron not told", {"moment": moment, "error": str(e)})
+        return
+    if told:
+        from hooks.common import inject_context
+
+        inject_context(told, also_log=False, skip_compression=True, kind="refocus")
 
 
 def _swarm_outcome(payload: dict) -> None:
@@ -1245,9 +1267,11 @@ def _order_limits(payload: dict, typed: bool) -> None:
 
 
 def _scheduled_prompt(payload: dict[str, Any]) -> None:
+    from hooks.context import session_crons
     from hooks.context.scheduled_prompts import record
 
     record(payload)
+    session_crons.record(payload)
 
 
 def _operator_mode(payload: dict, typed: bool) -> None:

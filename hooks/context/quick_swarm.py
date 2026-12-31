@@ -11,7 +11,9 @@ STATE_DIR = "quick_refocus"
 
 
 def refocus(session_id: str, event: str, environ: Mapping[str, str] | None = None) -> str:
-    """The quick swarm block on the member's first prompt or tool call and once after each compaction."""
+    """The quick swarm block on the member's first prompt or tool call and once after each compaction; a master that
+    runs no Session Root Cron is told to set it with the block."""
+    from hooks.context import quick_root_cron
     from scripts.quick import member, paths, seeds
 
     env = os.environ if environ is None else environ
@@ -24,7 +26,9 @@ def refocus(session_id: str, event: str, environ: Mapping[str, str] | None = Non
     if state.get("last") != event or due:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"delivered": True, "last": event}))
-    return seeds.block(found) if due else ""
+    if not due:
+        return ""
+    return "\n".join(filter(None, [seeds.block(found), quick_root_cron.told(found)]))
 
 
 def grace(moment: str, payload: Mapping[str, Any]) -> None:

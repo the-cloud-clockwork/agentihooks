@@ -76,7 +76,20 @@ It runs only inside herdr; outside it the command refuses and says why.
    tiers through handoff, forced relaunch and retries. Done when every
    engineer's saved selection matches the request.
 
-3. You are now the master. Load the `quick-swarm-master` skill for how the
+3. Set the Session Root Cron, the first thing you do as master:
+
+   `agentihooks quick root-cron`
+
+   It prints the exact call. Make it: CronCreate with that expression,
+   recurring true and that prompt word for word, then see it in CronList. With
+   a harness that has no session cron run `agentihooks quick root-cron --durable`
+   instead. Every 30 minutes it reminds you to check for crew members idle or
+   unresponsive and for monitors stale or stuck, and that a crew member not
+   responsive for longer than one hour is replaced in place on its pane with
+   its handoff. Add what this quick swarm must be reminded of with
+   `agentihooks quick root-cron add "<reminder>"`. Done when CronList shows it.
+
+4. You are now the master. Load the `quick-swarm-master` skill for how the
    swarm is built, how a seat launches and registers, how messages travel and
    how to troubleshoot or force a handoff. Follow the quick swarm block
    injected into this session: tell each engineer to wait for the operator,
@@ -95,7 +108,7 @@ still sits unsent in the input box, press Enter again and recheck. If it still
 cannot be confirmed, report NOT SENT and send the message through the room
 instead with `agentihooks quick send <seat> "<text>"`.
 
-4. When the operator ends the quick swarm:
+5. When the operator ends the quick swarm:
 
    `agentihooks quick stop`
 

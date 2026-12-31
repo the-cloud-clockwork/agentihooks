@@ -1194,6 +1194,10 @@ agentihooks quick up [--agents 4] [--harness claude|codex|program|list] [--auth 
 agentihooks quick status                  # one JSON line per seat, with its current session and the commands that bring it back
 agentihooks quick send <seat> "<text>"    # post to another seat through the room
 agentihooks quick room                    # the room lines sent to this seat since it last read
+agentihooks quick root-cron               # the exact call of the master's Session Root Cron and the reminders added to it
+agentihooks quick root-cron add "<reminder>"   # add a reminder that follows every firing; kept in the quick folder
+agentihooks quick root-cron remove <number>    # take a reminder away
+agentihooks quick root-cron --durable     # for a master on a harness with no session cron: add it as the durable cron of its seat
 agentihooks quick handoff [<doc>]         # check that the successor can start, accept this seat's Handoff v2; it starts in this pane
 agentihooks quick relaunch <seat> --folder <quick folder>   # start a pending seat's successor
 agentihooks quick relaunch <seat> --folder <quick folder> --force   # start the seat again, the master included, ending an agent that still runs in its pane

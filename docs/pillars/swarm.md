@@ -92,7 +92,30 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
 - A quick seat runs without the inbox channel, which needs Redis; seats write to each other through the room.
 - `agentihooks quick send` tells the receiving seat at once when its pane sits idle with nothing typed; a busy
   seat sees the waiting count in its `QUICK SWARM` block at its next tool call, because the block changes with it.
-- A quick seat is refused a recurring session cron, which ends with its session, and is told the command that outlives
+- Every quick swarm master runs its **Session Root Cron**, a session cron that fires every 30 minutes and reminds it of
+  three checks: crew members idle or unresponsive, monitors stale or stuck, and that a crew member not responsive for
+  longer than one hour is replaced in place on its pane, with its handoff for the next agent. The operator ordered it on
+  31 December 2026 so that no master sits idle while its crew is stuck. Setting it is one of the first five things of
+  every master: at the first launch, as a successor, after a relaunch and after taking the seat over by hand.
+  `agentihooks quick root-cron` prints the exact call, which is `CronCreate` with `*/30 * * * *`, recurring and the one
+  prompt of the package word for word; the master's opening prompt carries it too.
+  - Claude Code and Codex write no file of their session crons: Claude Code keeps them in memory until the session
+    ends, and Codex has no session cron at all. So the hook writes the file: each `CronCreate`, `CronList` and
+    `CronDelete` call is recorded as it returns in `session_crons/agent-<pid>.json` in the agentihooks home, for the
+    agent process the timers live and die with.
+  - While that file holds no Session Root Cron, the master is told to set it, with the exact call: at its session
+    start, with its `QUICK SWARM` block and at each stop, which is refused once and then passes. A master that runs it
+    hears nothing, and no other session is ever told: not an engineer, not a sub agent, not a session outside a quick
+    swarm.
+  - A master on a harness with no session cron is told its harness by name and runs the cron as the durable cron of its
+    seat instead: `agentihooks quick root-cron --durable`. It counts as running while it was added or fired within the
+    last 75 minutes.
+  - A master or the operator adds what the quick swarm must be reminded of:
+    `agentihooks quick root-cron add "<reminder>"`, and `agentihooks quick root-cron remove <number>` takes one away.
+    The reminders are kept in `root-cron.md` in the quick folder, one line each, and follow every firing, so a
+    successor that sets the cron receives the same ones.
+- Every other recurring session cron of a quick seat is refused, the master's too: it ends with its session. The seat is
+  told the command that outlives
   it: `agentihooks cron add --expr "<cron>" --tz UTC --seat <seat>@quick-<id> "<prompt>"`. At each firing the agentihooks
   scheduler of this host posts the text to the room and tells the seat as `agentihooks quick send` does. It needs that
   scheduler and its store, which the rest of a quick swarm does without. An address with no live quick seat is refused.
