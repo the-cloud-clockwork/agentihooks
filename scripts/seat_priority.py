@@ -67,7 +67,7 @@ def decide(request: Request, room: Room) -> Decision:
     ahead = [
         wait
         for wait in room.waits
-        if wait.request.lane != "expert"
+        if of_agent(wait.request.lane, wait.request.profile) != "expert"
         and wait.request.applies_to(room.resource)
         and wait.request.identity != request.identity
         and wait.request.rank < request.rank

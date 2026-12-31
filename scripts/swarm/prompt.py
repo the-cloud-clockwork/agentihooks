@@ -366,11 +366,12 @@ def build_expert(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         "",
         "If your context nears its limit a hook tells you to write a handoff: use the expert-handoff skill for the "
         f"expert handoff, run {me} handoff <doc> and stop. The next expert of your lineage continues from it.",
-        "Your lineage ends only when every deliverable is delivered, validated on the deployed result, smoke tested "
+        "Your lineage succeeds when every deliverable is delivered, validated on the deployed result, smoke tested "
         "and regression tested, and held by a Semgrep rule and a feature map entry. Then write the mission proof and "
         f"run {me} expert complete <proof>. It refuses a proof with a deliverable unproven or anything left open; a "
-        "refusal is open work, not a wording problem. Only an accepted proof ends the lineage, and the swarm then "
-        "closes this session.",
+        "refusal is open work, not a wording problem. An accepted proof ends the lineage and closes this session. "
+        f'If you cannot go on, run {me} expert cannot --note "<report>": it sends your report to the front door '
+        "and ends the lineage. You take no next mission and never rest or wake for another task.",
         "Write messages in plain words: no ids, paths, hashes or dashes.",
     ]
     return "\n".join(lines) + "\n"

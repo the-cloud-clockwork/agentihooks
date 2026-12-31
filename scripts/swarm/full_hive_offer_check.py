@@ -65,8 +65,6 @@ def left_to_others() -> bool:
 
 
 def expert_room_left() -> bool:
-    return [_opens_the_queue(48, *mark) for mark in ((0, True), (120_000, True), (0, False))] == [
-        False,
-        True,
-        True,
-    ] and _opens_the_queue(48, 0, True, room=2)
+    return all(_opens_the_queue(48, *mark) for mark in ((0, True), (120_000, True), (0, False))) and _opens_the_queue(
+        48, 0, True, room=2
+    )

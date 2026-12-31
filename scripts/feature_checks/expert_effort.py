@@ -5,6 +5,7 @@ lane, and that no other lane ever reaches max."""
 import contextlib
 import io
 import json
+import os
 from dataclasses import asdict
 from typing import Any, cast
 from unittest.mock import MagicMock
@@ -22,7 +23,7 @@ def _launched(lane: str, effort: str = MAX) -> set[str]:
     from scripts.swarm import effort_range, expert_launch, model_pick, runtime
 
     spawn, profile = cast(Any, runtime), cast(Any, select_profile)
-    environ = {effort_range.LANE_ENV: lane, effort_range.VARIABLE: "xhigh:xhigh"}
+    environ = {**os.environ, effort_range.LANE_ENV: lane, effort_range.VARIABLE: "xhigh:xhigh"}
     args = ["--effort", effort]
     asked = model_pick.ModelPick(expert_launch.MODEL, effort, source="handoff")
     picked = expert_launch.pin(lane, asked, expert_launch.HARNESS, effort)
@@ -49,6 +50,8 @@ def _resumed(effort: str = MAX) -> str:
 
 
 def kept() -> bool:
+    if not all(effort in expert_launch.EFFORTS for effort in ("medium", "high", "xhigh")):
+        return False
     selected = expert_launch.held("high")
     ceiling = expert_launch.policy().effort_max
     steps = _launched("expert", "high") == {selected} and _resumed("high") == selected

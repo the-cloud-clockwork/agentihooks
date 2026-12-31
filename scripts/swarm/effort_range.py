@@ -151,8 +151,9 @@ def launch_args(agent: str, args: list[str], environ: dict[str, str]) -> list[st
     from scripts.init_agent import asked_effort, model_effort, model_flags
 
     asked, lane = asked_effort(agent, args), environ.get(LANE_ENV, "")
-    if expert_launch.holds(lane, agent, asked):
-        return [*_without_effort(args), *model_flags(agent, effort=asked)]
+    if lane == expert_launch.LANE and agent == expert_launch.HARNESS:
+        kept = expert_launch.held(asked or environ.get(f"AGENTIHOOKS_{agent.upper()}_EFFORT"), environ)
+        return [*_without_effort(args), *model_flags(agent, effort=kept)]
     refused = (asked or environ.get(f"AGENTIHOOKS_{agent.upper()}_EFFORT")) == REFUSED
     if refused:
         print(HELD, file=sys.stderr)

@@ -414,7 +414,7 @@ def test_the_master_and_the_operator_read_the_proof_a_lineage_ended_on(
         assert run("sw", "expert", "proof", "expert-1") == 0
         assert capsys.readouterr().out == VALID
     assert run("sw", "expert", "status", "expert-1") == 0
-    assert capsys.readouterr().out == (
+    assert capsys.readouterr().out.split("\n", 1)[1] == (
         f"expert-1 complete at xhigh: {TITLE} (started by {MASTER}, ended by {EXPERT}: mission proof accepted)\n"
     )
     acting(monkeypatch, ENGINEER)

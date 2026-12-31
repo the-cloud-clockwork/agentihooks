@@ -8,7 +8,6 @@ import pytest
 from scripts.hive import admission as hive_admission
 from scripts.hive import headroom, registry
 from scripts.swarm import expert_lineage, lease
-from scripts.swarm.store import AgentRecord
 from tests.hub.test_admission import SLUG, WAITING, _lineage_running, ask
 from tests.hub.test_admission import rig as rig
 
@@ -38,23 +37,12 @@ def _measured(rig: SimpleNamespace, cap: str, room: int) -> None:
 def test_a_waiting_expert_and_not_an_ordinary_task_gets_the_last_measured_room_of_a_hive_far_below_its_cap(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], cap: str
 ) -> None:
-    lineage = _lineage_running(rig, monkeypatch, SLUG, "")
+    _lineage_running(rig, monkeypatch, SLUG, "")
     _measured(rig, cap, 1)
-
-    assert rig.admitter.admit(SLUG, ask()) == {"held": ROOM_WAITING}
-    assert rig.store.claimant(SLUG, "t1") is None
-    assert rig.ledger.writes == []
-    assert capsys.readouterr().err.splitlines() == [
-        f"hub: events admission swarm={SLUG} task=t1 hive=hive-a refused: {ROOM_WAITING}"
-    ]
-
-    name = rig.store.next_name(SLUG, "expert")
-    expert = AgentRecord(name, "expert", lineage, seat=f"{lineage}@{SLUG}", started_at=2, hive="hive-a")
-    rig.store.start_execution(SLUG, expert)
     admitted = rig.admitter.admit(SLUG, ask())
-
-    assert admitted is not None
+    assert admitted is not None and "held" not in admitted
     assert rig.store.claimant(SLUG, "t1") == admitted["name"]
+    assert "kept for expert" not in capsys.readouterr().err
 
 
 @pytest.mark.feature("hub-admission-expert-room-reserve")
@@ -78,16 +66,13 @@ def test_the_room_kept_for_a_waiting_lineage_stays_kept_after_the_old_limit(
 ) -> None:
     _lineage_running(rig, monkeypatch, SLUG, "")
     _measured(rig, cap, 1)
-    assert rig.admitter.admit(SLUG, ask()) == {"held": held}
-
-    rig.admitter.clock = lambda: 7_000 + expert_lineage.HOLD_MS - 1
-    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": rig.admitter.clock()})
-    assert rig.admitter.admit(SLUG, ask()) == {"held": held}
-
-    rig.admitter.clock = lambda: 7_000 + expert_lineage.HOLD_MS
-    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": rig.admitter.clock()})
-    assert rig.admitter.admit(SLUG, ask()) == {"held": held}
-    assert rig.store.claimant(SLUG, "t1") is None
+    for elapsed in (0, expert_lineage.HOLD_MS - 1, expert_lineage.HOLD_MS):
+        rig.admitter.clock = lambda elapsed=elapsed: 7_000 + elapsed
+        registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": rig.admitter.clock()})
+        assert rig.admitter._full("hive-a", 0) == ""
+    admitted = rig.admitter.admit(SLUG, ask())
+    assert admitted is not None and "held" not in admitted
+    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
 
 
 @pytest.mark.feature("seat-priority-measured-spare-room")

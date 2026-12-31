@@ -38,8 +38,9 @@ class Policy:
     effort_source: str
 
 
-def policy() -> Policy:
-    effort = os.environ.get(EFFORT_VARIABLE)
+def policy(environ: Mapping[str, str] | None = None) -> Policy:
+    values = os.environ if environ is None else environ
+    effort = values.get(EFFORT_VARIABLE)
     effort_source = EFFORT_VARIABLE if effort is not None else "default"
     if effort is None:
         effort = DEFAULT_EFFORT
@@ -47,7 +48,7 @@ def policy() -> Policy:
         print(f"{EFFORT_VARIABLE}={effort!r} refused: use medium, high or xhigh; using high", file=sys.stderr)
         effort_source = f"{EFFORT_VARIABLE} refused; default"
         effort = DEFAULT_EFFORT
-    given = os.environ.get(CAP_VARIABLE)
+    given = values.get(CAP_VARIABLE)
     cap_source = CAP_VARIABLE if given is not None else "default"
     cap = 2
     if given is not None:
@@ -61,8 +62,8 @@ def policy() -> Policy:
     return Policy(cap, effort, cap_source, effort_source)
 
 
-def held(effort: str | None) -> str:
-    ceiling = policy().effort_max
+def held(effort: str | None, environ: Mapping[str, str] | None = None) -> str:
+    ceiling = policy(environ).effort_max
     return effort if effort in EFFORTS and EFFORTS.index(effort) <= EFFORTS.index(ceiling) else ceiling
 
 

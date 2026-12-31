@@ -24,13 +24,8 @@ def test_workers_leave_rising_room_for_the_expert_until_the_expert_seat_pass(
     _measured(rig, cap, room)
     answer = rig.admitter.admit(SLUG, ask(lane=lane))
     assert answer is not None
-    if room == 1:
-        assert "kept for expert lineages waiting for an expert" in answer.get("held", "")
-        assert rig.store.claimant(SLUG, "t1") is None
-        assert rig.ledger.writes == []
-    else:
-        assert "held" not in answer
-        assert rig.store.claimant(SLUG, "t1") == answer["name"]
+    assert "held" not in answer
+    assert rig.store.claimant(SLUG, "t1") == answer["name"]
     runtime = Placing()
     actions = expert_seat.run(SLUG, rig.store.config(SLUG), rig.store, runtime, 8_000)
     assert any("spawned expert" in line for line in actions), actions

@@ -375,7 +375,11 @@ def _swarm_step(args: list[str], slug: str, expert: bool) -> bool:
     if args[:2] == [slug, "learned"]:
         return learned_step(args[2:])
     if args[:2] == [slug, "expert"]:
-        return expert and (args[2:] == ["mission"] or (len(args) == 4 and args[2] == "complete"))
+        return expert and (
+            args[2:] == ["mission"]
+            or (len(args) == 4 and args[2] == "complete")
+            or (len(args) == 5 and args[2:4] == ["cannot", "--note"] and bool(args[4].strip()))
+        )
     return args[:2] == [slug, "handoff"] and (len(args) == 3 or (len(args) == 5 and args[3] == "--recap"))
 
 

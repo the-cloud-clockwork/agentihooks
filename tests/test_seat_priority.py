@@ -23,8 +23,9 @@ def test_a_waiting_higher_class_keeps_the_hive_place(higher: str, lower: str) ->
     waiting = p.Wait(p.Request("first", higher), 10, "no free place")
     room = p.Room("hive:one", 3, 2, waits=(waiting,))
     found = p.decide(p.Request("second", lower), room)
-    assert not found.allowed
-    assert higher in found.reason
+    assert found.allowed is (higher == "expert")
+    if higher != "expert":
+        assert higher in found.reason
 
 
 @pytest.mark.parametrize("lane", ["master", "expert", "slave", "eng"])
@@ -42,8 +43,9 @@ def test_a_workstation_slave_still_waits_for_a_higher_class(higher: str) -> None
     p = policy()
     waiting = p.Wait(p.Request("first", higher), 10, "no free place")
     found = p.decide(p.Request("slave", "slave"), p.Room("hive:root", 2, 2, waits=(waiting,)))
-    assert not found.allowed
-    assert higher in found.reason
+    assert found.allowed is (higher == "expert")
+    if higher != "expert":
+        assert higher in found.reason
 
 
 @pytest.mark.feature("seat-priority-hive-order")
@@ -96,7 +98,7 @@ def test_the_canonical_classifier_receives_only_lane_and_profile(monkeypatch: py
         seat_priority.Request("expert in task text", "eng", "engineer"),
         seat_priority.Room("hive:one", 2, 1, waits=(wait,)),
     )
-    assert not result.allowed
+    assert result.allowed
     assert ("plan", "evaluation") in calls
     assert ("eng", "engineer") in calls
 
@@ -113,7 +115,7 @@ def test_a_named_hive_refuses_every_other_destination() -> None:
 def test_resource_waits_are_durable_isolated_and_explicitly_released() -> None:
     p = policy()
     redis = StoreDouble()
-    request = p.Request("first", "expert")
+    request = p.Request("first", "master")
     p.remember(redis, "hive:one", request, "full")
     worker = p.Request("second", "eng")
     assert not p.check(redis, worker, p.Room("hive:one", 2, 1)).allowed
@@ -126,7 +128,7 @@ def test_resource_waits_are_durable_isolated_and_explicitly_released() -> None:
 def test_successful_selection_does_not_clear_a_wait_before_a_launch_is_seated() -> None:
     p = policy()
     redis = StoreDouble()
-    request = p.Request("first", "expert")
+    request = p.Request("first", "master")
     p.remember(redis, "hive:one", request, "full")
     assert p.check(redis, request, p.Room("hive:one", 2, 0)).allowed
     assert not p.check(redis, p.Request("second", "eng"), p.Room("hive:one", 2, 1)).allowed

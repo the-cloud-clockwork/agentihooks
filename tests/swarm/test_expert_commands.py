@@ -164,7 +164,7 @@ def test_status_lists_each_running_lineage_and_shows_an_ended_one_by_name(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert run("sw", "expert", "status") == 0
-    assert capsys.readouterr().out == "no running expert lineage\n"
+    assert capsys.readouterr().out.split("\n", 1)[1] == "no running expert lineage\n"
     started(store, at=1)
     started(store, by="operator", at=2, effort="high")
     started(store, at=3)
@@ -173,14 +173,17 @@ def test_status_lists_each_running_lineage_and_shows_an_ended_one_by_name(
     store.put_agent("sw", AgentRecord("engineer@a1b2c3-0009", "eng", "expert-2"))
     expert_lineage.stop(store, "sw", "expert-3", ENGINEER, "superseded", 4)
     assert run("sw", "expert", "status") == 0
-    assert capsys.readouterr().out.splitlines() == [
+    assert capsys.readouterr().out.splitlines()[1:] == [
         f"expert-1 running at xhigh, {SECOND_EXPERT}: {TITLE} (started by {MASTER})",
         f"expert-2 running at high, no expert yet: {TITLE} (started by operator)",
     ]
     assert run("sw", "expert", "status", "expert-2") == 0
-    assert capsys.readouterr().out == f"expert-2 running at high, no expert yet: {TITLE} (started by operator)\n"
+    assert (
+        capsys.readouterr().out.split("\n", 1)[1]
+        == f"expert-2 running at high, no expert yet: {TITLE} (started by operator)\n"
+    )
     assert run("sw", "expert", "status", "expert-3") == 0
-    assert capsys.readouterr().out == (
+    assert capsys.readouterr().out.split("\n", 1)[1] == (
         f"expert-3 stopped at xhigh: {TITLE} (started by {MASTER}, ended by {ENGINEER}: superseded)\n"
     )
     assert run("sw", "expert", "status", "expert-7") == 1
@@ -188,31 +191,39 @@ def test_status_lists_each_running_lineage_and_shows_an_ended_one_by_name(
     for ended in ("expert-1", "expert-2"):
         expert_lineage.stop(store, "sw", ended, MASTER, "done with it", 5)
     assert run("sw", "expert", "status") == 0
-    assert capsys.readouterr().out == "no running expert lineage\n"
+    assert capsys.readouterr().out.split("\n", 1)[1] == "no running expert lineage\n"
 
 
 def test_status_as_json_carries_each_running_record_and_its_occupant(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
     first, second = started(store, at=1), started(store, at=2)
+    policy = {
+        "cap": 100,
+        "effort_max": "xhigh",
+        "cap_source": "AGENTIHOOKS_EXPERT_AGENT_CAP",
+        "effort_source": "AGENTIHOOKS_EXPERT_EFFORT_MAX",
+        "places_taken": 2,
+    }
     seated(store, EXPERT, "expert-2")
     assert run("sw", "expert", "status", "--json") == 0
     assert json.loads(capsys.readouterr().out) == [
-        {**asdict(first), "occupant": "", "launch_failure": {}, "launch_wait": {}},
-        {**asdict(second), "occupant": EXPERT, "launch_failure": {}, "launch_wait": {}},
+        {**asdict(first), "policy": policy, "occupant": "", "launch_failure": {}, "launch_wait": {}},
+        {**asdict(second), "policy": policy, "occupant": EXPERT, "launch_failure": {}, "launch_wait": {}},
     ]
     assert run("sw", "expert", "status", "expert-1", "--json") == 0
     assert json.loads(capsys.readouterr().out) == [
-        {**asdict(first), "occupant": "", "launch_failure": {}, "launch_wait": {}}
+        {**asdict(first), "policy": policy, "occupant": "", "launch_failure": {}, "launch_wait": {}}
     ]
     ended = expert_lineage.stop(store, "sw", "expert-1", MASTER, "superseded", 3)
+    policy["places_taken"] = 1
     assert run("sw", "expert", "status", "--json") == 0
     assert json.loads(capsys.readouterr().out) == [
-        {**asdict(second), "occupant": EXPERT, "launch_failure": {}, "launch_wait": {}}
+        {**asdict(second), "policy": policy, "occupant": EXPERT, "launch_failure": {}, "launch_wait": {}}
     ]
     assert run("sw", "expert", "status", "expert-1", "--json") == 0
     assert json.loads(capsys.readouterr().out) == [
-        {**asdict(ended), "occupant": "", "launch_failure": {}, "launch_wait": {}}
+        {**asdict(ended), "policy": policy, "occupant": "", "launch_failure": {}, "launch_wait": {}}
     ]
 
 
@@ -224,7 +235,7 @@ def test_status_names_the_last_failed_launch_while_the_seat_is_empty_and_carries
     expert_lineage.launch_failed(store, "sw", "expert-1", EXPERT, "herdr refused the pane: exit 3", 7)
     failure = {"at": 7, "agent": EXPERT, "reason": "herdr refused the pane: exit 3"}
     assert run("sw", "expert", "status") == 0
-    assert capsys.readouterr().out == (
+    assert capsys.readouterr().out.split("\n", 1)[1] == (
         f"expert-1 running at xhigh, no expert yet: {TITLE} "
         f"(started by {MASTER}; last launch as {EXPERT} failed: herdr refused the pane: exit 3)\n"
     )
@@ -236,7 +247,9 @@ def test_status_names_the_last_failed_launch_while_the_seat_is_empty_and_carries
     assert (row["launch_failure"], row["occupant"]) == (failure, "")
     seated(store, SECOND_EXPERT, "expert-1")
     assert run("sw", "expert", "status") == 0
-    assert capsys.readouterr().out == (f"expert-1 running at xhigh, {SECOND_EXPERT}: {TITLE} (started by {MASTER})\n")
+    assert capsys.readouterr().out.split("\n", 1)[1] == (
+        f"expert-1 running at xhigh, {SECOND_EXPERT}: {TITLE} (started by {MASTER})\n"
+    )
     expert_lineage.launch_recovered(store, "sw", "expert-1")
     assert run("sw", "expert", "status", "--json") == 0
     [row] = json.loads(capsys.readouterr().out)
@@ -248,7 +261,7 @@ def test_status_names_the_last_failed_launch_while_the_seat_is_empty_and_carries
     [row] = json.loads(capsys.readouterr().out)
     assert (row["state"], row["launch_failure"]) == ("stopped", {})
     assert run("sw", "expert", "status", "expert-1") == 0
-    assert capsys.readouterr().out == (
+    assert capsys.readouterr().out.split("\n", 1)[1] == (
         f"expert-1 stopped at xhigh: {TITLE} (started by {MASTER}, ended by {MASTER}: superseded)\n"
     )
 
@@ -262,7 +275,7 @@ def test_status_names_what_a_lineage_waits_for_while_its_seat_is_empty_and_carri
     expert_lineage.launch_failed(store, "sw", "expert-1", EXPERT, "herdr down", 7)
     expert_lineage.launch_waited(store, "sw", "expert-1", reason, 8)
     assert run("sw", "expert", "status") == 0
-    assert capsys.readouterr().out == (
+    assert capsys.readouterr().out.split("\n", 1)[1] == (
         f"expert-1 running at xhigh, no expert yet: {TITLE} "
         f"(started by {MASTER}; last launch as {EXPERT} failed: herdr down; waits: {reason})\n"
     )
@@ -271,7 +284,10 @@ def test_status_names_what_a_lineage_waits_for_while_its_seat_is_empty_and_carri
     assert row["launch_wait"] == {"at": 8, "reason": reason}
     seated(store, SECOND_EXPERT, "expert-1")
     assert run("sw", "expert", "status") == 0
-    assert capsys.readouterr().out == f"expert-1 running at xhigh, {SECOND_EXPERT}: {TITLE} (started by {MASTER})\n"
+    assert (
+        capsys.readouterr().out.split("\n", 1)[1]
+        == f"expert-1 running at xhigh, {SECOND_EXPERT}: {TITLE} (started by {MASTER})\n"
+    )
 
 
 def test_the_master_stops_a_lineage_with_a_note(
@@ -384,7 +400,7 @@ def test_the_expert_verb_parses_each_action_to_its_handler() -> None:
         "mission": expert_commands.cmd_mission,
     }
     assert (parsed["start"].mission, parsed["start"].effort) == ("mission.md", "max")
-    assert parser.parse_args(["sw", "expert", "start", "mission.md"]).effort == "xhigh"
+    assert parser.parse_args(["sw", "expert", "start", "mission.md"]).effort is None
     assert (parsed["start"].handoff, parsed["start"].source) == ("", "")
     assert (parsed["status"].lineage, parsed["status"].json) == ("expert-2", True)
     assert (parsed["stop"].lineage, parsed["stop"].note) == ("expert-2", "why")

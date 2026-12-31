@@ -138,3 +138,97 @@ def test_waiting_expert_holds_no_worker_room() -> None:
     waiting = seat_priority.Wait(seat_priority.Request("sw/expert-1", "expert"), 1, "no account")
     room = seat_priority.Room("hive:one", 1, 0, waits=(waiting,))
     assert seat_priority.decide(seat_priority.Request("sw/task", "eng"), room).allowed
+
+
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
+@pytest.mark.parametrize("value", ["-1", "two", "1.5", ""])
+def test_invalid_cap_reports_why_and_uses_two(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_EXPERT_AGENT_CAP", value)
+    assert expert_launch.policy().cap == 2
+    assert "whole number from 0" in capsys.readouterr().err
+
+
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
+def test_status_names_effective_values_places_and_sources(
+    store: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    started(store, effort="high")
+    assert run("sw", "expert", "status") == 0
+    shown = capsys.readouterr().out
+    assert "expert cap 2 (default)" in shown
+    assert "places taken 1" in shown
+    assert "effort limit high (default)" in shown
+
+
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
+def test_live_check_reads_cap_and_effort_and_rejects_excess(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.feature_checks import expert_policy
+
+    first = started(store, effort="high")
+    seated(store, EXPERT, first.id)
+    agent = next(agent for agent in store.agents("sw") if agent.name == EXPERT)
+    store.put_agent("sw", expert_lineage.replace(agent, harness="claude", model="fable", effort="high"))
+    assert expert_policy.main(store) == 0
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert next(row for row in rows if row["swarm"] == "sw")["places_taken"] == 1
+    monkeypatch.setenv("AGENTIHOOKS_EXPERT_AGENT_CAP", "0")
+    assert expert_policy.main(store) == 1
+    monkeypatch.setenv("AGENTIHOOKS_EXPERT_AGENT_CAP", "2")
+    store.put_agent("sw", expert_lineage.replace(agent, harness="claude", model="fable", effort="xhigh"))
+    assert expert_policy.main(store) == 1
+
+
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
+def test_a_worker_cannot_end_an_expert_with_an_inability_report(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.swarm.expert_fixture import ENGINEER
+
+    first = started(store, effort="high")
+    acting(monkeypatch, ENGINEER)
+    assert run("sw", "expert", "cannot", "--note", "cannot go on") == 1
+    assert expert_lineage.runs(store, "sw", first.id)
+
+
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
+@pytest.mark.parametrize("ceiling", ["medium", "high", "xhigh"])
+def test_direct_harness_boundaries_obey_the_supplied_environment(ceiling: str) -> None:
+    from scripts import init_agent
+
+    environ = {
+        expert_launch.EFFORT_VARIABLE: ceiling,
+        effort_range.LANE_ENV: "expert",
+        effort_range.VARIABLE: "xhigh:xhigh",
+    }
+    assert init_agent.model_effort("claude", ["--effort", "xhigh"], environ)[1] == ceiling
+    assert effort_range.launch_args("claude", ["--effort", "xhigh"], environ)[-1] == ceiling
+
+
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
+def test_terminal_server_keeps_both_policy_variables_and_drops_agent_identity() -> None:
+    from scripts import herdr_host
+
+    kept = herdr_host.server_environ(
+        {
+            expert_launch.CAP_VARIABLE: "2",
+            expert_launch.EFFORT_VARIABLE: "high",
+            "AGENTIHOOKS_AGENT_NAME": EXPERT,
+        }
+    )
+    assert kept[expert_launch.CAP_VARIABLE] == "2"
+    assert kept[expert_launch.EFFORT_VARIABLE] == "high"
+    assert "AGENTIHOOKS_AGENT_NAME" not in kept
+
+
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
+def test_only_an_expert_can_report_inability_at_the_context_limit() -> None:
+    from hooks.context.context_recycle import _swarm_step
+
+    command = ["sw", "expert", "cannot", "--note", "required evidence is gone"]
+    assert _swarm_step(command, "sw", True)
+    assert not _swarm_step(command, "sw", False)
+    assert not _swarm_step([*command[:-1], ""], "sw", True)
