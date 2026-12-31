@@ -3,12 +3,10 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
-from scripts.swarm.errors import SwarmError
-
 from scripts import seat_priority
 from scripts.inbox.store import InboxStore
 from scripts.swarm import effort_range, expert_launch, expert_lineage, expert_seat
-from scripts.swarm.store import RedisStore
+from scripts.swarm.store import RedisStore, SwarmError
 from tests.swarm.expert_fixture import EXPERT, MASTER, acting, run, seated, started, store
 from tests.swarm.test_expert_mission import GOOD
 
