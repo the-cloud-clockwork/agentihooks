@@ -109,6 +109,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
     from tests.deployment.test_swarm_chart_backup import backup_render
+    from tests.feature_checks.test_landed_fix_checks import EXPERTS, with_browser_table, with_send_script
     from tests.scheduler.test_holder_check import dispatched
     from tests.swarm.test_chart_old_volume import ASKS
     from tests.swarm.test_chart_refuses_redis import helm as published_chart
@@ -148,7 +149,11 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "bundle/manifestos/ANTON-PLATFORM-SETUP.md").write_text(RUNNER_TABLE)
     with_plain_profile(tmp_path / "bundle")
     with_worn_overlay(tmp_path / "bundle")
-    home = with_browser_rule(with_operator_rules(digested_home(tmp_path / "homes", tmp_path / "bundle")))
+    with_send_script(tmp_path / "bundle")
+    with_browser_table(tmp_path / "bundle")
+    home = with_browser_rule(
+        with_operator_rules(digested_home(tmp_path / "homes", tmp_path / "bundle"), protections=EXPERTS)
+    )
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     swarm = starvation_store([23] * 5)
     rounds = swarm.redis
