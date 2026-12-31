@@ -32,5 +32,20 @@ def test_trace_workers_are_in_complete_action_cpu() -> None:
     assert all(row["trace_cpu"] > 0 and row["uploads"] > 0 for row in report["event_traces"])
     assert report["uploader"]
     assert all(row["cpu_seconds"] > 0 for row in report["uploader"])
+    completed = {
+        (row["target"], row["turns"], row["mode"], row["stage"]): row
+        for row in report["uploader"]
+        if row["mode"] in ("fresh", "resident")
+    }
+    for target in ("claude", "codex"):
+        for turns in (32, 1024):
+            for stage in ("cold", "repeat", "append") if turns == 32 else ("append",):
+                fresh = completed[target, turns, "fresh", stage]
+                resident = completed[target, turns, "resident", stage]
+                for measured in (fresh, resident):
+                    assert measured["exit_code"] == 0
+                    assert not measured["deferred"]
+                    assert measured["accepted_bytes"] == measured["source_bytes"]
+                assert fresh["accepted_bytes"] == resident["accepted_bytes"]
     assert (folder / "raw.json").is_file()
     assert (folder / "table.md").is_file()
