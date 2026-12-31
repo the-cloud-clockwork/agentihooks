@@ -57,14 +57,22 @@ def test_a_higher_account_wait_keeps_the_next_opening_across_hives(
 
 
 @pytest.mark.feature("seat-priority-account-order")
-def test_account_order_uses_the_profile_and_never_the_master_ownership_flag(rig: SimpleNamespace) -> None:
-    rig.first.wait("expert", "claude", "a", p.Request("expert", "review", "expert"), "session ceiling")
+@pytest.mark.parametrize("higher", ["master", "expert"])
+def test_account_order_uses_the_profile_and_never_the_master_ownership_flag(
+    rig: SimpleNamespace, higher: str
+) -> None:
+    request = p.Request("first", "review", higher)
+    rig.first.wait("first", "claude", "a", request, "session ceiling")
     value = json.loads(rig.bus.state("account-slots").get(a.key("claude", "a")).value)
-    assert account_priority.waits(value)[0].request.profile == "expert"
+    assert account_priority.waits(value)[0].request.profile == higher
 
-    assert rig.second.take("worker", "claude", "a", master=True, priority=p.Request("worker", "eng")) == "a"
-    rig.second.release("worker", "claude", "a")
-    assert rig.first.take("expert", "claude", "a", priority=p.Request("expert", "review", "expert")) == "a"
+    blocked = higher != "expert"
+    assert rig.second.take("worker", "claude", "a", master=True, priority=p.Request("worker", "eng")) == (
+        None if blocked else "a"
+    )
+    if not blocked:
+        rig.second.release("worker", "claude", "a")
+    assert rig.first.take("first", "claude", "a", priority=request) == "a"
 
 
 @pytest.mark.feature("seat-priority-account-order")
