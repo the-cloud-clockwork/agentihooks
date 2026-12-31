@@ -1,0 +1,12 @@
+{
+  "id": "dead-pane-watch-background-notice",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/bug-dead-screens-no-agent",
+  "behaviour": "The screen watch runs in a background service without an agent session, still tells the master about an ended agent and then closes its screen; a watch command that fails keeps its error text.",
+  "seam": "Hosts notice sender, the message command's sender identity and the watch's notice before close",
+  "tests": [
+    "tests/codex_session/test_pane_watch_notice.py::test_watch_without_an_agent_session_tells_the_master_and_closes_the_ended_screen",
+    "tests/codex_session/test_pane_watch_notice.py::test_failed_watch_command_keeps_its_error_text",
+    "tests/codex_session/test_pane_watch_notice.py::test_registered_watch_check_catches_a_notice_without_a_sender"
+  ]
+}
