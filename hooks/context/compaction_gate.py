@@ -173,8 +173,12 @@ def _orders(doc: Mapping[str, Any], data: Path) -> list[str]:
         kept.append(row)
     left = len(rows) - len(kept)
     head = f"## Orders the operator typed, word for word, {len(kept)} of {len(rows)}"
-    older = [f"The {left} older ones stand in {data.with_name(handoff.ORDERS_NAME)}."] if left else []
-    return [head, *older, *(f"- {row.get('at')}: {row.get('text')}" for row in reversed(kept))]
+    file = data.with_name(handoff.ORDERS_NAME)
+    older = [f"The {left} older ones stand in {file}."] if left else []
+    cut = f" [cut here, the whole text stands in {file}]"
+    texts = ((row.get("at"), str(row.get("text"))) for row in reversed(kept))
+    shown = (f"- {at}: {text if len(text) <= ORDERS_BUDGET else text[:ORDERS_BUDGET] + cut}" for at, text in texts)
+    return [head, *older, *shown]
 
 
 def _markdown(markdown: Path) -> list[str]:
@@ -229,7 +233,18 @@ def _state(state: dict[str, Any], data: Path, room: int) -> list[str]:
         left[key] = left.get(key, 0) + 1
         text = json.dumps(state, indent=1, ensure_ascii=False)
     out = ", ".join(f"{count} of `{key}`" for key, count in left.items())
+    if len(text) > room:
+        return [text[: max(room, 0)], f"Cut here: read the state in {data}."]
     return [text, f"Left out of this print, read them in {data}: {out}."] if left else [text]
+
+
+def _fit(lines: list[str], room: int, data: Path) -> list[str]:
+    kept: list[str] = []
+    for line in lines:
+        if sum(len(held) + 1 for held in kept) + len(line) > room - 120:
+            return [*kept, f"The rest stands under `instructions` in {data}."]
+        kept.append(line)
+    return kept
 
 
 def brief(session: str, cwd: str, environ: Mapping[str, str]) -> str | None:
@@ -255,4 +270,5 @@ def brief(session: str, cwd: str, environ: Mapping[str, str]) -> str | None:
     ]
     lines += _state(state, data, BUDGET - INSTRUCTIONS_ROOM - sum(len(line) + 1 for line in lines))
     room = BUDGET - sum(len(line) + 1 for line in lines)
-    return "\n".join([*lines, *_instruction_files(session, _time(last.get("at")), room)])[:BUDGET]
+    files = _fit(_instruction_files(session, _time(last.get("at")), room), room, data)
+    return "\n".join([*lines, *files])[:BUDGET]

@@ -88,7 +88,9 @@ The hourly sweep removes every other pair folder of a session that is not live o
 in it was written for the idle days of its scratch root, 7 by default, together with the
 files under the agentihooks home that name the folder and hold the two gates; where the
 folder is already gone it removes those files alone. It removes a folder only when it
-carries the name of the session. Its report lists them under `compaction_handoffs`.
+carries the name of the session and lies under a scratch root, and it looks once more whether
+the session is live right before it removes. Its report lists them under
+`compaction_handoffs`.
 
 ## Before the limit
 
@@ -112,7 +114,7 @@ itself. The command prints, within 24 thousand characters:
 | Part | What |
 |---|---|
 | The Markdown | whole, up to 9 thousand characters, and a line when it still is the empty template |
-| The orders | every prompt the operator typed, word for word, newest kept when they pass 8 thousand characters; the older ones are named with their file |
+| The orders | every prompt the operator typed, word for word, newest kept when they pass 8 thousand characters; the older ones are named with their file, and one prompt longer than that is cut with a line that names the file |
 | The state | the JSON without its orders and instruction list, with its last five compactions. When the print would pass its size, rows of the longest list are left out, the oldest of `tasks` and `background` first, and a line says how many of which key and names the file |
 | The instruction files | In Claude Code, the files the harness loaded again after this compaction are only named. A `CLAUDE.md` or `AGENTS.md` it did not load again is printed, a rule bound to paths is named. Codex puts its start context back after a compaction, the `AGENTS.md` chain included, so there nothing is printed |
 

@@ -50,7 +50,7 @@ def primitives_held() -> bool:
     pair.end(event)
     removed = not found[1].exists()
     pair.start({**event, "source": "startup"})
-    answer = {"backgroundTaskId": "b1", "backgroundOutputPath": "/tmp/b1.output"}
+    answer = {"backgroundTaskId": "b1", "backgroundOutputPath": str(found[0].with_name("b1.output"))}
     pair.tool({**event, "tool_name": "Bash", "tool_input": started, "tool_response": answer})
     pair.end(event)
     kept = [row["id"] for row in json.loads(found[0].read_text())["background"]] == ["b1"] and found[1].exists()

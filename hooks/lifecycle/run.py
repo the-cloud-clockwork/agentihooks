@@ -137,7 +137,7 @@ def sweep(
         report["owned_containers"] = sweep_containers(snap, registry, scope, act)
         report["codex_homes"] = sweep_codex_homes(snap, home, scope, act)
         report["login_folders"] = sweep_login_folders(snap, home, scope, act)
-        report["compaction_handoffs"] = sweep_pairs(snap, home, roots, scope, act)
+        report["compaction_handoffs"] = sweep_pairs(snap, home, roots, scope, act, fresh)
         report["inbox_mail"] = {} if scope else sweep_mail(act)
         checkouts = [path for path in checkouts if not scope or _within(str(path), scope)]
         report["git_maintenance"] = maintain(checkouts, act)

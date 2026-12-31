@@ -1,4 +1,5 @@
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 from hooks.context.compaction_handoff import JSON_NAME, MARKDOWN_NAME, ORDERS_NAME, STATE, forget, pinned
@@ -58,10 +59,16 @@ def _remove(folder: Path, session: str) -> None:
 
 
 def sweep_pairs(
-    snap: Snapshot, home: Path, roots: list[Root], scope: str = "", act: bool = False
+    snap: Snapshot,
+    home: Path,
+    roots: list[Root],
+    scope: str = "",
+    act: bool = False,
+    fresh: Callable[[], Snapshot] | None = None,
 ) -> list[dict[str, object]]:
     pins = home / STATE[0]
     records: list[dict[str, object]] = []
+    again: Snapshot | None = None
     for pin in sorted(pins.iterdir()) if pins.is_dir() else []:
         held = _pinned(pin)
         if held is None or (scope and not held[0].is_relative_to(scope)) or _live(pin.name, held[0], snap):
@@ -69,13 +76,17 @@ def sweep_pairs(
         folder = held[0]
         if folder.is_dir() and (_resumes(*held) or not _idle(folder, snap, roots)):
             continue
+        inside = any(root.kind == "scratch" and folder.is_relative_to(root.path) for root in roots)
         info: dict[str, object] = {"session": pin.name, "path": str(folder), "action": "would remove"}
         if act:
+            again = again or (fresh() if fresh else snap)
+            if _live(pin.name, folder, again):
+                continue
             try:
-                if folder.is_dir():
+                if folder.is_dir() and inside:
                     _remove(folder, pin.name)
                 forget(pin.name, home)
-                info["action"] = "removed"
+                info["action"] = "removed" if inside or not folder.is_dir() else "unpinned"
             except OSError as error:
                 info = {"session": pin.name, "path": str(folder), "action": "error", "error": str(error)}
         records.append(info)
