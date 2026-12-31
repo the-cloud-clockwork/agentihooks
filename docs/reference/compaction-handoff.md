@@ -51,6 +51,18 @@ processes of one session lose no update.
 A session keeps the pair it started with: when it moves to another repository, its
 prompts and compactions still go to the folder of its first use.
 
+## Before the limit
+
+`AGENTIHOOKS_COMPACTION_MARGIN` holds a margin in thousands of tokens (default 50). Once a
+session holds the limit less the margin, 550 thousand tokens with the defaults, its tool
+calls are refused until the agent has written its `compaction-handoff.md`: the refusal
+names the file. Reading, writing that file, the inbox and a seat handoff pass. The gate
+opens when the file is newer than the first refusal, and asks again only at the next
+approach, after the context fell below the edge. A swarm or quick swarm seat is never
+asked: it hands over earlier. The gate needs the context size the harness reports; a
+session whose size is unknown is not held. `AGENTIHOOKS_COMPACTION_GATE` switches this
+gate off too.
+
 ## After a compaction
 
 A compaction closes a gate on the session: every tool call is refused until the agent has
