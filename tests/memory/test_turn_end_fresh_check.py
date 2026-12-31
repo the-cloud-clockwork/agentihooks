@@ -15,10 +15,11 @@ def test_fresh_check_rejects_repeated_history_and_missing_outputs(
     monkeypatch: pytest.MonkeyPatch, job: str, broken: str
 ) -> None:
     assert "turn-end-appended-lines" in fresh_proof.CHECKS
+    from scripts.feature_checks import turn_end_lines
     from scripts.feature_checks.registered import turn_end_appended_lines
 
     check = fresh_proof.CHECKS["turn-end-appended-lines"]
-    assert check is turn_end_appended_lines.check
+    assert check is turn_end_appended_lines.check is turn_end_lines.holds
     assert check()
     module_name, name, position = {
         "brain_writer": ("hooks.context.brain_writer_hook", "write_markers", 1),
