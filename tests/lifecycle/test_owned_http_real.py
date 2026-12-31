@@ -142,6 +142,35 @@ def test_real_idle_http_server_is_told_idle_beside_an_ended_process_nobody_reape
             os.waitpid(ended, 0)
 
 
+@contextmanager
+def hidden_process() -> Generator[None]:
+    script = (
+        "import ctypes, sys\n"
+        "assert ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) == 0\n"
+        "print('hidden', flush=True)\n"
+        "sys.stdin.read()\n"
+    )
+    with subprocess.Popen([sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+        assert child.stdout is not None
+        assert child.stdout.readline() == b"hidden\n"
+        process = Path("/proc") / str(child.pid)
+        with pytest.raises(PermissionError):
+            os.listdir(process / "fd")
+        assert refused_process(process).endswith("same user")
+        yield
+
+
+@pytest.mark.feature("owned-resource-provenance")
+def test_real_idle_http_server_is_kept_by_a_younger_hidden_process_of_its_user_and_not_by_an_older_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with hidden_process(), serving(tmp_path, monkeypatch) as (record, _, server, registry):
+        assert observe(record, registry, False) is False, descriptor_evidence(server.pid)
+        with hidden_process():
+            assert clients(record, take_snapshot(), registry, Path("/proc")) is None
+        assert observe(record, registry, False) is False, descriptor_evidence(server.pid)
+
+
 @pytest.mark.feature("owned-resource-provenance")
 def test_real_http_connection_remains_protected_with_internal_descriptors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

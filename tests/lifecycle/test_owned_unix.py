@@ -134,9 +134,11 @@ def refuse(
         pytest.param({"uids": OTHER_USER, "start": 500}, os.O_CLOEXEC, None, id="another user as old as the server"),
         pytest.param({"uids": OTHER_USER, "start": 501}, os.O_CLOEXEC, None, id="another user the server may start"),
         pytest.param({"uids": OTHER_USER, "start": 499}, 0, None, id="a pair the server may have inherited"),
-        pytest.param({"uids": SAME_USER, "start": 499}, os.O_CLOEXEC, None, id="the same user"),
-        pytest.param({"uids": "1000 0 0 0", "start": 499}, os.O_CLOEXEC, None, id="the same user behind another"),
-        pytest.param({"uids": "", "start": 499}, os.O_CLOEXEC, None, id="no user reported"),
+        pytest.param({"uids": SAME_USER, "start": 499}, os.O_CLOEXEC, PAIR, id="the same user older than the server"),
+        pytest.param({"uids": "1000 0 0 0", "start": 499}, os.O_CLOEXEC, PAIR, id="the same user behind another"),
+        pytest.param({"uids": SAME_USER, "start": 500}, os.O_CLOEXEC, None, id="the same user as old as the server"),
+        pytest.param({"uids": SAME_USER, "start": 501}, os.O_CLOEXEC, None, id="the same user the server may start"),
+        pytest.param({"uids": SAME_USER, "start": 499}, 0, None, id="the same user beside an inherited pair"),
         pytest.param({"uids": SAME_USER, "start": 501, "state": "Z"}, os.O_CLOEXEC, PAIR, id="a zombie"),
         pytest.param(
             {"uids": SAME_USER, "start": 501, "state": "Z", "threads": 2},
@@ -170,7 +172,7 @@ def test_a_process_that_vanished_while_it_was_read_holds_nothing(
 ) -> None:
     paired_server(tmp_path, monkeypatch)
     hidden = tmp_path / "202"
-    report(hidden, SAME_USER, 499)
+    report(hidden, SAME_USER, 501)
     before = partial(hidden.rename, tmp_path / "ended") if vanished else lambda: None
     refuse(monkeypatch, hidden, error("gone"), before)
     assert observer().internal_sockets(101, PAIR, tmp_path) == (PAIR if vanished else None)

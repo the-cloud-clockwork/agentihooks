@@ -13,6 +13,7 @@
     "tests/lifecycle/test_owned_unix.py::test_a_child_left_behind_by_a_vanished_process_is_still_seen_as_a_holder",
     "tests/lifecycle/test_owned_unix.py::test_a_readable_holder_keeps_the_pair_shared_beside_an_unreadable_process_of_another_user",
     "tests/lifecycle/test_owned_http_real.py::test_real_idle_http_server_is_told_idle_beside_an_ended_process_nobody_reaped",
+    "tests/lifecycle/test_owned_http_real.py::test_real_idle_http_server_is_kept_by_a_younger_hidden_process_of_its_user_and_not_by_an_older_one",
     "tests/lifecycle/test_owned.py::test_policy_table_names_every_started_kind",
     "tests/lifecycle/test_owned.py::test_registration_persists_both_exact_identities",
     "tests/lifecycle/test_owned.py::test_every_process_policy_preserves_live_owner",
