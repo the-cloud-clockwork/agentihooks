@@ -3,19 +3,18 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Ordered 2026-12-31, every agent hands over at one default limit. The number stands once, as
-      DEFAULT_COMPACT_LIMIT in hooks/config.py; read that constant instead of typing a second default.
-    pattern-either:
-      - pattern: os.getenv("AGENTIHOOKS_COMPACT_LIMIT", "...")
-      - pattern: os.environ.get("AGENTIHOOKS_COMPACT_LIMIT", "...")
-      - patterns:
-          - pattern-either:
-              - pattern: os.getenv("AGENTIHOOKS_COMPACT_LIMIT") or $N
-              - pattern: os.environ.get("AGENTIHOOKS_COMPACT_LIMIT") or $N
-              - pattern: DEFAULT_COMPACT_LIMIT = $N
-          - metavariable-regex:
-              metavariable: $N
-              regex: ^["']?\d+["']?$
+      Ordered 2026-12-31, every agent hands over at one default limit. The number stands once in the code,
+      as DEFAULT_COMPACT_LIMIT in hooks/config.py; read that constant instead of typing a second default.
+    patterns:
+      - pattern-either:
+          - pattern: os.getenv("AGENTIHOOKS_COMPACT_LIMIT", $N)
+          - pattern: os.environ.get("AGENTIHOOKS_COMPACT_LIMIT", $N)
+          - pattern: os.getenv("AGENTIHOOKS_COMPACT_LIMIT") or $N
+          - pattern: os.environ.get("AGENTIHOOKS_COMPACT_LIMIT") or $N
+          - pattern: DEFAULT_COMPACT_LIMIT = $N
+      - metavariable-regex:
+          metavariable: $N
+          regex: ^["']?\d+["']?$
     paths:
       include:
         - /scripts/

@@ -353,7 +353,7 @@ def talk_since_outcome(store: RedisStore, slug: str, rows: list[dict[str, Any]])
     return {name: mark.talk if mark.outcome_at else 0 for name, mark in held.items()}
 
 
-def compact_limit(config):
+def compact_limit(config: SwarmConfig) -> int:
     return config.compact_limit or int(os.environ.get("AGENTIHOOKS_COMPACT_LIMIT") or DEFAULT_COMPACT_LIMIT)
 
 

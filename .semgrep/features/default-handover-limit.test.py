@@ -16,6 +16,11 @@ def typed_in_the_environ_read() -> int:
     return int(os.environ.get("AGENTIHOOKS_COMPACT_LIMIT", "600"))
 
 
+def typed_as_a_number() -> int:
+    # ruleid: feature-default-handover-limit
+    return int(os.getenv("AGENTIHOOKS_COMPACT_LIMIT", 600))
+
+
 def typed_after_or() -> int:
     # ruleid: feature-default-handover-limit
     return int(os.environ.get("AGENTIHOOKS_COMPACT_LIMIT") or 600)
