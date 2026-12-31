@@ -60,6 +60,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/claim_watch.py` | Refuses the next tool call of a worker that lost its task claim | 173 live refusals, last on 24 December | works |
 | `hooks/context/claude_md_sanity.py` | Refuses a write that takes CLAUDE.md past its line limit | Played on 26 December: refused a CLAUDE.md of 201 lines, and let one of 200 through | works |
 | `hooks/context/codex_patch.py` | Support of `version_guard` and `doctrine_write_guard`: what the hunks of a Codex patch make of a file | Takes the mark of `version_guard` | works |
+| `hooks/context/compaction_handoff.py` | Keeps the compaction handoff of a session: writes its Markdown template at the start, copies each typed prompt into its JSON and writes the JSON right before a compaction | None seen yet. Proof: after an hourly install, the Markdown in the scratch folder of a new session and one row under `compactions` in its JSON after a compaction | unknown |
 | `hooks/context/conditions.py` | Runs the condition scripts and refuses a condition write by a session that is no master | 17 live refusals, last on 24 December | works |
 | `hooks/context/context_recycle.py` | Refuses work past the context limit until the handoff is written; adds the handoff notice | 3 live refusals, last on 5 December; the notice reached 26 sessions | works |
 | `hooks/context/context_usage.py` | Keeps the context size of each session | Its folder was written on 24 December | works |
