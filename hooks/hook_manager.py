@@ -1107,7 +1107,7 @@ def _quick_root_cron(payload: dict[str, Any], moment: str) -> None:
     try:
         from hooks.context import quick_root_cron
 
-        told = quick_root_cron.missing(payload) if moment == "start" else quick_root_cron.fired(payload)
+        told = quick_root_cron.start(payload) if moment == "start" else quick_root_cron.fired(payload)
     except (OSError, RuntimeError, ValueError, LookupError, ImportError) as e:
         log("quick root cron not told", {"moment": moment, "error": str(e)})
         return

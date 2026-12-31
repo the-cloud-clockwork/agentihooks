@@ -4,6 +4,7 @@ reminders added to it. A harness with no session cron is named and runs it as th
 master of a quick swarm is told, never another session or a sub agent."""
 
 import os
+import re
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -46,6 +47,36 @@ def missing(payload: Mapping[str, Any], environ: Mapping[str, str] | None = None
     if payload.get("agent_id"):
         return ""
     return told(member.find(os.environ if environ is None else environ), now)
+
+
+def _mark(session_id: str, environ: Mapping[str, str]) -> Path:
+    from scripts.quick import paths
+
+    return paths.home(environ) / "quick_root_cron" / f"{re.sub(r'[^A-Za-z0-9_.@-]', '_', session_id)}.told"
+
+
+def start(payload: Mapping[str, Any]) -> str:
+    """What a quick swarm master is told at its session start. A start after a compaction leaves it to the quick swarm
+    block, which returns then; any other start that tells marks the session, so its first block does not tell twice."""
+    if payload.get("source") == "compact":
+        return ""
+    said = missing(payload)
+    session = str(payload.get("session_id") or "")
+    if said and session:
+        mark = _mark(session, os.environ)
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text("")
+    return said
+
+
+def block(found: Any, session_id: str, environ: Mapping[str, str]) -> str:
+    """What the quick swarm block of a master carries while it runs no Session Root Cron; nothing for the first block
+    after a session start that told it already."""
+    mark = _mark(session_id, environ)
+    if mark.exists():
+        mark.unlink(missing_ok=True)
+        return ""
+    return told(found)
 
 
 def stop(payload: Mapping[str, Any]) -> str:

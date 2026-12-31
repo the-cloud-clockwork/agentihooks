@@ -3,6 +3,7 @@ start and stop while that file holds none, the reminders kept in the quick folde
 
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -12,10 +13,14 @@ from hooks import hook_manager
 from hooks.context import quick_root_cron, quick_swarm, session_crons
 from scripts.feature_checks import session_root_cron
 from scripts.quick import cli, registry, root_cron, seeds
+from scripts.events.redis_state import RedisStateStore
 from scripts.quick.member import Member
+from scripts.scheduler import commands
+from scripts.scheduler.core import Scheduler
 from scripts.scheduler.slots import QuickSlot
 from scripts.swarm import fresh_proof
 from tests.quick import live_swarm
+from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
 CALL = {"cron": "*/30 * * * *", "recurring": True, "prompt": root_cron.PROMPT}
@@ -112,7 +117,8 @@ def test_the_answer_of_the_tool_is_read_as_fields_as_json_and_as_its_sentence(ma
         session_crons.path().unlink(missing_ok=True)
         payload = {"tool_name": "CronCreate", "tool_input": CALL, "tool_response": answer}
         assert session_crons.record(payload) and list(session_crons.jobs()) == ["c927650a"]
-    assert not session_crons.record({"tool_name": "CronCreate", "tool_input": CALL, "tool_response": "refused"})
+    for unscheduled in ("refused", "Could not schedule: task limit reached", "Cancelled job c927650a."):
+        assert not session_crons.record({"tool_name": "CronCreate", "tool_input": CALL, "tool_response": unscheduled})
     assert not session_crons.record({"tool_name": "Bash", "tool_input": CALL, "tool_response": {"id": "x"}})
 
 
@@ -258,19 +264,53 @@ def test_the_command_prints_the_call_and_the_reminders_and_changes_them(
     assert "agentihooks quick:" in capsys.readouterr().err
 
 
+@pytest.fixture
+def scheduler(monkeypatch: pytest.MonkeyPatch) -> Scheduler:
+    """The scheduler of this host, kept in memory; whoever adds a cron is called probe."""
+    double = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
+    monkeypatch.setattr(commands, "connect", lambda: double)
+    monkeypatch.setattr("scripts.scheduler.cli._owner", lambda: "probe")
+    return double
+
+
 @pytest.mark.feature("quick-session-root-cron")
-@pytest.mark.parametrize(("added", "kept"), [(0, True), (1, False)], ids=["added", "refused"])
-def test_the_durable_way_adds_the_seat_cron_of_the_master_and_keeps_its_time(
-    master: Path, monkeypatch: pytest.MonkeyPatch, added: int, kept: bool
+def test_the_durable_way_adds_the_seat_cron_of_the_master_once_and_keeps_its_time(
+    master: Path, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    calls: list[list[str]] = []
-    monkeypatch.setattr("scripts.scheduler.cli.cron", lambda argv: calls.append(argv) or added)
-    assert cli.main(["root-cron", "--durable"], dict(os.environ)) == added
-    seat = ["add", "--expr", "*/30 * * * *", "--tz", "UTC", "--seat", live_swarm.MASTER, root_cron.PROMPT]
-    assert calls == [seat]
-    assert root_cron.durable(master, 9e12) is False
+    assert cli.main(["root-cron", "--durable"], dict(os.environ)) == 0
+    assert cli.main(["root-cron", "--durable"], dict(os.environ)) == 0
+    held = [
+        (view["payload"], view["expression"], view["targets"][0]["seat"])
+        for view in commands.entries(scheduler, "cron")
+    ]
+    assert held == [(root_cron.PROMPT, "*/30 * * * *", "master")]
+    assert f"already runs as the durable cron of {live_swarm.MASTER}" in capsys.readouterr().out
+    assert root_cron.durable(master, time.time())
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
-    assert (quick_root_cron.missing({"session_id": "s1"}) == "") is kept
+    assert quick_root_cron.missing({"session_id": "s1"}) == ""
+
+
+@pytest.mark.feature("quick-session-root-cron")
+def test_a_durable_cron_the_scheduler_refuses_keeps_no_time_and_takes_no_reminder(
+    master: Path, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("scripts.scheduler.cli.cron", lambda argv: 1)
+    assert cli.main(["root-cron", "--durable"], dict(os.environ)) == 1
+    assert not root_cron.durable(master, time.time())
+    assert cli.main(["root-cron", "add", "watch the deploy", "--durable"], dict(os.environ)) == 2
+    assert root_cron.reminders(master) == [] and commands.entries(scheduler, "cron") == []
+
+
+@pytest.mark.feature("quick-session-root-cron")
+def test_a_start_that_told_the_master_keeps_its_first_block_from_telling_it_twice(master: Path) -> None:
+    assert quick_root_cron.start({"session_id": "s1", "source": "compact"}) == ""
+    assert quick_root_cron.start({"session_id": "s1", "source": "startup"}).endswith(root_cron.CALL)
+    first = quick_swarm.refocus("s1", "prompt", os.environ)
+    assert first.startswith("QUICK SWARM") and "Session Root Cron" not in first
+    assert quick_swarm.refocus("s1", "compact", os.environ).endswith(root_cron.CALL)
+    _create("j1")
+    assert quick_root_cron.start({"session_id": "s2", "source": "startup"}) == ""
+    assert "Session Root Cron" not in quick_swarm.refocus("s2", "prompt", os.environ)
 
 
 @pytest.mark.feature("quick-session-root-cron")

@@ -1,3 +1,4 @@
+from hooks.context import session_crons
 from scripts.quick import member, root_cron
 
 MASTER = "master"
@@ -11,10 +12,20 @@ def _seated(session_id: str | None, native: dict[str, object] | None = None) -> 
         return None
     if quick.seat.seat != MASTER:
         return REFUSAL
-    # ok: feature-session-root-cron-pass
     if native is not None and root_cron.named(native):
-        return None
+        # ok: feature-session-root-cron-pass
+        if not session_crons.held(root_cron.named):
+            return None
+        return REFUSAL
     return REFUSAL
+
+
+class NotHeld:
+    def _seated(session_id: str | None, native: dict[str, object] | None = None) -> str | None:
+        # ruleid: feature-session-root-cron-pass
+        if not session_crons.held(root_cron.named):
+            return None
+        return REFUSAL
 
 
 class EveryMaster:

@@ -337,6 +337,24 @@ def test_the_master_of_a_quick_swarm_passes_with_its_session_root_cron_word_for_
 
 
 @pytest.mark.feature("session-cron-block")
+def test_a_second_session_root_cron_is_refused_while_the_file_holds_the_first(
+    pre_tool_use: Callable[[str, str, dict[str, Any]], None], monkeypatch: pytest.MonkeyPatch, quick_folder: Path
+) -> None:
+    from hooks.context import session_crons
+
+    _sit(monkeypatch, quick_folder, live_swarm.MASTER)
+    session_crons.record({"tool_name": "CronCreate", "tool_input": ROOT_CALL, "tool_response": {"id": "j1"}})
+    with pytest.raises(BlockAction) as refused:
+        pre_tool_use("claude", "CronCreate", ROOT_CALL)
+    assert str(refused.value) == (
+        "The Session Root Cron already runs in this session, and a quick swarm master runs one. CronList shows it; "
+        "when it lists none, the list is recorded and the call passes."
+    )
+    session_crons.record({"tool_name": "CronList", "tool_input": {}, "tool_response": {"jobs": []}})
+    pre_tool_use("claude", "CronCreate", ROOT_CALL)
+
+
+@pytest.mark.feature("session-cron-block")
 def test_a_quick_worker_and_a_swarm_seat_are_refused_the_session_root_cron(
     pre_tool_use: Callable[[str, str, dict[str, Any]], None], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -98,7 +98,8 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
   31 December 2026 so that no master sits idle while its crew is stuck. Setting it is one of the first five things of
   every master: at the first launch, as a successor, after a relaunch and after taking the seat over by hand.
   `agentihooks quick root-cron` prints the exact call, which is `CronCreate` with `*/30 * * * *`, recurring and the one
-  prompt of the package word for word; the master's opening prompt carries it too.
+  prompt of the package word for word; the master's opening prompt carries it too. A master runs one: a second such
+  call is refused while the file of session crons holds the first.
   - Claude Code and Codex write no file of their session crons: Claude Code keeps them in memory until the session
     ends, and Codex has no session cron at all. So the hook writes the file: each `CronCreate`, `CronList` and
     `CronDelete` call is recorded as it returns in `session_crons/agent-<pid>.json` in the agentihooks home, for the
@@ -108,8 +109,8 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
     hears nothing, and no other session is ever told: not an engineer, not a sub agent, not a session outside a quick
     swarm.
   - A master on a harness with no session cron is told its harness by name and runs the cron as the durable cron of its
-    seat instead: `agentihooks quick root-cron --durable`. It counts as running while it was added or fired within the
-    last 75 minutes.
+    seat instead: `agentihooks quick root-cron --durable`, which adds it once however often it is run. It counts as
+    running while it was added or fired within the last 75 minutes.
   - A master or the operator adds what the quick swarm must be reminded of:
     `agentihooks quick root-cron add "<reminder>"`, and `agentihooks quick root-cron remove <number>` takes one away.
     The reminders are kept in `root-cron.md` in the quick folder, one line each, and follow every firing, so a

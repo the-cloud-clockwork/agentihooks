@@ -323,18 +323,45 @@ def _review(folder: Path, environ: dict[str, str]) -> int:
     return 0
 
 
-def _root_cron(args: argparse.Namespace, environ: Mapping[str, str]) -> int:
-    """Print the Session Root Cron call and its reminders, after adding or removing one; with --durable add it as the
-    durable cron of the master's seat and keep the time."""
-    found = _member(environ)
-    if args.durable:
-        from scripts.scheduler import cli as scheduler
+def _durable_runs(found: member.Member) -> bool:
+    """Whether the scheduler already holds the Session Root Cron as an open cron aimed at the master's seat."""
+    from scripts.scheduler import commands
 
-        address = f"{layout.MASTER}@{found.swarm.quick_id}"
-        added = scheduler.cron(["add", "--expr", root_cron.EXPR, "--tz", "UTC", "--seat", address, root_cron.PROMPT])
-        if added == 0:
-            root_cron.keep_durable(found.folder, time.time())
-        return added
+    slot = commands.target_slot("seat", f"{layout.MASTER}@{found.swarm.quick_id}")
+    aimed = {key: value for key, value in slot.record().items() if key != "socket"}
+    return any(
+        view["payload"] == root_cron.PROMPT and any(aimed.items() <= target.items() for target in view["targets"])
+        for view in commands.entries(commands.seat_home(commands.connect(), slot), "cron")
+    )
+
+
+def _durable(found: member.Member) -> int:
+    """Add the Session Root Cron as the durable cron of the master's seat, once, and keep the time it runs since."""
+    from scripts.inbox.store import InboxError
+    from scripts.scheduler import cli as scheduler
+    from scripts.scheduler import commands
+
+    address = f"{layout.MASTER}@{found.swarm.quick_id}"
+    try:
+        runs = _durable_runs(found)
+    except (commands.CommandError, InboxError) as error:
+        raise QuickError(str(error)) from error
+    if runs:
+        print(f"the {root_cron.NAME} already runs as the durable cron of {address}")
+    elif scheduler.cron(["add", "--expr", root_cron.EXPR, "--tz", "UTC", "--seat", address, root_cron.PROMPT]):
+        return 1
+    root_cron.keep_durable(found.folder, time.time())
+    return 0
+
+
+def _root_cron(args: argparse.Namespace, environ: Mapping[str, str]) -> int:
+    """Print the Session Root Cron call, its last firing and its reminders, after adding or removing one; with
+    --durable add it as the durable cron of the master's seat instead."""
+    found = _member(environ)
+    if args.durable and args.action:
+        raise QuickError("--durable adds the cron and takes no reminder; add the reminder in a second command")
+    if args.durable:
+        return _durable(found)
     try:
         if args.action == "add":
             root_cron.add(found.folder, args.value)

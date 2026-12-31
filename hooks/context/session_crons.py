@@ -14,7 +14,7 @@ from scripts.aicode_tokens import atomic_write
 
 TOOLS = ("CronCreate", "CronList", "CronDelete")
 KEPT_S = 30 * 86400
-TASK = re.compile(r"\btask ([0-9A-Za-z_-]{4,})")
+TASK = re.compile(r"^Scheduled (?:recurring|one-shot) task ([0-9A-Za-z_-]+)")
 PROC = Path("/proc")
 Job = dict[str, Any]
 

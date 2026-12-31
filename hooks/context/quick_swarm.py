@@ -28,7 +28,7 @@ def refocus(session_id: str, event: str, environ: Mapping[str, str] | None = Non
         path.write_text(json.dumps({"delivered": True, "last": event}))
     if not due:
         return ""
-    return "\n".join(filter(None, [seeds.block(found), quick_root_cron.told(found)]))
+    return "\n".join(filter(None, [seeds.block(found), quick_root_cron.block(found, session_id, env)]))
 
 
 def grace(moment: str, payload: Mapping[str, Any]) -> None:
