@@ -55,7 +55,8 @@ def _one_at_a_time() -> bool:
         except login.LoginRefused:
             pass
     with state.alone():
-        return True
+        pass
+    return True
 
 
 def chosen() -> bool:
