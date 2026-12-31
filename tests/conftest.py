@@ -379,6 +379,7 @@ def _isolate_real_user_paths(
     # A suite run from a swarm agent's shell inherits its swarm, seat, task and routed account.
     for _inherited in [name for name in os.environ if name.startswith("AGENTIHOOKS_")]:
         monkeypatch.delenv(_inherited)
+    monkeypatch.setenv("AGENTIHOOKS_OWNED_REGISTRY_HOME", str(fake_home / ".agentihooks"))
     monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "none")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "false")
     # Mutation stats collection runs this suite with its cache set; nested gate runs must not share it.

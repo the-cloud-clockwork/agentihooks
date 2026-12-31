@@ -71,6 +71,17 @@
     "tests/test_herdr_ownership.py::test_shared_herdr_reserves_a_protected_operator_owner_and_preserves_its_filtered_environment",
     "tests/test_herdr_ownership.py::test_dedicated_herdr_reserves_its_reconciler_before_spawn_and_keeps_the_named_session",
     "tests/test_herdr_ownership.py::test_an_existing_herdr_server_is_never_adopted_or_replaced",
-    "tests/test_herdr_ownership.py::test_failed_herdr_ticket_starts_no_server"
+    "tests/test_herdr_ownership.py::test_failed_herdr_ticket_starts_no_server",
+    "tests/lifecycle/test_owned_registry.py::test_default_registry_ignores_disposable_configuration_and_private_home",
+    "tests/lifecycle/test_owned_registry.py::test_explicit_registry_root_survives_configuration_and_home_changes",
+    "tests/lifecycle/test_owned_registry.py::test_invalid_registry_override_fails_closed",
+    "tests/lifecycle/test_owned_registry.py::test_posix_account_home_ignores_home_environment",
+    "tests/lifecycle/test_owned_registry.py::test_windows_account_home_uses_userprofile",
+    "tests/lifecycle/test_owned_registry.py::test_fresh_wrapper_claims_in_the_reserved_registry_despite_private_target_configuration",
+    "tests/lifecycle/test_owned_registry.py::test_default_sweep_finds_durable_records_and_preserves_scope",
+    "tests/lifecycle/test_owned_registry.py::test_default_sweeps_share_the_registry_lock_across_configurations",
+    "tests/lifecycle/test_owned_registry.py::test_explicit_sweep_home_remains_isolated_from_machine_records_and_lock",
+    "tests/lifecycle/test_owned_registry.py::test_daemon_reserves_in_the_shared_registry_before_spawn_with_private_home",
+    "tests/lifecycle/test_owned_registry.py::test_async_worker_and_intermediate_reserve_in_shared_registry_before_fork"
   ]
 }
