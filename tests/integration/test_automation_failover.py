@@ -18,7 +18,11 @@ def evidence() -> dict[str, Any]:
                 "selected": ["automation"],
                 "workers": ["worker-one", "worker-two"],
                 "candidates": [
-                    {"id": host, "excluded": ["master"] if host.startswith("worker-") else []}
+                    {
+                        "id": host,
+                        "excluded": ["master"] if host.startswith("worker-") else [],
+                        "cap": 0 if host == "automation" else 32,
+                    }
                     for host in ("workstation", "worker-one", "worker-two", "automation")
                 ],
                 "fallback": "no live UI hive takes master" if "headless" in stage else "",
@@ -52,6 +56,7 @@ def test_automation_choices_are_required_in_every_fallback_stage() -> None:
         "repeat",
         "unavailable",
         "worker-rights",
+        "worker-capacity",
         "headless-unreached",
         "unfenced",
     ],
@@ -61,7 +66,9 @@ def test_a_worker_or_duplicate_or_missing_stage_cannot_pass(fault: str) -> None:
     from scripts.packaging.failover_evidence import EvidenceError
 
     record = copy.deepcopy(evidence())
-    if fault == "worker-rights":
+    if fault == "worker-capacity":
+        record["stages"][0]["candidates"][3]["cap"] = 32
+    elif fault == "worker-rights":
         record["stages"][0]["candidates"][1]["excluded"] = []
     elif fault == "headless-unreached":
         record["stages"][3]["fallback"] = ""
@@ -122,7 +129,7 @@ def test_the_registry_selectors_move_one_front_door_to_automation(
     registry.beat(store.redis, "workstation", {"heartbeat_at": int(time.time() * 1000) - 4000})
     record = fixture.prove(store, config)
     record["isolation"] = evidence()["isolation"]
-    assert validate(record)["automation"] == "passed"
+    assert validate(record, automation_cap)["automation"] == "passed"
     assert [row["selected"] for row in record["stages"]] == [["automation"]] * len(STAGES)
     assert all(
         next(hive for hive in row["candidates"] if hive["id"] == "automation")["cap"] == automation_cap

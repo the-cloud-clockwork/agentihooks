@@ -25,7 +25,7 @@ def beat(client: Any) -> None:
         [
             f"ui={'yes' if worker or host == 'workstation' else 'no'}",
             f"excluded={'master' if worker else ''}",
-            "max-agents=32",
+            f"max-agents={0 if host == 'automation' else 32}",
         ],
     )
     registry.beat(

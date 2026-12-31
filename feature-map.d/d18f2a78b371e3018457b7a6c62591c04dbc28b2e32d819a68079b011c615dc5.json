@@ -2,7 +2,7 @@
   "id": "automation-only-failover",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-automation-stand-in-proof",
-  "behaviour": "The isolated GitHub workstation loss drill proves one automation choice at normal recovery, spare selection, launch, forced launch and placement fallbacks with and without a preferred host. Two worker hives remain excluded at every stage; missing stages, worker choices and duplicate front door execution fail the evidence grade.",
+  "behaviour": "The isolated GitHub workstation loss drill proves one automation choice at normal recovery, spare selection, launch, forced launch and placement fallbacks with and without a preferred host. Automation has zero worker places at every graded stage. Two worker hives remain excluded at every stage; missing stages, worker choices and duplicate front door execution fail the evidence grade.",
   "seam": "Registry backed master placement and GitHub failover drill evidence",
   "tests": [
     "tests/integration/test_automation_failover.py::test_automation_choices_are_required_in_every_fallback_stage",

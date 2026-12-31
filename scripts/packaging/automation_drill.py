@@ -9,7 +9,7 @@ STAGES = ("recovery", "spare", "no-preference", "headless", "no-preference-headl
 WORKERS = ["worker-one", "worker-two"]
 
 
-def validate(record: dict[str, Any]) -> dict[str, str]:
+def validate(record: dict[str, Any], worker_cap: int = 0) -> dict[str, str]:
     isolation = record.get("isolation", {})
     if isolation != {"workstation": "killed and disconnected", "writable_mounts": [], "shared": ["cluster", "nats"]}:
         raise EvidenceError("automation: workstation must be lost with no shared writable dependency")
@@ -24,6 +24,8 @@ def validate(record: dict[str, Any]) -> dict[str, str]:
             "master" not in candidates[worker]["excluded"] for worker in WORKERS
         ):
             raise EvidenceError("automation: missing registry candidates or worker exclusions")
+        if candidates["automation"].get("cap") != worker_cap:
+            raise EvidenceError("automation: unexpected worker capacity")
         if row["stage"] in ("headless", "no-preference-headless") and not row.get("fallback"):
             raise EvidenceError("automation: headless fallback was not exercised")
         if row.get("selected") != ["automation"] or row.get("workers") != WORKERS:
