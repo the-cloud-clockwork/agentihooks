@@ -38,6 +38,16 @@ class Caller:
     target: str
 
 
+@dataclass(frozen=True)
+class HttpRequest:
+    method: str
+    path: str
+    params: Mapping[str, Any] | None = None
+    body: Mapping[str, Any] | None = None
+    extra_headers: Mapping[str, str] | None = None
+    surface_http_errors: bool = False
+
+
 @dataclass
 class Said:
     """What connectors said at one moment: text for the session, the same by connector for each that answered, and
@@ -101,22 +111,19 @@ def reload_settings(force: bool = False) -> dict[str, Any]:
     }
 
 
-def connector_request(
-    method: str,
-    path: str,
-    *,
-    params: dict[str, Any] | None = None,
-    body: dict[str, Any] | None = None,
-    extra_headers: dict[str, str] | None = None,
-    surface_http_errors: bool = False,
-) -> dict[str, Any] | None:
+def connector_request(asked: HttpRequest) -> dict[str, Any] | None:
     connector = _loaded("agentibrain")
     request = getattr(connector, "request", None)
     if not callable(request):
         return None
     result = attempt(
         lambda: request(
-            method, path, params=params, body=body, extra_headers=extra_headers, surface_http_errors=surface_http_errors
+            asked.method,
+            asked.path,
+            params=asked.params,
+            body=asked.body,
+            extra_headers=asked.extra_headers,
+            surface_http_errors=asked.surface_http_errors,
         )
     )
     return dict(result.answer) if isinstance(result.answer, Mapping) else None
