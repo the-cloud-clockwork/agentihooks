@@ -5,6 +5,7 @@ import secrets
 import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
+from itertools import dropwhile
 from pathlib import Path
 from typing import Any, cast
 
@@ -30,6 +31,7 @@ STATE = ("compaction-handoff", "compaction-gate", "compaction-prepare")
 SESSION = re.compile(r"[A-Za-z0-9_-]+")
 VERSION = 1
 KEY_MAP = "## Key map"
+BOUNDARY = "compact_boundary"
 Rows = list[dict[str, Any]]
 Mark = Callable[[Rows, Mapping[str, Any], int | None], Rows]
 SUMMARY = (
@@ -75,7 +77,7 @@ Paths you will need again, one line each on why.
 | `instructions` | Every instruction file the harness loaded, with the reason of its last load | A file whose reason is not `compact` was not loaded again: read it when you need it |
 | `orders` | Every prompt the operator typed, word for word, with its time | His words outrank the summary |
 | `numbers` | The context size when the JSON was written, the limit, the count of compactions that happened and the counts of schedules, live sub agents and open inbox items | Know how often this session compacted and how much it holds |
-| `compactions` | Each compaction the harness prepared, with the time, the trigger and the size at its event before a compaction; `confirmed_at` and `context_tokens_at_cut` once the session start after it showed that it happened, then the calls refused after it, the size after it and when the brief opened the gate | A row without `confirmed_at` did not happen: the harness prepares a compaction ahead of the cut and a session can end before it |
+| `compactions` | Each compaction the harness prepared, with the time, the trigger and the size at its event before a compaction; `confirmed_at` and `context_tokens_at_cut` once the session start after it showed that it happened, then the calls refused after it, the size after it, when the brief opened the gate and, from the session record of Claude Code, `pre_tokens`, `post_tokens` and `prepared_ahead` | A row without `confirmed_at` did not happen in this session: the harness prepares a compaction ahead of the cut and a session can end before it, and `not_in_record` marks one the session record does not hold, such as a sub agent's |
 | `files` | Where this pair lies | Update the Markdown there |
 | `schedules` | The session crons of the harness and the crons, timers, stopwatches and workflow schedules this session owns in the agentihooks scheduler | A session cron ends with its process: set it again when it is gone. What to do when each fires stands in your Markdown |
 | `subagents` | The sub agents that ran when the JSON was written, with their start | Their answers still arrive: wait for them, do not start them again |
@@ -195,8 +197,8 @@ def refresh(data: Path) -> dict[str, Any]:
 
 def own_words(text: str) -> str:
     head, _, tail = text.partition(KEY_MAP)
-    _, found, below = tail.partition("\n## ")
-    return head + (f"## {below}" if found else "")
+    below = dropwhile(lambda line: not line.strip() or line.startswith("|"), tail.splitlines(keepends=True))
+    return head + "".join(below)
 
 
 def blank(text: str) -> bool:
@@ -211,20 +213,58 @@ def _prepared(rows: Rows, payload: Mapping[str, Any], tokens: int | None) -> Row
     return [*rows, {"at": _now(), "trigger": payload.get("trigger"), "context_tokens": tokens}]
 
 
-def _confirmed(rows: Rows, _payload: Mapping[str, Any], tokens: int | None) -> Rows:
-    seen = {"confirmed_at": _now(), "context_tokens_at_cut": tokens}
+def _size(record: object) -> int | None:
+    try:
+        return Path(str(record)).stat().st_size if record else None
+    except OSError:
+        return None
+
+
+def _confirmed(rows: Rows, payload: Mapping[str, Any], tokens: int | None) -> Rows:
+    size = _size(payload.get("transcript_path"))
+    seen = {"confirmed_at": _now(), "context_tokens_at_cut": tokens, "record_bytes": size}
     if rows and not happened(rows[-1]):
         return [*rows[:-1], {**rows[-1], **seen}]
     return [*rows, {"at": seen["confirmed_at"], "trigger": None, "context_tokens": None, **seen}]
+
+
+def _cut(record: Path, offset: int) -> dict[str, Any] | None:
+    found: dict[str, Any] | None = None
+    with record.open("rb") as lines:
+        lines.seek(offset)
+        for line in lines:
+            entry = (_row(line.decode(errors="replace")) if BOUNDARY.encode() in line else None) or {}
+            if entry.get("subtype") == BOUNDARY and not entry.get("isSidechain") and not entry.get("agentId"):
+                found = entry.get("compactMetadata") or {}
+    return found
+
+
+def _recorded(doc: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
+    session: Mapping[str, Any] = doc.get("session") or {}
+    record, offset = Path(str(session.get("transcript") or "")), row.get("record_bytes")
+    if session.get("harness") != "claude" or not isinstance(offset, int) or not record.is_file():
+        return {}
+    cut = _cut(record, offset)
+    if cut is None:
+        return {"confirmed_at": None, "not_in_record": True}
+    return {
+        "pre_tokens": cut.get("preTokens"),
+        "post_tokens": cut.get("postTokens"),
+        "prepared_ahead": bool(cut.get("precomputed")),
+    }
 
 
 def lifted(data: Path, session: str, refused: int) -> None:
     with file_lock(_lock(data)):
         doc = _read(data)
         rows: Rows = doc.get("compactions", [])
-        if not rows or not happened(rows[-1]) or rows[-1].get("gate_lifted_at"):
-            rows = _confirmed(rows, {}, None)
-        rows[-1].update(refused=refused, gate_lifted_at=_now(), context_tokens_after=context_usage.used_tokens(session))
+        closed = [row for row in rows if happened(row) and not row.get("gate_lifted_at")]
+        if not closed:
+            closed = _confirmed([], {}, None)
+            rows = [*rows, *closed]
+        after = context_usage.used_tokens(session)
+        closed[-1].update(refused=refused, gate_lifted_at=_now(), context_tokens_after=after)
+        closed[-1].update(_recorded(doc, closed[-1]))
         doc["compactions"] = rows
         doc.setdefault("numbers", {})["compactions"] = sum(map(happened, rows))
         _write(data, doc)
@@ -263,7 +303,7 @@ def start(payload: Mapping[str, Any]) -> str:
         compaction_gate.arm(own[0])
     _lease(own[0], own[2].parent)
     if compacted:
-        _written(own, payload, _confirmed)
+        _write_state(own, payload, _confirmed)
     return ""
 
 
@@ -322,7 +362,7 @@ def order(payload: Mapping[str, Any]) -> str:
     return ""
 
 
-def _written(own: tuple[str, Path, Path], payload: Mapping[str, Any], rows: Mark) -> None:
+def _write_state(own: tuple[str, Path, Path], payload: Mapping[str, Any], mark: Mark) -> None:
     session, data, markdown = own
     home, tokens = doctrine_triggers.session_home(), context_usage.used_tokens(session)
     written = datetime.fromtimestamp(markdown.stat().st_mtime, UTC) if markdown.exists() else None
@@ -330,7 +370,7 @@ def _written(own: tuple[str, Path, Path], payload: Mapping[str, Any], rows: Mark
     counts = held.pop("counts")
     with file_lock(_lock(data)):
         doc = _read(data)
-        compactions = rows(doc.get("compactions", []), payload, tokens)
+        compactions = mark(doc.get("compactions", []), payload, tokens)
         doc.update(
             version=VERSION,
             written_at=_now(),
@@ -369,5 +409,5 @@ def snapshot(payload: Mapping[str, Any]) -> str:
     own = _own(payload)
     if not own:
         return ""
-    _written(own, payload, _prepared)
+    _write_state(own, payload, _prepared)
     return SUMMARY.format(json=own[1], markdown=own[2]) if steers_compaction_summary() else ""

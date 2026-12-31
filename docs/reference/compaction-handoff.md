@@ -62,6 +62,13 @@ is written again, because the event can lie 80 thousand tokens back. When no row
 session start writes a confirmed row itself. A row without `confirmed_at` did not happen,
 and `compactions` under `numbers` counts confirmed rows only.
 
+A compaction of a sub agent can reach the hooks under the session id of its master. So when
+the gate opens in Claude Code, the row is checked against the session record: the compact
+boundary of the session itself, written after the confirmation, gives the row `pre_tokens`,
+`post_tokens` and `prepared_ahead`, the sizes the harness measured at the cut. A row the
+record holds no such boundary for loses `confirmed_at` and takes `not_in_record`. Without a
+readable record, as in Codex, the confirmation stands.
+
 `AGENTIHOOKS_COMPACTION_HANDOFF` (default true) switches the pair off.
 
 A session keeps the pair it started with: when it moves to another repository, its
@@ -129,7 +136,7 @@ itself. The command prints, within 24 thousand characters:
 
 | Part | What |
 |---|---|
-| The Markdown | what the agent wrote, without its key map, up to 9 thousand characters, and a line when it still is the empty template, which it is while everything but its key map is the template's |
+| The Markdown | what the agent wrote, without its key map, up to 9 thousand characters, and a line when it still is the empty template, which it is while everything but the heading and the table of its key map is the template's |
 | The key map | the one of the running code, so a Markdown laid by older code or written over without its key map still comes with the map of the JSON it is read with |
 | The orders | every prompt the operator typed, word for word, newest kept when they pass 8 thousand characters; the older ones are named with their file, and one prompt longer than that is cut with a line that names the file |
 | The state | the JSON without its orders and instruction list, with its last five rows under `compactions`. The first line names the last compaction that happened and how many prepared ones no compaction followed. When the print would pass its size, rows of the longest list are left out, the oldest of `tasks` and `background` first, and a line says how many of which key and names the file |
@@ -138,7 +145,8 @@ itself. The command prints, within 24 thousand characters:
 Reading, the inbox (`agentihooks msg`), a seat handoff and `agentihooks seat brief` pass the
 closed gate. A seat reads its seat brief first, which its own gate asks for. A sub agent is
 never held. When the gate opens, the last confirmed entry of `compactions` in the JSON takes
-the number of calls refused, the time the gate opened and the context size after.
+the number of calls refused, the time the gate opened and the context size after; a prepared
+entry is never written on.
 
 `AGENTIHOOKS_COMPACTION_GATE` (default true) switches the gate off; the command still
 prints the brief.

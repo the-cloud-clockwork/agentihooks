@@ -21,3 +21,17 @@ rules:
       - pattern: len($DOC["compactions"])
       - pattern: |
           {..., "compactions": len(...), ...}
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $ROWS = $DOC.get("compactions", ...)
+                  ...
+              - pattern-inside: |
+                  $ROWS = $DOC.get("compactions", ...) or ...
+                  ...
+              - pattern-inside: |
+                  $ROWS = $DOC["compactions"]
+                  ...
+          - pattern-either:
+              - pattern: $ROWS[-1]
+              - pattern: len($ROWS)
