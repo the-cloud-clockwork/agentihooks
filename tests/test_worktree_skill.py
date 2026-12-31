@@ -796,6 +796,42 @@ class DoneSync(WtBase):
         ).stdout.strip()
         self.assertEqual(head, dev_sha)
 
+    def _head(self, repo: Path, ref: str = "HEAD") -> str:
+        return subprocess.check_output(["git", "-C", str(repo), "rev-parse", ref], text=True, env=self.gitenv).strip()
+
+    def _done_with_dev_ahead(self, name: str, command: str) -> tuple[subprocess.CompletedProcess[str], str]:
+        dest = Path(self.run_wt("new", name, "--repo", str(self.primary)).stdout.strip())
+        other = Path(self.tmp) / f"other-{name}"
+        _git(Path(self.tmp), "clone", "--quiet", str(self.origin), str(other), env=self.gitenv)
+        self._advance(other, "dev", f"{name}.txt")
+        before = self._head(self.primary)
+        self.assertNotEqual(before, self._head(self.origin, "dev"))
+        stub = self.bin / "agentihooks"
+        stub.write_text(f"#!{BASH}\n{command}\n")
+        stub.chmod(0o755)
+        result = self.run_wt("done", name, "--repo", str(self.primary))
+        stub.unlink()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(dest.exists())
+        self.assertFalse(self.branch_exists(name))
+        return result, before
+
+    @pytest.mark.feature("worktree-done-keeps-installed-checkout")
+    def test_done_leaves_a_swept_checkout_where_it_is(self) -> None:
+        command = f'[[ "$*" != "deps swept {self.primary}" ]] || echo swept'
+        result, before = self._done_with_dev_ahead("landed", command)
+        self.assertEqual(self._head(self.primary), before)
+        self.assertIn("the next full hour brings origin/dev", result.stdout)
+        self.assertNotIn("synced", result.stdout + result.stderr)
+
+    @pytest.mark.feature("worktree-done-keeps-installed-checkout")
+    def test_done_syncs_a_checkout_the_command_does_not_call_swept(self) -> None:
+        for name, command in (("silent", "exit 0"), ("refused", "exit 1"), ("older", "echo usage; exit 2")):
+            with self.subTest(command=command):
+                result, _before = self._done_with_dev_ahead(name, command)
+                self.assertEqual(self._head(self.primary), self._head(self.origin, "dev"))
+                self.assertIn("local dev synced to origin/dev", result.stdout)
+
 
 class Limits(WtBase):
     def test_new_refuses_below_the_free_space_floor(self):
