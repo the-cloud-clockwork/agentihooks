@@ -78,3 +78,11 @@ async def text_of(client: Client[Any], tool: str, **arguments: Any) -> str:
 
 async def reply(client: Client[Any], tool: str, **arguments: Any) -> dict[str, Any]:
     return json.loads(await text_of(client, tool, **arguments))
+
+
+async def typed(client: Client[Any], name: str, line: str) -> str:
+    """The prompt as Claude Code asks for it: one typed word for each declared argument, the words left over dropped."""
+    prompt = next(found for found in await client.list_prompts() if found.name == name)
+    sent = dict(zip([argument.name for argument in prompt.arguments or []], line.split(), strict=False))
+    result = await client.get_prompt(name, sent)
+    return "\n".join(getattr(message.content, "text", "") for message in result.messages)

@@ -9,7 +9,7 @@ import pytest
 from hooks.context import profile_chain
 from hooks.mcp import _session
 from hooks.mcp._library import LIBRARY, Home
-from tests.mcp_homes import caller, reply, skill, write_home
+from tests.mcp_homes import caller, reply, skill, typed, write_home
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk"), pytest.mark.feature("mcp-operator-workflows")]
 
@@ -180,6 +180,52 @@ async def test_workflow_arguments_are_validated(tmp_path: Path, name: str) -> No
             await client.get_prompt(name, {"unknown": "value"})
         with pytest.raises(Exception, match="(?i)(4000|length|validation)"):
             await client.get_prompt(name, {"request": "x" * 4001})
+
+
+SENTENCE = "Render and quote the release procedure only. Do not execute a release"
+
+
+def release_caller(tmp_path: Path, target: str) -> dict[str, str]:
+    (tmp_path / "CLAUDE.md").write_text("## Release dance\npublish this repository\n")
+    return {_session.header("PWD"): str(tmp_path), _session.header(_session.TARGET): target}
+
+
+@pytest.mark.parametrize("name", ["release_dance", "audit_ci", "handoff", "init_swarm", "take_master"])
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_a_workflow_receives_every_word_claude_code_splits(tmp_path: Path, name: str) -> None:
+    from hooks.mcp import build_server
+
+    home = workflow_home(tmp_path / "home")
+    async with caller(
+        build_server(["doctrine", "disclosure"]), home, sent=release_caller(tmp_path, "claude")
+    ) as client:
+        split = await typed(client, name, SENTENCE)
+        named = prompt_text(await client.get_prompt(name, {"request": SENTENCE}))
+        long = await typed(client, name, "word " * 500)
+        with pytest.raises(Exception, match="4000"):
+            await client.get_prompt(name, {"request": "x" * 3999, "word_2": "yz"})
+        with pytest.raises(Exception, match="(?i)unexpected"):
+            await client.get_prompt(name, {"request": "one", "word_1": "two"})
+    assert f"Asked for: {SENTENCE}\n" in split
+    assert split == named
+    assert "the command line holds the whole request" in long
+    assert "the command line holds the whole request" not in split
+
+
+@pytest.mark.parametrize("name", ["release_dance", "audit_ci", "handoff", "init_swarm", "take_master"])
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_a_workflow_keeps_one_named_request_for_codex(tmp_path: Path, name: str) -> None:
+    from hooks.mcp import build_server
+
+    home = workflow_home(tmp_path / "home")
+    sent = {**release_caller(tmp_path, "codex"), _session.header("CODEX_HOME"): str(home)}
+    async with caller(build_server(["doctrine", "disclosure"]), home, sent=sent) as client:
+        listed = {found.name: [row.name for row in found.arguments or []] for found in await client.list_prompts()}
+        native = prompt_text(await client.get_prompt(name, {"request": SENTENCE}))
+        by_tool = await reply(client, "prompt_get", name=name, arguments={"request": SENTENCE})
+    assert listed[name] == ["request"]
+    assert f"Asked for: {SENTENCE}\n" in native
+    assert by_tool["text"] == native
 
 
 @pytest.mark.feature("mcp-operator-workflows")

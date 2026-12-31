@@ -83,12 +83,22 @@ def content_matches(name: str, text: str, sources: tuple[str, ...]) -> bool:
     return True
 
 
+async def whole_request_arrives(client: Client[Any], name: str) -> bool:
+    line = "current work of this whole session"
+    prompt = next(row for row in await client.list_prompts() if row.name == name)
+    sent = dict(zip([row.name for row in prompt.arguments or []], line.split(), strict=False))
+    result = await client.get_prompt(name, sent)
+    return any(f"Asked for: {line}\n" in getattr(row.content, "text", "") for row in result.messages)
+
+
 async def verify(client: Client[Any], name: str, sources: tuple[str, ...]) -> bool:
     result = await client.get_prompt(name, {"request": "current work"})
     text = "\n".join(getattr(row.content, "text", "") for row in result.messages)
     if not result.messages or any(row.role != "user" for row in result.messages):
         return False
     if not content_matches(name, text, sources):
+        return False
+    if not await whole_request_arrives(client, name):
         return False
     for uri in re.findall(r"(?m)^(?:skill|template)://\S+", text):
         if not await client.read_resource(uri):

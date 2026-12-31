@@ -2,7 +2,7 @@
   "id": "mcp-operator-workflows",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t4-4",
-  "behaviour": "Operator workflow prompts include caller doctrine and digests, skill and template links, repository release instructions, and validated arguments with caller isolation.",
+  "behaviour": "Operator workflow prompts include caller doctrine and digests, skill and template links, repository release instructions, and validated arguments with caller isolation, and a request Claude Code splits into words arrives whole.",
   "seam": "FastMCP get_prompt and get_prompt tool through caller-specific DoctrineProvider, with linked skills and templates resolved by read_resource",
   "tests": [
     "tests/test_mcp_prompts.py::test_audit_ci_uses_the_packaged_delivery_manifesto",
@@ -22,6 +22,8 @@
     "tests/test_mcp_prompts.py::test_release_error_identifies_the_dedicated_process_directory",
     "tests/test_mcp_prompts.py::test_workflow_builders_return_prompt_results",
     "tests/feature_checks/test_mcp_operator_workflows.py::test_workflow_check_is_registered_and_passes",
-    "tests/feature_checks/test_mcp_operator_workflows.py::test_workflow_check_refuses_removed_behavior"
+    "tests/feature_checks/test_mcp_operator_workflows.py::test_workflow_check_refuses_removed_behavior",
+    "tests/test_mcp_prompts.py::test_a_workflow_receives_every_word_claude_code_splits",
+    "tests/test_mcp_prompts.py::test_a_workflow_keeps_one_named_request_for_codex"
   ]
 }
