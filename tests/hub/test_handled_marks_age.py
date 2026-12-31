@@ -113,9 +113,14 @@ def event(ident: str, at: int) -> Envelope:
 def test_runner_reconciles_before_detached_work_once(monkeypatch: pytest.MonkeyPatch) -> None:
     bus = memory.open_bus(BusConfig(), clock=lambda: 100_000)
     trace: list[str] = []
-    bus.reconcile_marks_age = lambda: trace.append("age")
-    bus.marks_age_status = lambda: {"age_s": AGE, "messages": 2, "oldest": "2026-12-30T00:00:00Z"}
-    hub = runner.HubRunner(bus, Registry([]), "a", clock=lambda: 100_000)
+    monkeypatch.setattr(bus, "reconcile_marks_age", lambda: trace.append("age"), raising=False)
+    monkeypatch.setattr(
+        bus,
+        "marks_age_status",
+        lambda: {"age_s": AGE, "messages": 2, "oldest": "2026-12-30T00:00:00Z"},
+        raising=False,
+    )
+    hub = runner.HubRunner(cast(Any, bus), Registry([]), "a", clock=lambda: 100_000)
     monkeypatch.setattr(hub, "_start_detached", lambda *_: trace.append("work"))
     hub.run_once(timeout_ms=0)
     hub.run_once(timeout_ms=0)
@@ -131,7 +136,8 @@ def test_expired_republished_wake_without_a_mark_never_wakes_twice(
     bus = memory.open_bus(BusConfig(), clock=lambda: 100_000)
     woke = Mock()
     reactor = Reactor("wake", "swarm.>", woke)
-    hub = runner.HubRunner(bus, Registry([reactor]), "a", clock=lambda: 100_000)
+    hub = runner.HubRunner(cast(Any, bus), Registry([reactor]), "a", clock=lambda: 100_000)
+    monkeypatch.setattr(bus, "reconcile_marks_age", lambda: {}, raising=False)
     delivery = Mock(event=event("republished", at))
     assert hub._deliver(reactor, delivery) == outcome
     delivery.ack.assert_called_once()
@@ -146,9 +152,20 @@ def test_recent_republished_event_keeps_its_handled_version(monkeypatch: pytest.
     bus = memory.open_bus(BusConfig(), clock=lambda: 100_000)
     woke = Mock()
     reactor = Reactor("wake", "swarm.>", woke)
-    hub = runner.HubRunner(bus, Registry([reactor]), "a", clock=lambda: 100_000)
+    hub = runner.HubRunner(cast(Any, bus), Registry([reactor]), "a", clock=lambda: 100_000)
     assert hub._deliver(reactor, Mock(event=event("first", 99_999))) == "handled"
     assert hub._deliver(reactor, Mock(event=event("again", 99_999))) == "skipped"
+    woke.assert_called_once()
+
+
+@pytest.mark.feature("handled-marks-age")
+def test_a_backend_without_mark_expiry_keeps_its_unlimited_event_age(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner, "EVENTS_MAX_AGE_S", 1.0)
+    bus = memory.open_bus(BusConfig(), clock=lambda: 100_000)
+    woke = Mock()
+    reactor = Reactor("wake", "swarm.>", woke)
+    hub = runner.HubRunner(cast(Any, bus), Registry([reactor]), "a", clock=lambda: 100_000)
+    assert hub._deliver(reactor, Mock(event=event("unlimited", 0))) == "handled"
     woke.assert_called_once()
 
 
@@ -160,7 +177,7 @@ def test_pending_poll_discards_only_expired_rows_and_preserves_concurrent_additi
     monkeypatch.setattr(pulls, "EVENTS_MAX_AGE_S", age, raising=False)
     bus = memory.open_bus(BusConfig())
     url = "https://github.com/acme/repo/pull/1"
-    hub = pulls.Pulls(bus, fetch=lambda _: pulls.Observation(url), clock=lambda: 1_000_000)
+    hub = pulls.Pulls(cast(Any, bus), fetch=lambda _: pulls.Observation(url), clock=lambda: 1_000_000)
     hub.track("crew", url)
     store = bus.state(pulls.BUCKET)
     entry = store.get(pulls.key(url))
@@ -188,7 +205,8 @@ def test_pending_poll_discards_only_expired_rows_and_preserves_concurrent_additi
     monkeypatch.setattr(bus.events, "publish", publish)
     hub.poll()
     assert publish.call_count == int(published)
-    assert original(url)["pending"] == [concurrent]
+    final = original(url)
+    assert final is not None and final["pending"] == [concurrent]
 
 
 @pytest.mark.feature("handled-marks-age")
@@ -205,14 +223,17 @@ def test_real_store_keeps_rows_and_lasting_positions_and_prior_opener_keeps_age(
             view.events.consumer("marks-age-reader", "swarm.>")
             assert bus.reconcile_marks_age() == {}
             assert bus._loop.run(bus._js.stream_info(MARKS)).config.max_age == AGE
-            assert marks.get("kept").value == b"7"
+            kept = marks.get("kept")
+            assert kept is not None and kept.value == b"7"
         finally:
             bus.close()
         bus = nats.open_bus(config)
         try:
             assert bus._loop.run(bus._js.stream_info(MARKS)).config.max_age == AGE
-            assert bus.state("hub-versions").get("kept").value == b"7"
-            assert bus.state("hub-leases").get("reader-position.probe").value == b"23"
+            kept = bus.state("hub-versions").get("kept")
+            position = bus.state("hub-leases").get("reader-position.probe")
+            assert kept is not None and kept.value == b"7"
+            assert position is not None and position.value == b"23"
             assert bus.for_swarm("crew").events.consumer("marks-age-reader", "swarm.>") is not None
             assert bus.reconcile_marks_age(None) == {}
             assert not bus._loop.run(bus._js.stream_info(MARKS)).config.max_age
@@ -231,12 +252,14 @@ def test_after_physical_mark_expiry_an_old_wake_cannot_run_again(
             marks = bus.state("hub-versions")
             leases = bus.state("hub-leases")
             leases.create("reader-position.probe", b"23")
+            settings = bus._loop.run(bus._js.stream_info(MARKS)).config
+            bus._loop.run(bus._js.update_stream(config=replace(settings, duplicate_window=0.1)))
             assert bus.reconcile_event_age(0.2) == {}
             reconcile = bus.reconcile_marks_age
             monkeypatch.setattr(bus, "reconcile_marks_age", lambda: reconcile(0.6))
             woke = Mock()
             reactor = Reactor("wake", "swarm.>", woke)
-            hub = runner.HubRunner(bus, Registry([reactor]), "a", detach=False)
+            hub = runner.HubRunner(cast(Any, bus), Registry([reactor]), "a", detach=False)
             original = event("original-wake", int(time.time() * 1000))
             topic = subject("crew", "wake", "requested")
             assert bus.events.publish(topic, original)
@@ -249,7 +272,8 @@ def test_after_physical_mark_expiry_an_old_wake_cannot_run_again(
             assert bus.events.publish(topic, original)
             assert hub.run_once(timeout_ms=1000)["wake"] == ["skipped"]
             woke.assert_called_once()
-            assert leases.get("reader-position.probe").value == b"23"
+            position = leases.get("reader-position.probe")
+            assert position is not None and position.value == b"23"
             assert bus._loop.run(bus._js.stream_info(nats.EVENT_STREAM)).config.max_age == 0.2
         finally:
             bus.close()
@@ -257,7 +281,7 @@ def test_after_physical_mark_expiry_an_old_wake_cannot_run_again(
 
 @pytest.mark.feature("handled-marks-age")
 def test_metadata_receipt_uses_one_stream_info_request_and_no_key_walk() -> None:
-    bus = object.__new__(nats.NatsBus)
+    bus = cast(Any, object.__new__(nats.NatsBus))
     bus._config = BusConfig()
     api = AsyncMock(
         return_value={
@@ -269,4 +293,5 @@ def test_metadata_receipt_uses_one_stream_info_request_and_no_key_walk() -> None
     bus._loop = SimpleNamespace(run=asyncio.run)
     assert bus.marks_age_status() == {"age_s": AGE, "messages": 17, "oldest": "2026-12-30T00:00:00Z"}
     api.assert_awaited_once()
+    assert api.await_args is not None
     assert api.await_args.args[0].endswith(".STREAM.INFO.KV_hub-versions")
