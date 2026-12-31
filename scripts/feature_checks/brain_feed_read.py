@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from scripts import owned_launches
+
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 60
 SESSION = """
@@ -85,6 +87,7 @@ def seen(home: Path) -> dict[str, list[object]]:
         "HOME": str(home),
         "AGENTIHOOKS_TARGET": "claude",
         "AGENTIHOOKS_CONNECTORS": "brain",
+        "AGENTIHOOKS_OWNED_REGISTRY_HOME": str(owned_launches.state_home().resolve()),
         "BRAIN_ENABLED": "true",
         "SEEN": str(found),
     }

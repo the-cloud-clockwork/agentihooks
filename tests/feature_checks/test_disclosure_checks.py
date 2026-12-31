@@ -32,6 +32,15 @@ CHECKS = {
 }
 
 
+def _private_env(home: Path) -> dict[str, str]:
+    return {
+        "HOME": str(home),
+        "AGENTIHOOKS_HOME": str(home),
+        "AGENTIHOOKS_OWNED_REGISTRY_HOME": str(owned_launches.state_home()),
+        "PATH": os.defpath,
+    }
+
+
 @pytest.mark.feature("disclosure-session-checks")
 @pytest.mark.parametrize("name", CHECKS)
 def test_registered_checks_exercise_the_installed_build(name: str) -> None:
@@ -58,7 +67,7 @@ def test_checks_refuse_their_removed_capability(name: str, tmp_path: Path) -> No
     done = subprocess.run(
         [str(tool_deps.command_python() or sys.executable), "-c", source, str(tmp_path / "profile")],
         cwd=Path(__file__).resolve().parents[2],
-        env={"HOME": str(tmp_path), "AGENTIHOOKS_HOME": str(tmp_path), "PATH": os.defpath},
+        env=_private_env(tmp_path),
         capture_output=True,
         text=True,
         timeout=30,
@@ -81,7 +90,7 @@ def test_daemon_cleanup_kills_a_daemon_that_misses_the_port_wait(tmp_path: Path)
     done = subprocess.run(
         [str(tool_deps.command_python() or sys.executable), "-c", source, str(tmp_path / "profile")],
         cwd=Path(__file__).resolve().parents[2],
-        env={"HOME": str(tmp_path), "AGENTIHOOKS_HOME": str(tmp_path), "PATH": os.defpath},
+        env=_private_env(tmp_path),
         capture_output=True,
         text=True,
         timeout=20,
@@ -121,7 +130,7 @@ def test_daemon_cleanup_kills_concurrent_daemons_under_load(tmp_path: Path) -> N
         done = subprocess.run(
             [python, "-c", source, str(home / "profile")],
             cwd=root,
-            env={"HOME": str(home), "AGENTIHOOKS_HOME": str(home), "PATH": os.defpath},
+            env=_private_env(home),
             capture_output=True,
             text=True,
             timeout=30,
@@ -173,7 +182,7 @@ def test_daemon_cleanup_survives_an_ineffective_stop(tmp_path: Path) -> None:
     done = subprocess.run(
         [str(tool_deps.command_python() or sys.executable), "-c", source, str(tmp_path / "profile")],
         cwd=Path(__file__).resolve().parents[2],
-        env={"HOME": str(tmp_path), "AGENTIHOOKS_HOME": str(tmp_path), "PATH": os.defpath},
+        env=_private_env(tmp_path),
         capture_output=True,
         text=True,
         timeout=20,
