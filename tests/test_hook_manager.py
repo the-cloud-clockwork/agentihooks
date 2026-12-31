@@ -199,7 +199,7 @@ def test_connector_lifecycle_replaces_the_brain_adapter(
     adapter_start = Mock()
     adapter_end = Mock()
     monkeypatch.setattr("hooks.context.brain_adapter.inject_on_session_start", adapter_start)
-    monkeypatch.setattr("hooks.context.brain_adapter.clear_session_state", adapter_end)
+    monkeypatch.setattr("hooks.context.brain_adapter.clear_session_state", adapter_end, raising=False)
     lifecycle_step = Mock()
     step = "end" if event == "SessionEnd" else "start"
     monkeypatch.setattr(hook_manager.connectors, step, lifecycle_step)

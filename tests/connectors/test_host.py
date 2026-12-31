@@ -343,7 +343,7 @@ def test_the_hooks_hand_every_event_of_a_session_to_its_connectors(
     adapter_start = Mock()
     adapter_end = Mock()
     quiet.setattr("hooks.context.brain_adapter.inject_on_session_start", adapter_start)
-    quiet.setattr("hooks.context.brain_adapter.clear_session_state", adapter_end)
+    quiet.setattr("hooks.context.brain_adapter.clear_session_state", adapter_end, raising=False)
     fake = Fake(every=1, says={name: [Block(f"text of {name}")] for name in ("start", "prompt", "refresh")})
     install(fake=fake)
     home({"fake": {}}, target=target)
