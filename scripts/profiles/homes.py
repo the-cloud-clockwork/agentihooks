@@ -6,10 +6,9 @@ import secrets
 import shutil
 import tempfile
 import time
-from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from hooks.context import profile_chain
 from scripts.profiles import binding
@@ -73,7 +72,7 @@ def current(root: Path, seat: str) -> Path | None:
 
 def bound(home: Path) -> dict[str, Any]:
     """The brain binding of the swarm launch a home was rendered for, empty for a plain home."""
-    return cast("Callable[[Path], dict[str, Any]]", profile_chain.rendered_brain)(home / "claude")
+    return profile_chain.rendered_brain(home / "claude")
 
 
 def seats(root: Path, name: str) -> list[str]:
