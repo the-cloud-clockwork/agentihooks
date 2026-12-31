@@ -177,30 +177,34 @@ async def test_a_client_that_listens_and_asks_is_told_once_of_a_change(tmp_path:
     home = write_home(tmp_path / "home", {"rule/one": "ONE"})
     server = build_server(["doctrine", "disclosure"])
     heard: list[str] = []
-    answered: list[str] = []
+    handled: list[str] = []
 
     async def hear(message: Any) -> None:
         if (method := getattr(message, "method", "")).endswith("/list_changed"):
-            answered.append(method)
+            handled.append(method)
 
-    wanted = {"tools_list_changed": True}
-    if kinds == KINDS:
-        wanted |= {"prompts_list_changed": True, "resources_list_changed": True}
+    def reached(count: int) -> Callable[[], bool]:
+        return lambda: len(heard) == count
+
+    whole = kinds == KINDS
     async with caller(server, home, mode="auto", message_handler=hear) as client:
         await client.list_resources()
-        async with client.listen(**wanted) as events:
+        async with client.listen(
+            tools_list_changed=True, prompts_list_changed=whole, resources_list_changed=whole
+        ) as events:
             reader = asyncio.create_task(_heard(events, heard))
             for number in (1, 2):
                 write_home(home, {"rule/one": f"text {number}"})
                 assert await refresh(server) is True
-                await _until(lambda number=number: len(heard) == kinds * number)
+                await _until(reached(kinds * number))
                 for _ in range(3):
                     await client.list_resources()
                 await asyncio.sleep(0.2)
             reader.cancel()
             await asyncio.gather(reader, return_exceptions=True)
     assert len(heard) == kinds * 2
-    assert len(answered) == (0 if kinds == KINDS else KINDS * 2)
+    from_requests = 0 if whole else KINDS * 2
+    assert len(handled) == len(heard) + from_requests
 
 
 @pytest.mark.feature("mcp-home-change-own-sessions")
