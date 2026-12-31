@@ -143,7 +143,10 @@ def test_remote_answer_is_read_behind_earlier_shell_lines(
 
 
 @pytest.mark.feature("dead-pane-watch-reads-past-shell-line")
-@pytest.mark.parametrize("answer", ["", "\n", SHELL_LINE, SHELL_LINE + '[{"pane": "w1', SHELL_LINE + "{}\n", "3\n"])
+@pytest.mark.parametrize(
+    "answer",
+    ["", "\n", SHELL_LINE, SHELL_LINE + '[{"pane": "w1', SHELL_LINE + "{}\n", "3\n", "[]\n" + SHELL_LINE],
+)
 def test_remote_answer_without_a_whole_list_stays_unreachable(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: str
 ) -> None:

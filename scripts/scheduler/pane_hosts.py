@@ -115,7 +115,7 @@ class Hosts:
         if machine_id == "local":
             return json.loads(run([sys.executable, "-m", "scripts.scheduler.pane_probe", "probe"], self.environ))
         lines = self._remote(machine_id, "probe").strip().splitlines()
-        rows: Any = json.loads(lines[-1] if lines else "")
+        rows: object = json.loads(lines[-1] if lines else "")
         if not isinstance(rows, list):
             raise ValueError("the probe answered without a list of panes")
         return rows
