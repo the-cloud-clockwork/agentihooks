@@ -209,7 +209,7 @@ def test_the_snapshot_before_a_compaction_holds_the_primitives_of_the_session(
     assert [row["trigger"] for row in doc["compactions"]] == ["auto", "manual"]
     used = context_usage.used_tokens(SESSION)
     assert used and doc["compactions"][0]["context_tokens"] == used
-    assert doc["numbers"]["compactions"] == 2
+    assert doc["numbers"]["compactions"] == 0
     assert doc["numbers"]["compact_at"] == 600_000
     assert doc["numbers"]["markdown_written_at"]
     assert doc["files"] == {"json": str(data), "markdown": str(markdown)}
@@ -250,7 +250,10 @@ def test_the_key_map_names_every_key_the_hook_writes(tmp_path: Path, monkeypatch
     data, markdown = files(tmp_path)
     written = set(json.loads(data.read_text())) - {"version", "written_at"}
     laid = markdown.read_text()
-    assert written == {"session", "profile", "instructions", "orders", "numbers", "compactions", "files"}
+    assert written == {
+        *("session", "profile", "instructions", "orders", "numbers", "compactions", "files"),
+        *("schedules", "subagents", "inbox", "tasks", "background", "gaps"),
+    }
     assert all(f"| `{key}` |" in laid for key in written)
 
 

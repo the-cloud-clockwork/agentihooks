@@ -51,7 +51,9 @@ def process(proc: Path, pid: int, start: int, command: str = "helper") -> None:
 
 
 @pytest.fixture
-def machine(tmp_path: Path) -> tuple[Path, Path]:
+def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    for kind, policy in owned().POLICIES.items():
+        monkeypatch.setitem(owned().POLICIES, kind, replace(policy, ends=False))
     proc = tmp_path / "proc"
     boot = proc / "sys/kernel/random/boot_id"
     boot.parent.mkdir(parents=True)
@@ -436,8 +438,8 @@ def switch_on(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
 
 
 @pytest.mark.feature("owned-resource-activation")
-def test_a_kind_nobody_switched_on_only_logs() -> None:
-    assert [kind for kind, policy in owned().POLICIES.items() if policy.ends] == []
+def test_the_kinds_whose_log_was_compared_with_live_machines_are_switched_on() -> None:
+    assert {kind for kind, policy in owned().POLICIES.items() if policy.ends} == set(PROCESS_KINDS)
 
 
 @pytest.mark.feature("owned-resource-activation")

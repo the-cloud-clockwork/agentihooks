@@ -3,6 +3,7 @@ import contextlib
 import io
 import itertools
 import json
+import logging
 import re
 import subprocess
 import tarfile
@@ -25,6 +26,7 @@ ALLOWED = ("tests/", "changelog.d/", "feature-map.d/")
 ARTIFACT = re.compile(r"proof-reports-leg-(\d+)-attempt-(\d+)$")
 OUTCOME = re.compile(r"\b(PASSED|SKIPPED|FAILED|ERROR|XFAIL|XPASS)\s+(tests/[^\s:]+)::")
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+HTTP_STATUS = re.compile(r"\bHTTP(?:/[\d.]+)? (\d{3})\b")
 MATRIX = re.compile(r" \([^()]*\)(?= / |$)")
 EVENTS = ("push", "workflow_dispatch", "schedule")
 RUNS = 100
@@ -499,6 +501,7 @@ class _Sources:
         self.deadline = deadline
         self.trees: dict[str, ast.Module | None] = {}
         self.files: dict[str, bytes] | None = None
+        self.unread = ""
 
     def read(self, path: str) -> ast.Module | None:
         if self.files is None:
@@ -519,8 +522,8 @@ class _Sources:
                             source = archive.extractfile(entry)
                             if source is not None:
                                 self.files[name] = source.read()
-            except (OSError, subprocess.SubprocessError, ValueError, tarfile.TarError):
-                self.files = {}
+            except (OSError, subprocess.SubprocessError, ValueError, tarfile.TarError) as error:
+                self.files, self.unread = {}, _why(error)
         if path not in self.trees:
             tree = None
             try:
@@ -569,33 +572,64 @@ class _Sources:
         return False
 
 
-def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any], deadline: Deadline) -> set[str]:
-    pending = changed
+def _why(error: Exception) -> str:
+    """Why a read gave nothing. The text of the error itself may hold a signed address or a header, so it stays out."""
+    if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+        return "time was up"
+    said: list[Any] = [str(error)]
+    if isinstance(error, subprocess.CalledProcessError):
+        said = [error.stderr, error.stdout]
+    for part in said:
+        if status := HTTP_STATUS.search(part.decode(errors="replace") if isinstance(part, bytes) else part or ""):
+            return f"GitHub answered {status[1]}"
+    if isinstance(error, subprocess.CalledProcessError):
+        return f"the GitHub command ended with code {error.returncode}"
+    return f"its content was not usable ({type(error).__name__})"
+
+
+def _judged(
+    run: dict[str, Any], changed: set[str], sources: "_Sources", read: Callable[[str], Any]
+) -> tuple[set[str] | None, str]:
+    """The changed files a green run does not show, None when that could not be told, and why it does not count."""
+    repo, deadline = sources.repo, sources.deadline
+    kinds = {path: sources.tests(path) for path in sorted(changed)}
+    affected = _affected(repo, changed, run, read, deadline, kinds)
+    if affected is None:
+        return None, "no readable record of a full test run tells which tests use the changed files"
+    unread = f", and its source archive was not read, {sources.unread}" if sources.unread else ""
+    missing: set[str] = set()
+    executed: set[str] = set()
+    try:
+        if not affected or _executed(repo, run, affected, read, deadline, missing, executed):
+            return set(), ""
+        missing = {path for path in missing if kinds.get(path) is not False or not sources.imported(path, executed)}
+    except UNREADABLE as error:
+        return None, f"its test report was not read, {_why(error)}{unread}"
+    return missing, f"it did not execute {', '.join(sorted(missing))}{unread}"
+
+
+def _missing(
+    repo: str, sha: str, changed: set[str], read: Callable[[str], Any], deadline: Deadline
+) -> tuple[set[str], list[str]]:
+    """The changed files no green dev run shows, and each run that was looked at with why it did not count."""
+    pending, looked = changed, list[str]()
     snapshots: dict[str, _Sources] = {}
     try:
-        for index, run in enumerate(_green_runs(repo, sha, read)):
-            if index == 4:
-                break
+        for run in itertools.islice(_green_runs(repo, sha, read), 4):
             sources = snapshots.setdefault(run["head_sha"], _Sources(repo, run["head_sha"], deadline))
-            kinds = {path: sources.tests(path) for path in sorted(changed)}
-            affected = _affected(repo, changed, run, read, deadline, kinds)
-            if affected is None:
-                continue
-            missing: set[str] = set()
-            executed: set[str] = set()
             try:
-                if not affected or _executed(repo, run, affected, read, deadline, missing, executed):
-                    return set()
-            except UNREADABLE:
-                continue
-            missing = {path for path in missing if kinds.get(path) is not False or not sources.imported(path, executed)}
-            if not missing:
-                return set()
-            if len(missing) <= len(pending):
+                missing, why = _judged(run, changed, sources, read)
+            except UNREADABLE as error:
+                looked.append(f"run {run['id']}: the record of a full test run was not read, {_why(error)}")
+                return pending, looked
+            if missing is not None and not missing:
+                return set(), []
+            looked.append(f"run {run['id']}: {why}")
+            if missing is not None and len(missing) <= len(pending):
                 pending = missing
-    except UNREADABLE:
-        pass
-    return pending
+    except UNREADABLE as error:
+        return pending, [*looked, f"the search for green dev runs stopped, {_why(error)}"]
+    return pending, looked or ["no green dev run holds the landed commit"]
 
 
 def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | None:
@@ -608,6 +642,7 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | No
         return None
     repo, sha = link.groups()
     deadline = Deadline.after(PROOF_S)
+    looked: list[str] = []
     bounded = _within(deadline, read)
     try:
         landed = _landed_change(task, repo, sha, bounded)
@@ -619,14 +654,20 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | No
             return _needs_run(task, sorted(left))
         if not tests and not left:
             return ""
-        missing = _missing(repo, sha, tests | left, bounded, deadline)
-        if missing:
-            deadline.live()
-        return _needs_run(task, sorted(missing)) if missing else ""
+        missing, looked = _missing(repo, sha, tests | left, bounded, deadline)
+        if not missing:
+            return ""
+        deadline.live()
+        refusal = _needs_run(task, sorted(missing))
     except UNREADABLE:
         if not deadline.expired:
             return None
-        return (
+        refusal = (
             f"tasks/{task['id']} stays open: GitHub did not show in {PROOF_S} seconds what its landing changed and "
             "which dev runs passed, run the same command again, it goes on from the answers that were kept"
         )
+    refusal = "; ".join((refusal, *looked))
+    logging.getLogger(__name__).warning(
+        "%s (%.0f seconds)", refusal, PROOF_S - (deadline.expires_at - deadline.clock())
+    )
+    return refusal

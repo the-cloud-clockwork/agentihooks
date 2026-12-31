@@ -26,7 +26,8 @@ otel:
 
 Overlays created here have `kind: overlay` and declare no class. They keep the
 wearer's class. Validate with `agentihooks profile classes CHECKOUT`; only that
-check rejects a missing class, while an agent still starts as `unclassified`.
+check rejects a missing class. The agent still starts and counts under its swarm
+lane, else as `unclassified`.
 
 1. **Interview.** Reuse answers already given. Ask for the outcome and its proof,
    an existing swarm or a new accepted plan, what each role needs to know or do,

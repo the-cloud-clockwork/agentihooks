@@ -1,0 +1,16 @@
+rules:
+  - id: feature-agentup-codex-slot
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-31, --slot of agentup --codex starts Codex on the saved login of that slot. A Codex renewal key
+      works once and only agentihooks codex refresh uses it, so the slot module never reads that key: a session on a
+      slot gets the access token alone.
+    pattern-either:
+      - pattern: $TOKENS["refresh_token"]
+      - pattern: $TOKENS.get("refresh_token", ...)
+      - pattern: $MODULE.REFRESH_PREFIX
+    paths:
+      include:
+        - /scripts/codex_slots.py
+        - agentup-codex-slot.test.py

@@ -150,16 +150,25 @@ def _shared(record: Mapping[str, str]) -> list[Row]:
 
 def share(bao: openbao_kv.OpenBao, folder: Path, number: int) -> None:
     """Carry the rows the shared record of slot ``number`` lacks into it. The lock is not held meanwhile, so no launch
-    waits for the store, and rows a failed write left here go with the next pass."""
-    sent = _load(folder)["unshared"]
+    waits for the store, and rows a failed write left here go with the next pass. Every row this machine keeps goes
+    along, so those of a version the store lost come back."""
+    held = _load(folder)
+    sent = held["unshared"]
     if not sent:
         return
+    record = RECORD.format(number=number)
 
     def change(current: dict[str, str]) -> dict[str, str]:
-        return {ROWS: json.dumps(_merged(_shared(current), sent))}
+        return {ROWS: json.dumps(_merged(_shared(current), held["rows"], sent))}
 
     try:
-        openbao_kv.update(bao, RECORD.format(number=number), change)  # pyright: ignore[reportUnknownMemberType]
+        try:
+            openbao_kv.update(bao, record, change)  # pyright: ignore[reportUnknownMemberType]
+        except openbao_kv.OpenBaoError as exc:
+            if not exc.version_gone:
+                raise
+            openbao_kv.revive(bao, record)
+            openbao_kv.update(bao, record, change)  # pyright: ignore[reportUnknownMemberType]
         with _locked(folder):
             kept = _load(folder)
             unshared = [row for row in kept["unshared"] if row not in sent]
@@ -168,13 +177,22 @@ def share(bao: openbao_kv.OpenBao, folder: Path, number: int) -> None:
         print(NOT_SHARED.format(error=exc), file=sys.stderr)
 
 
+def _read(bao: openbao_kv.OpenBao, record: str) -> dict[str, str]:
+    try:
+        return openbao_kv.read(bao, record)[0]
+    except openbao_kv.OpenBaoError as exc:
+        if not exc.version_gone:
+            raise
+        return openbao_kv.surviving(bao, record)[0]
+
+
 def rows(folder: Path, number: int, bao: openbao_kv.OpenBao | None = None) -> list[Row]:
     """The events of slot ``number`` in the order of their times: those of every machine where the store answers, and
     always those of this one."""
     others: list[Row] = []
     if bao is not None:
         try:
-            others = _shared(openbao_kv.read(bao, RECORD.format(number=number))[0])
+            others = _shared(_read(bao, RECORD.format(number=number)))
         except openbao_kv.OpenBaoError as exc:
             print(NOT_READ.format(error=exc), file=sys.stderr)
     return _merged(others, _load(folder)["rows"])

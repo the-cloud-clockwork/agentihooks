@@ -12,8 +12,10 @@ from typing import Any
 import pytest
 
 from scripts.events import nkey
+from scripts.feature_checks import server_removal_count
 from scripts.hive import account_push, auth, cli, nats_grant, nats_trust, server_removal
 from scripts.hive.server_removal import Asked, Backup, Reading
+from scripts.swarm import fresh_proof
 
 GONE = "swarm-nats-0"
 KEPT = ("swarm-nats-1", "swarm-nats-2", "swarm-nats-3")
@@ -58,6 +60,28 @@ def refused(reading: Reading, asked: Asked = ASKED, now: float = NOON) -> list[s
 @pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
 def test_nothing_speaks_against_a_stopped_server_that_nothing_names() -> None:
     assert refused(level()) == []
+
+
+@pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
+def test_a_stopped_server_leaves_a_group_of_five_though_the_fourth_one_holds_no_copy() -> None:
+    reading, fourth = level(), "swarm-nats-4"
+    for status in reading.status.values():
+        status["meta_cluster"]["replicas"].append(member(fourth))
+        status["meta_cluster"]["cluster_size"] = 5
+    reading.status[fourth] = {"meta_cluster": deepcopy(_meta(reading)), "account_details": []}
+    reading.answered.add(fourth)
+    assert refused(reading, Asked(GONE, (*KEPT, fourth), (HOURLY,))) == []
+
+
+@pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
+@pytest.mark.parametrize(("fewest", "holds"), [(3, True), (4, False), (2, False)])
+def test_the_session_check_holds_only_while_three_servers_are_the_fewest(
+    monkeypatch: pytest.MonkeyPatch, fewest: int, holds: bool
+) -> None:
+    check = fresh_proof.CHECKS["stopped-server-leaves-four"]
+    assert check is server_removal_count.at_least_three
+    monkeypatch.setattr(server_removal, "LEFT", fewest)
+    assert check() is holds
 
 
 @pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
@@ -244,8 +268,7 @@ def test_each_reason_is_named(change: Callable[[Reading], None], why: list[str])
     ("asked", "why"),
     [
         (Asked("swarm-nats-1", KEPT, (HOURLY,)), "swarm-nats-1 is one of the servers the values file runs"),
-        (Asked(GONE, KEPT[:2], (HOURLY,)), "2 servers would be left, not 3"),
-        (Asked(GONE, (*KEPT, "swarm-nats-4"), (HOURLY,)), "4 servers would be left, not 3"),
+        (Asked(GONE, KEPT[:2], (HOURLY,)), "2 servers would be left, fewer than 3"),
         (Asked(GONE, KEPT, ()), "no backup is named, so none can be ruled out"),
     ],
 )

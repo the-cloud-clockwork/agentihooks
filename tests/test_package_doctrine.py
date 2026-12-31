@@ -61,6 +61,16 @@ class TestPackageContent:
         assert sliced.splitlines()[1:] and len(sliced.strip()) > len(heading[0])
         assert sliced.count("\n## ") == 0
 
+    @pytest.mark.feature("connector-documentation")
+    def test_connectors_section_cites_the_runtime_contract(self, sidecar: dict[str, Any]) -> None:
+        entry = sidecar["sections"]["fastmcp.13"]
+        document = sidecar["documents"][entry["document"]]
+        text = (PACKAGE / document["path"]).read_text()
+        section = importlib.import_module("hooks.doctrine.slicer").slice(text, "13")
+        body = section.partition("\n")[2].strip()
+        assert body
+        assert "hooks.connectors.contract" in body
+
     @pytest.mark.feature("package-fastmcp-doctrine")
     def test_scope_digest_and_exact_triggers(self, sidecar: dict[str, Any]) -> None:
         entry = sidecar["sections"]["fastmcp.0"]

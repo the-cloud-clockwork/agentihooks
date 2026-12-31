@@ -460,6 +460,21 @@ def test_the_container_env_carries_brain_clients_to_sshd_sessions(tmp_path, monk
     assert "AMYGDALA_ENABLED" not in saved
 
 
+@pytest.mark.feature("brain-settings-handed-on")
+def test_a_shared_server_started_later_finds_the_brain_address_and_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dotenv import dotenv_values
+
+    needed = {name: f"fixture-{name.lower()}" for name in ("BRAIN_MCP_URL", "MCP_PROXY_API_KEY")}
+    for name, value in needed.items():
+        monkeypatch.setenv(name, value)
+    result, _, home, _ = startup(tmp_path)
+    assert result.returncode == 0, result.stderr
+    saved = dotenv_values(home / "hive-container.env")
+    assert {name: saved.get(name) for name in needed} == needed
+
+
 @pytest.mark.feature("master-login-one-store")
 @pytest.mark.parametrize("cluster", [True, False])
 def test_the_start_script_tells_the_sessions_of_a_cluster_pod_that_they_run_in_one(tmp_path, monkeypatch, cluster):

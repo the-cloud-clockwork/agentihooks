@@ -1,12 +1,13 @@
 import json
 import re
+import statistics
 import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from types import FrameType
+from types import CodeType, FrameType
 from typing import Any
 
 import pytest
@@ -16,6 +17,8 @@ from scripts.swarm import timing
 pytestmark = pytest.mark.unit
 
 STEP = "collect acks"
+FORMER_CALL_LIMIT = 20_000
+COST_SHARE_LIMIT = 0.87
 
 
 def _leaf(value: int) -> int:
@@ -80,6 +83,57 @@ def _busy_thread() -> Iterator[None]:
     finally:
         stop.set()
         thread.join()
+
+
+def _formerly_profiled(function: Callable[..., Any], *args: Any) -> int:
+    """Run ``function(*args)`` under the bookkeeping of the profile before its limit fell from ``FORMER_CALL_LIMIT``
+    calls, kept here as the measure of today's cost, and return the calls it finished."""
+    calls = 0
+    stack: list[list[Any]] = []
+    still_open: dict[CodeType, int] = {}
+    edges: dict[tuple[CodeType | None, CodeType], list[Any]] = {}
+
+    def enter(code: CodeType, now: float) -> None:
+        still_open[code] = still_open.get(code, 0) + 1
+        stack.append([code, now, 0.0])
+
+    def leave(now: float) -> None:
+        code, started, inner = stack.pop()
+        lasted = now - started
+        caller = None
+        if stack:
+            above = stack[-1]
+            above[2] += lasted
+            caller = above[0]
+        cost = edges.get((caller, code))
+        if cost is None:
+            cost = edges[(caller, code)] = [0, 0.0, 0.0]
+        cost[0] += 1
+        cost[1] += lasted - inner
+        left = still_open[code] = still_open[code] - 1
+        if not left:
+            cost[2] += lasted
+
+    def hook(frame: FrameType, event: str, arg: Any) -> None:
+        nonlocal calls
+        if event == "call" or event == "c_call":
+            if arg is sys.setprofile:
+                return
+            calls += 1
+            if calls > FORMER_CALL_LIMIT:
+                sys.setprofile(None)
+                return
+            enter(frame.f_code, time.perf_counter())
+        elif stack:
+            leave(time.perf_counter())
+
+    before = sys.getprofile()
+    sys.setprofile(hook)
+    try:
+        function(*args)
+    finally:
+        sys.setprofile(before)
+    return sum(cost[0] for cost in edges.values())
 
 
 @pytest.fixture(autouse=True)
@@ -231,18 +285,22 @@ def test_measuring_ends_at_the_call_limit_and_the_line_says_when(
 
 
 @pytest.mark.feature("tick-step-profile-own-threads")
-def test_the_profile_of_a_busy_step_costs_below_a_tenth_of_a_second(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    def spent() -> float:
+def test_the_profile_of_a_busy_step_costs_less_than_the_former_profile(capsys: pytest.CaptureFixture[str]) -> None:
+    rounds = 21
+
+    def processor_seconds(function: Callable[..., Any], *args: Any, **named: Any) -> float:
         started = time.thread_time()
-        timing.within(60.0, _first_caller, 1_000_000, name=STEP)
+        function(*args, **named)
         return time.thread_time() - started
 
-    profiled = min(spent() for _ in range(5))
-    assert len(_profiles(capsys)) == 5
-    monkeypatch.delenv(timing.PROFILE_STEPS_ENV)
-    assert profiled - min(spent() for _ in range(5)) < 0.1
+    shares = [
+        processor_seconds(timing.within, 60.0, _first_caller, FORMER_CALL_LIMIT, name=STEP)
+        / processor_seconds(_formerly_profiled, _first_caller, FORMER_CALL_LIMIT)
+        for _ in range(rounds)
+    ]
+    assert ["cut_after_s" in profile for profile in _profiles(capsys)] == [True] * rounds
+    assert _formerly_profiled(_first_caller, FORMER_CALL_LIMIT) == FORMER_CALL_LIMIT - 1
+    assert statistics.median(shares) < COST_SHARE_LIMIT
 
 
 @pytest.mark.feature("tick-step-profile-own-threads")

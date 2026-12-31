@@ -23,6 +23,10 @@
     "tests/test_master_login_history.py::test_rows_a_store_that_is_down_did_not_take_go_with_the_next_pass",
     "tests/test_master_login_history.py::test_the_list_shows_the_newest_events_of_every_machine_and_one_slot_shows_all",
     "tests/test_master_login_history.py::test_the_list_shows_the_events_of_this_machine_when_the_store_is_down_and_of_a_slot_that_lost_its_login",
+    "tests/test_master_login_history.py::test_a_history_whose_newest_version_is_gone_takes_the_rows_of_the_one_before_and_of_this_machine",
+    "tests/test_master_login_history.py::test_a_history_without_any_version_left_starts_again_from_the_rows_of_this_machine",
+    "tests/test_master_login_history.py::test_another_failure_of_the_store_brings_no_older_history_back",
+    "tests/test_master_login_history.py::test_a_stored_login_whose_newest_version_is_gone_is_never_read_from_an_older_one",
     "tests/test_login_history_check.py::test_the_registered_check_fails_once_a_part_of_the_history_is_gone"
   ]
 }

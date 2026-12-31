@@ -317,8 +317,10 @@ in time. The prompt hook keeps the time the operator last typed in
 what was said. A session on another machine that reads the same account counts like one of this machine.
 
 No slot is tried while a master or a slave of any machine sits on its login. Every slot is protected while that cannot
-be told: a machine with a member record or a hive record that does not beat, or a store that cannot be read. A name that
-stands only in the table of old hosts protects none. The login of a hive member may not read the member records, so its
+be told: a machine with a member record or a hive record that does not beat, a store that cannot be read, or a Claude
+session of this machine whose environment cannot be read. A session that names neither `CLAUDE_CONFIG_DIR` nor
+`CLAUDE_SECURESTORAGE_CONFIG_DIR` runs on the plain home and protects no slot. A name that stands only in the table of
+old hosts protects none. The login of a hive member may not read the member records, so its
 machine asks the hub for the machine names, and a hub that gives no answer, or runs an older release, protects every
 slot too. `agentihooks claude login --master --list` names the reason beside the slot.
 
@@ -350,9 +352,11 @@ login; `--master --list --slot N` prints all rows of slot N, also when the slot 
 
 A machine writes its rows to `history.json` beside the slot at the event. The keeper of a hive carries new rows into
 `secret/agentihooks/master-claude-login-history-N` at its next pass, within about a minute, and the list reads that
-record together with the rows of its own machine. With no OpenBao, or while it does not answer, the list shows this
-machine only. Claude Code refreshes a login inside a session as well; that row appears when the machine next stores
-the login, so with no OpenBao there is no `refresh` row. `--remove N` keeps the history.
+record together with the rows of its own machine. When the store lost the newest version of that record, after a power
+cut for example, the list reads the version before it, and the next pass with a new row writes the record again with
+every row its machine keeps. With no OpenBao, or while it does not answer, the list shows this machine only. Claude Code
+refreshes a login inside a session as well; that row appears when the machine next stores the login, so with no OpenBao
+there is no `refresh` row. `--remove N` keeps the history.
 
 ### One renewer at a time
 
@@ -849,15 +853,52 @@ agentihooks codex login developer@example.com
 ```
 
 `agentihooks codex login <slug> [--device-auth] [--openbao | --no-openbao]`
-runs the browser login, or device login with `--device-auth`, in an isolated
-`CODEX_HOME` at `~/.agentihooks/codex/<slug>`. It selects Codex's file credential
+runs the browser login, or device login with `--device-auth`, in a temporary
+`CODEX_HOME` and moves the finished login to `~/.agentihooks/codex/<slug>`. It selects Codex's file credential
 store, which saves the token pair in `auth.json`. A successful login writes
 `AH_CX_TOKEN_<slug>` and enables `AGENTIHOOKS_AICODE_TOKEN_REFRESH` in the managed
 shell block. A failed login does not update that block or OpenBao.
 
 The forms `agentihooks codex login` without a slug, `login status`, `login help`,
 and `login --<flag>` pass through to native Codex login instead of registering
-a routed account.
+a routed account, except for the slot flags below.
+
+### Codex login slots
+
+A Codex slot is a numbered place that holds the saved login of one account, as
+the claude ai slots do. There are five, or as many as
+`AGENTIHOOKS_CODEX_LOGIN_SLOTS` says.
+
+```bash
+agentihooks codex login --slot 2     # sign in to slot 2, again when it holds a login
+agentihooks codex login developer@example.com   # the slot of that account, else the first empty one
+agentihooks codex login --list
+agentihooks codex login --remove 2
+agentihooks codex --slot 2           # start on that login only
+```
+
+- **First move.** The first command that needs the slots moves the accounts that
+  are signed in already into them, most week left first, with no new sign in.
+  After that a slot changes only by a login, a remove or a logout.
+- **Sign in.** Codex signs in to a folder of its own, and the result replaces the
+  saved login only once it is complete. A sign in that fails, or that was for
+  another account than the slot holds, leaves the slot as it was. `--device-auth`
+  and the OpenBao flags work with a slot too.
+- **Start.** `--slot N` starts on that login whatever quota it has left. An empty,
+  expired or unknown slot refuses with its reason and starts nothing else. A
+  login that ends within three days warns. A swarm worker still stops at the
+  [worker line](../pillars/load-balancing.md#the-worker-line).
+- **Remove.** `--remove N` empties a slot nobody uses. The account stays in the
+  pool; [`codex logout`](#codex-logout) removes it there too and empties its slot.
+- **One renewer.** `~/.agentihooks/codex-slots.json` names the account of each
+  slot. The login itself stays in the one folder `codex login` keeps for the
+  account, with its copy in OpenBao. A session on a slot gets the access token
+  and never the renewal key, so `agentihooks codex refresh` stays its only
+  renewer. A sign in waits for a refresh that is running. Where another machine
+  renews the account, a slot whose saved token ended reads the newer one from
+  OpenBao.
+- **Conversations.** A slot changes the login and not the Codex home, so
+  `codex resume` finds the same conversations from every slot.
 
 ## Codex logout
 

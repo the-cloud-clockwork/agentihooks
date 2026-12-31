@@ -273,18 +273,26 @@ def terminate(session: Session, members: list[Process], timeout: float, proc: Pa
     return escalated
 
 
-def agent_environ(pid: int, keys: tuple[str, ...], proc: Path = Path("/proc")) -> tuple[str, ...]:
-    """Values of only the named keys from a process environment; empty when unreadable or unset."""
+def read_environ(pid: int, keys: tuple[str, ...], proc: Path = Path("/proc")) -> tuple[str, ...] | None:
+    """Values of only the named keys from a process environment, empty when unset; None when it cannot be read or
+    reads empty, as the kernel answers for a process that starts or ends."""
     try:
         raw = (proc / str(pid) / "environ").read_bytes()
     except OSError:
-        return tuple("" for _ in keys)
+        return None
+    if not raw:
+        return None
     wanted = dict.fromkeys(keys, "")
     for item in raw.split(b"\0"):
         key, _, value = item.partition(b"=")
         if key.decode(errors="replace") in wanted:
             wanted[key.decode(errors="replace")] = value.decode(errors="replace")
     return tuple(wanted[key] for key in keys)
+
+
+def agent_environ(pid: int, keys: tuple[str, ...], proc: Path = Path("/proc")) -> tuple[str, ...]:
+    """Values of only the named keys from a process environment; empty when unreadable or unset."""
+    return read_environ(pid, keys, proc) or tuple("" for _ in keys)
 
 
 def herdr_pane(pid: int, proc: Path = Path("/proc")) -> tuple[str, str]:

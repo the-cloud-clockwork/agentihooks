@@ -781,7 +781,8 @@ forces another every window while the outage lasts. When the forced launch fails
 within two minutes, the tick promotes the oldest live engineer. The promoted engineer gets a generated inbox prompt
 naming what failed; it stays on its task and seat but does not act as master: it answers no chat as master, writes
 no tasks and does not steer the swarm. Its only purpose, in order: bring the master back as soon as possible, fix
-the outage causes in code pushed straight to `dev`, never as follow ups, and throughout tell the swarm and
+the outage causes in code pushed straight to `dev`, never as follow ups, brought to this machine at once with
+`agentihooks deps sync`, and throughout tell the swarm and
 the operator what failed and what it is doing. If it dies, the next live engineer is promoted. When a real master
 binds, or the swarm stops, the tick ends the promotion and tells the engineer to return to its task. Every
 promotion, prompt and hand back is a tick journal line and an event on the seat history of the master seat and the
@@ -2159,9 +2160,11 @@ The operator or a live master sets the `long-wait` gate with `agentihooks swarm 
 
 1. adds a waiting task in the slave lane, which no worker claims, and hangs the agent's task on it;
 2. asks the agent once, by inbox, to finish any other work the task has, then to push its branch and run `park` with its handoff, or `handoff --reason exit` when the task records no branch. The agent keeps its place until that document arrives;
-3. closes the waiting task when the wait ends, so a successor starts from the document. An agent that never handed off goes on with its task, and a wait it declares after the ask takes the place of the first.
+3. closes the waiting task when the wait ends, so a successor starts from the document. A wait on an install, `wait --on install <full-commit-url>`, ends with the first hourly install of the workstation that holds the commit, also when its agent parked and left; the install writes its measured times on the task. An agent that never handed off goes on with its task, and a wait it declares after the ask takes the place of the first.
 
 In log only mode each long wait writes one `observe` row to the gate log of the machine that ran the tick instead, and the same row stays in the swarm's store (`long-waits-logged`) for 7 days. The rows of one pass are stored in one write; when the store refuses it, the next pass logs those waits again. Nothing else changes.
+
+The rule is also a hold on trial: `scripts/swarm/hold_expiry.py` judges it 48 hours after its watch began by `long_wait_hours`, the hours workers kept a place past the mark of a long wait, against the 48 hours before, and turns it off when they did not fall. It is off then though the gate still reads deny. `python -m scripts.swarm.hold_expiry show` prints the record of the trial with `live` and `why`.
 
 The gate was turned on after one day of that log, 28 December 11:00 to 29 December 11:00 UTC, was compared with what the agents did: 164 marked waits, none on checks. The 114 with an exact record held their places about 102 hours past the mark; 34 of those agents wrote on the ledger after it, which nothing before the mark foretold, so the ask lets the agent finish other work first ([the comparison](https://github.com/the-cloud-clockwork/agentihooks/issues/17736)).
 
@@ -5887,7 +5890,7 @@ Every GitHub request the machine is charged for is one row of `~/.agentihooks/gi
 
 #### A checked wait ends the turn
 
-A checked wait (`--on checks|merge|reply|task|intent`) that the command accepts prints one JSON line with a `next` field:
+A checked wait (`--on checks|merge|reply|task|intent|lab|time|install`) that the command accepts prints one JSON line with a `next` field:
 
 ```bash
 agentihooks swarm my-swarm wait --on checks https://github.com/<owner>/<repo>/pull/<number>
@@ -8564,6 +8567,7 @@ play through the after window, with 116 local cap observations between 09:34 and
 | summary | `No agent has launched for ten minutes` |
 | evidence, first line | `A lane has a free seat, quota and claimable work` |
 | evidence, when present | `Admission refusals, latest first: ...`, each hive refusal reason with its host and task count, and the local cap as `local cap on <machine> (<taken> of <maximum> agents)` when it refused during the stall |
+| evidence, when present | `The next free place is kept for ordered focused task <task>, last refused on <hive>: <reason>`, the task or waiting handoff every other ready task waits behind; `which no hive asked for` when the hub refused it on no hive during the stall |
 | evidence, when present | `Last failed step <step>: <error>`, the latest tick step that failed during the stall |
 
 The first pass that sees the finding sends one inbox item from `swarm` to the swarm's master seat,

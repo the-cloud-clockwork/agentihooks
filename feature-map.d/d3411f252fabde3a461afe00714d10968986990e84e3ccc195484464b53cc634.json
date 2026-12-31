@@ -2,7 +2,7 @@
   "id": "login-clock-leaves-used-slots",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-clock-leaves-used-slots",
-  "behaviour": "The login clock preserves free-slot scheduling, typed-word protection and ordinary-reader emergency thresholds while protecting master and slave slots across machines, accepting only its own answered-reader proof and requiring master clearance after an interrupted try.",
+  "behaviour": "The login clock preserves free-slot scheduling, typed-word protection and ordinary-reader emergency thresholds while protecting master and slave slots across machines, accepting only its own answered-reader proof and requiring master clearance after an interrupted try. A local session whose environment is read and names no Claude home sits on the plain home and protects no slot, while an unreadable or empty environment protects every slot.",
   "seam": "scripts.routing.login_clock.due, start, main and shown; fleet holder observations; clock attempt state; claude login list",
   "tests": [
     "tests/routing/test_login_clock_holders.py::test_a_codex_session_does_not_read_a_claude_login",
@@ -26,6 +26,11 @@
     "tests/routing/test_login_clock_state.py::test_an_interrupted_clock_attempt_requires_an_explicit_master_clearance",
     "tests/routing/test_login_clock.py::test_a_protected_slot_shows_why_and_when_it_expires",
     "tests/routing/test_login_clock.py::test_the_front_door_gets_one_move_notice_for_a_protected_expiry",
-    "tests/routing/test_login_clock.py::test_the_clock_rechecks_holders_after_sync_before_any_sign_in"
+    "tests/routing/test_login_clock.py::test_the_clock_rechecks_holders_after_sync_before_any_sign_in",
+    "tests/routing/test_login_clock_holders.py::test_a_readable_session_on_the_plain_home_protects_no_login",
+    "tests/routing/test_login_clock_holders.py::test_a_session_on_the_home_of_a_slot_is_its_reader",
+    "tests/test_terminate_agent.py::test_an_unreadable_environment_is_told_from_one_that_names_nothing",
+    "tests/feature_checks/test_plain_home_session.py::test_the_registered_check_passes_on_the_plain_home",
+    "tests/feature_checks/test_plain_home_session.py::test_the_registered_check_fails_once_unreadable_and_not_named_are_one"
   ]
 }

@@ -4,6 +4,7 @@ import itertools
 import json
 from collections import Counter
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -16,12 +17,13 @@ from scripts.hive import auth, scope
 from scripts.inbox import record_step, records, store_calls
 from scripts.inbox.store import InboxStore
 from scripts.storage.errors import StoreError
-from scripts.swarm import idle, long_wait, waits
+from scripts.swarm import idle, install_wait, long_wait, waits
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import AgentRecord, RedisStore
 from scripts.swarm_ledger import ledger_kinds, ledger_tasks
 from scripts.tick.steps import host, report
 from tests.store_double import StoreDouble
+from tests.swarm.client_class import client_class
 
 pytestmark = pytest.mark.unit
 
@@ -33,6 +35,7 @@ AWAY = "2026-12-23T07:26:40+00:00"
 CHECKS = {"kind": "checks", "target": URL, "head": "first"}
 REPLY = {"kind": "reply", "target": "r1"}
 TIME = {"kind": "time", "target": AWAY}
+INSTALL = {"kind": "install", "target": f"https://github.com/o/r/commit/{'a' * 40}", "task": "t1"}
 MOST_REQUESTS = 8
 MOST_LOGGING = 10
 
@@ -195,20 +198,55 @@ def test_the_off_mode_logs_nothing(rig: Callable[..., Rig]) -> None:
     assert held.run() == []
 
 
+@pytest.mark.parametrize(
+    "own", [True, False], ids=["judged by its own number", "a pull request number nobody measured"]
+)
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
-def test_a_retired_long_wait_hold_keeps_the_workers_place(rig: Callable[..., Rig]) -> None:
+def test_a_retired_long_wait_hold_keeps_the_workers_place(rig: Callable[..., Rig], own: bool) -> None:
     from scripts.swarm import hold_expiry
 
     held = rig("enforce")
     held.wait(240, TIME)
-    hold_expiry._save(
-        held.store.redis,
-        "long-wait",
-        {"metric": "median_hours_open", "status": hold_expiry.RETIRED},
-    )
-    assert held.run() == []
-    assert held.waiting() == []
-    assert held.asked() == []
+    metric = hold_expiry.HOLDS["long-wait"].metric if own else "median_hours_open"
+    hold_expiry._save(held.store.redis, "long-wait", {"metric": metric, "status": hold_expiry.RETIRED})
+    held.run()
+    assert bool(held.waiting()) is bool(held.asked()) is not own
+
+
+def ended(held: Rig, name: str, lane: str, minutes: int) -> None:
+    """One life of ``lane`` that ended ``minutes`` after NOW."""
+    row = {"name": name, "lane": lane, "task": "gone", "ended_at": NOW + minutes * MINUTE}
+    held.store.redis.rpush(held.store.key("sw", "history"), json.dumps(row))
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_the_hours_kept_past_the_mark_count_live_and_ended_workers_inside_the_window(rig: Callable[..., Rig]) -> None:
+    held = rig("enforce")
+    task = {"kind": "task", "target": "t2"}
+    held.wait(720, task)
+    for number, lane, end, waited in (
+        (1, "eng", 90, [(0, 50, REPLY), (50, 700, REPLY)]),
+        (2, "ci", 600, [(0, 700, CHECKS)]),
+        (3, "slave", 600, [(0, 700, task)]),
+        (4, "eng", 30, [(0, 700, REPLY)]),
+        (5, "review", -10, [(-60, 700, task)]),
+    ):
+        name = f"engineer@a1b2c3-2{number:03}"
+        ended(held, name, lane, end)
+        for start, stop, on in waited:
+            idle.declare_wait(held.store.redis, "sw", name, NOW + stop * MINUTE, "", NOW + start * MINUTE, on)
+    assert long_wait.hours(held.store, "sw", NOW, NOW + 120 * MINUTE) == pytest.approx(2.5)
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_a_history_cut_after_the_window_began_measures_nothing(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = rig("enforce")
+    ended(held, "engineer@a1b2c3-2001", "eng", 30)
+    assert long_wait.hours(held.store, "sw", NOW, NOW + 120 * MINUTE) == pytest.approx(0.0)
+    monkeypatch.setattr(long_wait, "HISTORY_KEPT", 1)
+    assert long_wait.hours(held.store, "sw", NOW, NOW + 120 * MINUTE) is None
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
@@ -314,6 +352,74 @@ def test_a_wait_declared_after_the_ask_holds_the_waiting_task(rig: Callable[...,
     assert held.run(NOW + 45 * MINUTE) == [] and len(held.asked()) == 1
     held.rows["t2"]["state"] = "done"
     assert held.run(NOW + 46 * MINUTE) == [f"closed the waiting task {waiting}: task t2, now done"]
+
+
+def install(held: Rig, monkeypatch: pytest.MonkeyPatch, at: int) -> None:
+    """One hourly install that began at ``at`` and holds the commit of INSTALL, told to the store of ``held``."""
+    moment = datetime.fromtimestamp(at / 1000, UTC).isoformat()
+    ledger = SimpleNamespace(
+        task=held.ledger.task, update_task=lambda slug, task, fields, **_: {**held.rows[task], **fields}
+    )
+    monkeypatch.setattr(held.store, "slugs", lambda: ["sw"])
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda: held.store)
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    monkeypatch.setattr(install_wait, "contains", lambda repo, commit, revision: True)
+    receipt = {"started_at": moment, "ended_at": moment, "init": True, "revisions": {"/repo": "b" * 40}}
+    install_wait.publish({**receipt, "repository_urls": {"/repo": "https://github.com/o/r"}}, [Path("/repo")])
+
+
+@pytest.mark.parametrize("hive", ["", "m1"])
+@pytest.mark.parametrize("declared", ["first", "after the ask"])
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_an_install_releases_the_task_parked_on_it(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch, declared: str, hive: str
+) -> None:
+    held = rig("enforce")
+    if hive:
+        held.join(hive)
+        held.place(ME, hive)
+    start = NOW
+    if declared == "after the ask":
+        held.wait(45)
+        held.run()
+        start += 10 * MINUTE
+    waits.declare_wait(held.store.redis, "sw", ME, start + 720 * MINUTE, "", start, INSTALL)
+    held.run(start)
+    asked = start + 61 * MINUTE
+    held.run(asked)
+    [waiting] = held.waiting()
+    held.store.drop_agent("sw", ME)
+    assert held.run(asked + MINUTE) == []
+    install(held, monkeypatch, asked + 2 * MINUTE)
+    [closed] = held.run(asked + 3 * MINUTE)
+    assert closed.startswith(f"closed the waiting task {waiting}: install {INSTALL['target']}, completed at ")
+    assert held.rows[waiting]["state"] == "done"
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_an_install_never_releases_a_task_whose_agent_went_on_to_another_wait(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = rig("enforce")
+    waits.declare_wait(held.store.redis, "sw", ME, NOW + 720 * MINUTE, "", NOW, INSTALL)
+    held.run(NOW + 61 * MINUTE)
+    held.wait(720, {"kind": "task", "target": "t2"}, NOW + 62 * MINUTE)
+    assert held.run(NOW + 62 * MINUTE) == []
+    install(held, monkeypatch, NOW + 63 * MINUTE)
+    assert held.run(NOW + 64 * MINUTE) == []
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_an_install_wait_parked_by_an_older_build_ends_with_its_time(rig: Callable[..., Rig]) -> None:
+    held = rig("enforce")
+    waits.declare_wait(held.store.redis, "sw", ME, NOW + 720 * MINUTE, "", NOW, INSTALL)
+    held.run(NOW + 61 * MINUTE)
+    [waiting] = held.waiting()
+    older = {"waiting": waiting, "on": INSTALL, "until": NOW + 720 * MINUTE, "asked": True}
+    held.store.drop_agent("sw", ME)
+    held.store.redis.hset(held.store.key("sw", long_wait.OPEN), "t1", json.dumps(older))
+    assert held.run(NOW + 70 * MINUTE) == []
+    assert held.run(NOW + 720 * MINUTE) == [f"closed the waiting task {waiting}: its time passed"]
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")

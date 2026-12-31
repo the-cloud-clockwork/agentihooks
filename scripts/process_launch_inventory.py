@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,6 +28,9 @@ ASYNC = {
     "concurrent.futures.ProcessPoolExecutor",
 }
 SYNC = {"subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output"}
+SDK = "scripts.mcp_client.connect"
+WORDS = {name.rpartition(".")[2] for name in ASYNC} | {name.partition(".")[0] for name in SYNC} | {SDK.split(".")[1]}
+NAMED = re.compile(rf"\b(?:{'|'.join(sorted(WORDS))}|(?i:popen))\b")
 RECORDERS = ("scripts.owned_exec.", "scripts.owned_launches.", "hooks.lifecycle.owned_records.")
 MEASURED = "the mutation run ends the whole process group before it returns, inside a CI job that ends with its pod"
 SERVED = "the ledger server sweep of hooks.lifecycle.ledger_servers ends it by its own record"
@@ -124,7 +128,7 @@ class Starts(ast.NodeVisitor):
         function = ".".join(self.stack) or "<module>"
         injected = operation.rsplit(".", 1)[-1].lower() == "popen"
         delegated = (self.path, function, operation) in DELEGATED
-        sdk = operation == "scripts.mcp_client.connect"
+        sdk = operation == SDK
         if operation in ASYNC | SYNC or injected or delegated or sdk:
             prefix = f"{self.path}:{function}:{operation}"
             self.counts[prefix] += 1
@@ -175,10 +179,15 @@ def shell_operation(token: str, following: list[str]) -> str:
 
 def collect(root: Path) -> list[Launch]:
     sites: list[Launch] = []
+    delegating = {path for path, _, _ in DELEGATED}
     for folder in (root / "hooks", root / "scripts"):
         for path in sorted(folder.rglob("*.py")):
-            visitor = Starts(path.relative_to(root).as_posix())
-            visitor.visit(ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
+            name = path.relative_to(root).as_posix()
+            text = path.read_text(encoding="utf-8")
+            if name not in delegating and not NAMED.search(text):
+                continue
+            visitor = Starts(name)
+            visitor.visit(ast.parse(text, filename=str(path)))
             sites.extend(visitor.sites)
         for path in sorted(folder.rglob("*.sh")):
             sites.extend(shell_starts(path, path.relative_to(root).as_posix()))

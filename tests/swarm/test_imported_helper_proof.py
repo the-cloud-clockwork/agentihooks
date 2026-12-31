@@ -1,3 +1,6 @@
+import re
+import subprocess
+import tarfile
 from typing import Any
 
 import pytest
@@ -131,3 +134,51 @@ def test_a_helper_needs_readable_source_and_a_selected_passing_importer(
     else:
         sources.pop(helper)
     assert helper in close()
+
+
+@pytest.mark.feature("close-names-unread-proof")
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (subprocess.TimeoutExpired("gh", 30), "time was up"),
+        (
+            subprocess.CalledProcessError(1, "gh", stderr=b"gh: https://codeload.example/x?token=made-up (HTTP 502)"),
+            "GitHub answered 502",
+        ),
+        (
+            subprocess.CalledProcessError(1, "gh", output="HTTP/2.0 403 Forbidden\r\nAuthorization: token made-up\r\n"),
+            "GitHub answered 403",
+        ),
+        (subprocess.CalledProcessError(4, "gh", stderr=b"token made-up"), "ended with code 4"),
+        (tarfile.ReadError("token made-up"), "ReadError"),
+    ],
+)
+def test_the_refusal_and_the_log_name_an_unread_source_archive(
+    proof: dict[str, Any],
+    sources: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+    said: str,
+) -> None:
+    helper = "tests/swarm/no_store.py"
+    proof["files"] = [{"filename": helper}]
+    sources[helper] = "def helper():\n    pass\n"
+    sources["tests/swarm/test_example.py"] = "from .no_store import helper\ndef test_one():\n    pass\n"
+    assert close() == ""
+    assert "scripts.swarm.tests_only_proof" not in {record.name for record in caplog.records}
+    download = merge_queue.GitHubSourceControl.download
+
+    def fetch(self: Any, path: str, *, deadline: Any) -> bytes:
+        if "/tarball/" in path:
+            raise error
+        return download(self, path, deadline=deadline)
+
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", fetch)
+    refusal = close()
+    assert f"needs a green dev run that executed {helper} before it closes" in refusal
+    assert "run 7" in refusal and "source archive was not read" in refusal and said in refusal
+    lines = [record.getMessage() for record in caplog.records if record.name == "scripts.swarm.tests_only_proof"]
+    assert len(lines) == 1
+    assert re.fullmatch(rf"{re.escape(refusal)} \(\d+ seconds\)", lines[0])
+    assert "made-up" not in refusal

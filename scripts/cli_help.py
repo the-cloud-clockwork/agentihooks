@@ -25,8 +25,16 @@ Commands:
         --route SLUG selects AH_CC_TOKEN_<SLUG> directly, ignoring the band.
         Alias: agenti (added to ~/.bashrc by init)
 
-    agentihooks codex [--route SLUG] [codex args]
+    agentihooks codex [--route SLUG | --slot N] [codex args]
         Route to an AH_CX_TOKEN account (the default login only when none is set) and launch Codex.
+        --slot N starts on the login saved in Codex slot N only.
+
+    agentihooks codex login --slot N | --list | --remove N
+        Sign in to a Codex login slot, show the slots, or empty a free one.
+
+    agentup [--codex] [--slot N] [flags]
+        Shell function added by init: Claude on claude ai login slot N, or Codex on Codex
+        login slot N with --codex. Slot 1 without --slot.
 
     agentihooks codex login <slug> [--device-auth] [--openbao|--no-openbao]
         Log in a ChatGPT workspace in its own Codex folder, write AH_CX_TOKEN_<slug> and
@@ -82,6 +90,7 @@ Commands:
 Profile layout (mirrors Claude Code project structure):
     profiles/<name>/
     ├── CLAUDE.md                    # system prompt (→ ~/.claude/CLAUDE.md)
+    ├── profile.yml                  # mandatory otel: {agent_class: engineer}; an overlay declares none
     └── .claude/
         ├── settings.overrides.json  # merged into ~/.claude/settings.json
         ├── .mcp.json                # profile MCP servers

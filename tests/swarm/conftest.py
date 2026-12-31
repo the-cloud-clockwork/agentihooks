@@ -54,8 +54,9 @@ def below_the_blocker_gate(monkeypatch, request):
 
 @pytest.fixture(autouse=True)
 def every_step_due(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
-    """Run every step on each pass of a frozen clock, except where the characterisation scenarios test intervals."""
-    if request.module.__name__.rpartition(".")[2] != "test_characterisation":
+    """Run every step on each pass of a frozen clock, except where the characterisation scenarios test intervals and
+    where the registered fresh session checks play the real engine."""
+    if request.module.__name__.rpartition(".")[2] not in {"test_characterisation", "test_fresh_proof"}:
         monkeypatch.setattr(engine, "resting", lambda ordered, cadence: frozenset())
 
 

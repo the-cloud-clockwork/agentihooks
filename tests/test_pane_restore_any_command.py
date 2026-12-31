@@ -95,6 +95,25 @@ def test_the_command_stays_the_same_over_many_restarts(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("pane-restore")
+def test_a_codex_launch_on_a_slot_runs_again_as_typed_and_keeps_its_slot(tmp_path: Path) -> None:
+    typed = "agentup --codex --slot 2 -r"
+    _journal(tmp_path, _start(typed), _launch("codex", "--slot", "", "resume"), _agent(NOW, resume=(), agent="codex"))
+    _, launch = _main(tmp_path, "restore", "--auto")
+    assert launch.ran == [(typed, "/work")]
+    environ = _environ(tmp_path, AGENTIHOOKS_PANE_RESUME=json.dumps(launch.carried[0]))
+    again = pane_restore.launching("codex", ["--slot", "2", "resume"], environ, Help())
+    assert again == ["--slot", "2", "resume", NOW]
+
+
+@pytest.mark.feature("pane-restore")
+def test_a_codex_launch_brought_back_on_a_route_leaves_its_slot(tmp_path: Path) -> None:
+    carried = json.dumps({"conversation": NOW, "route": "spare"})
+    environ = _environ(tmp_path, AGENTIHOOKS_PANE_RESUME=carried)
+    again = pane_restore.launching("codex", ["--slot=2", "resume"], environ, Help())
+    assert again == ["--route", "spare", "resume", NOW]
+
+
+@pytest.mark.feature("pane-restore")
 @pytest.mark.parametrize(
     ("numbers", "age", "written", "back"),
     [((5,), "0", 0.0, True), ((5,), "4", 60.0, True), ((4,), "0", 0.0, False), ((5,), "9", 60.0, False)],

@@ -30,12 +30,14 @@ def _local(named: dict[int, str]) -> tuple[dict[int, str], dict[int, tuple[str, 
     for session in terminate_agent.sessions():
         if session.target != "claude":
             continue
-        home, actor, profile = terminate_agent.agent_environ(
-            session.process.pid, ("CLAUDE_CONFIG_DIR", "AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_PROFILE")
+        environ = terminate_agent.read_environ(
+            session.process.pid, (*login.SELECTORS, "AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_PROFILE")
         )
-        if not home:
+        if environ is None:
             protected.update(dict.fromkeys(named, "local session environment unreadable"))
             continue
+        config, store, actor, profile = environ
+        home = config or store
         if home not in homes:
             continue
         number = homes[home]

@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, cast
 
 from hooks.context.account_sessions import CODEX_TOKEN_PREFIX
-from scripts import aicode_tokens, codex_login, openbao_kv, openbao_step, term_colors
+from scripts import aicode_tokens, codex_login, codex_router, codex_slots, openbao_kv, openbao_step, term_colors
 from scripts.openbao_step import Console, StoreRefused
 
 PROG = "agentihooks codex logout"
@@ -75,4 +75,9 @@ def main(
         print(f"removed {', '.join(tokens)} from {rc}\nrun: unset {' '.join(tokens)}")
     else:
         print(f"no export of {', '.join(tokens)} in the token block of {rc}")
+    try:
+        codex_slots.forget(slugs)
+    except codex_router.RoutingError as exc:
+        _fail(str(exc))
+        return 1
     return 0

@@ -1,7 +1,7 @@
 {
   "id": "agent-class-count",
   "origin": "inventory",
-  "behaviour": "Every profile and agent package declares the class of its agent under otel.agent_class and agentihooks profile classes fails on one that does not. A master or slave seat is its seat, another swarm agent has the class of its profile or else the name of its lane, any other agent has the class of the package it runs in or of its profile, and an agent without one is unclassified and still runs. One sender per machine, the hive daemon or else a detached helper the hooks start, reports every running agent process under its class at each pass, idle or not, and an ended one as zero once, and no gauge is exported again without being recorded again.",
+  "behaviour": "Every profile and agent package declares the class of its agent under otel.agent_class and agentihooks profile classes fails on one that does not. A master or slave seat is its seat, another swarm agent has the class of its profile or else the name of its lane, any other agent has the class of the package it runs in or of its profile, and an agent without one is unclassified and still runs. One sender per machine, the hive daemon or else a detached helper the hooks start, reports every running agent process under its class at each pass, idle or not, and an ended one as zero once, and no gauge is exported again without being recorded again. Every page that tells how to write a profile or agent package shows the declaration, and a page that names the fallback names the lane before unclassified.",
   "seam": "hooks.context.agent_class of_agent and of_session; hooks.context.broadcast running_agents; hooks.observability.agent_count Sender, run and ensure; hooks.observability.otel gauges over HTTP and gRPC; hive.daemon.run; agentihooks profile classes; import_hub",
   "tests": [
     "tests/context/test_agent_class.py::test_a_manifest_declares_its_class_under_otel",
@@ -61,6 +61,9 @@
     "tests/profiles/test_agent_classes.py::test_the_command_fails_on_every_manifest_without_a_valid_class",
     "tests/profiles/test_agent_classes.py::test_a_folder_that_holds_no_profile_is_no_pass",
     "tests/profiles/test_hub_import.py::test_import_carries_the_class_of_the_agent_into_its_profile",
-    "tests/hive/test_daemon_presence.py::test_the_hive_daemon_counts_its_agents_from_a_thread_that_needs_no_store"
+    "tests/hive/test_daemon_presence.py::test_the_hive_daemon_counts_its_agents_from_a_thread_that_needs_no_store",
+    "tests/profiles/test_agent_class_instructions.py::test_every_page_that_names_a_manifest_shows_the_class_it_declares",
+    "tests/profiles/test_agent_class_instructions.py::test_a_page_that_names_the_fallback_names_the_swarm_lane_first",
+    "tests/profiles/test_agent_class_instructions.py::test_the_printed_profile_layout_shows_the_class"
   ]
 }

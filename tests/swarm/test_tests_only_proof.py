@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks.close_search_bounded import timed
 from scripts.swarm import fresh_proof, github_reads, merge_queue
 
 SHA = "a" * 40
@@ -574,6 +575,42 @@ def test_missing_test_proof_bounds_the_historical_run_search(
     assert len([path for path in proof["downloads"] if "/tarball/" in path]) == 1
     assert len(proof["downloads"]) <= 5
     assert missing in answer
+
+
+@pytest.mark.feature("close-names-unread-proof")
+@pytest.mark.parametrize("cause", ["not-executed", "report-time", "whole-time", "no-run"])
+def test_the_refusal_names_each_run_and_why_it_did_not_count(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, cause: str
+) -> None:
+    from scripts.swarm import tests_only_proof
+
+    clock = [0.0]
+    download = merge_queue.GitHubSourceControl.download
+
+    def fetching(self: Any, path: str, *, deadline: Any) -> bytes:
+        if path.endswith("/zip") and cause.endswith("time"):
+            clock[0] += 91 if cause == "whole-time" else 30
+            raise subprocess.TimeoutExpired("report", 30)
+        return download(self, path, deadline=deadline)
+
+    monkeypatch.setattr(tests_only_proof, "Deadline", timed(clock))
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", fetching)
+    if cause == "not-executed":
+        proof["log"] = ""
+    if cause == "no-run":
+        proof["run"]["conclusion"] = "failure"
+    refusal = close()
+    said = {
+        "not-executed": "run 7: it did not execute tests/swarm/test_example.py",
+        "report-time": "run 7: its test report was not read, time was up",
+        "whole-time": "run 7: its test report was not read, time was up",
+        "no-run": "no green dev run holds the landed commit",
+    }[cause]
+    assert said in refusal
+    assert ("run the same command again" in refusal) is (cause == "whole-time")
+    spent = {"report-time": 30, "whole-time": 91}.get(cause, 0)
+    lines = [record.getMessage() for record in caplog.records if record.name == tests_only_proof.__name__]
+    assert lines == [f"{refusal} ({spent} seconds)"]
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")

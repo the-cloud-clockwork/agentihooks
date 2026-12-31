@@ -227,6 +227,25 @@ def placeable(task: Mapping[str, Any], hive: str, capabilities: Callable[[], Ite
     )
 
 
+def unplaceable(
+    task: Mapping[str, Any], hive: str, record: Mapping[str, Any], excluded: Iterable[str], pod: str = ""
+) -> str:
+    """Why the hive of the record, or its named pod, never takes the task: it drains, the hive's ``excluded`` names hold
+    the task's lane or the role that lane runs, or the task is not placeable there; empty when it may take the task."""
+    from scripts.hive import placement
+    from scripts.hive.launch import ROLE_PROFILES
+
+    if placement.YES in (record.get("draining"), record.get("members", {}).get(pod, {}).get("draining")):
+        return "the hive is draining"
+    lane = task.get("lane")
+    roles = [role for role, runs in ROLE_PROFILES.items() if runs == lane]
+    if named := [name for name in (lane, *roles) if name in excluded]:
+        return f"the hive excludes {named[0]}"
+    if not placeable(task, hive, lambda: record.get("capabilities", [])):
+        return "the task is workstation off the root hive, pinned to another hive or needs what the hive lacks"
+    return ""
+
+
 def root_only(task: Mapping[str, Any]) -> bool:
     """A task only the root hive takes: one pinned to it, or a workstation task pinned to no other hive."""
     return task.get("hive") == ROOT or (bool(task.get("workstation")) and not task.get("hive"))

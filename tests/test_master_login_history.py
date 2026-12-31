@@ -1,4 +1,6 @@
+import io
 import json
+import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +14,7 @@ from scripts import master_login_history as history
 from scripts import master_login_renewal as renewal
 from scripts.hive import master_login_recovery
 from scripts.routing import claude_ai, native_login
+from tests.codex_fakes import BAO_TOKEN, BAO_URL, CAS_CONFLICT, http_error
 
 ACCOUNT = {"emailAddress": "master@example.com"}
 SLUG = "masteratexample_com"
@@ -341,3 +344,104 @@ def test_the_list_shows_the_events_of_this_machine_when_the_store_is_down_and_of
     assert "refresh on workstation" in out
     assert "history of the other machines not read" in err
     assert claude_login.main(["--master", "--list", "--slot", "9"], {}) == 2
+
+
+LOST = b'{"errors": ["1 error occurred:\\n\\t* could not find version data\\n\\n"]}'
+
+
+class Versions:
+    """One record of a store that keeps every version and lost the data of those in ``lost``."""
+
+    def __init__(self, path: str, *kept: dict[str, str], lost: tuple[int, ...] = (), answer: bytes = LOST) -> None:
+        self.path, self.kept, self.lost, self.answer = path, list(kept), set(lost), answer
+        self.race: tuple[str, list[dict[str, str]]] = ("", [])
+
+    @property
+    def bao(self) -> openbao_kv.OpenBao:
+        return openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, opener=self)
+
+    def __call__(self, request: urllib.request.Request, timeout: float) -> io.BytesIO:
+        area, _, rest = request.full_url.removeprefix(f"{BAO_URL}/v1/secret/").partition("/")
+        path, _, asked = rest.partition("?version=")
+        assert path == self.path
+        if self.race[0] in (request.get_method(), area):
+            self.kept += self.race[1]
+            self.race = ("", [])
+        if request.get_method() == "POST":
+            body = json.loads(cast("bytes", request.data))
+            if body["options"]["cas"] != len(self.kept):
+                raise http_error(request.full_url, 400, CAS_CONFLICT)
+            self.kept.append(body["data"])
+            return io.BytesIO(b"{}")
+        if area == "metadata":
+            versions = {str(number + 1): {} for number in range(len(self.kept))}
+            return io.BytesIO(json.dumps({"data": {"current_version": len(self.kept), "versions": versions}}).encode())
+        number = int(asked or len(self.kept))
+        if number in self.lost:
+            raise http_error(request.full_url, 500, self.answer)
+        found = {"data": self.kept[number - 1], "metadata": {"version": number}}
+        return io.BytesIO(json.dumps({"data": found}).encode())
+
+    def rows(self) -> list[history.Row]:
+        return json.loads(self.kept[-1][history.ROWS])
+
+
+def _held(*rows: history.Row) -> dict[str, str]:
+    return {history.ROWS: json.dumps(rows)}
+
+
+@pytest.mark.feature("master-login-history")
+@pytest.mark.parametrize("race", ["", "metadata", "POST"])
+def test_a_history_whose_newest_version_is_gone_takes_the_rows_of_the_one_before_and_of_this_machine(
+    race: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``race`` names the call before which another machine has already repaired the record and shared a row."""
+    other, gone, new = _row(1.0, machine="hive-one"), _row(2.0), _row(3.0)
+    raced = [_row(2.5, machine="hive-one")] if race else []
+    record = Versions(history.RECORD.format(number=1), _held())
+    for row in (gone, new):
+        history.add(login.root(1), row)
+        if row is gone:
+            history.share(record.bao, login.root(1), 1)
+    record.kept, record.lost = [_held(other), _held(other), _held(other, gone)], {2, 3}
+    assert history.rows(login.root(1), 1, record.bao) == [other, gone, new]
+    if race:
+        record.race = race, [_held(other), _held(other, *raced)]
+    history.share(record.bao, login.root(1), 1)
+    assert record.rows() == [other, gone, *raced, new]
+    assert history.rows(login.root(1), 1, record.bao) == record.rows()
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("master-login-history")
+def test_a_history_without_any_version_left_starts_again_from_the_rows_of_this_machine() -> None:
+    record = Versions(history.RECORD.format(number=1), _held(), lost=(1,))
+    history.add(login.root(1), _row(1.0))
+    history.share(record.bao, login.root(1), 1)
+    assert record.rows() == [_row(1.0)]
+
+
+@pytest.mark.feature("master-login-history")
+def test_another_failure_of_the_store_brings_no_older_history_back(capsys: pytest.CaptureFixture[str]) -> None:
+    record = Versions(
+        history.RECORD.format(number=1), _held(), _held(), lost=(2,), answer=b'{"errors": ["internal error"]}'
+    )
+    history.add(login.root(1), _row(1.0))
+    history.share(record.bao, login.root(1), 1)
+    assert history.rows(login.root(1), 1, record.bao) == [_row(1.0)]
+    assert len(record.kept) == 2
+    err = capsys.readouterr().err
+    assert "history not shared: OpenBao HTTP 500" in err and "not read: OpenBao HTTP 500" in err
+
+
+@pytest.mark.feature("master-login-history")
+def test_a_stored_login_whose_newest_version_is_gone_is_never_read_from_an_older_one() -> None:
+    record = Versions(login.CREDS, {"A": "old"}, {"A": "new"}, lost=(2,))
+    for call in (
+        lambda: openbao_kv.read(record.bao, login.CREDS),
+        lambda: openbao_kv.update(record.bao, login.CREDS, lambda current: {"B": "b"}),
+        lambda: openbao_kv.merge(record.bao, login.CREDS, {"B": "b"}),
+    ):
+        with pytest.raises(openbao_kv.OpenBaoError):
+            call()
+    assert len(record.kept) == 2

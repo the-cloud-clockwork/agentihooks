@@ -206,6 +206,7 @@ my-bundle/
 └── profiles/
     ├── infra-ops/            # Custom profile
     │   ├── CLAUDE.md
+    │   ├── profile.yml       # Mandatory otel.agent_class
     │   └── .claude/
     └── reviewer/
         └── ...
@@ -259,8 +260,9 @@ otel:
 
 Use lowercase words joined by dashes. Agentihub packages declare it in
 `command.yml`. A manifest with `kind: overlay` declares none. Validate with
-`agentihooks profile classes CHECKOUT`; only the check rejects a missing class,
-while a running agent without one is `unclassified` and starts normally.
+`agentihooks profile classes CHECKOUT`; only the check rejects a missing class.
+An agent without one starts normally and counts under its swarm lane, else as
+`unclassified`.
 
 ```bash
 # 1. Copy an existing profile as a starting point

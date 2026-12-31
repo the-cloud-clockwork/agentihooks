@@ -1,0 +1,37 @@
+rules:
+  - id: compaction-row-counted-before-it-happened
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A row under compactions of the compaction handoff is written at the event before a compaction, and Claude
+      Code raises that event about 80 thousand tokens before the cut, while it prepares the summary. On 31 December
+      2026 three slave seats handed over after it and each JSON counted a compaction that never came. Count and
+      name only the rows the session start with source compact confirmed: sum(map(happened, rows)), never the
+      length of the list and never its last row unseen.
+    paths:
+      include:
+        - /hooks/context/compaction_handoff.py
+        - /hooks/context/compaction_gate.py
+        - /hooks/lifecycle/handoff_pairs.py
+        - /scripts/feature_checks/compaction_handoff.py
+        - compaction-row-counted-before-it-happened.py
+    pattern-either:
+      - pattern: len(compactions)
+      - pattern: len($DOC.get("compactions", ...))
+      - pattern: len($DOC["compactions"])
+      - pattern: |
+          {..., "compactions": len(...), ...}
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $ROWS = $DOC.get("compactions", ...)
+                  ...
+              - pattern-inside: |
+                  $ROWS = $DOC.get("compactions", ...) or ...
+                  ...
+              - pattern-inside: |
+                  $ROWS = $DOC["compactions"]
+                  ...
+          - pattern-either:
+              - pattern: $ROWS[-1]
+              - pattern: len($ROWS)

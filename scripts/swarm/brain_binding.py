@@ -25,6 +25,7 @@ SERVER = "agentibrain"
 OVERLAY = "swarm-brain"
 BOUND, REFUSED = "bound", "refused"
 KINDS = ("api", "mcp")
+ADDRESSES = {"api": "BRAIN_URL", "mcp": "BRAIN_MCP_URL"}
 REFERENCES = {"api": "SWARM_BRAIN_API_TOKEN", "mcp": "SWARM_BRAIN_MCP_KEY"}
 SCHEMES = ("", "Bearer")
 CLUSTER_HOSTS = (".svc", ".svc.cluster.local")
@@ -128,6 +129,12 @@ def decide(environ: Mapping[str, str], credentials: Mapping[str, str] | None = N
 def current(environ: Mapping[str, str]) -> dict | None:
     raw = environ.get(VARIABLE)
     return json.loads(raw) if raw else None
+
+
+def reached(binding: Mapping[str, str], kind: str, environ: Mapping[str, str]) -> bool:
+    """Whether a process with this environment talks to the bound brain at this kind of address."""
+    address = environ.get(ADDRESSES[kind], "")
+    return bool(address) and binding.get("status") == BOUND and origin(address) == origin(binding.get(kind, ""))
 
 
 def apply(servers: dict, environ: Mapping[str, str]) -> dict:

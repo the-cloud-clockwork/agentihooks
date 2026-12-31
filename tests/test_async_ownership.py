@@ -59,9 +59,13 @@ def test_expired_execution_becomes_collectable_after_confirmation_grace(
     record_id = owned_launches.prepare_job("hook-helper", 60, home=home, proc=proc, parent_pid=102)
     owned_launches.claim_process(record_id, 101, home=home, proc=proc)
     monkeypatch.setattr(owned, "clients", lambda *_: False)
+    send = Mock()
+    monkeypatch.setattr(owned, "send_signal", send)
     owned.sweep_owned(snapshot(proc, 161), home, act=True, proc=proc)
+    send.assert_not_called()
     row = owned.sweep_owned(snapshot(proc, 201), home, act=True, proc=proc)["records"][0]
-    assert row["action"] == "would terminate"
+    assert row["action"] == "term"
+    send.assert_called_once()
     assert row["reason"] == "owner gone and no client"
 
 

@@ -107,11 +107,12 @@ def test_directory_ownership_uses_creation_identity_and_keeps_uncertainty(
     owned.sweep_owned(snapshot(proc, 100), home, act=True, proc=proc)
     row = owned.sweep_owned(snapshot(proc, 200), home, act=True, proc=proc)["records"][0]
     if owner_state in {"gone", "replaced"}:
-        assert row["action"] == "would terminate"
+        assert row["action"] == "term"
+        send.assert_called_once()
     else:
         assert row["action"] == "keep"
         assert row["reason"] == ("owner alive" if owner_state == "live" else "owner uncertain")
-    send.assert_not_called()
+        send.assert_not_called()
 
 
 @pytest.mark.feature("owned-resource-provenance")

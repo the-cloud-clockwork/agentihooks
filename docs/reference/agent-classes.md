@@ -49,7 +49,8 @@ otel:
 | Any other agent | The class of the first profile of its chain that declares one |
 | None of these | `unclassified` |
 
-An agent without a class starts and works like any other. Only the check refuses its profile.
+An agent whose profile declares no class counts under its swarm lane, else as `unclassified`, and works like any other.
+Only the check refuses its profile.
 
 ## Check a checkout
 

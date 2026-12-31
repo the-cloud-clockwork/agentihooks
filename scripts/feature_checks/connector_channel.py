@@ -27,8 +27,10 @@ class ChannelConnector:
     def start(self, event: Event) -> list[Block]:
         return [Block(self.text, channel="brain")]
 
-    prompt = start
     refresh = start
+
+    def prompt(self, event: Event) -> list[Block]:
+        return []
 
     def compact(self, event: Event) -> None:
         pass
@@ -60,10 +62,12 @@ def reconciled() -> bool:
         ):
             first = host.ask(caller, "start", [NAME])
             initially = [item.text for item in inbox.mailbox(recipient)]
+            silent = host.ask(caller, "prompt", [NAME])
             second = host.ask(caller, "refresh", [NAME])
             finally_ = [item.text for item in inbox.mailbox(recipient)]
             return (
                 not first.faults
+                and not silent.faults
                 and not second.faults
                 and not first.texts
                 and not second.texts

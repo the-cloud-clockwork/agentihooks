@@ -11,11 +11,10 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 from hooks.lifecycle import owned
 from hooks.lifecycle.liveness import take_snapshot
-from hooks.lifecycle.owned_records import POLICIES, record_process
+from hooks.lifecycle.owned_records import record_process
 from hooks.proc import find
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -129,7 +128,7 @@ def drained(root: Path) -> None:
 
 
 def probe() -> bool:
-    with tempfile.TemporaryDirectory() as folder, patch.dict(POLICIES, {KIND: replace(POLICIES[KIND], ends=True)}):
+    with tempfile.TemporaryDirectory() as folder:
         try:
             return ended(Path(folder))
         finally:

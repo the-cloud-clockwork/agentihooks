@@ -171,7 +171,8 @@ Use lowercase words joined by dashes, such as `tax-runner`. A manifest with
 `kind: overlay` declares no class. Preserve the declaration when importing a hub
 package or reviewing a profile change; the hub importer carries it into the
 profile it writes. Run `agentihooks profile classes CHECKOUT` before shipping.
-Only this check rejects a missing class: an agent still starts as `unclassified`.
+Only this check rejects a missing class: the agent still starts and counts under
+its swarm lane, else as `unclassified`.
 See [Agent classes](reference/agent-classes.md) for runtime selection.
 
 ### Bundle-global assets (layer 2)

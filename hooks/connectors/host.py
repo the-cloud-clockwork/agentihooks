@@ -194,7 +194,9 @@ def _within(
     return said
 
 
-def _deliver(name: str, setting: Setting, answer: object, said: Said, caller: Caller, connector: Connector) -> None:
+def _deliver(
+    name: str, setting: Setting, answer: object, said: Said, caller: Caller, connector: Connector, event: str
+) -> None:
     from hooks.connectors.channels import reconcile
 
     banner = f"=== CONNECTOR: {name} ===\n"
@@ -213,7 +215,7 @@ def _deliver(name: str, setting: Setting, answer: object, said: Said, caller: Ca
     said.texts += [(kind, f"{banner}{text}") for kind, text in texts]
     said.told[name] = [text for _, text in texts]
     try:
-        reconcile(name, str(caller.home or ""), blocks)
+        reconcile(name, str(caller.home or ""), event, blocks)
     except (ConnectorError, ValueError) as exc:
         log("connector channel left out", {"connector": name, "reason": str(exc)})
         said.faults[name] = str(exc)
@@ -230,7 +232,7 @@ def ask(caller: Caller, method: str, names: Sequence[str], prompt: str = "") -> 
         if fault:
             said.faults[name] = fault
         else:
-            _deliver(name, setting, answer, said, caller, connector)
+            _deliver(name, setting, answer, said, caller, connector, method)
     return said
 
 

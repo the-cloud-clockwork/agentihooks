@@ -11,7 +11,7 @@ import pytest
 
 from scripts import master_claude_login as login
 from scripts import master_logins
-from scripts.hive import daemon, lanes, launch, orders, placement, registry
+from scripts.hive import daemon, launch, orders, placement, registry
 from scripts.swarm import controller, naming, seat_classes, seat_spawn, tick
 from scripts.swarm.capacity import Account
 from scripts.swarm.profile_choice import ProfileDecision
@@ -251,21 +251,11 @@ def test_a_hive_marks_that_it_starts_classes_on_its_logins(
 
 
 @pytest.mark.feature("seat-class-hub-order")
-def test_a_hive_outside_the_class_keeps_no_room_for_its_experts(monkeypatch: pytest.MonkeyPatch, expert: Any) -> None:
-    waiting = SimpleNamespace(id="expert-20")
-    monkeypatch.setattr(lanes.expert_lineage, "waiting", lambda *_: [waiting])
-    monkeypatch.setattr(lanes.expert_lineage, "on_hive", lambda store, lineages, hive: lineages)
-    monkeypatch.setattr(
-        lanes.agent_lists, "everywhere", lambda slugs, read: SimpleNamespace(rows={s: [] for s in slugs})
-    )
-
-    def kept(hive: str) -> list[tuple[str, str]]:
-        held: Any = lanes.HiveCount.__new__(lanes.HiveCount)
-        held.store, held.hive, held._waiting, held._record = expert.store, hive, None, None
-        held.slugs, held.agents = (lambda: ["fixture"]), None
-        return held._experts()
-
-    assert (kept("root"), kept("remote")) == ([("fixture", "expert-20")], [])
+@pytest.mark.parametrize("named", ["root", "workstation"])
+def test_a_class_runs_on_the_hive_it_names_and_on_no_other(expert: Any, named: str) -> None:
+    _tied(expert, hives=named)
+    assert seat_classes.takes(expert.config, "expert", {"id": "root", "name": "workstation"})
+    assert not seat_classes.takes(expert.config, "expert", {"id": "remote", "name": "other"})
 
 
 @pytest.mark.feature("seat-class-hub-order")

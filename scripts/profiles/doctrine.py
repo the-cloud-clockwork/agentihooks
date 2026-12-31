@@ -67,6 +67,14 @@ class Sidecars:
 
 
 @dataclass(frozen=True)
+class Shelf:
+    """The manifesto sections some layers hold, received or not, and the names that find a manifesto."""
+
+    ids: Collection[str]
+    aliases: Mapping[str, Sequence[str]]
+
+
+@dataclass(frozen=True)
 class Plan:
     parts: list[str]
     docs: list[Doc]
@@ -388,32 +396,47 @@ def resolve(doc_id: str, ids: Collection[str], aliases: Mapping[str, Sequence[st
     )
 
 
-def _withheld(root: Path, doc_id: str, ids: Collection[str]) -> bool:
-    available: set[str] = set()
+def _declared_names(found: Iterable[sidecar.Sidecar]) -> dict[str, list[str]]:
+    """The manifesto each declared document id names; a later layer replaces an id."""
+    declared = {_slug(name): path for item in found for name, path in item.documents.items()}
+    return {name: [path.stem] for name, path in declared.items() if path.parent.name == "manifestos"}
+
+
+def _shelf(roots: Iterable[Path], declared: Mapping[str, Sequence[str]]) -> Shelf:
+    paths = {path.stem.casefold(): path for root in roots for path in sorted((root / "manifestos").glob("*.md"))}
+    held: set[str] = set()
     aliases: dict[str, list[str]] = {}
-    for path in sorted((root / "manifestos").glob("*.md")):
+    for path in paths.values():
         body = front(path.read_text())[1]
-        available.update(doc.id for doc in _documents(path.stem, "#", _numbered(body)))
+        held.update(doc.id for doc in _documents(path.stem, "#", _numbered(body)))
         for alias in _aliases(path.stem, body):
             aliases.setdefault(alias, []).append(path.stem)
+    return Shelf(held, {**declared, **aliases})
+
+
+def _shelved(shelf: Shelf, doc_id: str) -> str:
     try:
-        resolved = resolve(doc_id, available, aliases)
+        return resolve(doc_id, shelf.ids, shelf.aliases)
     except DoctrineError:
-        return False
-    return resolved not in ids
+        return ""
 
 
 def _section_ids(
-    found: sidecar.Sidecar, docs: Sequence[Doc], aliases: Mapping[str, Sequence[str]]
+    found: sidecar.Sidecar, docs: Sequence[Doc], aliases: Mapping[str, Sequence[str]], own: Shelf, every: Shelf
 ) -> dict[str, sidecar.Section]:
     ids = {doc.id for doc in docs}
+    groups = {doc.group for doc in docs}
     named: dict[str, sidecar.Section] = {}
     for key, section in found.sections.items():
-        if key not in ids and _withheld(found.path.parent, key, ids):
+        if key not in ids and (withheld := _shelved(own, key)) and withheld not in ids:
             continue
         try:
-            doc_id = resolve(key, _known((doc.id, doc.group) for doc in docs), aliases)
+            doc_id = resolve(key, ids | groups, aliases)
+        except AmbiguousCitation as exc:
+            raise DoctrineError(f"{found.path}: {exc}") from exc
         except DoctrineError as exc:
+            if (withheld := _shelved(every, key)) and withheld.partition("#")[0] not in groups:
+                continue
             raise DoctrineError(f"{found.path}: {exc}") from exc
         if doc_id not in ids:
             raise DoctrineError(f"{found.path}: section {key} names a group; name one document")
@@ -431,9 +454,13 @@ def _sidecars(layers: Layers, docs: Sequence[Doc], aliases: Mapping[str, Sequenc
     registry = sidecar.registered(layers.roots)
     instructions = ""
     sections: dict[str, sidecar.Section] = {}
-    for found in filter(None, (sidecar.load(root, registry) for root in layers.roots)):
+    shipped = [found for root in layers.roots if (found := sidecar.load(root, registry)) is not None]
+    declared = _declared_names(shipped)
+    every = _shelf(layers.roots, declared)
+    for found in shipped:
         instructions = found.instructions or instructions
-        sections.update(_section_ids(found, docs, aliases))
+        own = _shelf([found.path.parent], declared)
+        sections.update(_section_ids(found, docs, {**declared, **aliases}, own, every))
     return Sidecars(instructions, {doc.id: sections[doc.id] for doc in docs if doc.id in sections})
 
 

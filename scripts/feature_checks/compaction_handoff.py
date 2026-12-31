@@ -37,6 +37,46 @@ def gate_held() -> bool:
     return bool(closed and piped) and reads and opened and compaction_gate.check("Bash", push, session) is None
 
 
+def primitives_held() -> bool:
+    from hooks.context import compaction_handoff as pair
+    from hooks.context import session_primitives
+
+    session, started = "5e55100e-0000-4000-8000-00000000c0de", {"command": "sleep 600", "run_in_background": True}
+    event = {"session_id": session, "cwd": str(SOURCE)}
+    pair.start({**event, "source": "startup"})
+    found = pair.own_pair(session, str(SOURCE), os.environ)
+    if not found or not found[1].exists():
+        return False
+    pair.end(event)
+    removed = not found[1].exists()
+    pair.start({**event, "source": "startup"})
+    answer = {"backgroundTaskId": "b1", "backgroundOutputPath": str(found[0].with_name("b1.output"))}
+    pair.tool({**event, "tool_name": "Bash", "tool_input": started, "tool_response": answer})
+    pair.end(event)
+    kept = [row["id"] for row in json.loads(found[0].read_text())["background"]] == ["b1"] and found[1].exists()
+    read = session_primitives.gathered(session, "")
+    return removed and kept and {"schedules", "subagents", "inbox", "gaps", "counts"} <= set(read)
+
+
+def confirmed_held() -> bool:
+    from hooks.context import compaction_handoff as pair
+
+    event = {"session_id": "c0f1a3ed-0000-4000-8000-00000000c0de", "cwd": str(SOURCE)}
+    pair.start({**event, "source": "startup"})
+    pair.snapshot({**event, "trigger": "auto"})
+    found = pair.own_pair(event["session_id"], str(SOURCE), os.environ)
+    if not found:
+        return False
+    prepared = json.loads(found[0].read_text())
+    pair.start({**event, "source": "compact"})
+    made = json.loads(found[0].read_text())
+    counted = (prepared["numbers"]["compactions"], made["numbers"]["compactions"]) == (0, 1)
+    return counted and pair.happened(made["compactions"][-1]) and not pair.happened(prepared["compactions"][-1])
+
+
+PARTS = (held, gate_held, primitives_held, confirmed_held)
+
+
 def check() -> bool:
     kept = {name: value for name, value in os.environ.items() if not name.startswith("AGENTIHOOKS_")}
     with TemporaryDirectory() as home:
@@ -46,7 +86,7 @@ def check() -> bool:
                 [sys.executable, "-c", PROBE.format(part.__name__)], cwd=SOURCE, env=environ, timeout=60
             ).returncode
             == 0
-            for part in (held, gate_held)
+            for part in PARTS
         )
 
 

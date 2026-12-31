@@ -75,11 +75,13 @@ def _home(slug):
     return Path.home() / ".agentihooks" / "codex" / slug
 
 
-def test_login_runs_codex_in_the_account_home_with_no_other_credential():
+def test_login_runs_codex_in_a_folder_of_its_own_with_no_other_credential():
     run, seen = _codex()
     assert _login(["team-a", "--no-openbao"], run=run) == 0
     assert seen["argv"] == ["/usr/bin/codex", "login", *CODEX_FILE_STORE]
-    assert seen["env"]["CODEX_HOME"] == str(_home("team_a"))
+    stage = Path(seen["env"]["CODEX_HOME"])
+    assert stage.parent == _home("team_a").parent.parent and not stage.exists()
+    assert (_home("team_a") / "auth.json").is_file()
     assert seen["env"]["AGENTIHOOKS_INTERNAL_RUN"] == "1"
     assert seen["env"]["PATH"] == "/usr/bin"
     assert not (set(ENV) - {"PATH"}) & set(seen["env"])
@@ -201,6 +203,7 @@ def test_a_login_prints_where_the_token_went_and_what_it_belongs_to(capsys):
         "  workspace ws-team, plan team\n"
         "  expires 2027-01-25 08:00 UTC\n"
         f"run: source {rc}\n"
+        "slot 2: agentihooks codex --slot 2\n"
         "Step 3/3: storing them in OpenBao\n"
         "OpenBao secret/agentihooks/codex-creds: wrote AH_CX_REFRESH_team, AH_CX_TOKEN_team (2 keys total)\n"
     )
@@ -245,8 +248,7 @@ def test_the_refusal_without_openbao_variables_names_both(capsys):
 
 def test_a_missing_token_and_a_missing_codex_say_so_on_stderr(capsys):
     assert _login(["team", "--no-openbao"], run=_codex(tokens={})[0]) == 1
-    home = _home("team")
-    assert capsys.readouterr().err == f"agentihooks codex login: no tokens.access_token in {home / 'auth.json'}\n"
+    assert capsys.readouterr().err == f"agentihooks codex login: {codex_login.NO_TOKEN}\n"
 
     def run(argv, env, **kwargs):
         raise FileNotFoundError(2, "No such file or directory", argv[0])

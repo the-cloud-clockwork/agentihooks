@@ -12,6 +12,7 @@ from hooks.lifecycle.act import ActionError, Journal, apply, finish_pending
 from hooks.lifecycle.codex_homes import sweep_codex_homes
 from hooks.lifecycle.config import load_roots
 from hooks.lifecycle.files import classify_files, classify_traces
+from hooks.lifecycle.handoff_pairs import resumable, sweep_pairs
 from hooks.lifecycle.inbox_mail import sweep_mail
 from hooks.lifecycle.lease import read_lease
 from hooks.lifecycle.ledger_servers import sweep_servers
@@ -34,7 +35,7 @@ def state_home() -> Path:
     return Path(AGENTIHOOKS_HOME)
 
 
-def collect(roots: list[Root], snap: Snapshot) -> list[Finding]:
+def collect(roots: list[Root], snap: Snapshot, resumed: frozenset[str] = frozenset()) -> list[Finding]:
     trees = [classify(path, root, snap) for path, root in discover(roots)]
     trees = [
         replace(item, size=walk_stats(Path(item.path))[1]) if item.action in ACTIONABLE else item for item in trees
@@ -43,7 +44,7 @@ def collect(roots: list[Root], snap: Snapshot) -> list[Finding]:
     findings = list(trees)
     for root in roots:
         if root.kind == "scratch":
-            findings += classify_scratch(root, snap, held)
+            findings += classify_scratch(root, snap, held, resumed)
         elif root.kind in ("ttl", "archive"):
             findings += classify_files(root, snap)
         elif root.kind == "traces":
@@ -124,7 +125,7 @@ def sweep(
             return {"skipped": "another sweep is running"}
         snap = snap or take_snapshot()
         roots = load_roots() if roots is None else roots
-        findings = confirm(collect(roots, snap), snap, home / "gc-state.json")
+        findings = confirm(collect(roots, snap, resumable(home)), snap, home / "gc-state.json")
         checkouts = primaries([Path(item.path) for item in findings if item.category == "worktree"])
         if scope:
             findings = [item for item in findings if _within(item.path, scope)]
@@ -136,6 +137,7 @@ def sweep(
         report["owned_containers"] = sweep_containers(snap, registry, scope, act)
         report["codex_homes"] = sweep_codex_homes(snap, home, scope, act)
         report["login_folders"] = sweep_login_folders(snap, home, scope, act)
+        report["compaction_handoffs"] = sweep_pairs(snap, home, roots, scope, act, fresh)
         report["inbox_mail"] = {} if scope else sweep_mail(act)
         checkouts = [path for path in checkouts if not scope or _within(str(path), scope)]
         report["git_maintenance"] = maintain(checkouts, act)

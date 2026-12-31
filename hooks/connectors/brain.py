@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from hooks.connectors.host import Caller
 
 NAME = "brain"
+NAMES = frozenset({NAME, "agentibrain"})
 SHARED, DIRECT = "mcp__agentihooks__", "mcp__agentibrain__"
 OWN = frozenset({"brain_refresh", "brain_status"})
 
