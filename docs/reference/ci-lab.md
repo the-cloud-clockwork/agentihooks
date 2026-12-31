@@ -3858,7 +3858,8 @@ that fit end with a link to `lab/grades/<run>/checks/<check>.txt`, which holds a
 
 The links name port `9108` on the host of `CI_LAB_URL`, and the path is the object's own path in the
 bucket. That port answers `GET` for these four kinds of object with secret patterns redacted, and 404
-for every other object. With no `CI_LAB_URL` a line shows the object path without a link. A link works
+for every other object. A report or record is redacted one JSON string at a time, so it stays valid
+JSON. With no `CI_LAB_URL` a line shows the object path without a link. A link works
 as long as its object is stored: the deployed bucket expires `lab/test/` after 7 days and keeps the
 records and pages under `lab/grades/`.
 
