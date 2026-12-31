@@ -55,23 +55,19 @@ def relay_item(world: InboxStore, item: Item) -> str:
                 central.home_store(placed.address).note(item.id, "relayed", RELAYER, reason, placed.created_at)
             sent = item.id
             break
-    _end_copy(world, item.id)
+    with suppress(Gone):
+        _end_copy(world, item.id)
     return sent
 
 
 def _end_copy(world: InboxStore, item_id: str) -> None:
     """Every message that leaves the same address in between costs one of the tries of a withdrawal, and the hub relays
     a burst side by side, so a withdrawal that ran out of tries is taken up again."""
-    for attempt in range(MOVE_ATTEMPTS):
-        try:
+    for _ in range(MOVE_ATTEMPTS - 1):
+        with suppress(Moved):
             world.withdraw(item_id, RELAYER, RELAYED)
-        except Gone:
             return
-        except Moved:
-            if attempt + 1 == MOVE_ATTEMPTS:
-                raise
-        else:
-            return
+    world.withdraw(item_id, RELAYER, RELAYED)
 
 
 def relay(redis: Any) -> list[str]:
