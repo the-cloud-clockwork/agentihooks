@@ -2164,6 +2164,8 @@ The operator or a live master sets the `long-wait` gate with `agentihooks swarm 
 
 In log only mode each long wait writes one `observe` row to the gate log of the machine that ran the tick instead, and the same row stays in the swarm's store (`long-waits-logged`) for 7 days. The rows of one pass are stored in one write; when the store refuses it, the next pass logs those waits again. Nothing else changes.
 
+The rule is also a hold on trial: `scripts/swarm/hold_expiry.py` judges it 48 hours after its watch began by `long_wait_hours`, the hours workers kept a place past the mark of a long wait, against the 48 hours before, and turns it off when they did not fall. It is off then though the gate still reads deny. `python -m scripts.swarm.hold_expiry show` prints the record of the trial with `live` and `why`.
+
 The gate was turned on after one day of that log, 28 December 11:00 to 29 December 11:00 UTC, was compared with what the agents did: 164 marked waits, none on checks. The 114 with an exact record held their places about 102 hours past the mark; 34 of those agents wrote on the ledger after it, which nothing before the mark foretold, so the ask lets the agent finish other work first ([the comparison](https://github.com/the-cloud-clockwork/agentihooks/issues/17736)).
 
 ## Blocking with unpushed commits

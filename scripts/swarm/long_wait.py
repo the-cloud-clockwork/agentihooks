@@ -17,7 +17,7 @@ from scripts.gates import Who, modes, quiet
 from scripts.gates import log as gate_log
 from scripts.inbox import record_step
 from scripts.swarm import agent_reads, done_gate, hash_pages, hold_expiry, idle, install_wait, waits
-from scripts.swarm.store import AgentRecord
+from scripts.swarm.store import HISTORY_KEPT, AgentRecord
 
 MINUTE_MS = 60_000
 START_MS = 30 * MINUTE_MS
@@ -108,6 +108,33 @@ def why(held: dict[str, Any], start: int, now_ms: int) -> str:
             f"it has waited {(now_ms - start) // MINUTE_MS} minutes on {f'{kind} {target}'.strip() or held['reason']}"
         )
     return ""
+
+
+def _kept_ms(history: list[dict[str, Any]], since_ms: int, until_ms: int) -> int:
+    """How long the waits of ``history`` held their agent past the mark of a long wait between the two times."""
+    total = 0
+    for held in history:
+        if _thing(held)[0] in KEPT:
+            continue
+        mark = held["at"] if why(held, held["at"], held["at"]) else since(history, held) + PASSED_MS
+        total += max(0, min(held["until"], until_ms) - max(mark, held["at"], since_ms))
+    return total
+
+
+def hours(store: Any, slug: str, since_ms: int, until_ms: int) -> float | None:
+    """The hours the workers of the swarm kept their place past the mark of a long wait between the two times, None when
+    the history of ended agents was cut after the first."""
+    ended: list[dict[str, Any]] = [json.loads(row) for row in store.redis.lrange(store.key(slug, "history"), 0, -1)]
+    if len(ended) >= HISTORY_KEPT and ended[0]["ended_at"] > since_ms:
+        return None
+    ends = {
+        row["name"]: row["ended_at"] for row in ended if row["lane"] in quiet.WORKERS and row["ended_at"] > since_ms
+    }
+    ends |= {agent.name: until_ms for agent in store.agents(slug) if agent.lane in quiet.WORKERS}
+    resolved = agent_reads.resolutions(store.redis, slug, list(ends))
+    waited = idle.stored_waits(store.redis, slug, resolved)
+    kept = (_kept_ms(idle.history(waited[name]), since_ms, min(end, until_ms)) for name, end in ends.items())
+    return sum(kept) / (60 * MINUTE_MS)
 
 
 def run(work: Pass) -> list[str]:
