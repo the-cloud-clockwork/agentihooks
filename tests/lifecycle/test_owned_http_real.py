@@ -70,6 +70,16 @@ def observe(record: dict[str, Any], registry: Path, expected: bool | None) -> bo
         time.sleep(0.05)
 
 
+def refused_process(process: Path) -> str:
+    try:
+        lines = (process / "status").read_text(errors="replace").splitlines()
+    except OSError:
+        return "gone"
+    fields = {name: value.split() for name, _, value in (line.partition(":") for line in lines)}
+    user = "same user" if str(os.getuid()) in fields["Uid"] else "another user"
+    return f"{fields['Name'][0]} {fields['State'][0]} {user}"
+
+
 def descriptor_evidence(pid: int) -> dict[str, Any]:
     root = Path("/proc") / str(pid)
     descriptors = {}
@@ -96,7 +106,7 @@ def descriptor_evidence(pid: int) -> dict[str, Any]:
                     if Path(descriptor.path).readlink().as_posix() in {f"socket:[{inode}]" for inode in inodes}:
                         external += 1
         except OSError as exc:
-            name = type(exc).__name__
+            name = f"{type(exc).__name__} {refused_process(process)}"
             unreadable[name] = unreadable.get(name, 0) + 1
     return {
         "fds": descriptors,
@@ -116,6 +126,20 @@ def test_real_idle_http_observation_distinguishes_stateless_from_missing_session
         expected = False if stateless else None
         assert observe(record, registry, expected) is expected, descriptor_evidence(server.pid)
         assert port > 0 and server.poll() is None
+
+
+@pytest.mark.feature("owned-resource-provenance")
+def test_real_idle_http_server_is_told_idle_beside_an_ended_process_nobody_reaped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with serving(tmp_path, monkeypatch) as (record, _, server, registry):
+        ended = os.posix_spawn(sys.executable, [sys.executable, "-c", ""], os.environ)
+        try:
+            os.waitid(os.P_PID, ended, os.WEXITED | os.WNOWAIT)
+            assert refused_process(Path("/proc") / str(ended)).endswith("Z same user")
+            assert observe(record, registry, False) is False, descriptor_evidence(server.pid)
+        finally:
+            os.waitpid(ended, 0)
 
 
 @pytest.mark.feature("owned-resource-provenance")
