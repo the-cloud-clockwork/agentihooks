@@ -1,11 +1,14 @@
 """The fresh session check of the lane rows answers no once the counts or the rows of the metrics column break."""
 
+import os
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from scripts.feature_checks import swarm_lane_metrics, swarm_lane_row_pick
-from scripts.swarm import fresh_proof, status
+from scripts.swarm import fresh_proof, lab_start_check, status
 
 pytestmark = pytest.mark.unit
 
@@ -48,3 +51,40 @@ def test_the_check_fails_once_the_rows_break(kept: str, broken: str) -> None:
     stats, state = scripts()
     assert stats.count(kept) == 1
     assert swarm_lane_metrics.shown(stats.replace(kept, broken), state) != swarm_lane_metrics.SHOWN
+
+
+def answers_when_node_needs(monkeypatch: pytest.MonkeyPatch, needed_s: float) -> bool:
+    """What the check answers when the start of node takes this long, without waiting for it."""
+    started = subprocess.run
+
+    def run(argv: list[str], *, timeout: float, **options: Any) -> subprocess.CompletedProcess[str]:
+        if needed_s > timeout:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return started(argv, timeout=timeout, **options)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    return swarm_lane_metrics.answers()
+
+
+@pytest.mark.feature("swarm-lane-metrics")
+def test_a_node_that_starts_as_slowly_as_on_the_stalled_runner_still_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert answers_when_node_needs(monkeypatch, 6.1) is True
+
+
+@pytest.mark.feature("swarm-lane-metrics")
+def test_the_check_gives_up_before_the_minute_a_test_or_a_receipt_gets(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(lab_start_check.CannotTell, match="no answer: TimeoutExpired"):
+        answers_when_node_needs(monkeypatch, 30)
+
+
+@pytest.mark.feature("swarm-lane-metrics")
+def test_a_node_that_never_answers_is_ended_after_one_start(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    starts = tmp_path / "starts"
+    node = tmp_path / "node"
+    node.write_text(f'#!/bin/sh\necho start >> "{starts}"\nexec sleep 50\n')
+    node.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(swarm_lane_row_pick, "WITHIN_S", 2)
+    with pytest.raises(lab_start_check.CannotTell, match="no answer: TimeoutExpired"):
+        swarm_lane_metrics.answers()
+    assert starts.read_text() == "start\n"
