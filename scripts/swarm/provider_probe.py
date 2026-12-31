@@ -122,7 +122,9 @@ def _arguments(target: Target) -> list[str]:
     return []
 
 
-def _run(args, *, input, cwd, env, timeout):
+def _run(
+    args: list[str], *, input: str, cwd: str | Path, env: dict[str, str], timeout: float
+) -> subprocess.CompletedProcess[str]:
     launched = owned_launches.waited(
         lambda: subprocess.Popen(
             args,

@@ -105,7 +105,7 @@ def trees(root, name):
     return [tree for tree in found if tree is not None]
 
 
-def gate_refusal(tree, budget):
+def gate_refusal(tree: Tree, budget: "Callable[[], float]") -> str | None:
     """Why the pre push gate keeps HEAD off origin, or None: a repo without one passes, a stamped HEAD is not rerun."""
     if not (tree.path / PREPUSH).is_file():
         return None
@@ -134,7 +134,7 @@ def gate_refusal(tree, budget):
     return None if code == 0 else GATE_FAILED.format(path=tree.path)
 
 
-def push(tree, branch, seconds):
+def push(tree: Tree, branch: str, seconds: float) -> bool:
     ref = f"refs/heads/{branch}"
     lease = [] if branch == tree.branch else [f"--force-with-lease={ref}"]
     command = ["git", "-C", str(tree.path), "push", *lease, "--set-upstream", "origin"]

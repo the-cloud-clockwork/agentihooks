@@ -25,7 +25,7 @@ def log_path(slug):
     return snapshot.path(slug).parent / "snapshot-job.log"
 
 
-def spawn(slug):
+def spawn(slug: str) -> None:
     log = log_path(slug)
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as errors:
