@@ -179,7 +179,7 @@ def test_a_writes_inside_the_fixture_are_allowed(tmp_path):
     assert (ids.vault / "note.md").read_text() == "x"
 
 
-def test_a_herdr_is_absent_by_default_and_the_swarm_session_does_not_leak_in() -> None:
+def test_a_herdr_is_absent_by_default_and_the_swarm_session_does_not_leak_in(tmp_path: Path) -> None:
     from scripts import herdr_host, herdr_setup
 
     assert herdr_host.binary() is None and herdr_setup.binary() is None
@@ -190,11 +190,15 @@ def test_a_herdr_is_absent_by_default_and_the_swarm_session_does_not_leak_in() -
     assert inherited == [
         "AGENTIHOOKS_HIVE_POD_IDENTITY",
         "AGENTIHOOKS_MCP_SUPERVISOR",
+        "AGENTIHOOKS_OWNED_REGISTRY_HOME",
         "AGENTIHOOKS_SWARM_KEY_PREFIX",
         "AGENTIHOOKS_SWARM_STORE_CREATE",
     ]
     assert os.environ["AGENTIHOOKS_HIVE_POD_IDENTITY"] == "false"
     assert os.environ["AGENTIHOOKS_MCP_SUPERVISOR"] == "none"
+    registry = Path(os.environ["AGENTIHOOKS_OWNED_REGISTRY_HOME"]).resolve()
+    assert registry == (Path.home() / ".agentihooks").resolve()
+    assert registry.is_relative_to(tmp_path.resolve())
 
 
 # T-SV2-FND-05-B
