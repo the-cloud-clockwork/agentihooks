@@ -369,6 +369,8 @@ def test_a_ranking_pass_reads_focused_tasks_and_phases_in_groups(
     kept = json.loads(rig.store.redis.get(rig.store.key(SLUG, swarm_priority.READY)))["tasks"]
     assert [row["task"] for row in kept] == [*focused, "under", "h000"]
     assert single.call_count == 0
+    phases = [call.kwargs["phases"] for call in select.call_args_list if "phases" in call.kwargs]
+    assert phases == [["p1"]]
     assert select.call_count < 12
 
 
