@@ -861,6 +861,7 @@ class TestLinuxDisk(WtBase):
 
     @pytest.mark.feature("hive-reading-survives-dead-drive")
     def test_windows_detector_rejects_literal_and_renamed_variable_probes(self) -> None:
+        assert BASH is not None
         attempts = self._disk_guard()
         for index, plant in enumerate(
             (
