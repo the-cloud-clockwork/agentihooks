@@ -24,6 +24,17 @@
     "tests/lifecycle/test_owned.py::test_changed_review_evidence_does_not_authorize_signal",
     "tests/lifecycle/test_owned.py::test_pidfd_is_pinned_before_fresh_client_recheck",
     "tests/lifecycle/test_owned.py::test_failed_term_cannot_skip_straight_to_force",
-    "tests/lifecycle/test_owned.py::test_protected_launch_kinds_keep_live_process_and_retire_only_the_record_after_exit"
+    "tests/lifecycle/test_owned.py::test_protected_launch_kinds_keep_live_process_and_retire_only_the_record_after_exit",
+    "tests/lifecycle/test_owned_launches.py::test_launch_ticket_captures_directory_owner_before_a_child_exists",
+    "tests/lifecycle/test_owned_launches.py::test_child_claim_survives_parent_loss_and_preserves_its_protocol_evidence",
+    "tests/lifecycle/test_owned_launches.py::test_a_claimed_ticket_cannot_be_rebound_to_a_reused_process",
+    "tests/lifecycle/test_owned_launches.py::test_directory_ownership_uses_creation_identity_and_keeps_uncertainty",
+    "tests/lifecycle/test_owned_launches.py::test_only_self_claimed_stateless_http_needs_no_logical_session_heartbeat",
+    "tests/lifecycle/test_owned_launches.py::test_incomplete_child_ticket_environment_fails_before_serving",
+    "tests/lifecycle/test_owned_launches.py::test_ticket_record_remains_outside_a_deleted_temporary_owner",
+    "tests/test_mcp_daemon_ownership.py::test_detached_spawn_registers_before_launch_and_keeps_its_original_directory_owner",
+    "tests/test_mcp_daemon_ownership.py::test_failed_durable_ticket_prevents_a_detached_child_start",
+    "tests/test_mcp_daemon_ownership.py::test_launch_registry_import_keeps_the_installer_free_of_hook_runtime",
+    "tests/test_mcp_daemon_ownership.py::test_server_claims_its_launch_before_loading_tools"
   ]
 }
