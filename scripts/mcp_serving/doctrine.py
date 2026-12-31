@@ -59,12 +59,15 @@ def _spelled(wanted: str) -> tuple[str, ...]:
 
 
 def _told(home: Home, texts: Mapping[str, str]) -> dict[str, str]:
-    """The exact tools, paths and content each document is told before; a rule file names its own paths."""
+    """The exact tools, paths and content each document is told before, by its one id; a rule no layer declares any
+    for has the paths of its file."""
     found: dict[str, str] = {}
-    for key, document in home.documents.items():
-        paths = document.paths or (store.rule_paths(texts[key]) if key.startswith(RULE) else ())
-        if when := conditions(document.triggers, paths, document.content):
-            found[key] = when
+    for key, document in sorted(home.documents.items(), key=lambda item: item[0].startswith(DOTTED_RULE)):
+        if when := conditions(document.triggers, document.paths, document.content):
+            found[canonical(key)] = when
+    for key in home.documents:
+        if key.startswith(RULE) and key not in found:
+            found[key] = conditions((), store.rule_paths(texts[key]), ())
     return found
 
 
@@ -81,7 +84,7 @@ def catalogue(root: Path, _revision: str) -> tuple[Entry, ...]:
         text = texts[document.id]
         headings = [line.lstrip("# ") for line in text.splitlines() if line.startswith("#")]
         title = document.description if document.description in headings else next(iter(headings), document.description)
-        when = told.get(document.id) or told.get(_spelled(document.id)[-1], "")
+        when = told.get(canonical(document.id), "")
         _, numbered, number = document.id.partition("#")
         key, address = served(document.group, document.id)
         parts = slicer.sections(text) if numbered else []

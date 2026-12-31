@@ -61,13 +61,7 @@ def _named(held: Doctrine, whole: Doctrine, excluded: Collection[str]) -> Doctri
     """A doctrine without the manifestos the profile excludes and the sections that stand in one."""
     if not excluded:
         return held
-    gone = {
-        name
-        for name, document in whole.documents.items()
-        if document.path is not None
-        and document.path.parent.name == "manifestos"
-        and manifesto_name(document.path.name) in excluded
-    }
+    gone = {name for name, stem in index.manifestos(whole.documents).items() if manifesto_name(stem) in excluded}
 
     def stays(section: Section) -> bool:
         stem, numbered, _ = section.id.partition("#")

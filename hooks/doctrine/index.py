@@ -12,7 +12,6 @@ DOTTED_RULE = "rule."
 RULE = "rule/"
 MARK = "…"
 NUMBER = re.compile(r"\d+(?:\.\d+)*")
-NUMBERED = re.compile(r"(.+?)\.(\d+(?:\.\d+)*)")
 WHEN = {"trigger": "before its tool or file", "request": "on request", "role": "told below", "always": "told above"}
 GROUPS = {"rule": "Rules", "shared": "Shared directives", "profile": "Profiles", "skill": "Skills"}
 
@@ -45,6 +44,15 @@ def owner(identifier: str, documents: Iterable[str], declared: str = "") -> str:
     return declared or max(named, key=len, default="")
 
 
+def manifestos(documents: Mapping[str, Document]) -> dict[str, str]:
+    """The file stem of each declared document that is a manifesto, by its declared name."""
+    return {
+        name: document.path.stem
+        for name, document in documents.items()
+        if document.path is not None and document.path.parent.name == "manifestos"
+    }
+
+
 def split(section: Section, documents: Iterable[str] = ()) -> tuple[str, str]:
     """The document a section stands in and its name there, as the server's address joins them; no name for a
     document that stands alone."""
@@ -58,8 +66,9 @@ def split(section: Section, documents: Iterable[str] = ()) -> tuple[str, str]:
     held = owner(identifier, documents, section.document)
     if held and identifier.startswith(f"{held}."):
         return held, identifier.removeprefix(f"{held}.")
-    found = NUMBERED.fullmatch(identifier)
-    return (found[1], found[2]) if found else (identifier, "")
+    stem = identifier.rstrip("0123456789.")
+    number = identifier.removeprefix(f"{stem}.")
+    return (stem, number) if stem and NUMBER.fullmatch(number) else (identifier, "")
 
 
 def conditions(tools: Iterable[str], paths: Iterable[str], content: Iterable[str]) -> str:

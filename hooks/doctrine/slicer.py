@@ -5,7 +5,7 @@ from hooks import config
 from hooks.doctrine.schema import DoctrineError, KernelEntry
 
 NUMBERED = re.compile(r"^(?:##|###) (\d+(?:\.\d+)*)\.?[ \t]+(.+)")
-HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*$", re.M)
+HEADING = re.compile(r"(#{1,6})[ \t]+(\S.*)")
 NUMBER = re.compile(r"^\d+(?:\.\d+)*\.?[ \t]+")
 FENCE = re.compile(r"(```|~~~)")
 
@@ -55,7 +55,7 @@ def passage(text: str, heading: str = "") -> str:
     kept: list[str] = []
     level, fenced = 0, False
     for line in body.splitlines(keepends=True):
-        found = None if fenced else HEADING.match(line)
+        found = None if fenced else HEADING.match(line.rstrip())
         if FENCE.match(line):
             fenced = not fenced
         if found and level and len(found[1]) <= level:
