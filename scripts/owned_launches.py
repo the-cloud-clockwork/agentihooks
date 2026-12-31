@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import fcntl
 import json
 import math
 import os
@@ -10,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypedDict, TypeGuard, cast
 from uuid import uuid4
+
+from scripts.platform_compat import file_lock
 
 
 class ProcessIdentity(TypedDict):
@@ -160,11 +161,12 @@ def atomic(path: Path, value: dict[str, Any]) -> None:
         stream.flush()
         os.fsync(stream.fileno())
     temporary.replace(path)
-    descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
+    if hasattr(os, "O_DIRECTORY"):
+        descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
 
 
 def record_path(home: Path, record_id: str) -> Path:
@@ -273,8 +275,7 @@ def claim_process(
     stateless_http: bool | None = None,
 ) -> None:
     path = record_path(home, record_id)
-    with (home / "owned-launches.lock").open("a+") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with file_lock(home / "owned-launches.lock"):
         if path.is_symlink():
             raise ValueError("launch ticket is a symbolic link")
         value = json.loads(path.read_text())
@@ -358,8 +359,7 @@ def prepare_job(
 
 def record_reaped(record_id: str, pid: int, status: int, *, home: Path) -> None:
     path = record_path(home, record_id)
-    with (home / "owned-launches.lock").open("a+") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with file_lock(home / "owned-launches.lock"):
         record = _read_record(path, record_id)
         target = record.get("identity")
         if (
@@ -377,8 +377,7 @@ def record_reaped(record_id: str, pid: int, status: int, *, home: Path) -> None:
 
 def record_outcome(record_id: str, pid: int, outcome: str, *, home: Path, proc: Path = Path("/proc")) -> None:
     path = record_path(home, record_id)
-    with (home / "owned-launches.lock").open("a+") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with file_lock(home / "owned-launches.lock"):
         record = _read_record(path, record_id)
         current = identity(pid, proc)
         if current is None or current != record.get("identity"):
