@@ -18,6 +18,14 @@
     "tests/swarm/test_expert_policy.py::test_proof_completion_frees_a_place_and_never_awaits_another_mission",
     "tests/swarm/test_expert_policy.py::test_expert_cannot_go_on_ends_lineage_reports_to_master_and_frees_place",
     "tests/swarm/test_expert_policy.py::test_seats_launch_oldest_only_when_existing_lineages_exceed_new_cap",
-    "tests/swarm/test_expert_policy.py::test_waiting_expert_holds_no_worker_room"
+    "tests/swarm/test_expert_policy.py::test_waiting_expert_holds_no_worker_room",
+    "tests/swarm/test_expert_policy.py::test_a_worker_cannot_end_an_expert_with_an_inability_report",
+    "tests/swarm/test_expert_policy.py::test_direct_harness_boundaries_obey_the_supplied_environment",
+    "tests/swarm/test_expert_policy.py::test_invalid_cap_reports_why_and_uses_two",
+    "tests/swarm/test_expert_policy.py::test_live_check_reads_cap_and_effort_and_rejects_excess",
+    "tests/swarm/test_expert_policy.py::test_only_an_expert_can_report_inability_at_the_context_limit",
+    "tests/swarm/test_expert_policy.py::test_status_names_effective_values_places_and_sources",
+    "tests/swarm/test_expert_policy.py::test_terminal_server_keeps_both_policy_variables_and_drops_agent_identity",
+    "tests/swarm/test_expert_policy_chart.py::test_all_workloads_share_the_chart_expert_environment_policy"
   ]
 }
