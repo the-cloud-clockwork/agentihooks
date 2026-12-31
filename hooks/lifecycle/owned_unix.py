@@ -88,15 +88,6 @@ def stat_fields(process: Path) -> list[str]:
     return (process / "stat").read_text(errors="replace").rsplit(")", 1)[1].split()
 
 
-def users(process: Path) -> set[str]:
-    report = (process / "status").read_text(errors="replace")
-    [line] = [line for line in report.splitlines() if line.startswith("Uid:")]
-    found = line.split()[1:]
-    if len(found) != 4:
-        raise ValueError("incomplete process users")
-    return set(found)
-
-
 def cannot_hold(process: Path, server: Path, links: set[str]) -> bool:
     try:
         fields = stat_fields(process)
@@ -104,7 +95,7 @@ def cannot_hold(process: Path, server: Path, links: set[str]) -> bool:
         if ended or int(fields[6]) & KERNEL_THREAD:
             return True
         older = int(fields[19]) < int(stat_fields(server)[19])
-        return older and not users(process) & users(server) and close_on_exec(server, links)
+        return older and close_on_exec(server, links)
     except (OSError, IndexError, ValueError):
         return not process.exists()
 
