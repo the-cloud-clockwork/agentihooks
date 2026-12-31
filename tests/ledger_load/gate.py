@@ -505,6 +505,12 @@ class Front(ResourceClient):
             raise
 
 
+def request_metrics(port: int, token: str) -> dict[str, Any]:
+    request = urllib.request.Request(f"http://127.0.0.1:{port}/api/v1/metrics", headers={"X-Ledger-Token": token})
+    with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+        return json.loads(response.read())
+
+
 def load(write_port: int, read_port: int, token: str, pids: list[int], seconds: float) -> dict:
     write_base, read_base = f"http://127.0.0.1:{write_port}", f"http://127.0.0.1:{read_port}"
     results = {"writes": [], "reads": [], "item_reads": [], "errors": [], "cpu": [], "server_cpu": [], "resources": []}
@@ -535,6 +541,10 @@ def load(write_port: int, read_port: int, token: str, pids: list[int], seconds: 
         thread.start()
     for thread in threads:
         thread.join()
+    results["request_metrics"] = {
+        "writer": request_metrics(write_port, token),
+        "reader": request_metrics(read_port, token),
+    }
     return results
 
 
@@ -587,6 +597,7 @@ def run(folder: Path) -> tuple[list[str], float | None]:
                 "problems": problems,
                 "breaches": breaches(problems),
                 "resources": results["resources"],
+                "request_metrics": results.get("request_metrics", {}),
                 "budget": {
                     "write_p95_s": WRITE_P95_S,
                     "cores": CPU_CORES,
