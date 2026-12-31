@@ -248,7 +248,7 @@ def _affected(
         )
     }
     helpers = {path for path in changed if kinds.get(path) is False}
-    tests.update({path: {path} for path in helpers})
+    tests.update({path: set() for path in helpers})
     support = changed - tests.keys()
     if not support:
         return tests
@@ -300,7 +300,6 @@ def _executed(
     deadline: Deadline,
     missing: set[str],
     executed: set[str],
-    helpers: set[str],
 ) -> bool:
     root = f"repos/{repo}/actions"
     artifacts = _pages(f"{root}/runs/{run['id']}/artifacts", "artifacts", read)
@@ -325,7 +324,7 @@ def _executed(
         counts = record["counts"]
         if not counts.get("passed") or counts.get("failed") or counts.get("error") or counts.get("errors"):
             continue
-        if not chosen and not helpers:
+        if not chosen and all(tests.values()):
             continue
         for job in jobs:
             matching = job["name"].endswith(f"tests leg {leg}") or leg == 1 and job["name"].startswith("tests-one /")
@@ -558,8 +557,7 @@ def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any])
                 continue
             missing: set[str] = set()
             executed: set[str] = set()
-            helpers = {path for path, kind in kinds.items() if kind is False}
-            if not affected or _executed(repo, run, affected, bounded, deadline, missing, executed, helpers):
+            if not affected or _executed(repo, run, affected, bounded, deadline, missing, executed):
                 return set()
             missing = {path for path in missing if kinds.get(path) is not False or not sources.imported(path, executed)}
             if not missing:
