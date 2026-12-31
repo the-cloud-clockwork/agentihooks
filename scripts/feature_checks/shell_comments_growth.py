@@ -3,7 +3,8 @@
 import time
 
 SHORT = 4000
-LONGER = 4
+LENGTH_FACTOR = 4
+ROUNDS = 7
 LIMIT = 8
 LONG_COMMANDS = {
     "line breaks before a word": ("", "\\\n", "a #"),
@@ -22,19 +23,18 @@ LONG_COMMANDS = {
 def _taken(command: str) -> int:
     from scripts import shell_text
 
-    took: list[int] = []
-    for _ in range(3):
-        started = time.thread_time_ns()
-        shell_text.comments_apart(command)
-        took.append(time.thread_time_ns() - started)
-    return min(took)
+    started = time.thread_time_ns()
+    shell_text.comments_apart(command)
+    return time.thread_time_ns() - started
 
 
 def growth(shape: str) -> float:
     """How many times longer the reading takes once the repeated part is four times as long."""
     before, repeated, after = LONG_COMMANDS[shape]
-    short, long = (before + repeated * size + after for size in (SHORT, SHORT * LONGER))
-    return _taken(long) / max(_taken(short), 1)
+    short = before + repeated * SHORT + after
+    long = before + repeated * SHORT * LENGTH_FACTOR + after
+    pairs = [(_taken(short), _taken(long)) for _ in range(ROUNDS)]
+    return min(took for _, took in pairs) / max(min(took for took, _ in pairs), 1)
 
 
 def read_once() -> bool:
