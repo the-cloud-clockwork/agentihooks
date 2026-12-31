@@ -121,11 +121,12 @@ def test_the_summary_of_claude_is_pointed_at_the_pair_and_codex_is_told_nothing(
 ) -> None:
     profile_home(tmp_path, monkeypatch)
     data, markdown = files(tmp_path)
-    monkeypatch.setattr(compaction_handoff, "can_inject_context", lambda _event: True)
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
     told = compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
     assert str(data) in told and str(markdown) in told
-    monkeypatch.setattr(compaction_handoff, "can_inject_context", lambda _event: False)
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
     assert compaction_handoff.snapshot(event(tmp_path, trigger="auto")) == ""
+    assert json.loads(data.read_text())["session"]["harness"] == "codex"
     assert len(json.loads(data.read_text())["compactions"]) == 2
 
 
@@ -160,13 +161,32 @@ def test_the_hook_tells_what_a_step_returns_and_survives_a_failing_step(monkeypa
     monkeypatch.setattr(compaction_handoff, "snapshot", lambda _payload: "state lies in the pair")
     monkeypatch.setattr(compaction_handoff, "start", lambda _payload: "")
 
-    def broken(_payload: dict[str, Any]) -> str:
-        raise OSError("disk full")
-
-    monkeypatch.setattr(compaction_handoff, "order", broken)
-    for step in ("snapshot", "start", "order"):
+    for step in ("snapshot", "start"):
         hook_manager._compaction_handoff(step, {"session_id": SESSION})
     assert told == ["state lies in the pair"]
+    for fault in (OSError("disk full"), AttributeError("no get"), TypeError("not a string")):
+
+        def broken(_payload: dict[str, Any], fault: Exception = fault) -> str:
+            raise fault
+
+        monkeypatch.setattr(compaction_handoff, "order", broken)
+        hook_manager._compaction_handoff("order", {"session_id": SESSION})
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_snapshot_is_written_before_any_other_step_of_the_event_can_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profile_home(tmp_path, monkeypatch)
+
+    def broken(*_given: Any) -> None:
+        raise RuntimeError("connector down")
+
+    monkeypatch.setattr(hook_manager.connectors, "compact", broken)
+    with pytest.raises(RuntimeError):
+        hook_manager.on_pre_compact(event(tmp_path, trigger="auto", hook_event_name="PreCompact"))
+    data, _ = files(tmp_path)
+    assert json.loads(data.read_text())["compactions"][0]["trigger"] == "auto"
 
 
 @pytest.mark.feature("compaction-handoff")
