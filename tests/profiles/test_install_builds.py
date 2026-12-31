@@ -1,3 +1,6 @@
+import json
+import os
+import subprocess
 from argparse import Namespace
 from pathlib import Path
 from typing import Any
@@ -7,8 +10,10 @@ import pytest
 
 from hooks.lifecycle import reinstall
 from scripts.profiles import render
+from scripts.swarm import brain_binding
 from tests.test_profile_render import _commit
 from tests.test_profile_render import world as world
+from tests.test_swarm_brain_binding import BOUND
 
 pytestmark = pytest.mark.feature("install-profiles-once")
 
@@ -117,3 +122,132 @@ def test_changed_profile_source_rebuilds_home(world: dict[str, Any], relative: s
     latest = _newest("rb-role")
     assert latest.parent != before
     assert "CHANGED RELEVANT SOURCE" in (latest / "CLAUDE.md").read_text()
+
+
+def _swarm_start(target: str, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The home a swarm seat starts in: rendered with the brain binding only a swarm launch carries."""
+    monkeypatch.setenv(brain_binding.VARIABLE, json.dumps(BOUND))
+    render.render(target, "rb-role", isolate=target == "codex")
+    home = render.profile_dir("rb-role")
+    monkeypatch.delenv(brain_binding.VARIABLE)
+    assert home is not None
+    return home
+
+
+def _built(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    constructed = Mock(wraps=render.homes.fresh)
+    monkeypatch.setattr(render.homes, "fresh", constructed)
+    return constructed
+
+
+@pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.feature("install-profiles-once")
+def test_a_swarm_start_and_an_install_keep_each_others_home(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    render.render(target, "rb-role")
+    plain = render.profile_dir("rb-role")
+    swarm = _swarm_start(target, monkeypatch)
+    constructed = _built(monkeypatch)
+
+    render.rerender(target)
+
+    assert constructed.call_count == 0
+    assert render.profile_dir("rb-role") == plain != swarm
+    assert _swarm_start(target, monkeypatch) == swarm
+    assert constructed.call_count == 0
+
+
+@pytest.mark.feature("install-profiles-once")
+def test_a_changed_source_builds_the_swarm_home_again_with_its_brain(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    render.render_claude("rb-role")
+    swarm = _swarm_start("claude", monkeypatch)
+    (world["role"] / "CLAUDE.md").write_text("CHANGED RELEVANT SOURCE\n")
+    _commit(world["bundle"], "relevant source")
+    constructed = _built(monkeypatch)
+
+    render.rerender("claude")
+
+    assert constructed.call_count == 2
+    assert brain_binding.VARIABLE not in os.environ
+    plain = json.loads((_newest("rb-role") / ".claude.json").read_text())["mcpServers"]
+    assert "agentibrain" not in plain
+    latest = _swarm_start("claude", monkeypatch)
+    assert constructed.call_count == 2
+    assert latest != swarm
+    assert "CHANGED RELEVANT SOURCE" in (latest / "claude" / "CLAUDE.md").read_text()
+    managed = json.loads((latest / "claude" / ".claude.json").read_text())["mcpServers"]
+    assert managed["agentibrain"]["url"] == BOUND["mcp"]
+
+
+@pytest.mark.feature("install-profiles-once")
+def test_an_install_from_a_swarm_session_leaves_the_plain_home_without_its_brain(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    render.render_claude("rb-role")
+    plain = render.profile_dir("rb-role")
+    monkeypatch.setenv(brain_binding.VARIABLE, json.dumps(BOUND))
+
+    render.rerender("claude")
+
+    assert json.loads(os.environ[brain_binding.VARIABLE]) == BOUND
+    monkeypatch.delenv(brain_binding.VARIABLE)
+    assert render.profile_dir("rb-role") == plain
+
+
+@pytest.mark.feature("install-profiles-once")
+def test_a_rollout_of_either_home_is_found_from_both(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    render.render("codex", "rb-role")
+    plain = render.profile_dir("rb-role")
+    swarm = _swarm_start("codex", monkeypatch)
+    assert plain is not None
+    for home, conversation in ((plain, "plain-talk"), (swarm, "swarm-talk")):
+        folder = home / "codex" / "sessions" / "2026"
+        if folder.parent.is_symlink():
+            folder.parent.unlink()
+        folder.mkdir(parents=True)
+        (folder / f"rollout-1-{conversation}.jsonl").write_text("{}\n")
+
+    found = [render.has_codex_rollout("rb-role", (), name) for name in ("plain-talk", "swarm-talk")]
+    monkeypatch.setenv(brain_binding.VARIABLE, json.dumps(BOUND))
+    found += [render.has_codex_rollout("rb-role", (), name) for name in ("plain-talk", "swarm-talk")]
+
+    assert found == [True] * 4
+
+
+def _tools(root: Path, name: str) -> Path:
+    """An installed command in a tools folder of its own, linked the way an install links it."""
+    folder = root / name / "bin"
+    folder.mkdir(parents=True)
+    python = folder / "python"
+    python.write_text(f'#!/bin/sh\necho {name} "$@"\n')
+    python.chmod(0o755)
+    (folder / "agentihooks").touch()
+    link = Path.home() / ".local" / "bin" / "agentihooks"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.unlink(missing_ok=True)
+    link.symlink_to(folder / "agentihooks")
+    return python
+
+
+@pytest.mark.feature("install-profiles-once")
+def test_a_new_tools_folder_keeps_the_home_and_its_browser_starts_from_it(
+    world: dict[str, Any], tmp_path: Path
+) -> None:
+    role = world["bundle"] / "profiles" / "qa"
+    role.mkdir()
+    (role / "profile.yml").write_text("name: qa\n")
+    _commit(world["bundle"], "a role with the browser")
+    _tools(tmp_path, "tools-first")
+    render.render_claude("qa")
+    before = render.profile_dir("qa")
+    _tools(tmp_path, "tools second")
+
+    render.rerender("claude")
+
+    assert render.profile_dir("qa") == before
+    server = json.loads((_newest("qa") / ".claude.json").read_text())["mcpServers"]["playwright-cmd"]
+    started = subprocess.run([server["command"], *server["args"]], capture_output=True, text=True, check=True)
+    assert started.stdout.split() == ["tools", "second", "-I", "-m", "scripts.profiles.browser"]
