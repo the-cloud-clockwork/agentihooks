@@ -5,7 +5,6 @@ import socket
 import struct
 from pathlib import Path
 
-
 ENDED_STATES = frozenset("ZX")
 KERNEL_THREAD = 0x00200000
 LISTINGS = 8
