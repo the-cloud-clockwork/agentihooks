@@ -87,6 +87,13 @@ def lines(folder: Path) -> str:
     return "\n".join([REMINDERS.format(name=NAME), *(f"{number}. {line}" for number, line in enumerate(kept, 1))])
 
 
+def following(folder: Path, now: float) -> str:
+    """What follows a firing: the reminders added to the cron and what code measured of each crew member."""
+    from scripts.quick import silence
+
+    return f"{lines(folder)}\n{silence.lines(folder, now)}"
+
+
 def _stamp(folder: Path, name: str) -> Path:
     return paths.seat_dir(folder, MASTER) / f"root-cron.{name}.at"
 

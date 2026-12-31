@@ -1088,13 +1088,16 @@ def _keep_typed_time(payload: dict[str, Any]) -> bool:
 
 
 def _quick_grace(moment: str, payload: dict[str, Any]) -> None:
-    """Keep when the operator typed to a quick master, when it last worked and when its turn ended."""
+    """Keep when the operator typed to a quick master, when it last worked and when its turn ended, and each sign of
+    life of a quick swarm member; a returned tool call is a sign of life only."""
     if sys.platform == "win32":
         return
     try:
-        from hooks.context.quick_swarm import grace
+        from hooks.context.quick_swarm import grace, life
 
-        grace(moment, payload)
+        life(moment, payload)
+        if moment != "done":
+            grace(moment, payload)
     except (OSError, RuntimeError, ValueError, LookupError, ImportError) as e:
         log("quick master time not kept", {"moment": moment, "error": str(e)})
 
@@ -1247,6 +1250,7 @@ def _denied_tool_end(payload: dict[str, Any]) -> None:
 def on_post_tool_use_failure(payload: dict[str, Any]) -> None:
     """Handle PostToolUseFailure: close the stall clock and count the failure in the retry breaker."""
     _swarm_tool_end(payload)
+    _quick_grace("done", payload)
     from hooks.config import RETRY_BREAKER_ENABLED
 
     if RETRY_BREAKER_ENABLED:
@@ -1283,6 +1287,7 @@ def _scheduled_prompt(payload: dict[str, Any]) -> None:
 
     record(payload)
     session_crons.record(payload)
+    _quick_grace("done", payload)
 
 
 def _operator_mode(payload: dict, typed: bool) -> None:

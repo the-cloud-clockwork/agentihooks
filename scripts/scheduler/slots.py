@@ -118,7 +118,7 @@ class QuickSlot:
         if self.seat == MASTER and root_cron.fires(text):
             root_cron.keep_durable(folder, float(event["fired_at"]))
             root_cron.keep_fired(folder, float(event["fired_at"]))
-            text = f"{text}\n{root_cron.lines(folder)}"
+            text = f"{text}\n{root_cron.following(folder, float(event['fired_at']))}"
         room.post(folder, event["owner"], self.seat, text, int(event["fired_at"]), fired=True)
         environ = {**os.environ, "HERDR_SOCKET_PATH": self.socket} if self.socket else dict(os.environ)
         if tick.tell(folder, seat, tick.LiveHerdr(environ)) == "skipped-unknown":

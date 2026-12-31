@@ -53,6 +53,11 @@ def waiting(folder: Path, seat: str) -> int:
     return len(_mine(folder, seat)[0])
 
 
+def waiting_since(folder: Path, seat: str) -> int:
+    """When the oldest line sent to ``seat`` that it has not read was posted; zero when none waits."""
+    return min((int(line.get("at") or 0) for _, line in _waiting(folder, seat)), default=0)
+
+
 def places(folder: Path, seat: str) -> list[int]:
     """Where the lines sent to ``seat`` it has not read yet stand in the room, counted from one."""
     return [place for place, _ in _waiting(folder, seat)]

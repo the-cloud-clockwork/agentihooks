@@ -277,16 +277,28 @@ def run_round(environ: Mapping[str, str], herdr: Herdr | None = None) -> list[Ro
 
 
 def checks(environ: Mapping[str, str], herdr: Herdr | None = None, now: float | None = None) -> list[Row]:
-    """The step between the hourly rounds, for the master of every live quick swarm on this host: its time limits at
-    half the time and at the deadline, the task completion round when one is due, and the word that room lines wait."""
+    """The step between the hourly rounds, for every live quick swarm on this host. For its master: its time limits at
+    half the time and at the deadline, the task completion round when one is due, and the word that room lines wait.
+    For its crew: a member measured unresponsive for over an hour is replaced in place, once."""
+    from scripts.quick import launch, silence
+
     live = herdr or LiveHerdr(dict(environ))
     at = time.time() if now is None else now
+
+    def force(folder: Path, seat: str) -> str:
+        outcome = launch.force(folder, seat, environ, bare=live.bare)
+        _track(folder, seat, outcome, environ, live)
+        return outcome
+
     rows: list[Row] = []
     for folder in paths.folders(environ):
         swarm = registry.load(folder)
         master = swarm.seat(MASTER) if swarm else None
         if swarm is None or master is None:
             continue
+        for seat in silence.crew(swarm):
+            if replaced := silence.replace(folder, seat, live, at, force):
+                rows.append({"folder": str(folder), "seat": seat.seat, "outcome": replaced})
         for text in limits.notices(str(folder), datetime.fromtimestamp(at, UTC)):
             room.post(folder, "time-limits", MASTER, text, int(at))
         check = completion.start(folder, environ, at)

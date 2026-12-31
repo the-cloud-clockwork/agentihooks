@@ -3,6 +3,7 @@ the operator's grace of a quick master reads."""
 
 import json
 import os
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,16 @@ def grace(moment: str, payload: Mapping[str, Any]) -> None:
         folder = "" if moment == kept.ANSWERED and payload.get("agent_id") else member.master_folder(os.environ)
     if folder:
         kept.keep(Path(folder), moment, str(payload.get("prompt") or ""))
+
+
+def life(moment: str, payload: Mapping[str, Any]) -> None:
+    """Keep a sign of life of the quick swarm member whose session ran this hook event, and whether a tool call of it
+    began or returned: the silent hour of a crew member is measured from these."""
+    from scripts.quick import member, silence
+
+    found = member.find(os.environ)
+    if found is not None:
+        silence.keep(found.folder, found.seat.seat, moment, time.time(), str(payload.get("tool_use_id") or ""))
 
 
 def _typed_to(payload: Mapping[str, Any]) -> str:

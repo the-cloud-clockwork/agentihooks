@@ -102,5 +102,6 @@ def fired(payload: Mapping[str, Any], now: float | None = None) -> str:
     folder = member.master_folder(os.environ)
     if not folder:
         return ""
-    root_cron.keep_fired(Path(folder), time.time() if now is None else now)
-    return root_cron.lines(Path(folder))
+    at = time.time() if now is None else now
+    root_cron.keep_fired(Path(folder), at)
+    return root_cron.following(Path(folder), at)

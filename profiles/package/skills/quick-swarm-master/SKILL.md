@@ -52,6 +52,19 @@ you of those three checks. Do each one at every firing.
   block and at every stop, which is refused once. A master that runs it hears
   nothing.
 
+What follows each firing also holds what code measured of every crew member:
+its last sign of life and what waits for it. The hour without a response is
+measured by code from the hook events of the member's session, never judged by
+you. A member is unresponsive when something waits for it, a room message it
+has not read, a nudge that never reached it or a turn that never ended, and it
+gave no sign of life for over an hour since. The five minute check replaces it
+in place, once: the pane is kept, its successor starts from the seat's handoff,
+which code writes from the plan when the member left none, and you are told
+through the room. A member nothing waits for is only idle: give it work or
+leave it. A member the operator types to and one inside a tool call are never
+replaced. Do not force a member yourself for silence the measure does not
+show; `agentihooks quick root-cron` prints the measure at any time.
+
 ## How a quick swarm is built
 
 One herdr tab: the master in pane 1, up to four engineers in the panes to its

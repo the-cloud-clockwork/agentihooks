@@ -1,0 +1,27 @@
+rules:
+  - id: feature-silent-member-replaced
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-31, every crew member of a quick swarm that is not responsive for longer than one hour is
+      replaced in place on its pane with its handoff. The hour is measured by code: replace must read the member with
+      measure and force its relaunch only when the reading is unresponsive, after writing its handoff. Do not force a
+      member on any other ground: one the operator talks to or one inside a tool call is never replaced.
+    patterns:
+      - pattern: |
+          def replace(...):
+              ...
+      - pattern-not: |
+          def replace(..., $FORCE):
+              ...
+              $READING = measure(...)
+              if $READING.state != UNRESPONSIVE:
+                  return ""
+              handoff(...)
+              ...
+              $OUTCOME = $FORCE(...)
+              ...
+    paths:
+      include:
+        - /scripts/quick/silence.py
+        - silent-member-replaced.test.py

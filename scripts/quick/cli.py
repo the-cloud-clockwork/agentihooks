@@ -371,7 +371,7 @@ def _root_cron(args: argparse.Namespace, environ: Mapping[str, str]) -> int:
         raise QuickError(str(error)) from error
     print(root_cron.CALL)
     print(root_cron.last(found.folder))
-    print(root_cron.lines(found.folder))
+    print(root_cron.following(found.folder, time.time()))
     return 0
 
 

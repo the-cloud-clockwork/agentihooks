@@ -115,6 +115,17 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
     `agentihooks quick root-cron add "<reminder>"`, and `agentihooks quick root-cron remove <number>` takes one away.
     The reminders are kept in `root-cron.md` in the quick folder, one line each, and follow every firing, so a
     successor that sets the cron receives the same ones.
+  - Each firing is also followed by what code measured of every crew member: its last sign of life and what waits
+    for it. One hour without a response is measured by code, not judged by the master. Every hook event of a member's
+    session is kept as its sign of life in its seat folder (`seen.at`), and a tool call that began stands as open
+    (`tools.json`) until it returns. A member is unresponsive when something waits for it, a room message it has not
+    read, a nudge that never reached it or a turn that never ended, and it gave no sign of life for over an hour
+    since. The five minute check (`agentihooks quick tick --checks`) then replaces it in place: the pane is kept, the
+    agent is ended and its successor starts from the seat's handoff, which code writes from the seat's plan when the
+    member left none of its own, and the master is told through the room. It happens once, the successor has an hour
+    of its own. A member nothing waits for is idle however long it is quiet. A member the operator types to, one inside
+    a tool call of a working agent, one whose pane herdr cannot read and one that never gave a sign of life are never
+    replaced.
 - Every other recurring session cron of a quick seat is refused, the master's too: it ends with its session. The seat is
   told the command that outlives
   it: `agentihooks cron add --expr "<cron>" --tz UTC --seat <seat>@quick-<id> "<prompt>"`. At each firing the agentihooks
