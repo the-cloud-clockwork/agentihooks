@@ -16,6 +16,7 @@ from hooks.context import (
     swarm_gates,
 )
 from scripts import cli_delegates, compaction_cli
+from scripts.codex_context import CodexContext
 
 pytestmark = pytest.mark.unit
 
@@ -440,3 +441,83 @@ def test_the_preparation_is_asked_once_for_each_approach_to_the_limit(tmp_path: 
     os.utime(markdown, (1, 1))
     used(56.0)
     assert compaction_gate.check("Bash", PUSH, SESSION)
+
+
+def codex(monkeypatch: pytest.MonkeyPatch, found: CodexContext | None) -> list[str]:
+    asked: list[str] = []
+
+    def read(session: str) -> CodexContext | None:
+        asked.append(session)
+        return found
+
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    monkeypatch.setattr("scripts.codex_context.codex_context", read)
+    return asked
+
+
+@pytest.mark.parametrize(
+    ("window", "below", "above", "limit"),
+    [(828_400, 549_000, 551_000, 600), (400_000, 309_000, 311_000, 360)],
+    ids=["a window above the limit", "a window below the limit"],
+)
+@pytest.mark.feature("compaction-handoff")
+def test_a_codex_session_is_asked_to_prepare_before_the_limit_its_window_allows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, window: int, below: int, above: int, limit: int
+) -> None:
+    markdown = started(tmp_path)
+    codex(monkeypatch, CodexContext(used=below, window=window))
+    assert compaction_gate.check("Bash", PUSH, SESSION) is None
+    codex(monkeypatch, CodexContext(used=above, window=window))
+
+    refusal = compaction_gate.check("Bash", PUSH, SESSION)
+
+    assert refusal and str(markdown) in refusal and f"compacts at {limit} thousand" in refusal
+    other = str(tmp_path / "other.py")
+    assert compaction_gate.check("Edit", {"file_path": other, "file_paths": [other]}, SESSION)
+    assert compaction_gate.check("Edit", {"file_path": other, "file_paths": [other, str(markdown)]}, SESSION) is None
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_codex_session_whose_record_tells_no_size_is_not_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started(tmp_path)
+    asked = codex(monkeypatch, None)
+
+    assert compaction_gate.check("Bash", PUSH, SESSION) is None
+    assert asked == [SESSION]
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_json_of_a_codex_session_holds_its_context_size_and_the_limit_of_its_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    codex(monkeypatch, CodexContext(used=445_000, window=500_000))
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+    compaction_handoff.start(event(tmp_path, source="compact"))
+    codex(monkeypatch, CodexContext(used=40_000, window=500_000))
+    assert compaction_gate.check("Bash", PUSH, SESSION)
+    assert compaction_gate.check("Bash", BRIEF, SESSION) is None
+
+    found = compaction_handoff.pair(SESSION, str(tmp_path / "repo"), {})
+    assert found is not None
+    doc = json.loads(found[0].read_text())
+    (row,) = doc["compactions"]
+    assert (row["context_tokens"], row["context_tokens_at_cut"], row["context_tokens_after"]) == (
+        445_000,
+        445_000,
+        40_000,
+    )
+    assert (doc["numbers"]["context_tokens"], doc["numbers"]["compact_at"]) == (445_000, 450_000)
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_claude_session_never_reads_a_codex_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = codex(monkeypatch, CodexContext(used=700_000, window=828_400))
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+    started(tmp_path)
+
+    assert compaction_gate.check("Bash", PUSH, SESSION) is None
+    compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+    assert asked == []
