@@ -29,10 +29,6 @@ MATRIX = re.compile(r" \([^()]*\)(?= / |$)")
 EVENTS = ("push", "workflow_dispatch", "schedule")
 RUNS = 100
 PROOF_S = 90
-SLOW = (
-    f"tasks/{{task}} stays open: GitHub did not show in {PROOF_S} seconds what its landing changed and which dev runs "
-    "passed, run the same command again, it goes on from the answers that were kept"
-)
 SEEN = "a session or a service may load it"
 UNSHOWN = "no changed test, script or job of the landing shows it"
 CHECKED = (*ci_only_sources.CI_SCRIPTS, *done_gate.PROSE)
@@ -51,6 +47,16 @@ UNREADABLE = (
     tarfile.TarError,
     zipfile.BadZipFile,
 )
+
+
+def _within(deadline: Deadline, read: Callable[[str], Any]) -> Callable[[str], Any]:
+    """``read``, refused once the deadline expired."""
+
+    def bounded(path: str) -> Any:
+        deadline.live()
+        return read(path)
+
+    return bounded
 
 
 def _pages(resource: str, field: str, read: Callable[[str], Any]) -> list[dict[str, Any]]:
@@ -352,17 +358,18 @@ def _executed(
 
 
 def _holds(repo: str, sha: str, run: dict[str, Any], read: Callable[[str], Any]) -> bool:
-    """Whether the head of a run holds the commit, asked of GitHub once for each pair of them."""
+    """Whether the head of a run holds the commit; the swarm store keeps a yes for each pair of them."""
     head = run["head_sha"]
 
-    def ask() -> bool:
-        return read(f"repos/{repo}/compare/{sha}...{head}")["status"] in ("ahead", "identical")
+    def ask() -> bool | None:
+        return read(f"repos/{repo}/compare/{sha}...{head}")["status"] in ("ahead", "identical") or None
 
-    return head == sha or remembered("holds", (repo, sha, head), ask)
+    return head == sha or bool(remembered("holds", (repo, sha, head), ask))
 
 
 def _green_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
-    """The green dev runs of the landed commit itself and the newest ones of a later dev, in turn."""
+    """The green dev runs of the landed commit itself and the newest ones of a later dev, up to the first without the
+    commit, in turn."""
 
     def listed(scope: str) -> Generator[dict[str, Any]]:
         for workflow, event in (("dev-push.yml", "push"), ("proofs.yml", "workflow_dispatch")):
@@ -373,7 +380,8 @@ def _green_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[di
                     yield run
 
     def newest() -> Generator[dict[str, Any]]:
-        yield from sorted(listed(""), key=lambda run: run["created_at"], reverse=True)
+        ordered = sorted(listed(""), key=lambda run: run["created_at"], reverse=True)
+        yield from itertools.takewhile(lambda run: _holds(repo, sha, run, read), ordered)
 
     seen: set[int] = set()
     for run in itertools.chain.from_iterable(itertools.zip_longest(listed(f"head_sha={sha}&"), newest())):
@@ -470,7 +478,8 @@ def scripts_shown(
     task: dict[str, Any], repo: str, sha: str, paths: Iterable[str], read: Callable[[str], Any]
 ) -> str | Held:
     """Empty when a green job on dev ran each of these landed files, else the run they need or the file that needs a
-    session check."""
+    session check. Raises a timeout when GitHub did not show it in PROOF_S."""
+    read = _within(Deadline.after(PROOF_S), read)
     scripts: set[str] = set()
     for path in paths:
         if not path.endswith(ci_only_sources.SCRIPTS):
@@ -599,11 +608,7 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | No
         return None
     repo, sha = link.groups()
     deadline = Deadline.after(PROOF_S)
-
-    def bounded(path: str) -> Any:
-        deadline.live()
-        return read(path)
-
+    bounded = _within(deadline, read)
     try:
         landed = _landed_change(task, repo, sha, bounded)
         if isinstance(landed, Held):
@@ -619,4 +624,9 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | No
             deadline.live()
         return _needs_run(task, sorted(missing)) if missing else ""
     except UNREADABLE:
-        return SLOW.format(task=task["id"]) if deadline.expired else None
+        if not deadline.expired:
+            return None
+        return (
+            f"tasks/{task['id']} stays open: GitHub did not show in {PROOF_S} seconds what its landing changed and "
+            "which dev runs passed, run the same command again, it goes on from the answers that were kept"
+        )

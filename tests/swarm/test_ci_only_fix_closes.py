@@ -5,8 +5,8 @@ from typing import Any
 import pytest
 
 from scripts import ci_test_plan
+from scripts.feature_checks import close_search_bounded
 from scripts.swarm import close_steps, fresh_proof, merge_queue, store, tests_only_proof
-from scripts.tick.deadline import Deadline
 from tests.store_double import StoreDouble
 from tests.swarm.landed_scripts import EARLIER, SHA, GitHub, checkout
 
@@ -319,11 +319,6 @@ def many_runs(github: GitHub, monkeypatch: pytest.MonkeyPatch) -> list[float]:
     read, clock, client = github.read, [0.0], StoreDouble()
     ended = [{**github.run, "id": number, "head_sha": f"{number:040x}"} for number in range(400, 300, -1)]
 
-    class Timed(Deadline):
-        @classmethod
-        def after(cls, seconds: float, **_: Any) -> Deadline:
-            return Deadline(clock[0] + seconds, lambda: clock[0])
-
     def shared() -> StoreDouble:
         return client
 
@@ -333,7 +328,7 @@ def many_runs(github: GitHub, monkeypatch: pytest.MonkeyPatch) -> list[float]:
         return {"workflow_runs": ended} if found == {"workflow_runs": [github.run]} else found
 
     monkeypatch.setattr(store, "shared_client", shared)
-    monkeypatch.setattr(tests_only_proof, "Deadline", Timed)
+    monkeypatch.setattr(tests_only_proof, "Deadline", close_search_bounded.timed(clock))
     monkeypatch.setattr(fresh_proof, "_read", answer)
     return clock
 
