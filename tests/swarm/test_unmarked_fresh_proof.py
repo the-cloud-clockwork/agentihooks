@@ -101,7 +101,7 @@ def test_done_refuses_an_unmarked_task_whose_landing_changed_what_a_session_show
     assert run("sw", "done", "--pr", PULL) == 1
     refusal = capsys.readouterr().err
     assert NAMED in refusal and CODE in refusal and PULL in refusal
-    assert f"{fresh_proof.FIELD}= one of" in refusal and CHECK in refusal
+    assert f"set {fresh_proof.FIELD}=" in refusal and "agentihooks ledger fresh-checks" in refusal
     assert seated[1].rows["t1"]["state"] == "claimed"
 
 
