@@ -1,19 +1,23 @@
-import json
-from pathlib import Path
+from collections.abc import Mapping
 
-from scripts import aicode_tokens
+from scripts import codex_login
 
 
-def forget(path: Path, names: list[str], gone: str) -> None:
+def hands_the_key_to_a_session(tokens: Mapping[str, str]) -> dict[str, str]:
     # ruleid: feature-agentup-codex-slot
-    path.write_text(json.dumps([name for name in names if name != gone]))
+    return {"AH_CX_REFRESH_one": tokens["refresh_token"]}
 
 
-def renumber(path: Path, names: list[str]) -> None:
+def reads_the_key_when_there_is_one(tokens: Mapping[str, str]) -> str:
     # ruleid: feature-agentup-codex-slot
-    aicode_tokens.atomic_write(path, json.dumps(sorted(names)).encode(), 0o600)
+    return tokens.get("refresh_token", "")
 
 
-def number(path: Path, names: list[str], fresh: list[str]) -> None:
+def takes_the_key_from_the_environment(environ: Mapping[str, str], name: str) -> str:
+    # ruleid: feature-agentup-codex-slot
+    return environ[f"{codex_login.REFRESH_PREFIX}{name}"]
+
+
+def hands_the_access_token(tokens: Mapping[str, str]) -> dict[str, str]:
     # ok: feature-agentup-codex-slot
-    aicode_tokens.atomic_write(path, json.dumps([*names, *fresh]).encode(), 0o600)
+    return {"AH_CX_TOKEN_one": tokens["access_token"]}

@@ -10,6 +10,7 @@ from scripts import install
 
 OLDER = 'export KEEP=1\nagentup() { echo "older $*"; }\n'
 CLAUDE = ["claude", "--route", "claude-ai", "--slot"]
+CODEX = ["codex", "--slot"]
 THREAD = "0198c0de-0000-7000-8000-000000000001"
 
 
@@ -58,17 +59,17 @@ def test_without_the_flag_claude_starts_as_before(bashrc: Path, typed: list[str]
 @pytest.mark.parametrize(
     ("typed", "given"),
     [
-        (["--codex"], ["codex"]),
-        (["--codex", "--slot", "2"], ["codex", "--slot", "2"]),
-        (["--slot=2", "--codex"], ["codex", "--slot", "2"]),
-        (["--codex", "--slot"], ["codex", "--slot", ""]),
-        (["--codex", "--slot", "2", "-r"], ["codex", "--slot", "2", "resume"]),
-        (["-r", THREAD, "--codex"], ["codex", "resume", THREAD]),
-        (["-r", "--codex", THREAD], ["codex", "resume", THREAD]),
-        (["--codex", "--resume"], ["codex", "resume"]),
-        (["--codex", f"--resume={THREAD}"], ["codex", "resume", THREAD]),
-        (["-m", "gpt 5", "--codex", "fix the bug"], ["codex", "-m", "gpt 5", "fix the bug"]),
-        (["--codex", "--", "-r", "--slot"], ["codex", "--", "-r", "--slot"]),
+        (["--codex"], [*CODEX, "1"]),
+        (["--codex", "--slot", "2"], [*CODEX, "2"]),
+        (["--slot=2", "--codex"], [*CODEX, "2"]),
+        (["--codex", "--slot"], [*CODEX, ""]),
+        (["--codex", "--slot", "2", "-r"], [*CODEX, "2", "resume"]),
+        (["-r", THREAD, "--codex"], [*CODEX, "1", "resume", THREAD]),
+        (["-r", "--codex", THREAD], [*CODEX, "1", "resume", THREAD]),
+        (["--codex", "--resume"], [*CODEX, "1", "resume"]),
+        (["--codex", f"--resume={THREAD}"], [*CODEX, "1", "resume", THREAD]),
+        (["-m", "gpt 5", "--codex", "fix the bug"], [*CODEX, "1", "-m", "gpt 5", "fix the bug"]),
+        (["--codex", "--", "-r", "--slot"], [*CODEX, "1", "--", "-r", "--slot"]),
     ],
 )
 @pytest.mark.feature("agentup-codex-slot")

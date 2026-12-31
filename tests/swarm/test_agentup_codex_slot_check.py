@@ -9,8 +9,8 @@ from scripts.swarm import fresh_proof
 
 @pytest.mark.feature("agentup-codex-slot")
 def test_the_registered_check_passes_on_this_build() -> None:
-    assert fresh_proof.CHECKS["agentup-codex-slot"] is agentup_codex_slot.picked
-    assert agentup_codex_slot.picked()
+    assert fresh_proof.CHECKS["agentup-codex-slot"] is agentup_codex_slot.started
+    assert agentup_codex_slot.started()
 
 
 @pytest.mark.feature("agentup-codex-slot")
@@ -20,10 +20,10 @@ def test_the_check_fails_once_the_block_no_longer_carries_the_function(
     empty = tmp_path / "agentup.bash"
     empty.write_text("")
     monkeypatch.setattr(agentup, "FUNCTION", empty)
-    assert not agentup_codex_slot.picked()
+    assert not agentup_codex_slot.started()
 
 
 @pytest.mark.feature("agentup-codex-slot")
-def test_the_check_fails_once_a_later_account_moves_the_numbers(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(codex_slots, "number", lambda names: {name: at for at, name in enumerate(sorted(names), 1)})
-    assert not agentup_codex_slot.picked()
+def test_the_check_fails_once_a_slot_starts_on_another_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(codex_slots, "read", lambda: {1: "two", 2: "one"})
+    assert not agentup_codex_slot.started()

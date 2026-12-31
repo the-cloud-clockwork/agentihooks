@@ -3,16 +3,13 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Ordered 2026-12-31, --slot of agentup --codex picks the Codex account. A number never moves to another account,
-      so only number writes the file of Codex slot numbers: it adds names at the end and holds no token.
-    patterns:
-      - pattern-either:
-          - pattern: $MODULE.atomic_write(...)
-          - pattern: $PATH.write_text(...)
-          - pattern: $PATH.write_bytes(...)
-      - pattern-not-inside: |
-          def number(...):
-              ...
+      Ordered 2026-12-31, --slot of agentup --codex starts Codex on the saved login of that slot. A Codex renewal key
+      works once and only agentihooks codex refresh uses it, so the slot module never reads that key: a session on a
+      slot gets the access token alone.
+    pattern-either:
+      - pattern: $TOKENS["refresh_token"]
+      - pattern: $TOKENS.get("refresh_token", ...)
+      - pattern: $MODULE.REFRESH_PREFIX
     paths:
       include:
         - /scripts/codex_slots.py
