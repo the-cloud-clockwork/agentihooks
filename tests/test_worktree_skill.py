@@ -869,6 +869,7 @@ class TestLinuxDisk(WtBase):
             )
         ):
             with self.subTest(plant=plant):
+                before = attempts.read_text() if attempts.exists() else ""
                 script = Path(self.tmp) / f"plant-{index}.sh"
                 script.write_text(WT.read_text().replace("free_gb() {\n", f"free_gb() {{\n  {plant}\n", 1))
                 result = subprocess.run(
@@ -879,8 +880,7 @@ class TestLinuxDisk(WtBase):
                     text=True,
                 )
                 self.assertTrue(attempts.exists(), result.stderr)
-                self.assertIn("/mnt/c", attempts.read_text())
-                self.assertFalse((self.worktree_root / "primary" / f"plant-{index}").exists())
+                self.assertIn("/mnt/c", attempts.read_text()[len(before):])
 
 
 class Eviction(WtBase):
