@@ -167,6 +167,10 @@ def _report_multiline_values(from_files: set[str]) -> None:
         os.environ[_MULTILINE_REPORTED] = " ".join([*reported, *sorted(names)])
 
 
+def _agentibrain_home() -> Path:
+    return Path(os.environ.get("AGENTIBRAIN_HOME", str(Path.home() / ".agentibrain")))
+
+
 def _own_ledger_folder() -> bool:
     """True when this process, not a home settings file, chose a ledger folder other than the shared one. Its
     ledgers stay there, so the files must not name the shared database for it.
