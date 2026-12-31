@@ -9,6 +9,7 @@
     "tests/inbox/test_unread_closed.py::test_closed_pointers_do_not_inflate_notices_or_suppress_real_alerts",
     "tests/inbox/test_unread_closed.py::test_world_move_keeps_the_existing_relay_copy_and_retires_its_source",
     "tests/inbox/test_unread_closed.py::test_world_move_watches_a_destination_created_during_transfer",
+    "tests/inbox/test_unread_closed.py::test_world_move_reuses_a_relay_shadow_without_losing_real_unread_work",
     "tests/inbox/test_unread_closed.py::test_fresh_check_detects_closed_pending_pointers"
   ]
 }

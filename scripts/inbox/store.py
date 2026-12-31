@@ -1161,7 +1161,7 @@ class InboxStore:
             if item.state in CLOSED:
                 return None
             received = pipe.hgetall(target_key)
-            if received and target.prefix != self.prefix:
+            if received and received.get("reason") != RELAYED and target.prefix != self.prefix:
                 self._finish_move(pipe, item, by, "cancelled", RELAYED)
                 return _item(received, item_id)
             entries = pipe.lrange(history, 0, -1)

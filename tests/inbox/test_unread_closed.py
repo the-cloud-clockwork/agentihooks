@@ -104,6 +104,26 @@ def test_world_move_watches_a_destination_created_during_transfer() -> None:
 
 
 @pytest.mark.feature("unread-closed-counts")
+def test_world_move_reuses_a_relay_shadow_without_losing_real_unread_work() -> None:
+    redis = StoreDouble()
+    member = InboxStore(redis, world="source")
+    controller = InboxStore(redis, world="", keep_seat=True)
+    with patch("scripts.hive.scope.member", return_value=member.world):
+        original = member.send(SENDER, READER, "real unread work")
+    received = controller.send(SENDER, READER, original.text, item_id=original.id)
+    member.withdraw(original.id, "swarm", RELAYED)
+
+    moved = controller.move_world(received.id, member, "swarm", "reader moved back to its hive")
+
+    assert moved is not None and moved.state == "pending"
+    assert member.pending_items(READER) == [moved]
+    ledger = FakeLedger()
+    for number in range(1, 4):
+        hub_pass(member, working(), ledger, moved.created_at + number * W)
+    assert ledger.alert_keys == [("inbox", moved.id)]
+
+
+@pytest.mark.feature("unread-closed-counts")
 def test_fresh_check_detects_closed_pending_pointers() -> None:
     from scripts.feature_checks import unread_closed_counts
     from scripts.feature_checks.registered import unread_closed_counts as registered
