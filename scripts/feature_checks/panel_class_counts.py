@@ -38,7 +38,7 @@ def counted() -> tuple[Counter[str], Counter[str]]:
 
 
 def equal() -> bool:
-    """Whether the panel data names as many running experts and slaves as the agent list, and one of each at least."""
+    """Whether the panel data names exactly the running experts and slaves of the agent list."""
     from scripts.events import state
     from scripts.hive import scope
     from scripts.inbox import bus, record_bell

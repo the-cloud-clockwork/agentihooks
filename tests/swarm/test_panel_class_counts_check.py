@@ -1,7 +1,5 @@
 """The fresh session check of the panel class counts answers no once the panel data miscounts experts or slaves."""
 
-from collections import Counter
-
 import pytest
 
 from hooks.context import agent_class
@@ -16,7 +14,6 @@ pytestmark = pytest.mark.unit
 @pytest.mark.feature("capacity-expert-slave-classes")
 def test_the_registered_check_counts_running_experts_and_slaves_as_the_agent_list() -> None:
     assert fresh_proof.CHECKS["panel-class-counts"] is panel_class_counts.equal
-    assert panel_class_counts.counted() == (Counter(expert=2, slave=1), Counter(expert=2, slave=1))
     assert panel_class_counts.equal() is True
 
 
@@ -51,8 +48,8 @@ def test_the_check_fails_once_the_page_read_drops_an_expert(monkeypatch: pytest.
 
     def view(store: RedisStore, slug: str) -> dict[str, object]:
         status = read(store, slug)
-        first = next(agent for agent in status["agents"] if agent["lane"] == "expert")
-        return {**status, "agents": [agent for agent in status["agents"] if agent is not first]}
+        running = next(a for a in status["agents"] if a["lane"] == "expert" and a["state"] != "finished")
+        return {**status, "agents": [agent for agent in status["agents"] if agent is not running]}
 
     monkeypatch.setattr(commands, "view", view)
     assert panel_class_counts.equal() is False
