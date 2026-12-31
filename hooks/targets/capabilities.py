@@ -19,7 +19,7 @@ Copilot specifics (docs/reference/COPILOT-COMPAT.md, verified against @github/co
 
 from __future__ import annotations
 
-from hooks.targets import current_target
+from hooks.targets import DEFAULT_TARGET, current_target
 
 # Events whose stdout JSON may carry hookSpecificOutput.additionalContext.
 _CODEX_NO_CONTEXT_EVENTS = frozenset({"PreToolUse"})
@@ -66,6 +66,10 @@ def can_inject_context(event: str, target: str | None = None) -> bool:
     if target == "codex" and event in _CODEX_NO_CONTEXT_EVENTS:
         return False
     return True
+
+
+def steers_compaction_summary(target: str | None = None) -> bool:
+    return (target or current_target()) == DEFAULT_TARGET
 
 
 def allowed_permission_decisions(target: str | None = None) -> frozenset[str]:

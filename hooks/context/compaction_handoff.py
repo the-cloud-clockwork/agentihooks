@@ -8,7 +8,7 @@ from typing import Any, cast
 from hooks import config
 from hooks.context import context_usage, doctrine_triggers, injection_trace, instructions_loaded, profile_chain
 from hooks.targets import current_target
-from hooks.targets.capabilities import can_inject_context
+from hooks.targets.capabilities import steers_compaction_summary
 from scripts.swarm import naming
 
 JSON_NAME = "compaction-handoff.json"
@@ -168,4 +168,4 @@ def snapshot(payload: Mapping[str, Any]) -> str:
         files={"json": str(data), "markdown": str(markdown)},
     )
     _write(data, doc)
-    return SUMMARY.format(json=data, markdown=markdown) if can_inject_context("PreCompact") else ""
+    return SUMMARY.format(json=data, markdown=markdown) if steers_compaction_summary() else ""

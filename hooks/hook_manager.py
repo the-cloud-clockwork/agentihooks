@@ -1408,7 +1408,7 @@ def _compaction_handoff(step: str, payload: dict[str, Any]) -> None:
         told = {"start": pair.start, "order": pair.order, "snapshot": pair.snapshot}[step](payload)
         if told:
             inject_context(told, also_log=False, skip_compression=True)
-    except (OSError, ValueError, RuntimeError, LookupError) as e:
+    except Exception as e:
         log("compaction handoff failed", {"step": step, "error": str(e)})
 
 
@@ -2639,6 +2639,7 @@ def on_pre_compact(payload: dict[str, Any]) -> None:
     """Handle PreCompact event."""
     session_id = payload.get("session_id", "")
     log("Pre compact", {"session_id": session_id})
+    _compaction_handoff("snapshot", payload)
     file_read_cache.clear_session_cache(session_id)
     connectors.compact(session_id, payload.get("cwd", ""))
     try:
@@ -2664,7 +2665,6 @@ def on_pre_compact(payload: dict[str, Any]) -> None:
         cron_texts.compacted(payload)
     except (ImportError, OSError) as e:
         log("quota band compact reset failed", {"error": str(e)})
-    _compaction_handoff("snapshot", payload)
     _request_trace_flush(payload, "compact")
 
 
