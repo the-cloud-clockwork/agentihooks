@@ -5,10 +5,11 @@ import json
 import math
 import os
 import signal
+import stat
 import time
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from hooks.lifecycle.liveness import Snapshot
@@ -23,6 +24,27 @@ __all__ = ["POLICIES", "approve_audit", "publish_clients", "read_records", "reco
 
 
 def observation(value: Any, proc: Path) -> str:
+    if isinstance(value, dict) and value.get("kind") == "directory":
+        owner = cast(dict[str, Any], value)
+        path, device, inode = owner.get("path"), owner.get("device"), owner.get("inode")
+        if (
+            not isinstance(path, str)
+            or not Path(path).is_absolute()
+            or type(device) is not int
+            or type(inode) is not int
+            or inode <= 0
+            or not owner.get("boot_id")
+            or boot_id(proc) != owner["boot_id"]
+        ):
+            return "unknown"
+        try:
+            info = Path(path).stat()
+        except FileNotFoundError:
+            return "gone"
+        except OSError:
+            return "unknown"
+        same = stat.S_ISDIR(info.st_mode) and info.st_dev == device and info.st_ino == inode
+        return "alive" if same else "gone"
     if not valid_identity(value) or boot_id(proc) != value["boot_id"]:
         return "unknown"
     row = find(value["pid"], proc)
@@ -67,7 +89,10 @@ def protected_agent(pid: int, snap: Snapshot, proc: Path) -> bool:
 
 
 def fingerprint(record: dict[str, Any]) -> str:
-    value = {key: record.get(key) for key in ("id", "kind", "identity", "owner", "protected", "created_at", "scope")}
+    value = {
+        key: record.get(key)
+        for key in ("id", "kind", "identity", "owner", "protected", "created_at", "scope", "client_mode")
+    }
     policy = POLICIES.get(record.get("kind", ""))
     value["policy"] = asdict(policy) if policy is not None else None
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
