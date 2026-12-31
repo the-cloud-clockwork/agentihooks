@@ -13,6 +13,7 @@ sandbox_mode = "workspace-write"
 # asking for the published model window yields the ceiling the account
 # actually has rather than forcing a window the backend will not serve.
 model_context_window = 1050000
+model_auto_compact_token_limit = 600000
 
 # Codex reads <repo>/AGENTS.md as the project doc. Claude-shaped repos carry
 # CLAUDE.md instead, and nothing writes an AGENTS.md into them, so the fallback
