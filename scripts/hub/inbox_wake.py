@@ -4,9 +4,11 @@ import sys
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import replace
+from threading import get_ident
+from time import monotonic
 from typing import Any
 
-from scripts.events import deadlines
+from scripts.events import deadlines, request_counts
 from scripts.events.bus import Bus, StateConflict
 from scripts.events.envelope import Envelope
 from scripts.events.subjects import subject
@@ -34,6 +36,7 @@ from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import RedisStore, connect
 
 PASS_ITEMS = 32
+SIDE_BY_SIDE = 8
 
 
 def _swarm_of(inbox: InboxStore, address: str) -> str:
@@ -67,6 +70,7 @@ class InboxWake:
             singleton=True,
             poll=self.flush,
             background_poll=True,
+            side_by_side=SIDE_BY_SIDE,
         )
 
     def expiry_reactor(self) -> Reactor:
@@ -75,25 +79,38 @@ class InboxWake:
     @scope.one_pass()
     def handle(self, event: Envelope) -> None:
         if event.type == "inbox.wake" and event.entity == "inbox-wake":
-            self.store = self.store or connect()
-            inbox, item = self._mail(event.key)
-            if item is not None:
-                relay.relay_item(inbox, item)
-            if not self._open(event.key):
-                self._end_wake(event.swarm, event.key)
-                cancelled = deadlines.cancel(event, "inbox")
-                self.bus.events.publish(deadlines.subject(cancelled), cancelled)
-                return
-            key = self._key(event.swarm, event.key)
-            entry = self.state.get(key)
-            if entry is None:
-                request = deadlines.schedule(event, "inbox", event.time)
-                self.state.create(key, request.encode())
-            else:
-                request = Envelope.decode(entry.value)
-            self.bus.events.publish(deadlines.subject(request), request)
+            began, thread = monotonic(), get_ident()
+            waited, calls = self.clock() - event.time, request_counts.CALLS[thread]
+            relayed = self._observe(event)
+            print(
+                f"hub: inbox wake swarm={event.swarm} item={event.key} waited_ms={waited} "
+                f"took_ms={(monotonic() - began) * 1000:.0f} bus_calls={request_counts.CALLS[thread] - calls} "
+                f"relayed={'yes' if relayed else 'no'}",
+                file=sys.stderr,
+            )
         elif event.type == "deadline.expired" and event.data.get("kind") == "inbox":
             self._expire(event)
+
+    def _observe(self, event: Envelope) -> str:
+        """Relay the woken item when it waits in a hive for an address outside it, whose id is then returned, and
+        schedule or end its deadline."""
+        self.store = self.store or connect()
+        inbox, item = self._mail(event.key)
+        relayed = "" if item is None else relay.relay_item(inbox, item)
+        if not self._open(event.key):
+            self._end_wake(event.swarm, event.key)
+            cancelled = deadlines.cancel(event, "inbox")
+            self.bus.events.publish(deadlines.subject(cancelled), cancelled)
+            return relayed
+        key = self._key(event.swarm, event.key)
+        entry = self.state.get(key)
+        if entry is None:
+            request = deadlines.schedule(event, "inbox", event.time)
+            self.state.create(key, request.encode())
+        else:
+            request = Envelope.decode(entry.value)
+        self.bus.events.publish(deadlines.subject(request), request)
+        return relayed
 
     def _key(self, swarm: str, item: str) -> str:
         return hashlib.sha256(f"{swarm}\0{item}".encode()).hexdigest()

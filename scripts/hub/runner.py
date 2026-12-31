@@ -7,6 +7,7 @@ import socket
 import sys
 import threading
 import traceback
+from collections import deque
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import replace
@@ -366,13 +367,13 @@ class HubRunner:
             return ["standby"]
         if not guard():
             return ["standby"]
-        outcomes = []
-        for delivery in self._consumers[reactor.name].fetch(batch, timeout_ms):
-            if singleton and outcomes and not guard():
-                delivery.nak()
-                outcomes.append("standby")
-                continue
-            outcomes.append(self._deliver(reactor, delivery))
+        outcomes: list[str] = []
+        deliveries = self._consumers[reactor.name].fetch(batch, timeout_ms)
+        if reactor.side_by_side > 1 and len(deliveries) > 1:
+            outcomes = self._serve_side_by_side(reactor, deliveries, guard)
+        else:
+            for delivery in deliveries:
+                outcomes.append(self._deliver_held(reactor, delivery, guard if outcomes else lambda: True))
         if reactor.poll is not None and not self._waits(reactor.name):
             try:
                 if reactor.background_poll:
@@ -383,6 +384,44 @@ class HubRunner:
                 print(f"hub: reactor {reactor.name} timer callback failed", file=sys.stderr)
                 traceback.print_exc()
                 outcomes.append("failed")
+        return outcomes
+
+    def _deliver_held(self, reactor: Reactor, delivery: Delivery, guard: Callable[[], bool]) -> str:
+        if not guard():
+            delivery.nak()
+            return "standby"
+        return self._deliver(reactor, delivery)
+
+    def _serve_side_by_side(self, reactor: Reactor, deliveries: list[Delivery], guard: Callable[[], bool]) -> list[str]:
+        """Handle a batch on several threads, the events of one entity in their order on one of them. The threads are
+        daemons, so a hub told to stop never waits for a handler still at work."""
+        entities: dict[str, list[Delivery]] = {}
+        for delivery in deliveries:
+            entities.setdefault(handled_key(reactor, delivery.event), []).append(delivery)
+        waiting, outcomes = deque(entities.values()), list[str]()
+
+        def serve() -> None:
+            while True:
+                try:
+                    entity = waiting.popleft()
+                except IndexError:
+                    return
+                for delivery in entity:
+                    try:
+                        outcomes.append(self._deliver_held(reactor, delivery, guard))
+                    except Exception:
+                        print(f"hub: reactor {reactor.name} transport failed", file=sys.stderr)
+                        traceback.print_exc()
+                        outcomes.append("failed")
+
+        threads = [
+            threading.Thread(target=serve, name=f"hub-serve-{reactor.name}", daemon=True)
+            for _ in range(min(reactor.side_by_side, len(entities)))
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
         return outcomes
 
     def _waits(self, name: str) -> bool:
