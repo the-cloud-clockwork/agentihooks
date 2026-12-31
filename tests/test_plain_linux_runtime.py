@@ -2,6 +2,7 @@ import io
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -25,7 +26,9 @@ def test_wsl_uses_the_linux_terminal_builder(monkeypatch: pytest.MonkeyPatch, tm
 
 @pytest.mark.feature("plain-linux-runtime")
 @pytest.mark.parametrize("builder", [init_agent._launch_environ, lambda env, *_: herdr_host.kept_environ(env)])
-def test_child_environment_keeps_only_linux_command_lookup(builder: object) -> None:
+def test_child_environment_keeps_only_linux_command_lookup(
+    builder: Callable[[dict[str, str], str, bool], dict[str, str]],
+) -> None:
     dirty = ":".join(
         [
             "/usr/local/bin",
@@ -109,7 +112,23 @@ def test_repository_has_no_linux_to_windows_bridges() -> None:
     findings = []
     for area in ("hooks", "scripts", "profiles"):
         for path in (root / area).rglob("*"):
-            if not path.is_file() or path.suffix not in {".py", ".sh", ".md", ".json", ".toml", ".yml", ".yaml"}:
+            if not path.is_file() or path.suffix not in {
+                ".py",
+                ".sh",
+                ".md",
+                ".json",
+                ".toml",
+                ".yml",
+                ".yaml",
+                ".js",
+                ".ts",
+                ".html",
+                ".css",
+                ".txt",
+                ".ps1",
+                ".cmd",
+                ".bat",
+            }:
                 continue
             relative = path.relative_to(root).as_posix()
             if relative in native_windows_files:
@@ -118,3 +137,88 @@ def test_repository_has_no_linux_to_windows_bridges() -> None:
                 if forbidden.search(line):
                     findings.append(f"{relative}:{number}")
     assert findings == []
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_native_windows_environment_is_preserved(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks import environment
+
+    environ = {"PATH": r"C:\Windows;C:\Tools", "WSLENV": "native-setting"}
+    monkeypatch.setattr(environment.sys, "platform", "win32")
+    assert environment.clean(environ) == environ
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_linux_terminal_script_preserves_the_raw_command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import json
+
+    binary = tmp_path / "xdg-terminal-exec"
+    output = tmp_path / "arguments.json"
+    binary.write_text(
+        f"#!{sys.executable}\nimport json,sys,pathlib\n"
+        f"pathlib.Path({str(output)!r}).write_text(json.dumps(sys.argv[1:]))\n"
+    )
+    binary.chmod(0o755)
+    root = Path(__file__).resolve().parents[1]
+    command = """printf '%s' "a; b" """
+    done = subprocess.run(
+        [
+            "/bin/bash",
+            str(root / "profiles/package/skills/run-in-terminal/scripts/02_run_terminal.sh"),
+            str(tmp_path),
+            "synthetic",
+            command,
+        ],
+        env={**os.environ, "PATH": f"{tmp_path}:/usr/bin:/bin", "DISPLAY": ":synthetic", "WSL_DISTRO_NAME": "Ubuntu"},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert done.returncode == 0, done.stderr
+    arguments = json.loads(output.read_text())
+    assert arguments[:3] == ["--title=synthetic", f"--dir={tmp_path}", "--"]
+    assert arguments[3:5] == ["bash", "-c"]
+    assert arguments[-1].endswith(command)
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_a_linux_browser_is_used_without_a_chrome_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("DISPLAY", ":synthetic")
+    monkeypatch.setattr(
+        master_login_profiles.shutil, "which", lambda name: "/usr/bin/firefox" if name == "firefox" else None
+    )
+    assert master_login_profiles.opener(None, tmp_path) == "/usr/bin/firefox"
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_no_browser_keeps_the_native_link_and_code_in_the_pane(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("DISPLAY", ":synthetic")
+    monkeypatch.setattr(master_login_profiles.shutil, "which", lambda name: None)
+    assert master_login_profiles.opener(None, tmp_path) == "true"
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_synthetic_native_sign_in_finishes_after_the_code(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import time
+
+    binary = tmp_path / "synthetic-login"
+    binary.write_text(
+        f"#!{sys.executable}\nimport sys\n"
+        "print('https://claude.ai/oauth/authorize?state=synthetic-state', flush=True)\n"
+        "raise SystemExit(0 if sys.stdin.readline().strip() == 'synthetic-code#synthetic-state' else 1)\n"
+    )
+    binary.chmod(0o755)
+    monkeypatch.setattr(master_login_native.shutil, "which", lambda name: str(binary) if name == "claude" else None)
+
+    def stop(process: subprocess.Popen[str]) -> None:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=5)
+
+    with master_login_native.start({"PATH": "/usr/bin:/bin"}, tmp_path / "isolated-home", stop) as attempt:
+        deadline = time.monotonic() + 5
+        while not attempt.output.read_text() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert attempt.output.read_text().startswith("https://claude.ai/")
+        assert attempt.complete("synthetic-code#synthetic-state")
+        assert attempt.process.wait(timeout=5) == 0

@@ -67,7 +67,7 @@ def started() -> bool:
     weeks left; and whether it names what is missing, without a value, once the browser is gone."""
     from hooks.context import profile_chain
     from scripts import master_claude_login as login
-    from scripts import master_login_browser, master_login_profiles, master_login_renewal, openbao_kv
+    from scripts import master_login_profiles, master_login_renewal, openbao_kv
     from scripts.routing import login_clock, login_clock_holders, login_schedule
 
     clock, signed = [NOW - 60], list[int]()
@@ -100,12 +100,11 @@ def started() -> bool:
         (home / ".profile").write_text(f"export {NEEDED}={VALUE}\n")
         chrome = _bundle(home / "bundle")
         with (
-            patch.dict(os.environ, {"HOME": folder, "PATH": SERVICE_PATH}, clear=True),
+            patch.dict(os.environ, {"HOME": folder, "PATH": str(windows) + os.pathsep + SERVICE_PATH}, clear=True),
             patch.object(login.hooks_config, "AGENTIHOOKS_HOME", home),
             patch.object(login_schedule.store, "connect", return_value=SimpleNamespace(slugs=list, redis=None)),
             patch.object(openbao_kv, "from_env", return_value=store),
             patch.object(profile_chain, "read_state", return_value={"bundle": {"path": str(home / "bundle")}}),
-            patch.object(master_login_browser, "WINDOWS", str(windows)),
             patch.object(master_login_profiles, "_locations", return_value=[(chrome, str(windows / COMMAND))]),
             patch.object(master_login_renewal, "by_browser", sign_in),
             patch.object(master_login_renewal, "time", time),

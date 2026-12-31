@@ -847,7 +847,6 @@ def test_a_server_an_agent_started_carries_nothing_of_that_agent(monkeypatch: py
             "DISPLAY": ":0",
             "WAYLAND_DISPLAY": "wayland-0",
             "WSL_DISTRO_NAME": "Ubuntu",
-            "WSL_INTEROP": "/run/WSL/1_interop",
             "HERDR_SOCKET_PATH": "/run/herdr.sock",
         },
         {

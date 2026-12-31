@@ -319,38 +319,17 @@ def test_launch_deadline_preserves_route_timeout_and_shared_end(
     assert args.route_timeout == 10
 
 
-def test_wsl_command_hands_windows_terminal_a_windows_resolvable_program(monkeypatch, tmp_path):
+def test_wsl_command_uses_the_same_linux_terminal(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(init_agent.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(
-        init_agent.shutil,
-        "which",
-        lambda name: {"wt.exe": "/mnt/c/wt.exe", "wsl.exe": "/mnt/c/WINDOWS/system32/wsl.exe"}.get(name),
-    )
-
+    monkeypatch.setattr(init_agent.shutil, "which", lambda name: "/usr/bin/kitty" if name == "kitty" else None)
     host, command = init_agent._launch_command(
         tmp_path / "launch.sh",
         tmp_path,
-        "a;b",
-        {"WSL_DISTRO_NAME": "UColt"},
+        "agent",
+        {"WSL_DISTRO_NAME": "Ubuntu", "DISPLAY": ":0"},
     )
-
-    assert host == "wsl"
-    assert command == [
-        "/mnt/c/wt.exe",
-        "-w",
-        "0",
-        "new-tab",
-        "--title",
-        "a_b",
-        "wsl.exe",
-        "-d",
-        "UColt",
-        "--",
-        "bash",
-        "-lic",
-        str(tmp_path / "launch.sh"),
-    ]
-    assert not any(argument.startswith("/mnt/") for argument in command[1:])
+    assert host == "linux"
+    assert command == ["/usr/bin/kitty", "--title", "agent", "--directory", str(tmp_path), str(tmp_path / "launch.sh")]
 
 
 def _ordinary_launch_budget(monkeypatch):
@@ -577,7 +556,6 @@ def test_macos_command_uses_terminal_app(monkeypatch, tmp_path):
 
 def test_native_linux_uses_first_supported_terminal(monkeypatch, tmp_path):
     monkeypatch.setattr(init_agent.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(init_agent, "_is_wsl", lambda environ: False)
     monkeypatch.setattr(
         init_agent.shutil,
         "which",
@@ -597,7 +575,6 @@ def test_native_linux_uses_first_supported_terminal(monkeypatch, tmp_path):
 
 def test_headless_linux_fails_clearly(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(init_agent.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(init_agent, "_is_wsl", lambda environ: False)
 
     rc = init_agent.main(
         ["--dir", str(tmp_path), "--dry-run"],

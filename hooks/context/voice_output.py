@@ -203,19 +203,6 @@ def _summarize(text: str) -> str | None:
         return None
 
 
-_wsl2_cache: bool | None = None
-
-
-def _is_wsl2() -> bool:
-    global _wsl2_cache
-    if _wsl2_cache is None:
-        try:
-            _wsl2_cache = "microsoft" in Path("/proc/version").read_text().lower()
-        except Exception:
-            _wsl2_cache = False
-    return _wsl2_cache
-
-
 def _is_macos() -> bool:
     import platform
 
@@ -223,44 +210,10 @@ def _is_macos() -> bool:
 
 
 def _find_player() -> list[str]:
-    """Find audio player — WSL2 uses Windows ffplay.exe, macOS uses afplay, Linux uses ffplay."""
-    if _is_wsl2():
-        try:
-            result = subprocess.run(
-                [
-                    "bash",
-                    "-c",
-                    "command -v ffplay.exe 2>/dev/null || /mnt/c/Windows/System32/where.exe ffplay 2>/dev/null | head -1",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            path = result.stdout.strip().splitlines()[0] if result.stdout.strip() else ""
-            if path:
-                wsl_path = path if path.startswith("/") else f"/mnt/{path[0].lower()}{path[2:].replace(chr(92), '/')}"
-                return [wsl_path]
-        except Exception:
-            pass
-        for candidate in [
-            "/mnt/c/Tools/ffmpeg-7.0/bin/ffplay.exe",
-            "/mnt/c/ProgramData/chocolatey/bin/ffplay.exe",
-        ]:
-            if Path(candidate).exists():
-                return [candidate]
-    if _is_macos():
-        return ["afplay"]
-    return ["ffplay"]
+    return ["afplay"] if _is_macos() else ["ffplay"]
 
 
 def _audio_path_for_player(path: str) -> str:
-    if _is_wsl2():
-        try:
-            result = subprocess.run(["wslpath", "-w", path], capture_output=True, text=True, timeout=5)
-            if result.returncode == 0 and result.stdout.strip():
-                return result.stdout.strip()
-        except Exception:
-            pass
     return path
 
 
@@ -283,13 +236,7 @@ def _convert_for_macos(ogg_path: str) -> str | None:
 def _kill_existing_playback() -> None:
     """Kill any running ffplay/afplay to prevent overlapping audio."""
     try:
-        if _is_wsl2():
-            subprocess.run(
-                ["taskkill.exe", "/IM", "ffplay.exe", "/F"],
-                capture_output=True,
-                timeout=5,
-            )
-        elif sys.platform == "win32":
+        if sys.platform == "win32":
             subprocess.run(["taskkill", "/IM", "ffplay.exe", "/F"], capture_output=True, timeout=5)
         elif _is_macos():
             subprocess.run(["pkill", "-x", "afplay"], capture_output=True, timeout=5)

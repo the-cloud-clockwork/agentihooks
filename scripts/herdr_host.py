@@ -69,7 +69,7 @@ KEPT_BASE = "HOME USER LOGNAME PATH SHELL LANG LANGUAGE TZ TERM COLORTERM TMPDIR
 KEPT_DESKTOP = (
     "XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_DATA_DIRS XDG_CONFIG_DIRS "
     "XDG_SESSION_TYPE XDG_CURRENT_DESKTOP DBUS_SESSION_BUS_ADDRESS SSH_AUTH_SOCK DISPLAY WAYLAND_DISPLAY XAUTHORITY "
-    "PULSE_SERVER WSL_DISTRO_NAME WSL_INTEROP WSLENV WSL2_GUI_APPS_ENABLED"
+    "PULSE_SERVER WSL_DISTRO_NAME WSL2_GUI_APPS_ENABLED"
 )
 KEPT_NETWORK = (
     "HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy all_proxy no_proxy "
@@ -96,7 +96,9 @@ def kept_environ(environ: Mapping[str, str], also: frozenset[str] = frozenset())
     starts it. A GitHub token stays out where the hive's App renews it, since the copy of a launch expires within the
     hour."""
     listed = KEPT | also if environ.get("HIVE_GITHUB_AUTH_MODE") == "app" else KEPT | also | GITHUB_TOKENS
-    return {key: value for key, value in environ.items() if key in listed or key.startswith(KEPT_PREFIX)}
+    from hooks.environment import clean
+
+    return clean({key: value for key, value in environ.items() if key in listed or key.startswith(KEPT_PREFIX)})
 
 
 def server_environ(environ: dict[str, str]) -> dict[str, str]:

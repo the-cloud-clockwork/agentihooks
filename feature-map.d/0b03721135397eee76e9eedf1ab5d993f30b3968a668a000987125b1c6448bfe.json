@@ -9,7 +9,7 @@
   "tests": [
     "tests/test_master_login_profiles.py::test_discovers_signed_in_profiles_on_each_system",
     "tests/test_master_login_profiles.py::test_saved_slot_opens_only_its_exact_chrome_profile",
-    "tests/test_master_login_profiles.py::test_windows_chrome_receives_its_native_path_and_exact_profile",
+    "tests/test_master_login_profiles.py::test_linux_chrome_receives_its_local_path_and_exact_profile",
     "tests/test_master_login_profiles.py::test_two_profiles_of_one_account_keep_the_explicit_choice",
     "tests/test_master_login_profiles.py::test_missing_or_changed_profile_is_refused_before_any_open",
     "tests/test_master_login_profiles.py::test_wrong_returned_account_never_writes_a_map",

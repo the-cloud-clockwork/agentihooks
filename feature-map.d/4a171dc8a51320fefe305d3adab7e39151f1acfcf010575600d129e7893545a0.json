@@ -35,7 +35,7 @@
     "tests/routing/test_login_clock.py::test_a_due_slot_whose_browser_lacks_something_here_leaves_one_line_with_the_names",
     "tests/routing/test_login_clock.py::test_the_names_of_the_browsers_are_asked_for_the_due_slots_and_reach_the_process",
     "tests/test_master_login_browser.py::test_what_the_browser_of_an_account_lacks_is_named_and_an_account_without_a_row_lacks_nothing",
-    "tests/test_master_login_browser.py::test_the_command_of_the_browser_is_found_in_the_windows_folder_without_a_path_to_it",
+    "tests/test_master_login_browser.py::test_the_command_of_the_browser_is_found_only_on_the_linux_path",
     "tests/test_master_login_browser.py::test_the_session_gets_the_command_by_its_whole_path",
     "tests/test_master_login_browser.py::test_the_names_a_browser_needs_come_from_the_login_shell_and_only_for_an_account_with_a_row"
   ]

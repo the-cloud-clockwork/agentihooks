@@ -17,6 +17,7 @@ Structure:
 Can be invoked as: python -m hooks.hook_manager
 """
 
+from hooks import environment as environment
 from hooks.common import log, log_command, log_transcript, output_json, run_script
 from hooks.config import LOG_ENABLED, LOG_FILE, LOG_HOOKS_COMMANDS, LOG_TRANSCRIPT, LOG_USE_COLORS
 from hooks.observability.transcript import log_new_entries

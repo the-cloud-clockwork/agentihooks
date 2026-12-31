@@ -34,27 +34,34 @@ class NativeAttempt:
         self.reader = threading.Thread(target=self.output.drain, daemon=True)
         self.completed = None
 
-    def complete(self) -> bool:
+    def complete(self, code: str | None = None) -> bool:
         if self.completed is not None:
             return self.completed
         self.completed = False
         state = parse_qs(urlsplit(self.output.read_text()).query).get("state", [])
-        command = shutil.which("powershell.exe")
-        if len(state) != 1 or not command:
+        if len(state) != 1:
             return False
-        script = (
-            "$ErrorActionPreference = 'Stop'; $value = Get-Clipboard -Raw; Set-Clipboard -Value ''; "
-            "if ($value.Length -le 4096) { [Console]::Out.Write($value) }"
-        )
         try:
-            captured = subprocess.run(
-                [command, "-NoProfile", "-NonInteractive", "-Command", script],
-                capture_output=True,
-                text=True,
-                timeout=15,
-            )
-            value = captured.stdout.strip()
-            if captured.returncode or len(value) > 4096 or not re.fullmatch(r"[A-Za-z0-9_-]+#[A-Za-z0-9_-]+", value):
+            if code is None:
+                command = next(
+                    (
+                        [found, *args]
+                        for name, args in (
+                            ("wl-paste", ["--no-newline"]),
+                            ("xclip", ["-selection", "clipboard", "-o"]),
+                        )
+                        if (found := shutil.which(name))
+                    ),
+                    None,
+                )
+                if command is None:
+                    return False
+                captured = subprocess.run(command, capture_output=True, text=True, timeout=15)
+                if captured.returncode:
+                    return False
+                code = captured.stdout
+            value = code.strip()
+            if len(value) > 4096 or not re.fullmatch(r"[A-Za-z0-9_-]+#[A-Za-z0-9_-]+", value):
                 return False
             if value.split("#")[1] != state[0]:
                 return False

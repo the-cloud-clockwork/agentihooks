@@ -8,13 +8,11 @@ argument-hint: "[command] [--dir <directory>] [--title <tab-title>]"
 
 Run it when the operator asks for it; no typed phrase and no guard gate it.
 
-Opens a new terminal tab/window targeting any directory and runs an
-arbitrary command there. On WSL2, opens a Windows Terminal tab via the
-`wt.exe → powershell.exe → wsl.exe → bash` chain (same pattern as agentihooks
-session_registry.py) to avoid wt.exe semicolon parsing bugs. On macOS, opens
-a Terminal.app window via `osascript`.
+Opens a herdr tab or Linux terminal at the requested directory and runs the
+command there. WSL follows the same Linux path. On macOS, the native fallback
+opens Terminal.app through `osascript`.
 
-The command is passed **raw** into `bash -lc`, so anything you can type at a
+The command is passed **raw** into `bash -c`, so anything you can type at a
 shell works: a single binary (`claude`), a chained command (`git pull && make`),
 pipes, quotes, env assignments. With no command, the tab drops into an
 interactive shell. With no directory, it lands in `$HOME`.
@@ -73,9 +71,9 @@ herdr `workspace_id`, `tab_id`, `pane_id`. Report them.
 
 ## Step 3: Native failures
 
-When it exits non-zero with `host=native`, run the interop check and show its
-remediation output verbatim. Run the fix it names in a pane you open; when it
-needs `sudo`, the operator only types the password there. Then run Step 2 again.
+When it exits non-zero with `host=native`, run the terminal availability check.
+Use herdr on a headless host, or install a Linux terminal with a working display.
+Complete when Step 2 reports the opened host and directory.
 
 ```bash
 "$SKILL_DIR"/scripts/01_check_interop.sh
@@ -87,5 +85,5 @@ needs `sudo`, the operator only types the password there. Then run Step 2 again.
 
 | Script | Purpose | Idempotent | Validated |
 |--------|---------|-----------|-----------|
-| `01_check_interop.sh` | Verify WSL interop is enabled for wt.exe | Yes | Syntax-checked |
-| `02_run_terminal.sh` | Open a Windows Terminal tab and run a command at a directory | No (new tab each call) | Syntax-checked |
+| `01_check_interop.sh` | Check herdr or native terminal availability | Yes | Syntax-checked |
+| `02_run_terminal.sh` | Open a Linux terminal and run the command | No (new tab each call) | Syntax-checked |
