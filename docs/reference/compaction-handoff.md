@@ -123,8 +123,11 @@ calls are refused until the agent has written its `compaction-handoff.md`: the r
 names the file. Reading, writing that file, the inbox and a seat handoff pass. The gate
 opens when the file is newer than the first refusal, and asks again only at the next
 approach, after the context fell below the edge. A swarm or quick swarm seat is never
-asked: it hands over earlier. The gate needs the context size the harness reports; a
-session whose size is unknown is not held. `AGENTIHOOKS_COMPACTION_GATE` switches this
+asked: it hands over earlier. The size comes from the statusline in Claude Code and from
+the last token count of the session record in Codex, where the limit is the lower of the
+setting and 90 percent of the window of the model, the point at which Codex compacts. A
+session whose size is unknown is not held. A patch that names the Markdown among its files
+counts as writing it. `AGENTIHOOKS_COMPACTION_GATE` switches this
 gate off too.
 
 ## After a compaction

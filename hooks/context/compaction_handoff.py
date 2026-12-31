@@ -32,6 +32,7 @@ SESSION = re.compile(r"[A-Za-z0-9_-]+")
 VERSION = 1
 KEY_MAP = "## Key map"
 BOUNDARY = "compact_boundary"
+CODEX_SHARE = 90
 Rows = list[dict[str, Any]]
 Mark = Callable[[Rows, Mapping[str, Any], int | None], Rows]
 SUMMARY = (
@@ -175,6 +176,18 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def size(session: str) -> tuple[int | None, int]:
+    limit = config.AUTO_COMPACT_AT * 1000
+    used = context_usage.used_tokens(session)
+    if used is None and current_target() == "codex":
+        from scripts.codex_context import codex_context
+
+        found = codex_context(session)
+        if found:
+            return found.used, min(limit, found.window * CODEX_SHARE // 100)
+    return used, limit
+
+
 def instructions(session: str) -> list[dict[str, Any]]:
     last: dict[str, dict[str, Any]] = {}
     for row in injection_trace.trace(session):
@@ -262,7 +275,7 @@ def lifted(data: Path, session: str, refused: int) -> None:
         if not closed:
             closed = _confirmed([], {}, None)
             rows = [*rows, *closed]
-        after = context_usage.used_tokens(session)
+        after = size(session)[0]
         closed[-1].update(refused=refused, gate_lifted_at=_now(), context_tokens_after=after)
         closed[-1].update(_recorded(doc, closed[-1]))
         doc["compactions"] = rows
@@ -364,7 +377,7 @@ def order(payload: Mapping[str, Any]) -> str:
 
 def _write_state(own: tuple[str, Path, Path], payload: Mapping[str, Any], mark: Mark) -> None:
     session, data, markdown = own
-    home, tokens = doctrine_triggers.session_home(), context_usage.used_tokens(session)
+    home, (tokens, limit) = doctrine_triggers.session_home(), size(session)
     written = datetime.fromtimestamp(markdown.stat().st_mtime, UTC) if markdown.exists() else None
     held = session_primitives.gathered(session, os.environ.get("AGENTIHOOKS_AGENT_NAME") or "")
     counts = held.pop("counts")
@@ -391,7 +404,7 @@ def _write_state(own: tuple[str, Path, Path], payload: Mapping[str, Any], mark: 
             orders=_orders(data, doc.get("orders", [])),
             numbers={
                 "context_tokens": tokens,
-                "compact_at": config.AUTO_COMPACT_AT * 1000,
+                "compact_at": limit,
                 "compactions": sum(map(happened, compactions)),
                 "markdown_written_at": written.isoformat(timespec="seconds") if written else None,
                 **counts,
