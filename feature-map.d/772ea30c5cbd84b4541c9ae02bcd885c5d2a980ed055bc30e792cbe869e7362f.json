@@ -87,6 +87,10 @@
     "tests/lifecycle/test_owned_registry.py::test_async_worker_and_intermediate_reserve_in_shared_registry_before_fork",
     "tests/lifecycle/test_owned_waiting_helpers.py::test_waiting_helpers_reserve_the_exact_caller_before_spawn_and_preserve_process_settings",
     "tests/lifecycle/test_owned_waiting_helpers.py::test_waiting_helper_ticket_failure_starts_no_child_and_keeps_its_failure_contract",
-    "tests/lifecycle/test_owned_waiting_helpers.py::test_real_waited_helper_claims_before_its_payload_and_keeps_stdin_and_cwd"
+    "tests/lifecycle/test_owned_waiting_helpers.py::test_real_waited_helper_claims_before_its_payload_and_keeps_stdin_and_cwd",
+    "tests/codex_session/test_attach_ownership.py::test_default_attach_paths_reserve_the_waiting_cli_before_spawn_without_changing_terminal_settings",
+    "tests/codex_session/test_attach_ownership.py::test_default_attach_ticket_failure_starts_no_viewer",
+    "tests/codex_session/test_attach_ownership.py::test_injected_attach_runners_and_process_constructors_keep_their_original_interface",
+    "tests/codex_session/test_attach_ownership.py::test_real_attach_spawn_claims_before_the_viewer_payload_and_consumes_only_launch_metadata"
   ]
 }
