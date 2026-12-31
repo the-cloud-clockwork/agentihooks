@@ -41,7 +41,13 @@ def probe_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def test_pane_probe_is_carried_by_tool_and_image_installations(
     probe_wheel: Path, tmp_path: Path, installation: str
 ) -> None:
-    environ = {**os.environ, "UV_TOOL_DIR": str(tmp_path / "tools"), "UV_TOOL_BIN_DIR": str(tmp_path / "bin")}
+    environ = {
+        **os.environ,
+        "UV_TOOL_DIR": str(tmp_path / "tools"),
+        "UV_TOOL_BIN_DIR": str(tmp_path / "bin"),
+        "UV_OFFLINE": "true",
+        "UV_CACHE_DIR": str(tmp_path / "uv-cache"),
+    }
     if installation == "tool":
         argv = ["uv", "tool", "install", "--python", sys.executable, f"{probe_wheel}[all]"]
         command = tmp_path / "bin" / "agentihooks-pane-probe"
