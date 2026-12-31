@@ -87,11 +87,10 @@ def sites() -> Iterator[tuple[Sites, str]]:
 
 @pytest.fixture
 def running_chrome(tmp_path: Path) -> Iterator[int]:
-    sync_api = pytest.importorskip("playwright.sync_api")
-    with sync_api.sync_playwright() as playwright:
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
         program = playwright.chromium.executable_path
-    if not Path(program).is_file():
-        pytest.skip("no chromium")
     data = tmp_path / "running"
     options = ["--headless", "--no-sandbox", "--no-first-run", "--disable-dev-shm-usage"]
     debugging = ["--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0"]
@@ -156,7 +155,7 @@ def test_a_signed_out_claude_page_is_authorized_through_google_in_the_running_ch
     machine: dict[str, str], sites: tuple[Sites, str], running_chrome: int
 ) -> None:
     shown, link = sites
-    assert browser.authorize(link, EMAIL, machine, timeout=90) == "success"
+    assert browser.authorize(link, EMAIL, machine, timeout=45) == "success"
     assert shown.clicks == ["/google/choose", "/google/confirm", "/oauth/authorize"]
     assert _open_pages(running_chrome) == ["about:blank"]
 
@@ -169,6 +168,6 @@ def test_a_captcha_or_a_password_in_the_google_window_ends_the_try_untouched(
 ) -> None:
     shown, link = sites
     shown.asks = asks
-    assert browser.authorize(link, EMAIL, machine, timeout=90) == outcome
+    assert browser.authorize(link, EMAIL, machine, timeout=45) == outcome
     assert shown.clicks == []
     assert _open_pages(running_chrome) == ["about:blank"]
