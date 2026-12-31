@@ -1,4 +1,4 @@
-"""Live check that a claim asks the store equally often for two hives and for eight while an expert waits for a place."""
+"""Live check that a claim asks the store as often one after another for two hives as for eight while an expert waits."""
 
 from threading import get_ident
 from typing import Any, cast
@@ -34,10 +34,13 @@ def _asked(hives: int) -> tuple[int, int] | None:
             asked.append(len(keys))
         return read(self, keys)
 
+    def every_hive(self: Eligibility, *_: object) -> list[dict[str, Any]]:
+        return self.hives
+
     try:
         with (
             patch.object(Admission, "_accounts", return_value=[]),
-            patch.object(Eligibility, "candidates", lambda self, *_: self.hives),
+            patch.object(Eligibility, "candidates", every_hive),
             patch.object(records, "many", counted),
         ):
             refusal, full = hub._full(names[0], 0), len(asked)
