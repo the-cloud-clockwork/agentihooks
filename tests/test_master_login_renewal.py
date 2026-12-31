@@ -195,7 +195,7 @@ def shared_records(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.routing import login_clock_state as state
 
     shared = memory.open_bus(BusConfig(backend="memory")).state("clock")
-    monkeypatch.setattr(state.swarm_store, "connect", lambda environ=None: SimpleNamespace(redis=None))
+    monkeypatch.setattr(state.swarm_store, "connect", lambda environ=None: SimpleNamespace(redis=None, slugs=list))
     monkeypatch.setattr(state.hive_state, "records", lambda redis, identity: shared)
 
 
