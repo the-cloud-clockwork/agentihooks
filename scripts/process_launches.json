@@ -45,7 +45,7 @@
   "scripts/gates/push_stop.py:gate_refusal:subprocess.Popen:1": "bounded-child",
   "scripts/gates/push_stop.py:push:subprocess.Popen:1": "bounded-child",
   "scripts/headless/profile_run.py:execute:subprocess.Popen:1": "agent",
-  "scripts/herdr_host.py:ensure_server:subprocess.Popen:1": "herdr-session",
+  "scripts/herdr_host.py:ensure_server:subprocess.Popen:1": "operator-session",
   "scripts/herdr_host.py:open_command:_cli:1": "herdr-pane",
   "scripts/herdr_host.py:open_pane:_cli:1": "herdr-pane",
   "scripts/herdr_host.py:open_pane:_cli:2": "herdr-pane",

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import json
 import os
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from scripts import owned_launches
+
+PYTHONPATH_STATE = "AGENTIHOOKS_OWNED_PYTHONPATH"
 
 
 def command(
@@ -27,11 +30,28 @@ def command(
         home=home,
     )
     child_env = dict(os.environ if env is None else env)
+    child_env[PYTHONPATH_STATE] = json.dumps(child_env.get("PYTHONPATH"))
     root = str(Path(__file__).resolve().parent.parent)
     child_env["PYTHONPATH"] = os.pathsep.join(value for value in (root, child_env.get("PYTHONPATH", "")) if value)
     child_env.update(AGENTIHOOKS_OWNED_LAUNCH=record_id, AGENTIHOOKS_OWNED_HOME=str(home))
     mode = () if stdio else ("--no-stdio",)
     return (sys.executable, "-m", "scripts.owned_exec", *mode, "--", *argv), child_env
+
+
+def target_environment(environ: Mapping[str, str]) -> dict[str, str]:
+    target = dict(environ)
+    target.pop("AGENTIHOOKS_OWNED_LAUNCH", None)
+    target.pop("AGENTIHOOKS_OWNED_HOME", None)
+    saved = target.pop(PYTHONPATH_STATE, None)
+    if saved is not None:
+        original = json.loads(saved)
+        if original is None:
+            target.pop("PYTHONPATH", None)
+        elif isinstance(original, str):
+            target["PYTHONPATH"] = original
+        else:
+            raise ValueError("invalid original target PYTHONPATH")
+    return target
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -43,7 +63,7 @@ def main(argv: list[str] | None = None) -> None:
         raise ValueError("owned command requires -- and a program")
     if owned_launches.claim_environment(stdio=stdio) is None:
         raise ValueError("owned command requires a launch ticket")
-    os.execvpe(args[0], args, dict(os.environ))
+    os.execvpe(args[0], args, target_environment(os.environ))
 
 
 if __name__ == "__main__":

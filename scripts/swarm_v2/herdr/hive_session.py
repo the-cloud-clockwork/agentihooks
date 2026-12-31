@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from typing import Any, cast
 
+from scripts import owned_exec
 from scripts.hive import machine, names
 from scripts.hive.auth import HiveError
 from scripts.scheduler.process_interval import Interval
@@ -100,9 +101,12 @@ class Runtime:
             if key in {"HOME", "PATH", "LANG", "TERM", "SHELL"} or key.startswith("XDG_")
         }
         kept["SHELL"] = "/bin/bash"
+        argv, child_env = owned_exec.command(
+            ["herdr", "--session", self.session, "server"], kind="herdr-session", env=kept, stdio=False
+        )
         self.server = subprocess.Popen(
-            ["herdr", "--session", self.session, "server"],
-            env=kept,
+            list(argv),
+            env=child_env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

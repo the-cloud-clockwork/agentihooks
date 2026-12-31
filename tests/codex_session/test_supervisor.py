@@ -149,6 +149,7 @@ def test_a_launch_admits_one_server_binds_its_thread_and_opens_once(
         "PYTHONPATH",
         "AGENTIHOOKS_OWNED_LAUNCH",
         "AGENTIHOOKS_OWNED_HOME",
+        "AGENTIHOOKS_OWNED_PYTHONPATH",
     }
     assert server.spawns == [
         {

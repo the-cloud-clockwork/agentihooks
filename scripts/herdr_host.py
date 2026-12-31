@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from scripts import owned_exec
 from scripts.swarm.naming import pane_label, repo_name
 from scripts.swarm.pane import ESCAPE, typed_input
 
@@ -111,9 +112,16 @@ def ensure_server(environ: dict[str, str], timeout: float = 10.0) -> bool:
     exe = binary()
     if exe is None:
         raise HerdrError("herdr is not installed")
-    subprocess.Popen(
+    argv, child_env = owned_exec.command(
         [exe, "server"],
+        kind="operator-session",
+        owner_directory=Path(environ.get("HOME") or str(Path.home())),
         env=server_environ(environ),
+        stdio=False,
+    )
+    subprocess.Popen(
+        list(argv),
+        env=child_env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

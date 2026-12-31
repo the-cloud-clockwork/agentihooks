@@ -96,7 +96,7 @@ def test_served_execution_runs_a_pump_that_resumes_and_delivers_then_retires(
         ]
         env = kwargs["env"]
         assert kwargs == {"cwd": spec.cwd, "env": env}
-        added = {"AGENTIHOOKS_OWNED_LAUNCH", "AGENTIHOOKS_OWNED_HOME", "PYTHONPATH"}
+        added = {"AGENTIHOOKS_OWNED_LAUNCH", "AGENTIHOOKS_OWNED_HOME", "AGENTIHOOKS_OWNED_PYTHONPATH", "PYTHONPATH"}
         assert {key: value for key, value in env.items() if key not in added} == {
             key: value for key, value in child_env.items() if key != "PYTHONPATH"
         }
