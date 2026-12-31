@@ -18,6 +18,7 @@ from hooks.observability import agent_count
 from scripts import claude_quota_balancer as balancer
 from scripts import codex_router, dependency_environment, github_app_cli, master_claude_login, session_bands, updater
 from scripts.ci_lab.remote import checkout
+from scripts.claude_config import claude_home
 from scripts.events.bus import StateConflict
 from scripts.hive import (
     bundle_refresh,
@@ -704,13 +705,36 @@ def _claude_snapshots(observed: dict) -> None:
             observed[account] = (at, result)
 
 
+_CLAUDE_STATUS: tuple[tuple[Path, int, int, int], bool, float | None] | None = None
+
+
 def claude_signed_in() -> bool:
+    global _CLAUDE_STATUS
+    login = claude_home() / ".credentials.json"
+    try:
+        metadata = login.stat()
+    except OSError:
+        _CLAUDE_STATUS = None
+        return False
+    identity = (login, metadata.st_mtime_ns, metadata.st_size, metadata.st_ino)
+    if _CLAUDE_STATUS is not None:
+        previous, signed_in, retry_at = _CLAUDE_STATUS
+        if previous == identity and (retry_at is None or time.monotonic() < retry_at):
+            return signed_in
+    signed_in, answered = False, False
     try:
         result = subprocess.run(["claude", "auth", "status", "--json"], capture_output=True, text=True, timeout=5)
         status = json.loads(result.stdout)
+        if isinstance(status, dict):
+            logged_in = status.get("loggedIn")
+            answered = (result.returncode == 0 and isinstance(logged_in, bool)) or (
+                result.returncode == 1 and logged_in is False
+            )
+            signed_in = result.returncode == 0 and logged_in is True and status.get("authMethod") == "claude.ai"
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        return False
-    return result.returncode == 0 and status.get("loggedIn") is True and status.get("authMethod") == "claude.ai"
+        pass
+    _CLAUDE_STATUS = (identity, signed_in, None if answered else time.monotonic() + 600)
+    return signed_in
 
 
 def _subscriptions(environ: Mapping[str, str], counts: dict, now: float) -> tuple[list, dict]:
