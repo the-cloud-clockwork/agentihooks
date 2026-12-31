@@ -286,6 +286,7 @@ class Silent(Admitter):
 
     def __init__(self) -> None:
         super().__init__("hub-0")
+        self.copy_times: dict[str, tuple[int, int]] = {}
 
     def copy(self) -> None: ...
 

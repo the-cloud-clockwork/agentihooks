@@ -237,7 +237,7 @@ def test_a_hub_on_nats_creates_the_bucket_at_its_replica_count(
 ) -> None:
     class Admission:
         def __init__(self, source: object) -> None:
-            pass
+            self.copy_times: dict[str, tuple[int, int]] = {}
 
         def copy(self) -> None:
             pass
