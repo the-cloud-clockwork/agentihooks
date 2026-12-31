@@ -301,12 +301,6 @@ def reload_environment(force: bool = False) -> bool:
     return True
 
 
-def reload_brain_env(force: bool = False) -> dict[str, object]:
-    from hooks.connectors import host
-
-    return host.reload_settings(force=force)
-
-
 AGENTIHOOKS_HOME = Path(os.getenv("AGENTIHOOKS_HOME", str(Path.home() / ".agentihooks")))
 
 

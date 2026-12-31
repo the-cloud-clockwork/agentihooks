@@ -131,9 +131,10 @@ def test_legacy_feed_directory_still_enables_the_reader(brain_env):
 def test_reload_agrees_with_boot(brain_env, monkeypatch):
     _, load = brain_env
     monkeypatch.setenv("BRAIN_URL", "http://127.0.0.1:8103")
-    config = load()
+    load()
+    from hooks.connectors import host
 
-    reloaded = config.reload_brain_env(force=True)
+    reloaded = host.reload_settings(force=True)
     assert reloaded["brain_enabled"] is True
     assert reloaded["brain_writer_enabled"] is True
 
@@ -217,16 +218,23 @@ def test_brain_compatibility_reads_connector_settings(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.feature("connector-tools")
-def test_brain_compatibility_reload_delegates_to_the_host(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_host_alone_reloads_the_brain_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
     from unittest.mock import Mock
 
     from hooks import config
-    from hooks.connectors import host
+    from hooks.connectors import discovery, host
 
+    files = Mock(return_value=False)
     reload = Mock(return_value={"reloaded": True})
-    monkeypatch.setattr(host, "reload_settings", reload, raising=False)
-    assert config.reload_brain_env(force=True) == {"reloaded": True}
+    offered = {"agentibrain": SimpleNamespace(every=0, reload_settings=reload)}
+    monkeypatch.setattr(config, "reload_environment", files)
+    monkeypatch.setattr(discovery, "installed", lambda: offered)
+    monkeypatch.setattr(discovery, "load", offered.__getitem__)
+    assert host.reload_settings(force=True)["reloaded"] is True
+    files.assert_called_once_with(force=True)
     reload.assert_called_once_with(force=True)
+    assert not hasattr(config, "reload_brain_env")
 
 
 class _Without:
@@ -257,7 +265,7 @@ def test_a_brain_no_connector_tells_of_is_off_and_nothing_breaks(
     assert config.BRAIN_WRITER_OUTBOX == str(config.AGENTIHOOKS_HOME / "brain-outbox")
     assert brain.brain_id() == project_cache.namespace().brain == "none"
     assert brain.feed_file().is_relative_to(config.AGENTIHOOKS_HOME)
-    reloaded = config.reload_brain_env(force=True)
+    reloaded = host.reload_settings(force=True)
     assert (reloaded["brain_enabled"], reloaded["brain_writer_enabled"]) == (False, False)
     logged.assert_not_called()
     with pytest.raises(AttributeError):

@@ -39,7 +39,7 @@ class Brains:
 def brains(monkeypatch, tmp_path):
     found = Brains()
     monkeypatch.setattr(brain_http, "post", found.post)
-    monkeypatch.setattr("hooks.config.reload_brain_env", lambda force=False: {})
+    monkeypatch.setattr("hooks.connectors.host.reload_settings", lambda force=False: {})
     monkeypatch.setattr(broadcast, "BASE_CHANNELS", ("brain", "amygdala"))
     found.outbox = tmp_path / "brain-outbox"
     return found
