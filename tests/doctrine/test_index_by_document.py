@@ -13,16 +13,12 @@ import pytest
 from hooks.doctrine import budget, gate, loader
 from hooks.doctrine.layers import Layer
 from hooks.doctrine.schema import DoctrineError, parse
-from hooks.mcp import _session, build_server
-from hooks.mcp._library import LIBRARY
 from scripts.doctrine.compile import Compiled, compile
 from scripts.mcp_serving import lifespan, limits
 from scripts.profiles import compiled, doctrine
 from tests.doctrine import master_world
 from tests.doctrine.master_world import EXPECTED, body, named
-from tests.mcp_homes import caller, reply, write_home
 
-MCP = pytest.mark.xdist_group("mcp-sdk")
 ADDRESSES = {address: label for label, addresses in EXPECTED.items() for address in addresses}
 EXCLUDED = ["delivery-requirements-manifesto", "anton-platform-setup"]
 BEFORE, REQUEST, BELOW, ABOVE = "before its tool or file", "on request", "told below", "told above"
@@ -42,6 +38,9 @@ def _built(layers: list[Layer], excluded: list[str] | None = None) -> Compiled:
 def served(layers: list[Layer], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A home whose documents the server reads from the master's layers."""
     from hooks.context import profile_chain
+    from hooks.mcp import _session
+    from hooks.mcp._library import LIBRARY
+    from tests.mcp_homes import write_home
 
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
     for name, empty in (("_homes", OrderedDict[Path, Any]()), ("_changed", set[Path]()), ("_left", dict[Path, Any]())):
@@ -55,6 +54,8 @@ def served(layers: list[Layer], tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 
 
 def _server() -> Any:
+    from hooks.mcp import build_server
+
     return build_server(["doctrine", "disclosure"])
 
 
@@ -94,9 +95,11 @@ def test_a_document_that_stands_alone_keeps_its_own_address(tmp_path: Path) -> N
 
 
 @pytest.mark.feature("doctrine-index-by-document")
-@MCP
+@pytest.mark.xdist_group("mcp-sdk")
 @pytest.mark.asyncio
 async def test_every_address_of_the_index_reads_back_through_the_client(layers: list[Layer], served: Path) -> None:
+    from tests.mcp_homes import caller, reply
+
     async with caller(_server(), served) as client:
         for address in named(_built(layers).index):
             name = address.removeprefix("doctrine://")
@@ -110,12 +113,13 @@ async def test_every_address_of_the_index_reads_back_through_the_client(layers: 
 
 
 @pytest.mark.feature("doctrine-index-by-document")
-@MCP
+@pytest.mark.xdist_group("mcp-sdk")
 @pytest.mark.asyncio
 async def test_each_title_and_exact_tool_stays_in_the_resource_the_lookup_and_the_trigger_table(
     layers: list[Layer], served: Path
 ) -> None:
     from hooks.doctrine import index
+    from tests.mcp_homes import caller, reply
 
     origins = master_world.origins(layers)
     documents = {key: item for origin in origins for key, item in origin.doctrine.documents.items()}
@@ -151,9 +155,11 @@ async def test_each_title_and_exact_tool_stays_in_the_resource_the_lookup_and_th
 
 
 @pytest.mark.feature("doctrine-index-by-document")
-@MCP
+@pytest.mark.xdist_group("mcp-sdk")
 @pytest.mark.asyncio
 async def test_every_id_the_server_lists_and_both_rule_spellings_stay_readable(served: Path) -> None:
+    from tests.mcp_homes import caller, reply
+
     pairs = [("rule/worktrees", "rule.worktrees"), ("rule/toolbelt.cause", "rule.toolbelt.cause")]
     async with caller(_server(), served) as client:
         listed = json.loads(getattr((await client.read_resource("doctrine://index"))[0], "text", ""))["documents"]
@@ -169,11 +175,13 @@ async def test_every_id_the_server_lists_and_both_rule_spellings_stay_readable(s
 
 
 @pytest.mark.feature("doctrine-index-by-document")
-@MCP
+@pytest.mark.xdist_group("mcp-sdk")
 @pytest.mark.asyncio
 async def test_a_document_declared_under_another_name_than_its_file_is_read_by_that_name(
     served: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from tests.mcp_homes import caller, reply
+
     root = tmp_path / "bundle"
     (root / "manifestos").mkdir(parents=True)
     (root / "manifestos" / "DEVELOPMENT-MANIFESTO.md").write_text("# Development\n\n## 4.2 Changes\n\nCHANGES\n")
