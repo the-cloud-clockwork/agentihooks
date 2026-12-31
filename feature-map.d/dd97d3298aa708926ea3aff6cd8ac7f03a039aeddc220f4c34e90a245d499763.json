@@ -1,12 +1,12 @@
 {
   "id": "worktree-done-keeps-installed-checkout",
-  "origin": "operator",
+  "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-worktree-done-keeps-installed-checkout",
   "behaviour": "wt.sh done leaves the primary checkout where it is when the installed agentihooks runs from it and the hourly sweep looks after it, ends the worktree and its branch, and says the next full hour brings dev. Every other checkout, and a machine without the sweep, is synced to the base branch. The answer comes from one function of the sweep, and while the scheduler does not answer, a sweep that finished on this machine before counts as one.",
   "seam": "hooks.lifecycle.reinstall.swept, agentihooks deps swept and wt.sh done against a real origin",
   "tests": [
-    "tests/test_worktree_skill.py::DoneSync::test_done_leaves_a_swept_checkout_where_it_is",
-    "tests/test_worktree_skill.py::DoneSync::test_done_syncs_a_checkout_the_command_does_not_call_swept",
+    "tests/test_worktree_skill.py::TestDoneSweptCheckout::test_done_leaves_a_swept_checkout_where_it_is",
+    "tests/test_worktree_skill.py::TestDoneSweptCheckout::test_done_syncs_a_checkout_the_command_does_not_call_swept",
     "tests/lifecycle/test_swept_checkout.py::test_the_installed_checkout_is_swept_once_its_sweep_is_scheduled",
     "tests/lifecycle/test_swept_checkout.py::test_a_link_to_the_installed_checkout_is_that_checkout",
     "tests/lifecycle/test_swept_checkout.py::test_another_checkout_and_the_sweep_of_another_root_answer_no",

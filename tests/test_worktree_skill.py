@@ -796,6 +796,8 @@ class DoneSync(WtBase):
         ).stdout.strip()
         self.assertEqual(head, dev_sha)
 
+
+class TestDoneSweptCheckout(WtBase):
     def _head(self, repo: Path, ref: str = "HEAD") -> str:
         return subprocess.check_output(["git", "-C", str(repo), "rev-parse", ref], text=True, env=self.gitenv).strip()
 
@@ -803,7 +805,8 @@ class DoneSync(WtBase):
         dest = Path(self.run_wt("new", name, "--repo", str(self.primary)).stdout.strip())
         other = Path(self.tmp) / f"other-{name}"
         _git(Path(self.tmp), "clone", "--quiet", str(self.origin), str(other), env=self.gitenv)
-        self._advance(other, "dev", f"{name}.txt")
+        _git(other, "commit", "--quiet", "--allow-empty", "-m", name, env=self.gitenv)
+        _git(other, "push", "--quiet", "origin", "dev", env=self.gitenv)
         before = self._head(self.primary)
         self.assertNotEqual(before, self._head(self.origin, "dev"))
         stub = self.bin / "agentihooks"
