@@ -85,6 +85,22 @@ def test_fresh_wrapper_claims_in_the_reserved_registry_despite_private_target_co
     assert not (tmp_path / "child-config" / "owned-launches").exists()
 
 
+@pytest.mark.feature("owned-resource-provenance")
+def test_fresh_target_keeps_its_reserved_registry_when_its_environment_is_filtered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = tmp_path / "registry"
+    monkeypatch.setenv("AGENTIHOOKS_OWNED_REGISTRY_HOME", str(registry))
+    argv, env = owned_exec.command(
+        [sys.executable, "-c", 'import os; print(os.environ.get("AGENTIHOOKS_OWNED_REGISTRY_HOME", ""))'],
+        kind="bounded-child",
+        env={"HOME": str(tmp_path / "private")},
+        stdio=False,
+    )
+    result = subprocess.run(argv, env=env, capture_output=True, text=True, check=True, timeout=30)
+    assert result.stdout.strip() == str(registry)
+
+
 @pytest.mark.parametrize("scope_matches", [True, False])
 @pytest.mark.feature("owned-resource-provenance")
 def test_default_sweep_finds_durable_records_and_preserves_scope(

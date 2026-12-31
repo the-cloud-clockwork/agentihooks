@@ -78,6 +78,7 @@
     "tests/lifecycle/test_owned_registry.py::test_posix_account_home_ignores_home_environment",
     "tests/lifecycle/test_owned_registry.py::test_windows_account_home_uses_userprofile",
     "tests/lifecycle/test_owned_registry.py::test_fresh_wrapper_claims_in_the_reserved_registry_despite_private_target_configuration",
+    "tests/lifecycle/test_owned_registry.py::test_fresh_target_keeps_its_reserved_registry_when_its_environment_is_filtered",
     "tests/lifecycle/test_owned_registry.py::test_default_sweep_finds_durable_records_and_preserves_scope",
     "tests/lifecycle/test_owned_registry.py::test_default_sweeps_share_the_registry_lock_across_configurations",
     "tests/lifecycle/test_owned_registry.py::test_default_sweep_still_respects_its_configuration_lock",
