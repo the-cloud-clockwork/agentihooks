@@ -8,10 +8,7 @@ from tempfile import TemporaryDirectory
 
 SOURCE = Path(__file__).resolve().parents[2]
 BASE = SOURCE / "profiles/_base"
-PROBE = (
-    "import sys; from scripts.feature_checks import compaction_handoff as feature; "
-    "sys.exit(not (feature.held() and feature.gate_held()))"
-)
+PROBE = "import sys; from scripts.feature_checks import compaction_handoff as feature; sys.exit(not feature.{}())"
 
 
 def held() -> bool:
@@ -44,7 +41,13 @@ def check() -> bool:
     kept = {name: value for name, value in os.environ.items() if not name.startswith("AGENTIHOOKS_")}
     with TemporaryDirectory() as home:
         environ = {**kept, "AGENTIHOOKS_HOME": home, "HOME": home, "PYTHONPATH": str(SOURCE)}
-        return subprocess.run([sys.executable, "-c", PROBE], cwd=SOURCE, env=environ, timeout=60).returncode == 0
+        return all(
+            subprocess.run(
+                [sys.executable, "-c", PROBE.format(part.__name__)], cwd=SOURCE, env=environ, timeout=60
+            ).returncode
+            == 0
+            for part in (held, gate_held)
+        )
 
 
 if __name__ == "__main__":
