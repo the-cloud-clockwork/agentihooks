@@ -32,12 +32,13 @@ def test_proof_dependencies_install_offline_into_the_baked_venv(
     """Build the editable wheel once into the runner's baked venv offline and fall back to a PyPI install."""
     install = next(step for step in _job()["steps"] if step.get("name") == "Install dependencies")
     venv = tmp_path / "venv"
-    if baked:
-        (venv / "bin").mkdir(parents=True)
-        (venv / "bin/python").write_text('#!/usr/bin/env bash\ntouch "$3/agentihooks-0.editable-py3-none-any.whl"\n')
-        (venv / "bin/python").chmod(0o755)
     tools = tmp_path / "tools"
-    tools.mkdir()
+    for python in [tools / "python", *([venv / "bin/python"] if baked else [])]:
+        python.parent.mkdir(parents=True)
+        python.write_text(
+            '#!/usr/bin/env bash\n[[ $# -lt 3 ]] || touch "$3/agentihooks-0.editable-py3-none-any.whl"\n'
+        )
+        python.chmod(0o755)
     (tools / "uv").write_text(
         '#!/usr/bin/env bash\necho "$*" >> "$CALLS"\n[[ "$*" != *--offline* ]] || exit "$OFFLINE_CODE"\n'
     )
@@ -64,7 +65,9 @@ def test_proof_dependencies_install_offline_into_the_baked_venv(
         text=True,
     )
     assert result.returncode == 0, result.stderr
-    lines = calls.read_text().splitlines()
+    *lines, brain = calls.read_text().splitlines()
+    served = venv / "bin/python" if expected == ["--offline"] else tools / "python"
+    assert brain == f"pip install --python {served} --no-deps --require-hashes -r scripts/packaging/brain.lock"
     assert [next(flag for flag in ("--offline", "--system") if flag in line) for line in lines] == expected
     assert all("--constraint .github/test-requirements.lock" in line for line in lines)
     wheel = f"agentihooks[dev,all] @ file://{runner_temp}/editable/agentihooks-0.editable-py3-none-any.whl"
