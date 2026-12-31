@@ -95,3 +95,18 @@ def test_wrapper_without_a_ticket_never_executes(monkeypatch: pytest.MonkeyPatch
     with pytest.raises(ValueError, match="ticket"):
         api.main(["--", "provider"])
     assert executed == []
+
+
+@pytest.mark.feature("owned-resource-provenance")
+def test_non_stdio_wrapper_never_claims_stdio_client_authority(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    api = wrapper()
+    argv, env = api.command(("codex", "app-server"), kind="codex-app-server", home=tmp_path, stdio=False)
+    assert argv == (sys.executable, "-m", "scripts.owned_exec", "--no-stdio", "--", "codex", "app-server")
+    assert env["AGENTIHOOKS_OWNED_LAUNCH"] == owned_launches.read_records(tmp_path)[0]["id"]
+    events: list[Any] = []
+    monkeypatch.setattr(
+        owned_launches, "claim_environment", lambda **kwargs: events.append(kwargs) or ("ticket", tmp_path)
+    )
+    monkeypatch.setattr(api.os, "execvpe", lambda program, args, child_env: events.append(args))
+    api.main(["--no-stdio", "--", "codex", "app-server"])
+    assert events == [{"stdio": False}, ["codex", "app-server"]]
