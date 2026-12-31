@@ -138,7 +138,7 @@ def test_only_a_folder_the_process_chose_leaves_the_filed_address_out(
 @pytest.mark.feature("scratch-ledger-home-settings-skip-shared-database")
 def test_a_reload_drops_the_filed_address_once_the_process_chose_a_folder(home: Path, database: SharedDatabase) -> None:
     settings(home, **{postgres.URL: database.address})
-    script = CHOSEN.replace("config.reload", 'config.os.environ["LEDGER_DIR"] = "/data"\nconfig.reload')
+    script = "import os\n" + CHOSEN.replace("host.reload", 'os.environ["LEDGER_DIR"] = "/data"\nhost.reload')
     run = child(home, "-c", script)
     assert run.returncode == 0, run.stderr
     assert json.loads(run.stdout.splitlines()[-1]) == [database.address, None]

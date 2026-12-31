@@ -2,7 +2,7 @@
   "id": "connector-tools",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t5-1",
-  "behaviour": "Connector status and refresh use the caller home. Deprecated brain aliases delegate to agentibrain, and compatibility settings reads delegate to connector settings with a single deprecation log. A reload is asked of the connector host alone.",
+  "behaviour": "Connector status and refresh use the caller home. Deprecated brain aliases delegate to agentibrain, and compatibility settings reads delegate to connector settings with a single deprecation log. A reload is asked of the connector host, and the name the brain package still calls answers with it.",
   "seam": "an MCP client over HTTP to hooks.mcp.build_server",
   "tests": [
     "tests/connectors/test_mcp_connectors.py::test_the_status_names_what_is_installed_and_how_often_each_refreshes",
