@@ -343,7 +343,7 @@ Each profiled run writes one JSON line to standard error when the step returns o
 function list cut to its first entries:
 
 ```json
-{"event": "swarm_tick_step_profile", "step": "master scale", "wall_s": 41.73, "top_cumulative": ["scripts/hive/launch.py:665(_placed) calls=1 own_s=0.0011 cumulative_s=40.9102 callers: scripts/hive/launch.py:610(launch) calls=1 s=40.9102", "scripts/hive/launch.py:685(_reselect) calls=78 own_s=0.0094 cumulative_s=38.2210 callers: scripts/hive/launch.py:665(_placed) calls=78 s=38.2210"], "top_own": ["~(socket.recv_into) calls=9120 own_s=6.1043 cumulative_s=6.1043 callers: socket.py:694(readinto) calls=9120 s=6.1043"], "pass_id": "0f1e2d3c4b5a69788796a5b4c3d2e1f0"}
+{"event": "swarm_tick_step_profile", "step": "master scale", "wall_s": 41.73, "top_cumulative": ["scripts/hive/launch.py:665(_placed) calls=1 own_s=0.0011 cumulative_s=40.9102 callers: scripts/hive/launch.py:610(launch) calls=1 s=40.9102", "scripts/hive/launch.py:685(_reselect) calls=78 own_s=0.0094 cumulative_s=38.2210 callers: scripts/hive/launch.py:665(_placed) calls=78 s=38.2210"], "top_own": ["~(socket.recv_into) calls=9120 own_s=6.1043 cumulative_s=6.1043 callers: (start) calls=9120 s=6.1043"], "pass_id": "0f1e2d3c4b5a69788796a5b4c3d2e1f0"}
 ```
 
 | Field | Value |

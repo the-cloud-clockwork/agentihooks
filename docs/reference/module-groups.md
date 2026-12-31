@@ -197,7 +197,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Tick engine
 
 - `scripts/swarm`: `elapsed`, `hash_pages`, `redis_budget`, `refresh_job`, `tenure`, `tick`, `tick_activity`, `tick_heartbeat`, `tick_report`, `tick_stop`
-- `scripts/tick`: `catalogue`, `cpu_worker`, `deadline`, `engine`, `hook_reads`, `metrics`, `new_step`, `pool`, `registry`, `sites`, `step`, `view`
+- `scripts/tick`: `catalogue`, `cpu_worker`, `deadline`, `engine`, `hook_reads`, `metrics`, `new_step`, `pool`, `registry`, `sites`, `step`, `step_profile`, `view`
 - `scripts/tick/adapters`: `calls`, `coordination`, `database_ledger`, `fakes`, `github`, `host`, `inbox`, `ledger`, `llm`, `metrics`, `processes`, `records_redis`, `runtime`, `writer_client`
 - `scripts/tick/ports`: `__init__`, `contracts`, `records`, `source_control`, `tools`
 - `scripts/tick/steps`: `__init__`, `budgets`, `common`, `host`, `live_agents`, `observe`, `report`, `view_wait`
