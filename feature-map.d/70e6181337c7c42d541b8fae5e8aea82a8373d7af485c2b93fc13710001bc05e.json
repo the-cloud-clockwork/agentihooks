@@ -12,6 +12,7 @@
     "tests/hub/test_handled_marks_age.py::test_runner_reconciles_before_detached_work_once",
     "tests/hub/test_handled_marks_age.py::test_expired_republished_wake_without_a_mark_never_wakes_twice",
     "tests/hub/test_handled_marks_age.py::test_recent_republished_event_keeps_its_handled_version",
+    "tests/hub/test_handled_marks_age.py::test_a_backend_without_mark_expiry_keeps_its_unlimited_event_age",
     "tests/hub/test_handled_marks_age.py::test_pending_poll_discards_only_expired_rows_and_preserves_concurrent_additions",
     "tests/hub/test_handled_marks_age.py::test_real_store_keeps_rows_and_lasting_positions_and_prior_opener_keeps_age",
     "tests/hub/test_handled_marks_age.py::test_after_physical_mark_expiry_an_old_wake_cannot_run_again",
