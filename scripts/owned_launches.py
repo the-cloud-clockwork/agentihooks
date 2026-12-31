@@ -342,6 +342,7 @@ def claim_environment(
     if not raw_home or not home.is_absolute():
         raise ValueError("launch ticket needs an absolute durable home")
     claim_process(record_id, os.getpid(), home=home, proc=proc, stateless_http=stateless_http, stdio=stdio)
+    os.environ["AGENTIHOOKS_OWNED_REGISTRY_HOME"] = str(home)
     return record_id, home
 
 
