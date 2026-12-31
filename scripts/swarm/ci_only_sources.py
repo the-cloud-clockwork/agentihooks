@@ -146,8 +146,8 @@ def _starts_on(event: str, key: str, jobs: Mapping[str, Any], known: dict[str, b
     if not isinstance(job, dict):
         return True
     body = cast(dict[str, Any], job)
-    on: Any = body.get("needs") or []
-    needed: list[str] = [on] if isinstance(on, str) else on
+    needs: Any = body.get("needs") or []
+    needed: list[str] = [needs] if isinstance(needs, str) else needs
     idle = {need for need in needed if not _starts_on(event, need, jobs, known)}
     known[key] = _may_hold(body.get("if"), event, needed, idle)
     return known[key]

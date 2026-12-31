@@ -200,7 +200,7 @@ def test_a_landing_of_only_jobs_the_merge_queue_starts_stays_refused(github: Git
     limits(github, 28, "success")
     github.changed += beside
     assert CHECK in refusal()
-    assert RERUN in refusal()
+    assert f"{RERUN} (left out" in refusal()
 
 
 QUEUE, SKIPPING = "github.event_name == 'merge_group'", "steps: [], if: \"github.event_name == 'merge_group'\""

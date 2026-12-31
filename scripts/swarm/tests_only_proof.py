@@ -32,6 +32,7 @@ RUNS = 100
 PROOF_S = 90
 SEEN = "a session or a service may load it"
 UNSHOWN = "no changed test, script or job of the landing shows it"
+LEFT_OUT = "left out, no dev run can start it"
 CHECKED = (*ci_only_sources.CI_SCRIPTS, *done_gate.PROSE)
 JUDGE = sha256(
     b"".join(Path(source).read_bytes() for source in (__file__, done_gate.__file__)) + ci_only_sources.JUDGE.encode()
@@ -173,7 +174,7 @@ def _changed(
         return found
     others = files.scripts | {path for path in found if ci_only_sources.is_action(path)}
     if (idle := _left_out(found)) and not any(steps for path, steps in found.items() if path not in others):
-        return Held(idle[0], ci_only_sources.UNSHOWN)
+        return Held(" and ".join(idle), LEFT_OUT)
     if files.loose and not files.tests and not found:
         return Held(min(files.loose), UNSHOWN)
     return files.tests, found
@@ -659,7 +660,7 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | No
             return landed
         tests, placed = landed
         if idle := _left_out(placed):
-            spared = [f"{' and '.join(idle)} left out, no dev run can start it"]
+            spared = [f"{' and '.join(idle)} {LEFT_OUT}"]
         left = _unrun(repo, sha, placed, bounded)
         if not all(path.endswith(ci_only_sources.SCRIPTS) for path in left):
             return "; ".join((_needs_run(task, sorted(left)), *spared))
