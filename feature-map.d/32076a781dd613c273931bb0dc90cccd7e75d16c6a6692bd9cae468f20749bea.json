@@ -12,6 +12,8 @@
     "tests/ci_lab/test_unit_reports.py::test_a_listing_over_the_limit_keeps_whole_lines_and_links_a_page_of_every_unit",
     "tests/ci_lab/test_unit_reports.py::test_only_unit_reports_logs_and_records_are_served_and_their_secrets_are_redacted",
     "tests/ci_lab/test_unit_reports.py::test_a_served_report_stays_json_and_whole_when_a_string_of_it_holds_a_secret",
-    "tests/ci_lab/test_unit_reports.py::test_report_links_name_the_metrics_port_of_the_lab_url_s_host"
+    "tests/ci_lab/test_unit_reports.py::test_report_links_name_the_metrics_port_of_the_lab_url_s_host",
+    "tests/ci_lab/test_lab_report_secret_check.py::test_the_registered_check_passes_on_the_installed_reader",
+    "tests/ci_lab/test_lab_report_secret_check.py::test_the_check_fails_on_a_report_cut_at_its_secret_or_served_with_it"
   ]
 }
