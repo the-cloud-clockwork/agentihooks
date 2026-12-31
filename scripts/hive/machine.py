@@ -334,3 +334,7 @@ def run_checked(
     if done.returncode != 0:
         raise auth.HiveError(f"{argv[0]} exited {done.returncode}: {done.stderr.strip()}")
     return done.stdout
+
+
+def last_line(answer: str) -> str:
+    return answer.strip().rpartition("\n")[2]

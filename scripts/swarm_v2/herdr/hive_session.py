@@ -55,7 +55,7 @@ def ssh(target: str, identity_file: str = "", known_hosts_file: str = "", *, tty
 def response(done: subprocess.CompletedProcess[str]) -> dict[str, Any]:
     if done.returncode:
         raise HiveError("Herdr command did not answer")
-    reply = json.loads(done.stdout)
+    reply = json.loads(machine.last_line(done.stdout))
     if "error" in reply or not isinstance(reply.get("result"), dict):
         raise HiveError("Herdr returned no usable result")
     return reply["result"]

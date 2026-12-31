@@ -533,11 +533,12 @@ def _stop_services_on(target: str, plan: Plan, host: Host) -> str:
         return f"would stop and disable {UNIT} and {SCHEDULER} where installed on {target}"
     argv = ["ssh", "-o", "BatchMode=yes", target, STOP_UNITS.format(units=f"{UNIT} {SCHEDULER}")]
     try:
-        stopped = machine.run_checked(host.run, argv, None, machine.SSH_TIMEOUT_S).splitlines()
+        answer = machine.run_checked(host.run, argv, None, machine.SSH_TIMEOUT_S)
     except auth.HiveError as error:
         return (
             f"could not stop the services on {target} ({error}); stop and disable {UNIT} and {SCHEDULER} there by hand"
         )
+    stopped = [line for line in answer.splitlines() if line in (UNIT, SCHEDULER)]
     if not stopped:
         return f"{target} has no agentihooks user service to stop"
     return f"stopped and disabled {', '.join(stopped)} on {target}"

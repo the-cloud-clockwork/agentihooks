@@ -114,8 +114,7 @@ class Hosts:
     def observe(self, machine_id: str) -> list[dict[str, Any]]:
         if machine_id == "local":
             return json.loads(run([sys.executable, "-m", "scripts.scheduler.pane_probe", "probe"], self.environ))
-        lines = self._remote(machine_id, "probe").strip().splitlines()
-        rows: object = json.loads(lines[-1] if lines else "")
+        rows: object = json.loads(machine.last_line(self._remote(machine_id, "probe")))
         if not isinstance(rows, list):
             raise ValueError("the probe answered without a list of panes")
         return cast(list[dict[str, Any]], rows)
