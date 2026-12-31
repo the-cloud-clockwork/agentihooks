@@ -12,6 +12,7 @@
     "tests/swarm/test_seat_class_last_places.py::test_a_refused_login_is_read_for_a_class_on_a_login",
     "tests/swarm/test_seat_class_last_places.py::test_a_class_seat_on_a_refused_login_is_freed_with_the_handoff_of_its_task",
     "tests/swarm/test_seat_class_last_places.py::test_a_dead_class_seat_reopens_by_the_quota_of_the_route_it_ran_on",
+    "tests/swarm/test_seat_class_last_places.py::test_a_class_seat_lost_in_an_outage_reopens_by_the_quota_of_its_login",
     "tests/swarm/test_seat_class_last_places.py::test_an_expert_on_a_login_is_no_master_in_the_count_of_its_hive",
     "tests/swarm/test_seat_class_last_places.py::test_a_process_beside_an_expert_on_a_login_is_counted_while_a_list_is_unreadable",
     "tests/swarm/test_seat_class_last_places.py::test_a_pod_takes_no_pool_account_for_a_class_on_a_login",

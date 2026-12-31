@@ -11,7 +11,7 @@ from scripts import master_claude_login as login
 from scripts.handoff import transfers
 from scripts.hive import launch, login_screens
 from scripts.routing import login_clock_holders as holders
-from scripts.swarm import agent_lists, idle, naming, resume, revoked_seats, seat_classes
+from scripts.swarm import agent_lists, idle, naming, resume, revoked_seats, seat_classes, snapshot
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import SpawnError
 from scripts.swarm_v2.runtime.base import SpawnRequest, Status
@@ -132,13 +132,31 @@ def test_a_dead_class_seat_reopens_by_the_quota_of_the_route_it_ran_on(
     agent = replace(_seat(store, ROW, "interactive" if on_login else "subscription", "claude"), conversation_id="c1")
     monkeypatch.setattr(login, "logins", lambda: {2: "second", 3: "third"})
     monkeypatch.setattr(login, "drained", lambda account, now: on_login and not room)
-    runtime = Mock()
+    runtime = Mock(live_names=set[str])
     runtime.resume.side_effect = SpawnError("reached")
     monkeypatch.setattr("os.path.isdir", lambda path: True)
     context = resume.RestoreContext(runtime, NOW, "ledger", lambda *_: room if not on_login else not room)
     outcome = resume._attempt(store, "sw", agent, "/wt", context, _restored(store, agent))  # pyright: ignore[reportPrivateUsage]
     refused = seat_classes.NO_ROOM if on_login else "account third out of quota"
     assert outcome.reason == ("resume failed to start: reached" if room else refused)
+
+
+@pytest.mark.feature("seat-class-last-places")
+@pytest.mark.parametrize(("room", "said"), [(True, "reached"), (False, "started anew")])
+def test_a_class_seat_lost_in_an_outage_reopens_by_the_quota_of_its_login(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, room: bool, said: str
+) -> None:
+    agent = replace(_seat(store, ROW, "master-login", "claude"), conversation_id="c1")
+    monkeypatch.setattr(login, "logins", lambda: {2: "second", 3: "third"})
+    monkeypatch.setattr(login, "drained", lambda account, now: not room)
+    monkeypatch.setattr(resume.agent_choice, "account_has_quota", lambda *_: not room)
+    monkeypatch.setattr(snapshot, "worktrees", lambda repo, names: {agent.name: "/wt"})
+    monkeypatch.setattr("os.path.isdir", lambda path: True)
+    monkeypatch.setattr(resume, "_recovery_current", lambda *_: True)
+    monkeypatch.setattr(resume, "_restart_from_handoff", lambda *_: "started anew")
+    context = Mock(at=NOW)
+    context.runtime.resume.side_effect = SpawnError("reached")
+    assert resume._recover_process(store, "sw", agent, None, context, "go on") == said  # pyright: ignore[reportPrivateUsage]
 
 
 def _restored(store: RedisStore, agent: AgentRecord) -> dict[str, Any]:

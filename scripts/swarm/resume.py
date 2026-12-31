@@ -108,6 +108,13 @@ def blocker(
     return ""
 
 
+def _blocked(store: RedisStore, slug: str, agent: AgentRecord, worktree: str, has_quota: object = account_quota) -> str:
+    from scripts.swarm import slave_login
+
+    on_login = seat_classes.class_on_login(store, slug, agent)
+    return blocker(agent, worktree, has_quota=has_quota, on_login=on_login) or slave_login.apart(store, slug, agent)
+
+
 def restored_text(slug: str, agent: AgentRecord, ledger: object) -> str:
     sources = f"the ledger, printed by {ledger}"
     if agent.lane == expert_launch.LANE:
@@ -190,11 +197,7 @@ def _attempt(
         if store.seats.occupant(agent.seat).occupant != agent.name:
             store.seats.occupy(agent.seat, agent.name, context.at)
         transfers.attach(store, slug, agent)
-    from scripts.swarm import slave_login
-
-    on_login = seat_classes.class_on_login(store, slug, agent)
-    why = blocker(agent, worktree, has_quota=context.has_quota, on_login=on_login)
-    why = why or slave_login.apart(store, slug, agent)
+    why = _blocked(store, slug, agent, worktree, context.has_quota)
     why = why or front_hold(store, slug, agent, context.at)
     placed = None
     if not why:
@@ -508,11 +511,11 @@ def recover_outages(
 
 
 def _recover_process(store: Any, slug: str, agent: Any, task: Any, context: Any, text: str) -> str:
-    from scripts.swarm import slave_login, snapshot
+    from scripts.swarm import snapshot
     from scripts.swarm.tick import SpawnError
 
     worktree = snapshot.worktrees(store.config(slug).repo, [agent.name]).get(agent.name, "")
-    why = blocker(agent, worktree) or slave_login.apart(store, slug, agent)
+    why = _blocked(store, slug, agent, worktree)
     if not _recovery_current(store, slug, agent, context):
         return "task ownership changed"
     try:
