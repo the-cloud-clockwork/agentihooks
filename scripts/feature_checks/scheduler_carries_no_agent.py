@@ -31,6 +31,7 @@ def carries_none() -> bool:
     spawn = Mock()
     with (
         tempfile.TemporaryDirectory() as folder,
+        patch.dict("os.environ", {"AGENTIHOOKS_OWNED_REGISTRY_HOME": folder}),
         patch.object(service, "runtime_dir", return_value=Path(folder)),
         patch.object(service, "installed", return_value=True),
         patch.object(service, "subprocess", SimpleNamespace(Popen=spawn, DEVNULL=subprocess.DEVNULL)),

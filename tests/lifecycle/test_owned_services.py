@@ -13,6 +13,7 @@ from hooks.lifecycle import owned
 from scripts import owned_launches, serena_router_daemon
 from scripts.owned_launches import directory_identity, identity, read_records, state_home
 from scripts.scheduler import service
+from scripts.swarm import fresh_proof
 from tests.lifecycle.test_owned import process, snapshot
 
 PROC = Path("/proc")
@@ -73,6 +74,13 @@ def test_a_machine_service_starts_though_its_record_cannot_be_written(
     assert start(monkeypatch, tmp_path, popen)
     popen.assert_called_once()
     assert capsys.readouterr().err == f"{kind} started without an ownership record: read only\n"
+
+
+@pytest.mark.feature("owned-machine-services")
+@pytest.mark.parametrize("check", ["scheduler-one-per-store", "scheduler-carries-no-agent"])
+def test_a_check_that_starts_a_stand_in_scheduler_leaves_no_record_on_the_machine(check: str) -> None:
+    assert fresh_proof.CHECKS[check]()
+    assert read_records(state_home()) == []
 
 
 def row(port: int, state: str, inode: int) -> str:

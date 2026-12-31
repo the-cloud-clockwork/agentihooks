@@ -6,6 +6,7 @@
   "seam": "scripts.owned_launches.recorded around scheduler.service.ensure_running and serena_router_daemon._start_pidfile",
   "tests": [
     "tests/lifecycle/test_owned_services.py::test_a_machine_service_is_recorded_before_it_starts_with_its_state_folder_as_owner",
-    "tests/lifecycle/test_owned_services.py::test_a_machine_service_starts_though_its_record_cannot_be_written"
+    "tests/lifecycle/test_owned_services.py::test_a_machine_service_starts_though_its_record_cannot_be_written",
+    "tests/lifecycle/test_owned_services.py::test_a_check_that_starts_a_stand_in_scheduler_leaves_no_record_on_the_machine"
   ]
 }
