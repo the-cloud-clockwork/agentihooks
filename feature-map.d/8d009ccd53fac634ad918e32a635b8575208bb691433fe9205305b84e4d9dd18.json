@@ -6,6 +6,8 @@
   "seam": "scripts.swarm.fresh_proof.require",
   "tests": [
     "tests/swarm/test_imported_helper_proof.py::test_a_changed_helper_closes_when_an_importing_test_passed",
+    "tests/swarm/test_imported_helper_proof.py::test_a_passing_importer_proves_a_helper_but_not_a_changed_skipped_test",
+    "tests/swarm/test_imported_helper_proof.py::test_a_broad_green_run_reads_source_once_to_find_a_late_importer",
     "tests/swarm/test_imported_helper_proof.py::test_a_module_holding_tests_still_needs_its_own_run",
     "tests/swarm/test_imported_helper_proof.py::test_a_helper_needs_readable_source_and_a_selected_passing_importer"
   ]

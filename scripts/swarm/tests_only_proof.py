@@ -1,5 +1,4 @@
 import ast
-import base64
 import contextlib
 import io
 import itertools
@@ -241,17 +240,21 @@ def _affected(
         for path in changed
         if kinds.get(path) is True
         or kinds.get(path) is None
-        and PurePosixPath(path).name.startswith("test_")
         and path.endswith(".py")
+        and (
+            PurePosixPath(path).name.startswith("test_")
+            or path.startswith("tests/")
+            and PurePosixPath(path).name != "conftest.py"
+        )
     }
+    helpers = {path for path in changed if kinds.get(path) is False}
+    tests.update({path: {path} for path in helpers})
     support = changed - tests.keys()
     if not support:
         return tests
-
-    helpers = {path for path in support if kinds.get(path) is False}
     found = _record(repo, run["created_at"], read, deadline)
     if found is None:
-        return tests | {path: {path} for path in support} if support <= helpers else None
+        return None
     _, manifest = found
     units = [unit.partition("::")[0] for unit in manifest["units"]]
     for path in support:
@@ -260,9 +263,9 @@ def _affected(
             for node, entry in manifest["tests"].items()
             if path in [*entry.get("files", []), *entry.get("outside", []), *(units[index] for index in entry["units"])]
         }
-        if not consumers and path not in helpers:
+        if not consumers:
             return None
-        tests[path] = consumers or {path}
+        tests[path] = consumers
     return tests
 
 
@@ -297,6 +300,7 @@ def _executed(
     deadline: Deadline,
     missing: set[str],
     executed: set[str],
+    helpers: set[str],
 ) -> bool:
     root = f"repos/{repo}/actions"
     artifacts = _pages(f"{root}/runs/{run['id']}/artifacts", "artifacts", read)
@@ -320,6 +324,8 @@ def _executed(
         selected.update(chosen)
         counts = record["counts"]
         if not counts.get("passed") or counts.get("failed") or counts.get("error") or counts.get("errors"):
+            continue
+        if not chosen and not helpers:
             continue
         for job in jobs:
             matching = job["name"].endswith(f"tests leg {leg}") or leg == 1 and job["name"].startswith("tests-one /")
@@ -465,18 +471,30 @@ class _Sources:
         self.sha = sha
         self.deadline = deadline
         self.trees: dict[str, ast.Module | None] = {}
+        self.files: dict[str, bytes] | None = None
 
     def read(self, path: str) -> ast.Module | None:
+        if self.files is None:
+            self.files = {}
+            try:
+                data = merge_queue.READER.download(
+                    f"repos/{self.repo}/tarball/{quote(self.sha, safe='')}", deadline=self.deadline.child(30)
+                )
+                with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+                    for entry in archive:
+                        self.deadline.live()
+                        name = entry.name.partition("/")[2]
+                        if entry.isfile() and name.startswith("tests/") and name.endswith(".py"):
+                            source = archive.extractfile(entry)
+                            if source is not None:
+                                self.files[name] = source.read()
+            except (OSError, subprocess.SubprocessError, ValueError, tarfile.TarError):
+                self.files = {}
         if path not in self.trees:
             tree = None
             try:
-                data = merge_queue.READER.download(
-                    f"repos/{self.repo}/contents/{quote(path)}?ref={quote(self.sha, safe='')}",
-                    deadline=self.deadline.child(10),
-                )
-                answer = json.loads(data)
-                tree = ast.parse(base64.b64decode(answer["content"]).decode())
-            except (OSError, subprocess.SubprocessError, ValueError, UnicodeError, KeyError, TypeError, SyntaxError):
+                tree = ast.parse(self.files[path])
+            except (ValueError, KeyError, SyntaxError):
                 pass
             self.trees[path] = tree
         return self.trees[path]
@@ -493,7 +511,7 @@ class _Sources:
             or isinstance(node, ast.ClassDef)
             and node.name.startswith("Test")
             or isinstance(node, ast.alias)
-            and (node.asname or node.name).startswith(("test_", "Test"))
+            and (node.asname or node.name).startswith("test_")
             for node in ast.walk(tree)
         )
 
@@ -501,6 +519,7 @@ class _Sources:
         target = PurePosixPath(helper).with_suffix("")
         module = ".".join(target.parts[:-1] if target.name == "__init__" else target.parts)
         for path in sorted(executed):
+            self.deadline.live()
             if not path.startswith("tests/") or not path.endswith(".py") or path == helper:
                 continue
             tree = self.read(path)
@@ -522,6 +541,7 @@ class _Sources:
 def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any]) -> set[str]:
     pending = changed
     deadline = Deadline.after(90)
+    snapshots: dict[str, _Sources] = {}
 
     def bounded(path: str) -> Any:
         deadline.live()
@@ -531,14 +551,15 @@ def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any])
         for index, run in enumerate(_green_runs(repo, sha, bounded)):
             if index == 4:
                 break
-            sources = _Sources(repo, run["head_sha"], deadline)
+            sources = snapshots.setdefault(run["head_sha"], _Sources(repo, run["head_sha"], deadline))
             kinds = {path: sources.tests(path) for path in sorted(changed)}
             affected = _affected(repo, changed, run, bounded, deadline, kinds)
             if affected is None:
                 continue
             missing: set[str] = set()
             executed: set[str] = set()
-            if not affected or _executed(repo, run, affected, bounded, deadline, missing, executed):
+            helpers = {path for path, kind in kinds.items() if kind is False}
+            if not affected or _executed(repo, run, affected, bounded, deadline, missing, executed, helpers):
                 return set()
             missing = {path for path in missing if kinds.get(path) is not False or not sources.imported(path, executed)}
             if not missing:

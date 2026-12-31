@@ -518,7 +518,9 @@ def test_missing_test_proof_bounds_the_historical_run_search(
 
     monkeypatch.setattr(fresh_proof, "_read", listed)
     answer = close()
-    assert len(proof["downloads"]) <= 4
+    assert len([path for path in proof["downloads"] if "/artifacts/" in path]) <= 4
+    assert len([path for path in proof["downloads"] if "/tarball/" in path]) == 1
+    assert len(proof["downloads"]) <= 5
     assert missing in answer
 
 
