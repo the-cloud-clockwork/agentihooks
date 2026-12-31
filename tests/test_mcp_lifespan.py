@@ -189,11 +189,12 @@ async def test_ten_open_clients_that_list_again_fall_quiet_after_a_restart_and_a
     instance.add_middleware(Count())
     clients: list[Any] = []
     relisting: set[asyncio.Task[Any]] = set()
+    flood = 200
 
     def listing(position: int) -> Any:
         async def hear(message: Any) -> None:
             kind = getattr(message, "method", "").split("/")[1:2]
-            if kind and kind[0] in ("tools", "prompts", "resources"):
+            if len(relisting) < flood and kind and kind[0] in ("tools", "prompts", "resources"):
                 relisting.add(asyncio.create_task(getattr(clients[position], f"list_{kind[0]}")()))
 
         return hear
@@ -214,14 +215,11 @@ async def test_ten_open_clients_that_list_again_fall_quiet_after_a_restart_and_a
         await asyncio.sleep(1)
         settled = Counter(asked)
         await asyncio.sleep(1)
-        later = asked - settled
-        print(f"known={known} settled={dict(settled)} next second={dict(later)}")
-        for task in relisting:
-            task.cancel()
         await asyncio.gather(*relisting, return_exceptions=True)
-    assert bool(later) is not known
     if known:
-        assert settled == {"tools/list": 20, "prompts/list": 10, "resources/list": 10}
+        assert asked == settled == {"tools/list": 20, "prompts/list": 10, "resources/list": 10}
+    else:
+        assert len(relisting) == flood
 
 
 @pytest.mark.parametrize("contract", ["paths", "poll_delay_ms", "rust_timeout"])
