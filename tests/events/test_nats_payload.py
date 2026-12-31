@@ -124,7 +124,10 @@ def test_a_reconnecting_bus_serves_a_hub_after_the_server_closes_the_connection(
         assert opened._nc.options["max_reconnect_attempts"] == -1
         handler = mock.Mock()
         hosted = runner.HubRunner(
-            opened, registry.Registry([registry.Reactor("worker", "swarm.*.task.>", handler)]), "hub"
+            opened,
+            registry.Registry([registry.Reactor("worker", "swarm.*.task.>", handler)]),
+            "hub",
+            clock=lambda: 1000,
         )
 
         async def disconnect_and_recover() -> None:
