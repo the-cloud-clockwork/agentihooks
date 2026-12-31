@@ -18,6 +18,7 @@ def stale_pointer(inbox: InboxStore, item: Item, address: str) -> None:
     inbox.redis.sadd(inbox.key("indexed"), address)
 
 
+@pytest.mark.feature("unread-closed-counts")
 def test_pending_readers_exclude_closed_and_wrong_address_pointers() -> None:
     inbox = InboxStore(StoreDouble())
     closed = inbox.send(SENDER, READER, "settled work")
@@ -35,6 +36,7 @@ def test_pending_readers_exclude_closed_and_wrong_address_pointers() -> None:
 
 
 @pytest.mark.parametrize("one_pass", [tick_pass, hub_pass])
+@pytest.mark.feature("unread-closed-counts")
 def test_closed_pointers_do_not_inflate_notices_or_suppress_real_alerts(one_pass: Pass) -> None:
     inbox = InboxStore(StoreDouble())
     closed = inbox.send(SENDER, READER, "settled work")
@@ -53,6 +55,7 @@ def test_closed_pointers_do_not_inflate_notices_or_suppress_real_alerts(one_pass
 
 
 @pytest.mark.parametrize("closed", [False, True])
+@pytest.mark.feature("unread-closed-counts")
 def test_world_move_keeps_the_existing_relay_copy_and_retires_its_source(closed: bool) -> None:
     redis = StoreDouble()
     source = InboxStore(redis, world="source")
@@ -78,6 +81,7 @@ def test_world_move_keeps_the_existing_relay_copy_and_retires_its_source(closed:
     assert target.pending_items(relayed.address) == ([] if closed else [received])
 
 
+@pytest.mark.feature("unread-closed-counts")
 def test_world_move_watches_a_destination_created_during_transfer() -> None:
     redis = StoreDouble()
     source = InboxStore(redis, world="source")
@@ -99,6 +103,7 @@ def test_world_move_watches_a_destination_created_during_transfer() -> None:
     assert source.get(original.id).reason == RELAYED
 
 
+@pytest.mark.feature("unread-closed-counts")
 def test_fresh_check_detects_closed_pending_pointers() -> None:
     from scripts.feature_checks.registered import unread_closed_counts
 
