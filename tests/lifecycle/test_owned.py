@@ -3,12 +3,14 @@ from __future__ import annotations
 import importlib
 import json
 import signal
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from unittest.mock import Mock
 
 import pytest
 
+from hooks.lifecycle import owned_records
 from hooks.lifecycle.liveness import Snapshot
 from hooks.proc import Process, processes
 
@@ -427,3 +429,74 @@ def test_protected_launch_kinds_keep_live_process_and_retire_only_the_record_aft
     final = owned().sweep_owned(snapshot(proc, 2000), home, act=True, proc=proc)
     assert final["records"][0]["reason"] == "resource gone"
     assert owned().read_records(home) == []
+
+
+def switch_on(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    monkeypatch.setitem(owned().POLICIES, kind, replace(owned().POLICIES[kind], ends=True))
+
+
+@pytest.mark.feature("owned-resource-activation")
+def test_a_kind_nobody_switched_on_only_logs() -> None:
+    assert [kind for kind, policy in owned().POLICIES.items() if policy.ends] == []
+
+
+@pytest.mark.feature("owned-resource-activation")
+@pytest.mark.parametrize("kind", PROCESS_KINDS)
+def test_a_switched_on_kind_ends_a_leftover_nobody_reviewed(
+    machine: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    proc, home = machine
+    switch_on(monkeypatch, kind)
+    register(machine, kind)
+    end_owner(proc)
+    monkeypatch.setattr(owned(), "clients", lambda *_: False)
+    sent = Mock()
+    monkeypatch.setattr(owned(), "send_signal", sent)
+    owned().sweep_owned(snapshot(proc, 100), home, act=True, proc=proc)
+    assert sent.call_count == 0
+    first = owned().sweep_owned(snapshot(proc, 1000), home, act=True, proc=proc)
+    assert first["records"][0]["action"] == "term"
+    assert first["records"][0]["reason"] == "owner gone and no client"
+    owned().sweep_owned(snapshot(proc, 2000), home, act=True, proc=proc)
+    assert [call.args[1] for call in sent.call_args_list] == [signal.SIGTERM, signal.SIGKILL]
+
+
+@pytest.mark.feature("owned-resource-activation")
+@pytest.mark.parametrize("act", [True, False])
+def test_the_switch_of_one_kind_ends_no_other_and_nothing_on_a_report(
+    machine: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, act: bool
+) -> None:
+    proc, home = machine
+    switch_on(monkeypatch, "tool-server")
+    register(machine, "hook-helper" if act else "tool-server")
+    end_owner(proc)
+    monkeypatch.setattr(owned(), "clients", lambda *_: False)
+    sent = Mock()
+    monkeypatch.setattr(owned(), "send_signal", sent)
+    owned().sweep_owned(snapshot(proc, 100), home, act=act, proc=proc)
+    report = owned().sweep_owned(snapshot(proc, 1000), home, act=act, proc=proc)
+    assert report["records"][0]["action"] == "would terminate"
+    sent.assert_not_called()
+
+
+@pytest.mark.feature("owned-resource-activation")
+@pytest.mark.parametrize("guard", ["owner", "client", "unknown client", "agent", "reused", "protected"])
+def test_the_switch_passes_no_guard(machine: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, guard: str) -> None:
+    proc, home = machine
+    switch_on(monkeypatch, "tool-server")
+    context = owned_records.LaunchContext(protected=guard == "protected")
+    owned().record_process("tool-server", 101, owner_pid=102, home=home, proc=proc, now=10, context=context)
+    if guard != "owner":
+        end_owner(proc)
+    state = {"client": True, "unknown client": None}.get(guard, False)
+    monkeypatch.setattr(owned(), "clients", lambda *_: state)
+    if guard == "agent":
+        process(proc, 101, 1001, "claude")
+    if guard == "reused":
+        process(proc, 101, 5005)
+    sent = Mock()
+    monkeypatch.setattr(owned(), "send_signal", sent)
+    for now in (100, 1000, 2000):
+        report = owned().sweep_owned(snapshot(proc, now), home, act=True, proc=proc)
+        assert report["records"][0]["action"] == "keep"
+    sent.assert_not_called()
