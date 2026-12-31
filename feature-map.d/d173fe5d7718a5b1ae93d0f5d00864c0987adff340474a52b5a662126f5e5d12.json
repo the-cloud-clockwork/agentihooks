@@ -25,6 +25,7 @@
     "tests/connectors/test_host.py::test_an_explicit_withdrawal_at_any_event_ends_every_text_of_the_channel",
     "tests/connectors/test_host.py::test_the_end_of_one_text_names_it_while_the_text_of_another_event_stands",
     "tests/connectors/test_host.py::test_a_text_two_events_gave_is_sent_once_and_stands_until_both_ended_it",
+    "tests/connectors/test_host.py::test_a_text_that_comes_back_after_another_is_sent_again_and_only_then",
     "tests/connectors/test_host.py::test_a_channel_text_kept_by_an_older_install_counts_as_the_text_of_a_start"
   ],
   "rules": [
