@@ -87,7 +87,10 @@ async def snapshot(
             records.extend(claims)
             claims_by_owner: dict[tuple[str | None, str | None], dict[str, Any]] = {}
             for claim in claims:
-                claims_by_owner.setdefault((claim["key"], claim.get("owner")), claim)
+                task = claim["key"]
+                claims_by_owner.setdefault((task, claim.get("owner")), claim)
+                if former := claim.get("former"):
+                    claims_by_owner.setdefault((task, former["owner"]), former)
             for row in registry[swarm]:
                 claim = claims_by_owner.get((row.get("task"), row.get("name")))
                 if claim is not None:

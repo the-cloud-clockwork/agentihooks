@@ -10,6 +10,7 @@
     "tests/drills/test_work_compare_summary.py::test_the_compare_command_prints_that_summary_and_keeps_its_exit",
     "tests/feature_checks/test_drill_compare_names_rows.py::test_registered_check_plays_the_summary_without_external_commands",
     "tests/feature_checks/test_drill_compare_names_rows.py::test_registered_check_rejects_an_incomplete_or_leaking_summary",
-    "tests/drills/test_work_task_change_time.py::test_summary_names_an_untimed_task_with_its_second_reading"
+    "tests/drills/test_work_task_change_time.py::test_summary_names_an_untimed_task_with_its_second_reading",
+    "tests/drills/test_work_task_change_time.py::test_summary_names_the_stream_and_letters_of_untimed_dead_letters"
   ]
 }

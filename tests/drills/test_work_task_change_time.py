@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import copy
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -204,3 +205,35 @@ def test_summary_names_an_untimed_task_with_its_second_reading() -> None:
         {**task_copy()["work"][0], "second": {"state": "open", "owner": "", "generation": 1}},
         {**task_copy()["work"][0], "id": "missing", "key": "missing", "second": None},
     ]
+
+
+@pytest.mark.feature("drill-compare-summary-names-rows")
+def test_summary_names_the_stream_and_letters_of_untimed_dead_letters() -> None:
+    before = task_copy(50)
+    after = copy.deepcopy(before)
+    [stream] = after["dead"]
+    after["dead"][stream] = {"count": before["dead"][stream]["count"] + 1, "ids": ["letter"]}
+    assert summary(compare_snapshots(before, after))["untimed_rows"] == [
+        {"kind": "dead-letter", "stream": stream, "new": ["letter"]}
+    ]
+
+
+@pytest.mark.feature("drill-task-one-claim-counter")
+def test_the_former_owner_of_a_claim_keeps_its_generation_for_its_execution() -> None:
+    ledger_row = {"id": "old-task", "state": "claimed", "claimed_by": "successor", "claim_generation": 7}
+    redis = MagicMock()
+    redis.scan_iter.return_value = iter([f"{work_sources.PREFIX}:drill:claim:old-task"])
+    redis.pipeline.return_value.__enter__.return_value.execute.return_value = ["engineer", "3"]
+    redis.hgetall.return_value = {}
+    sources = {"swarms": ["drill"], "captured_ms": 1, "streams": {}, "dead": {}, "events": []}
+    execution = {"id": "run", "kind": "live-execution", "swarm": "drill", "task": "old-task", "name": "engineer"}
+    with (
+        patch.object(work_ledger, "bus_sources", new=AsyncMock(return_value=sources)),
+        patch.object(work_ledger, "state_work", return_value=([], [], {})),
+        patch.object(work_ledger, "inbox_work", return_value=[]),
+        patch.object(work_ledger, "registry_sources", new=AsyncMock(return_value={"drill": [execution]})),
+    ):
+        result = asyncio.run(work_ledger.snapshot(object(), redis, tasks={"drill": [ledger_row]}))
+    [task, run] = sorted(result["work"], key=lambda row: row["kind"], reverse=True)
+    assert (task["owner"], task["generation"]) == ("successor", 7)
+    assert run["task_generation"] == 3

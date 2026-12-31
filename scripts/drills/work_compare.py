@@ -363,7 +363,7 @@ def summary(result: Record) -> Record:
         "unproven_reasons": dict(sorted(reasons.items())),
         "lost_rows": [{key: row[key] for key in identity if key in row} for row in result["lost"]],
         "untimed_rows": [
-            {key: row[key] for key in (*identity, "second") if key in row}
+            {key: row[key] for key in (*identity, "stream", "new", "second") if key in row}
             for row in result.get("unproven", [])
             if row["reason"] == UNTIMED
         ],

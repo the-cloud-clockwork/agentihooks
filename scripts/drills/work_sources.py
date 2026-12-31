@@ -451,7 +451,11 @@ def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Recor
         state = "done" if task.get("done") else task.get("state", "claimed")
         fields = {"state": state, "owner": task.get("claimed_by", ""), "generation": task.get("claim_generation", 0)}
         claim = claims.get(key)
-        if state == "done" or (claim and key in indexed and claim["generation"] <= fields["generation"]):
+        if state == "done":
+            claim = None
+        if claim and key in indexed and claim["generation"] <= fields["generation"]:
+            if claim["owner"] != fields["owner"]:
+                fields["former"] = claim
             claim = None
         if claim:
             fields.update(claim)

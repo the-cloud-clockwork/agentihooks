@@ -7,6 +7,7 @@
   "tests": [
     "tests/drills/test_work_task_change_time.py::test_ledger_claim_wins_over_a_store_counter_that_trails_it",
     "tests/drills/test_work_task_change_time.py::test_a_claim_new_in_the_store_is_never_a_lost_task",
-    "tests/drills/test_work_task_change_time.py::test_a_ledger_generation_that_goes_back_is_still_lost"
+    "tests/drills/test_work_task_change_time.py::test_a_ledger_generation_that_goes_back_is_still_lost",
+    "tests/drills/test_work_task_change_time.py::test_the_former_owner_of_a_claim_keeps_its_generation_for_its_execution"
   ]
 }
