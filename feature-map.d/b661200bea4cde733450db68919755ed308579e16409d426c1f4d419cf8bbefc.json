@@ -2,7 +2,7 @@
   "id": "claim-waits-side-by-side",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
-  "behaviour": "A hub admission does not wait for one thing after another where nothing depends on it: the account seat check reads the hub's own open connection, the root hive's kept slots are counted beside the withdrawal and placement checks, the accounts are checked beside the count of the hive's agents with one lookup of the live masters for both harnesses, the branch heads a claim may continue from are read from GitHub from that same moment on, and the seat's notes and the copied work folder from the store, while the claim is written. Heads read ahead that miss a branch asked for are read again, and a branch read that breaks undoes the claim. The stored agent lists of the swarm are read once beside the first checks of an offer, a read that creates nothing and starts before the view of the offer is built, so the check whether the task is claimed and the later steps borrow that copy while a list is unchanged, and a read ahead that fails stops no claim.",
+  "behaviour": "A hub admission does not wait for one thing after another where nothing depends on it: the account seat check reads the hub's own open connection, the root hive's kept slots are counted beside the withdrawal and placement checks, the accounts are checked beside the count of the hive's agents with one lookup of the live masters for both harnesses, the branch heads a claim may continue from are read from GitHub from that same moment on, and the seat's notes and the copied work folder from the store, while the claim is written. Heads read ahead that miss a branch asked for are read again, and a branch read that breaks undoes the claim. The stored agent lists of the swarm are read once beside the first checks of an offer, a read that creates nothing and starts before the view of the offer is built, so the check whether the task is claimed and the later steps borrow that copy while a list is unchanged, and a read ahead that fails stops no claim. While an expert waits for a place, a claim reads the hives for it once beside its own steps, in as many requests for many hives as for few.",
   "seam": "scripts.hub.admission.Admission.admit",
   "tests": [
     "tests/hub/test_runner.py::test_a_hub_checks_the_account_seats_of_a_claim_over_its_own_open_connection",
@@ -16,6 +16,7 @@
     "tests/hub/test_admission_waits.py::test_the_branch_a_claim_continues_from_is_read_while_the_agents_of_the_hive_are_still_counted",
     "tests/hub/test_claim_one_write_nats.py::test_the_steps_of_a_claim_read_no_agent_list_whole_that_was_read_ahead",
     "tests/hub/test_claim_one_write_nats.py::test_the_check_whether_a_task_is_claimed_borrows_the_agent_lists_read_ahead",
-    "tests/hub/test_admission_waits.py::test_agent_lists_that_cannot_be_read_ahead_stop_no_claim"
+    "tests/hub/test_admission_waits.py::test_agent_lists_that_cannot_be_read_ahead_stop_no_claim",
+    "tests/hub/test_claim_one_write_nats.py::test_a_waiting_expert_costs_a_claim_no_read_for_each_hive"
   ]
 }

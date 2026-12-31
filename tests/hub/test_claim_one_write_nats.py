@@ -20,13 +20,14 @@ from scripts.hive import lane_places, pod_identity, registry
 from scripts.hub import admission
 from scripts.inbox import record_layout, records, store_calls
 from scripts.inbox.record_store import joined
-from scripts.swarm import admission_view, capacity, fencing, launch_check, offer_quota
+from scripts.swarm import admission_view, capacity, expert_lineage, fencing, launch_check, offer_quota
 from scripts.swarm import store as swarm_store
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.events.nats_server import running
 from tests.helpers.narrow_ledger import DocLedger
 from tests.hub.test_admission import SLUG, ask, claimant_only
 from tests.inbox.records_backend import opened
+from tests.swarm.test_expert_mission import GOOD
 from tests.swarm.test_readiness import doc, snapshot, task
 
 MOST_IN_A_ROW = 25
@@ -267,6 +268,50 @@ def test_the_accounts_of_a_claim_take_few_requests_however_many_swarms_and_hives
 
     assert [(row.harness, row.name, row.sessions) for row in rows[0]] == [("claude", "one", 4)]
     assert 0 < len(asked) <= MOST_FOR_ACCOUNTS, "\n".join([f"{len(asked)} requests", *asked])
+
+
+@pytest.mark.feature("claim-waits-side-by-side")
+def test_a_waiting_expert_costs_a_claim_no_read_for_each_hive(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    run, asked = records.Records._run, list[list[str]]()
+
+    def named(self: Any, call: Any) -> Any:
+        callers = [frame.name for frame in extract_stack() if "/scripts/inbox/record" not in frame.filename]
+        if "_expert_waiting" in callers:
+            asked.append(callers)
+        return run(self, call)
+
+    def scanned(hives: int) -> list[list[str]]:
+        with swarm(url, max_agents=50) as rig:
+            store, now = rig.store, int(time.time() * 1000)
+            monkeypatch.setattr(swarm_store, "connect", lambda environ=None: store)
+            slot = {"harness": "claude", "account": "one", "kind": "subscription", "cap": 5}
+            for hive in (f"hive-{number}" for number in range(hives)):
+                registry.update(store.redis, hive, ["max-agents=8"])
+                registry.beat(store.redis, hive, {"heartbeat_at": now, "slots": [slot], "repos": ["/repo"]})
+                store.redis.set(f"{registry.key(hive)}:sessions", json.dumps({"claude:one": 1}))
+            expert_lineage.start(store, SLUG, GOOD, "/missions/batch.md", "high", "master@a1b2c3-0001", now)
+            hub, asides = rig.hub(), list[Future[Any]]()
+            aside = hub._aside
+
+            def beside(read: Callable[[], Any]) -> Future[Any]:
+                asides.append(aside(read))
+                return asides[-1]
+
+            monkeypatch.setattr(hub, "_aside", beside)
+            asked.clear()
+            with monkeypatch.context() as patched:
+                patched.setattr(records.Records, "_run", named)
+                answer = hub.admit(SLUG, ask(hive="hive-0"))
+                assert not wait(asides, 30).not_done
+            assert answer is not None and answer["hive"] == "hive-0"
+            return [*asked]
+
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    few, many = scanned(2), scanned(8)
+
+    assert few
+    assert [callers for callers in many if "_full" in callers] == []
+    assert len(many) == len(few), "\n".join(" < ".join(reversed(callers[-6:-1])) for callers in many)
 
 
 @pytest.mark.feature("hub-claim-one-write")
