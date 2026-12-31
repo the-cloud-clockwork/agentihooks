@@ -32,6 +32,12 @@ def hook_log(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 
 @pytest.mark.feature("record-listing-command-silence")
+def test_a_pause_of_other_code_in_the_process_leaves_the_clock_of_a_read(clock: Clock) -> None:
+    asyncio.run(asyncio.sleep(0.001))
+    assert (clock.now, clock.pauses) == (0.0, [])
+
+
+@pytest.mark.feature("record-listing-command-silence")
 @pytest.mark.parametrize("seconds", [0.0, 2.0])
 def test_empty_group_emits_no_diagnostic_even_when_slow(
     clock: Clock,
