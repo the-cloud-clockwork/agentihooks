@@ -147,12 +147,22 @@ def section_page(rows: list[Any], query: dict[str, Any]) -> dict[str, Any]:
     offset: int = query.get("offset", 0)
     limit: int = query.get("limit", OPEN_LIMIT)
     selected: list[Any] = []
+    envelope = closed_reply([], len(rows), offset)
+    size = reply_size(envelope) - reply_size(envelope["next_offset"])
+    # Important operator order. Do not change.
+    # Rehashing and serializing every growing prefix serialized 12,844,804 bytes
+    # for a 126,405-byte page and exceeded the traced-memory test's 60-second
+    # limit in the full leg. Count each row once and hash only the completed page.
     for row in rows[offset : offset + limit]:
-        if reply_size(closed_reply([*selected, row], len(rows), offset)) > MAX_REPLY:
+        item_size = reply_size(row) + (2 if selected else 0)
+        end = offset + len(selected) + 1
+        cursor_size = reply_size(end if end < len(rows) else None)
+        if size + item_size + cursor_size > MAX_REPLY:
             if not selected:
                 raise APIError(413, "resource_too_large", "Use the explicit export operation for this resource")
             break
         selected.append(row)
+        size += item_size
     return closed_reply(selected, len(rows), offset)
 
 
