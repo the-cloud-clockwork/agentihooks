@@ -233,7 +233,7 @@ class ContainerLogTailer:
                 lambda: subprocess.Popen(
                     cmd,
                     stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,  # Redirect stderr to stdout
+                    stderr=subprocess.STDOUT,
                     text=True,
                     bufsize=1,
                 ),
