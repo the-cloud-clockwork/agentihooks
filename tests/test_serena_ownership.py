@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from hooks.serena_router.pool import BackendConfig
 from scripts import owned_launches
+
+pytestmark = pytest.mark.xdist_group("mcp-sdk")
 
 
 @pytest.mark.parametrize("project", [False, True])
@@ -15,6 +16,8 @@ from scripts import owned_launches
 def test_serena_sdk_transport_reserves_the_exact_owner_and_wraps_the_original_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, project: bool
 ) -> None:
+    from hooks.serena_router.pool import BackendConfig
+
     home = tmp_path / "registry"
     root = tmp_path / "project" if project else None
     if root is not None:
