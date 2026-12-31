@@ -99,7 +99,7 @@ def _start(
 
     def write(pipe: Any) -> Lineage:
         names = sorted(pipe.smembers(active))
-        raws = pipe.hmget(key, names) if names else []
+        raws: list[str | None] = pipe.hmget(key, names) if names else []
         places = [row.id for raw in raws if raw and (row := _read(raw)).state == RUNNING]
         if len(places) >= policy.cap:
             raise SwarmError(
@@ -243,14 +243,6 @@ def waiting(store: Any, slug: str, agents: Iterable[Any]) -> list[Lineage]:
     waits on the reap, waits for the successor the expert seats step places."""
     live = {agent.task for agent in agents if agent.lane == expert_launch.LANE and agent.state not in TERMINAL_STATES}
     return [lineage for lineage in running(store, slug) if lineage.id not in live]
-
-
-def room_held(store: Any, slug: str, name: str, hive: str, now: int) -> bool:
-    """Whether the hive still keeps room for the next expert of the lineage. The first call starts the hold, which
-    ends after HOLD_MS; OPEN_MS later the hive may hold again. Each expert of the lineage has its own hold."""
-    key = _hold_key(store, slug, name, hive)
-    store.redis.set(key, now, nx=True, px=HOLD_MS + OPEN_MS)
-    return now - int(store.redis.get(key) or now) < HOLD_MS
 
 
 def hold_runs(store: Any, slug: str, name: str, hive: str, now: int) -> bool:

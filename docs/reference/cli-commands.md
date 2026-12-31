@@ -480,7 +480,7 @@ problem and opens a lineage atomically within `AGENTIHOOKS_EXPERT_AGENT_CAP`
 (default two). `AGENTIHOOKS_EXPERT_EFFORT_MAX` is its default effort and ceiling
 (default high). `max` is refused; stored higher efforts are clamped on launch,
 resume and handover. `expert status` prints cap, places taken and effort limit
-with each value's source; JSON lineage records include `policy`.
+with each value's source; JSON returns `policy` beside the `lineages` list, including when that list is empty.
 
 The occupying expert ends with `expert complete <proof file>` on accepted
 mission proof or `expert cannot --note "<report>"` when it cannot go on. The

@@ -135,22 +135,21 @@ def test_a_workstation_wait_leaves_remote_hub_workers_free(
     _measured(rig, "48", 1)
     answer = rig.admitter.admit(SLUG, ask())
     assert answer is not None
-    assert ("held" not in answer) is marked
-    assert expert_lineage.hold_runs(rig.store, SLUG, lineage, "hive-a", rig.admitter.clock()) is not marked
-    assert rig.admitter._expert_rooms_kept().get("hive-a", 0) == int(not marked)
+    assert "held" not in answer
+    assert not expert_lineage.hold_runs(rig.store, SLUG, lineage, "hive-a", rig.admitter.clock())
+    assert rig.admitter._expert_rooms_kept().get("hive-a", 0) == 0
 
 
 @pytest.mark.feature("expert-workstation-lineage")
-def test_a_new_workstation_mark_releases_an_existing_remote_hive_hold(
+def test_workstation_affinity_changes_preserve_worker_room_with_a_stale_mark(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     lineage = _lineage_running(rig, monkeypatch, SLUG, "")
     _measured(rig, "2", 1)
-    answer = rig.admitter.admit(SLUG, ask())
-    assert answer is not None and "held" in answer
+    assert rig.admitter._full("hive-a", 0) == ""
     registry.beat(rig.store.redis, "hive-a", {registry.EXPERT_ROOM: {"count": 1, "at": registry.wall_ms()}})
     before = lanes.HiveCount(rig.store, "hive-a").left(None)
-    assert before is not None and before.other == 0
+    assert before is not None and before.other == 1
     mark(rig.store, SLUG, lineage)
     after = lanes.HiveCount(rig.store, "hive-a").left(None)
     assert after is not None and after.other == 1
@@ -257,8 +256,8 @@ def test_a_named_wait_holds_no_other_hives_worker_room(
     _measured(rig, "48", 1)
     answer = rig.admitter.admit(SLUG, ask())
     assert answer is not None
-    assert ("held" in answer) is (target == "hive-a")
-    assert expert_lineage.hold_runs(rig.store, SLUG, lineage, "hive-a", rig.admitter.clock()) is (target == "hive-a")
+    assert "held" not in answer
+    assert not expert_lineage.hold_runs(rig.store, SLUG, lineage, "hive-a", rig.admitter.clock())
 
 
 @pytest.mark.parametrize("target", ["remote", "other"])
@@ -310,7 +309,7 @@ def test_a_late_old_affinity_check_keeps_a_newer_members_wait(store: RedisStore)
     old = seat_priority.Request("old-expert", "expert", hive="other", owner="lineage")
     room = seat_priority.Room("hive:remote", 1, 0)
     assert not seat_priority.check(store.redis, old, room).allowed
-    assert not seat_priority.check(store.redis, seat_priority.Request("worker", "eng"), room).allowed
+    assert seat_priority.check(store.redis, seat_priority.Request("worker", "eng"), room).allowed
 
 
 @pytest.mark.feature("expert-workstation-lineage")

@@ -244,7 +244,7 @@ def test_a_root_hive_with_no_record_gets_none_from_the_count(hives: Any, capsys:
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
-def test_a_hive_keeps_its_last_slot_for_a_waiting_expert_past_the_old_hold_limit(
+def test_a_waiting_expert_leaves_the_last_worker_slot_available_past_the_old_hold_limit(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=2, hive_b=5)
@@ -269,7 +269,7 @@ def _refusals(capsys: pytest.CaptureFixture[str]) -> int:
     return len(re.findall("refused: room for .* kept for expert lineages", capsys.readouterr().err))
 
 
-def _held_once(found: Hives, capsys: pytest.CaptureFixture[str], cap: str = "48") -> None:
+def _legacy_expert_mark(found: Hives, capsys: pytest.CaptureFixture[str], cap: str = "48") -> None:
     _measured(found.rig, cap, 1)
     registry.keep_slots(found.rig.redis, "hive-a", 1, found.wall, registry.EXPERT_ROOM)
     found.offer(PLAIN)
@@ -280,12 +280,12 @@ def _held_once(found: Hives, capsys: pytest.CaptureFixture[str], cap: str = "48"
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
 @pytest.mark.parametrize("cap", ["48", "auto"])
-def test_hives_leave_worker_offers_while_an_expert_waits_even_when_another_hive_has_room(
+def test_a_waiting_expert_does_not_stop_a_hive_from_taking_its_worker_offer(
     hives: Any, capsys: pytest.CaptureFixture[str], cap: str
 ) -> None:
     found = hives(hive_a=48, hive_b=5)
     _expert_waits(found)
-    _held_once(found, capsys, cap)
+    _legacy_expert_mark(found, capsys, cap)
 
     assert found.run("hive-a") == ["started"]
     assert _refusals(capsys) == 0
@@ -293,12 +293,12 @@ def test_hives_leave_worker_offers_while_an_expert_waits_even_when_another_hive_
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_a_hive_leaves_offers_while_the_hub_counts_room_beside_the_waiting_expert(
+def test_the_hub_clears_legacy_expert_room_while_workers_take_offers(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=48)
     _expert_waits(found)
-    _held_once(found, capsys)
+    _legacy_expert_mark(found, capsys)
     _measured(found.rig, "48", 2)
 
     found.rig.admitter.count_waiting()
@@ -308,13 +308,13 @@ def test_a_hive_leaves_offers_while_the_hub_counts_room_beside_the_waiting_exper
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_the_hub_keeps_the_mark_of_the_expert_room_fresh_past_the_old_hold_limit(
+def test_the_hub_keeps_worker_room_available_past_the_old_hold_limit(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=48)
     _expert_waits(found)
     ends = found.wall + expert_lineage.HOLD_MS
-    _held_once(found, capsys)
+    _legacy_expert_mark(found, capsys)
     while found.wall + registry.KEPT_SLOTS_MS // 2 < ends:
         found.wall += registry.KEPT_SLOTS_MS // 2
         registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
@@ -342,12 +342,10 @@ def test_the_count_of_the_expert_room_starts_no_hold(hives: Any, capsys: pytest.
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_a_hive_keeps_the_qualified_last_place_after_the_marker_ages(
-    hives: Any, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_legacy_expert_marker_never_excludes_a_worker(hives: Any, capsys: pytest.CaptureFixture[str]) -> None:
     found = hives(hive_a=48)
     _expert_waits(found)
-    _held_once(found, capsys)
+    _legacy_expert_mark(found, capsys)
 
     found.wall += registry.KEPT_SLOTS_MS - 1
     assert found.rig.admitter._full("hive-a", 0) == ""
@@ -359,12 +357,12 @@ def test_a_hive_keeps_the_qualified_last_place_after_the_marker_ages(
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_a_hive_takes_offers_again_as_soon_as_the_expert_is_seated(
+def test_worker_admission_stays_open_before_and_after_the_expert_is_seated(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=48)
     lineage = _expert_waits(found)
-    _held_once(found, capsys)
+    _legacy_expert_mark(found, capsys)
     assert found.rig.admitter._full("hive-a", 0) == ""
     assert _refusals(capsys) == 0
     name = found.rig.store.next_name(SLUG, "expert")
@@ -375,7 +373,7 @@ def test_a_hive_takes_offers_again_as_soon_as_the_expert_is_seated(
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_expert_room_that_cannot_be_recorded_says_so_and_the_hub_still_refuses(
+def test_a_failed_legacy_expert_mark_clear_does_not_refuse_a_worker(
     hives: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=48)

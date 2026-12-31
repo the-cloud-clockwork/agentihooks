@@ -55,7 +55,6 @@ SWARM_TURN_S, SWARM_WAIT_S = 30, 5  # pragma: no mutate
 SWARM_BUSY = "another admission for the swarm is in progress"
 SWARM_LAPSED = "the swarm's admission lock lapsed before the agent was recorded, claim undone"
 ACCOUNT_HOLD = "no permitted harness has a free account seat"
-ROOM_FOR = "room for"
 NO_HARNESS = "the lane agent, required harness and profile permit no harness"
 REFUSAL_HELD = "a spawn on the asking hive refused this task"
 HOLD_MS = 24 * 60 * 60 * 1000

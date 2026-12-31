@@ -1,11 +1,3 @@
-"""The launch an expert seat is held to: Claude Code on the Fable model at effort xhigh or high.
-
-An expert lineage runs one harness and one model whatever the swarm, a lane setting, a saved handoff launch or a
-recorded session says. Its effort is the lineage's own: xhigh unless its start asked for high. A start asking for max
-is refused; a stored record still holding max, from before this held, comes back as xhigh wherever it is read. No
-lane, the expert lane included, ever runs at max.
-"""
-
 import os
 import sys
 from collections.abc import Mapping

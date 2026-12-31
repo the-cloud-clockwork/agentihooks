@@ -1,3 +1,3 @@
-from scripts.feature_checks.expert_policy import check
+from scripts.feature_checks import expert_policy
 
-__all__ = ["check"]
+check = expert_policy.check

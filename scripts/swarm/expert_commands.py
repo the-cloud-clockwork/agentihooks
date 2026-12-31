@@ -167,14 +167,13 @@ def cmd_status(store: Any, args: argparse.Namespace) -> None:
         seats = [
             {
                 **asdict(row),
-                "policy": policy,
                 "occupant": occupant(agents, row.id),
                 "launch_failure": failed.get(row.id, {}),
                 "launch_wait": waits.get(row.id, {}),
             }
             for row in rows
         ]
-        print(json.dumps(seats))
+        print(json.dumps({"policy": policy, "lineages": seats}))
         return
     print(
         f"expert cap {policy['cap']} ({policy['cap_source']}), places taken {policy['places_taken']}, "

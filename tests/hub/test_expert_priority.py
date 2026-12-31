@@ -14,7 +14,7 @@ from tests.swarm.test_expert_seat import Placing
 @pytest.mark.parametrize("lane", ["eng", "ci", "plan"])
 @pytest.mark.parametrize("cap", ["48", "auto"])
 @pytest.mark.parametrize("room", [1, 13, 26])
-def test_workers_leave_rising_room_for_the_expert_until_the_expert_seat_pass(
+def test_workers_and_experts_both_launch_when_waiting_experts_reserve_no_room(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, lane: str, cap: str, room: int
 ) -> None:
     lineage = _lineage_running(rig, monkeypatch, SLUG, "")
@@ -39,7 +39,7 @@ def test_workers_leave_rising_room_for_the_expert_until_the_expert_seat_pass(
 
 @pytest.mark.feature("hub-admission-expert-room-reserve")
 @pytest.mark.parametrize("cap", ["48", "auto"])
-def test_waiting_expert_priority_outlives_readings_and_old_hold_periods_until_the_lineage_ends(
+def test_waiting_experts_reserve_no_worker_room_across_old_hold_periods(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, cap: str
 ) -> None:
     lineage = _lineage_running(rig, monkeypatch, SLUG, "")

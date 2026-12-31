@@ -65,7 +65,7 @@ def test_an_expert_without_an_account_keeps_no_room_on_any_hive(
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_an_eligible_expert_keeps_one_hive_until_seated(hives: Callable[..., Any]) -> None:
+def test_an_eligible_expert_reserves_no_hive_room_before_or_after_seating(hives: Callable[..., Any]) -> None:
     found = hives(hive_a=48, hive_b=48, root=48)
     lineage = _expert_waits(found)
     found.rig.admitter.count_waiting()
@@ -94,7 +94,7 @@ def test_an_eligible_expert_keeps_one_hive_until_seated(hives: Callable[..., Any
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_account_loss_clears_an_existing_expert_hold(
+def test_account_changes_leave_waiting_expert_worker_room_available(
     hives: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     found = hives(hive_a=2)
@@ -110,7 +110,7 @@ def test_account_loss_clears_an_existing_expert_hold(
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_a_hive_reports_an_expert_room_hold_once_per_change(
+def test_legacy_expert_marks_are_cleared_without_refusing_workers(
     hives: Callable[..., Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=1)
@@ -127,7 +127,7 @@ def test_a_hive_reports_an_expert_room_hold_once_per_change(
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
 @pytest.mark.parametrize("incompatible", ["stale", "repository"])
-def test_only_a_compatible_hive_keeps_the_waiting_experts_room(hives: Callable[..., Any], incompatible: str) -> None:
+def test_waiting_expert_compatibility_reserves_no_worker_room(hives: Callable[..., Any], incompatible: str) -> None:
     found = hives(hive_a=48, hive_b=48)
     changed = {"heartbeat_at": 0} if incompatible == "stale" else {"repos": ["/another-repo"]}
     registry.beat(found.rig.redis, "hive-a", changed)
@@ -141,7 +141,7 @@ def test_only_a_compatible_hive_keeps_the_waiting_experts_room(hives: Callable[.
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
 @pytest.mark.parametrize("login_open", [True, False])
-def test_a_stored_login_experts_room_follows_its_login_and_not_the_pool(
+def test_a_waiting_stored_login_expert_reserves_no_worker_room(
     hives: Callable[..., Any], monkeypatch: pytest.MonkeyPatch, login_open: bool
 ) -> None:
     from tests.hive.test_seat_class_placement import MARK
@@ -169,7 +169,7 @@ def test_a_stored_login_experts_room_follows_its_login_and_not_the_pool(
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
 @pytest.mark.parametrize("waiting", [1, 2])
-def test_spare_hive_room_keeps_one_reservation_per_waiting_expert(hives: Callable[..., Any], waiting: int) -> None:
+def test_each_worker_can_use_spare_hive_room_while_experts_wait(hives: Callable[..., Any], waiting: int) -> None:
     found = hives(hive_a=4)
     found.rig.store.update(SLUG, max_eng=4)
     for _ in range(waiting):

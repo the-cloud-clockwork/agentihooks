@@ -340,25 +340,12 @@ def test_a_launch_that_succeeds_drops_the_failure_kept_before_it(store: RedisSto
 
 
 @pytest.mark.feature("hub-admission-expert-room-reserve")
-def test_the_room_hold_of_a_lineage_ends_after_its_limit_on_each_hive_and_starts_fresh_for_its_next_expert(
-    store: RedisStore,
-) -> None:
-    started(store)
-    limit = expert_lineage.HOLD_MS
-
-    def held(hive: str, now: int) -> bool:
-        return expert_lineage.room_held(store, "sw", "expert-1", hive, now)
-
-    assert held("hive-a", 1_000)
-    assert held("hive-a", 1_000 + limit - 1)
-    assert not held("hive-a", 1_000 + limit)
-    assert held("hive-b", 1_000 + limit)
-    [first] = [key for key in store.redis.keys("*expert-room-holds*") if key.endswith("hive-a")]
-    assert limit < store.redis.pttl(first) <= limit + expert_lineage.OPEN_MS
-    store.redis.delete(first)
-    assert held("hive-a", 1_000 + limit + expert_lineage.OPEN_MS)
-    expert_lineage.launched(store, "sw", "expert-1")
-    assert held("hive-a", 1_000 + 3 * limit)
+def test_a_waiting_lineage_and_its_successor_write_no_worker_room_hold(store: RedisStore) -> None:
+    lineage = started(store)
+    assert expert_lineage.waiting(store, "sw", []) == [lineage]
+    expert_lineage.launched(store, "sw", lineage.id)
+    assert expert_lineage.waiting(store, "sw", []) == [lineage]
+    assert store.redis.keys("*expert-room-holds*") == []
 
 
 @pytest.mark.feature("expert-launch-wait-reason")

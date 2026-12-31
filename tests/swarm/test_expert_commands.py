@@ -198,6 +198,7 @@ def test_status_as_json_carries_each_running_record_and_its_occupant(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
     first, second = started(store, at=1), started(store, at=2)
+    seated(store, EXPERT, "expert-2")
     policy = {
         "cap": 100,
         "effort_max": "xhigh",
@@ -205,25 +206,28 @@ def test_status_as_json_carries_each_running_record_and_its_occupant(
         "effort_source": "AGENTIHOOKS_EXPERT_EFFORT_MAX",
         "places_taken": 2,
     }
-    seated(store, EXPERT, "expert-2")
     assert run("sw", "expert", "status", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == [
-        {**asdict(first), "policy": policy, "occupant": "", "launch_failure": {}, "launch_wait": {}},
-        {**asdict(second), "policy": policy, "occupant": EXPERT, "launch_failure": {}, "launch_wait": {}},
-    ]
+    assert json.loads(capsys.readouterr().out) == {
+        "policy": policy,
+        "lineages": [
+            {**asdict(first), "occupant": "", "launch_failure": {}, "launch_wait": {}},
+            {**asdict(second), "occupant": EXPERT, "launch_failure": {}, "launch_wait": {}},
+        ],
+    }
     assert run("sw", "expert", "status", "expert-1", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == [
-        {**asdict(first), "policy": policy, "occupant": "", "launch_failure": {}, "launch_wait": {}}
+    assert json.loads(capsys.readouterr().out)["lineages"] == [
+        {**asdict(first), "occupant": "", "launch_failure": {}, "launch_wait": {}}
     ]
     ended = expert_lineage.stop(store, "sw", "expert-1", MASTER, "superseded", 3)
     policy["places_taken"] = 1
     assert run("sw", "expert", "status", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == [
-        {**asdict(second), "policy": policy, "occupant": EXPERT, "launch_failure": {}, "launch_wait": {}}
-    ]
+    assert json.loads(capsys.readouterr().out) == {
+        "policy": policy,
+        "lineages": [{**asdict(second), "occupant": EXPERT, "launch_failure": {}, "launch_wait": {}}],
+    }
     assert run("sw", "expert", "status", "expert-1", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == [
-        {**asdict(ended), "policy": policy, "occupant": "", "launch_failure": {}, "launch_wait": {}}
+    assert json.loads(capsys.readouterr().out)["lineages"] == [
+        {**asdict(ended), "occupant": "", "launch_failure": {}, "launch_wait": {}}
     ]
 
 
@@ -243,7 +247,7 @@ def test_status_names_the_last_failed_launch_while_the_seat_is_empty_and_carries
     assert run("sw", "expert", "status", "expert-1") == 0
     assert capsys.readouterr().out.endswith(f"; last launch as {EXPERT} failed: herdr refused the pane: exit 3)\n")
     assert run("sw", "expert", "status", "--json") == 0
-    [row] = json.loads(capsys.readouterr().out)
+    [row] = json.loads(capsys.readouterr().out)["lineages"]
     assert (row["launch_failure"], row["occupant"]) == (failure, "")
     seated(store, SECOND_EXPERT, "expert-1")
     assert run("sw", "expert", "status") == 0
@@ -252,13 +256,13 @@ def test_status_names_the_last_failed_launch_while_the_seat_is_empty_and_carries
     )
     expert_lineage.launch_recovered(store, "sw", "expert-1")
     assert run("sw", "expert", "status", "--json") == 0
-    [row] = json.loads(capsys.readouterr().out)
+    [row] = json.loads(capsys.readouterr().out)["lineages"]
     assert (row["launch_failure"], row["occupant"]) == ({}, SECOND_EXPERT)
     store.drop_agent("sw", SECOND_EXPERT)
     expert_lineage.launch_failed(store, "sw", "expert-1", SECOND_EXPERT, "herdr down", 8)
     expert_lineage.stop(store, "sw", "expert-1", MASTER, "superseded", 9)
     assert run("sw", "expert", "status", "expert-1", "--json") == 0
-    [row] = json.loads(capsys.readouterr().out)
+    [row] = json.loads(capsys.readouterr().out)["lineages"]
     assert (row["state"], row["launch_failure"]) == ("stopped", {})
     assert run("sw", "expert", "status", "expert-1") == 0
     assert capsys.readouterr().out.split("\n", 1)[1] == (
@@ -280,7 +284,7 @@ def test_status_names_what_a_lineage_waits_for_while_its_seat_is_empty_and_carri
         f"(started by {MASTER}; last launch as {EXPERT} failed: herdr down; waits: {reason})\n"
     )
     assert run("sw", "expert", "status", "--json") == 0
-    [row] = json.loads(capsys.readouterr().out)
+    [row] = json.loads(capsys.readouterr().out)["lineages"]
     assert row["launch_wait"] == {"at": 8, "reason": reason}
     seated(store, SECOND_EXPERT, "expert-1")
     assert run("sw", "expert", "status") == 0

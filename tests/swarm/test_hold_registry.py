@@ -400,7 +400,7 @@ def test_direct_class_order_survives_generic_hold_retirement(rig: SimpleNamespac
     ready.set_result({})
     held = rig.admitter._swarm_priority(SLUG, seat_priority.Request("worker", "eng"), ready, "t1")
 
-    assert "waiting expert" in held
+    assert held == ""
     store.redis.hset(store.key(SLUG, "config"), "max_agents", "2")
     assert rig.admitter._swarm_priority(SLUG, seat_priority.Request("worker", "eng"), ready, "t1") == ""
 

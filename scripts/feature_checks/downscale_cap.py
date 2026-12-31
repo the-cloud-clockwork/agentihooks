@@ -76,6 +76,4 @@ def holds() -> bool:
         return False
     expert = seat_priority.Request(f"{slug}/{naming.seat_label('expert', 2)}", "expert")
     seat_priority.remember(store.redis, f"swarm:{slug}", expert, "waiting for room")
-    return "waiting expert" in held("eng", "older") and not swarm_priority.hold(
-        store, slug, expert, now_ms, dry_run=True
-    )
+    return not held("eng", "older") and not swarm_priority.hold(store, slug, expert, now_ms, dry_run=True)

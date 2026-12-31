@@ -18,7 +18,7 @@ def policy() -> SimpleNamespace:
     [("master", "expert"), ("master", "slave"), ("expert", "slave"), ("expert", "eng"), ("slave", "eng")],
 )
 @pytest.mark.feature("seat-priority-hive-order")
-def test_a_waiting_higher_class_keeps_the_hive_place(higher: str, lower: str) -> None:
+def test_waiting_master_and_slave_priority_keeps_the_expert_reservation_exception(higher: str, lower: str) -> None:
     p = policy()
     waiting = p.Wait(p.Request("first", higher), 10, "no free place")
     room = p.Room("hive:one", 3, 2, waits=(waiting,))
@@ -39,7 +39,7 @@ def test_priority_never_opens_a_place_past_the_operator_cap(lane: str) -> None:
 
 @pytest.mark.feature("seat-priority-hive-order")
 @pytest.mark.parametrize("higher", ["master", "expert"])
-def test_a_workstation_slave_still_waits_for_a_higher_class(higher: str) -> None:
+def test_a_workstation_slave_waits_for_a_master_and_not_a_waiting_expert(higher: str) -> None:
     p = policy()
     waiting = p.Wait(p.Request("first", higher), 10, "no free place")
     found = p.decide(p.Request("slave", "slave"), p.Room("hive:root", 2, 2, waits=(waiting,)))

@@ -1,5 +1,6 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Lock, get_ident
 from types import SimpleNamespace
 
 import pytest
@@ -73,6 +74,19 @@ def test_third_start_names_both_places_and_writes_nothing(store: RedisStore) -> 
 @pytest.mark.feature("expert-cap-and-effort-by-variable")
 def test_two_simultaneous_starts_take_only_one_last_place(store: RedisStore) -> None:
     started(store, effort="high")
+    together, guard = Barrier(2), Lock()
+    joined: set[int] = set()
+    sequence = store.key("sw", expert_lineage.SEQUENCE)
+
+    def pause(*command: object) -> None:
+        if command[:2] != ("GET", sequence):
+            return
+        identity = get_ident()
+        with guard:
+            first = identity not in joined
+            joined.add(identity)
+        if first:
+            together.wait(timeout=10)
 
     def attempt(number: int) -> str:
         try:
@@ -80,8 +94,13 @@ def test_two_simultaneous_starts_take_only_one_last_place(store: RedisStore) -> 
         except SwarmError:
             return "refused"
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(attempt, (2, 3)))
+    store.redis.server.on_command = pause
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(attempt, (2, 3)))
+    finally:
+        store.redis.server.on_command = None
+    assert len(joined) == 2
     assert results.count("refused") == 1
     assert len(expert_lineage.running(store, "sw")) == 2
 
@@ -161,6 +180,23 @@ def test_status_names_effective_values_places_and_sources(
     assert "expert cap 2 (default)" in shown
     assert "places taken 1" in shown
     assert "effort limit high (default)" in shown
+
+
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
+def test_empty_json_status_still_exposes_policy_and_zero_occupancy(
+    store: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run("sw", "expert", "status", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "policy": {
+            "cap": 2,
+            "effort_max": "high",
+            "cap_source": "default",
+            "effort_source": "default",
+            "places_taken": 0,
+        },
+        "lineages": [],
+    }
 
 
 @pytest.mark.feature("expert-cap-and-effort-by-variable")
