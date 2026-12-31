@@ -25,5 +25,4 @@ def once() -> bool:
     with patch.object(memory_trace, "note"):
         found = kept(objects, {"commit": "a", "tests": {test: {} for test in TESTS}}, FOLDER)
     first, second = (found["tests"][test]["outside"] for test in TESTS)
-    groups: dict[str, Any] = getattr(kept, "groups", {})
-    return first == OUTSIDE and first is second and len(groups.get(FOLDER, ())) == 1
+    return first == OUTSIDE and first is second and len(kept.groups[FOLDER]) == 1
