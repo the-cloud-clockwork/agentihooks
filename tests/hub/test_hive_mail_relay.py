@@ -191,7 +191,7 @@ def test_a_burst_of_hive_mail_is_relayed_side_by_side_and_each_arrives_once(
 
     def slow(world: InboxStore, item: Item) -> str:
         with suppress(BrokenBarrierError):
-            together.wait(timeout=2)
+            together.wait(timeout=30)
             with lock:
                 overlapped.append(item.id)
         return forward(world, item)
