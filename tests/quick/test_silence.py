@@ -275,6 +275,118 @@ def test_the_five_minute_check_replaces_the_silent_member_through_the_forced_rel
 
 
 @pytest.mark.feature("quick-silent-member-replaced")
+def test_a_replacement_whose_successor_did_not_start_says_so_with_the_command_and_owes_it(folder: Path) -> None:
+    room.post(folder, "master", "eng-1", "report your plan", int(NOW))
+    owed = paths.seat_dir(folder, "eng-1") / "successor.owed"
+    late = NOW + 2 * HOUR
+    assert silence.replace(folder, _engineer(folder), Panes(), late, lambda quick, seat: "pane-busy") == (
+        "replaced-pane-busy"
+    )
+    assert [line["text"] for line in room.unread(folder, "master")] == [
+        "eng-1 gave no response for 120 minutes while a room message waits for it, its last sign of life 120 "
+        "minutes ago. Code ended it and wrote its handoff, but no successor started in its pane: pane-busy. The five "
+        "minute check starts it once its pane is a bare shell; to start it now run: "
+        f"agentihooks quick relaunch eng-1 --folder {folder} --force"
+    ]
+    assert float(owed.read_text()) == late
+    silence.keep(folder, "eng-1", "typed", late + HOUR)
+    room.post(folder, "master", "eng-1", "report again", int(late + HOUR))
+    assert silence.replace(folder, _engineer(folder), Panes(), late + 3 * HOUR, lambda quick, seat: "started") == (
+        "replaced-started"
+    )
+    assert not owed.exists()
+
+
+@pytest.mark.feature("quick-silent-member-replaced")
+def test_the_five_minute_check_starts_the_successor_a_failed_replacement_owes(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.quick import completion, launch
+
+    calls: list[tuple[str, str, float]] = []
+    tracked: list[tuple[str, str]] = []
+    outcomes = ["failed-2", "started"]
+
+    def force(quick: Path, seat: str, environ: Any, **kept: Any) -> str:
+        registry.set_state(quick, seat, registry.PENDING)
+        return "pane-busy"
+
+    def relaunch(quick: Path, seat: str, environ: Any, *, bare: Any, wait_s: float) -> str:
+        calls.append((str(quick), seat, wait_s))
+        outcome = outcomes.pop(0)
+        if outcome == "started":
+            registry.set_state(quick, seat, registry.READY)
+        return outcome
+
+    monkeypatch.setattr(launch, "force", force)
+    monkeypatch.setattr(launch, "relaunch", relaunch)
+    monkeypatch.setattr(completion, "start", lambda quick, environ, at: "")
+    monkeypatch.setattr(tick, "_track", lambda quick, seat, outcome, base, herdr: tracked.append((seat, outcome)))
+    room.post(folder, "master", "eng-1", "report your plan", int(NOW))
+    owed = paths.seat_dir(folder, "eng-1") / "successor.owed"
+    late = NOW + 2 * HOUR
+    environ = dict(os.environ)
+
+    def rows(panes: Panes, at: float) -> list[str]:
+        return [row["outcome"] for row in tick.checks(environ, panes, at) if row["seat"] == "eng-1"]
+
+    assert rows(Panes(), late) == ["replaced-pane-busy"]
+    assert owed.exists() and calls == []
+    assert rows(Panes(state="done"), late + 300) == []
+    assert rows(Panes(state="done", shell=None), late + 400) == []
+    assert calls == []
+    dead = Panes(state="done", shell=True)
+    assert rows(dead, late + 600) == ["successor-failed-2"]
+    assert owed.exists()
+    room.unread(folder, "master")
+    assert rows(dead, late + 900) == ["successor-started"]
+    assert calls == [(str(folder), "eng-1", 0.0), (str(folder), "eng-1", 0.0)]
+    assert tracked == [("eng-1", "pane-busy"), ("eng-1", "failed-2"), ("eng-1", "started")]
+    assert not owed.exists()
+    assert [line["text"] for line in room.unread(folder, "master")] == [
+        "eng-1 has its successor now: the five minute check started it in its pane from its handoff."
+    ]
+    assert rows(dead, late + 1200) == [] and len(calls) == 2
+
+
+@pytest.mark.feature("quick-silent-member-replaced")
+def test_the_check_starts_no_owed_successor_for_a_seat_that_failed_twice_the_same_way(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.quick import completion, launch, recovery
+
+    calls: list[str] = []
+    monkeypatch.setattr(launch, "relaunch", lambda quick, seat, environ, **kept: calls.append(seat) or "started")
+    monkeypatch.setattr(completion, "start", lambda quick, environ, at: "")
+    registry.set_state(folder, "eng-1", registry.PENDING)
+    (paths.seat_dir(folder, "eng-1") / "successor.owed").write_text(str(NOW))
+    recovery.bump_streak(folder, "eng-1", "same reason")
+    recovery.bump_streak(folder, "eng-1", "same reason")
+    found = tick.checks(dict(os.environ), Panes(state="done", shell=True), NOW + 600)
+    assert [row["outcome"] for row in found if row["seat"] == "eng-1"] == ["successor-blocked"]
+    assert calls == []
+
+
+@pytest.mark.feature("quick-silent-member-replaced")
+def test_only_a_pending_crew_seat_with_the_stamp_owes_a_successor(folder: Path) -> None:
+    owed = paths.seat_dir(folder, "eng-1") / "successor.owed"
+
+    def seats() -> list[str]:
+        swarm = registry.load(folder)
+        assert swarm is not None
+        return [seat.seat for seat in silence.owed(folder, swarm)]
+
+    owed.write_text(str(NOW))
+    assert seats() == [] and not owed.exists()
+    registry.set_state(folder, "eng-1", registry.PENDING)
+    assert seats() == []
+    owed.write_text(str(NOW))
+    (paths.seat_dir(folder, "master") / "successor.owed").write_text(str(NOW))
+    registry.set_state(folder, "master", registry.PENDING)
+    assert seats() == ["eng-1"] and owed.exists()
+
+
+@pytest.mark.feature("quick-silent-member-replaced")
 def test_each_firing_is_followed_by_what_code_measured_of_the_crew(
     folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -348,8 +460,9 @@ def test_the_registered_check_passes_on_this_build() -> None:
         lambda monkeypatch: monkeypatch.setattr(silence, "HOUR_S", 60),
         lambda monkeypatch: monkeypatch.setattr(silence, "_open", lambda folder, seat: {}),
         lambda monkeypatch: monkeypatch.setattr(silence, "_number", lambda path: 0.0),
+        lambda monkeypatch: monkeypatch.setattr(silence, "owed", lambda folder, swarm: []),
     ],
-    ids=["never-silent", "silent-too-soon", "busy-replaced", "replaced-again"],
+    ids=["never-silent", "silent-too-soon", "busy-replaced", "replaced-again", "owed-forgotten"],
 )
 def test_the_check_fails_once_the_hour_or_the_protection_of_a_busy_member_is_lost(
     monkeypatch: pytest.MonkeyPatch, broken: Any
