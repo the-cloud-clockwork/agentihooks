@@ -1,0 +1,16 @@
+{
+  "id": "plain-linux-runtime",
+  "origin": "https://github.com/the-cloud-clockwork/agentihooks/issues/17916",
+  "ledger_item": "t-no-windows-bridge",
+  "behaviour": "Linux including WSL launches Linux terminals and browsers with child command lookup restricted to Linux paths.",
+  "seam": "init_agent launch builder, login browser and native completion, child environment builders",
+  "tests": [
+    "tests/test_plain_linux_runtime.py::test_wsl_uses_the_linux_terminal_builder",
+    "tests/test_plain_linux_runtime.py::test_child_environment_keeps_only_linux_command_lookup",
+    "tests/test_plain_linux_runtime.py::test_browser_lookup_never_searches_a_windows_folder",
+    "tests/test_plain_linux_runtime.py::test_wsl_discovers_only_linux_chrome",
+    "tests/test_plain_linux_runtime.py::test_native_authorization_accepts_linux_code_without_a_windows_process",
+    "tests/test_plain_linux_runtime.py::test_copilot_auto_keeps_the_linux_browser",
+    "tests/test_plain_linux_runtime.py::test_package_startup_filters_drive_path_before_subprocess_lookup"
+  ]
+}
