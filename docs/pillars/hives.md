@@ -1431,6 +1431,7 @@ A reading holds:
 | `cpus`, `load5` | CPU count and the five minute load average from `/proc/loadavg`. |
 | `cpu_ticks`, `used_cpus` | The node's busy and total CPU ticks from `/proc/stat`, and the CPUs used since the previous reading; `used_cpus` needs a previous reading, so the first reading after a start carries only the ticks. A lane spoke of a hive with a pod CPU limit judges the CPUs used over the trailing minute instead, see below. |
 | `available_mb`, `total_mb` | Available and total memory from `/proc/meminfo`. |
+| `disk_free_gb`, `disk_floor_gb` | Free space on the worktree filesystem and the `WT_MIN_FREE_GB` floor. Only the Linux worktree disk is measured, including on WSL. |
 | `pod_total_mb`, `pod_available_mb` | The cgroup v2 `memory.max` limit and that limit minus current use less inactive file pages, only when the limit is set. |
 | `pod_cpus`, `pod_cpu_usec`, `pod_load` | The cgroup v2 `cpu.max` quota and usage; `pod_load` needs a previous reading under 30 seconds old, so the pod CPU limit does not apply to the first reading after a start or a gap. |
 | `agents` | The agent processes running on the machine, counted per harness, such as `{"claude": 6, "codex": 3}`. |

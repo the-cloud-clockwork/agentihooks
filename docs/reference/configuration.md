@@ -82,7 +82,7 @@ reaches over HTTP. See [MCP Transport](../hooks/mcp-transport.md).
 | `AGENTIHOOKS_LOG_MAX_MB` | `20` | Size at which `hooks.log` and `async-hooks.log` rotate. |
 | `LIFECYCLE_GC_ENABLED` | `true` | Workspace lifecycle: per-call claims, disk warning, session-triggered sweeps and the hourly `agentihooks-gc` scheduler cron. `false` removes the cron on the next install. |
 | `AGENTIHOOKS_GC_INTERVAL_MIN` | `60` | Minimum minutes between session-triggered sweeps. |
-| `AGENTIHOOKS_DISK_WARN_GB` | `100` | Free space (smaller of `$HOME` and, on WSL, `/mnt/c`) below which every tool call is warned and a sweep starts. |
+| `AGENTIHOOKS_DISK_WARN_GB` | `100` | Free space on the `$HOME` disk below which tool calls are warned and a sweep starts. |
 | `AGENTIHOOKS_LOG_BACKUPS` | `3` | Rotated copies kept per log (`.1` newest). `0` truncates instead. |
 | `LOG_TRANSCRIPT` | `true` | Auto-log conversation transcript entries on each hook event. |
 | `LOG_HOOKS_COMMANDS` | `false` | Enable verbose command output logging. |
