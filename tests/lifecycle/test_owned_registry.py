@@ -14,9 +14,7 @@ from hooks.lifecycle import run
 from hooks.lifecycle.liveness import Snapshot
 from scripts import owned_exec, owned_launches, platform_compat
 
-pytestmark = pytest.mark.feature("owned-resource-provenance")
-
-
+@pytest.mark.feature("owned-resource-provenance")
 def test_default_registry_ignores_disposable_configuration_and_private_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -30,6 +28,7 @@ def test_default_registry_ignores_disposable_configuration_and_private_home(
     assert owned_launches.state_home() == account / ".agentihooks"
 
 
+@pytest.mark.feature("owned-resource-provenance")
 def test_explicit_registry_root_survives_configuration_and_home_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -41,12 +40,14 @@ def test_explicit_registry_root_survives_configuration_and_home_changes(
 
 
 @pytest.mark.parametrize("value", ["", "relative-registry"])
+@pytest.mark.feature("owned-resource-provenance")
 def test_invalid_registry_override_fails_closed(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_OWNED_REGISTRY_HOME", value)
     with pytest.raises(ValueError, match="absolute"):
         owned_launches.state_home()
 
 
+@pytest.mark.feature("owned-resource-provenance")
 def test_posix_account_home_ignores_home_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import pwd
 
@@ -55,6 +56,7 @@ def test_posix_account_home_ignores_home_environment(tmp_path: Path, monkeypatch
     assert platform_compat.account_home() == tmp_path / "account"
 
 
+@pytest.mark.feature("owned-resource-provenance")
 def test_windows_account_home_uses_userprofile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "account"))
@@ -62,6 +64,7 @@ def test_windows_account_home_uses_userprofile(tmp_path: Path, monkeypatch: pyte
     assert platform_compat.account_home() == tmp_path / "account"
 
 
+@pytest.mark.feature("owned-resource-provenance")
 def test_fresh_wrapper_claims_in_the_reserved_registry_despite_private_target_configuration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -82,6 +85,7 @@ def test_fresh_wrapper_claims_in_the_reserved_registry_despite_private_target_co
 
 
 @pytest.mark.parametrize("scope_matches", [True, False])
+@pytest.mark.feature("owned-resource-provenance")
 def test_default_sweep_finds_durable_records_and_preserves_scope(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scope_matches: bool
 ) -> None:
@@ -100,6 +104,7 @@ def test_default_sweep_finds_durable_records_and_preserves_scope(
     assert owned_launches.read_records(config) == []
 
 
+@pytest.mark.feature("owned-resource-provenance")
 def test_default_sweeps_share_the_registry_lock_across_configurations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -113,6 +118,7 @@ def test_default_sweeps_share_the_registry_lock_across_configurations(
             assert run.sweep([], Snapshot("boot", 100, 100)) == {"skipped": "another sweep is running"}
 
 
+@pytest.mark.feature("owned-resource-provenance")
 def test_explicit_sweep_home_remains_isolated_from_machine_records_and_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -128,6 +134,7 @@ def test_explicit_sweep_home_remains_isolated_from_machine_records_and_lock(
     assert (isolated / "gc.lock").exists()
 
 
+@pytest.mark.feature("owned-resource-provenance")
 def test_daemon_reserves_in_the_shared_registry_before_spawn_with_private_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -151,6 +158,7 @@ def test_daemon_reserves_in_the_shared_registry_before_spawn_with_private_home(
         mcp_daemon._spawn_detached(sys.executable, "http", str(tmp_path))
 
 
+@pytest.mark.feature("owned-resource-provenance")
 def test_async_worker_and_intermediate_reserve_in_shared_registry_before_fork(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
