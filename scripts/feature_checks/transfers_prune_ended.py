@@ -18,12 +18,12 @@ def holds() -> bool:
     current = naming.build("engineer", "abcdef", 1)
     old = NOW - api.PRUNE_AFTER_MS - 1
 
-    def put(name: str, state: str = "live", stamp: int = old, successor: str = "") -> None:
+    def put(name: str, state: str = "live", stamp: int = old, successor: str = "", at: int = 0) -> None:
         row = {
             "id": name,
             "seat": f"{name}@{SWARM}",
             "task": f"task {name}",
-            "at": 1,
+            "at": at,
             "predecessor": "gone",
             "successor": successor,
             "binding": {"state": state, "at": stamp},
@@ -33,7 +33,7 @@ def holds() -> bool:
             pipe.execute()
 
     for number in range(ENDED):
-        put(f"ended{number}", "absent" if number % 2 else "live")
+        put(f"ended{number}", "absent" if number % 2 else "live", at=1)
     put("pending", "pending")
     put("recent", stamp=NOW)
     put("running", successor=current)

@@ -3,6 +3,7 @@ from unittest.mock import patch
 import pytest
 
 from scripts.handoff import transfers
+from scripts.inbox import records
 from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
@@ -20,6 +21,8 @@ def test_the_registered_check_passes_and_asks_no_live_store() -> None:
 def test_the_check_fails_on_the_batch_the_store_refused() -> None:
     with patch.object(transfers, "PRUNE_BATCH", 500):
         assert fresh_proof.CHECKS[NAME]() is False
+        with patch.object(records, "BATCH_LIMIT", 3000):
+            assert fresh_proof.CHECKS[NAME]() is True
 
 
 @pytest.mark.feature("transfers-prune-ended-check")
