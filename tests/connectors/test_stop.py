@@ -15,7 +15,7 @@ from hooks.connectors.contract import Event
 from tests.connectors.conftest import Homes, Install
 from tests.connectors.fakes import Fake
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("connector-turn-end")]
+pytestmark = pytest.mark.unit
 
 KINDS = ("lesson", "milestone", "signal", "decision")
 MESSAGE = "\n".join(f"<!-- @{kind} -->{kind} of the turn<!-- @/{kind} -->" for kind in KINDS)
@@ -54,6 +54,7 @@ def _written(folder: Path) -> dict[str, tuple[str, str]]:
     return {row["type"]: (row["content"], row["session_id"]) for row in rows}
 
 
+@pytest.mark.feature("connector-turn-end")
 def test_a_connector_that_takes_the_end_of_a_turn_gets_it_in_a_job_of_sixty_seconds(
     home: Homes, install: Install, jobs: list[dict[str, Any]]
 ) -> None:
@@ -68,6 +69,7 @@ def test_a_connector_that_takes_the_end_of_a_turn_gets_it_in_a_job_of_sixty_seco
     assert jobs == [{"timeout_sec": 60, "task_name": "connector-stop-ending"}]
 
 
+@pytest.mark.feature("connector-turn-end")
 def test_a_turn_that_left_nothing_reaches_no_connector(
     home: Homes, install: Install, jobs: list[dict[str, Any]]
 ) -> None:
@@ -77,6 +79,7 @@ def test_a_turn_that_left_nothing_reaches_no_connector(
     assert jobs == []
 
 
+@pytest.mark.feature("connector-turn-end")
 def test_a_stop_that_takes_no_event_breaks_the_contract() -> None:
     fake = Fake()
     assert contract.faults("fake", fake) == []
@@ -84,6 +87,7 @@ def test_a_stop_that_takes_no_event_breaks_the_contract() -> None:
     assert contract.faults("fake", fake) == ["stop is not a method that takes one event"]
 
 
+@pytest.mark.feature("connector-turn-end")
 def test_the_brain_keeps_the_four_markers_of_a_turn(
     home: Homes, install: Install, jobs: list[dict[str, Any]], outbox: Path
 ) -> None:
@@ -94,6 +98,7 @@ def test_the_brain_keeps_the_four_markers_of_a_turn(
     assert jobs == [{"timeout_sec": 60, "task_name": "connector-stop-brain"}]
 
 
+@pytest.mark.feature("connector-turn-end")
 def test_a_home_without_the_brain_writes_nothing(
     home: Homes, install: Install, jobs: list[dict[str, Any]], outbox: Path
 ) -> None:
@@ -104,6 +109,7 @@ def test_a_home_without_the_brain_writes_nothing(
     assert (jobs, _written(outbox)) == ([], {})
 
 
+@pytest.mark.feature("connector-turn-end")
 def test_a_brain_whose_writer_is_off_starts_no_job(
     home: Homes, install: Install, jobs: list[dict[str, Any]], outbox: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -114,6 +120,7 @@ def test_a_brain_whose_writer_is_off_starts_no_job(
     assert (jobs, _written(outbox)) == ([], {})
 
 
+@pytest.mark.feature("connector-turn-end")
 @pytest.mark.parametrize("named", [("brain",), ("agentibrain",), ("brain", "agentibrain")])
 def test_the_brain_under_either_of_its_names_writes_once(
     named: tuple[str, ...],
