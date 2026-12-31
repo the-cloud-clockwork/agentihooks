@@ -17,7 +17,7 @@ import re
 import stat
 from collections.abc import Mapping, MutableMapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 from scripts.swarm import brain_binding
@@ -168,9 +168,10 @@ def apply(environ: MutableMapping[str, str]) -> dict | None:
 
 def _receipt(text: str) -> dict[str, Any]:
     doc = json.loads(text)
-    if not isinstance(doc, dict) or "status" not in doc or not isinstance(doc.get("generation", 0), int):
+    receipt = cast("dict[str, Any]", doc) if isinstance(doc, dict) else {}
+    if "status" not in receipt or not isinstance(receipt.get("generation", 0), int):
         raise ValueError("the text is no brain receipt")
-    return doc
+    return receipt
 
 
 def remember(environ: Mapping[str, str], session: str) -> str | None:
