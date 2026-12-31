@@ -18,7 +18,8 @@ ARG VERSION=0.0.0
 RUN --mount=type=cache,target=/root/.cache/uv \
     SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS="$VERSION" uv build --wheel --no-build-isolation \
     && uv venv /opt/venv \
-    && uv pip install --python /opt/venv/bin/python --prefix /opt/package --compile-bytecode --no-deps dist/*.whl
+    && uv pip install --python /opt/venv/bin/python --prefix /opt/package --compile-bytecode --no-deps dist/*.whl \
+    && uv pip install --python /opt/venv/bin/python --prefix /opt/package --compile-bytecode --no-deps --require-hashes -r scripts/packaging/brain.lock
 
 FROM mirror.gcr.io/library/python:3.12.12-slim-bookworm AS gh
 ADD --checksum=sha256:4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_linux_amd64.tar.gz /gh.tar.gz
