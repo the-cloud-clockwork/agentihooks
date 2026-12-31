@@ -309,7 +309,11 @@ def monkeypatch(
 
 
 def _forget_brain_answers(config: ModuleType) -> None:
-    """Undoing a patch of a setting the module only answers on request leaves the old answer standing in it."""
+    """Undoing a patch of a setting the module only answers on request leaves the old answer standing in it, and a
+    connector made for one test remembers the settings it last read there."""
+    from hooks.connectors import discovery
+
+    discovery.load.cache_clear()
     for name in [name for name in vars(config) if name.startswith("BRAIN_")]:
         delattr(config, name)
 

@@ -88,7 +88,7 @@ def _brain(name: str = "agentibrain") -> Connector | None:
 def _brain_off() -> dict[str, Any]:
     from hooks import config
 
-    return {**config._BRAIN_OFF, "BRAIN_WRITER_OUTBOX": str(Path(config.AGENTIHOOKS_HOME) / "brain-outbox")}
+    return {**config.NO_BRAIN, "BRAIN_WRITER_OUTBOX": str(Path(config.AGENTIHOOKS_HOME) / "brain-outbox")}
 
 
 def connector_settings(name: str = "agentibrain") -> dict[str, Any]:

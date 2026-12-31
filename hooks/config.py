@@ -167,7 +167,7 @@ def _report_multiline_values(from_files: set[str]) -> None:
         os.environ[_MULTILINE_REPORTED] = " ".join([*reported, *sorted(names)])
 
 
-_BRAIN_OFF: dict[str, Any] = {
+NO_BRAIN: dict[str, Any] = {
     "BRAIN_ENABLED": False,
     "BRAIN_WRITER_ENABLED": False,
     "BRAIN_URL": "",
@@ -212,7 +212,7 @@ def _load_user_env(*, override_file_owned: bool = False) -> None:
 
     _pass_keys: set[str] = set()
 
-    blocked = {"SWARM_SECRET", "KB_ROUTER_TOKEN", "BRAIN_HTTP_TOKEN", *_BRAIN_OFF}
+    blocked = {"SWARM_SECRET", "KB_ROUTER_TOKEN", "BRAIN_HTTP_TOKEN", *NO_BRAIN}
     if _own_ledger_folder():
         blocked.add("AGENTIHOOKS_SWARM_DATABASE_URL")
         if "AGENTIHOOKS_SWARM_DATABASE_URL" in _FILE_OWNED_KEYS:
