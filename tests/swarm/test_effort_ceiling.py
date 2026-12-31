@@ -87,8 +87,8 @@ def test_an_expert_launch_takes_max_only_from_its_own_effort_flag_on_claude() ->
     assert effort_range.launch_args("claude", [], environ) == ["--effort", "high"]
     assert init_agent.model_effort("claude", [], environ)[1] == "high"
     codex = ["-c", 'model_reasoning_effort="max"']
-    assert init_agent.model_effort("codex", codex, environ)[1] == "high"
-    assert select_profile._effort("codex", "max", "expert") == "high"
+    assert init_agent.model_effort("codex", codex, environ)[1] == "xhigh"
+    assert select_profile._effort("codex", "max", "expert") == "xhigh"
 
 
 @pytest.mark.feature("effort-ceiling-xhigh")

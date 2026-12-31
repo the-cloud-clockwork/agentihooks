@@ -22,6 +22,7 @@ def started(store: "Store", slug: str, count: int = 1) -> list[expert_lineage.Li
         expert_lineage.stop(store, slug, lineage.id, "operator", "historical fixture", at + 100)
     for lineage in legacy:
         store.redis.hset(store.key(slug, "expert-lineages"), lineage.id, json.dumps(asdict(lineage)))
+        store.redis.sadd(store.key(slug, expert_lineage.ACTIVE), lineage.id)
     return legacy
 
 

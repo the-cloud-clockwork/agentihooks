@@ -2128,7 +2128,7 @@ def test_the_slot_kept_for_a_waiting_lineage_goes_to_its_successor_and_then_the_
 
     lineage = _lineage_running(rig, monkeypatch, SLUG, "")
 
-    assert rig.admitter._full("hive-a", 1) == ""
+    assert rig.admitter._full("hive-a", 0) == ""
 
     seat = f"{lineage}@{SLUG}"
     successor = AgentRecord(
