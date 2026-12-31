@@ -185,13 +185,14 @@ def _orders(doc: Mapping[str, Any], data: Path) -> list[str]:
 
 def _markdown(markdown: Path) -> list[str]:
     try:
-        text = markdown.read_text()
+        laid = markdown.read_text()
     except OSError:
         return [f"## Your Markdown, {markdown}", "It is missing: write it now from the summary."]
+    text = handoff.own_words(laid).rstrip()
     lines = [f"## Your Markdown, {markdown}", text[:MARKDOWN_BUDGET].rstrip()]
     if len(text) > MARKDOWN_BUDGET:
         lines.append(f"Cut here after {MARKDOWN_BUDGET} characters: read the rest in the file.")
-    if handoff.blank(text):
+    if handoff.blank(laid):
         lines.append("It still is the empty template: fill it now from the summary and the orders below.")
     return lines
 
@@ -269,6 +270,7 @@ def brief(session: str, cwd: str, environ: Mapping[str, str]) -> str | None:
     lines = [
         f"Compaction handoff of session {session}. {said}",
         *_markdown(markdown),
+        handoff.MAP,
         *_orders(doc, data),
         f"## State the hooks keep, {data}",
     ]

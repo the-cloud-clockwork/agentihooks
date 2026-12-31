@@ -751,6 +751,7 @@ OLDER_MAP = "## Key map\n\n| JSON key | Holds | After a compaction |\n|---|---|-
         "# Compaction handoff\n\n## Intent\n\nKeep the deploy green.\n\n" + OLDER_MAP,
         "# Compaction handoff\n\n## Intent\n\nKeep the deploy green.\n" + "the deploy stays green\n" * 900 + OLDER_MAP,
     ],
+    ids=["no key map", "an older key map", "a long text with an older key map"],
 )
 @pytest.mark.feature("compaction-handoff")
 def test_the_brief_prints_the_key_map_of_this_code_whatever_the_markdown_holds(tmp_path: Path, laid: str) -> None:

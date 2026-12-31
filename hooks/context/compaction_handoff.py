@@ -84,6 +84,7 @@ Paths you will need again, one line each on why.
 | `background` | Each background command and monitor this session started and neither stopped nor saw end, with its id, command and output file | One may have ended since: check before you count on it |
 | `gaps` | Each key whose source did not answer when the JSON was written, with the error | A key named here is unknown, not empty: look yourself |
 """
+MAP = TEMPLATE[TEMPLATE.index(KEY_MAP) :].rstrip()
 
 
 def scratch_root() -> Path:
@@ -192,8 +193,14 @@ def refresh(data: Path) -> dict[str, Any]:
     return doc
 
 
+def own_words(text: str) -> str:
+    head, _, tail = text.partition(KEY_MAP)
+    _, found, below = tail.partition("\n## ")
+    return head + (f"## {below}" if found else "")
+
+
 def blank(text: str) -> bool:
-    return text.split(KEY_MAP)[0] == TEMPLATE.split(KEY_MAP)[0]
+    return own_words(text) == own_words(TEMPLATE)
 
 
 def happened(row: Mapping[str, Any]) -> bool:

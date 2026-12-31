@@ -129,7 +129,8 @@ itself. The command prints, within 24 thousand characters:
 
 | Part | What |
 |---|---|
-| The Markdown | whole, up to 9 thousand characters, and a line when it still is the empty template, which it is while its part above the key map is the template's |
+| The Markdown | what the agent wrote, without its key map, up to 9 thousand characters, and a line when it still is the empty template, which it is while everything but its key map is the template's |
+| The key map | the one of the running code, so a Markdown laid by older code or written over without its key map still comes with the map of the JSON it is read with |
 | The orders | every prompt the operator typed, word for word, newest kept when they pass 8 thousand characters; the older ones are named with their file, and one prompt longer than that is cut with a line that names the file |
 | The state | the JSON without its orders and instruction list, with its last five rows under `compactions`. The first line names the last compaction that happened and how many prepared ones no compaction followed. When the print would pass its size, rows of the longest list are left out, the oldest of `tasks` and `background` first, and a line says how many of which key and names the file |
 | The instruction files | In Claude Code, the files the harness loaded again after this compaction are only named. A `CLAUDE.md` or `AGENTS.md` it did not load again is printed, a rule bound to paths is named. Codex puts its start context back after a compaction, the `AGENTS.md` chain included, so there nothing is printed |
