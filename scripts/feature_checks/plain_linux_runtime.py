@@ -26,14 +26,14 @@ def holds() -> bool:
             "WSL_INTEROP": "synthetic",
             "WSLENV": "PATH/p",
         }
-        launched = init_agent._launch_environ(environ, naming.build("engineer", "999999", 1), False)
+        launched = init_agent.launch_environ(environ, naming.build("engineer", "999999", 1), False)
         code = (
             "import json,os,pathlib; "
             f"pathlib.Path({str(output)!r}).write_text(json.dumps({{"
             "'path':os.environ.get('PATH',''), 'interop':'WSL_INTEROP' in os.environ, 'forward':'WSLENV' in os.environ}))"
         )
         with patch.object(init_agent, "_agent_command", return_value=([sys.executable, "-c", code], "")):
-            launcher, _ = init_agent._write_launcher(root, naming.build("engineer", "999999", 1), "", [], launched)
+            launcher, _ = init_agent.write_launcher(root, naming.build("engineer", "999999", 1), "", [], launched)
         done = subprocess.run(["/bin/bash", str(launcher)], env=environ, capture_output=True, timeout=15)
         if done.returncode or not output.is_file():
             return False

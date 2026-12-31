@@ -210,6 +210,10 @@ class CopilotAdapter:
 
     @staticmethod
     def _resolves(command: str) -> bool:
+        from hooks.environment import windows_drive
+
+        if sys.platform == "linux" and (windows_drive(command) or command.lower().endswith(".exe")):
+            return False
         return bool(Path(command).exists() if os.sep in command else shutil.which(command))
 
     def _resolve_browser_command(self, browser: object) -> list[str] | None:

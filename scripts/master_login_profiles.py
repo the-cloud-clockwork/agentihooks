@@ -62,6 +62,9 @@ class Profile:
 
 
 def _locations(environ: Mapping[str, str]) -> list[tuple[Path, str]]:
+    from hooks.environment import clean
+
+    environ = clean(environ)
     home = Path(environ.get("HOME", str(Path.home())))
     if sys.platform == "darwin":
         return [(home / "Library/Application Support/Google/Chrome", str(MAC_CHROME))] if MAC_CHROME.is_file() else []
@@ -231,9 +234,11 @@ def for_account(account: str, environ: Mapping[str, str]) -> tuple[int, Profile]
 
 
 def open_url(profile: Profile, url: str, environ: Mapping[str, str]) -> None:
+    from hooks.environment import clean
+
     process = subprocess.Popen(
         [*profile.command(), url],
-        env=dict(environ),
+        env=clean(environ),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,

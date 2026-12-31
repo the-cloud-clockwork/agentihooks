@@ -19,7 +19,7 @@ HOUR_S = 3600
 DAY_S = 24 * HOUR_S
 NEAR, FAR = 1, 2
 SERVICE_PATH = "/usr/local/bin:/usr/bin:/bin"
-SERVER, COMMAND = "probe-browser", "probe-browser.exe"
+SERVER, COMMAND = "probe-browser", "probe-browser"
 NEEDED, VALUE = "PROBE_BROWSER_TOKEN", "value-of-the-probe"
 
 

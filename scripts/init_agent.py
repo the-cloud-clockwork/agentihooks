@@ -268,6 +268,9 @@ def _launch_environ(environ: dict[str, str], name: str, handoff: bool) -> dict[s
     return proof_own_ledger.chosen({**launch_env, **runtime_env.proof_store(launch_env)}, files)
 
 
+launch_environ = _launch_environ
+
+
 def _own_claim(claim: str, name: str) -> dict[str, str]:
     return {CLAIM_FENCE: json.dumps({**json.loads(claim), "name": name})} if claim else {}
 
@@ -676,6 +679,9 @@ def _write_launcher(
     if quick:
         _replace_quick_launchers(launcher, safe_name)
     return launcher, prompt_file
+
+
+write_launcher = _write_launcher
 
 
 def _codex_session_choices(session_id: str) -> tuple[str | None, str | None]:

@@ -21,7 +21,9 @@
     "tests/test_plain_linux_runtime.py::test_linux_terminal_script_preserves_the_raw_command",
     "tests/test_plain_linux_runtime.py::test_a_linux_browser_is_used_without_a_chrome_profile",
     "tests/test_plain_linux_runtime.py::test_no_browser_keeps_the_native_link_and_code_in_the_pane",
-    "tests/test_plain_linux_runtime.py::test_synthetic_native_sign_in_finishes_after_the_code"
+    "tests/test_plain_linux_runtime.py::test_synthetic_native_sign_in_finishes_after_the_code",
+    "tests/test_plain_linux_runtime.py::test_copilot_rejects_a_configured_windows_browser_before_reading_it",
+    "tests/test_plain_linux_runtime.py::test_profile_discovery_cleans_path_before_lookup"
   ],
   "smoke": [
     "tests/test_plain_linux_runtime.py::test_wsl_uses_the_linux_terminal_builder"

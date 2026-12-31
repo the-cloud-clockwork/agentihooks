@@ -14,7 +14,7 @@ def test_fresh_agent_path_proof_starts_a_child() -> None:
 
 @pytest.mark.feature("plain-linux-runtime")
 def test_fresh_agent_path_proof_rejects_unsanitized_launch_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(plain_linux_runtime.init_agent, "_launch_environ", lambda env, *_: env)
+    monkeypatch.setattr(plain_linux_runtime.init_agent, "launch_environ", lambda env, *_: env)
     assert not check()
 
 

@@ -80,11 +80,12 @@ def start(
     stop: Callable[["subprocess.Popen[str]"], object],
     browser: str = "true",
 ) -> Iterator[NativeAttempt]:
+    from hooks.environment import clean
     from scripts import master_claude_login as login
 
     process = subprocess.Popen(
         [shutil.which("claude") or "claude", *login.SETTINGS, *login.LOGIN],
-        env={**login.child(environ, target), "BROWSER": browser},
+        env={**clean(login.child(environ, target)), "BROWSER": browser},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

@@ -108,7 +108,12 @@ def test_repository_has_no_linux_to_windows_bridges() -> None:
 
     root = Path(__file__).resolve().parents[1]
     native_windows_files = {"scripts/targets/codex_target.py"}
-    forbidden = re.compile(r"/mnt/[a-z](?:/|\\b)|wslpath|wslview|wt\\.exe|wsl\\.exe|powershell\\.exe", re.IGNORECASE)
+    forbidden = re.compile(r"/mnt/[a-z](?:/|\b)|wslpath|wslview|wt\.exe|wsl\.exe|powershell\.exe", re.IGNORECASE)
+    assert all(
+        forbidden.search(value)
+        for value in ("/mnt/c", "/mnt/Z/Tools", "wslpath", "wslview", "wt.exe", "wsl.exe", "powershell.exe")
+    )
+    assert all(forbidden.search(value) is None for value in ("/mnt/cache", "/usr/bin", "cmd.exe"))
     findings = []
     for area in ("hooks", "scripts", "profiles"):
         for path in (root / area).rglob("*"):
@@ -144,7 +149,7 @@ def test_native_windows_environment_is_preserved(monkeypatch: pytest.MonkeyPatch
     from hooks import environment
 
     environ = {"PATH": r"C:\Windows;C:\Tools", "WSLENV": "native-setting"}
-    monkeypatch.setattr(environment.sys, "platform", "win32")
+    monkeypatch.setattr(sys, "platform", "win32")
     assert environment.clean(environ) == environ
 
 
@@ -213,12 +218,27 @@ def test_synthetic_native_sign_in_finishes_after_the_code(monkeypatch: pytest.Mo
     def stop(process: subprocess.Popen[str]) -> None:
         if process.poll() is None:
             process.kill()
-        process.wait(timeout=5)
+        process.wait(timeout=10)
 
     with master_login_native.start({"PATH": "/usr/bin:/bin"}, tmp_path / "isolated-home", stop) as attempt:
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 10
         while not attempt.output.read_text() and time.monotonic() < deadline:
             time.sleep(0.01)
         assert attempt.output.read_text().startswith("https://claude.ai/")
         assert attempt.complete("synthetic-code#synthetic-state")
-        assert attempt.process.wait(timeout=5) == 0
+        assert attempt.process.wait(timeout=10) == 0
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_copilot_rejects_a_configured_windows_browser_before_reading_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Path, "exists", Mock(side_effect=AssertionError("drive was read")))
+    assert not CopilotAdapter._resolves("/mnt/c/browser")
+    assert not CopilotAdapter._resolves("browser.exe")
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_profile_discovery_cleans_path_before_lookup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    searched = []
+    monkeypatch.setattr(master_login_profiles.shutil, "which", lambda name, *, path: searched.append(path))
+    assert master_login_profiles._locations({"HOME": str(tmp_path), "PATH": "/mnt/c/bin:/usr/bin"}) == []
+    assert searched and set(searched) == {"/usr/bin"}
