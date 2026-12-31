@@ -1059,8 +1059,6 @@ def plan_check(
     who = Who(name=task.get("claimed_by", ""), task=task_id)
     if verdict == UNCHECKED:
         log.append(slug, log.Row.of(NAME, "count", who, reason=reason), home)
-        if previous and previous["verdict"] == FAIL:
-            return {"verdict": FAIL, "reason": previous["reason"]}
     elif verdict == FAIL:
         log.append(slug, log.Row.of(NAME, _fail_kind(mode), who, reason=reason), home)
     fields = {
@@ -1077,8 +1075,7 @@ def plan_check(
         **(rounds if verdict != PASS else {}),
     }
     record = verdicts.write(task_id, verdict, reason, now_ms, **fields)
-    if verdict != UNCHECKED:
-        plan_verdicts.share(slug, who, record, home)
+    plan_verdicts.share(slug, who, record, home)
     return {"verdict": verdict, "reason": reason}
 
 
