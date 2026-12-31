@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import contextvars
 import hashlib
 import json
 import os
@@ -36,6 +37,9 @@ FAILED_RETRY_SECONDS = 30 * 60
 CHECK_TIMEOUT_SECONDS = 10
 INSTALL_TIMEOUT_SECONDS = 600
 EXIT_MISSING_SYSTEM = 4
+
+
+_CHECK_CONTEXT: contextvars.ContextVar[dict[str, object]] = contextvars.ContextVar("deps_check_context", default={})
 
 
 @dataclass(frozen=True)
@@ -130,7 +134,7 @@ def _check_event(entry: dict[str, object]) -> None:
         path = checks_log()
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a") as stream:
-            stream.write(json.dumps({"ts": time.time(), **entry}) + "\n")
+            stream.write(json.dumps({"ts": time.time(), "pid": os.getpid(), **_CHECK_CONTEXT.get(), **entry}) + "\n")
     except OSError:
         pass
 
@@ -186,7 +190,7 @@ def _sha(*paths: Path) -> str:
 
 def _cache_state(fingerprint: dict[str, str]) -> tuple[dict[str, Any], str]:
     try:
-        stamp = json.loads(_stamp().read_text())
+        stamp: dict[str, Any] = json.loads(_stamp().read_text())
     except FileNotFoundError:
         return {}, "missing"
     except (OSError, ValueError, TypeError):
@@ -199,7 +203,7 @@ def _cache_state(fingerprint: dict[str, str]) -> tuple[dict[str, Any], str]:
     if os.environ.get("AGENTIHOOKS_HIVE_ID") and stamp.get("hostname") != socket.gethostname():
         return stamp, "hostname"
     if stamp.get("manifest_sha") != fingerprint["digest"]:
-        previous = stamp.get("inputs")
+        previous: dict[str, Any] = stamp.get("inputs", {})
         if isinstance(previous, dict):
             for component in ("manifest", "interpreter", "tools"):
                 if previous.get(component) != fingerprint[component]:
@@ -216,7 +220,14 @@ def _cache_state(fingerprint: dict[str, str]) -> tuple[dict[str, Any], str]:
 
 def stamp_fresh(*paths: Path) -> bool:
     try:
-        return _cache_state(_fingerprint(*paths))[1] == "fresh"
+        stamp = json.loads(_stamp().read_text())
+        return (
+            isinstance(stamp.get("failed"), list)
+            and all(isinstance(item, str) for item in stamp["failed"])
+            and (not os.environ.get("AGENTIHOOKS_HIVE_ID") or stamp.get("hostname") == socket.gethostname())
+            and stamp.get("manifest_sha") == _sha(*paths)
+            and 0 <= time.time() - stamp.get("ok_at", 0) < STAMP_TTL_SECONDS
+        )
     except (OSError, ValueError, TypeError, AttributeError):
         return False
 
@@ -280,13 +291,17 @@ def _npm_packages(check: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[str, .
 
 
 def satisfied(dep: Dep) -> bool:
-    if dep.kind == "npm":
-        flags, packages = _npm_packages(dep.check)
-        if len(packages) > 1:
-            prefix = (*_NPM_LIST_GLOBAL, *flags)
-            results = [_run((*prefix, pkg), CHECK_TIMEOUT_SECONDS) for pkg in packages]
-            return all(results) if dep.present else not any(results)
-    return _run(dep.check, CHECK_TIMEOUT_SECONDS) == dep.present
+    token = _CHECK_CONTEXT.set({**_CHECK_CONTEXT.get(), "id": dep.id, "present": dep.present})
+    try:
+        if dep.kind == "npm":
+            flags, packages = _npm_packages(dep.check)
+            if len(packages) > 1:
+                prefix = (*_NPM_LIST_GLOBAL, *flags)
+                results = [_run((*prefix, pkg), CHECK_TIMEOUT_SECONDS) for pkg in packages]
+                return all(results) if dep.present else not any(results)
+        return _run(dep.check, CHECK_TIMEOUT_SECONDS) == dep.present
+    finally:
+        _CHECK_CONTEXT.reset(token)
 
 
 def _record(dep: Dep, ok: bool, *, exit_code: int = 0, stderr_tail: str = "") -> None:
@@ -379,7 +394,7 @@ def _checked(*, install: bool = False, quiet: bool = True, force: bool = False, 
         fingerprint = _fingerprint(*paths)
         inputs = {key: value for key, value in fingerprint.items() if key != "digest"}
         stamp, reason = _cache_state(fingerprint)
-        fresh = not force and reason == "fresh"
+        fresh = not force and stamp_fresh(*paths)
         failed: set[str] = set(stamp.get("failed", [])) if fresh else set()
         now = time.time()
         observation: dict[str, object] = {
@@ -404,24 +419,28 @@ def _checked(*, install: bool = False, quiet: bool = True, force: bool = False, 
         if install:
             install_declared(quiet=quiet)
         for dep in selected:
-            ok = satisfied(dep)
-            if not ok and install and dep.kind != "system":
-                action = "removing" if not dep.present else "installing"
-                if not quiet:
-                    print(f"[agentihooks] deps: {action} {dep.id}", file=sys.stderr)
-                ok, exit_code, stderr_tail = _fix(dep)
-                if not ok:
-                    _report_failure(dep, action, exit_code, stderr_tail, quiet=quiet)
-            _check_event(
-                {
-                    "event": "dependency",
-                    "run_id": observation["run_id"],
-                    "pid": os.getpid(),
-                    "id": dep.id,
-                    "present": dep.present,
-                    "satisfied": ok,
-                }
-            )
+            token = _CHECK_CONTEXT.set({"run_id": observation["run_id"], "caller": caller})
+            try:
+                ok = satisfied(dep)
+                if not ok and install and dep.kind != "system":
+                    action = "removing" if not dep.present else "installing"
+                    if not quiet:
+                        print(f"[agentihooks] deps: {action} {dep.id}", file=sys.stderr)
+                    ok, exit_code, stderr_tail = _fix(dep)
+                    if not ok:
+                        _report_failure(dep, action, exit_code, stderr_tail, quiet=quiet)
+                _check_event(
+                    {
+                        "event": "dependency",
+                        "run_id": observation["run_id"],
+                        "pid": os.getpid(),
+                        "id": dep.id,
+                        "present": dep.present,
+                        "satisfied": ok,
+                    }
+                )
+            finally:
+                _CHECK_CONTEXT.reset(token)
             if ok:
                 failed.discard(dep.id)
             else:

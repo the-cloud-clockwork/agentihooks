@@ -2,7 +2,7 @@
   "id": "hive-deps-check-reuse",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-deps-check-reuse",
-  "behaviour": "Hive configuration and dependency ensure share a six hour dependency result even when a check fails. Only failed checks retry every thirty minutes. Manifest or resolved tool changes and replacement hive identity start a full run immediately. Required missing system dependencies still fail ensure and check failures retain their observed numeric cause without child output.",
+  "behaviour": "Hive configuration and dependency ensure share a six hour dependency result even when a check fails. Only failed checks retry every thirty minutes. Manifest or resolved tool changes and replacement hive identity start a full run immediately. Required missing system dependencies still fail ensure and check failures retain their observed numeric cause without child output. Each run and reuse records its caller, process, force flag and input digests. Runs correlate starts and finishes with their refresh reason and each dependency's desired presence and satisfied outcome.",
   "seam": "scripts.hive.config._deps, scripts.deps_preflight.ensure, stamp_fresh and check journal",
   "tests": [
     "tests/test_deps_preflight.py::test_hive_many_passes_with_one_failure_run_the_full_checks_once",
@@ -14,6 +14,7 @@
     "tests/test_deps_cache_journal.py::test_full_run_records_why_a_saved_result_was_not_reused",
     "tests/test_deps_cache_journal.py::test_fresh_results_record_reuse_without_running_checks",
     "tests/test_deps_cache_journal.py::test_exit_one_can_satisfy_an_absent_dependency",
+    "tests/test_deps_cache_journal.py::test_interleaved_unsatisfied_failures_keep_dependency_and_run_context",
     "tests/test_deps_cache_journal.py::test_separate_and_overlapping_callers_share_the_saved_result"
   ]
 }

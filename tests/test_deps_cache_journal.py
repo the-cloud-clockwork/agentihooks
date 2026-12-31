@@ -2,6 +2,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +47,7 @@ def test_exit_one_can_satisfy_an_absent_dependency(tmp_path: Path, monkeypatch: 
                     {
                         "id": "removed-plugin",
                         "kind": "claude-plugin",
+                        "install": [sys.executable, "-c", "pass"],
                         "state": "absent",
                         "check": [sys.executable, "-c", "raise SystemExit(1)"],
                     }
@@ -61,6 +64,42 @@ def test_exit_one_can_satisfy_an_absent_dependency(tmp_path: Path, monkeypatch: 
     assert outcome["present"] is False
     assert outcome["satisfied"] is True
     assert records[-1]["failed"] == []
+
+
+@pytest.mark.feature("hive-deps-check-reuse")
+def test_interleaved_unsatisfied_failures_keep_dependency_and_run_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import skill_links
+
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
+    manifest = tmp_path / "deps.json"
+    manifest.write_text(json.dumps({"deps": [{"id": "probe", "kind": "system", "check": ["python3"]}]}))
+    monkeypatch.setattr(deps_preflight, "manifest_paths", lambda: [manifest])
+    monkeypatch.setattr(deps_preflight.tool_deps, "missing_here", lambda: [])
+    monkeypatch.setattr(skill_links, "dangling", lambda: [])
+    barrier = threading.Barrier(2)
+
+    def fail(argv: tuple[str, ...], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        barrier.wait(timeout=10)
+        return subprocess.CompletedProcess(argv, 1, stderr=b"private output")
+
+    monkeypatch.setattr(deps_preflight.subprocess, "run", fail)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        full = executor.submit(deps_preflight._checked)
+        outside = executor.submit(deps_preflight.unsatisfied)
+        assert [dep.id for dep in full.result(timeout=15)] == ["probe"]
+        assert [dep.id for dep in outside.result(timeout=15)] == ["probe"]
+    records = events()
+    failures = [event for event in records if event.get("reason") == "exit"]
+    assert len(failures) == 2
+    assert all(event["id"] == "probe" and event["pid"] == os.getpid() for event in failures)
+    run = next(event["run_id"] for event in records if event.get("event") == "start")
+    assert sum(event.get("run_id") == run for event in failures) == 1
+    assert sum("run_id" not in event for event in failures) == 1
+    assert "private output" not in deps_preflight.checks_log().read_text()
+    assert deps_preflight._CHECK_CONTEXT.get() == {}
 
 
 def events() -> list[dict[str, Any]]:
