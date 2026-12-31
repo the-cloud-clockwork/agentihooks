@@ -141,14 +141,15 @@ def test_a_readable_session_on_the_plain_home_protects_no_login(monkeypatch: pyt
     assert holders._local(login.logins()) == ({}, {})
 
 
+@pytest.mark.parametrize("selector", login.SELECTORS)
 @pytest.mark.parametrize("profile,held", [("engineer", set[int]()), ("master", {2}), ("slave", {2})])
 @pytest.mark.feature("login-clock-leaves-used-slots")
 def test_a_session_on_the_home_of_a_slot_is_its_reader(
-    monkeypatch: pytest.MonkeyPatch, profile: str, held: set[int]
+    monkeypatch: pytest.MonkeyPatch, selector: str, profile: str, held: set[int]
 ) -> None:
     from scripts.routing import login_clock_holders as holders
 
-    _one_session(monkeypatch, f"CLAUDE_CONFIG_DIR={login.home(2)}\0AGENTIHOOKS_PROFILE={profile}\0".encode())
+    _one_session(monkeypatch, f"{selector}={login.home(2)}\0AGENTIHOOKS_PROFILE={profile}\0".encode())
     protected, readers = holders._local(login.logins())
     assert set(protected) == held
     assert readers == {2: ("",)}

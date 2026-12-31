@@ -318,9 +318,9 @@ what was said. A session on another machine that reads the same account counts l
 
 No slot is tried while a master or a slave of any machine sits on its login. Every slot is protected while that cannot
 be told: a machine with a member record or a hive record that does not beat, a store that cannot be read, or a Claude
-session of this machine whose environment cannot be read. A session that names no `CLAUDE_CONFIG_DIR` runs on the plain
-home and protects no slot. A name that
-stands only in the table of old hosts protects none. The login of a hive member may not read the member records, so its
+session of this machine whose environment cannot be read. A session that names neither `CLAUDE_CONFIG_DIR` nor
+`CLAUDE_SECURESTORAGE_CONFIG_DIR` runs on the plain home and protects no slot. A name that stands only in the table of
+old hosts protects none. The login of a hive member may not read the member records, so its
 machine asks the hub for the machine names, and a hub that gives no answer, or runs an older release, protects every
 slot too. `agentihooks claude login --master --list` names the reason beside the slot.
 

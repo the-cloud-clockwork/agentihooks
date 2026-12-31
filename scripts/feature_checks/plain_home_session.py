@@ -46,5 +46,5 @@ def free() -> bool:
             seen(b"HOME=/home/probe\0") == (set(), set())
             and seen(None)[0] == {1, 2}
             and seen(b"")[0] == {1, 2}
-            and seen(f"CLAUDE_CONFIG_DIR={login.home(2)}\0".encode()) == (set(), {2})
+            and all(seen(f"{name}={login.home(2)}\0".encode()) == (set(), {2}) for name in login.SELECTORS)
         )
