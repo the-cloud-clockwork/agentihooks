@@ -111,14 +111,21 @@ def ended(root: Path) -> bool:
 
 
 def drained(root: Path) -> None:
-    for saved in root.glob("*.pid"):
-        pid = int(saved.read_text())
-        if running(pid):
-            os.killpg(pid, signal.SIGKILL)
+    planted = {record["id"]: record["identity"] for record in owned.read_records(root) if record.get("identity")}
+    for target in planted.values():
         try:
-            os.waitpid(pid, 0)
-        except ChildProcessError:
+            handle = os.pidfd_open(target["pid"])
+        except ProcessLookupError:
             continue
+        try:
+            row = find(target["pid"], Path("/proc"))
+            if row is not None and row.start_time == target["start_time"]:
+                signal.pidfd_send_signal(handle, signal.SIGKILL)
+                os.waitpid(target["pid"], 0)
+        except (ChildProcessError, ProcessLookupError):
+            continue
+        finally:
+            os.close(handle)
 
 
 def probe() -> bool:
