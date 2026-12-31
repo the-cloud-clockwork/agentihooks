@@ -1,0 +1,15 @@
+{
+  "id": "unplaceable-task-keeps-no-place",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-unplaceable-task-keeps-no-place",
+  "behaviour": "The ranking keeps a free place only for a task at least one live hive may take: one that is not draining, excludes neither its lane nor its role and fits its workstation flag, hive pin and needs, by the same rule the hub admission refuses by. Any other task leaves the place to the next task in rank. With no live hive on record the ranking is unchanged, and a task that has a hive and waits for room keeps its place. The spawn stall finding names the task that keeps the place and its last refusal.",
+  "seam": "readiness.unplaceable, swarm_priority.handoffs, Admission.admit and spawn_stall.findings",
+  "tests": [
+    "tests/hub/test_unplaceable_kept_place.py::test_an_ordered_task_no_live_hive_may_take_leaves_the_place_to_the_next_task",
+    "tests/hub/test_unplaceable_kept_place.py::test_an_ordered_task_with_a_live_hive_keeps_its_place",
+    "tests/hub/test_unplaceable_kept_place.py::test_a_hive_that_drains_or_went_silent_takes_no_task",
+    "tests/hub/test_unplaceable_kept_place.py::test_the_stall_finding_names_the_task_that_keeps_the_place_and_its_last_refusal",
+    "tests/hub/test_unplaceable_kept_place.py::test_a_refusal_of_another_task_is_not_taken_for_that_of_the_kept_one",
+    "tests/hub/test_unplaceable_kept_place.py::test_the_fresh_check_is_registered_and_sees_a_lost_filter"
+  ]
+}
