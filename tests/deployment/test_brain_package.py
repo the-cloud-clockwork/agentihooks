@@ -20,6 +20,22 @@ LOCK = "scripts/packaging/brain.lock"
 ARCHIVE = "https://github.com/the-cloud-clockwork/agentibrain-kernel/archive"
 PINNED = re.compile(rf"agentibrain @ ({re.escape(ARCHIVE)}/[0-9a-f]{{40}}\.tar\.gz) --hash=sha256:[0-9a-f]{{64}}\n")
 
+RUN_NO_SUITE = {
+    "actions/power-cut-whole/action.yml",
+    "actions/power-cut/action.yml",
+    "actions/tick-scale/action.yml",
+    "jobs/chaos/chaos/action.yml",
+    "jobs/chaos/restore/action.yml",
+    "jobs/proofs/operations-cpu/action.yml",
+    "jobs/proofs/operations-receipts/action.yml",
+    "jobs/startup-stages/measure/action.yml",
+    "jobs/worker-resources/measure/action.yml",
+    "workflows/events-smoke.yml",
+    "workflows/hierarchy-cpu.yml",
+    "workflows/lab-sandbox.yml",
+    "workflows/writer-lock.yml",
+}
+
 
 def _address() -> str:
     pinned = PINNED.fullmatch((ROOT / LOCK).read_text())
@@ -39,6 +55,45 @@ def test_every_image_installs_the_brain_from_the_lock(recipe: str) -> None:
     installs = [step for step in re.split(r"&&|;|\n", text) if LOCK in step]
     assert len(installs) == 1
     assert "--no-deps" in installs[0] and "--require-hashes" in installs[0]
+
+
+@pytest.mark.feature("brain-package-in-images")
+def test_every_job_that_runs_the_suite_installs_the_brain_after_its_own_packages() -> None:
+    missing: set[str] = set()
+    served: set[str] = set()
+    for path in sorted((ROOT / ".github").rglob("*.yml")):
+        lines = path.read_text().splitlines()
+        for line, following in zip(lines, [*lines[1:], ""], strict=True):
+            if "install" in line and ".[dev,all]" in line:
+                after = line.partition(".[dev,all]")[2] if "--offline" in line else following
+                name = path.relative_to(ROOT / ".github").as_posix()
+                (served if ".github/scripts/brain-package.sh" in after else missing).add(name)
+    assert missing - {"workflows/test.yml", "workflows/proofs.yml"} == RUN_NO_SUITE
+    assert {"workflows/test.yml", "workflows/proofs.yml", "workflows/feature-suite.yml"} <= served
+
+
+@pytest.mark.feature("brain-package-in-images")
+@pytest.mark.parametrize("job", ["unit", "type-gate-tree"])
+@pytest.mark.parametrize("wheelhouse", [0, 1], ids=["offline", "index"])
+def test_the_full_gate_installs_the_brain_whichever_way_its_packages_came(
+    job: str, wheelhouse: int, tmp_path: Path
+) -> None:
+    steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"][job]["steps"]
+    [install] = [step for step in steps if step.get("name") == "Install dependencies"]
+    calls = tmp_path / "calls"
+    tools = tmp_path / "tools"
+    python = tmp_path / "venv/bin/python"
+    for tool, text in {
+        tools / "uv": f'echo "$*" >> "{calls}"\n[[ "$*" != *--offline* ]] || exit {wheelhouse}\n',
+        python: "exit 0\n",
+    }.items():
+        tool.parent.mkdir(parents=True)
+        tool.write_text(f"#!/usr/bin/env bash\n{text}")
+        tool.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "HOME": str(tmp_path), "PYTHON_PATH": "python"}
+    env |= {"BAKED_VENV": str(tmp_path / "no-venv"), "pythonLocation": ""}
+    subprocess.run(["bash", "-e", "-c", install["run"]], cwd=ROOT, env=env, check=True, capture_output=True)
+    assert calls.read_text().splitlines()[-1] == (f"pip install --python {python} --no-deps --require-hashes -r {LOCK}")
 
 
 @pytest.mark.feature("brain-package-in-images")

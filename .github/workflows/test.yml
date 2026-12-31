@@ -950,9 +950,10 @@ jobs:
           BAKED_VENV: /opt/agentihooks-venv
         run: |
           if [[ -x "$BAKED_VENV/bin/python" && "$("$BAKED_VENV/bin/python" -c 'import sys; print(sys.base_prefix)')" == "$pythonLocation" ]]; then ln -s "$BAKED_VENV" "$HOME/venv"; else uv venv --python "$PYTHON_PATH" "$HOME/venv"; fi
-          uv pip install --offline --no-index --find-links /opt/wheelhouse --exact --constraint .github/test-requirements.lock --python "$HOME/venv/bin/python" --excludes .github/test-excludes.txt -e ".[dev,all]" && { echo "::notice title=Wheelhouse hit::The runner wheelhouse served the install offline"; exit 0; }
+          uv pip install --offline --no-index --find-links /opt/wheelhouse --exact --constraint .github/test-requirements.lock --python "$HOME/venv/bin/python" --excludes .github/test-excludes.txt -e ".[dev,all]" && { bash .github/scripts/brain-package.sh "$HOME/venv/bin/python"; echo "::notice title=Wheelhouse hit::The runner wheelhouse served the install offline"; exit 0; }
           echo "::notice title=Wheelhouse miss::The runner wheelhouse cannot serve the install; fetching from PyPI"
           bash .github/scripts/pypi-retry.sh "Install dependencies" -- uv pip install --exact --constraint .github/test-requirements.lock --python "$HOME/venv/bin/python" --excludes .github/test-excludes.txt -e ".[dev,all]"
+          bash .github/scripts/brain-package.sh "$HOME/venv/bin/python"
 
       # Queue refs cannot read dev's entries, so saving there only fills the store with copies.
       - &use-venv
@@ -3141,9 +3142,10 @@ jobs:
           BAKED_VENV: /opt/agentihooks-venv
         run: |
           if [[ -x "$BAKED_VENV/bin/python" && "$("$BAKED_VENV/bin/python" -c 'import sys; print(sys.base_prefix)')" == "$pythonLocation" ]]; then ln -s "$BAKED_VENV" "$HOME/venv"; else uv venv --python "$PYTHON_PATH" "$HOME/venv"; fi
-          uv pip install --offline --no-index --find-links /opt/wheelhouse --exact --constraint .github/test-requirements.lock --python "$HOME/venv/bin/python" --excludes .github/test-excludes.txt -e ".[dev,all]" && { echo "::notice title=Wheelhouse hit::The runner wheelhouse served the install offline"; exit 0; }
+          uv pip install --offline --no-index --find-links /opt/wheelhouse --exact --constraint .github/test-requirements.lock --python "$HOME/venv/bin/python" --excludes .github/test-excludes.txt -e ".[dev,all]" && { bash .github/scripts/brain-package.sh "$HOME/venv/bin/python"; echo "::notice title=Wheelhouse hit::The runner wheelhouse served the install offline"; exit 0; }
           echo "::notice title=Wheelhouse miss::The runner wheelhouse cannot serve the install; fetching from PyPI"
           bash .github/scripts/pypi-retry.sh "Install dependencies" -- uv pip install --exact --constraint .github/test-requirements.lock --python "$HOME/venv/bin/python" --excludes .github/test-excludes.txt -e ".[dev,all]"
+          bash .github/scripts/brain-package.sh "$HOME/venv/bin/python"
       - name: Use the test environment
         if: steps.key.outputs.hit != 'true'
         run: echo "$(readlink -f "$HOME/venv")/bin" >> "$GITHUB_PATH"
@@ -3711,7 +3713,9 @@ jobs:
       - name: Install duration collection dependencies
         env:
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
-        run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e ".[dev,all]"
+        run: |
+          uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e ".[dev,all]"
+          bash .github/scripts/brain-package.sh "$(command -v python)"
 
       - name: Restore recent shard durations
         uses: actions/cache/restore@v4
