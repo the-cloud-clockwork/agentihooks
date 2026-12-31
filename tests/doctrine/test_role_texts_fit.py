@@ -7,6 +7,7 @@ import pytest
 from hooks.doctrine import budget, gate, layers, loader, slicer
 from scripts.doctrine.compile import compile
 from scripts.swarm.templates import DEFAULT_PROFILES
+from tests.doctrine.master_world import named
 
 PACKAGE = Path(__file__).resolve().parents[2] / "profiles" / "package"
 ORIGINALS = Path(__file__).with_name("fixtures") / "role_texts"
@@ -66,7 +67,8 @@ def test_the_package_role_compiles_within_the_limit(seat: str, harness: str) -> 
     compiled = compile(loader.load(_layers(role)), [(role, source)], harness)
     assert source.read_text() in compiled.role
     assert budget.measure("role", compiled.role) is None
-    assert [key for key in _sections(role) if f"doctrine://{key}" not in compiled.index] == []
+    addresses = [f"doctrine://{'/'.join(key.rsplit('.', 1))}" for key in _sections(role)]
+    assert [address for address in addresses if address not in named(compiled.index)] == []
 
 
 @pytest.mark.feature("role-texts-fit")
