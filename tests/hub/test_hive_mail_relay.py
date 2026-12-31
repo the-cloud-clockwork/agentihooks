@@ -228,8 +228,12 @@ def test_a_message_gone_before_its_withdraw_leaves_the_others_of_the_pass_to_arr
     ids = [mail.item.id, gone.id, last.id]
     assert relay.relay(mail.source.redis) == ids
     assert sorted(item.id for item in mail.rig.inbox.open_items("eng-2@sw")) == sorted(ids)
-    with pytest.raises(Gone):
-        mail.source.get(gone.id)
+    if how == "moved":
+        retained = mail.source.get(gone.id)
+        assert (retained.state, retained.reason) == ("cancelled", relay.RELAYED)
+    else:
+        with pytest.raises(Gone):
+            mail.source.get(gone.id)
     assert [mail.source.get(item_id).reason for item_id in (mail.item.id, last.id)] == [relay.RELAYED] * 2
     assert relay.relay(mail.source.redis) == []
     assert len(mail.rig.inbox.open_items("eng-2@sw")) == 3
