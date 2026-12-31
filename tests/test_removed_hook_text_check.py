@@ -186,11 +186,13 @@ brain_adapter._refresh = publish
 
 @pytest.mark.feature("hook-modules-marked")
 @pytest.mark.parametrize("target", removed_hook_text.TARGETS)
-def test_the_session_is_told_the_feed_once_the_adapter_publishes_it_again(
-    target: str, planted_sessions: dict[str, str]
+def test_the_session_is_told_the_feed_once_the_connector_publishes_it_again(
+    target: str, planted_sessions: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert removed_hook_text.FEED in removed_hook_text.REMOVED
-    assert removed_hook_text.FEED in planted_sessions[target]
+    assert planted_sessions[target].count(removed_hook_text.FEED) == 2
+    monkeypatch.setattr(removed_hook_text, "told", lambda home, played: planted_sessions[played])
+    assert removed_hook_text.silent() is False
 
 
 @pytest.mark.feature("hook-modules-marked")
