@@ -11,6 +11,8 @@ from tempfile import TemporaryDirectory
 from typing import Any, cast
 from unittest.mock import patch
 
+from scripts.feature_checks.loaded_modules import lent
+
 FOLDER = "profiles/master/.claude/skills/swarm-progress-notification-email/scripts"
 REPO = "probe"
 
@@ -29,7 +31,7 @@ def _script() -> Any:
     if file is None or spec is None or spec.loader is None:
         return None
     send = util.module_from_spec(spec)
-    with patch.object(sys, "path", [str(file.parent), *sys.path]), patch.dict(sys.modules):
+    with patch.object(sys, "path", [str(file.parent), *sys.path]), lent({}):
         for name in ("_state", "collect"):
             sys.modules.pop(name, None)
         spec.loader.exec_module(send)
