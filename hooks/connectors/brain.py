@@ -45,6 +45,19 @@ def feed_file() -> Path:
     return Path(config.AGENTIHOOKS_HOME) / "brain" / "connector" / f"{name}.json"
 
 
+def brain_id() -> str:
+    from hooks._brain_http import brain_http_enabled
+    from hooks.config import BRAIN_SOURCE_PATH, BRAIN_SOURCE_TYPE, BRAIN_URL
+    from scripts.swarm_v2.keyspace import brain_identity
+
+    try:
+        if brain_http_enabled():
+            return brain_identity(url=BRAIN_URL)
+    except ValueError:
+        return "invalid"
+    return brain_identity(path=BRAIN_SOURCE_PATH) if BRAIN_SOURCE_TYPE == "file" else "none"
+
+
 def left_out(caller: Caller) -> str:
     """Why the brain connector this home names does not load; empty when it does or the home names none."""
     if NAME not in settings(caller.home):

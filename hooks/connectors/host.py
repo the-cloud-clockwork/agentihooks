@@ -71,6 +71,57 @@ def loads(name: str) -> bool:
     return _loaded(name) is not None
 
 
+def connector_settings(name: str = "agentibrain") -> dict[str, Any]:
+    connector = _loaded(name)
+    read = getattr(connector, "settings", None)
+    if not callable(read):
+        return {}
+    result = attempt(read)
+    return dict(result.answer) if isinstance(result.answer, Mapping) else {}
+
+
+def reload_settings(force: bool = False) -> dict[str, Any]:
+    from hooks import config
+
+    changed = config.reload_environment(force=force)
+    connector = _loaded("agentibrain")
+    reload = getattr(connector, "reload_settings", None)
+    if callable(reload):
+        result = attempt(lambda: reload(force=force))
+        if isinstance(result.answer, Mapping):
+            changed = changed or bool(result.answer.get("reloaded"))
+    values = connector_settings()
+    return {
+        "brain_enabled": values.get("BRAIN_ENABLED", False),
+        "brain_url": values.get("BRAIN_URL", ""),
+        "brain_source_type": values.get("BRAIN_SOURCE_TYPE", "none"),
+        "brain_source_path": values.get("BRAIN_SOURCE_PATH", ""),
+        "brain_writer_enabled": values.get("BRAIN_WRITER_ENABLED", False),
+        "reloaded": changed,
+    }
+
+
+def connector_request(
+    method: str,
+    path: str,
+    *,
+    params: dict[str, Any] | None = None,
+    body: dict[str, Any] | None = None,
+    extra_headers: dict[str, str] | None = None,
+    surface_http_errors: bool = False,
+) -> dict[str, Any] | None:
+    connector = _loaded("agentibrain")
+    request = getattr(connector, "request", None)
+    if not callable(request):
+        return None
+    result = attempt(
+        lambda: request(
+            method, path, params=params, body=body, extra_headers=extra_headers, surface_http_errors=surface_http_errors
+        )
+    )
+    return dict(result.answer) if isinstance(result.answer, Mapping) else None
+
+
 def _ask(name: str, connector: Connector, caller: Caller, method: str, prompt: str = "") -> tuple[object, str]:
     """One method's answer and the fault that stands in its place. The connector's state is kept after it, except for a
     caller that names no session. One that hangs is left alone for a while, so it delays a session once and not at

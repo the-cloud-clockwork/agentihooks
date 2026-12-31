@@ -1,22 +1,6 @@
-"""Shared httpx client + helpers for brain-HTTP hooks.
-
-Both brain hooks (brain_adapter, brain_writer_hook) used
-to read/write the vault via filesystem or SSH. Phase 7 introduces the kernel
-kb-router as the single HTTP surface. This module wraps the client logic so
-the hooks stay focused on transport-agnostic concerns.
-
-Fallback behavior: if ``BRAIN_URL`` is empty, ``brain_http_enabled`` returns
-False and callers keep their legacy code paths. This preserves local/offline
-mode and lets the cutover roll incrementally.
-"""
-
 from __future__ import annotations
 
-import json
 from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urljoin
-from urllib.request import Request, urlopen
 
 from hooks.common import log
 
@@ -51,28 +35,6 @@ def brain_http_enabled() -> bool:
 _K8S_FALLBACK_WARNED: dict[str, bool] = {"v": False}
 
 
-def _auth_headers() -> dict[str, str]:
-    try:
-        from hooks.config import BRAIN_HTTP_TOKEN
-    except ImportError:
-        return {}
-    if not BRAIN_HTTP_TOKEN:
-        return {}
-    return {"Authorization": f"Bearer {BRAIN_HTTP_TOKEN}"}
-
-
-def _base_url() -> str:
-    from hooks.config import BRAIN_URL
-
-    return BRAIN_URL
-
-
-def _timeout() -> float:
-    from hooks.config import BRAIN_HTTP_TIMEOUT
-
-    return float(BRAIN_HTTP_TIMEOUT)
-
-
 def _request(
     method: str,
     path: str,
@@ -82,60 +44,11 @@ def _request(
     extra_headers: dict[str, str] | None = None,
     surface_http_errors: bool = False,
 ) -> dict[str, Any] | None:
-    """Perform a single HTTP request. Returns parsed JSON or None on failure.
+    from hooks.connectors.host import connector_request
 
-    Failures (timeouts, 5xx) are logged and return None so the caller can
-    decide whether to fall back to the filesystem path. With
-    ``surface_http_errors=True`` an HTTP error status returns
-    ``{"__http_status__": <code>}`` instead of None, so a caller that must
-    distinguish "server down" from "server rejected THIS payload" (the outbox
-    drain's quarantine decision) can tell them apart.
-
-    Every failure returns None and is logged, because a hook must never raise.
-    """
-    base = _base_url()
-    if not base:
-        return None
-    qs = f"?{urlencode(params)}" if params else ""
-    url = urljoin(base + "/", path.lstrip("/")) + qs
-    headers = {"Accept": "application/json"}
-    headers.update(_auth_headers())
-    if extra_headers:
-        headers.update(extra_headers)
-
-    data: bytes | None = None
-    if body is not None:
-        data = json.dumps(body).encode("utf-8")
-        headers.setdefault("Content-Type", "application/json")
-
-    req = Request(url, data=data, method=method.upper(), headers=headers)
-    try:
-        with urlopen(req, timeout=_timeout()) as resp:
-            raw = resp.read()
-            if not raw:
-                return {}
-            return json.loads(raw.decode("utf-8"))
-    except HTTPError as exc:
-        try:
-            err_body = exc.read().decode("utf-8", errors="replace")
-        except Exception:
-            err_body = ""
-        log(
-            "brain_http: http error",
-            {"method": method, "url": url, "status": exc.code, "body": err_body[:256]},
-        )
-        if surface_http_errors:
-            return {"__http_status__": exc.code}
-        return None
-    except URLError as exc:
-        log("brain_http: url error", {"method": method, "url": url, "error": str(exc.reason)})
-        return None
-    except (json.JSONDecodeError, ValueError) as exc:
-        log("brain_http: decode error", {"method": method, "url": url, "error": str(exc)})
-        return None
-    except Exception as exc:  # noqa: BLE001 — hooks must not raise
-        log("brain_http: unexpected error", {"method": method, "url": url, "error": repr(exc)})
-        return None
+    return connector_request(
+        method, path, params=params, body=body, extra_headers=extra_headers, surface_http_errors=surface_http_errors
+    )
 
 
 def get(path: str, params: dict[str, Any] | None = None, *, surface_http_errors: bool = False) -> dict[str, Any] | None:
