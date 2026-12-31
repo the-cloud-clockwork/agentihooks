@@ -155,20 +155,20 @@ def test_departed_viewer_close_rechecks_the_current_terminal(
 
 
 @pytest.mark.feature("dead-pane-watch-departed-inventory")
+def test_registered_watch_check_catches_inventory_regression(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import dead_pane_watch
+
+    monkeypatch.setattr(pane_probe, "observe", lambda *args, **kwargs: [])
+    assert dead_pane_watch.probe() is False
+
+
 @pytest.mark.feature("dead-pane-watch-findings-grant")
-@pytest.mark.parametrize("missing", ["inventory", "grant"])
-def test_registered_watch_check_catches_inventory_and_findings_regressions(
-    monkeypatch: pytest.MonkeyPatch,
-    missing: str,
-) -> None:
+def test_registered_watch_check_catches_findings_grant_regression(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import dead_pane_watch
     from scripts.hive import auth
 
-    if missing == "inventory":
-        monkeypatch.setattr(pane_probe, "observe", lambda *args, **kwargs: [])
-    else:
-        granted = auth.writable_keys("watch-proof")
-        monkeypatch.setattr(
-            auth, "writable_keys", lambda member: tuple(key for key in granted if key != "swarm:pane-watch")
-        )
+    granted = auth.writable_keys("watch-proof")
+    monkeypatch.setattr(
+        auth, "writable_keys", lambda member: tuple(key for key in granted if key != "swarm:pane-watch")
+    )
     assert dead_pane_watch.probe() is False
