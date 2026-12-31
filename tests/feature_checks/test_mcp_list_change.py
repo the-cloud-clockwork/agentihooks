@@ -1,4 +1,10 @@
+import asyncio
+import signal
+import subprocess
+import threading
+from contextlib import nullcontext
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -37,3 +43,50 @@ def test_the_list_change_check_refuses_a_server_that_tells_a_client_with_every_r
 
     monkeypatch.setattr(lifespan, "calling_client", another)
     assert mcp_list_change.probe(tmp_path) is False
+
+
+@pytest.mark.parametrize("leaving", [None, RuntimeError, asyncio.CancelledError])
+async def test_the_client_of_the_list_change_check_is_ended_and_waited_for_off_the_event_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, leaving: type[BaseException] | None
+) -> None:
+    from scripts.feature_checks import mcp_list_change
+
+    piped = mcp_list_change.owned_exec.piped
+    started: list[subprocess.Popen[str]] = []
+    waited_on: list[int] = []
+
+    def silent(_command: list[str], **options: Any) -> subprocess.Popen[str]:
+        process = piped(["sleep", "60"], **options)
+        communicate = process.communicate
+
+        def waited() -> tuple[str, str]:
+            waited_on.append(threading.get_ident())
+            return communicate()
+
+        monkeypatch.setattr(process, "communicate", waited)
+        started.append(process)
+        return process
+
+    monkeypatch.setattr(mcp_list_change.owned_exec, "piped", silent)
+    alive = asyncio.Event()
+
+    async def opened() -> None:
+        async with mcp_list_change._opened("http://127.0.0.1:9/mcp", tmp_path, "legacy") as ask:
+            assert started[0].poll() is None
+            alive.set()
+            if leaving is asyncio.CancelledError:
+                await ask()
+            if leaving is not None:
+                raise leaving
+
+    leaves = asyncio.create_task(opened())
+    if leaving is asyncio.CancelledError:
+        await alive.wait()
+        await asyncio.sleep(0)
+        leaves.cancel()
+    with pytest.raises(leaving) if leaving else nullcontext():
+        await leaves
+
+    assert started[0].returncode == -signal.SIGKILL
+    assert len(waited_on) == 1
+    assert waited_on[0] != threading.get_ident()
