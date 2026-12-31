@@ -9,6 +9,7 @@
     "tests/hub/test_hive_mail_relay.py::test_the_hub_says_how_long_a_wake_waited_and_what_it_cost",
     "tests/hub/test_runner.py::test_a_batch_served_side_by_side_keeps_the_events_of_one_entity_in_order",
     "tests/hub/test_runner.py::test_a_failed_event_served_side_by_side_is_redelivered_and_the_others_are_handled",
-    "tests/hub/test_runner.py::test_a_lease_lost_while_events_are_served_side_by_side_hands_the_rest_back"
+    "tests/hub/test_runner.py::test_a_lease_lost_while_events_are_served_side_by_side_hands_the_rest_back",
+    "tests/hub/test_runner.py::test_a_refused_credential_ends_no_thread_that_serves_side_by_side"
   ]
 }

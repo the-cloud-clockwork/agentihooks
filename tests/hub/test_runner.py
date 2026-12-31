@@ -7,6 +7,7 @@ import urllib.parse
 import uuid
 from collections import Counter
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
@@ -27,6 +28,7 @@ from scripts.tick.adapters import database_ledger
 pytestmark = pytest.mark.unit
 
 SUBJECT = "swarm.s.task.t1"
+scope_seen: ContextVar[str] = ContextVar("scope_seen", default="")
 
 
 class Clock:
@@ -333,6 +335,29 @@ def test_a_failed_event_served_side_by_side_is_redelivered_and_the_others_are_ha
     assert sorted(one.run_once(batch=10, timeout_ms=0)["timers"]) == ["failed", "handled", "handled"]
     assert sorted(handler.seen) == [("t2", 1), ("t3", 1)]
     assert one.run_once(batch=10, timeout_ms=0) == {"timers": ["failed"]}
+
+
+@pytest.mark.feature("hub-relays-burst-side-by-side")
+def test_a_refused_credential_ends_no_thread_that_serves_side_by_side(bus: Bus, clock: Clock) -> None:
+    handler = Recorder()
+
+    def handle(event: Envelope) -> None:
+        if event.version < 3:
+            raise SystemExit("credential refused")
+        assert scope_seen.get() == "caller"
+        handler(event)
+
+    reactor = registry.Reactor("timers", "swarm.*.task.>", handle, singleton=True, side_by_side=4)
+    for version in (1, 2, 3):
+        bus.events.publish(SUBJECT, event(f"e{version}", version))
+    token = scope_seen.set("caller")
+    try:
+        assert hub(bus, [reactor], "a", clock).run_once(batch=10, timeout_ms=0) == {
+            "timers": ["failed", "failed", "handled"]
+        }
+    finally:
+        scope_seen.reset(token)
+    assert handler.seen == [("e3", 3)]
 
 
 @pytest.mark.feature("hub-relays-burst-side-by-side")

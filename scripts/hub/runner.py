@@ -10,6 +10,7 @@ import traceback
 from collections import deque
 from collections.abc import Callable
 from contextlib import suppress
+from contextvars import copy_context
 from dataclasses import replace
 from pathlib import Path
 from time import monotonic, sleep
@@ -394,7 +395,8 @@ class HubRunner:
 
     def _serve_side_by_side(self, reactor: Reactor, deliveries: list[Delivery], guard: Callable[[], bool]) -> list[str]:
         """Handle a batch on several threads, the events of one entity in their order on one of them. The threads are
-        daemons, so a hub told to stop never waits for a handler still at work."""
+        daemons, so a hub told to stop never waits for a handler still at work. The ledger client refuses a credential
+        with SystemExit, which would end a thread without a word, so anything raised is a failed event."""
         entities: dict[str, list[Delivery]] = {}
         for delivery in deliveries:
             entities.setdefault(handled_key(reactor, delivery.event), []).append(delivery)
@@ -409,13 +411,13 @@ class HubRunner:
                 for delivery in entity:
                     try:
                         outcomes.append(self._deliver_held(reactor, delivery, guard))
-                    except Exception:
+                    except BaseException:
                         print(f"hub: reactor {reactor.name} transport failed", file=sys.stderr)
                         traceback.print_exc()
                         outcomes.append("failed")
 
         threads = [
-            threading.Thread(target=serve, name=f"hub-serve-{reactor.name}", daemon=True)
+            threading.Thread(target=copy_context().run, args=(serve,), name=f"hub-serve-{reactor.name}", daemon=True)
             for _ in range(min(reactor.side_by_side, len(entities)))
         ]
         for thread in threads:
