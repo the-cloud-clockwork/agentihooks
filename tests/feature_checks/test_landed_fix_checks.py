@@ -7,6 +7,7 @@ import inspect
 import json
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -101,9 +102,9 @@ def changed(monkeypatch: pytest.MonkeyPatch, module: ModuleType, name: str, old:
     """Load this function of the module again with one piece of its source replaced."""
     source = inspect.getsource(getattr(module, name))
     assert source.count(old) == 1
-    space = dict(vars(module))
-    exec(compile(source.replace(old, new), str(module.__file__), "exec"), space)
-    monkeypatch.setattr(module, name, space[name])
+    loaded_again: dict[str, Any] = {}
+    exec(compile(source.replace(old, new), str(module.__file__), "exec"), vars(module), loaded_again)
+    monkeypatch.setattr(module, name, loaded_again[name])
 
 
 def shipped(monkeypatch: pytest.MonkeyPatch, path: str, old: str, new: str) -> None:
