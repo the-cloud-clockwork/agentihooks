@@ -28,6 +28,11 @@ ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 MATRIX = re.compile(r" \([^()]*\)(?= / |$)")
 EVENTS = ("push", "workflow_dispatch", "schedule")
 RUNS = 100
+PROOF_S = 90
+SLOW = (
+    f"tasks/{{task}} stays open: GitHub did not show in {PROOF_S} seconds what its landing changed and which dev runs "
+    "passed, run the same command again, it goes on from the answers that were kept"
+)
 SEEN = "a session or a service may load it"
 UNSHOWN = "no changed test, script or job of the landing shows it"
 CHECKED = (*ci_only_sources.CI_SCRIPTS, *done_gate.PROSE)
@@ -347,8 +352,13 @@ def _executed(
 
 
 def _holds(repo: str, sha: str, run: dict[str, Any], read: Callable[[str], Any]) -> bool:
+    """Whether the head of a run holds the commit, asked of GitHub once for each pair of them."""
     head = run["head_sha"]
-    return head == sha or read(f"repos/{repo}/compare/{sha}...{head}")["status"] in ("ahead", "identical")
+
+    def ask() -> bool:
+        return read(f"repos/{repo}/compare/{sha}...{head}")["status"] in ("ahead", "identical")
+
+    return head == sha or remembered("holds", (repo, sha, head), ask)
 
 
 def _green_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
@@ -377,7 +387,8 @@ def _green_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[di
 def _finished_runs(
     repo: str, sha: str, workflow: str, read: Callable[[str], Any]
 ) -> Generator[tuple[str, dict[str, Any]]]:
-    """The dev runs of a workflow that ended by themselves, those of the commit itself first, then the newest."""
+    """The dev runs of a workflow that hold the commit and ended by themselves, those of the commit itself first, then
+    the newest. GitHub lists runs newest first, so the first one without the commit ends the search."""
     seen: set[int] = set()
     name = PurePosixPath(workflow).name
     for scope in (f"head_sha={sha}&", ""):
@@ -385,6 +396,8 @@ def _finished_runs(
         for run in read(f"repos/{repo}/actions/workflows/{name}/runs?{query}")["workflow_runs"]:
             ended = run["status"] == "completed" and run["conclusion"] in ("success", "failure")
             if run["id"] not in seen and run["head_branch"] == "dev" and run["event"] in EVENTS and ended:
+                if not _holds(repo, sha, run, read):
+                    return
                 seen.add(run["id"])
                 yield workflow, run
 
@@ -445,9 +458,7 @@ def _unrun(repo: str, sha: str, placed: ci_only_sources.Placed, read: Callable[[
         waiting = {path: [step for step in placed[path] if step.workflow == workflow] for path in left}
         if any(waiting.values()):
             jobs = _ran_jobs(repo, run, read)
-            shown = {path for path, steps in waiting.items() if any(_shows(step, jobs) for step in steps)}
-            if shown and _holds(repo, sha, run, read):
-                left -= shown
+            left -= {path for path, steps in waiting.items() if any(_shows(step, jobs) for step in steps)}
     return left
 
 
@@ -549,28 +560,22 @@ class _Sources:
         return False
 
 
-def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any]) -> set[str]:
+def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any], deadline: Deadline) -> set[str]:
     pending = changed
-    deadline = Deadline.after(90)
     snapshots: dict[str, _Sources] = {}
-
-    def bounded(path: str) -> Any:
-        deadline.live()
-        return read(path)
-
     try:
-        for index, run in enumerate(_green_runs(repo, sha, bounded)):
+        for index, run in enumerate(_green_runs(repo, sha, read)):
             if index == 4:
                 break
             sources = snapshots.setdefault(run["head_sha"], _Sources(repo, run["head_sha"], deadline))
             kinds = {path: sources.tests(path) for path in sorted(changed)}
-            affected = _affected(repo, changed, run, bounded, deadline, kinds)
+            affected = _affected(repo, changed, run, read, deadline, kinds)
             if affected is None:
                 continue
             missing: set[str] = set()
             executed: set[str] = set()
             try:
-                if not affected or _executed(repo, run, affected, bounded, deadline, missing, executed):
+                if not affected or _executed(repo, run, affected, read, deadline, missing, executed):
                     return set()
             except UNREADABLE:
                 continue
@@ -585,23 +590,33 @@ def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any])
 
 
 def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | None:
+    """Empty when dev runs show the whole landing, else the run it needs, the file that needs a session check or that
+    the proof did not end in PROOF_S; None when GitHub did not answer."""
     from scripts.swarm import fresh_proof
 
     link = fresh_proof.COMMIT_RE.match(task.get("pr_url") or "")
     if link is None:
         return None
     repo, sha = link.groups()
+    deadline = Deadline.after(PROOF_S)
+
+    def bounded(path: str) -> Any:
+        deadline.live()
+        return read(path)
+
     try:
-        landed = _landed_change(task, repo, sha, read)
+        landed = _landed_change(task, repo, sha, bounded)
         if isinstance(landed, Held):
             return landed
         tests, placed = landed
-        left = _unrun(repo, sha, placed, read)
+        left = _unrun(repo, sha, placed, bounded)
         if not all(path.endswith(ci_only_sources.SCRIPTS) for path in left):
             return _needs_run(task, sorted(left))
         if not tests and not left:
             return ""
-        missing = _missing(repo, sha, tests | left, read)
+        missing = _missing(repo, sha, tests | left, bounded, deadline)
+        if missing:
+            deadline.live()
         return _needs_run(task, sorted(missing)) if missing else ""
     except UNREADABLE:
-        return None
+        return SLOW.format(task=task["id"]) if deadline.expired else None
