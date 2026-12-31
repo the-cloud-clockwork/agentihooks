@@ -5,7 +5,7 @@ import os
 from collections import Counter
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 SLUG = "probe"
@@ -29,7 +29,8 @@ def counted() -> tuple[Counter[str], Counter[str]]:
     runtime: Any = SimpleNamespace(live_names=lambda: {agent.name for agent in held})
     report = status.status_report(store, SLUG, {"tasks": []}, runtime, found=[])
     commands.publish(store, SLUG, report, {})
-    shown = [agent for agent in commands.view(store, SLUG)["agents"] if agent["state"] != "finished"]
+    page: dict[str, list[dict[str, Any]]] = cast(Any, commands).view(store, SLUG)
+    shown = [agent for agent in page["agents"] if agent["state"] != "finished"]
     return (
         Counter(agent.lane for agent in held if agent.state != "finished" and agent.lane in ENDED),
         Counter(agent["agent_class"] for agent in shown if agent["agent_class"] in ENDED),
