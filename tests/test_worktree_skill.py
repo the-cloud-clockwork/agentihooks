@@ -813,6 +813,8 @@ class Limits(WtBase):
             self.assertNotEqual(result.returncode, 0, args)
             self.assertIn("already has 1 worktrees (cap 1", result.stderr)
 
+
+class TestLinuxDisk(WtBase):
     @pytest.mark.feature("hive-reading-survives-dead-drive")
     def test_new_never_accesses_windows_and_keeps_the_linux_disk_floor(self) -> None:
         root = Path(self.tmp)
