@@ -18,6 +18,10 @@
     "tests/test_landing_proof.py::test_observation_logs_missing_landing_proof_without_rejecting_green_type",
     "tests/test_ci_landing_proof.py::test_the_five_minute_limit_uses_supported_composite_step_fields",
     "tests/test_landing_proof.py::test_the_landing_gate_observes_failed_tests_before_requiring_the_aggregate",
-    "tests/test_landing_proof.py::test_the_waiter_recognizes_landing_before_github_lists_the_aggregate"
+    "tests/test_landing_proof.py::test_the_waiter_recognizes_landing_before_github_lists_the_aggregate",
+    "tests/swarm/test_landing_aggregate_check.py::test_the_registered_check_sees_both_questions_read_the_combined_proof",
+    "tests/swarm/test_landing_aggregate_check.py::test_the_registered_check_fails_once_a_landing_asks_for_the_type_job",
+    "tests/swarm/test_landing_aggregate_check.py::test_the_registered_check_fails_once_the_answer_never_changes",
+    "tests/test_ci_prepush_type_proof.py::test_a_landing_is_told_of_its_failed_combined_proof_beside_a_green_type_job"
   ]
 }
