@@ -35,7 +35,7 @@ from scripts.feature_checks import (
 )
 from scripts.hive import nats_grant
 from scripts.packaging import failover_drill
-from scripts.swarm import fresh_proof, hold_expiry, long_wait, progress_email, seat_words_smoke, swarm_priority
+from scripts.swarm import fresh_proof, hold_expiry, long_wait, progress_email, seat_words_smoke
 from scripts.swarm_ledger.api import resources
 from tests.test_bundle_digests import digested_home
 from tests.test_operator_words_check import PROTECTIONS, with_operator_rules
@@ -309,8 +309,7 @@ def test_the_ranking_hold_check_fails_once_the_hold_stays_or_its_reader_has_no_g
         left = tuple(name for name in nats_grant.HUB_READERS if name != retired_ranking_hold.READER)
         monkeypatch.setattr(nats_grant, "HUB_READERS", left)
     else:
-        asked = 'if not hold_expiry.live(store.redis, "swarm_priority.hold"):'
-        changed(monkeypatch, swarm_priority, "hold", asked, "if False:")
+        monkeypatch.setattr(hold_expiry, "live", lambda *_: True)
     assert check() is False
 
 
