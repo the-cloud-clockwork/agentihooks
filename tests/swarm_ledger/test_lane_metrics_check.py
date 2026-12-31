@@ -2,12 +2,14 @@
 
 import os
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
 
-from scripts.feature_checks import swarm_lane_metrics, swarm_lane_row_pick
+from scripts.feature_checks import hive_pod_order, page_burst_load, swarm_lane_metrics, swarm_lane_row_pick
 from scripts.swarm import fresh_proof, lab_start_check, status
 
 pytestmark = pytest.mark.unit
@@ -53,8 +55,19 @@ def test_the_check_fails_once_the_rows_break(kept: str, broken: str) -> None:
     assert swarm_lane_metrics.shown(stats.replace(kept, broken), state) != swarm_lane_metrics.SHOWN
 
 
-def answers_when_node_needs(monkeypatch: pytest.MonkeyPatch, needed_s: float) -> bool:
-    """What the check answers when the start of node takes this long, without waiting for it."""
+on_each_node_check = pytest.mark.parametrize(
+    ("limited", "answers"),
+    [
+        (swarm_lane_row_pick, swarm_lane_metrics.answers),
+        (hive_pod_order, hive_pod_order.in_order),
+        (page_burst_load, page_burst_load.read_again),
+    ],
+    ids=["lane metrics", "pod order", "page burst"],
+)
+
+
+def node_needs(monkeypatch: pytest.MonkeyPatch, needed_s: float) -> None:
+    """Let the start of node take this long, without waiting for it."""
     real_run = subprocess.run
 
     def run(argv: list[str], *, timeout: float, **options: Any) -> subprocess.CompletedProcess[str]:
@@ -63,27 +76,37 @@ def answers_when_node_needs(monkeypatch: pytest.MonkeyPatch, needed_s: float) ->
         return real_run(argv, timeout=timeout, **options)
 
     monkeypatch.setattr(subprocess, "run", run)
-    return swarm_lane_metrics.answers()
 
 
+@on_each_node_check
 @pytest.mark.feature("swarm-lane-metrics")
-def test_a_node_that_starts_as_slowly_as_on_the_stalled_runner_still_answers(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert answers_when_node_needs(monkeypatch, 6.1) is True
+def test_a_node_that_starts_as_slowly_as_on_the_stalled_runner_still_answers(
+    monkeypatch: pytest.MonkeyPatch, limited: ModuleType, answers: Callable[[], bool]
+) -> None:
+    node_needs(monkeypatch, 6.1)
+    assert answers() is True
 
 
+@on_each_node_check
 @pytest.mark.feature("swarm-lane-metrics")
-def test_the_check_gives_up_before_the_minute_a_test_or_a_receipt_gets(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_check_gives_up_before_the_minute_a_test_or_a_receipt_gets(
+    monkeypatch: pytest.MonkeyPatch, limited: ModuleType, answers: Callable[[], bool]
+) -> None:
+    node_needs(monkeypatch, 30)
     with pytest.raises(lab_start_check.CannotTell, match="no answer: TimeoutExpired"):
-        answers_when_node_needs(monkeypatch, 30)
+        answers()
 
 
+@on_each_node_check
 @pytest.mark.feature("swarm-lane-metrics")
-def test_a_node_that_never_answers_is_ended_after_one_start(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_a_node_that_never_answers_is_ended_after_one_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, limited: ModuleType, answers: Callable[[], bool]
+) -> None:
     node = tmp_path / "node"
     node.write_text("#!/bin/sh\nexec sleep 50\n")
     node.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setattr(swarm_lane_row_pick, "WITHIN_S", 1)
+    monkeypatch.setattr(limited, "WITHIN_S", 1)
     real_run = subprocess.run
     starts: list[list[str]] = []
 
@@ -93,5 +116,5 @@ def test_a_node_that_never_answers_is_ended_after_one_start(monkeypatch: pytest.
 
     monkeypatch.setattr(subprocess, "run", run)
     with pytest.raises(lab_start_check.CannotTell, match="no answer: TimeoutExpired"):
-        swarm_lane_metrics.answers()
+        answers()
     assert [argv[0] for argv in starts] == [str(node)]
