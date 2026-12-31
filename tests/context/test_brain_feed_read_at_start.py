@@ -12,6 +12,7 @@ import pytest
 
 from hooks import config, hook_manager
 from hooks.connectors import brain, contract, discovery, host
+from scripts import owned_launches
 from scripts.feature_checks import brain_feed_read
 from scripts.swarm import fresh_proof, metrics_fleet
 
@@ -147,5 +148,7 @@ with (Path.home() / "late").open("a") as late:
 def test_the_session_ends_after_the_last_writer_it_left_behind(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(brain_feed_read, "SESSION", HOLDS_THE_WRITER + brain_feed_read.SESSION)
     assert brain_feed_read.seen(tmp_path) == brain_feed_read.EXPECTED
+    recorded = owned_launches.read_records(owned_launches.state_home())
+    assert "hook-helper" in {record["kind"] for record in recorded}
     late = tmp_path / "late"
     assert late.is_file() and late.read_text().split() == ["written"] * 3
