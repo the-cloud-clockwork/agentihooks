@@ -1,4 +1,5 @@
 import argparse
+import ast
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -13,6 +14,7 @@ VULTURE_VERSION = "2.14"
 MIN_CONFIDENCE = 60
 SCOPE = ("hooks/", "scripts/")
 ALLOWLIST = Path("tests/DEAD_CODE_ALLOWLIST.json")
+MODULE_HOOKS = frozenset({"__getattr__", "__dir__"})
 
 
 def _graded(tree: Path) -> list[Path]:
@@ -20,6 +22,12 @@ def _graded(tree: Path) -> list[Path]:
     if not graded:
         raise GradeError(f"no tracked Python files under {' or '.join(SCOPE)} in {tree}")
     return graded
+
+
+def _module_hooks(code: str) -> set[int]:
+    return {
+        node.lineno for node in ast.parse(code).body if isinstance(node, ast.FunctionDef) and node.name in MODULE_HOOKS
+    }
 
 
 def hits(tree: Path) -> dict[str, list[str]]:
@@ -42,6 +50,8 @@ def hits(tree: Path) -> dict[str, list[str]]:
     # Vulture's own whitelists carry relative names; every graded file is absolute.
     graded = [item for item in scanner.get_unused_code(min_confidence=MIN_CONFIDENCE) if item.filename.is_absolute()]
     for item in graded:
+        if item.name in MODULE_HOOKS and item.first_lineno in _module_hooks(read_file(item.filename)):
+            continue
         unit = item.filename.relative_to(tree).as_posix()
         found.setdefault(unit, []).append(f"{unit}:{item.first_lineno}: {item.message} ({item.confidence}% confidence)")
     return found
