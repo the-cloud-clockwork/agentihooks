@@ -1,45 +1,42 @@
-"""The brain stays on its adapter until a brain connector that loads serves the home."""
+"""The brain reaches a session through its connector alone; the older adapter inside agentihooks is gone."""
 
+from pathlib import Path
 from typing import Any
-from unittest.mock import Mock
 
 import pytest
 
-from hooks import config
-from hooks.context import brain_adapter
+from hooks.connectors import brain
+from hooks.connectors.host import Caller
 from tests.connectors.conftest import Homes, Install
 from tests.connectors.fakes import Fake
 
 pytestmark = pytest.mark.unit
 
+ROOT = Path(__file__).resolve().parents[2]
 
-@pytest.fixture
-def adapter(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    """The read of the adapter, replaced."""
-    monkeypatch.setattr(config, "BRAIN_ENABLED", True)
-    read = Mock(return_value=True)
-    monkeypatch.setattr(brain_adapter, "force_refresh", read)
-    return read
+
+@pytest.mark.feature("connector-brain-path")
+def test_no_code_names_the_brain_adapter() -> None:
+    sources = [path for top in ("hooks", "scripts") for path in (ROOT / top).rglob("*.py")]
+    assert len(sources) > 100
+    assert [str(path) for path in sources if "brain_adapter" in path.read_text(encoding="utf-8")] == []
+    assert not [name for name in ("brain_adapter", "amygdala_hook") if (ROOT / f"hooks/context/{name}.py").exists()]
 
 
 @pytest.mark.feature("connector-brain-path")
 @pytest.mark.parametrize(
-    ("named", "installed"),
-    [({}, {}), ({"fake": {}}, {"fake": Fake()}), ({"brain": {}}, {}), ({"brain": {}}, {"brain": object()})],
-    ids=["none", "another", "missing", "broken"],
+    ("named", "installed", "served"),
+    [
+        ({}, {"brain": Fake()}, False),
+        ({"fake": {}}, {"fake": Fake()}, False),
+        ({"brain": {}}, {}, False),
+        ({"brain": {}}, {"brain": object()}, False),
+        ({"brain": {}}, {"brain": Fake()}, True),
+    ],
+    ids=["none", "another", "missing", "broken", "loads"],
 )
-def test_the_adapter_works_where_no_brain_connector_loads(
-    named: dict[str, Any], installed: dict[str, Any], home: Homes, install: Install, adapter: Mock
+def test_a_brain_serves_only_the_home_that_names_one_that_loads(
+    named: dict[str, Any], installed: dict[str, Any], served: bool, home: Homes, install: Install
 ) -> None:
     install(**installed)
-    home(named)
-    assert brain_adapter.inject_on_session_start("") is True
-    adapter.assert_called_once_with()
-
-
-@pytest.mark.feature("connector-brain-path")
-def test_the_adapter_stands_back_for_a_brain_connector_that_loads(home: Homes, install: Install, adapter: Mock) -> None:
-    install(brain=Fake())
-    home({"brain": {}})
-    assert brain_adapter.inject_on_session_start("") is False
-    adapter.assert_not_called()
+    assert brain.served(Caller(home(named), "", "", "claude")) is served
