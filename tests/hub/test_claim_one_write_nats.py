@@ -310,7 +310,7 @@ def test_a_waiting_expert_costs_a_claim_no_read_for_each_hive(url: str, monkeypa
     few, many = scanned(2), scanned(8)
 
     assert few
-    assert [callers for callers in many if "_full" in callers] == []
+    assert sum("_full" in callers for callers in many) == 0
     assert len(many) == len(few), "\n".join(" < ".join(reversed(callers[-6:-1])) for callers in many)
 
 
