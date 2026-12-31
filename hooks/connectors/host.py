@@ -110,8 +110,9 @@ def connector_settings(name: str = "agentibrain") -> dict[str, Any]:
     if not callable(read):
         return _brain_off()
     result = attempt(cast(Callable[[], object], read))
-    told = cast(Mapping[str, Any], result.answer) if isinstance(result.answer, Mapping) else {}
-    return {**_brain_off(), **told}
+    if not isinstance(result.answer, Mapping):
+        return _brain_off()
+    return {**_brain_off(), **cast(Mapping[str, Any], result.answer)}
 
 
 def reload_settings(force: bool = False) -> dict[str, Any]:
@@ -121,7 +122,7 @@ def reload_settings(force: bool = False) -> dict[str, Any]:
     connector = _brain()
     reload = getattr(connector, "reload_settings", None)
     if callable(reload):
-        result = attempt(lambda: cast(Callable[..., object], reload)(force=force))
+        result = attempt(lambda: reload(force=force))
         if isinstance(result.answer, Mapping):
             changed = changed or bool(cast(Mapping[str, Any], result.answer).get("reloaded"))
     values = connector_settings()
@@ -141,7 +142,7 @@ def connector_request(asked: HttpRequest) -> dict[str, Any] | None:
     if not callable(request):
         return None
     result = attempt(
-        lambda: cast(Callable[..., object], request)(
+        lambda: request(
             asked.method,
             asked.path,
             params=asked.params,

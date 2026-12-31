@@ -334,17 +334,17 @@ async def test_brain_aliases_reach_the_existing_overlay_name(
 
     from hooks.connectors import discovery
 
-    install(brain=Fake())
+    install(brain=Fake(says={"refresh": [Block("feed")]}))
     points = discovery.installed()
     alias = EntryPoint("agentibrain", points["brain"].value, discovery.GROUP)
     monkeypatch.setattr(discovery, "installed", lambda: {**points, "agentibrain": alias})
     server = _server()
     async with caller(server, home({"brain": {}})) as client:
         status = await reply(client, "brain_status")
-        refreshed = await reply(client, "brain_refresh")
+        refreshed = await reply(client, "brain_refresh", session_id="one")
     assert status["success"] is True
     assert set(status["connectors"]) == {"brain"}
-    assert refreshed["success"] is True
+    assert (refreshed["success"], refreshed["text"].splitlines()) == (True, ["=== CONNECTOR: brain ===", "feed"])
     async with caller(server, home()) as client:
         assert (await reply(client, "brain_status"))["success"] is False
 

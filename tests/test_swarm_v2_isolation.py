@@ -8,7 +8,6 @@ import pytest
 from targets.codex_target import codex_home
 
 from hooks import _redis
-from hooks.config import _agentibrain_home
 from hooks.observability import event_relay
 from scripts.claude_config import claude_home
 from scripts.herdr_setup import config_path as herdr_config_path
@@ -50,7 +49,7 @@ def test_a_every_live_resolver_points_inside_the_test_directory(tmp_path):
     for label, path in (
         ("claude home", claude_home()),
         ("codex home", codex_home()),
-        ("brain home", _agentibrain_home()),
+        ("brain home", swarm_v2_isolation.brain_home()),
         ("herdr config", herdr_config_path()),
         ("kubeconfig", Path(os.environ["KUBECONFIG"])),
     ):
@@ -134,7 +133,7 @@ def test_a_identities_steer_claude_codex_brain_and_kube_into_the_fixture(tmp_pat
     confine_environ(ids, os.environ)
     assert claude_home().resolve() == ids.claude_home.resolve()
     assert codex_home().resolve() == ids.codex_home.resolve()
-    assert _agentibrain_home().resolve() == ids.brain_home.resolve()
+    assert swarm_v2_isolation.brain_home().resolve() == ids.brain_home.resolve()
     assert sorted(ids.environ()) == [
         "AGENTIBRAIN_HOME",
         "AGENTIHOOKS_SWARM_REDIS_URL",

@@ -533,7 +533,6 @@ def _isolate_real_user_paths(
     from targets.copilot_target import CopilotAdapter, copilot_home
 
     from hooks import config as hooks_config
-    from hooks.config import _agentibrain_home
     from hooks.context import context_recycle
     from scripts import owned_launches
     from scripts.claude_config import claude_home, claude_json
@@ -548,7 +547,7 @@ def _isolate_real_user_paths(
         ("copilot_home", copilot_home()),
         ("agents_skills_home", agents_skills_home()),
         ("copilot managed env file", CopilotAdapter._bypass_env_file()),
-        ("brain home", _agentibrain_home()),
+        ("brain home", swarm_v2_isolation.brain_home()),
         ("herdr config", herdr_config_path()),
         ("ownership registry", owned_launches.state_home()),
         ("kubeconfig", Path(os.environ["KUBECONFIG"])),
