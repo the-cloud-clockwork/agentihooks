@@ -250,7 +250,10 @@ def test_the_key_map_names_every_key_the_hook_writes(tmp_path: Path, monkeypatch
     data, markdown = files(tmp_path)
     written = set(json.loads(data.read_text())) - {"version", "written_at"}
     laid = markdown.read_text()
-    assert written == {"session", "profile", "instructions", "orders", "numbers", "compactions", "files"}
+    assert written == {
+        *("session", "profile", "instructions", "orders", "numbers", "compactions", "files"),
+        *("schedules", "subagents", "inbox", "tasks", "background", "gaps"),
+    }
     assert all(f"| `{key}` |" in laid for key in written)
 
 

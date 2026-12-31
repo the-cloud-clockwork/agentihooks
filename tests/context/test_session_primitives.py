@@ -1,0 +1,518 @@
+import ast
+import json
+import os
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hooks import hook_manager
+from hooks.context import (
+    compaction_gate,
+    compaction_handoff,
+    context_usage,
+    doctrine_triggers,
+    profile_chain,
+)
+from hooks.lifecycle import helpers
+from hooks.lifecycle.lease import read_lease
+from scripts.inbox.store import Item
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[2]
+SESSION = "0a1b2c3d-0000-4000-8000-000000000001"
+KEYS = ("schedules", "subagents", "inbox", "tasks", "background", "gaps")
+OUTPUT = "/tmp/claude-1000/-work/0a1b2c3d/tasks/bbhx4le7y.output"
+STARTED = {"backgroundTaskId": "bbhx4le7y", "backgroundOutputPath": OUTPUT, "stdout": "", "stderr": ""}
+ENDED = (
+    "<task-notification>\n<task-id>{task}</task-id>\n<tool-use-id>toolu_01</tool-use-id>\n"
+    "<output-file>" + OUTPUT + "</output-file>\n<status>{status}</status>\n<summary>watch ended</summary>\n"
+    "</task-notification>"
+)
+
+
+class Mail:
+    def __init__(self, items: list[Item]) -> None:
+        self.items, self.asked = items, []
+
+    def open_mail(self, receiver: str) -> list[Item]:
+        self.asked.append(receiver)
+        return self.items
+
+
+@pytest.fixture(autouse=True)
+def _homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"render": {"chain": ["anton"], "overlays": []}}))
+    monkeypatch.setattr(doctrine_triggers, "session_home", lambda: home)
+    monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", tmp_path / "state")
+    monkeypatch.setattr(context_usage, "AGENTIHOOKS_HOME", tmp_path / "state")
+    monkeypatch.setattr("hooks.config.COMPACTION_HANDOFF", True)
+    monkeypatch.setattr("hooks.config.COMPACTION_GATE", True)
+    monkeypatch.setattr(compaction_handoff, "scratch_root", lambda: tmp_path / "scratchpad")
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+    for name in ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK", "AGENTIHOOKS_QUICK_SEAT"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("hooks.context.session_crons.jobs", lambda now=None: {})
+    monkeypatch.setattr("scripts.scheduler.Scheduler", lambda: object())
+    monkeypatch.setattr("scripts.scheduler.commands.entries", lambda _scheduler, _kind: [])
+    monkeypatch.setattr("scripts.inbox.cli.identity", lambda _environ=None: SESSION)
+    monkeypatch.setattr("hooks.context.inbox_delivery.connect", lambda _environ: Mail([]))
+
+
+def event(tmp_path: Path, **more: Any) -> dict[str, Any]:
+    repo = tmp_path / "repo"
+    repo.mkdir(exist_ok=True)
+    return {"session_id": SESSION, "cwd": str(repo), **more}
+
+
+def files(tmp_path: Path) -> tuple[Path, Path]:
+    found = compaction_handoff.pair(SESSION, str(tmp_path / "repo"), {})
+    assert found is not None
+    return found
+
+
+def written(tmp_path: Path) -> dict[str, Any]:
+    compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+    return json.loads(files(tmp_path)[0].read_text())
+
+
+def kept(tmp_path: Path) -> dict[str, Any]:
+    return json.loads(files(tmp_path)[0].read_text())
+
+
+def called(tmp_path: Path, name: str, given: dict[str, Any], answer: object = None) -> None:
+    compaction_handoff.tool(event(tmp_path, tool_name=name, tool_input=given, tool_response=answer))
+
+
+def view(owner: str, kind: str = "cron", **more: Any) -> dict[str, Any]:
+    return {
+        "id": f"{kind}-{owner}",
+        "kind": kind,
+        "state": "ready",
+        "owner": owner,
+        "payload": "check the deploy",
+        "due": 1798740000.0,
+        "targets": [{"kind": "inbox", "address": owner}],
+        **more,
+    }
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_snapshot_holds_the_session_crons_and_the_schedules_the_session_owns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "antoncore-main")
+    job = {"cron": "7 * * * *", "prompt": "hourly session check", "recurring": True, "at": time.time()}
+    monkeypatch.setattr("hooks.context.session_crons.jobs", lambda now=None: {"45bc747a": job})
+    entries = {
+        "cron": [view(SESSION, expression="0 9 * * *", timezone="UTC"), view("another-session")],
+        "timer": [view("antoncore-main", "timer")],
+        "stopwatch": [view(SESSION, "stopwatch", limit=600)],
+    }
+    monkeypatch.setattr("scripts.scheduler.commands.entries", lambda _scheduler, kind: entries.get(kind, []))
+
+    schedules = written(tmp_path)["schedules"]
+
+    assert [(row["kind"], row["id"]) for row in schedules] == [
+        ("session cron", "45bc747a"),
+        ("cron", f"cron-{SESSION}"),
+        ("timer", "timer-antoncore-main"),
+        ("stopwatch", f"stopwatch-{SESSION}"),
+    ]
+    assert schedules[0]["cron"] == "7 * * * *" and schedules[0]["prompt"] == "hourly session check"
+    assert schedules[1]["expression"] == "0 9 * * *" and schedules[1]["timezone"] == "UTC"
+    assert schedules[1]["payload"] == "check the deploy" and schedules[1]["due"] == "2026-12-31T18:00:00+00:00"
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_workflow_schedule_is_named_as_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = {"kind": "workflow", "name": "nightly-report", "case": "", "project": "antoncore"}
+    scheduled = view(SESSION, expression="0 3 * * *", timezone="UTC", payload="workflow nightly-report")
+    scheduled["targets"] = [target]
+    monkeypatch.setattr(
+        "scripts.scheduler.commands.entries", lambda _scheduler, kind: [scheduled] if kind == "cron" else []
+    )
+
+    (row,) = written(tmp_path)["schedules"]
+
+    assert row["kind"] == "workflow schedule" and row["workflow"] == "nightly-report"
+    assert row["expression"] == "0 3 * * *"
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_snapshot_holds_the_live_sub_agents_and_no_ended_one(tmp_path: Path) -> None:
+    live = helpers.folder(SESSION) / "a1b2c3"
+    old = helpers.folder(SESSION) / "d4e5f6"
+    live.parent.mkdir(parents=True)
+    for record in (live, old):
+        record.write_text("")
+    stale = time.time() - helpers.TTL_S - 60
+    os.utime(old, (stale, stale))
+
+    subagents = written(tmp_path)["subagents"]
+
+    assert [row["id"] for row in subagents] == ["a1b2c3"]
+    assert subagents[0]["started_at"].endswith("+00:00")
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_snapshot_holds_the_open_inbox_items_of_the_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    long = "restart the hive " * 60
+    mail = Mail(
+        [
+            Item("in-1", "master@rig", SESSION, long, "read", 1798740000000, 1798740000000),
+            Item("in-2", "slave@rig", SESSION, "for your information", "pending", 1798740060000, 1798740060000),
+        ]
+    )
+    monkeypatch.setattr("hooks.context.inbox_delivery.connect", lambda _environ: mail)
+
+    inbox = written(tmp_path)["inbox"]
+
+    assert mail.asked == [SESSION]
+    assert [(row["id"], row["sender"], row["state"]) for row in inbox] == [
+        ("in-1", "master@rig", "read"),
+        ("in-2", "slave@rig", "pending"),
+    ]
+    assert inbox[0]["at"] == "2026-12-31T18:00:00+00:00"
+    assert long.startswith(inbox[0]["text"].removesuffix(" [cut]")) and len(inbox[0]["text"]) < 400
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_source_that_does_not_answer_leaves_a_gap_and_the_rest_is_still_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def gone(*_given: Any) -> Any:
+        raise ConnectionError("the message server does not answer")
+
+    job = {"cron": "7 * * * *", "prompt": "hourly session check", "recurring": True, "at": time.time()}
+    monkeypatch.setattr("hooks.context.session_crons.jobs", lambda now=None: {"45bc747a": job})
+    monkeypatch.setattr("scripts.scheduler.Scheduler", gone)
+    monkeypatch.setattr("hooks.context.inbox_delivery.connect", gone)
+    compaction_handoff.order(event(tmp_path, prompt="never push to main"))
+
+    doc = written(tmp_path)
+
+    assert set(doc["gaps"]) == {"schedules", "inbox"}
+    assert "the message server does not answer" in doc["gaps"]["inbox"]
+    assert [row["id"] for row in doc["schedules"]] == ["45bc747a"]
+    assert doc["inbox"] == [] and doc["subagents"] == []
+    assert [row["text"] for row in doc["orders"]] == ["never push to main"]
+    assert doc["compactions"][0]["trigger"] == "auto"
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_source_that_answers_leaves_no_gap(tmp_path: Path) -> None:
+    doc = written(tmp_path)
+
+    assert doc["gaps"] == {}
+    assert all(doc[key] == [] for key in ("schedules", "subagents", "inbox", "tasks", "background"))
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_background_command_is_kept_from_the_call_that_started_it(tmp_path: Path) -> None:
+    command = "while true; do gh run list --limit 1; sleep 60; done"
+    called(tmp_path, "Bash", {"command": command, "description": "Watch the run", "run_in_background": True}, STARTED)
+    called(tmp_path, "Bash", {"command": "ls"}, {"stdout": "a", "stderr": ""})
+
+    (row,) = kept(tmp_path)["background"]
+
+    assert (row["id"], row["kind"], row["command"]) == ("bbhx4le7y", "command", command)
+    assert row["description"] == "Watch the run" and row["output"] == OUTPUT
+    assert row["started_at"].endswith("+00:00")
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_codex_background_process_is_kept_by_its_session_number(tmp_path: Path) -> None:
+    called(tmp_path, "Bash", {"command": "npm run dev"}, "Process running with session ID 4242\nOutput:\nready")
+    called(tmp_path, "Bash", {"command": "ls"}, "Process exited with code 0\nOutput:\na")
+
+    (row,) = kept(tmp_path)["background"]
+
+    assert (row["id"], row["kind"], row["command"]) == ("4242", "command", "npm run dev")
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_monitor_is_kept_with_the_time_it_expires(tmp_path: Path) -> None:
+    given = {"description": "New inbox items", "command": "tail -f inbox.log", "timeout_ms": 1_800_000}
+    called(tmp_path, "Monitor", given, {"taskId": "b0cms2cdi", "timeoutMs": 1_800_000, "persistent": False})
+    called(tmp_path, "Monitor", {**given, "description": "Kept"}, {"taskId": "b1", "persistent": True})
+
+    timed, lasting = kept(tmp_path)["background"]
+
+    assert (timed["id"], timed["kind"], timed["command"]) == ("b0cms2cdi", "monitor", "tail -f inbox.log")
+    assert timed["expires_at"] > timed["started_at"]
+    assert lasting["id"] == "b1" and lasting["expires_at"] is None
+
+
+@pytest.mark.parametrize("status", ["completed", "failed", "killed"])
+@pytest.mark.feature("compaction-handoff")
+def test_a_background_command_is_dropped_when_its_notification_says_it_ended(tmp_path: Path, status: str) -> None:
+    called(tmp_path, "Bash", {"command": "sleep 600", "run_in_background": True}, STARTED)
+    called(tmp_path, "Monitor", {"command": "tail -f a.log"}, {"taskId": "b0cms2cdi", "timeoutMs": 60_000})
+
+    compaction_handoff.notice(event(tmp_path, prompt="<task-notification>\n<task-id>bbhx4le7y</task-id>\nnew line"))
+    assert [row["id"] for row in kept(tmp_path)["background"]] == ["bbhx4le7y", "b0cms2cdi"]
+
+    compaction_handoff.notice(event(tmp_path, prompt=ENDED.format(task="bbhx4le7y", status=status)))
+    assert [row["id"] for row in kept(tmp_path)["background"]] == ["b0cms2cdi"]
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_stopped_background_command_is_dropped(tmp_path: Path) -> None:
+    called(tmp_path, "Bash", {"command": "sleep 600", "run_in_background": True}, STARTED)
+
+    called(tmp_path, "TaskStop", {"task_id": "bbhx4le7y"}, {"message": "stopped"})
+
+    assert kept(tmp_path)["background"] == []
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_an_expired_monitor_is_left_out_of_the_snapshot(tmp_path: Path) -> None:
+    called(tmp_path, "Monitor", {"command": "tail -f a.log"}, {"taskId": "old", "timeoutMs": 1})
+    called(tmp_path, "Monitor", {"command": "tail -f b.log"}, {"taskId": "new", "timeoutMs": 3_600_000})
+    time.sleep(1.1)
+
+    assert [row["id"] for row in written(tmp_path)["background"]] == ["new"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "given"),
+    [
+        (
+            "TodoWrite",
+            {
+                "todos": [
+                    {"content": "Rotate the token", "status": "in_progress", "activeForm": "Rotating"},
+                    {"content": "Write the test", "status": "completed", "activeForm": "Writing"},
+                    {"content": "Land it", "status": "pending", "activeForm": "Landing"},
+                ]
+            },
+        ),
+        (
+            "update_plan",
+            {
+                "plan": [
+                    {"step": "Rotate the token", "status": "in_progress"},
+                    {"step": "Write the test", "status": "completed"},
+                    {"step": "Land it", "status": "pending"},
+                ]
+            },
+        ),
+    ],
+)
+@pytest.mark.feature("compaction-handoff")
+def test_the_task_list_keeps_what_is_not_done(tmp_path: Path, tool: str, given: dict[str, Any]) -> None:
+    called(tmp_path, tool, given, {})
+
+    assert [(row["text"], row["state"]) for row in kept(tmp_path)["tasks"]] == [
+        ("Rotate the token", "in_progress"),
+        ("Land it", "pending"),
+    ]
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_created_task_is_kept_until_it_is_completed_or_deleted(tmp_path: Path) -> None:
+    called(tmp_path, "TaskCreate", {"subject": "Rotate the token", "description": "all six"}, {"task": {"id": "1"}})
+    called(tmp_path, "TaskCreate", {"subject": "Land it"}, {"task": {"id": "2"}})
+    called(tmp_path, "TaskCreate", {"subject": "Tell the master"}, "Task #3 created successfully: Tell the master")
+    called(tmp_path, "TaskUpdate", {"taskId": "1", "status": "in_progress"}, {})
+    assert [(row["id"], row["text"], row["state"]) for row in kept(tmp_path)["tasks"]] == [
+        ("1", "Rotate the token", "in_progress"),
+        ("2", "Land it", "pending"),
+        ("3", "Tell the master", "pending"),
+    ]
+
+    called(tmp_path, "TaskUpdate", {"taskId": "1", "status": "completed"}, {})
+    called(tmp_path, "TaskUpdate", {"taskId": "3", "status": "deleted"}, {})
+
+    assert [row["id"] for row in kept(tmp_path)["tasks"]] == ["2"]
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_call_that_holds_no_primitive_writes_nothing_and_a_sub_agent_is_not_kept(tmp_path: Path) -> None:
+    called(tmp_path, "Read", {"file_path": "/work/a.py"}, {"file": {}})
+    called(tmp_path, "Bash", {"command": "ls"}, {"stdout": "a", "stderr": ""})
+    compaction_handoff.notice(event(tmp_path, prompt="the hourly check fired"))
+    started = {"command": "sleep 600", "run_in_background": True}
+    payload = event(tmp_path, tool_name="Bash", tool_input=started, tool_response=STARTED, agent_id="a1b2c3")
+    compaction_handoff.tool(payload)
+
+    assert not files(tmp_path)[0].exists()
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_kept_lists_survive_a_snapshot_and_stay_short(tmp_path: Path) -> None:
+    for number in range(40):
+        answer = {"backgroundTaskId": f"b{number:02d}", "backgroundOutputPath": OUTPUT}
+        called(tmp_path, "Bash", {"command": "x" * 2000, "run_in_background": True}, answer)
+
+    background = written(tmp_path)["background"]
+
+    assert [row["id"] for row in background] == [f"b{number:02d}" for number in range(20, 40)]
+    assert all(len(row["command"]) < 400 for row in background)
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_key_map_and_the_docs_name_every_primitive_the_hook_writes(tmp_path: Path) -> None:
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    doc = written(tmp_path)
+    laid = files(tmp_path)[1].read_text()
+    page = (ROOT / "docs/reference/compaction-handoff.md").read_text()
+
+    assert set(KEYS) <= set(doc)
+    assert all(f"| `{key}` |" in laid for key in KEYS)
+    assert all(f"`{key}`" in page for key in KEYS)
+
+
+def test_the_brief_prints_the_primitives_within_its_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    mail = Mail([Item(f"in-{n}", "master@rig", SESSION, "word " * 900, "read", 1, 1) for n in range(60)])
+    monkeypatch.setattr("hooks.context.inbox_delivery.connect", lambda _environ: mail)
+    called(tmp_path, "Bash", {"command": "sleep 600", "run_in_background": True}, STARTED)
+    called(tmp_path, "TodoWrite", {"todos": [{"content": "Land it", "status": "pending"}]}, {})
+    doc = written(tmp_path)
+    assert [row["id"] for row in doc["inbox"]] == [f"in-{n}" for n in range(20)]
+    assert doc["numbers"]["open_inbox_items"] == 60
+
+    brief = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
+
+    assert brief is not None and len(brief) <= compaction_gate.BUDGET
+    assert '"id": "bbhx4le7y"' in brief and '"text": "Land it"' in brief
+    assert '"id": "in-0"' in brief and '"id": "in-19"' in brief
+    assert "Left out of this print" not in brief
+    assert "## Instruction files" in brief
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_full_brief_leaves_rows_out_and_says_where_they_stand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mail = Mail([Item(f"in-{n}", "master@rig", SESSION, "word " * 900, "read", 1, 1) for n in range(20)])
+    monkeypatch.setattr("hooks.context.inbox_delivery.connect", lambda _environ: mail)
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    data, markdown = files(tmp_path)
+    markdown.write_text("# Compaction handoff\n" + "the deploy stays green\n" * 500)
+    for number in range(40):
+        compaction_handoff.order(event(tmp_path, prompt=f"order {number}: " + "keep the limit " * 20))
+    called(tmp_path, "Bash", {"command": "sleep 600", "run_in_background": True}, STARTED)
+    written(tmp_path)
+
+    brief = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
+
+    assert brief is not None and len(brief) <= compaction_gate.BUDGET
+    assert "## Instruction files" in brief and '"id": "bbhx4le7y"' in brief
+    assert '"id": "in-19"' not in brief
+    assert f"Left out of this print, read them in {data}:" in brief and "of `inbox`" in brief
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_pair_that_holds_nothing_is_removed_with_its_pin_when_the_session_ends(tmp_path: Path) -> None:
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    data, markdown = files(tmp_path)
+    pin = tmp_path / "state" / "compaction-handoff" / SESSION
+    assert markdown.exists() and pin.exists()
+
+    compaction_handoff.end(event(tmp_path, reason="other"))
+
+    assert not markdown.exists() and not data.parent.exists() and not pin.exists()
+
+
+@pytest.mark.parametrize("held", ["order", "markdown", "json", "other file"])
+@pytest.mark.feature("compaction-handoff")
+def test_a_pair_that_holds_something_is_kept_when_the_session_ends(tmp_path: Path, held: str) -> None:
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    data, markdown = files(tmp_path)
+    if held == "order":
+        compaction_handoff.order(event(tmp_path, prompt="never push to main"))
+    elif held == "markdown":
+        markdown.write_text("# Compaction handoff\n\n## Intent\n\nKeep the deploy green.\n")
+    elif held == "json":
+        compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+    else:
+        (data.parent / "notes.md").write_text("mine")
+
+    compaction_handoff.end(event(tmp_path, reason="other"))
+
+    assert data.parent.is_dir()
+    assert (tmp_path / "state" / "compaction-handoff" / SESSION).exists() or held == "other file"
+    assert markdown.exists() or held == "other file"
+
+
+def test_a_session_holds_the_lease_of_its_pair_folder_from_its_start(tmp_path: Path) -> None:
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    compaction_handoff.start(event(tmp_path, source="resume"))
+
+    folder = files(tmp_path)[0].parent
+    lease = read_lease(folder, "scratch")
+
+    assert folder.parent.parent == tmp_path / "scratchpad"
+    assert lease is not None and [holder.session_id for holder in lease.holders] == [SESSION]
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_seat_session_takes_the_lease_of_the_seat_folder_and_leaves_it_at_its_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "expert@323133-0609")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "rig-grade-swarm")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "expert-22")
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    found = compaction_handoff.own_pair(SESSION, str(tmp_path / "repo"), os.environ)
+    assert found is not None
+    folder = found[0].parent
+    seat = folder.parent
+    assert seat.parent.parent == tmp_path / "scratchpad" and folder.name == "session-0a1b2c3d"
+    lease = read_lease(seat, "scratch")
+    assert lease is not None and [holder.session_id for holder in lease.holders] == [SESSION]
+
+    compaction_handoff.end(event(tmp_path, reason="other"))
+
+    assert not folder.exists() and seat.is_dir() and read_lease(seat, "scratch") is not None
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_hook_runs_the_new_steps_and_survives_a_failing_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = {"command": "sleep 600", "run_in_background": True}
+    payload = event(tmp_path, tool_name="Bash", tool_input=started, tool_response=STARTED)
+    hook_manager._compaction_handoff("tool", payload)
+    assert [row["id"] for row in kept(tmp_path)["background"]] == ["bbhx4le7y"]
+
+    hook_manager._compaction_handoff("notice", event(tmp_path, prompt=ENDED.format(task="bbhx4le7y", status="killed")))
+    assert kept(tmp_path)["background"] == []
+
+    def broken(_payload: dict[str, Any]) -> str:
+        raise OSError("disk full")
+
+    for step in ("tool", "notice", "end"):
+        monkeypatch.setattr(compaction_handoff, step, broken)
+        hook_manager._compaction_handoff(step, payload)
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_hook_handlers_hand_tool_calls_untyped_prompts_and_the_end_to_the_pair() -> None:
+    tree = ast.parse((ROOT / "hooks/hook_manager.py").read_text())
+    steps: dict[str, set[str]] = {}
+    for function in (node for node in tree.body if isinstance(node, ast.FunctionDef)):
+        for node in ast.walk(function):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_compaction_handoff":
+                steps.setdefault(function.name, set()).update(
+                    part.value for part in ast.walk(node.args[0]) if isinstance(part, ast.Constant)
+                )
+
+    assert "tool" in steps["on_post_tool_use"]
+    assert "end" in steps["on_session_end"]
+    assert {"order", "notice"} <= steps["_prompt_steps"]
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_live_check_holds_the_primitives_and_the_cleanup() -> None:
+    from scripts.feature_checks import compaction_handoff as live
+
+    assert live.primitives_held() is True
