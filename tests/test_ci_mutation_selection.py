@@ -1502,6 +1502,7 @@ def test_parallel_stats_merge_every_shard_and_fail_on_any_red_shard(
 
     from scripts.ci_mutation.selection import collect_parallel_stats
 
+    monkeypatch.chdir(tmp_path)
     saved = []
     environment = os.environ.get("MUTANT_UNDER_TEST")
     engine = SimpleNamespace(tests_by_mangled_function_name=defaultdict(set), duration_by_test={}, stats_time=None)
