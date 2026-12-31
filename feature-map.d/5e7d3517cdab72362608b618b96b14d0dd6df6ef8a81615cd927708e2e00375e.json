@@ -37,6 +37,7 @@
     "tests/swarm/test_ci_only_fix_closes.py::test_a_condition_no_event_of_a_dev_run_meets_leaves_the_job_out",
     "tests/swarm/test_ci_only_fix_closes.py::test_a_job_a_dev_run_may_start_or_whose_condition_is_unread_is_still_waited_for",
     "tests/swarm/test_ci_only_fix_closes.py::test_a_condition_with_too_many_cases_is_still_waited_for",
+    "tests/swarm/test_ci_only_fix_closes.py::test_a_green_action_does_not_stand_in_for_the_changed_jobs",
     "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_a_job_only_the_merge_queue_starts_is_waited_for"
   ]
 }

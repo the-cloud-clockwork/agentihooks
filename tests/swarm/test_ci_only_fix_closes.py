@@ -274,6 +274,17 @@ def test_a_condition_with_too_many_cases_is_still_waited_for(github: GitHub) -> 
 
 
 @pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
+def test_a_green_action_does_not_stand_in_for_the_changed_jobs(github: GitHub) -> None:
+    text = using("./.github/actions/cache") + f"  queue: {{{SKIPPING}}}\n"
+    github.sources |= {ACTION: action(), WORKFLOW: text}
+    github.before[WORKFLOW] = using("./.github/actions/cache")
+    github.changed = [WORKFLOW, ACTION]
+    github.jobs[0]["steps"] = [{"name": "Use it", "conclusion": "success"}]
+    assert CHECK in refusal()
+    assert f"job queue of {WORKFLOW}" in refusal()
+
+
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_new_workflow_needs_each_of_its_jobs(github: GitHub) -> None:
     github.rows[WORKFLOW] = {"status": "added"}
     github.before.clear()
