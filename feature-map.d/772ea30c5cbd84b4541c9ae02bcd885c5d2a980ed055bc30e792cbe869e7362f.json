@@ -113,6 +113,11 @@
     "tests/test_owned_address_probe.py::test_address_probe_reserves_each_waiting_client_before_spawn_and_preserves_settings",
     "tests/test_owned_address_probe.py::test_address_probe_ticket_failure_starts_no_client_and_keeps_its_false_result",
     "tests/test_owned_address_probe.py::test_second_address_client_ticket_failure_still_drains_the_first",
-    "tests/test_owned_address_probe.py::test_real_address_clients_claim_before_socket_inspection_and_keep_raw_client_mode"
+    "tests/test_owned_address_probe.py::test_real_address_clients_claim_before_socket_inspection_and_keep_raw_client_mode",
+    "tests/test_owned_exec_binding.py::test_wrapper_refuses_command_or_mode_substitution_before_claim_and_exec",
+    "tests/test_owned_exec_binding.py::test_wrapper_refuses_a_process_ticket_without_a_reserved_command",
+    "tests/test_owned_exec_binding.py::test_reserved_wrapper_command_keeps_its_arguments_environment_and_claim_order",
+    "tests/test_owned_exec_binding.py::test_reserved_command_binding_keeps_only_an_opaque_digest",
+    "tests/integration/test_failover_owned_registry.py::test_read_only_failover_fixture_keeps_actual_herdr_launch_records_in_its_writable_namespace"
   ]
 }
