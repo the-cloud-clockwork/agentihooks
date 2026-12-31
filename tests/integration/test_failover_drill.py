@@ -275,6 +275,18 @@ def test_the_holder_is_awaited_until_it_owns_the_lease(docker: Docker, clock: Cl
     assert clock.now == 100.1
 
 
+def slow_looks(docker: Docker, clock: Clock, seconds: list[float], last: str) -> None:
+    pending = list(seconds)
+
+    def answer(args: tuple[str, ...]) -> str:
+        if args[1] == "-d":
+            return "one"
+        clock.sleep(pending.pop(0))
+        return '{"holder": null}' if pending else last
+
+    docker.answer = answer
+
+
 @pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_holder_without_a_lease_is_refused_at_the_deadline(docker: Docker, clock: Clock) -> None:
     slow_looks(docker, clock, [20.0] * 5, '{"holder": null}')
@@ -285,18 +297,6 @@ def test_a_holder_without_a_lease_is_refused_at_the_deadline(docker: Docker, clo
         "vm ready 20.0s, vm ready 20.0s, vm ready 20.0s, vm ready 20.0s, vm ready 20.0s"
     )
     assert clock.now == 200.4
-
-
-def slow_looks(docker: Docker, clock: Clock, seconds: list[float], last: str) -> None:
-    left = list(seconds)
-
-    def answer(args: tuple[str, ...]) -> str:
-        if args[1] == "-d":
-            return "one"
-        clock.sleep(left.pop(0))
-        return '{"holder": null}' if left else last
-
-    docker.answer = answer
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
