@@ -1,6 +1,7 @@
 """The root hive ends its run between beats when its checkout moved, so its unit starts it again on the new code."""
 
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -299,6 +300,14 @@ def test_a_launch_begun_during_the_unit_install_holds_the_restart(monkeypatch: p
     assert beats == ["root", "root"]
 
 
+def _own_checkout(folder: Path) -> Path:
+    """A copy of the code under test that is a linked git worktree, as the lab's trees are."""
+    for name in ("hooks", "scripts", "profiles"):
+        shutil.copytree(CHECKOUT / name, folder / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    (folder / ".git").write_text("gitdir: /work/repositories/agentihooks/worktrees/head\n")
+    return folder
+
+
 @pytest.mark.feature("plain-linux-runtime")
 def test_the_real_unit_install_replaces_a_stale_unit_and_leaves_an_equal_one(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -310,6 +319,7 @@ def test_the_real_unit_install_replaces_a_stale_unit_and_leaves_an_equal_one(
         (tools / name).chmod(0o755)
     monkeypatch.setenv("HOME", str(Path.home()))
     monkeypatch.setenv("PATH", f"{tools}:/mnt/c/Windows:/usr/bin:/bin")
+    monkeypatch.setattr(daemon, "ROOT", _own_checkout(tmp_path / "checkout"))
     assert daemon._unit_renewed()
     written = unit.read_text()
     assert "/mnt/c" not in written and f'ExecStart="{tools}/agentihooks" hive run\n' in written
