@@ -119,7 +119,7 @@ def test_listing_diagnostics_use_service_or_hook_log_without_command_output(
         "phase",
         "outcome",
     }
-    assert report["stream"] == "proof"
+    assert report["stream"] == "KV_proof"
     assert report["reply"] == connection.subject
     assert report["subjects"] == 3
     assert report["wall_ms"] == pytest.approx(2000 if outcome == "slow" else 0)

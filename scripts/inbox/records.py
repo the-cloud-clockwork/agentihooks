@@ -458,7 +458,7 @@ class Records:
         finally:
             with suppress(Exception):
                 wall_ms = (time.monotonic() - began) * 1000
-                if outcome != "returned" or wall_ms > 1000:
+                if status != "404" and (outcome != "returned" or wall_ms > 1000):
                     report = {
                         "stream": self._stream,
                         "reply": answers.subject,
@@ -474,9 +474,13 @@ class Records:
                         "phase": phase,
                         "outcome": outcome,
                     }
-                    logging.getLogger(__name__).warning(
-                        "record-listing-answer %s", json.dumps(report, separators=(",", ":"))
-                    )
+                    logger = logging.getLogger(__name__)
+                    if logger.hasHandlers():
+                        logger.warning("record-listing-answer %s", json.dumps(report, separators=(",", ":")))
+                    else:
+                        from hooks.common import log
+
+                        log("record-listing-answer", report)
             await answers.unsubscribe()
 
     def under(self, *parts: str) -> dict[str, Record]:
