@@ -137,6 +137,11 @@ def test_a_home_written_again_is_reported_only_when_what_it_serves_differs(tmp_p
     written(instructions="Hello.")
     os.utime(index, ns=(5, 5))
     assert not library.refresh()
+    whole = index.read_text()
+    index.write_text("{")
+    assert not library.refresh()
+    index.write_text(whole)
+    assert not library.refresh()
     if kept == 2:
         assert library.home(root).reloaded
         written("ANOTHER FORM", instructions="Hello.")
