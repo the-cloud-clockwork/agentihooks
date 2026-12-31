@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts import mcp_daemon, tool_deps
+from scripts import mcp_daemon, owned_launches, tool_deps
 
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 60
@@ -50,9 +50,14 @@ def serving() -> Generator[dict[str, str] | None]:
     """A server started by the interpreter the shared one runs on: its settings once its port opens, None otherwise."""
     port = _free_port()
     with TemporaryDirectory() as folder:
+        registry = owned_launches.state_home().resolve()
+        record_id = owned_launches.prepare_process("proof-server", owner_pid=os.getpid(), home=registry)
         env = {
             **os.environ,
             "AGENTIHOOKS_HOME": folder,
+            "AGENTIHOOKS_OWNED_REGISTRY_HOME": str(registry),
+            "AGENTIHOOKS_OWNED_HOME": str(registry),
+            "AGENTIHOOKS_OWNED_LAUNCH": record_id,
             "BROADCAST_FILE": str(Path(folder) / "broadcast.json"),
             "MCP_TRANSPORT": "streamable-http",
             "MCP_HOST": HOST,
@@ -61,6 +66,7 @@ def serving() -> Generator[dict[str, str] | None]:
         command = [str(tool_deps.command_python() or sys.executable), "-m", "hooks.mcp"]
         server = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
+            owned_launches.claim_process(record_id, server.pid, home=registry)
             yield env if _opened(server, port) else None
         finally:
             server.kill()
