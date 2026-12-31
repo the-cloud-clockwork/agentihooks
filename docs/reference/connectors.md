@@ -72,7 +72,7 @@ image was built with.
 | Setting | Owner |
 |---------|-------|
 | Which connectors are on, `every`, `max_bytes`, `max_chars` | The profile, through AgentiHooks |
-| Addresses, tokens, paths and everything else the connector needs | The connector's package, under its own names. AgentiHooks never reads them, passes them on or prints them |
+| Addresses, tokens, paths and everything else the connector needs | The connector's package, under its own names. AgentiHooks keeps none of them and asks only [the brain's](#the-brain) connector for some |
 
 Give every environment variable of a connector its package's own prefix, as `PROJECT_BRIDGE_` is that of `project-rules`,
 and read it in the package. The host turns a connector on and limits it; it keeps no settings for another project.
@@ -125,7 +125,7 @@ methods are required.
 |--------|--------|
 | `start` | When a session or a helper starts, is resumed, or comes back from a compaction |
 | `prompt` | On each prompt, with its text in `event.prompt` |
-| `refresh` | Every `every` tool calls, on the first tool call after a compaction, and by `connector_refresh` |
+| `refresh` | Every `every` tool calls, on the first tool call after a compaction unless its numbers turn that off, and by `connector_refresh` |
 | `compact` | Before the harness shortens the conversation: what the session was told is about to be lost |
 | `status` | By `connector_status`. Return a mapping and no secret |
 | `cadence` | Optional, without an event. Returns the connector's own numbers |
@@ -141,15 +141,16 @@ methods are required.
 A connector without `cadence` has a number `every` instead: `0` means never, any other also refreshes after a compaction.
 
 An `Event` carries the session, its folder, its harness and `state`: JSON values the connector keeps for that session
-and may change. They are saved after the call and removed at the end of the session.
+and may change. They are saved after a call that did not fail and removed at the end of the session.
 
 A `Block` with no `channel` is text for the session itself. It goes before the brain in the order in which a full hook
 drops text; with the severity `alert` or `critical` it goes with the alerts.
 
 A `Block` with a `channel` goes to the inbox of every live session on this host that listens to that channel, and is not
-told to the session that asked. A session gets the same text once. When the text changes it gets the new one, and when
-the connector no longer gives any for the channel, a message that it was withdrawn. With nobody listening nothing is
-sent and the hooks log says so. To send one message yourself, use `agentihooks channel publish`.
+told to the session that asked. A listener gets the same text once, and the new one when it changes. The next answer
+without a block for that channel, at any event, withdraws the text and tells the listeners so: return the block at every
+event as long as it holds. With nobody listening nothing is sent and the hooks log says so. To send one message
+yourself, use `agentihooks channel publish`.
 
 ## Host rules
 
