@@ -20,7 +20,7 @@ from tests.swarm.test_tick import FakeRuntime
 from tests.swarm.test_tick import store as store
 from tests.test_swarm_v2_launch import OTHER_API, SLUG, World, pod_target
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("seat-class-last-places")]
+pytestmark = pytest.mark.unit
 
 ROW = {"hives": "hive-b", "login": "slot:3", "remote": "on"}
 POOL = {"hives": "hive-b", "login": "pool", "remote": "on"}
@@ -64,6 +64,7 @@ def _seat(store: RedisStore, row: dict[str, str], route: str, harness: str) -> A
     return agent
 
 
+@pytest.mark.feature("seat-class-last-places")
 @pytest.mark.parametrize(("row", "route", "harness", "held"), CASES)
 def test_the_login_screen_watch_reads_a_class_on_a_login(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, row: dict[str, str], route: str, harness: str, held: bool
@@ -76,6 +77,7 @@ def test_the_login_screen_watch_reads_a_class_on_a_login(
     assert found == ([agent.name] if held else [])
 
 
+@pytest.mark.feature("seat-class-last-places")
 @pytest.mark.parametrize(("row", "route", "harness", "held"), CASES)
 def test_the_login_clock_leaves_the_slot_of_a_running_class_alone(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, row: dict[str, str], route: str, harness: str, held: bool
@@ -92,6 +94,7 @@ def test_the_login_clock_leaves_the_slot_of_a_running_class_alone(
     assert holders.snapshot().protected == ({3: f"{agent.name} on hive-b"} if held else {})
 
 
+@pytest.mark.feature("seat-class-last-places")
 @pytest.mark.parametrize(("row", "route", "harness", "held"), CASES)
 def test_a_refused_login_is_read_for_a_class_on_a_login(
     store: RedisStore, row: dict[str, str], route: str, harness: str, held: bool
@@ -102,6 +105,7 @@ def test_a_refused_login_is_read_for_a_class_on_a_login(
     assert revoked_seats.refused_login(store, "sw", agent, NOW) == (found if held else None)
 
 
+@pytest.mark.feature("seat-class-last-places")
 def test_a_class_seat_on_a_refused_login_is_freed_with_the_handoff_of_its_task(store: RedisStore) -> None:
     agent, runtime = _seat(store, ROW, "interactive", "claude"), FakeRuntime()
     store.seats.occupy(agent.seat, agent.name, START)
@@ -125,6 +129,7 @@ def _tick(world: World, lane: str, classes: dict[str, dict[str, str]], **task: A
     return world.launcher.from_tick(request, world.terms, pod_target)
 
 
+@pytest.mark.feature("seat-class-last-places")
 @pytest.mark.parametrize("held", ["slots", "slot:3"])
 def test_a_pod_takes_no_pool_account_for_a_class_on_a_login(monkeypatch: pytest.MonkeyPatch, held: str) -> None:
     world = World(monkeypatch)
@@ -135,6 +140,7 @@ def test_a_pod_takes_no_pool_account_for_a_class_on_a_login(monkeypatch: pytest.
     assert asked == [] and world.runtime.requests == []
 
 
+@pytest.mark.feature("seat-class-last-places")
 @pytest.mark.parametrize(
     ("lane", "classes", "task"),
     [
