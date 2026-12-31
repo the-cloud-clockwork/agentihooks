@@ -20,7 +20,7 @@ def validate_stage(row: dict[str, Any], worker_cap: int) -> None:
     if row["stage"] in ("headless", "no-preference-headless") and not row.get("fallback"):
         raise EvidenceError("automation: headless fallback was not exercised")
     if row.get("selected") != ["automation"] or row.get("workers") != WORKERS:
-        raise EvidenceError(f"automation: {row[\'stage\']} must choose automation once and no worker")
+        raise EvidenceError(f"automation: {row['stage']} must choose automation once and no worker")
 
 
 def validate(record: dict[str, Any], worker_cap: int = 0) -> dict[str, str]:
