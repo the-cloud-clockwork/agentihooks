@@ -10,12 +10,13 @@ import pytest
 
 from hooks.context import context_recycle, tool_matcher
 from scripts import gh_audit
+from scripts.feature_checks import glued_hash_commands
 from scripts.gates import identity, one_push
 from scripts.swarm import fresh_proof
 from scripts.swarm_ledger import ledger_hook
 from scripts.swarm_v2 import worker_health
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("command-readers-past-hash")]
+pytestmark = pytest.mark.unit
 
 ME, OTHER, SLUG = "engineer@1-1", "engineer@1-2", "demo"
 SWARM_ENV = {"AGENTIHOOKS_SWARM": SLUG, "AGENTIHOOKS_AGENT_NAME": ME}
@@ -50,6 +51,7 @@ def pinned(command: str) -> bool:
 
 
 @pytest.mark.parametrize("command", ["cat a#b; rm -r build", "cat a#; rm -r build", "cat a # it's; rm -r build"])
+@pytest.mark.feature("command-readers-past-hash")
 def test_past_the_context_limit_a_command_behind_the_sign_is_refused(
     over_the_limit: Callable[[str], str | None], command: str
 ) -> None:
@@ -57,6 +59,7 @@ def test_past_the_context_limit_a_command_behind_the_sign_is_refused(
 
 
 @pytest.mark.parametrize("command", ["cat a#b", "cat a # it's only a note", "cat 'a # b'"])
+@pytest.mark.feature("command-readers-past-hash")
 def test_past_the_context_limit_a_read_with_a_sign_stays_allowed(
     over_the_limit: Callable[[str], str | None], command: str
 ) -> None:
@@ -77,6 +80,7 @@ def test_past_the_context_limit_a_read_with_a_sign_stays_allowed(
         ("echo '# kubectl; rm x'", {"echo"}),
     ],
 )
+@pytest.mark.feature("command-readers-past-hash")
 def test_a_condition_meets_every_program_behind_the_sign(command: str, heads: set[str]) -> None:
     assert tool_matcher.command_heads(command) == heads
 
@@ -91,15 +95,18 @@ def test_a_condition_meets_every_program_behind_the_sign(command: str, heads: se
         f"{AS_OTHER} # it's mine",
     ],
 )
+@pytest.mark.feature("command-readers-past-hash")
 def test_the_identity_pin_refuses_another_name_behind_the_sign(command: str) -> None:
     assert pinned(command)
 
 
 @pytest.mark.parametrize("command", [f"agentihooks msg inbox # it's --as {OTHER}", f"echo 'a # b; {AS_OTHER}'"])
+@pytest.mark.feature("command-readers-past-hash")
 def test_the_identity_pin_reads_no_command_out_of_a_comment_or_a_quote(command: str) -> None:
     assert not pinned(command)
 
 
+@pytest.mark.feature("command-readers-past-hash")
 def test_the_words_of_a_comment_are_no_option_of_the_command_before_it() -> None:
     assert list(one_push.actions("git push origin HEAD # it's no --dry-run", "/w")) == [
         ("push", Path("/w"), ["origin", "HEAD"])
@@ -120,6 +127,7 @@ def test_the_words_of_a_comment_are_no_option_of_the_command_before_it() -> None
         ("", []),
     ],
 )
+@pytest.mark.feature("command-readers-past-hash")
 def test_a_command_without_the_sign_reads_as_before(command: str, commands: list[list[str]]) -> None:
     assert identity.simple_commands(command) == commands
 
@@ -132,6 +140,7 @@ def test_a_command_without_the_sign_reads_as_before(command: str, commands: list
         "gh api repos/a/b/pulls/2 # it's a note",
     ],
 )
+@pytest.mark.feature("command-readers-past-hash")
 def test_a_github_read_beside_the_sign_is_counted(command: str) -> None:
     found = [path for words in gh_audit.commands(command) for path in gh_audit.endpoints(words)]
     assert found == ["repos/a/b/pulls/2"]
@@ -144,6 +153,7 @@ def test_a_github_read_beside_the_sign_is_counted(command: str) -> None:
         ("B=agentihooks; $B api # it's a note", "B=agentihooks; agentihooks api # it's a note"),
     ],
 )
+@pytest.mark.feature("command-readers-past-hash")
 def test_an_assignment_beside_the_sign_is_put_in(monkeypatch: pytest.MonkeyPatch, command: str, expanded: str) -> None:
     monkeypatch.delenv("B", raising=False)
     assert ledger_hook.expanded(command) == expanded
@@ -157,6 +167,7 @@ def test_an_assignment_beside_the_sign_is_put_in(monkeypatch: pytest.MonkeyPatch
         ("ls a#b", None),
     ],
 )
+@pytest.mark.feature("command-readers-past-hash")
 def test_the_hook_check_names_a_missing_program_behind_the_sign(
     tmp_path: Path, command: str, reason: str | None
 ) -> None:
@@ -167,10 +178,13 @@ def test_the_hook_check_names_a_missing_program_behind_the_sign(
     assert worker_health.hook_failure(tmp_path, "codex", {"PATH": path}) == reason
 
 
+@pytest.mark.feature("command-readers-past-hash")
 def test_the_registered_check_passes_on_the_readers() -> None:
-    assert fresh_proof.CHECKS["glued-hash-commands-read"]() is True
+    assert fresh_proof.CHECKS["glued-hash-commands-read"] is glued_hash_commands.read_past_the_sign
+    assert glued_hash_commands.read_past_the_sign() is True
 
 
+@pytest.mark.feature("command-readers-past-hash")
 def test_the_check_fails_once_a_reader_stops_at_the_sign(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import shell_text
 
@@ -182,4 +196,4 @@ def test_the_check_fails_once_a_reader_stops_at_the_sign(monkeypatch: pytest.Mon
         return found
 
     monkeypatch.setattr(shell_text, "lexer", stops)
-    assert fresh_proof.CHECKS["glued-hash-commands-read"]() is False
+    assert glued_hash_commands.read_past_the_sign() is False
