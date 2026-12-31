@@ -173,9 +173,11 @@ def test_a_rotated_bearer_is_picked_up_on_reload(homes):
     _, brain, load = homes
     env = brain / ".env"
     _write_env(env, {_URL: "http://127.0.0.1:8103", _TOKEN: "before"})
-    config = load()
+    load()
+    from hooks.connectors import host
+
     assert _bearer_sent() == "Bearer before"
 
     _write_env(env, {_URL: "http://127.0.0.1:8103", _TOKEN: "after"})
-    config.reload_brain_env(force=True)
+    host.reload_settings(force=True)
     assert _bearer_sent() == "Bearer after"

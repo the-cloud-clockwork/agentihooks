@@ -29,11 +29,11 @@ new_ledger.create("scratch-direct", {CONTENT!r})
 CHOSEN = """
 import json
 
-from hooks import config
+from hooks.connectors import host
 from scripts.swarm_ledger import storage
 
 seen = [storage.shared()]
-config.reload_brain_env(force=True)
+host.reload_settings(force=True)
 print(json.dumps([*seen, storage.shared()]))
 """
 

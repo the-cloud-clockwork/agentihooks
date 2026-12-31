@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from hooks.connectors import host
 from scripts import herdr_host, init_agent, operator_env
 from scripts.swarm import brain_binding
 from tests.test_profile_render import _write
@@ -401,7 +402,7 @@ def test_a_bound_session_keeps_its_api_and_drops_a_repository_endpoint(hook_env,
 def test_a_reload_reapplies_the_managed_guard(hook_env, monkeypatch):
     monkeypatch.setenv(brain_binding.VARIABLE, json.dumps(REFUSED))
 
-    resolved = hook_env.reload_brain_env(force=True)
+    resolved = host.reload_settings(force=True)
 
     assert (resolved["brain_url"], resolved["brain_enabled"], resolved["brain_source_type"]) == ("", False, "none")
 

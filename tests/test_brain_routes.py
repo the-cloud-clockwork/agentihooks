@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from hooks.connectors import host
 from hooks.context import brain_routes
 from scripts.swarm import brain_binding
 from tests import sv2_gat01_cases
@@ -373,7 +374,7 @@ def hook_env(home, monkeypatch):
 
 
 def test_a_config_reload_routes_the_session_brain(hook_env):
-    resolved = hook_env.reload_brain_env(force=True)
+    resolved = host.reload_settings(force=True)
     assert (resolved["brain_url"], resolved["brain_enabled"]) == (PERSONAL, True)
     assert (os.environ["BRAIN_HTTP_TOKEN"], hook_env.BRAIN_HTTP_TOKEN_SET) == ("fxpersonal1", True)
 
@@ -381,7 +382,7 @@ def test_a_config_reload_routes_the_session_brain(hook_env):
 def test_a_config_reload_refuses_a_repository_brain_url(hook_env, inputs, monkeypatch):
     for key, value in inputs["repository_override"].items():
         monkeypatch.setenv(key, value)
-    resolved = hook_env.reload_brain_env(force=True)
+    resolved = host.reload_settings(force=True)
     assert (resolved["brain_url"], resolved["brain_enabled"], resolved["brain_writer_enabled"]) == ("", False, False)
     assert "BRAIN_HTTP_TOKEN" not in os.environ
     assert hook_env.BRAIN_HTTP_TOKEN_SET is False
