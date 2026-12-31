@@ -961,11 +961,12 @@ def test_a_refused_write_preflight_fails_the_gate_before_the_timed_window(monkey
     assert sent == ["join"] * ledger_load.CLIENTS + ["add"]
 
 
-def test_a_passing_write_preflight_keeps_the_timed_window(monkeypatch):
+def test_a_passing_write_preflight_keeps_the_timed_window(monkeypatch: pytest.MonkeyPatch) -> None:
     sent = []
     monkeypatch.setattr(ledger_load, "Front", preflight_client(sent))
     monkeypatch.setattr(ledger_load.authority, "agent_token", lambda token, slug, name: "agent")
     monkeypatch.setattr(ledger_load, "watcher", lambda base, credentials, deadline, results: None)
+    monkeypatch.setattr(ledger_load, "request_metrics", lambda port, token: {"writes": {"count": 2}})
     results = ledger_load.load(0, 0, "token", [os.getpid()], 1.5 * ledger_load.write_every() / ledger_load.CLIENTS)
     assert sent == ["join"] * ledger_load.CLIENTS + ["add"] * 3
     assert len(results["writes"]) == 2
@@ -1055,6 +1056,7 @@ def test_the_ordinary_load_failure_keeps_only_the_small_server_logs() -> None:
     assert upload["with"]["retention-days"] == 7
 
 
+@pytest.mark.feature("ledger-load-request-metrics")
 def test_the_load_retains_request_steps_after_the_measured_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1067,3 +1069,20 @@ def test_the_load_retains_request_steps_after_the_measured_window(
     monkeypatch.setattr(ledger_load.urllib.request, "urlopen", opened)
     assert ledger_load.request_metrics(1234, "test-token") == {"writes": {"count": 2, "publish_seconds": 0.06}}
     assert seen == [("http://127.0.0.1:1234/api/v1/metrics", ledger_load.TIMEOUT_S)]
+
+
+@pytest.mark.feature("ledger-load-request-metrics")
+@pytest.mark.parametrize("code", [404, 403, 500])
+def test_request_metrics_supports_older_bases_without_hiding_other_failures(
+    monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    def opened(request: Any, timeout: float) -> Any:
+        raise urllib.error.HTTPError(request.full_url, code, "probe failed", {}, None)
+
+    monkeypatch.setattr(ledger_load.urllib.request, "urlopen", opened)
+    if code == 404:
+        assert ledger_load.request_metrics(1234, "test-token") == {}
+    else:
+        with pytest.raises(urllib.error.HTTPError) as error:
+            ledger_load.request_metrics(1234, "test-token")
+        assert error.value.code == code
