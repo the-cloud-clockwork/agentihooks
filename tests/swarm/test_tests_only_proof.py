@@ -440,11 +440,11 @@ def test_a_run_of_the_landed_commit_is_read_before_the_newest_runs(
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 @pytest.mark.parametrize("older", [SHA, LATER], ids=["of-the-landed-commit", "of-later-pushes"])
-@pytest.mark.parametrize("newest", ["executed", "not-executed", "red"])
+@pytest.mark.parametrize("newest", ["executed", "executed-after-a-stalled-report", "not-executed", "red"])
 def test_the_newest_green_run_is_read_beside_four_older_ones(
     proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, older: str, newest: str
 ) -> None:
-    read = fresh_proof._read
+    read, fetch, passed = fresh_proof._read, github_reads.rest, proof["log"]
     download = merge_queue.GitHubSourceControl.download
     pushes = [
         {**proof["run"], "id": number, "head_sha": older, "created_at": f"2026-12-27T0{number - 10}:00:00Z"}
@@ -474,14 +474,19 @@ def test_the_newest_green_run_is_read_beside_four_older_ones(
             return {"jobs": [{**answer["jobs"][0], "id": 15}]}
         return answer
 
+    def logged(caller: str, args: list[str], **options: Any) -> subprocess.CompletedProcess[Any]:
+        proof["log"] = passed if "/jobs/15/" in args[1] and newest != "not-executed" else ""
+        return fetch(caller, args, **options)
+
     def fetching(self: Any, path: str, *, deadline: Any) -> bytes:
-        content = download(self, path, deadline=deadline)
-        ran = path.endswith("/jobs/15/logs") and newest != "not-executed"
-        return content if ran or not path.endswith("/logs") else b""
+        if newest == "executed-after-a-stalled-report" and path.endswith("/artifacts/9/zip"):
+            raise subprocess.TimeoutExpired("report", 30)
+        return download(self, path, deadline=deadline)
 
     monkeypatch.setattr(fresh_proof, "_read", listed)
+    monkeypatch.setattr(github_reads, "rest", logged)
     monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", fetching)
-    assert (close() == "") is (newest == "executed")
+    assert (close() == "") is newest.startswith("executed")
     assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 4
 
 

@@ -569,8 +569,11 @@ def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any])
                 continue
             missing: set[str] = set()
             executed: set[str] = set()
-            if not affected or _executed(repo, run, affected, bounded, deadline, missing, executed):
-                return set()
+            try:
+                if not affected or _executed(repo, run, affected, bounded, deadline, missing, executed):
+                    return set()
+            except UNREADABLE:
+                continue
             missing = {path for path in missing if kinds.get(path) is not False or not sources.imported(path, executed)}
             if not missing:
                 return set()
