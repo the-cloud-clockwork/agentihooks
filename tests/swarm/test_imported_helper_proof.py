@@ -142,7 +142,9 @@ def test_a_helper_needs_readable_source_and_a_selected_passing_importer(
     [
         (subprocess.TimeoutExpired("gh", 30), "time was up"),
         (
-            subprocess.CalledProcessError(1, "gh", stderr=b"gh: Get https://codeload.example/x?token=made-up: HTTP 502"),
+            subprocess.CalledProcessError(
+                1, "gh", stderr=b"gh: Get https://codeload.example/x?token=made-up: HTTP 502"
+            ),
             "HTTP 502",
         ),
         (tarfile.ReadError("not a gzip file"), "not a gzip file"),
