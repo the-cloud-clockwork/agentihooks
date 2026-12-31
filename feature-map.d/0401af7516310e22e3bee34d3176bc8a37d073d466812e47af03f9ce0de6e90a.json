@@ -27,6 +27,8 @@
     "tests/swarm/test_expert_policy.py::test_status_names_effective_values_places_and_sources",
     "tests/swarm/test_expert_policy.py::test_empty_json_status_still_exposes_policy_and_zero_occupancy",
     "tests/swarm/test_expert_policy.py::test_terminal_server_keeps_both_policy_variables_and_drops_agent_identity",
-    "tests/swarm/test_expert_policy_chart.py::test_all_workloads_share_the_chart_expert_environment_policy"
+    "tests/swarm/test_expert_policy_chart.py::test_all_workloads_share_the_chart_expert_environment_policy",
+    "tests/swarm/test_expert_policy_texts.py::test_package_text_holds_experts_at_high_two_in_a_swarm_for_one_task",
+    "tests/swarm/test_expert_policy_texts.py::test_the_operators_quoted_order_in_the_golden_rules_stays_as_he_typed_it"
   ]
 }
