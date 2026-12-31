@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import os
 from collections.abc import Iterator
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
@@ -56,14 +57,14 @@ def test_unreadable_descriptor_holder_prevents_proving_a_private_pair(
     (target / "1").symlink_to("socket:[102]")
     hidden = tmp_path / "202" / "fd"
     hidden.mkdir(parents=True)
-    original = Path.iterdir
+    original = os.scandir
 
-    def descriptors(path: Path) -> Iterator[Path]:
+    def descriptors(path: Path) -> AbstractContextManager[Iterator[os.DirEntry[str]]]:
         if path == hidden:
             raise PermissionError("descriptor holder is not observable")
         return original(path)
 
-    monkeypatch.setattr(Path, "iterdir", descriptors)
+    monkeypatch.setattr(os, "scandir", descriptors)
     monkeypatch.setattr(api, "peer_inodes", lambda: {101: 102, 102: 101})
     assert api.internal_sockets(101, {"101", "102"}, tmp_path) is None
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import socket
 import struct
 from pathlib import Path
@@ -65,6 +66,11 @@ def peer_inodes() -> dict[int, int] | None:
     return None
 
 
+def descriptor_links(folder: Path) -> set[str]:
+    with os.scandir(folder) as descriptors:
+        return {Path(descriptor.path).readlink().as_posix() for descriptor in descriptors}
+
+
 def internal_sockets(pid: int, sockets: set[str], proc: Path) -> set[str] | None:
     peers = peer_inodes()
     if peers is None:
@@ -81,14 +87,9 @@ def internal_sockets(pid: int, sockets: set[str], proc: Path) -> set[str] | None
         for process in proc.iterdir():
             if not process.name.isdecimal() or process.name == str(pid):
                 continue
-            for descriptor in (process / "fd").iterdir():
-                if descriptor.readlink().as_posix() in links:
-                    return set()
-        current = {
-            link[8:-1]
-            for descriptor in (proc / str(pid) / "fd").iterdir()
-            if (link := descriptor.readlink().as_posix()).startswith("socket:[")
-        }
+            if descriptor_links(process / "fd") & links:
+                return set()
+        current = {link[8:-1] for link in descriptor_links(proc / str(pid) / "fd") if link.startswith("socket:[")}
         return internal if current == sockets else None
     except OSError:
         return None

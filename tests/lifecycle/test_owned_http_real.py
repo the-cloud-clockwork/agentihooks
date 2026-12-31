@@ -91,9 +91,10 @@ def descriptor_evidence(pid: int) -> dict[str, Any]:
         if not process.name.isdecimal() or process.name == str(pid):
             continue
         try:
-            for descriptor in (process / "fd").iterdir():
-                if descriptor.readlink().as_posix() in {f"socket:[{inode}]" for inode in inodes}:
-                    external += 1
+            with os.scandir(process / "fd") as holders:
+                for descriptor in holders:
+                    if Path(descriptor.path).readlink().as_posix() in {f"socket:[{inode}]" for inode in inodes}:
+                        external += 1
         except OSError as exc:
             name = type(exc).__name__
             unreadable[name] = unreadable.get(name, 0) + 1
