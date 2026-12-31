@@ -33,6 +33,7 @@
     "tests/context/test_compaction_handoff_pair.py::test_a_sub_agent_and_a_switched_off_feature_write_nothing",
     "tests/context/test_compaction_handoff_pair.py::test_the_key_map_names_every_key_the_hook_writes",
     "tests/context/test_compaction_handoff_pair.py::test_the_hook_tells_what_a_step_returns_and_survives_a_failing_step",
+    "tests/context/test_compaction_handoff_pair.py::test_the_snapshot_is_written_before_any_other_step_of_the_event_can_fail",
     "tests/context/test_compaction_handoff_pair.py::test_the_compaction_event_of_the_harness_writes_the_pair",
     "tests/context/test_compaction_handoff_pair.py::test_the_switch_is_shipped_and_named_in_the_docs"
   ]
