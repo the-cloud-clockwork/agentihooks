@@ -247,6 +247,36 @@ def test_an_unreadable_push_directory_is_held(store: RedisStore, late: None, tre
     assert landing_stop.STOPPED in (reason or "")
 
 
+@pytest.mark.feature("landing-stop-own-branch")
+def test_a_push_from_a_directory_without_a_repository_is_held(store: RedisStore, late: None, tree: Path) -> None:
+    plain = tree.parent / "plain"
+    plain.mkdir()
+    stop(store)
+    reason = blocker_window.checked(
+        {
+            "tool_name": "Bash",
+            "tool_input": {"command": "git push origin HEAD", "workdir": str(plain)},
+            "cwd": str(tree),
+        }
+    )
+    assert landing_stop.STOPPED in (reason or "")
+
+
+@pytest.mark.feature("landing-stop-own-branch")
+def test_the_fresh_command_check_detects_the_original_directory_bug(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import landing_stop as hook
+    from scripts.feature_checks import landing_stop_own_branch
+
+    assert landing_stop_own_branch.holds()
+    checked = hook.checked
+
+    def ignores_workdir(payload: dict[str, Any]) -> str:
+        return checked({**payload, "tool_input": {"command": payload["tool_input"]["command"]}})
+
+    monkeypatch.setattr(hook, "checked", ignores_workdir)
+    assert not landing_stop_own_branch.holds()
+
+
 @pytest.mark.feature("landing-stop")
 def test_a_repository_the_stop_does_not_name_lands(store: RedisStore, late: None, tree: Path) -> None:
     stop(store, repositories=(CORE,))
