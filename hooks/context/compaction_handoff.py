@@ -105,19 +105,20 @@ def _write(path: Path, doc: dict[str, Any]) -> None:
     draft.replace(path)
 
 
+def _row(line: str) -> dict[str, Any] | None:
+    try:
+        row: Any = json.loads(line)
+    except ValueError:
+        return None
+    return cast("dict[str, Any]", row) if isinstance(row, dict) else None
+
+
 def _orders(data: Path, held: list[dict[str, Any]]) -> list[dict[str, Any]]:
     try:
         lines = data.with_name(ORDERS_NAME).read_text().splitlines()
     except OSError:
         lines = []
-    kept: list[dict[str, Any]] = []
-    for line in lines:
-        try:
-            row: Any = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict):
-            kept.append(cast("dict[str, Any]", row))
+    kept = [row for line in lines if (row := _row(line))]
     return [*(row for row in held if row not in kept), *kept]
 
 
