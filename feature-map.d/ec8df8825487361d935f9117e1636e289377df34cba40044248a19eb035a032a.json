@@ -2,7 +2,7 @@
   "id": "landed-fix-session-checks",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-landed-fixes-get-their-check-two",
-  "behaviour": "Sixteen landed fixes that named no fresh session check each close on a registered one that holds on the repaired code and fails once the repair is taken out.",
+  "behaviour": "Seventeen landed fixes that named no fresh session check each close on a registered one that holds on the repaired code and fails once the repair is taken out.",
   "seam": "scripts.swarm.fresh_proof.CHECKS over the installed code, the shipped files and the loaded bundle",
   "tests": [
     "tests/feature_checks/test_landed_fix_checks.py::test_the_expert_texts_check_fails_once_a_text_lost_its_limit",
@@ -21,6 +21,7 @@
     "tests/feature_checks/test_landed_fix_checks.py::test_the_long_wait_check_fails_once_the_retired_hold_stays",
     "tests/feature_checks/test_landed_fix_checks.py::test_the_lost_layer_check_fails_once_the_home_is_built_without_its_bundle",
     "tests/feature_checks/test_landed_fix_checks.py::test_the_login_table_check_fails_once_a_login_has_a_browser",
+    "tests/feature_checks/test_landed_fix_checks.py::test_the_drill_check_fails_once_slow_looks_end_the_wait",
     "tests/feature_checks/test_landed_fix_checks.py::test_a_file_the_checkout_lacks_is_read_from_dev"
   ]
 }

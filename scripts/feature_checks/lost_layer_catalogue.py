@@ -30,5 +30,4 @@ def kept() -> bool:
         (home / row["file"]).write_text("Kept.\n")
         (home / doctrine.DIR / doctrine.INDEX).write_text(json.dumps({"docs": [row]}))
         (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"render": stamp}))
-        found = LIBRARY.home(home)
-        return found is not None and list(found.documents) == [DOC]
+        return list(LIBRARY.home(home).documents) == [DOC]
