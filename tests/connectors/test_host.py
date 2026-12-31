@@ -1,7 +1,9 @@
 """The host through the hook dispatch: events, state, cadence, compaction, blocks and their size."""
 
+import hashlib
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -188,6 +190,111 @@ def test_channel_brain_reconciles_and_is_delivered_via_inbox(
     host.ask(caller, "refresh", ["loud"])
     assert len(store.mailbox("reader")) == 3
     assert not Path(broadcast.BROADCAST_FILE).exists()
+
+
+@dataclass
+class Listeners:
+    """One connector whose blocks go to a channel, and what each listener of that channel has in its inbox."""
+
+    fake: Fake
+    caller: host.Caller
+    store: InboxStore
+    names: list[str]
+
+    def ask(self, event: str) -> host.Said:
+        return host.ask(self.caller, event, ["loud"])
+
+    def read(self, name: str = "first") -> list[str]:
+        return [item.text for item in self.store.mailbox(name)]
+
+
+@pytest.fixture
+def listeners(home: Homes, install: Install, monkeypatch: pytest.MonkeyPatch) -> Listeners:
+    store, names = InboxStore(StoreDouble()), ["first"]
+    monkeypatch.setattr(cli, "connected", lambda _operation: store)
+    monkeypatch.setattr(channel_send, "receivers", lambda _channel, _sender: (names, ()))
+    fake = Fake(says={"start": [Block("feed", channel="brain")]})
+    install(loud=fake)
+    return Listeners(fake, host.Caller(home({"loud": {}}, target="codex"), "one", "/w", "codex"), store, names)
+
+
+@pytest.mark.feature("emit-through-inbox")
+@pytest.mark.parametrize("silent", ["prompt", "refresh"])
+def test_a_channel_text_outlives_the_empty_answer_of_another_event(listeners: Listeners, silent: str) -> None:
+    listeners.ask("start")
+    assert listeners.ask(silent).faults == {}
+    assert listeners.read() == ["feed"]
+    listeners.names.append("late")
+    listeners.ask("start")
+    assert (listeners.read(), listeners.read("late")) == (["feed"], ["feed"])
+
+
+@pytest.mark.feature("emit-through-inbox")
+def test_a_channel_text_ends_when_the_same_event_answers_empty(listeners: Listeners) -> None:
+    listeners.ask("start")
+    listeners.fake.says["start"] = []
+    listeners.ask("start")
+    listeners.ask("start")
+    assert listeners.read() == ["feed", "Connector loud has withdrawn its blocks from channel brain."]
+
+
+@pytest.mark.feature("emit-through-inbox")
+def test_an_explicit_withdrawal_at_any_event_ends_every_text_of_the_channel(listeners: Listeners) -> None:
+    listeners.fake.says["refresh"] = [Block("changed", channel="brain")]
+    listeners.ask("start")
+    listeners.ask("refresh")
+    listeners.fake.says["prompt"] = [Block("", channel="brain")]
+    listeners.ask("prompt")
+    listeners.ask("prompt")
+    withdrawn = "Connector loud has withdrawn its blocks from channel brain."
+    assert listeners.read() == ["feed", "changed", withdrawn]
+    listeners.ask("start")
+    assert listeners.read() == ["feed", "changed", withdrawn, "feed"]
+
+
+@pytest.mark.feature("emit-through-inbox")
+def test_the_end_of_one_text_names_it_while_the_text_of_another_event_stands(listeners: Listeners) -> None:
+    listeners.fake.says["refresh"] = [Block("changed", channel="brain")]
+    listeners.ask("start")
+    listeners.ask("refresh")
+    listeners.fake.says["refresh"] = []
+    listeners.ask("refresh")
+    ended = "Connector loud has withdrawn this text from channel brain:\nchanged"
+    assert listeners.read() == ["feed", "changed", ended]
+    listeners.ask("start")
+    assert listeners.read() == ["feed", "changed", ended]
+
+
+@pytest.mark.feature("emit-through-inbox")
+def test_a_text_two_events_gave_is_sent_once_and_stands_until_both_ended_it(listeners: Listeners) -> None:
+    listeners.fake.says["refresh"] = [Block("feed", channel="brain")]
+    listeners.ask("start")
+    listeners.ask("refresh")
+    listeners.fake.says["refresh"] = []
+    listeners.ask("refresh")
+    assert listeners.read() == ["feed"]
+    listeners.fake.says["start"] = []
+    listeners.ask("start")
+    assert listeners.read() == ["feed", "Connector loud has withdrawn its blocks from channel brain."]
+
+
+@pytest.mark.feature("emit-through-inbox")
+def test_a_channel_text_kept_by_an_older_install_counts_as_the_text_of_a_start(listeners: Listeners) -> None:
+    listeners.ask("start")
+    key = hashlib.sha256(f"{listeners.caller.home}\0loud".encode()).hexdigest()
+    old = {"channels": {"brain": {"text": "feed", "severity": "info", "generation": 1}}}
+
+    def as_before(kept: dict[str, Any]) -> None:
+        kept.clear()
+        kept.update(old)
+
+    state_file.update(channels.KEPT, key, channels.TTL, as_before)
+    listeners.ask("prompt")
+    listeners.ask("start")
+    assert listeners.read() == ["feed"]
+    listeners.fake.says["start"] = []
+    listeners.ask("start")
+    assert listeners.read() == ["feed", "Connector loud has withdrawn its blocks from channel brain."]
 
 
 @pytest.mark.feature("emit-through-inbox")
