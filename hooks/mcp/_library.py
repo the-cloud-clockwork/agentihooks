@@ -11,7 +11,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -68,6 +68,7 @@ class Home:
     connectors: frozenset[str]
     reloaded: str
     throwaway: bool
+    served: str = ""
     source_texts: Mapping[str, str] | None = None
     source_aliases: Mapping[str, Sequence[str]] | None = None
 
@@ -158,6 +159,14 @@ def read_skills(folders: Mapping[str, Path]) -> Iterator[tuple[str, Skill]]:
         yield name, Skill(folder, manifest)
 
 
+def _served(home: Home) -> str:
+    """What a client can list or read of the home, as one digest: files written again with the same content keep it."""
+    assets = {key: etag(file.read_bytes()) if file.is_file() else "" for key, file in home.assets.items()}
+    skills = {name: skill.manifest for name, skill in home.skills.items()}
+    connectors = sorted(home.connectors)
+    return etag(repr((home.instructions, dict(home.documents), assets, skills, home.role, connectors)))
+
+
 def _load(root: Path, reloaded: str) -> Home:
     from hooks.connectors import metadata
     from hooks.connectors.settings import settings
@@ -188,7 +197,7 @@ def _load(root: Path, reloaded: str) -> Home:
     names = [key.removeprefix(SKILL) for key in documents if key.startswith(SKILL)]
     folders = {name: doctrine.skill_folder(root, name).resolve() for name in names}
     watched = (root / doctrine.DIR / "docs", root / doctrine.DIR / "assets", *folders.values())
-    return source_home(
+    home = source_home(
         Home(
             root=root,
             index=index,
@@ -204,6 +213,7 @@ def _load(root: Path, reloaded: str) -> Home:
             throwaway=THROWAWAY in record,
         )
     )
+    return replace(home, served=_served(home))
 
 
 def texts(root: Path) -> Mapping[str, str]:
@@ -243,18 +253,26 @@ def _moved(root: Path, index: Stamp) -> bool:
 
 class Library:
     """The homes last asked for, safe to ask from any thread. One thread reads them all: each thread that reads a home
-    keeps the memory it needed for that. A home that lost its place is looked at by its index alone."""
+    keeps the memory it needed for that. A home that lost its place is read again only when its index or a source
+    layer moved."""
 
     def __init__(self, kept: int = HOMES_KEPT) -> None:
         self._kept = kept
         self._homes: OrderedDict[Path, Home] = OrderedDict()
-        self._left: dict[Path, Stamp] = {}
+        self._left: dict[Path, tuple[Stamp, str]] = {}
         self._lock = threading.Lock()
         self._changed: set[Path] = set()
         self._reader = ThreadPoolExecutor(1, "mcp-homes")
 
     def _read(self, root: Path, reloaded: str) -> Home:
         return self._reader.submit(_load, root, reloaded).result()
+
+    def _replaced(self, held: Home, fresh: Home) -> Home:
+        """The fresh reading of a held home, noted as a change when it serves something else."""
+        if fresh.served == held.served:
+            return replace(fresh, reloaded=held.reloaded)
+        self._changed.add(held.root)
+        return fresh
 
     def home(self, root: Path) -> Home:
         """The home as its index stands now. A throwaway home is read for each request and never kept."""
@@ -265,16 +283,15 @@ class Library:
                 if held.throwaway:
                     return held
             elif held.index != _index(root):
-                held = self._read(root, _now())
-                self._changed.add(root)
+                held = self._replaced(held, self._read(root, _now()))
             self._homes[root] = held
             self._homes.move_to_end(root)
-            left = self._left.pop(root, held.index)
-            if left != held.index:
+            _, left = self._left.pop(root, (held.index, held.served))
+            if left != held.served:
                 self._changed.add(root)
             while len(self._homes) > self._kept:
                 gone, dropped = self._homes.popitem(last=False)
-                self._left[gone] = dropped.index
+                self._left[gone] = (dropped.index, dropped.served)
             return held
 
     def _reload(self, held: Home) -> None:
@@ -290,26 +307,48 @@ class Library:
         with self._lock:
             if self._homes.get(root) is not held:
                 return
-            self._changed.add(root)
             if fresh is None:
+                self._changed.add(root)
                 del self._homes[root]
             else:
-                self._homes[root] = fresh
+                self._homes[root] = self._replaced(held, fresh)
 
-    def refresh(self) -> frozenset[Path]:
-        """Reload each kept home whose files changed; the homes that changed or went away since the last call.
+    def _look_again(self, root: Path, left: tuple[Stamp, str]) -> None:
+        """Compare a home that lost its place with what it served, and keep no more of it than that."""
+        try:
+            fresh = self._read(root, "")
+        except UNREADABLE:
+            fresh = None
+        with self._lock:
+            if self._left.get(root) is not left:
+                return
+            if fresh is None or fresh.served != left[1]:
+                self._changed.add(root)
+            if fresh is None:
+                del self._left[root]
+            else:
+                self._left[root] = (fresh.index, fresh.served)
+
+    def reread(self, touched: frozenset[Path] = frozenset()) -> None:
+        """Reload each kept home whose files changed. Touched names the homes whose source layers moved, which the
+        index of a home that lost its place does not show.
 
         A home that cannot be read whole, as while it is being written, stays as it was until a later call reads it.
         """
         with self._lock:
             homes = list(self._homes.values())
+            gone = list(self._left.items())
         for held in homes:
             if not _current(held):
                 self._reload(held)
+        for root, left in gone:
+            if root in touched or _moved(root, left[0]):
+                self._look_again(root, left)
+
+    def refresh(self, touched: frozenset[Path] = frozenset()) -> frozenset[Path]:
+        """Reread the homes; those that serve something else or went away since the last call."""
+        self.reread(touched)
         with self._lock:
-            for root in [root for root, index in self._left.items() if _moved(root, index)]:
-                del self._left[root]
-                self._changed.add(root)
             changed, self._changed = frozenset(self._changed), set()
             return changed
 
