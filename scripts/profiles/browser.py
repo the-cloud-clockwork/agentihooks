@@ -24,6 +24,7 @@ from scripts.targets._common import _install_module
 ROLES = frozenset(("engineer", "cicd", "planner", "master", "qa", "documentation"))
 NAME = "playwright-cmd"
 EXTENSION = "playwright-ext-"
+START = 'exec "$(dirname "$(readlink -f "$0")")/python" "$@"'
 NAMED_BUILD = """
 import importlib.util
 
@@ -45,10 +46,24 @@ def proxy_enabled(chain: list[str]) -> bool:
     )
 
 
-def spec() -> dict[str, Any]:
+def server_python() -> str:
+    """The Python the browser server runs on: the one of the installed command, or the one that renders without it."""
     install = cast("ModuleType", _install_module())
-    python = tool_deps.command_python() or install._detect_venv() or sys.executable
-    return {"command": str(python), "args": ["-I", "-m", __name__]}
+    return str(tool_deps.command_python() or install._detect_venv() or sys.executable)
+
+
+def spec() -> dict[str, Any]:
+    """The start of the browser server as a home holds it.
+
+    Each install of the command puts it in a folder with a new name, so the home names only the link of the command and
+    the server finds the folder at start. Its process then runs under the folder's own path, by which an install sees
+    that the folder is in use.
+    """
+    module = ["-I", "-m", __name__]
+    if tool_deps.command_python() is None or os.name != "posix":
+        return {"command": server_python(), "args": module}
+    link = Path.home() / ".local" / "bin" / "agentihooks"
+    return {"command": "/bin/sh", "args": ["-c", START, str(link), *module]}
 
 
 def _has_build(python: tuple[str, ...]) -> bool | None:
@@ -64,7 +79,7 @@ def missing_builds() -> list[tuple[str, ...]]:
     """The Pythons whose playwright names a Chromium build that is not installed or cannot be read, of the one this
     server starts from, isolated as it starts, and the system one other tools use; one without playwright is passed
     over."""
-    pythons = ((spec()["command"], "-I"), ("python3",))
+    pythons = ((server_python(), "-I"), ("python3",))
     with ThreadPoolExecutor() as pool:
         builds = dict(zip(pythons, pool.map(_has_build, pythons), strict=True))
     if all(found is None for found in builds.values()):

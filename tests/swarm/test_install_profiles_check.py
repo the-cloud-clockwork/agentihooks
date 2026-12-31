@@ -17,7 +17,8 @@ def test_install_profiles_once_is_registered_and_passes() -> None:
 
 @pytest.mark.feature("install-profiles-once")
 @pytest.mark.parametrize(
-    "fault", ["duplicate", "ignored-defer", "freshness", "brain", "endpoint", "headers", "non-runtime"]
+    "fault",
+    ["duplicate", "ignored-defer", "freshness", "brain", "endpoint", "headers", "non-runtime", "one-seat", "tools"],
 )
 def test_install_profiles_check_rejects_lost_behavior(tmp_path: Path, fault: str) -> None:
     from scripts.feature_checks import install_profiles
@@ -59,6 +60,15 @@ def test_install_profiles_check_rejects_lost_behavior(tmp_path: Path, fault: str
             "from contextlib import nullcontext\n"
             "from scripts.profiles import brain_server\n"
             "patch.object(brain_server, 'install_answers', nullcontext).start()\n"
+        ),
+        "one-seat": (
+            "from scripts.profiles import render\npatch.object(render, '_seat', side_effect=lambda key: key).start()\n"
+        ),
+        "tools": (
+            "from scripts.profiles import browser\n"
+            "def named():\n"
+            "    return {'command': browser.server_python(), 'args': ['-I', '-m', browser.__name__]}\n"
+            "patch.object(browser, 'spec', named).start()\n"
         ),
         "non-runtime": (
             "from hooks.lifecycle import reinstall\npatch.object(reinstall, '_acts_on', return_value=True).start()\n"

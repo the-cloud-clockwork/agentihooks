@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -165,10 +166,55 @@ def _brain(home: Path) -> bool:
             return brain_server.proxied(entry, {}, home) == expected and int(asked.call_count) == 5
 
 
+def _seats() -> bool:
+    """A swarm start and an install leave each other's home alone, and the install renews both."""
+    from scripts.profiles import render
+    from scripts.swarm import brain_binding
+
+    launch = {brain_binding.VARIABLE: json.dumps({"status": "refused", "reason": "install check"})}
+
+    def started() -> tuple[Path | None, Path | None]:
+        render.render_claude("install-check")
+        plain = render.profile_dir("install-check")
+        with patch.dict(os.environ, launch):
+            render.render_claude("install-check")
+            return plain, render.profile_dir("install-check")
+
+    first = started()
+    if first[0] == first[1] or render.rerender("claude") or started() != first:
+        return False
+    with patch.object(render, "_uncommitted", return_value=True):
+        renewed = render.rerender("claude")
+    latest = started()
+    return len(renewed) == 2 and not {*first} & {*latest} and brain_binding.VARIABLE not in os.environ
+
+
+def _tools(home: Path) -> bool:
+    """A new tools folder changes nothing a home holds, and the browser server starts from the new one."""
+    from scripts.profiles import browser
+
+    held: list[object] = []
+    said = ""
+    link = home / ".local" / "bin" / "agentihooks"
+    for name in ("first", "second"):
+        folder = home / "tools" / name
+        _write(folder / "python", f'#!/bin/sh\necho {name} "$@"\n')
+        (folder / "python").chmod(0o755)
+        (folder / "agentihooks").touch()
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(folder / "agentihooks")
+        entry = browser.spec()
+        held.append(entry)
+        said = subprocess.run([entry["command"], *entry["args"]], capture_output=True, text=True).stdout
+    link.unlink()
+    return held[0] == held[1] and said.split() == ["second", "-I", "-m", browser.__name__]
+
+
 def played(home: Path) -> bool:
     if Path.home() != home:
         raise RuntimeError("install check requires its own empty home")
-    return _homes(home) and _brain(home)
+    return _homes(home) and _seats() and _tools(home) and _brain(home)
 
 
 def holds() -> bool:

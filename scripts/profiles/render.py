@@ -10,8 +10,8 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import suppress
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -127,12 +127,37 @@ def declared(name: str) -> list[str]:
     return [o for o in dict.fromkeys(found) if _resolve(o) is not None]
 
 
+def _managed() -> bool:
+    return cast(Callable[[Mapping[str, str]], dict[str, object] | None], brain_binding.current)(os.environ) is not None
+
+
+def _seat(key: str) -> str:
+    """The seat this process renders a home for: a swarm launch keeps its homes beside the plain ones."""
+    return key + homes.MANAGED if _managed() else key
+
+
+@contextmanager
+def _as_seated(seat: str) -> Generator[None, None, None]:
+    """Render as the launch of this seat did: with the brain its home was made with, or with none for a plain seat."""
+    home = homes.current(rendered_root(), seat) if seat.endswith(homes.MANAGED) else None
+    bound = homes.bound(home) if home is not None else None
+    if bound == {}:
+        raise ValueError("the brain it was rendered with cannot be read")
+    own = os.environ.pop(brain_binding.VARIABLE, None)
+    try:
+        if bound is not None:
+            os.environ[brain_binding.VARIABLE] = json.dumps(bound, sort_keys=True)
+        yield
+    finally:
+        os.environ.pop(brain_binding.VARIABLE, None)
+        if own is not None:
+            os.environ[brain_binding.VARIABLE] = own
+
+
 def _chain(name: str, overlays: Sequence[str] = ()) -> list[tuple[str, Path]]:
     if _resolve(name) is None:
         raise ValueError(f"Profile '{name}' not found")
-    managed = (
-        cast(Callable[[Mapping[str, str]], dict[str, object] | None], brain_binding.current)(os.environ) is not None
-    )
+    managed = _managed()
     always = [name, *(o for o in declared(name) if managed or o != brain_binding.OVERLAY)]
     worn = profile_chain.worn(_resolve_chain(always), list(overlays), _resolve)
     dirs = [d for d in _resolve_chain([*always, *worn]) if managed or d[0] != brain_binding.OVERLAY]
@@ -679,7 +704,7 @@ def split_key(key: str) -> tuple[str, list[str]]:
 
 
 def profile_dir(name: str, overlays: Sequence[str] = ()) -> Path | None:
-    return homes.current(rendered_root(), home_key(name, overlays))
+    return homes.current(rendered_root(), _seat(home_key(name, overlays)))
 
 
 def owner(home: Path) -> str | None:
@@ -806,7 +831,7 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), 
         _i.save_json(out / STAMP, _home_stamp(out, current))
     bound = current[doctrine.KEY] if doctrine.KEY in current else _skills(bundle, dirs)
     binding.write(out, name, "claude", tuple(skill for skill in bound if skill not in missing), missing)
-    homes.promote(rendered_root(), key, root)
+    homes.promote(rendered_root(), _seat(key), root)
     if not master:
         _drop_login_links(key)
     return out
@@ -1143,14 +1168,20 @@ def render(
     return renderers[target](name, force=force, overlays=overlays, **options)
 
 
+def _rendered_keys(record: str) -> set[str]:
+    root = rendered_root()
+    swarm = root.glob(f"{homes.HOMES}/*/{homes.CURRENT}{homes.MANAGED}/{record}")
+    return {path.parents[1].name for path in root.glob(f"*/{record}")} | {path.parents[2].name for path in swarm}
+
+
 def rendered_profiles(target: str) -> list[str]:
     if target == "claude":
         return sorted(home.parent.name for home in rendered_root().glob("*/claude"))
     if target == "codex":
-        homes = {config.parent.parent.name for config in rendered_root().glob("*/codex/config.toml")}
         legacy = operator_codex_home().glob("*.config.toml")
-        return sorted(homes | {p.name.removesuffix(".config.toml") for p in legacy if _codex_stamp(p)})
-    return sorted(config.parent.parent.name for config in rendered_root().glob(f"*/{target}/mcp-config.json"))
+        named = {p.name.removesuffix(".config.toml") for p in legacy if _codex_stamp(p)}
+        return sorted(_rendered_keys("codex/config.toml") | named)
+    return sorted(_rendered_keys(f"{target}/mcp-config.json"))
 
 
 def _retired() -> Callable[[str], bool]:
@@ -1179,9 +1210,22 @@ def _uncommitted(root: Path | None) -> bool:
     )
 
 
+def _held_seats(target: str, key: str) -> list[str]:
+    root = rendered_root()
+    held = [(seat, homes.current(root, seat)) for seat in homes.seats(root, key)]
+    return [seat for seat, home in held if home is not None and (home / target).is_dir()] or [key]
+
+
+def _codex_options(seat: str) -> dict[str, bool]:
+    """What the launch of a Codex home asked for beside its profile, read from the home, so a renewal keeps it."""
+    home = homes.current(rendered_root(), seat)
+    kept = (_read_json(home / "codex" / STAMP) if home is not None else None) or {}
+    return {name: True for name in ("isolate", "push") if kept.get(name)}
+
+
 def rerender(target: str, skip: Sequence[str] = ()) -> list[str]:
-    """Build again every rendered home whose inputs changed and name those built; with an uncommitted bundle change
-    every home is built, since no stamp names it."""
+    """Build again every rendered home whose inputs changed and name the seats built, each home as the launch of its
+    seat made it; with an uncommitted bundle change every home is built, since no stamp names it."""
     _i = cast("ModuleType", _install_module())
     done: list[str] = []
     gone = _retired()
@@ -1191,10 +1235,8 @@ def rerender(target: str, skip: Sequence[str] = ()) -> list[str]:
         force = True
     with brain_server.install_answers():
         for key in rendered_profiles(target):
-            if key in skip:
-                continue
             name, overlays = split_key(key)
-            if any(map(gone, (name, *overlays))):
+            if key not in skip and any(map(gone, (name, *overlays))):
                 if homes.retire(rendered_root(), key):
                     print(
                         f"{_i._GREEN}[OK]{_i._RESET} Retired the {key} profile home: its profile is no longer shipped"
@@ -1202,15 +1244,20 @@ def rerender(target: str, skip: Sequence[str] = ()) -> list[str]:
                 else:
                     print(f"{_i._DIM}[--] Profile home {key} kept as it was: in use or not compiled{_i._RESET}")
                 continue
-            try:
-                built = render(target, name, force=force, overlays=overlays)
-            except ValueError as exc:
-                print(f"{_i._DIM}[--] Profile home {key} kept as it was: {exc}{_i._RESET}")
-                continue
-            if built is None:
-                continue
-            print(f"{_i._GREEN}[OK]{_i._RESET} Re-rendered the {key} profile home")
-            done.append(key)
+            for seat in _held_seats(target, key):
+                if seat in skip:
+                    continue
+                options = _codex_options(seat) if target == "codex" else {}
+                try:
+                    with _as_seated(seat):
+                        built = render(target, name, force=force, overlays=overlays, **options)
+                except ValueError as exc:
+                    print(f"{_i._DIM}[--] Profile home {seat} kept as it was: {exc}{_i._RESET}")
+                    continue
+                if built is None:
+                    continue
+                print(f"{_i._GREEN}[OK]{_i._RESET} Re-rendered the {seat} profile home")
+                done.append(seat)
     return done
 
 

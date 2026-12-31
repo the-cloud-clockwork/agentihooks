@@ -198,6 +198,66 @@ def test_an_install_from_a_swarm_session_leaves_the_plain_home_without_its_brain
 
 
 @pytest.mark.feature("install-profiles-once")
+def test_a_host_of_swarm_seats_alone_gets_no_plain_home(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    _swarm_start("claude", monkeypatch)
+    (world["role"] / "CLAUDE.md").write_text("CHANGED RELEVANT SOURCE\n")
+    _commit(world["bundle"], "relevant source")
+    constructed = _built(monkeypatch)
+
+    assert render.rerender("claude") == ["rb-role@swarm-brain"]
+
+    assert constructed.call_count == 1
+    named = render.rendered_root() / "rb-role"
+    assert named.resolve() == _swarm_start("claude", monkeypatch)
+    assert constructed.call_count == 1
+
+
+@pytest.mark.feature("install-profiles-once")
+def test_a_swarm_home_whose_brain_cannot_be_read_is_kept(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    render.render_claude("rb-role")
+    swarm = _swarm_start("claude", monkeypatch)
+    (swarm / "claude" / render.STAMP).unlink()
+
+    assert render.rerender("claude") == []
+
+    assert (
+        "rb-role@swarm-brain kept as it was: the brain it was rendered with cannot be read" in capsys.readouterr().out
+    )
+    assert swarm.is_dir()
+
+
+@pytest.mark.feature("install-profiles-once")
+def test_a_changed_document_is_told_to_each_seat_from_its_own_home(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import rules_refresh
+    from scripts import mcp_daemon
+    from scripts.targets import claude_target
+
+    render.render_claude("rb-role")
+    plain, swarm = render.profile_dir("rb-role"), _swarm_start("claude", monkeypatch)
+    assert plain is not None
+    monkeypatch.setattr(mcp_daemon, "reload", lambda: False)
+    monkeypatch.setattr(rules_refresh, "_collect_pending_sessions", lambda: ["live-install-session"])
+    (world["role"] / "CLAUDE.md").write_text("CHANGED PROFILE DOCUMENT\n")
+    _commit(world["bundle"], "changed profile")
+
+    claude_target.refresh_every_home("rb-other")
+
+    for home, seat in ((plain, "rb-role"), (swarm, "rb-role@swarm-brain")):
+        assert rules_refresh.profile_home(home / "claude") == seat
+        latest = rules_refresh.current_home(home / "claude")
+        assert latest.resolve() != (home / "claude").resolve()
+        assert rules_refresh.home_profile(latest) == seat
+        marker = rules_refresh._load_marker(seat)
+        assert marker is not None
+        assert (marker["home"], marker["pending"]) == (seat, ["live-install-session"])
+        assert "CHANGED PROFILE DOCUMENT" in marker["payload"]
+
+
+@pytest.mark.feature("install-profiles-once")
 def test_a_rollout_of_either_home_is_found_from_both(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     render.render("codex", "rb-role")
     plain = render.profile_dir("rb-role")

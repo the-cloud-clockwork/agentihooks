@@ -6,13 +6,16 @@ import secrets
 import shutil
 import tempfile
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+from hooks.context import profile_chain
 from scripts.profiles import binding
 
 HOMES, CURRENT = ".homes", "current"
+MANAGED = "@swarm-brain"
 ROLLOUTS = ".rollouts"
 CODEX_ROLLOUTS = ("sessions", "archived_sessions")
 GRACE_SECONDS = 600
@@ -49,12 +52,35 @@ def _homes(root: Path, name: str) -> Path:
     return root / HOMES / name
 
 
-def current(root: Path, name: str) -> Path | None:
-    pointer = _homes(root, name) / CURRENT
+def _pointer(root: Path, seat: str) -> Path:
+    name, managed, _ = seat.partition(MANAGED)
+    return _homes(root, name) / f"{CURRENT}{managed}"
+
+
+def newest(root: Path, seat: str) -> Path:
+    """The link to the newest home of a seat; a swarm seat without a home of its own reads the plain one."""
+    own = _pointer(root, seat)
+    return own if own.is_dir() else _homes(root, seat.removesuffix(MANAGED)) / CURRENT
+
+
+def current(root: Path, seat: str) -> Path | None:
+    pointer = newest(root, seat)
     if pointer.is_dir():
         return pointer.resolve()
-    legacy = root / name
+    legacy = root / seat.removesuffix(MANAGED)
     return legacy if legacy.is_dir() and not legacy.is_symlink() else None
+
+
+def bound(home: Path) -> dict[str, Any]:
+    """The brain binding of the swarm launch a home was rendered for, empty for a plain home."""
+    return cast("Callable[[Path], dict[str, Any]]", profile_chain.rendered_brain)(home / "claude")
+
+
+def seats(root: Path, name: str) -> list[str]:
+    """The seats that hold a home of this profile: its plain name, and the name of its swarm seat."""
+    plain, managed = _homes(root, name) / CURRENT, _pointer(root, name + MANAGED).is_dir()
+    alone = plain.is_dir() and bool(bound(plain))
+    return [*([] if alone else [name]), *([name + MANAGED] if managed or alone else [])]
 
 
 def owner(root: Path, home: Path) -> str | None:
@@ -74,14 +100,24 @@ def fresh(root: Path, name: str, stamp: dict[str, Any]) -> Path:
     return Path(tempfile.mkdtemp(prefix=f"{digest}-", dir=homes))
 
 
-def promote(root: Path, name: str, home: Path) -> None:
-    pointer = _homes(root, name) / CURRENT
+def _point(pointer: Path, home: Path) -> None:
     staged = pointer.with_name(f".{CURRENT}-{secrets.token_hex(4)}")
     try:
         staged.symlink_to(home.name)
         staged.replace(pointer)
     finally:
         staged.unlink(missing_ok=True)
+
+
+def promote(root: Path, seat: str, home: Path) -> None:
+    """Make a home the newest of its seat. While no plain home stands, the plain link follows the swarm seat, so a
+    host that starts only swarm seats builds no plain home."""
+    name = seat.removesuffix(MANAGED)
+    plain = _homes(root, name) / CURRENT
+    follows = seat != name and (not plain.is_dir() or bool(bound(plain)))
+    _point(_pointer(root, seat), home)
+    if follows:
+        _point(plain, home)
     collect(root, name)
     named = root / name
     with suppress(FileExistsError):
@@ -155,8 +191,8 @@ def _remove(home: Path) -> None:
 def collect(root: Path, name: str) -> None:
     adopt_rollouts(root, name)
     homes = _homes(root, name)
-    kept = (homes / CURRENT).resolve()
-    old = [p for p in homes.iterdir() if p.is_dir() and not p.is_symlink() and p.resolve() != kept]
+    kept = {_pointer(root, seat).resolve() for seat in (name, name + MANAGED)}
+    old = [p for p in homes.iterdir() if p.is_dir() and not p.is_symlink() and p.resolve() not in kept]
     legacy = root / name
     if legacy.is_dir() and not legacy.is_symlink():
         old.append(legacy)
