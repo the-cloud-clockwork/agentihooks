@@ -829,7 +829,7 @@ class TestLinuxDisk(WtBase):
         df = self.bin / "df"
         df.unlink()
         df.write_text(
-            "#!/usr/bin/env bash\nset -euo pipefail\n"
+            f"#!{BASH}\nset -euo pipefail\n"
             'printf \'%s\\n\' "$*" >> "$DISK_PROBES"\n'
             "printf 'Filesystem 1024-blocks Used Available Capacity Mounted\\nlinux 999999999 0 %s 0 /\\n' \"$LINUX_FREE_KB\"\n"
         )
