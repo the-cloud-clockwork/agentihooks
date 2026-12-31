@@ -268,10 +268,6 @@ def _compute_hash(entries: list[BrainEntry]) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
-def clear_session_state(session_id: str) -> None:
-    return None
-
-
 def _refresh() -> bool:
     """Read the brain env and source again and keep the feed on disk; whether the feed changed."""
     try:
