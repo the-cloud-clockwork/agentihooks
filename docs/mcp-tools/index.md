@@ -87,6 +87,11 @@ The prompts `release`, `audit`, `handoff` and `swarm` carry one document of the 
 link their templates. A prompt whose document the home does not hold is not listed and not answered. Each takes an
 optional `request`.
 
+Claude Code gives each declared argument one typed word and drops the words left over. So a Claude caller sees the
+optional arguments `word_2` to `word_50` after `request`, and the server joins them into one request. When all of them
+are filled, the prompt says that the command line holds the whole request. Codex and Copilot see `request` only. The
+workflow prompts, such as `release_dance`, work the same way.
+
 The server greets a caller with the `instructions` of its home's sidecar, else with those of the package.
 
 ### Changes on disk
