@@ -62,7 +62,8 @@ def switch_on(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.feature("owned-install-folders")
 def test_a_new_home_is_recorded_by_its_device_and_inode(world: World) -> None:
     folder = world.folder()
-    [record] = owned.read_records(world.home)
+    assert owned.read_records(world.home) == []
+    [record] = owned.read_records(homes.records(world.root))
     info = folder.stat()
     assert (record["kind"], record["scope"]) == (KIND, str(folder))
     identity = record["identity"]
@@ -115,7 +116,20 @@ def test_a_switched_on_kind_removes_the_home_logs_why_and_keeps_its_conversation
     assert lines[-2]["records"][0]["action"] == "remove"
     assert (lines[-1]["action"], lines[-1]["reason"]) == ("removed", "unused for the whole grace")
     assert world.row(DAY + 30) == ("keep", "folder gone")
-    assert owned.read_records(world.home) == []
+    assert owned.read_records(homes.records(world.root)) == []
+
+
+@pytest.mark.feature("owned-install-folders")
+def test_a_home_recorded_in_the_machine_registry_is_still_judged_and_retired_there(world: World) -> None:
+    folder = world.folder()
+    [record] = owned.read_records(homes.records(world.root))
+    owned_launches.record_path(homes.records(world.root), record["id"]).unlink()
+    owned_launches.atomic(owned_launches.record_path(world.home, record["id"]), record)
+    assert world.row(0) == ("keep", "unused, confirmation grace remains")
+    assert world.row(DAY + 10)[0] == "would remove"
+    folder.rename(world.home / "moved")
+    assert world.row(DAY + 20) == ("keep", "folder gone")
+    assert owned.read_records(world.home) == owned.read_records(homes.records(world.root)) == []
 
 
 @pytest.mark.feature("owned-install-folders")

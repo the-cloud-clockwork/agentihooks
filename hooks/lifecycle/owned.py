@@ -15,7 +15,15 @@ from uuid import uuid4
 from hooks.lifecycle.liveness import Snapshot
 from hooks.lifecycle.owned_clients import clients as clients
 from hooks.lifecycle.owned_clients import publish_clients as publish_clients
-from hooks.lifecycle.owned_folders import FOLDER_GONE, Users, is_folder, plan_folder, remove_folder, unrecorded
+from hooks.lifecycle.owned_folders import (
+    FOLDER_GONE,
+    Users,
+    folder_registry,
+    is_folder,
+    plan_folder,
+    remove_folder,
+    unrecorded,
+)
 from hooks.lifecycle.owned_records import POLICIES as POLICIES
 from hooks.lifecycle.owned_records import atomic, boot_id, read_records, record_path, valid_identity
 from hooks.lifecycle.owned_records import record_process as record_process
@@ -293,11 +301,11 @@ def plan_record(
     return row
 
 
-def retire_record(record: dict[str, Any], why: str, home: Path, proc: Path, audit_id: str) -> None:
+def retire_record(record: dict[str, Any], why: str, home: Path, proc: Path, audit_id: str, registry: Path) -> None:
     try:
         ended = observation(record["identity"], proc) == "gone" or (reaped(record) and record["identity"] is None)
         if ended or why in ENDED:
-            record_path(home, record["id"]).unlink(missing_ok=True)
+            record_path(registry, record["id"]).unlink(missing_ok=True)
             (home / "owned-clients" / f"{record['id']}.json").unlink(missing_ok=True)
     except OSError as exc:
         audit(
@@ -355,26 +363,27 @@ def sweep_owned(
         "child_cpu_ns": 0,
     }
     pending: list[tuple[dict[str, Any], dict[str, Any]]] = []
-    retired: list[tuple[dict[str, Any], str]] = []
-    records, users = read_records(home), Users(snap, proc)
-    report["unrecorded_folders"] = unrecorded(home, records)
-    for record in records:
+    retired: list[tuple[dict[str, Any], str, Path]] = []
+    found = [(record, registry) for registry in (home, folder_registry(home)) for record in read_records(registry)]
+    users = Users(snap, proc)
+    report["unrecorded_folders"] = unrecorded(home, [record for record, _ in found])
+    for record, registry in found:
         if scope and (
             not isinstance(record.get("scope"), str)
             or not record["scope"]
             or not Path(record["scope"]).is_relative_to(scope)
         ):
             continue
-        row = plan_record(record, snap, home, act, proc, users)
+        row = plan_record(record, snap, registry, act, proc, users)
         report["records"].append(row)
         if row["action"] in {"term", "kill", "remove"}:
             pending.append((record, row))
         if row["reason"] in {GONE, *ENDED}:
-            retired.append((record, row["reason"]))
+            retired.append((record, row["reason"], registry))
     report["cpu_ns"] = time.process_time_ns() - started
     audit(home, report)
-    for record, why in retired:
-        retire_record(record, why, home, proc, report["audit_id"])
+    for record, why, registry in retired:
+        retire_record(record, why, home, proc, report["audit_id"], registry)
     for record, row in pending:
         act_record(record, row, snap, home, proc)
     current_children = os.times()

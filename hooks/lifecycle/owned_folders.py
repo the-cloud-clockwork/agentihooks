@@ -126,6 +126,10 @@ def remove_folder(record: dict[str, Any], snap: Snapshot, proc: Path) -> str:
     return ""
 
 
+def folder_registry(home: Path) -> Path:
+    return homes.records(home / "profiles")
+
+
 def unrecorded(home: Path, records: list[dict[str, Any]]) -> list[str]:
     known = {str(identity[0]) for record in records if is_folder(record) and (identity := _identity(record))}
     found = (home / "profiles" / homes.HOMES).glob("*/*")

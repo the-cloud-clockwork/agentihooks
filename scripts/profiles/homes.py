@@ -17,6 +17,7 @@ from scripts.profiles import binding
 HOMES, CURRENT = ".homes", "current"
 MANAGED = "@swarm-brain"
 ROLLOUTS = ".rollouts"
+RECORDS = ".records"
 CODEX_ROLLOUTS = ("sessions", "archived_sessions")
 GRACE_SECONDS = 600
 PROC = Path("/proc")
@@ -93,12 +94,17 @@ def owner(root: Path, home: Path) -> str | None:
     return parts[1] if len(parts) == 4 and parts[0] == HOMES else None
 
 
+def records(root: Path) -> Path:
+    """Where the homes of this root are recorded: beside them, so a render into a scratch root writes nothing else."""
+    return root / RECORDS
+
+
 def fresh(root: Path, name: str, stamp: dict[str, Any]) -> Path:
     homes = _homes(root, name)
     homes.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(json.dumps(stamp, sort_keys=True).encode()).hexdigest()[:12]
     made = Path(tempfile.mkdtemp(prefix=f"{digest}-", dir=homes))
-    owned_launches.record_directory("install-folder", made)
+    owned_launches.record_directory("install-folder", made, records(root))
     return made
 
 
