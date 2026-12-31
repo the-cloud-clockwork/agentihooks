@@ -192,6 +192,36 @@ async def test_discovery_refuses_sidecar_escape_and_symlinks(layers: tuple[Path,
 
 
 @pytest.mark.feature("mcp-templates-provider")
+async def test_a_brain_read_logs_no_warning_from_the_template_part(
+    layers: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastmcp import Client, FastMCP
+    from fastmcp.server.providers import aggregate
+
+    from scripts.mcp_serving.templates import TemplatesProvider
+
+    async def unlistable() -> None:
+        raise ValueError("invalid template id; use kind/name")
+
+    def arc(cluster_id: str) -> str:
+        return f"arc {cluster_id}"
+
+    warnings: list[str] = []
+    monkeypatch.setattr(aggregate.logger, "warning", lambda message, *_, **__: warnings.append(str(message)))
+    provider = TemplatesProvider(layers)
+    monkeypatch.setattr(provider, "_current", unlistable)
+    server: FastMCP[Any] = FastMCP("shared")
+    server.add_provider(provider)
+    server.resource("brain://brain/arc/{cluster_id}")(arc)
+    async with Client(server) as client:
+        assert _text(await client.read_resource("brain://brain/arc/one")) == "arc one"
+        assert warnings == []
+        with pytest.raises(Exception):
+            await client.read_resource("template://index")
+    assert any("TemplatesProvider" in warning for warning in warnings)
+
+
+@pytest.mark.feature("mcp-templates-provider")
 async def test_requested_package_templates_are_served() -> None:
     expected = {
         "ci/delivery": "ci/delivery.yaml",
@@ -207,6 +237,25 @@ async def test_requested_package_templates_are_served() -> None:
         for key, file in expected.items():
             result = await client.read_resource(f"template://{key}")
             assert _text(result) == (PACKAGE / "templates" / file).read_text()
+
+
+@pytest.mark.feature("mcp-templates-provider")
+async def test_an_installed_package_with_compiled_python_lists_its_templates(tmp_path: Path) -> None:
+    import compileall
+    import shutil
+
+    package = tmp_path / "package"
+    shutil.copytree(PACKAGE / "templates", package / "templates", ignore=shutil.ignore_patterns("__pycache__"))
+    async with _client((package,)) as client:
+        before = json.loads(_text(await client.read_resource("template://index")))
+    assert compileall.compile_dir(package / "templates", quiet=1)
+    assert compileall.compile_dir(package / "templates", quiet=1, legacy=True)
+    assert {file.parent.name for file in (package / "templates").rglob("*.pyc")} >= {"__pycache__", "templates"}
+    async with _client((package,)) as client:
+        assert json.loads(_text(await client.read_resource("template://index"))) == before
+    _write(package, "templates/ci/wrong name.md", "# Wrong\n")
+    with pytest.raises(ValueError, match="invalid template id"):
+        _server((package,))
 
 
 @pytest.fixture
