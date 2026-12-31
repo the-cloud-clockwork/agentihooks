@@ -434,8 +434,6 @@ def _isolate_real_user_paths(
         "OTEL_LANGFUSE_HOST_HEADER",
         "OTEL_LANGFUSE_PUBLIC_KEY",
         "OTEL_LANGFUSE_SECRET_KEY",
-        "BRAIN_URL",
-        "BRAIN_HTTP_TOKEN",
     ):
         monkeypatch.setattr(bound_config, _bound, "")
 
