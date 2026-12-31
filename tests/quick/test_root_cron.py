@@ -11,9 +11,9 @@ import pytest
 
 from hooks import hook_manager
 from hooks.context import quick_root_cron, quick_swarm, session_crons
+from scripts.events.redis_state import RedisStateStore
 from scripts.feature_checks import session_root_cron
 from scripts.quick import cli, registry, root_cron, seeds
-from scripts.events.redis_state import RedisStateStore
 from scripts.quick.member import Member
 from scripts.scheduler import commands
 from scripts.scheduler.core import Scheduler
