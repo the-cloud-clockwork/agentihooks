@@ -127,7 +127,7 @@ def test_exec_restores_the_original_target_pythonpath(
         scoped.setattr(api.os, "environ", env)
         scoped.setattr(api.os, "execvpe", lambda program, args, child_env: executed.append(child_env))
         api.main(list(argv[3:]))
-    assert executed == [original]
+    assert executed == [original | {"AGENTIHOOKS_OWNED_REGISTRY_HOME": str(tmp_path)}]
 
 
 @pytest.mark.feature("owned-resource-provenance")
