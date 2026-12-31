@@ -8,7 +8,7 @@ from time import perf_counter
 from types import CodeType, FrameType
 from typing import Any, NamedTuple
 
-CALL_LIMIT = 20_000
+CALL_LIMIT = 15_000
 TOP_FUNCTIONS = 10
 TOP_CALLERS = 3
 LINE_LIMIT = 8000
@@ -59,9 +59,9 @@ class ThreadCalls:
 
     def costs(self, now: float) -> Iterator[tuple[Edge, int, float, float]]:
         """Yield the cost of every finished call and of those open at ``now``, from copies: the thread may still run."""
-        stack = [(function, started, inner) for function, started, inner in list(self.stack)]
-        for edge, (calls, own_s, cumulative_s) in list(self.edges.items()):
-            yield edge, calls, own_s, cumulative_s
+        finished = [(edge, *cost) for edge, cost in list(self.edges.items())]
+        stack = [tuple(call) for call in list(self.stack)]
+        yield from finished
         callers = [None, *(function for function, _, _ in stack)]
         below = 0.0
         for depth in reversed(range(len(stack))):
@@ -76,7 +76,6 @@ class StepProfile:
     """Measures the calling thread and the threads it starts, since ``cProfile`` records every thread of the process."""
 
     def __init__(self) -> None:
-        self.limit = CALL_LIMIT
         self.calls = 0
         self.started = perf_counter()
         self.ended: float | None = None
@@ -84,6 +83,8 @@ class StepProfile:
         self.threads: list[ThreadCalls] = []
 
     def run(self, function: Callable[..., Any], *args: Any) -> Any:
+        if self.ended is not None:
+            return function(*args)
         previous = sys.getprofile()
         sys.setprofile(self._hook())
         try:
@@ -104,7 +105,7 @@ class StepProfile:
                 if arg is sys.setprofile:
                     return
                 self.calls += 1
-                if self.calls > self.limit:
+                if self.calls > CALL_LIMIT:
                     self._cut()
                     return
                 function = frame.f_code if event == "call" else arg.__qualname__
@@ -171,6 +172,7 @@ def _where(function: Function | None) -> str:
         return STEP_START
     if isinstance(function, str):
         return f"~({function})"
-    roots = [root for root in sys.path if root and function.co_filename.startswith(f"{root}/")]
-    path = function.co_filename[len(max(roots, key=len)) + 1 :] if roots else function.co_filename
+    roots = [f"{root.rstrip('/')}/" for root in sys.path if root]
+    root = max((root for root in roots if function.co_filename.startswith(root)), key=len, default="")
+    path = function.co_filename.removeprefix(root)
     return f"{path}:{function.co_firstlineno}({function.co_name})"

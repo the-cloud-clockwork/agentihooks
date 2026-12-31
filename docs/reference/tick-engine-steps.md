@@ -343,7 +343,7 @@ Each profiled run writes one JSON line to standard error when the step returns o
 function list cut to its first entries:
 
 ```json
-{"event": "swarm_tick_step_profile", "step": "master scale", "wall_s": 41.73, "top_cumulative": ["scripts/hive/launch.py:665(_placed) calls=1 own_s=0.0011 cumulative_s=40.9102 callers: scripts/hive/launch.py:610(launch) calls=1 s=40.9102", "scripts/hive/launch.py:685(_reselect) calls=78 own_s=0.0094 cumulative_s=38.2210 callers: scripts/hive/launch.py:665(_placed) calls=78 s=38.2210"], "top_own": ["~(socket.recv_into) calls=9120 own_s=6.1043 cumulative_s=6.1043 callers: (start) calls=9120 s=6.1043"], "pass_id": "0f1e2d3c4b5a69788796a5b4c3d2e1f0"}
+{"event": "swarm_tick_step_profile", "step": "master scale", "wall_s": 41.73, "top_cumulative": ["scripts/hive/launch.py:665(_placed) calls=1 own_s=0.0011 cumulative_s=40.9102 callers: scripts/hive/launch.py:610(launch) calls=1 s=40.9102", "scripts/hive/launch.py:685(_reselect) calls=78 own_s=0.0094 cumulative_s=38.2210 callers: scripts/hive/launch.py:665(_placed) calls=78 s=38.2210"], "top_own": ["~(socket.recv_into) calls=9120 own_s=6.1043 cumulative_s=6.1043 callers: scripts/hive/launch.py:685(_reselect) calls=9120 s=6.1043"], "pass_id": "0f1e2d3c4b5a69788796a5b4c3d2e1f0"}
 ```
 
 | Field | Value |
@@ -353,7 +353,7 @@ function list cut to its first entries:
 | `wall_s` | Wall seconds of the profiled call, profiler overhead included |
 | `top_cumulative` | Up to 10 functions (`step_profile.TOP_FUNCTIONS`) sorted by time spent in them and everything they called |
 | `top_own` | Up to 10 functions sorted by time spent in their own code |
-| `cut_after_s` | Seconds after which measuring ended because the step reached 20,000 calls (`step_profile.CALL_LIMIT`), present only then |
+| `cut_after_s` | Seconds after which measuring ended because the step reached 15,000 calls (`step_profile.CALL_LIMIT`), present only then |
 | `pass_id` | The running pass, present only while a pass record is open |
 
 Each function line reads `<file>:<line>(<function>) calls=<n> own_s=<seconds> cumulative_s=<seconds> callers:
@@ -367,7 +367,7 @@ the same process does not appear, and neither does work the step hands to a thre
 the wait for it. A line has at most 8,000 characters (`step_profile.LINE_LIMIT`); the last functions of the lists are
 left out to fit.
 
-Measuring costs about 2 microseconds a call. It ends after 20,000 calls, which keeps the cost below a tenth of a
+Measuring costs 2 to 5 microseconds a call. It ends after 15,000 calls, which keeps the cost below a tenth of a
 second for each run; a line with `cut_after_s` describes only the part of the step before that moment. Empty the
 variable once the lines are read.
 

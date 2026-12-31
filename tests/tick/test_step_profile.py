@@ -1,10 +1,12 @@
 import json
 import re
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from types import FrameType
 from typing import Any
 
 import pytest
@@ -25,6 +27,7 @@ def _beside() -> int:
 
 
 def _handed(value: int) -> int:
+    time.sleep(0.005)
     return _leaf(value)
 
 
@@ -144,11 +147,60 @@ def test_a_step_that_raises_is_still_profiled(capsys: pytest.CaptureFixture[str]
 
 
 @pytest.mark.feature("tick-step-profile-own-threads")
+def test_a_profile_function_set_before_the_step_is_set_again_after_a_failing_library_call(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def fail() -> None:
+        [1].index(2)
+
+    def before(_frame: FrameType, _event: str, _arg: Any) -> None:
+        return None
+
+    outside = sys.getprofile()
+    sys.setprofile(before)
+    try:
+        with timing.tick("sw"), pytest.raises(ValueError, match="not in list"):
+            timing.within(60.0, fail, name=STEP)
+        assert sys.getprofile() is before
+    finally:
+        sys.setprofile(outside)
+    (profile,) = _profiles(capsys)
+    assert " calls=1 " in _line(profile, "list.index")
+
+
+@pytest.mark.feature("tick-step-profile-own-threads")
+def test_a_thread_that_outlives_the_step_counts_until_the_step_ends(capsys: pytest.CaptureFixture[str]) -> None:
+    stop, started = threading.Event(), []
+
+    def outlive() -> None:
+        while not stop.is_set():
+            _handed(1)
+
+    def leave_behind() -> None:
+        thread = threading.Thread(target=outlive)
+        thread.start()
+        started.append(thread)
+        time.sleep(0.02)
+
+    try:
+        profile = _profile(capsys, leave_behind)
+    finally:
+        stop.set()
+        started[0].join()
+    seconds = re.search(r"cumulative_s=(\d+\.\d+)", _line(profile, "outlive"))
+    assert seconds is not None
+    assert 0 < float(seconds[1]) <= profile["wall_s"]
+
+
+@pytest.mark.feature("tick-step-profile-own-threads")
 def test_two_listed_steps_profile_at_the_same_time(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv(timing.PROFILE_STEPS_ENV, "one,two")
     together = threading.Barrier(2, timeout=10)
+
+    def first_only() -> None:
+        _handed(1)
 
     def run(name: str, function: Callable[[], Any]) -> None:
         def work() -> None:
@@ -159,11 +211,11 @@ def test_two_listed_steps_profile_at_the_same_time(
         timing.within(60.0, work, name=name)
 
     with timing.tick("sw"), ThreadPoolExecutor(2) as workers:
-        for done in [workers.submit(run, "one", _beside), workers.submit(run, "two", _second_caller)]:
+        for done in [workers.submit(run, "one", first_only), workers.submit(run, "two", _second_caller)]:
             done.result(20)
     profiles = {profile["step"]: json.dumps(profile) for profile in _profiles(capsys)}
-    assert "_beside" in profiles["one"] and "_second_caller" not in profiles["one"]
-    assert "_second_caller" in profiles["two"] and "_beside" not in profiles["two"]
+    assert "(first_only)" in profiles["one"] and "(_second_caller)" not in profiles["one"]
+    assert "(_second_caller)" in profiles["two"] and "(first_only)" not in profiles["two"]
 
 
 @pytest.mark.feature("tick-step-profile-own-threads")
