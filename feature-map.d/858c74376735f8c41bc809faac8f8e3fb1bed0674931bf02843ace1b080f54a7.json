@@ -57,6 +57,10 @@
     "tests/context/test_compaction_gate.py::test_near_the_limit_tool_calls_wait_until_the_markdown_is_written",
     "tests/context/test_compaction_gate.py::test_the_margin_moves_the_edge_and_the_switches_leave_it_open",
     "tests/context/test_compaction_gate.py::test_a_seat_that_hands_over_is_not_asked_to_prepare",
-    "tests/context/test_compaction_gate.py::test_the_preparation_is_asked_once_for_each_approach_to_the_limit"
+    "tests/context/test_compaction_gate.py::test_the_preparation_is_asked_once_for_each_approach_to_the_limit",
+    "tests/context/test_compaction_gate.py::test_a_command_hidden_behind_the_brief_does_not_open_the_gate",
+    "tests/context/test_compaction_gate.py::test_a_compaction_whose_snapshot_failed_is_still_recorded_and_its_files_printed",
+    "tests/context/test_compaction_gate.py::test_a_named_agent_whose_first_event_is_a_tool_call_keeps_one_pair",
+    "tests/context/test_compaction_handoff_pair.py::test_two_sessions_under_one_agent_name_keep_two_pairs"
   ]
 }
