@@ -35,7 +35,7 @@ def connector_status(name: str = "", session_id: str = "", cwd: str = "") -> str
     try:
         asked = caller(session_id, cwd)
         named = settings(asked.home)
-        wanted = [name] if name else list(named)
+        wanted = [discovery.spelled(name, named)] if name else list(named)
         rows: dict[str, Any] = {}
         for one in wanted:
             if one in named:
@@ -58,7 +58,9 @@ def connector_refresh(name: str, session_id: str = "", cwd: str = "") -> str:
     """
     try:
         asked = caller(session_id, cwd)
-        if name not in settings(asked.home):
+        named = settings(asked.home)
+        name = discovery.spelled(name, named)
+        if name not in named:
             raise contract.ConnectorError(f"your home names no connector {name!r}")
         if not asked.session:
             raise contract.ConnectorError("no session id resolvable: pass session_id")

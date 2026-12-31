@@ -81,20 +81,44 @@ def loads(name: str) -> bool:
     return _loaded(name) is not None
 
 
+def _brain(name: str = "agentibrain") -> Connector | None:
+    return _loaded(name) if name in discovery.installed() else None
+
+
+def _brain_off() -> dict[str, Any]:
+    from hooks.config import AGENTIHOOKS_HOME
+
+    return {
+        "BRAIN_ENABLED": False,
+        "BRAIN_WRITER_ENABLED": False,
+        "BRAIN_URL": "",
+        "BRAIN_HTTP_TOKEN_SET": False,
+        "BRAIN_HTTP_TIMEOUT": 3.0,
+        "BRAIN_SOURCE_TYPE": "none",
+        "BRAIN_SOURCE_PATH": "",
+        "BRAIN_CHANNEL": "brain",
+        "BRAIN_WRITER_OUTBOX": str(Path(AGENTIHOOKS_HOME) / "brain-outbox"),
+        "BRAIN_WRITER_MAX_MARKERS": 5,
+        "BRAIN_PAYLOAD_MAX_BYTES": 1536,
+    }
+
+
 def connector_settings(name: str = "agentibrain") -> dict[str, Any]:
-    connector = _loaded(name)
+    """The brain's settings from its connector; every one stands for a brain that is off where none can tell them."""
+    connector = _brain(name)
     read = getattr(connector, "settings", None)
     if not callable(read):
-        return {}
+        return _brain_off()
     result = attempt(cast(Callable[[], object], read))
-    return dict(cast(Mapping[str, Any], result.answer)) if isinstance(result.answer, Mapping) else {}
+    told = cast(Mapping[str, Any], result.answer) if isinstance(result.answer, Mapping) else {}
+    return {**_brain_off(), **told}
 
 
 def reload_settings(force: bool = False) -> dict[str, Any]:
     from hooks import config
 
     changed = config.reload_environment(force=force)
-    connector = _loaded("agentibrain")
+    connector = _brain()
     reload = getattr(connector, "reload_settings", None)
     if callable(reload):
         result = attempt(lambda: cast(Callable[..., object], reload)(force=force))
@@ -112,7 +136,7 @@ def reload_settings(force: bool = False) -> dict[str, Any]:
 
 
 def connector_request(asked: HttpRequest) -> dict[str, Any] | None:
-    connector = _loaded("agentibrain")
+    connector = _brain()
     request = getattr(connector, "request", None)
     if not callable(request):
         return None

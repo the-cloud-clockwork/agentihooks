@@ -375,8 +375,6 @@ def __getattr__(name: str) -> Any:
 
     values = host.connector_settings("agentibrain")
     if name not in values:
-        if name in {"BRAIN_ENABLED", "BRAIN_WRITER_ENABLED"}:
-            return False
         raise AttributeError(name)
     if not _BRAIN_COMPAT_WARNED:
         from hooks.common import log
