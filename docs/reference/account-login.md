@@ -314,8 +314,13 @@ only failed its check waits like any other while it is read, since a check fails
 in time. The prompt hook keeps the time the operator last typed in
 `$AGENTIHOOKS_HOME/operator-typed.at`, for sessions of a swarm and for his own. A slot that waits writes one line to
 `login-check.log` with the check that starts it, once for each end date, and `$AGENTIHOOKS_HOME/login-waits.json` keeps
-what was said. Only processes of this machine count: a session on another machine that reads the same account does not
-hold the slot.
+what was said. A session on another machine that reads the same account counts like one of this machine.
+
+No slot is tried while a master or a slave of any machine sits on its login. Every slot is protected while that cannot
+be told: a machine with a member record or a hive record that does not beat, or a store that cannot be read. A name that
+stands only in the table of old hosts protects none. The login of a hive member may not read the member records, so its
+machine asks the hub for the machine names, and a hub that gives no answer, or runs an older release, protects every
+slot too. `agentihooks claude login --master --list` names the reason beside the slot.
 
 A slot is tried only on a machine that holds the browser of its account: a valid row in its local Chrome map, every
 variable its server refers to, and the command of that server. The scheduler service has a bare environment, so the

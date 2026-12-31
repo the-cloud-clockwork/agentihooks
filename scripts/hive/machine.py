@@ -45,14 +45,14 @@ def name(redis: "StoreClient", machine: str, run: Callable[..., subprocess.Compl
     from scripts.storage.errors import Changed
 
     client: Any = redis
-    held, owned = held_names(redis, run), _owned(redis)
+    held, in_use = held_names(redis, run), owned(redis)
     with client.pipeline() as pipe:
         while True:
             try:
                 pipe.watch(MACHINES)
                 named = pipe.hgetall(MACHINES)
                 kept = named.get(machine)
-                if kept and (names.valid(kept) or kept in owned):
+                if kept and (names.valid(kept) or kept in in_use):
                     return kept
                 found = names.fresh(held | set(named.values()))
                 pipe.multi()
@@ -63,7 +63,7 @@ def name(redis: "StoreClient", machine: str, run: Callable[..., subprocess.Compl
                 continue
 
 
-def _owned(redis: "StoreClient") -> set[str]:
+def owned(redis: "StoreClient") -> set[str]:
     """The name of every hive member and the name and id of every hive record."""
     records = {str(record[field]) for record in registry.hives(redis) for field in ("name", "id")}
     return records | {str(found["name"]) for found in auth.members(redis).values()}
@@ -72,7 +72,7 @@ def _owned(redis: "StoreClient") -> set[str]:
 def recorded(redis: "StoreClient") -> set[str]:
     """Every name a store holds: hives, members, machines hive add named and hives already removed."""
     client: Any = redis
-    return _owned(redis) | set(client.hvals(MACHINES)) | set(removed(redis))
+    return owned(redis) | set(client.hvals(MACHINES)) | set(removed(redis))
 
 
 def held_names(redis: "StoreClient", run: Callable[..., subprocess.CompletedProcess[str]]) -> set[str]:

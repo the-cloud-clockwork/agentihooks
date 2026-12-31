@@ -6,7 +6,7 @@ from typing import Any
 
 from scripts import master_claude_login as login
 from scripts import terminate_agent
-from scripts.hive import machine, registry
+from scripts.hive import machine, owned_machines, registry
 from scripts.swarm import agent_lists, naming, seat_classes
 from scripts.swarm import store as swarm_store
 
@@ -80,7 +80,7 @@ def _machines(redis: Any, named: dict[int, str], readers: dict[int, tuple[str, .
         for number, account in named.items():
             if report.get(f"claude:{account}", 0) or report.get(f"interactive:claude:{account}", 0):
                 readers[number] = (*readers.get(number, ()), "")
-    if machine.recorded(redis) - set(machine.removed(redis)) - known:
+    if owned_machines.names(redis) - set(machine.removed(redis)) - known:
         protected.update(dict.fromkeys(named, "machine inventory unreadable"))
     return protected
 
@@ -98,6 +98,8 @@ def snapshot() -> Snapshot:
         slugs = tuple(store.slugs())
         protected.update(_agents(store, named, slugs))
         protected.update(_machines(store.redis, named, readers))
+    except owned_machines.HubOlder as exc:
+        protected.update(dict.fromkeys(named, str(exc)))
     except Exception:
         protected.update(dict.fromkeys(named, "machine or agent list unreadable"))
     return Snapshot(protected, readers, slugs)

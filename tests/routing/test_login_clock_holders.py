@@ -13,7 +13,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.feature("login-clock-leaves-used-slo
 def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.routing import login_clock_holders as holders
 
-    monkeypatch.setattr(holders.machine, "recorded", lambda redis: set())
+    monkeypatch.setattr(holders.machine, "owned", lambda redis: set())
     monkeypatch.setattr(holders.machine, "removed", lambda redis: {})
     monkeypatch.setattr(holders.terminate_agent, "sessions", lambda: [])
 
@@ -138,5 +138,5 @@ def test_a_recorded_machine_missing_its_heartbeat_protects_every_login(monkeypat
     store.slugs.return_value = []
     monkeypatch.setattr(holders.swarm_store, "connect", lambda environ: store)
     monkeypatch.setattr(holders.registry, "hives", lambda redis: [])
-    monkeypatch.setattr(holders.machine, "recorded", lambda redis: {"missing"})
+    monkeypatch.setattr(holders.machine, "owned", lambda redis: {"missing"})
     assert set(holders.snapshot().protected) == {2, 3}

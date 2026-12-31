@@ -168,11 +168,11 @@ def start() -> bool:
     return True
 
 
-def shown(number: int, read: Mapping[int, int]) -> dict[str, object]:
+def shown(number: int, read: Mapping[int, int], observed: holders.Snapshot | None = None) -> dict[str, object]:
     ends, found = login.refresh_expires(number), renewal.last_try(number)
     tried = {"tried": int(found["at"] * 1000), "result": found["result"]} if found else {}
     used = {"sessions": read[number]} if number in read else {}
-    observed = holders.snapshot()
+    observed = holders.snapshot() if observed is None else observed
     protected = {"protected": observed.protected[number]} if number in observed.protected else {}
     until = held_back(time.time(), observed).get(number) if used and not protected else None
     waits = {"waits": int(until * 1000)} if until else {}

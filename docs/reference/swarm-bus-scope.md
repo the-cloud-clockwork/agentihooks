@@ -393,6 +393,7 @@ The body is JSON with an `op` and the `hive` it acts for. The hub accepts these 
 | `take` | `execution`, `harness`, `report`, optional `preferred` and `master` | Reserves an account slot for the execution; the answer's result is the account, or `null` when none has room |
 | `heartbeat` | `report`, `executions` | Renews the hive's live holds, drops those whose execution exited or died, and records the hive's cap per account; the answer's result is the hub's `AGENTIHOOKS_HIVE_SESSION_CEILING`, which the hive takes over |
 | `release` | `execution`, `harness`, `account` | Returns the execution's slot |
+| `owned_machines` | none | Answers the name of every machine with a member record or a hive record, which a member's login may not read itself. The login clock compares them with the hives that beat |
 | `admit`, `reopen`, `failed` | See [Hives](../pillars/hives.md) | Launch admission on the same subject |
 
 A member from hive `one` in swarm `rig` taking a slot sends, on `slots.rig.one`:

@@ -557,6 +557,11 @@ def _remote(hive: str, act: Callable[["Remote"], Any]) -> Any:
         bus.close()
 
 
+def ask(hive: str, request: dict[str, Any]) -> Any:
+    """The hub's answer to a request on the slot subject of this hive."""
+    return _remote(hive, lambda slots: slots.ask(request))
+
+
 def publish(hive: str, report: dict, hosted: dict) -> Any:
     """Renews the hive's slots and returns the hub's answer, which carries the swarm's session ceiling."""
     return _remote(hive, lambda slots: slots.heartbeat(report, hosted["executions"]))

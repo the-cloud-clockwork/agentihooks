@@ -38,7 +38,7 @@ def held(monkeypatch: pytest.MonkeyPatch) -> set[str]:
     monkeypatch.setattr(login_clock.state.hive_state, "records", lambda redis, identity: shared)
     monkeypatch.setattr(holders.swarm_store, "connect", lambda environ: SimpleNamespace(redis=None, slugs=list))
     monkeypatch.setattr(holders.registry, "hives", lambda redis: [])
-    monkeypatch.setattr(holders.machine, "recorded", lambda redis: set())
+    monkeypatch.setattr(holders.machine, "owned", lambda redis: set())
     monkeypatch.setattr(holders.machine, "removed", lambda redis: {})
     monkeypatch.setattr(holders.terminate_agent, "sessions", lambda: [])
     Path(login.hooks_config.AGENTIHOOKS_HOME).mkdir(parents=True, exist_ok=True)

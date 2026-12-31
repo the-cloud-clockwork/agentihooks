@@ -90,7 +90,7 @@ def test_the_login_clock_leaves_the_slot_of_a_running_class_alone(
     monkeypatch.setattr(holders.terminate_agent, "sessions", lambda: [])
     monkeypatch.setattr(holders.swarm_store, "connect", lambda environ: store)
     monkeypatch.setattr(holders.registry, "hives", lambda redis: [])
-    monkeypatch.setattr(holders.machine, "recorded", lambda redis: set())
+    monkeypatch.setattr(holders.machine, "owned", lambda redis: set())
     monkeypatch.setattr(holders.machine, "removed", lambda redis: {})
     assert holders.snapshot().protected == ({3: f"{agent.name} on hive-b"} if held else {})
 
