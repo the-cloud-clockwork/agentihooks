@@ -31,6 +31,7 @@ def hook_log(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     return path
 
 
+@pytest.mark.feature("record-listing-command-silence")
 @pytest.mark.parametrize("seconds", [0.0, 2.0])
 def test_empty_group_emits_no_diagnostic_even_when_slow(
     clock: Clock,
@@ -55,6 +56,7 @@ def test_empty_group_emits_no_diagnostic_even_when_slow(
     assert list(connection.messages) == []
 
 
+@pytest.mark.feature("record-listing-command-silence")
 @pytest.mark.parametrize("service", [False, True])
 @pytest.mark.parametrize("outcome", ["slow", "status", "timeout"])
 def test_listing_diagnostics_use_service_or_hook_log_without_command_output(
