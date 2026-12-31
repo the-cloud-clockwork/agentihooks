@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import OrderedDict
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,7 @@ from hooks.doctrine.schema import DoctrineError, parse
 from hooks.mcp import _session, build_server
 from hooks.mcp._library import LIBRARY
 from scripts.doctrine.compile import Compiled, compile
-from scripts.mcp_serving import lifespan
+from scripts.mcp_serving import lifespan, limits
 from scripts.profiles import compiled, doctrine
 from tests.doctrine import master_world
 from tests.doctrine.master_world import EXPECTED, body, named
@@ -47,6 +48,7 @@ def served(layers: list[Layer], tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         monkeypatch.setattr(LIBRARY, name, empty)
     monkeypatch.setattr(lifespan, "_layers", lambda home=None: tuple(layers))
     monkeypatch.setattr(lifespan, "_layer_gone", lambda rendered: False)
+    monkeypatch.setattr(limits, "HttpRateLimit", partial(limits.HttpRateLimit, burst=10_000))
     home = write_home(tmp_path / "home", {"rule/kept": "KEPT\n"})
     (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"render": {"profiles": "x", "chain": []}}))
     return home
@@ -132,10 +134,12 @@ async def test_each_title_and_exact_tool_stays_in_the_resource_the_lookup_and_th
             row = rows[f"doctrine://{document}/{name}"]
             title = entry.title or entry.heading
             assert title in row["title"]
-            found = (await reply(client, "doctrine_lookup", query=f"{name} {title}", limit=400))["matches"]
+            found = (await reply(client, "doctrine_lookup", query=f"{name} {title}"))["matches"]
             tokens = [*entry.triggers, *entry.paths, *entry.content]
             assert all(token in row["when"] for token in tokens), entry.id
-            assert any(title in match["title"] and all(t in match["when"] for t in tokens) for match in found), entry.id
+            first = found[0]
+            assert first["uri"].endswith(name) and title in first["title"], entry.id
+            assert all(token in first["when"] for token in tokens), entry.id
             if ADDRESSES[row["uri"]] == BEFORE and entry.level == "trigger":
                 trigger = built.triggers[index.canonical(entry.id)]
                 assert set(tokens) <= {*trigger.tools, *trigger.paths, *trigger.content}
@@ -159,6 +163,7 @@ async def test_every_id_the_server_lists_and_both_rule_spellings_stay_readable(s
         for slash, dotted in pairs:
             texts = [(await reply(client, "doctrine_read", id=name))["text"] for name in (slash, dotted)]
             assert texts[0] == texts[1] and body(slash) in texts[0]
+        assert body("fastmcp/0") in (await reply(client, "doctrine_read", id="FASTMCP-MANIFESTO#0"))["text"]
         for name in ("dev.4.2", "dev/4.2", "doctrine://dev/4.2", "DEVELOPMENT-MANIFESTO#4.2", "development.4.2"):
             assert body("dev/4.2") in (await reply(client, "doctrine_read", id=name))["text"], name
 

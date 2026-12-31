@@ -52,10 +52,13 @@ def entries(home: Home) -> tuple[Entry, ...]:
 
 
 def _spelled(wanted: str) -> tuple[str, ...]:
-    """The id, and for a rule the other way a layer writes it."""
+    """The id, and the other way a rule or a section of a manifesto file is written."""
     if wanted.startswith(DOTTED_RULE):
         return wanted, canonical(wanted)
-    return (wanted, DOTTED_RULE + wanted.removeprefix(RULE)) if wanted.startswith(RULE) else (wanted,)
+    if wanted.startswith(RULE):
+        return wanted, DOTTED_RULE + wanted.removeprefix(RULE)
+    group, numbered, _ = wanted.partition("#")
+    return (wanted, served(group, wanted)[0]) if numbered else (wanted,)
 
 
 def _told(home: Home, texts: Mapping[str, str]) -> dict[str, str]:
