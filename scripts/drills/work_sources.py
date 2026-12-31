@@ -23,6 +23,7 @@ from scripts.hive import presence
 from scripts.inbox.store import CLOSED, ROW_BATCH
 from scripts.inbox.store import PREFIX as INBOX
 from scripts.swarm.keyspace import ROOT
+from scripts.swarm.naming import parse
 from scripts.swarm.store import PREFIX
 
 Record = dict[str, Any]
@@ -446,7 +447,7 @@ def task_fields(task: Record, claim: Record | None) -> tuple[Record, bool]:
 def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Record], Record]:
     prefix = f"{PREFIX}:{swarm}:claim:"
     claims: dict[str, Record] = {}
-    held = (key for key in redis.scan_iter(match=prefix + "*") if not key.endswith(":generation"))
+    held = (key for key in redis.scan_iter(match=prefix + "*") if ":" not in key[len(prefix) :])
     for some in batched(held, ROW_BATCH):
         with redis.pipeline(transaction=False) as pipe:
             for key in some:
@@ -501,6 +502,7 @@ def inbox_items(redis: Any, hives: set[str]) -> list[dict[str, str]]:
 def inbox_work(redis: Any, sources: Record) -> list[Record]:
     found: dict[str, Record] = {}
     members = {swarm: set(redis.hgetall(f"{PREFIX}:{swarm}:agents")) for swarm in sources["swarms"]}
+    codes = {redis.hget(f"{PREFIX}:{swarm}:config", "code"): swarm for swarm in sources["swarms"]}
     for swarm, buckets in sources["buckets"].items():
         for entry in buckets["inbox"].values():
             raw = json.loads(entry["value"])
@@ -518,6 +520,8 @@ def inbox_work(redis: Any, sources: Record) -> list[Record]:
         swarm = next(
             (name for name in sources["swarms"] if address.endswith("@" + name) or address in members[name]), ""
         )
+        if not swarm and (agent := parse(address)):
+            swarm = codes.get(agent.code, "")
         swarm = swarm or found.get(raw["id"], {}).get("swarm", "")
         if not swarm and not sources["all_swarms"]:
             continue
