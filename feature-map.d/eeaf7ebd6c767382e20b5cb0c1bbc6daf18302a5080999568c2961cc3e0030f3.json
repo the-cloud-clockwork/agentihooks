@@ -1,0 +1,17 @@
+{
+  "id": "connector-turn-end",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-brain-stop-writer-behind-connector",
+  "behaviour": "The end of a turn of a session or a helper goes to the connectors its home names, each in a detached job of 60 seconds; the brain connector keeps the four markers, and a home without the brain writes nothing.",
+  "seam": "hooks.connectors.host.stop, reached from the stop and sub agent stop handlers through hooks.connectors.lifecycle.stop",
+  "tests": [
+    "tests/connectors/test_stop.py::test_a_connector_that_takes_the_end_of_a_turn_gets_it_in_a_job_of_sixty_seconds",
+    "tests/connectors/test_stop.py::test_a_turn_that_left_nothing_reaches_no_connector",
+    "tests/connectors/test_stop.py::test_a_stop_that_takes_no_event_breaks_the_contract",
+    "tests/connectors/test_stop.py::test_the_brain_keeps_the_four_markers_of_a_turn",
+    "tests/connectors/test_stop.py::test_a_home_without_the_brain_writes_nothing",
+    "tests/connectors/test_stop.py::test_a_brain_whose_writer_is_off_starts_no_job",
+    "tests/connectors/test_stop.py::test_the_brain_under_either_of_its_names_writes_once",
+    "tests/test_hook_manager.py::test_the_end_of_a_turn_goes_to_the_connectors_alone"
+  ]
+}

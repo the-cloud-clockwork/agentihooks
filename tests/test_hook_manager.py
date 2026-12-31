@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -132,51 +133,34 @@ def test_stop_hands_its_payload_to_the_handed_off_close(
     close.assert_called_once_with(payload)
 
 
-@pytest.mark.parametrize("event, task_name", [("Stop", "brain_writer"), ("SubagentStop", "brain_writer_subagent")])
+@pytest.mark.feature("connector-turn-end")
+@pytest.mark.parametrize("event", ["Stop", "SubagentStop"])
 @pytest.mark.parametrize(
     "transcript_path, last_message", [("transcript.jsonl", ""), ("", "marker"), ("transcript.jsonl", "marker")]
 )
-def test_brain_writer_dispatch(event, task_name, transcript_path, last_message, brain_dispatch, monkeypatch):
-    from unittest.mock import call
+def test_the_end_of_a_turn_goes_to_the_connectors_alone(
+    event: str, transcript_path: str, last_message: str, brain_dispatch: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
 
+    from hooks import hook_manager
     from hooks.context.brain_writer_hook import write_markers
-    from hooks.hook_manager import EVENT_HANDLERS
 
     monkeypatch.setattr("hooks.config.BRAIN_WRITER_ENABLED", True)
+    stop = Mock()
+    monkeypatch.setattr(hook_manager.connectors, "stop", stop, raising=False)
     payload = {
         "session_id": "session",
+        "cwd": "/w",
         "transcript_path": transcript_path,
         "last_assistant_message": last_message,
     }
     if event == "SubagentStop":
         payload.update(agent_id="agent", agent_transcript_path=transcript_path)
-    EVENT_HANDLERS[event](payload)
+    hook_manager.EVENT_HANDLERS[event](payload)
 
-    assert [c for c in brain_dispatch.call_args_list if c.args[0] is write_markers] == [
-        call(
-            write_markers,
-            "agent" if event == "SubagentStop" else "session",
-            transcript_path,
-            last_message=last_message,
-            timeout_sec=60,
-            task_name=task_name,
-        )
-    ]
-
-
-@pytest.mark.parametrize("event", ["Stop", "SubagentStop"])
-@pytest.mark.parametrize(
-    "enabled, transcript_path, last_message", [(False, "transcript.jsonl", "marker"), (True, "", "")]
-)
-def test_brain_writer_skips_dispatch(event, enabled, transcript_path, last_message, brain_dispatch, monkeypatch):
-    from hooks.context.brain_writer_hook import write_markers
-    from hooks.hook_manager import EVENT_HANDLERS
-
-    monkeypatch.setattr("hooks.config.BRAIN_WRITER_ENABLED", enabled)
-    EVENT_HANDLERS[event](
-        {"session_id": "session", "transcript_path": transcript_path, "last_assistant_message": last_message}
-    )
-
+    identity = "agent" if event == "SubagentStop" else "session"
+    stop.assert_called_once_with(identity, "/w", transcript_path, last_message)
     assert not any(c.args[0] is write_markers for c in brain_dispatch.call_args_list)
 
 
