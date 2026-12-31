@@ -35,6 +35,13 @@
     "tests/test_mcp_daemon_ownership.py::test_detached_spawn_registers_before_launch_and_keeps_its_original_directory_owner",
     "tests/test_mcp_daemon_ownership.py::test_failed_durable_ticket_prevents_a_detached_child_start",
     "tests/test_mcp_daemon_ownership.py::test_launch_registry_import_keeps_the_installer_free_of_hook_runtime",
-    "tests/test_mcp_daemon_ownership.py::test_server_claims_its_launch_before_loading_tools"
+    "tests/test_mcp_daemon_ownership.py::test_server_claims_its_launch_before_loading_tools",
+    "tests/test_async_ownership.py::test_detached_execution_keeps_its_bounded_owner_after_the_launcher_ends",
+    "tests/test_async_ownership.py::test_expired_execution_becomes_collectable_after_confirmation_grace",
+    "tests/test_async_ownership.py::test_unproven_execution_clock_never_becomes_a_dead_owner",
+    "tests/test_async_ownership.py::test_reaped_intermediate_identity_and_reason_are_audited_before_record_retirement",
+    "tests/test_async_ownership.py::test_async_launcher_reserves_worker_and_intermediate_before_the_first_fork",
+    "tests/test_async_ownership.py::test_failed_job_ticket_prevents_fork_without_propagating_to_the_hook",
+    "tests/test_async_ownership.py::test_fresh_worker_claims_before_calling_the_job_and_records_its_result"
   ]
 }
