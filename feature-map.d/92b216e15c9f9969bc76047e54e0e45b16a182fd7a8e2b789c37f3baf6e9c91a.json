@@ -1,0 +1,26 @@
+{
+  "id": "doctrine-index-by-document",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-index-by-document",
+  "behaviour": "The doctrine index of a compiled home writes one row for each document and names every always, role, trigger and request section with the moment it is told, all 146 ids of the master within 2500 characters. Each address reads back through the MCP server, a document declared under another name than its file and both spellings of a rule included; the title and exact tool or path of each section stay in the index resource, the lookup and the trigger table. A rule declared twice gives one name, one rule file and one trigger row, a manifesto the profile excludes is not named, and a kernel entry with path and heading stands word for word and once.",
+  "seam": "hooks.doctrine.index.build, scripts.doctrine.compile.compile, scripts.profiles.compiled.origins and the MCP server's doctrine_read, doctrine_lookup and doctrine:// resources",
+  "tests": [
+    "tests/doctrine/test_index_by_document.py::test_one_parser_finds_every_id_of_the_master_within_the_limits",
+    "tests/doctrine/test_index_by_document.py::test_a_row_gives_id_title_moments_and_address",
+    "tests/doctrine/test_index_by_document.py::test_a_document_that_stands_alone_keeps_its_own_address",
+    "tests/doctrine/test_index_by_document.py::test_every_address_of_the_index_reads_back_through_the_client",
+    "tests/doctrine/test_index_by_document.py::test_each_title_and_exact_tool_stays_in_the_resource_the_lookup_and_the_trigger_table",
+    "tests/doctrine/test_index_by_document.py::test_every_id_the_server_lists_and_both_rule_spellings_stay_readable",
+    "tests/doctrine/test_index_by_document.py::test_a_document_declared_under_another_name_than_its_file_is_read_by_that_name",
+    "tests/doctrine/test_index_by_document.py::test_the_record_of_a_compiled_home_knows_the_declared_document_names",
+    "tests/doctrine/test_index_by_document.py::test_a_rule_declared_twice_gives_one_name_one_rule_file_and_one_trigger_row",
+    "tests/doctrine/test_index_by_document.py::test_a_rule_entry_of_another_role_leaves_the_section_named_on_request",
+    "tests/doctrine/test_index_by_document.py::test_a_request_rule_whose_file_names_paths_keeps_them",
+    "tests/doctrine/test_index_by_document.py::test_an_excluded_manifesto_is_not_named",
+    "tests/doctrine/test_index_by_document.py::test_the_profile_that_excludes_a_manifesto_hands_its_name_to_the_compiler",
+    "tests/doctrine/test_index_by_document.py::test_a_floor_taken_by_heading_stands_word_for_word_and_once",
+    "tests/doctrine/test_index_by_document.py::test_a_floor_is_found_by_its_title_without_the_number_and_whole_without_a_heading",
+    "tests/doctrine/test_index_by_document.py::test_a_floor_whose_heading_is_gone_is_refused_by_name",
+    "tests/doctrine/test_index_by_document.py::test_a_kernel_entry_never_takes_the_text_of_a_manifesto"
+  ]
+}
