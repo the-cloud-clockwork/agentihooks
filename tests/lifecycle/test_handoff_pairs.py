@@ -209,3 +209,23 @@ def test_the_hourly_sweep_leaves_the_folder_of_such_orders_to_no_other_step(tmp_
 
     assert report["compaction_handoffs"] == []
     assert [(item["path"], item["action"]) for item in report["findings"]] == [(str(pair.parent), "keep")]
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_sweep_removes_no_folder_outside_the_scratch_roots(tmp_path: Path) -> None:
+    pair = laid(tmp_path, age_days=30)
+    elsewhere = [Root("scratchpad", str(tmp_path / "another-root"), "scratch", 7)]
+
+    done = sweep_pairs(snap(), tmp_path / "state", elsewhere, act=True)
+
+    assert done == [{"session": SESSION, "path": str(pair), "action": "unpinned"}]
+    assert (pair / "compaction-handoff.md").exists() and state(tmp_path) == [False, False, False]
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_sweep_looks_again_before_it_removes_and_leaves_a_session_that_came_back(tmp_path: Path) -> None:
+    pair = laid(tmp_path, age_days=30)
+    back = snap(live=(SESSION,))
+
+    assert sweep_pairs(snap(), tmp_path / "state", roots(tmp_path), act=True, fresh=lambda: back) == []
+    assert pair.is_dir() and state(tmp_path) == [True, True, True]

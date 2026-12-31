@@ -594,3 +594,19 @@ def test_every_background_command_is_kept_and_the_brief_leaves_the_oldest_out(tm
     assert brief is not None and len(brief) <= compaction_gate.BUDGET
     assert '"id": "b59"' in brief and '"id": "b00"' not in brief
     assert f"Left out of this print, read them in {data}:" in brief and "of `background`" in brief
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_one_order_longer_than_the_brief_is_cut_and_the_rest_still_prints(tmp_path: Path) -> None:
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    compaction_handoff.order(event(tmp_path, prompt="keep the limit " * 2000))
+    written(tmp_path)
+    orders = files(tmp_path)[0].with_name("compaction-handoff.orders.jsonl")
+
+    brief = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
+
+    assert brief is not None and len(brief) <= compaction_gate.BUDGET
+    assert "keep the limit keep the limit" in brief
+    assert f"[cut here, the whole text stands in {orders}]" in brief
+    assert "## State the hooks keep" in brief and '"trigger": "auto"' in brief
+    assert "## Instruction files" in brief
