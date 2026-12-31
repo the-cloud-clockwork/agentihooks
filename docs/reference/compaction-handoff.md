@@ -28,7 +28,9 @@ next start of that session.
 ## The pair
 
 Every session that is not a sub agent keeps a compaction handoff, two files in its scratch
-folder, so that what a compaction drops can be read again:
+folder, so that what a compaction drops can be read again. The sessions of one swarm task
+share the scratch folder of that task, so there each session keeps its pair in a folder of
+its own below it, named `session-` and the first eight characters of its session id:
 
 | File | Written by | Holds |
 |---|---|---|
@@ -38,5 +40,10 @@ folder, so that what a compaction drops can be read again:
 In Claude Code the summary writer of a compaction is pointed at the pair and told to
 summarise only what the two files do not hold. Codex takes no text before a compaction,
 so there the pair is written and nothing is told.
+
+A typed prompt is appended as one line to `compaction-handoff.orders.jsonl` beside the
+pair, so a prompt never rewrites the JSON; the hooks copy every line into `orders` of the
+JSON before each compaction. The JSON is read and written under a file lock, so two hook
+processes of one session lose no update.
 
 `AGENTIHOOKS_COMPACTION_HANDOFF` (default true) switches the pair off.

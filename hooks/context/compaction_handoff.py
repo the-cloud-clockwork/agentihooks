@@ -1,5 +1,6 @@
 import json
 import os
+import secrets
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -9,10 +10,12 @@ from hooks import config
 from hooks.context import context_usage, doctrine_triggers, injection_trace, instructions_loaded, profile_chain
 from hooks.targets import current_target
 from hooks.targets.capabilities import steers_compaction_summary
+from scripts.platform_compat import file_lock
 from scripts.swarm import naming
 
 JSON_NAME = "compaction-handoff.json"
 MARKDOWN_NAME = "compaction-handoff.md"
+ORDERS_NAME = "compaction-handoff.orders.jsonl"
 VERSION = 1
 SUMMARY = (
     "The state of this session is kept in two files, {json} and {markdown}, which the agent reads right after this "
@@ -68,8 +71,7 @@ def scratch_root() -> Path:
 
 def pair(session_id: str, cwd: str, environ: Mapping[str, str]) -> tuple[Path, Path] | None:
     try:
-        asked = {**environ, "CLAUDE_CODE_SESSION_ID": session_id}
-        name = str(naming.scratch(asked, cwd or str(Path.cwd())))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        name = naming.own_scratch(environ, cwd or str(Path.cwd()), session_id)
     except naming.NamingError:
         return None
     folder = scratch_root() / name
@@ -92,11 +94,31 @@ def _read(path: Path) -> dict[str, Any]:
     return cast("dict[str, Any]", held) if isinstance(held, dict) else {}
 
 
+def _lock(data: Path) -> Path:
+    return data.with_name(f"{data.name}.lock")
+
+
 def _write(path: Path, doc: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    draft = path.with_name(f"{path.name}.tmp")
+    draft = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     draft.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
     draft.replace(path)
+
+
+def _orders(data: Path, held: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    try:
+        lines = data.with_name(ORDERS_NAME).read_text().splitlines()
+    except OSError:
+        lines = []
+    kept: list[dict[str, Any]] = []
+    for line in lines:
+        try:
+            row: Any = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            kept.append(cast("dict[str, Any]", row))
+    return [*(row for row in held if row not in kept), *kept]
 
 
 def _now() -> str:
@@ -123,9 +145,9 @@ def start(payload: Mapping[str, Any]) -> str:
 def order(payload: Mapping[str, Any]) -> str:
     own, text = _own(payload), str(payload.get("prompt") or "")
     if own and text:
-        doc = _read(own[1])
-        doc["orders"] = [*doc.get("orders", []), {"at": _now(), "text": text}]
-        _write(own[1], doc)
+        own[1].parent.mkdir(parents=True, exist_ok=True)
+        with file_lock(_lock(own[1])), own[1].with_name(ORDERS_NAME).open("a") as kept:
+            kept.write(json.dumps({"at": _now(), "text": text}, ensure_ascii=False) + "\n")
     return ""
 
 
@@ -134,38 +156,40 @@ def snapshot(payload: Mapping[str, Any]) -> str:
     if not own:
         return ""
     session, data, markdown = own
-    home, doc, tokens = doctrine_triggers.session_home(), _read(data), context_usage.used_tokens(session)
+    home, tokens = doctrine_triggers.session_home(), context_usage.used_tokens(session)
     written = datetime.fromtimestamp(markdown.stat().st_mtime, UTC) if markdown.exists() else None
-    compactions = [
-        *doc.get("compactions", []),
-        {"at": _now(), "trigger": payload.get("trigger"), "context_tokens": tokens},
-    ]
-    doc.update(
-        version=VERSION,
-        written_at=_now(),
-        session={
-            "id": session,
-            "harness": current_target(),
-            "cwd": payload.get("cwd"),
-            "agent": os.environ.get("AGENTIHOOKS_AGENT_NAME"),
-            "swarm": os.environ.get("AGENTIHOOKS_SWARM"),
-            "transcript": payload.get("transcript_path"),
-        },
-        profile={
-            "home": str(home),
-            "chain": profile_chain.rendered_chain(home),
-            "overlays": profile_chain.rendered_overlays(home),
-        },
-        instructions=_instructions(session),
-        orders=doc.get("orders", []),
-        numbers={
-            "context_tokens": tokens,
-            "compact_at": config.AUTO_COMPACT_AT * 1000,
-            "compactions": len(compactions),
-            "markdown_written_at": written.isoformat(timespec="seconds") if written else None,
-        },
-        compactions=compactions,
-        files={"json": str(data), "markdown": str(markdown)},
-    )
-    _write(data, doc)
+    with file_lock(_lock(data)):
+        doc = _read(data)
+        compactions = [
+            *doc.get("compactions", []),
+            {"at": _now(), "trigger": payload.get("trigger"), "context_tokens": tokens},
+        ]
+        doc.update(
+            version=VERSION,
+            written_at=_now(),
+            session={
+                "id": session,
+                "harness": current_target(),
+                "cwd": payload.get("cwd"),
+                "agent": os.environ.get("AGENTIHOOKS_AGENT_NAME"),
+                "swarm": os.environ.get("AGENTIHOOKS_SWARM"),
+                "transcript": payload.get("transcript_path"),
+            },
+            profile={
+                "home": str(home),
+                "chain": profile_chain.rendered_chain(home),
+                "overlays": profile_chain.rendered_overlays(home),
+            },
+            instructions=_instructions(session),
+            orders=_orders(data, doc.get("orders", [])),
+            numbers={
+                "context_tokens": tokens,
+                "compact_at": config.AUTO_COMPACT_AT * 1000,
+                "compactions": len(compactions),
+                "markdown_written_at": written.isoformat(timespec="seconds") if written else None,
+            },
+            compactions=compactions,
+            files={"json": str(data), "markdown": str(markdown)},
+        )
+        _write(data, doc)
     return SUMMARY.format(json=data, markdown=markdown) if steers_compaction_summary() else ""
