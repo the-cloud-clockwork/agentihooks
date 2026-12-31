@@ -1,13 +1,25 @@
 import re
 import shlex
 
-COMMENT = re.compile(r"""(?<![^\s;|&()<>])(?:\\\n)*(#[^\n]*)|(?:\\.|'[^']*'|"(?:\\.|[^"\\])*")#*""", re.DOTALL)
+PIECES = re.compile(
+    r"""(?<![^\s;|&()<>])(?:\\\n)*(?P<comment>\#[^\n]*)
+    |(?P<escaping>\$'(?:\\.|[^'\\])*')\#*
+    |(?:\\.|\$\$|'[^']*'|"(?:\\.|[^"\\])*")\#*""",
+    re.DOTALL | re.VERBOSE,
+)
+ESCAPED = re.compile(r"\\.", re.DOTALL)
 QUOTE_SIGNS = str.maketrans("", "", "'\"\\")
 
 
+def _readable(found: re.Match[str]) -> str:
+    if comment := found["comment"]:
+        return "\n" + comment.translate(QUOTE_SIGNS)
+    return ESCAPED.sub("", found[0]) if found["escaping"] else found[0]
+
+
 def comments_apart(command: str) -> str:
-    """The command with each comment on a line of its own and without quote signs, so no word behind a sign is lost."""
-    return COMMENT.sub(lambda found: "\n" + found[1].translate(QUOTE_SIGNS) if found[1] else found[0], command)
+    """The command with each comment on a line of its own, and no quote sign left that shlex pairs unlike the shell."""
+    return PIECES.sub(_readable, command) if "#" in command else command
 
 
 def lexer(command: str, separators: str = "();<>|&") -> shlex.shlex:

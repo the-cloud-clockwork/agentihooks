@@ -77,6 +77,8 @@ def test_past_the_context_limit_a_read_with_a_sign_stays_allowed(
         ("true && # note\nkubectl delete pod x", {"true", "kubectl"}),
         ("echo a \\\n# it's a note\nkubectl delete pod x", {"echo", "kubectl"}),
         ("# it's a note\nkubectl get pods", {"kubectl"}),
+        ("echo $'\\'' ; kubectl delete pod x # it's a note", {"echo", "kubectl"}),
+        ("echo $$'\\' ; kubectl delete pod x # it's a note", {"echo", "kubectl"}),
         ("echo '# kubectl; rm x'", {"echo"}),
     ],
 )

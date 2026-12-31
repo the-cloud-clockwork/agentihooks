@@ -50,8 +50,9 @@ def _nests(current, token):
     return " " in token and bool(current) and (current[-1] == "-c" or PurePosixPath(current[0]).name == "eval")
 
 
-def simple_commands(text):
-    commands, current = [], []
+def simple_commands(text: str) -> list[list[str]]:
+    commands: list[list[str]] = []
+    current: list[str] = []
     for token in _tokens(text):
         if token and CONTROL.issuperset(token):
             commands.append(current)

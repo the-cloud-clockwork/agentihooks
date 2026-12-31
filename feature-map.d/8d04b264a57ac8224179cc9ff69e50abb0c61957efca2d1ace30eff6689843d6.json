@@ -2,7 +2,7 @@
   "id": "command-readers-past-hash",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-command-readers-see-past-hash",
-  "behaviour": "Every gate and report that reads a Bash command sees the command behind a hash sign glued to a word and the line after a comment, a quote sign in the comment included. The words of a comment are no option of the command before it, and a command without the sign reads as before.",
+  "behaviour": "Every gate and report that reads a Bash command sees the command behind a hash sign glued to a word. The gates also see the line after a comment, a quote sign in the comment included, the words of a comment are no option of the command before it, and a command without the sign reads as before.",
   "seam": "context_recycle.gate, tool_matcher.command_heads, gates.identity.simple_commands, gh_audit.commands, ledger_hook.expanded and worker_health.hook_failure on a Bash command line",
   "rules": [
     "shell-lexer-stops-at-hash"
