@@ -52,3 +52,52 @@ def _lane_default(lane, agent, chosen, config=None):
     if lane == MASTER:
         return model_pick.master(config, agent)
     return default_models.model(config, agent)
+
+
+def sessions(agents):
+    # ruleid: feature-seat-class-table
+    return [agent for agent in agents if agent.lane in (MASTER, SLAVE) and agent.harness == "claude"]
+
+
+def _agents(agents):
+    # ruleid: feature-seat-class-table
+    return [agent for agent in agents if agent.lane not in ("master", "slave")]
+
+
+def refused_login(store, slug, agent):
+    # ruleid: feature-seat-class-table
+    return read(store, slug, agent) if agent.lane in (MASTER_LANE, SLAVE) else None
+
+
+def a_new_place(lane, hives):
+    # ruleid: feature-seat-class-table
+    return hives if lane == placement.MASTER else []
+
+
+def seats(self, lane, rows):
+    # ruleid: feature-seat-class-table
+    if lane == MASTER and self.harness == "claude":
+        return []
+    # ok: feature-seat-class-table
+    return rows if lane == MASTER else reserved_accounts(rows)
+
+
+def spawn(lane, route_kind, seated):
+    # ruleid: feature-seat-class-table
+    if route_kind == "interactive" and (lane in MASTER_LANES or seat_classes.slotted(seated.login)):
+        return "claude"
+    # ok: feature-seat-class-table
+    if route_kind == "interactive" and seated.login != seat_classes.POOL:
+        return "claude"
+    # ok: feature-seat-class-table
+    return "master affinity" if lane == MASTER else "lane harness"
+
+
+# ok: feature-seat-class-table
+def sessions(store, slug, agents):
+    return [agent for agent in agents if seat_classes.on_login(agent, partial(store.config, slug))]
+
+
+def uncapped(machine, lane):
+    # ok: feature-seat-class-table
+    return machine == ROOT and lane in (MASTER, SLAVE)

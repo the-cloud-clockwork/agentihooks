@@ -2,24 +2,52 @@ rules:
   - id: feature-seat-class-table
     languages: [python]
     severity: ERROR
-    message: Ordered 2026-12-29, the login and the Remote Control of a seat come from the settings of its class. The launch code asks scripts.swarm.seat_classes and never compares a lane or a profile with the master itself.
-    patterns:
-      - metavariable-regex:
-          metavariable: $STEP
-          regex: ^(_titled|_named|_unchosen|_login_harness|_login_wait|decision|_watched|on_notification|check)$
-      - pattern-inside: |
-          def $STEP(...):
-            ...
-      - pattern-either:
-          - pattern: $ASKED == MASTER
-          - pattern: $ASKED != MASTER
-          - pattern: $ASKED == "master"
-          - pattern: $ASKED != "master"
-          - pattern: $ASKED in MASTER_LANES
-          - pattern: $ASKED not in MASTER_LANES
+    message: Ordered 2026-12-29, the hive, the login and the Remote Control of a seat come from the settings of its class. Code that asks for one of them reads scripts.swarm.seat_classes and never compares a lane or a profile with the master itself. The functions named in this rule ask for the role of the master, such as its room, its caps, its handover or the reservation of its account, and stay.
+    pattern-either:
+      - patterns:
+          - metavariable-regex:
+              metavariable: $STEP
+              regex: ^(_titled|_named|_unchosen|_login_harness|_login_wait|decision|_watched|on_notification|check)$
+          - pattern-inside: |
+              def $STEP(...):
+                ...
+          - pattern-either:
+              - pattern: $ASKED == MASTER
+              - pattern: $ASKED != MASTER
+              - pattern: $ASKED == "master"
+              - pattern: $ASKED != "master"
+              - pattern: $ASKED in MASTER_LANES
+              - pattern: $ASKED not in MASTER_LANES
+      - patterns:
+          - pattern-inside: |
+              def $PLACE(...):
+                ...
+          - metavariable-regex:
+              metavariable: $PLACE
+              regex: ^(?!(loaded_hives|_placeable|_select|reserve_room|complete|_records|_lane_limits|_host_limits|_account_identity|_claim|_admit|uncapped|workstation_bound|_local_worker|_unclaimed|refused_master|_local|seats|preserves_effort|_lane_default|_login_harness|_quota_open|_quota_successor_accounts|_quota_transfer|_quota_account|_account_launch|spawn|observe)$)
+          - pattern-either:
+              - pattern: $ASKED == $LEAD
+              - pattern: $ASKED != $LEAD
+              - pattern: $ASKED in $LEAD
+              - pattern: $ASKED not in $LEAD
+              - pattern: $ASKED in (..., $LEAD, ...)
+              - pattern: $ASKED not in (..., $LEAD, ...)
+          - metavariable-regex:
+              metavariable: $LEAD
+              regex: ^(\w+\.)?(MASTER|SLAVE|MASTER_LANE|MASTER_LANES|MASTER_KINDS)$|^["']?(master|slave)["']?$
+      - pattern: $KIND == "interactive" and ($LANE in MASTER_LANES or ...)
+      - pattern: $LANE == MASTER and $ROUTE.harness == "claude"
     paths:
       include:
         - /scripts/swarm/runtime.py
         - /scripts/swarm/remote_control.py
+        - /scripts/swarm/local_slots.py
+        - /scripts/swarm/agent_lists.py
+        - /scripts/swarm/revoked_seats.py
         - /scripts/front_door_route.py
+        - /scripts/launch_admission.py
+        - /scripts/hive/launch.py
+        - /scripts/hive/login_screens.py
+        - /scripts/routing/login_clock_holders.py
+        - /scripts/swarm_v2/kubernetes/approved.py
         - seat-class-table.test.py

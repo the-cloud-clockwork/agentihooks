@@ -1,0 +1,23 @@
+{
+  "id": "seat-class-last-places",
+  "origin": "operator",
+  "operator_words": "I want to have agent classes, and dependening on whatever setting or desire I want I can have the affinity of a class (master, slave, engineer, expert, etc..) running on a hive, like my local, and also using auth slots, like the masters. This should be easy to swap and confgiure on will, fir this example I want my experts also running in my localworkstation and using slots. Basically the same as the master configuration... make this happen today please. it is iumportant that expert has same access that masters does, and I can reach them from claude.ai.",
+  "ordered_at": "2026-12-29",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-classes-last-places",
+  "behaviour": "A running seat of a class on a claude ai login is treated there as a master is. Its pane is watched for a login that ended, the login clock leaves its slot alone, and once the service refused its login the tick ends it with a handoff of its task that quotes the operator's waiting words. A pod carries no claude ai login, so a class on a login slot takes no pool account there and waits. A seat ordered on a login keeps this while it runs, also once the setting is taken back. An agent on a pool account, on the bare login, on Codex, every master and every slave stay as they were.",
+  "seam": "scripts.swarm.seat_classes.on_login, scripts.hive.login_screens.sessions, scripts.routing.login_clock_holders.snapshot, scripts.swarm.revoked_seats.refused_login, scripts.tick.steps.agents._reap, scripts.swarm_v2.launch.DistributedLaunch.from_tick",
+  "tests": [
+    "tests/swarm/test_seat_class_last_places.py::test_the_login_screen_watch_reads_a_class_on_a_login",
+    "tests/swarm/test_seat_class_last_places.py::test_the_login_clock_leaves_the_slot_of_a_running_class_alone",
+    "tests/swarm/test_seat_class_last_places.py::test_a_refused_login_is_read_for_a_class_on_a_login",
+    "tests/swarm/test_seat_class_last_places.py::test_a_class_seat_on_a_refused_login_is_freed_with_the_handoff_of_its_task",
+    "tests/swarm/test_seat_class_last_places.py::test_a_pod_takes_no_pool_account_for_a_class_on_a_login",
+    "tests/swarm/test_seat_class_last_places.py::test_a_pod_routes_every_other_class_as_before"
+  ],
+  "semgrep_rule": "feature-seat-class-table",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.swarm.fresh_checks"
+  ]
+}
