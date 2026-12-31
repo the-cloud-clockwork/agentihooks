@@ -43,6 +43,15 @@
     "tests/test_async_ownership.py::test_async_launcher_reserves_worker_and_intermediate_before_the_first_fork",
     "tests/test_async_ownership.py::test_failed_job_ticket_prevents_fork_without_propagating_to_the_hook",
     "tests/test_async_ownership.py::test_fresh_worker_claims_before_calling_the_job_and_records_its_result",
-    "tests/test_async_ownership.py::test_hook_ownership_import_survives_a_platform_without_fcntl"
+    "tests/test_async_ownership.py::test_hook_ownership_import_survives_a_platform_without_fcntl",
+    "tests/test_owned_exec.py::test_external_command_reserves_its_directory_before_exec",
+    "tests/test_owned_exec.py::test_external_command_without_a_project_captures_the_router_process",
+    "tests/test_owned_exec.py::test_failed_external_ticket_prevents_a_launch_configuration",
+    "tests/test_owned_exec.py::test_wrapper_claims_before_exec_and_consumes_only_its_ticket",
+    "tests/test_owned_exec.py::test_wrapper_without_a_ticket_never_executes",
+    "tests/test_serena_ownership.py::test_serena_sdk_transport_reserves_the_exact_owner_and_wraps_the_original_command",
+    "tests/lifecycle/test_owned_stdio.py::test_claimed_stdio_requires_both_peers_gone_and_keeps_unknown_sockets",
+    "tests/lifecycle/test_owned_stdio.py::test_stdio_evidence_change_is_unknown_and_does_not_read_protocol_bytes",
+    "tests/lifecycle/test_owned_stdio.py::test_stdio_pipe_inspection_failure_is_unknown"
   ]
 }

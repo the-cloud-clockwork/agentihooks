@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import importlib
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts import owned_launches
+
+pytestmark = pytest.mark.feature("owned-resource-provenance")
+
+
+def wrapper() -> Any:
+    return importlib.import_module("scripts.owned_exec")
+
+
+def test_external_command_reserves_its_directory_before_exec(tmp_path: Path) -> None:
+    owner = tmp_path / "project"
+    owner.mkdir()
+    home = tmp_path / "registry"
+    argv, env = wrapper().command(
+        ("provider", "--stdio"),
+        kind="serena-server",
+        owner_directory=owner,
+        home=home,
+        env={"KEPT": "yes", "PYTHONPATH": "prior-source", "AGENTIHOOKS_OWNED_LAUNCH": "inherited"},
+    )
+    record = owned_launches.read_records(home)[0]
+    assert record["identity"] is None and record["phase"] == "pending"
+    assert record["owner"] == owned_launches.directory_identity(owner)
+    assert argv == (sys.executable, "-m", "scripts.owned_exec", "--", "provider", "--stdio")
+    assert env["AGENTIHOOKS_OWNED_LAUNCH"] == record["id"] != "inherited"
+    assert env["AGENTIHOOKS_OWNED_HOME"] == str(home)
+    assert env["KEPT"] == "yes"
+    assert env["PYTHONPATH"].split(os.pathsep) == [
+        str(Path(owned_launches.__file__).resolve().parent.parent),
+        "prior-source",
+    ]
+    owner.rmdir()
+    assert owned_launches.read_records(home)[0]["owner"] == record["owner"]
+
+
+def test_external_command_without_a_project_captures_the_router_process(tmp_path: Path) -> None:
+    _, env = wrapper().command(("provider",), kind="serena-server", home=tmp_path)
+    record = owned_launches.read_records(tmp_path)[0]
+    assert record["owner"] == owned_launches.identity(os.getpid())
+    assert env["AGENTIHOOKS_OWNED_LAUNCH"] == record["id"]
+
+
+def test_failed_external_ticket_prevents_a_launch_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args: Any, **kwargs: Any) -> str:
+        raise OSError("registry unavailable")
+
+    monkeypatch.setattr(owned_launches, "prepare_process", fail)
+    with pytest.raises(OSError, match="registry unavailable"):
+        wrapper().command(("provider",), kind="serena-server", home=tmp_path)
+
+
+def test_wrapper_claims_before_exec_and_consumes_only_its_ticket(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    api = wrapper()
+    events: list[Any] = []
+
+    def claim(**kwargs: Any) -> tuple[str, Path]:
+        events.append(("claim", kwargs))
+        os.environ.pop("AGENTIHOOKS_OWNED_LAUNCH")
+        os.environ.pop("AGENTIHOOKS_OWNED_HOME")
+        return "ticket", tmp_path
+
+    def execute(program: str, args: list[str], env: dict[str, str]) -> None:
+        events.append(("exec", program, args, "AGENTIHOOKS_OWNED_LAUNCH" in env, "AGENTIHOOKS_OWNED_HOME" in env))
+
+    monkeypatch.setenv("AGENTIHOOKS_OWNED_LAUNCH", "ticket")
+    monkeypatch.setenv("AGENTIHOOKS_OWNED_HOME", str(tmp_path))
+    monkeypatch.setattr(owned_launches, "claim_environment", claim)
+    monkeypatch.setattr(api.os, "execvpe", execute)
+    api.main(["--", "provider", "--stdio"])
+    assert events == [("claim", {"stdio": True}), ("exec", "provider", ["provider", "--stdio"], False, False)]
+
+
+def test_wrapper_without_a_ticket_never_executes(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = wrapper()
+    executed: list[str] = []
+    monkeypatch.setattr(owned_launches, "claim_environment", lambda **kwargs: None)
+    monkeypatch.setattr(api.os, "execvpe", lambda *args: executed.append("exec"))
+    with pytest.raises(ValueError, match="ticket"):
+        api.main(["--", "provider"])
+    assert executed == []
