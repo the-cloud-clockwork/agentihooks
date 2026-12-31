@@ -370,6 +370,7 @@ def test_the_key_map_and_the_docs_name_every_primitive_the_hook_writes(tmp_path:
     assert all(f"`{key}`" in page for key in KEYS)
 
 
+@pytest.mark.feature("compaction-handoff")
 def test_the_brief_prints_the_primitives_within_its_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     mail = Mail([Item(f"in-{n}", "master@rig", SESSION, "word " * 900, "read", 1, 1) for n in range(60)])
     monkeypatch.setattr("hooks.context.inbox_delivery.connect", lambda _environ: mail)
@@ -443,6 +444,7 @@ def test_a_pair_that_holds_something_is_kept_when_the_session_ends(tmp_path: Pat
     assert markdown.exists() or held == "other file"
 
 
+@pytest.mark.feature("compaction-handoff")
 def test_a_session_holds_the_lease_of_its_pair_folder_from_its_start(tmp_path: Path) -> None:
     compaction_handoff.start(event(tmp_path, source="startup"))
     compaction_handoff.start(event(tmp_path, source="resume"))

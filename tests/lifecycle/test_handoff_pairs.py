@@ -110,6 +110,7 @@ def test_the_sweep_keeps_to_its_scope_and_survives_a_pin_it_cannot_read(tmp_path
     assert len(sweep_pairs(snap(), tmp_path / "state", roots(tmp_path), scope=str(pair.parent), act=True)) == 1
 
 
+@pytest.mark.feature("compaction-handoff")
 def test_the_hourly_sweep_reports_the_compaction_handoffs_it_took(tmp_path: Path) -> None:
     pair = laid(tmp_path, age_days=8)
     scope = str(tmp_path / "scratchpad")
