@@ -5,8 +5,9 @@ from collections import Counter
 import pytest
 
 from hooks.context import agent_class
+from scripts.events import factory, state
 from scripts.feature_checks import panel_class_counts
-from scripts.swarm import commands, fresh_proof
+from scripts.swarm import commands, fresh_proof, name_state
 from scripts.swarm.store import RedisStore
 
 pytestmark = pytest.mark.unit
@@ -17,6 +18,19 @@ def test_the_registered_check_counts_running_experts_and_slaves_as_the_agent_lis
     assert fresh_proof.CHECKS["panel-class-counts"] is panel_class_counts.equal
     assert panel_class_counts.counted() == (Counter(expert=2, slave=1), Counter(expert=2, slave=1))
     assert panel_class_counts.equal() is True
+
+
+@pytest.mark.feature("capacity-expert-slave-classes")
+def test_the_check_opens_no_message_server_where_the_fleet_keeps_its_names_on_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened: list[object] = []
+    monkeypatch.setenv(state.BUS_BUCKETS_ENV, ",".join(state.FLEET_BUCKETS))
+    monkeypatch.setattr(factory, "open_bus", opened.append)
+    state.forget()
+    name_state.forget()
+    assert panel_class_counts.equal() is True
+    assert opened == []
 
 
 @pytest.mark.feature("capacity-expert-slave-classes")

@@ -38,6 +38,17 @@ def counted() -> tuple[Counter[str], Counter[str]]:
 
 def equal() -> bool:
     """Whether the panel data names as many running experts and slaves as the agent list, and one of each at least."""
-    with TemporaryDirectory() as home, patch.dict(os.environ, {"AGENTIHOOKS_HOME": home}):
+    from scripts.events import state
+    from scripts.hive import scope
+    from scripts.inbox import bus, record_bell
+
+    with (
+        TemporaryDirectory() as home,
+        patch.dict(os.environ, {"AGENTIHOOKS_HOME": home}),
+        patch.object(state, "backend", return_value="redis"),
+        patch.object(scope, "member", return_value=""),
+        patch.object(bus, "publish"),
+        patch.object(record_bell, "publish"),
+    ):
         listed, shown = counted()
     return listed == shown == {name: RUNNING[name] for name in ENDED}

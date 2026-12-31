@@ -10,6 +10,7 @@
     "tests/swarm_ledger/test_capacity_special_roles.py::test_specialist_counts_show_zero_and_update_with_the_status",
     "tests/swarm/test_status_agent_classes.py::test_status_exposes_declared_classes_and_keeps_slave_seat_identity",
     "tests/swarm/test_panel_class_counts_check.py::test_the_registered_check_counts_running_experts_and_slaves_as_the_agent_list",
+    "tests/swarm/test_panel_class_counts_check.py::test_the_check_opens_no_message_server_where_the_fleet_keeps_its_names_on_one",
     "tests/swarm/test_panel_class_counts_check.py::test_the_check_fails_once_the_panel_data_loses_a_class",
     "tests/swarm/test_panel_class_counts_check.py::test_the_check_fails_once_the_page_read_drops_an_expert"
   ]
