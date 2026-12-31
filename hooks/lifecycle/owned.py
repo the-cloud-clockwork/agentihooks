@@ -24,8 +24,8 @@ __all__ = ["POLICIES", "approve_audit", "publish_clients", "read_records", "reco
 
 
 def observation(value: Any, proc: Path) -> str:
-    if isinstance(value, dict) and value.get("kind") == "directory":
-        owner = cast(dict[str, Any], value)
+    owner = cast(dict[str, Any], value) if isinstance(value, dict) else {}
+    if owner.get("kind") == "directory":
         path, device, inode = owner.get("path"), owner.get("device"), owner.get("inode")
         if (
             not isinstance(path, str)
