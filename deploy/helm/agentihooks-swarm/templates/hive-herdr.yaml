@@ -93,6 +93,7 @@ spec:
           args: [{{ $code | quote }}]
           {{- include "swarm.containerSecurity" $root | nindent 10 }}
           env:
+            {{- include "swarm.expertEnv" $root | nindent 12 }}
             - name: HOME
               value: /home/worker
             - name: HIVE_HERDR_HOME

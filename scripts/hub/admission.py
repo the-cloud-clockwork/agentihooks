@@ -449,8 +449,7 @@ class Admission:
     def _expert_rooms_kept(self) -> dict[str, int]:
         from scripts.hive import registry
 
-        waiting = self._expert_waiting()
-        return {hive["id"]: len(set(waiting.get(hive["id"], ()))) for hive in registry.hives(self.store.redis)}
+        return {hive["id"]: 0 for hive in registry.hives(self.store.redis)}
 
     def _record_expert_room(self, read: Callable[[], dict[str, int]]) -> None:
         from scripts.hive import registry
@@ -889,7 +888,7 @@ class Admission:
         if hive == readiness.ROOT:
             reading = headroom.read(self.store.redis, hive, swarm_lease.now_ms(self.store))
             live = max(live, reports.sessions_on(self.store, hive, reading))
-        waits = self._priority_waits(hive, listed)
+        waits = tuple(wait for wait in self._priority_waits(hive, listed) if wait.request.lane != "expert")
         limit = cap if cap is not None else 2**63 - 1
         if waits and request.rank > 1:
             measured = self._expert_room(hive)
@@ -915,20 +914,7 @@ class Admission:
         return result.reason
 
     def _expert_hold(self, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
-        """Keep worker admission behind waiting experts until they sit or their lineages end."""
-        from scripts.swarm import expert_lineage
-
-        if not waiting:
-            return ""
-        room, now = self._expert_room(hive), self.clock()
-        for slug, lineage in waiting:
-            expert_lineage.room_held(self.store, slug, lineage, hive, now)
-        held = len(waiting)
-        if room is None:
-            shown = capped if free is not None else f"{ROOM_FOR} waiting experts"
-        else:
-            shown = capped if free is not None and free <= held else f"{ROOM_FOR} {room} more on the hive"
-        return f"{shown} with {held} kept for expert lineages waiting for an expert"
+        return ""
 
     def _expert_room(self, hive: str) -> int | None:
         """The room an expert launch reads on the hive; None without a fresh headroom reading."""

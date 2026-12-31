@@ -29,7 +29,7 @@ script quotes his standing order for this skill.
 ## When
 
 - **Two hours on one problem.** One problem is still unsolved after two hours, or the operator asks.
-- **One hour is an expert first.** After one hour blocked on one category, launch an expert at xhigh to
+- **One hour is an expert first.** After one hour blocked on one category, launch an expert at the environment effort ceiling, high by default, to
   fix it; the master codes it itself only under the operator's allow-master-coding. When the expert has
   not solved it by the two hour mark, launch this crew. Both triggers hold; the crew is the second step.
 

@@ -46,6 +46,19 @@ These variables control how `agentihooks init` installs and configures Claude Co
 
 ---
 
+## Experts
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `AGENTIHOOKS_EXPERT_EFFORT_MAX` | `high` | Expert effort ceiling and default for a start: `medium`, `high` or `xhigh`. Stored efforts are clamped for launches, resumes and handovers. Invalid values, including `max`, print a refusal and use `high`. |
+| `AGENTIHOOKS_EXPERT_AGENT_CAP` | `2` | Open expert lineages per swarm, running and waiting together. A whole number from zero; zero refuses every start. Invalid values print a refusal and use two. Admission and the write are atomic; refusal names the occupied places. |
+
+Controller, hub, hives and workstation read their environment. The Helm chart's
+`experts.agentCap` and `experts.effortMax` pass these same variables to the
+services and hive containers. `expert status` prints effective values, sources
+and places taken. Each expert lineage takes one hard mission and ends on its
+accepted proof or its expert's inability report.
+
 ## MCP Transport
 
 The `agentihooks` MCP server is one process per machine that every session

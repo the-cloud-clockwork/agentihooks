@@ -78,8 +78,8 @@ def test_start_takes_the_effort_the_operator_names_and_refuses_another(
 ) -> None:
     assert run("sw", "expert", "start", str(mission_file), "--effort", effort) == 0
     assert json.loads(capsys.readouterr().out)["effort"] == effort
-    assert run("sw", "expert", "start", str(mission_file), "--effort", "medium") == 1
-    assert capsys.readouterr().err == "swarm: an expert runs at effort high or xhigh, not medium\n"
+    assert run("sw", "expert", "start", str(mission_file), "--effort", "low") == 1
+    assert capsys.readouterr().err == "swarm: an expert runs at effort medium or high or xhigh, not low\n"
     assert [row.id for row in expert_lineage.running(store, "sw")] == ["expert-1"]
 
 
@@ -88,7 +88,7 @@ def test_start_at_max_is_refused_and_takes_no_lineage(
     store: RedisStore, mission_file: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert run("sw", "expert", "start", str(mission_file), "--effort", "max") == 1
-    assert capsys.readouterr().err == "swarm: an expert runs at effort high or xhigh, not max\n"
+    assert capsys.readouterr().err == "swarm: an expert runs at effort medium or high or xhigh, not max\n"
     assert expert_lineage.running(store, "sw") == []
 
 

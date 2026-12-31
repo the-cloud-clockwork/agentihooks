@@ -16,7 +16,7 @@ _fixtures = (store,)
 
 
 @pytest.fixture(autouse=True)
-def policy(monkeypatch: pytest.MonkeyPatch) -> None:
+def policy(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTIHOOKS_EXPERT_AGENT_CAP", raising=False)
     monkeypatch.delenv("AGENTIHOOKS_EXPERT_EFFORT_MAX", raising=False)
 

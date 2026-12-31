@@ -1,5 +1,5 @@
 """PreToolUse enforcement for sustained swarm blockers: a category stuck for an hour or more injects a once-a-minute
-notice naming each sustained category and telling the master to launch an expert at xhigh; the master coding window
+notice naming each sustained category and telling the master to launch an expert at the configured effort limit (high by default); the master coding window
 opens only on the operator's allow-master-coding, and one an earlier release opened for blockers is closed. A
 swarm's panic raises the same notice for its master and denies the pushes, reruns, dispatches and deploys of every other session bound to that swarm; sessions bound to another swarm
 and unbound sessions are never held. A push or dispatch whose every ref is a registered fix branch, or the head branch
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from scripts.swarm.store import RedisStore
 
 NOTICE = (
-    "BLOCKER QUEUE on swarm {slug}: {categories} sustained for an hour or more. Launch an expert at xhigh to fix it "
+    "BLOCKER QUEUE on swarm {slug}: {categories} sustained for an hour or more. Launch an expert at the configured effort limit (high by default) to fix it "
     "before any other work: write its mission from agentihooks swarm {slug} expert template and start it with "
     "agentihooks swarm {slug} expert start <mission file>. You code the fix yourself only while the operator's "
     "allow-master-coding window is open. Clear each category with agentihooks swarm {slug} blockers clear "

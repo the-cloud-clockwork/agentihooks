@@ -219,6 +219,7 @@ true
 {{- $plain := .plain -}}
 {{- $opens := .opens -}}
 {{- with .root -}}
+{{ include "swarm.expertEnv" . }}
 - name: AGENTIHOOKS_DEPLOYMENT
   value: {{ .Values.deployment | quote }}
 - name: LEDGER_URL
@@ -245,6 +246,13 @@ true
       key: {{ .key }}
 {{- end }}
 {{- end }}
+{{- end -}}
+
+{{- define "swarm.expertEnv" -}}
+- name: AGENTIHOOKS_EXPERT_AGENT_CAP
+  value: {{ .Values.experts.agentCap | toString | quote }}
+- name: AGENTIHOOKS_EXPERT_EFFORT_MAX
+  value: {{ .Values.experts.effortMax | quote }}
 {{- end -}}
 
 {{- define "swarm.secretKeyEnv" -}}

@@ -7,7 +7,7 @@
   "behaviour": "Expert lineages take one hard mission and end on accepted proof or an inability report, with atomic per swarm admission defaulting to two, environment limited effort defaulting to high and no worker room held for waiting experts.",
   "seam": "expert_launch.held, expert_lineage.start, expert_seat.run, expert status and expert cannot",
   "semgrep_rule": "feature-expert-launch-pin",
-  "live_check": ["python", "-m", "scripts.feature_checks.expert_launch_pin"],
+  "live_check": ["python", "-m", "scripts.feature_checks.expert_policy"],
   "tests": [
     "tests/swarm/test_expert_policy.py::test_stored_effort_is_clamped_across_read_launch_resume_and_child",
     "tests/swarm/test_expert_policy.py::test_environment_limit_is_the_default_and_allows_its_own_effort",

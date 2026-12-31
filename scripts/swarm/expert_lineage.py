@@ -88,33 +88,46 @@ def _start(
     starter: tuple[str, int],
     affinity: Affinity,
 ) -> Lineage:
-    """Save the mission text and open a running lineage for it; a malformed mission or another effort is refused."""
     found = expert_mission.problems(text)
     if found:
         raise SwarmError("mission refused; fix the document and start again:\n" + "\n".join(f"- {p}" for p in found))
     if effort not in expert_launch.EFFORTS:
         raise SwarmError(f"an expert runs at effort {' or '.join(expert_launch.EFFORTS)}, not {effort}")
-    name = naming.seat_label(expert_launch.LANE, int(store.redis.incr(store.key(slug, SEQUENCE))))
+    policy = expert_launch.policy()
+    key, active, sequence = (store.key(slug, part) for part in (LINEAGES, ACTIVE, SEQUENCE))
     by, at = starter
-    lineage = Lineage(
-        id=name,
-        seat=seat_address(slug, name),
-        mission=expert_mission.address(slug, text),
-        title=expert_mission.title(text),
-        source=source,
-        effort=effort,
-        state=RUNNING,
-        started_by=by,
-        started_at=at,
-        workstation=affinity.workstation,
-        hive=affinity.hive,
-    )
-    with store.redis.pipeline() as pipe:
+
+    def write(pipe: Any) -> Lineage:
+        names = sorted(pipe.smembers(active))
+        raws = pipe.hmget(key, names) if names else []
+        places = [row.id for raw in raws if raw and (row := _read(raw)).state == RUNNING]
+        if len(places) >= policy.cap:
+            raise SwarmError(
+                f"expert cap {policy.cap} reached for swarm {slug}; places held by: {', '.join(places) or 'none'}"
+            )
+        number = int(pipe.get(sequence) or 0) + 1
+        name = naming.seat_label(expert_launch.LANE, number)
+        lineage = Lineage(
+            id=name,
+            seat=seat_address(slug, name),
+            mission=expert_mission.address(slug, text),
+            title=expert_mission.title(text),
+            source=source,
+            effort=expert_launch.held(effort),
+            state=RUNNING,
+            started_by=by,
+            started_at=at,
+            workstation=affinity.workstation,
+            hive=affinity.hive,
+        )
+        pipe.multi()
+        pipe.set(sequence, number)
         pipe.hset(store.key(slug, MISSIONS), expert_mission.digest(text), text)
-        pipe.hset(store.key(slug, LINEAGES), name, _dump(lineage))
-        pipe.sadd(store.key(slug, ACTIVE), name)
-        pipe.execute()
-    return lineage
+        pipe.hset(key, name, _dump(lineage))
+        pipe.sadd(active, name)
+        return lineage
+
+    return store.redis.transaction(write, key, active, sequence, value_from_callable=True)
 
 
 def start(store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int) -> Lineage:
@@ -277,6 +290,22 @@ def stop(store: Any, slug: str, name: str, by: str, note: str, at: int) -> Linea
     return _end(store, slug, name, lambda found: replace(found, state=STOPPED, ended_by=by, ended_at=at, note=note), "")
 
 
+def cannot(store: Any, slug: str, name: str, by: str, note: str, at: int) -> Lineage:
+    if not note.strip():
+        raise SwarmError("an expert that cannot go on reports why")
+    found = get(store, slug, name)
+    if found.state == STOPPED and found.ended_by == by and found.note == note:
+        return found
+    return _end(
+        store,
+        slug,
+        name,
+        lambda row: replace(row, state=STOPPED, ended_by=by, ended_at=at, note=note),
+        "",
+        report=True,
+    )
+
+
 def complete(store: Any, slug: str, name: str, by: str, proof: str, at: int) -> Lineage:
     """End a running lineage on the mission proof its expert handed in, keep that proof and owe the lineage its
     closing steps; a lineage that already ended is refused. The caller has checked the proof."""
@@ -383,7 +412,9 @@ def every(store: Any, slug: str) -> list[Lineage]:
     return [_read(raw) for raw in raws if raw]
 
 
-def _end(store: Any, slug: str, name: str, change: Callable[[Lineage], Lineage], proof: str) -> Lineage:
+def _end(
+    store: Any, slug: str, name: str, change: Callable[[Lineage], Lineage], proof: str, report: bool = False
+) -> Lineage:
     from scripts import seat_priority
 
     key = store.key(slug, LINEAGES)
@@ -401,6 +432,7 @@ def _end(store: Any, slug: str, name: str, change: Callable[[Lineage], Lineage],
         pipe.srem(store.key(slug, ACTIVE), name)
         if proof:
             pipe.hset(store.key(slug, PROOFS), name, proof)
+        if proof or report:
             pipe.sadd(store.key(slug, CLOSING), name)
         return ended
 

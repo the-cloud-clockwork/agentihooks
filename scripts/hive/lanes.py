@@ -277,16 +277,7 @@ class HiveCount:
         return max(live, reports.sessions_among(agents, self.hive, measured)) if self.hive == ROOT else live
 
     def _expert_waits(self) -> tuple[seat_priority.Wait, ...]:
-        record = self._recorded()
-        if not (record.get(registry.EXPERT_ROOM) or {}).get("count"):
-            return ()
-        now = registry.wall_ms()
-        marked = registry.slots_kept(record, now, registry.EXPERT_ROOM)
-        return tuple(
-            seat_priority.Wait(seat_priority.Request(f"{slug}/{name}", "expert", hive=self.hive), now, "")
-            for index, (slug, name) in enumerate(self._experts())
-            if index < marked or expert_lineage.hold_runs(self.store, slug, name, self.hive, now)
-        )
+        return ()
 
     def _beside_experts(self, free: int, waits: tuple[seat_priority.Wait, ...]) -> int:
         result = seat_priority.decide(

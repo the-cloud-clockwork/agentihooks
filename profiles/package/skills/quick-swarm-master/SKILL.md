@@ -99,6 +99,11 @@ its seat brief.
 
 ## Troubleshooting
 
+A ledger expert takes one hard mission. Its effort ceiling defaults to high
+through `AGENTIHOOKS_EXPERT_EFFORT_MAX`, and `AGENTIHOOKS_EXPERT_AGENT_CAP`
+defaults to two lineages per swarm. It ends on accepted proof or its inability
+report to the front door. Read `expert status` before starting one.
+
 `agentihooks quick status` prints every seat's registry row, one JSON line
 per seat: pane, harness, session name, session id and state. A seat is bound
 when its session id is non-empty and its state reads `ready`; `handoff` means

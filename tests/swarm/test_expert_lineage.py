@@ -105,11 +105,11 @@ def test_a_malformed_mission_is_refused_with_every_fault_and_takes_no_lineage(st
     assert started(store).id == "expert-1"
 
 
-@pytest.mark.parametrize("effort", ["low", "medium", "", "XHIGH", "maximum", "MAX", "max"])
+@pytest.mark.parametrize("effort", ["low", "", "XHIGH", "maximum", "MAX", "max"])
 def test_an_effort_other_than_xhigh_or_max_is_refused_and_takes_no_lineage(store: RedisStore, effort: str) -> None:
     with pytest.raises(SwarmError) as refused:
         started(store, effort=effort)
-    assert str(refused.value) == f"an expert runs at effort high or xhigh, not {effort}"
+    assert str(refused.value) == f"an expert runs at effort medium or high or xhigh, not {effort}"
     assert stored(store, "expert-missions") == stored(store, "expert-lineages") == {}
     assert indexed(store) == set()
     assert started(store, effort="xhigh").id == "expert-1"

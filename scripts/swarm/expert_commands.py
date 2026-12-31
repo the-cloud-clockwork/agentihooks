@@ -40,9 +40,12 @@ def register(sub: Any) -> None:
     """Add the expert verb and its actions to the swarm command parser."""
     actions = sub.add_parser("expert").add_subparsers(dest="action", required=True)
     actions.add_parser("template").set_defaults(handler=cmd_template)
+    cannot = actions.add_parser("cannot")
+    cannot.add_argument("--note", required=True)
+    cannot.set_defaults(handler=cmd_cannot)
     start = actions.add_parser("start")
     start.add_argument("mission")
-    start.add_argument("--effort", default=expert_launch.DEFAULT_EFFORT)
+    start.add_argument("--effort", default=None)
     placement = start.add_mutually_exclusive_group()
     placement.add_argument("--workstation", action="store_true")
     placement.add_argument("--hive", default="")
@@ -98,11 +101,12 @@ def cmd_start(store: Any, args: argparse.Namespace) -> None:
     path, text = _document(args.mission, "mission")
     handed = _start_handoff(store, args)
     at = now_ms()
+    effort = args.effort if args.effort is not None else expert_launch.policy().effort_max
     if hive := getattr(args, "hive", ""):
-        lineage = expert_lineage.start_hive(store, args.slug, text, str(path), args.effort, (by, at), hive)
+        lineage = expert_lineage.start_hive(store, args.slug, text, str(path), effort, (by, at), hive)
     else:
         start = expert_lineage.start_workstation if args.workstation else expert_lineage.start
-        lineage = start(store, args.slug, text, str(path), args.effort, by, at)
+        lineage = start(store, args.slug, text, str(path), effort, by, at)
     if handed:
         author = AgentRecord(args.source or by, "", lineage.id, seat=lineage.seat)
         expert_seat.keep_handoff(store, args.slug, lineage, author, handoff_expert.SEED, handed, at)
@@ -154,6 +158,8 @@ def cmd_status(store: Any, args: argparse.Namespace) -> None:
         rows = [expert_lineage.get(store, args.slug, args.lineage)]
     else:
         rows = expert_lineage.running(store, args.slug)
+    policy = asdict(expert_launch.policy())
+    policy["places_taken"] = len(expert_lineage.running(store, args.slug))
     agents = store.agents(args.slug)
     failed = expert_lineage.launch_failures(store, args.slug)
     waits = expert_lineage.launch_waits(store, args.slug)
@@ -161,6 +167,7 @@ def cmd_status(store: Any, args: argparse.Namespace) -> None:
         seats = [
             {
                 **asdict(row),
+                "policy": policy,
                 "occupant": occupant(agents, row.id),
                 "launch_failure": failed.get(row.id, {}),
                 "launch_wait": waits.get(row.id, {}),
@@ -169,6 +176,10 @@ def cmd_status(store: Any, args: argparse.Namespace) -> None:
         ]
         print(json.dumps(seats))
         return
+    print(
+        f"expert cap {policy['cap']} ({policy['cap_source']}), places taken {policy['places_taken']}, "
+        f"effort limit {policy['effort_max']} ({policy['effort_source']})"
+    )
     for row in rows:
         print(stands(row, occupant(agents, row.id), failed.get(row.id), waits.get(row.id)))
     if not rows:
@@ -199,6 +210,15 @@ def cmd_stop(store: Any, args: argparse.Namespace) -> None:
     expert_seat.returned(store, args.slug, ended.seat, ended.id, ended.state)
     print(json.dumps(asdict(ended)))
     limits.leave(args.slug, ended.id)
+
+
+def cmd_cannot(store: Any, args: argparse.Namespace) -> None:
+    store.config(args.slug)
+    agent = _occupant(store, args.slug)
+    ended = expert_lineage.cannot(store, args.slug, agent.task, agent.name, args.note, now_ms())
+    expert_seat.close_cannot(store, args.slug, ended)
+    limits.leave(args.slug, ended.id)
+    print(json.dumps(asdict(ended)))
 
 
 def cmd_mission(store: Any, args: argparse.Namespace) -> None:

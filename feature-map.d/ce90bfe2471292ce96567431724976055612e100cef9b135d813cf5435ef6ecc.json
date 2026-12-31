@@ -2,7 +2,7 @@
   "id": "hive-spoke-leaves-offers-in-expert-room",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-expert-without-account-keeps-no-room",
-  "behaviour": "An expert waiting only for an account reserves no hive room. An account-eligible waiting expert keeps room on one compatible hive until it sits; other hives keep taking worker offers. Account loss clears stale holds. A held hive reports its reason once per change. Caps, root-only slots and mark expiry remain unchanged.",
+  "behaviour": "A waiting expert reserves no hive or swarm worker room, including after an account becomes eligible. Existing stale expert room marks do not hold workers back. Actual running sessions, hive caps, root-only slots and worker mark expiry remain unchanged.",
   "seam": "Spoke._room before the take, over a scoped memory bus with the hub admission",
   "tests": [
     "tests/hive/test_hive_cap.py::test_hives_leave_worker_offers_while_an_expert_waits_even_when_another_hive_has_room",
