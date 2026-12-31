@@ -173,6 +173,7 @@ def test_many_compactions_do_not_push_the_instruction_files_out_of_the_brief(
     compaction_handoff.start(event(tmp_path, source="startup"))
     for _ in range(300):
         compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+        compaction_handoff.start(event(tmp_path, source="compact"))
     told = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
     assert told is not None and "words of sub/CLAUDE.md" in told
     assert told.count('"trigger": "auto"') == compaction_gate.SHOWN_COMPACTIONS

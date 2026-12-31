@@ -610,3 +610,150 @@ def test_one_order_longer_than_the_brief_is_cut_and_the_rest_still_prints(tmp_pa
     assert f"[cut here, the whole text stands in {orders}]" in brief
     assert "## State the hooks keep" in brief and '"trigger": "auto"' in brief
     assert "## Instruction files" in brief
+
+
+PREPARED = "Prepared by the harness with no compaction after it: 1, the last at 2026-12-31T18:05:53+00:00."
+
+
+def clock(monkeypatch: pytest.MonkeyPatch, time: str) -> None:
+    monkeypatch.setattr(compaction_handoff, "_now", lambda: f"{time}+00:00")
+
+
+def used(percent: float) -> int | None:
+    context_usage.record_context_usage(SESSION, {"context_window_size": 1_000_000, "used_percentage": percent})
+    return context_usage.used_tokens(SESSION)
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_compaction_the_harness_prepared_and_never_made_is_not_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock(monkeypatch, "2026-12-31T18:05:53")
+    doc = written(tmp_path)
+
+    brief = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
+
+    assert [row["trigger"] for row in doc["compactions"]] == ["auto"]
+    assert "confirmed_at" not in doc["compactions"][0] and doc["numbers"]["compactions"] == 0
+    assert brief is not None and "No compaction is recorded yet." in brief and PREPARED in brief
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_session_start_after_a_compaction_confirms_the_row_the_harness_prepared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock(monkeypatch, "2026-12-31T18:05:53")
+    prepared = used(52.0)
+    written(tmp_path)
+    clock(monkeypatch, "2026-12-31T18:40:00")
+    cut = used(60.0)
+
+    compaction_handoff.start(event(tmp_path, source="compact"))
+
+    doc = kept(tmp_path)
+    (row,) = doc["compactions"]
+    brief = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
+    assert (row["at"], row["confirmed_at"]) == ("2026-12-31T18:05:53+00:00", "2026-12-31T18:40:00+00:00")
+    assert prepared != cut and (row["context_tokens"], row["context_tokens_at_cut"]) == (prepared, cut)
+    assert doc["numbers"]["compactions"] == 1
+    assert brief is not None and f"Last compaction: 2026-12-31T18:40:00+00:00, auto, {cut} tokens at the cut" in brief
+    assert "Prepared by the harness" not in brief
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_later_compaction_leaves_the_row_that_never_happened_out_of_the_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock(monkeypatch, "2026-12-31T18:05:53")
+    written(tmp_path)
+    clock(monkeypatch, "2026-12-31T19:00:00")
+    written(tmp_path)
+    compaction_handoff.start(event(tmp_path, source="compact"))
+    assert compaction_gate.check("Bash", {"command": "git push origin HEAD"}, SESSION)
+    assert compaction_gate.check("Bash", {"command": "agentihooks compaction brief"}, SESSION) is None
+
+    doc = kept(tmp_path)
+    first, second = doc["compactions"]
+    brief = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
+    assert "confirmed_at" not in first and "gate_lifted_at" not in first
+    assert second["confirmed_at"] and second["refused"] == 1 and second["gate_lifted_at"]
+    assert doc["numbers"]["compactions"] == 1
+    assert brief is not None and "Last compaction: 2026-12-31T19:00:00+00:00" in brief and PREPARED in brief
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_state_is_written_again_when_the_compaction_is_confirmed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock(monkeypatch, "2026-12-31T18:05:53")
+    assert written(tmp_path)["inbox"] == []
+    mail = Mail([Item("in-late", "master@rig", SESSION, "land it today", "read", 1, 1)])
+    monkeypatch.setattr("hooks.context.inbox_delivery.connect", lambda _environ: mail)
+    clock(monkeypatch, "2026-12-31T18:40:00")
+
+    compaction_handoff.start(event(tmp_path, source="compact"))
+
+    doc = kept(tmp_path)
+    assert [row["id"] for row in doc["inbox"]] == ["in-late"] and doc["numbers"]["open_inbox_items"] == 1
+    assert doc["written_at"] == "2026-12-31T18:40:00+00:00"
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_compaction_no_event_announced_is_recorded_and_counted_by_its_session_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock(monkeypatch, "2026-12-31T18:40:00")
+    compaction_handoff.start(event(tmp_path, source="compact"))
+    clock(monkeypatch, "2026-12-31T20:10:00")
+    compaction_handoff.start(event(tmp_path, source="compact"))
+
+    doc = kept(tmp_path)
+
+    assert [(row["at"], row["confirmed_at"], row["trigger"]) for row in doc["compactions"]] == [
+        ("2026-12-31T18:40:00+00:00", "2026-12-31T18:40:00+00:00", None),
+        ("2026-12-31T20:10:00+00:00", "2026-12-31T20:10:00+00:00", None),
+    ]
+    assert doc["numbers"]["compactions"] == 2 and doc["session"]["id"] == SESSION
+
+
+@pytest.mark.parametrize("source", ["startup", "resume", "clear"])
+@pytest.mark.feature("compaction-handoff")
+def test_a_plain_session_start_confirms_no_row(tmp_path: Path, source: str) -> None:
+    written(tmp_path)
+
+    compaction_handoff.start(event(tmp_path, source=source))
+
+    doc = kept(tmp_path)
+    assert "confirmed_at" not in doc["compactions"][0] and doc["numbers"]["compactions"] == 0
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_an_untouched_markdown_with_an_older_key_map_still_counts_as_empty(tmp_path: Path) -> None:
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    data, markdown = files(tmp_path)
+    head = compaction_handoff.TEMPLATE.split("## Key map")[0]
+    older = "## Key map\n\n| JSON key | Holds | After a compaction |\n|---|---|---|\n| `session` | An older row | - |\n"
+    markdown.write_text(head + older)
+
+    brief = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
+    compaction_handoff.end(event(tmp_path, reason="other"))
+
+    assert brief is not None and "It still is the empty template" in brief
+    assert not markdown.exists() and not data.parent.exists()
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_key_map_and_the_docs_say_which_row_is_a_compaction_that_happened() -> None:
+    laid = compaction_handoff.TEMPLATE.splitlines()
+    row = next(line for line in laid if line.startswith("| `compactions` |"))
+    page = (ROOT / "docs/reference/compaction-handoff.md").read_text()
+
+    assert "`confirmed_at`" in row and "`confirmed_at`" in page and "`context_tokens_at_cut`" in page
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_live_check_holds_that_only_a_confirmed_compaction_counts() -> None:
+    from scripts.feature_checks import compaction_handoff as feature
+
+    assert feature.confirmed_held() is True
+    assert feature.confirmed_held in feature.PARTS
