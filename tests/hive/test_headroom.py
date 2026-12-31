@@ -116,7 +116,7 @@ def test_measure_takes_the_smaller_of_the_worktree_root_and_the_windows_drive_li
 @pytest.mark.feature("hive-reading-survives-dead-drive")
 @pytest.mark.parametrize("operation", ["stat", "usage"])
 def test_unreadable_windows_keeps_published_agents_and_front_door_room(
-    proc: Path, agents: dict, redis: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+    proc: Path, agents: dict, redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
     from scripts.hive import admission
 
