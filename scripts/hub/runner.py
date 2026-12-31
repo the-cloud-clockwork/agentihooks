@@ -627,7 +627,10 @@ def main(argv: list[str]) -> int:
     start.did("answers")
     report_ready(bus, serving)
     start.did("swarms")
-    print(start.said(), file=sys.stderr)
+    copy_line = "".join(
+        f" copies_{name}={count}/{elapsed}ms" for name, (count, elapsed) in admission.copy_times.items()
+    )
+    print(f"{start.said()}{copy_line}", file=sys.stderr)
     verdict_bus.provision(bus)
     if config.backend == "nats":
         lab_records.provision(bus, config.replicas)

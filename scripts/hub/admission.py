@@ -262,6 +262,7 @@ class Admission:
         self.seats: Callable[[], Any] | None = None
         self._readers = ThreadPoolExecutor(READS_ASIDE, "admission-read")
         self._waiting: tuple[int, int] | None = None
+        self.copy_times: dict[str, tuple[int, int]] = {}
 
     def _aside[T](self, read: Callable[[], T]) -> Future[T]:
         """Starts a read beside the admission; its error is raised where the answer is taken, and an admission that
@@ -277,6 +278,7 @@ class Admission:
         """Reads every events swarm's ledger, seat notes and ended agents as an admission does, so no admission on this
         pod is the first to load them. A read that fails leaves one line and never raises: an admission then loads
         them itself."""
+        self.copy_times = dict.fromkeys(("gate", "notes", "history"), (0, 0))
         try:
             for slug in self.source.slugs():
                 self._copied(slug)
@@ -285,9 +287,17 @@ class Admission:
 
     def _copied(self, slug: str) -> None:
         try:
-            self.view.copy(slug)
-            self.store.memory.scoped(slug, "")
-            self.store.earlier_lives(slug, "")
+            for name, read in (
+                ("gate", lambda: self.view.copy(slug)),
+                ("notes", lambda: self.store.memory.scoped(slug, "")),
+                ("history", lambda: self.store.earlier_lives(slug, "")),
+            ):
+                began = time.monotonic_ns()
+                try:
+                    read()
+                finally:
+                    count, elapsed = self.copy_times[name]
+                    self.copy_times[name] = count + 1, elapsed + (time.monotonic_ns() - began) // 1_000_000
         except (Exception, SystemExit) as exc:
             print(f"hub: ledger copy swarm={slug} not read: {type(exc).__name__}: {exc}", file=sys.stderr)
 
