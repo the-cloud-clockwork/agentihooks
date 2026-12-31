@@ -74,10 +74,22 @@ def departed_viewer() -> bool:
     store = Mock()
     store.slugs.return_value = ["probe"]
     store.agents.return_value = []
-    store.key.side_effect = lambda slug, part: f"{slug}:{part}"
-    store.redis.hmget.side_effect = lambda key, fields: [saved[key].get(field) for field in fields]
-    store.redis.hget.side_effect = lambda key, field: saved[key].get(field)
-    store.redis.hgetall.side_effect = lambda key: saved[key]
+    def key(slug: str, part: str) -> str:
+        return f"{slug}:{part}"
+
+    def values(key: str, fields: list[str]) -> list[str | None]:
+        return [saved[key].get(field) for field in fields]
+
+    def value(key: str, field: str) -> str | None:
+        return saved[key].get(field)
+
+    def all_values(key: str) -> dict[str, str]:
+        return saved[key]
+
+    store.key.side_effect = key
+    store.redis.hmget.side_effect = values
+    store.redis.hget.side_effect = value
+    store.redis.hgetall.side_effect = all_values
 
     def call(argv: list[str], environ: dict[str, str]) -> dict[str, Any]:
         if argv[:2] == ["pane", "list"]:
