@@ -394,7 +394,8 @@ class HubRunner:
 
     def _deliver(self, reactor: Reactor, delivery: Delivery) -> str:
         event = delivery.event
-        if EVENTS_MAX_AGE_S is not None and self._clock() - event.time > EVENTS_MAX_AGE_S * 1000:
+        age = EVENTS_MAX_AGE_S if callable(getattr(self._bus, "reconcile_marks_age", None)) else None
+        if age is not None and self._clock() - event.time > age * 1000:
             delivery.ack()
             return "skipped"
         key = handled_key(reactor, event)
