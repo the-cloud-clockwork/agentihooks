@@ -345,3 +345,52 @@ def test_focused_worker_ranking_batches_task_reads_and_keeps_each_worker_once(
     assert [row["task"] for row in kept[:3]] == ["h001", "t1", "h000"]
     assert len(kept) == 181
     assert all(len(call.kwargs.get("ids", [])) <= 100 for call in select.call_args_list)
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
+def test_a_ranking_pass_reads_focused_tasks_and_phases_in_groups(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.store.update(SLUG, max_agents=4)
+    waiting_handoffs(rig, 1)
+    focused = [f"f{number:03}" for number in range(150)]
+    rig.found["phases"] = [{"id": "p1", "title": "build", "depends_on": []}]
+    rig.found["tasks"] += [{**task(name), "ordered": {"at": 6_000 + at}} for at, name in enumerate(focused)]
+    rig.found["tasks"].append({**task("under"), "phase": "p1", "ordered": {"at": 7_000}})
+    rig.found["freezes"] = [
+        {"verb": "focus", "target": target, "by": "operator", "at": 1}
+        for target in (*(f"tasks/{name}" for name in focused), "tasks/gone", "phases/p1")
+    ]
+    single, select = Mock(wraps=rig.ledger.focus_tasks), Mock(wraps=rig.ledger.tasks_where)
+    monkeypatch.setattr(rig.ledger, "focus_tasks", single)
+    monkeypatch.setattr(rig.ledger, "tasks_where", select)
+    ranker(rig).poll()
+
+    kept = json.loads(rig.store.redis.get(rig.store.key(SLUG, swarm_priority.READY)))["tasks"]
+    assert [row["task"] for row in kept] == [*focused, "under", "h000"]
+    assert single.call_count == 0
+    assert select.call_count < 12
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
+def test_a_ranking_pass_asks_one_by_one_only_for_targets_that_are_no_task_or_phase(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.store.update(SLUG, max_agents=4)
+    waiting_handoffs(rig, 2)
+    for row in rig.found["tasks"]:
+        if row["id"] in {"t1", "h001"}:
+            row["ordered"] = {"at": 6_000}
+    rig.found["freezes"] = [
+        {"verb": "focus", "target": "lane:eng", "by": "operator", "at": 1},
+        {"verb": "focus", "target": "tasks/h001", "by": "operator", "at": 2},
+    ]
+    single, select = Mock(wraps=rig.ledger.focus_tasks), Mock(wraps=rig.ledger.tasks_where)
+    monkeypatch.setattr(rig.ledger, "focus_tasks", single)
+    monkeypatch.setattr(rig.ledger, "tasks_where", select)
+    ranker(rig).poll()
+
+    kept = json.loads(rig.store.redis.get(rig.store.key(SLUG, swarm_priority.READY)))["tasks"]
+    assert [row["task"] for row in kept] == ["h001", "t1", "h000"]
+    assert [call.args for call in single.call_args_list] == [(SLUG, "lane:eng")]
+    assert all(call.kwargs.get("ids") for call in select.call_args_list if call.kwargs.get("states") == ("open",))

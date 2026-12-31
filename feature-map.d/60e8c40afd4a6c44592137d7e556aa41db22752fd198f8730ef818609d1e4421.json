@@ -30,7 +30,9 @@
     "tests/hub/test_handoff_ranking.py::test_a_worker_needs_both_an_order_and_focus_to_precede_handoffs",
     "tests/hub/test_handoff_ranking.py::test_unavailable_ordered_focused_work_does_not_displace_a_waiting_handoff",
     "tests/hub/test_handoff_ranking.py::test_focused_worker_ranking_reads_the_paged_focus_collection",
-    "tests/hub/test_handoff_ranking.py::test_focused_worker_ranking_batches_task_reads_and_keeps_each_worker_once"
+    "tests/hub/test_handoff_ranking.py::test_focused_worker_ranking_batches_task_reads_and_keeps_each_worker_once",
+    "tests/hub/test_handoff_ranking.py::test_a_ranking_pass_reads_focused_tasks_and_phases_in_groups",
+    "tests/hub/test_handoff_ranking.py::test_a_ranking_pass_asks_one_by_one_only_for_targets_that_are_no_task_or_phase"
   ],
   "rules": [
     "admission-skips-swarm-max-agents"
