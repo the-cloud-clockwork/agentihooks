@@ -3,10 +3,8 @@
 import json
 import time
 from collections.abc import Callable
-from pathlib import Path
 
 from hooks.connectors import brain
-from hooks.context import project_cache
 from scripts.events import state
 from scripts.events.bus import StateConflict
 from scripts.swarm import metrics_outbox
@@ -26,13 +24,9 @@ KUBERNETES = "kubernetes"
 VIEWER = fleet_dashboard.Viewer("metrics", frozenset())
 
 
-def feed_path() -> Path:
-    return project_cache.feed_file()
-
-
 def feed_at_ms() -> int:
-    read = [path.stat().st_mtime for path in (feed_path(), brain.feed_file()) if path.exists()]
-    return int(max(read, default=0) * 1000)
+    kept = brain.feed_file()
+    return int(kept.stat().st_mtime * 1000) if kept.exists() else 0
 
 
 def _pool(name: str) -> dict:

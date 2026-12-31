@@ -181,7 +181,7 @@ def _took(path: Path, at: int) -> None:
 
 @pytest.mark.feature("connector-brain-counted")
 @pytest.mark.parametrize("url", [URL, ""])
-def test_the_feed_age_is_the_newest_read_of_the_connector_or_the_adapter(
+def test_the_feed_age_is_the_last_read_of_the_connector(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, url: str
 ) -> None:
     monkeypatch.setattr(config, "BRAIN_URL", url)
@@ -192,7 +192,5 @@ def test_the_feed_age_is_the_newest_read_of_the_connector_or_the_adapter(
     assert metrics_fleet.feed_at_ms() == 0
     _took(kept / f"{name}.json", 1_000)
     assert metrics_fleet.feed_at_ms() == 1_000_000
-    _took(metrics_fleet.feed_path(), 2_000)
-    assert metrics_fleet.feed_at_ms() == 2_000_000
     _took(kept / f"{name}.json", 3_000)
     assert metrics_fleet.feed_at_ms() == 3_000_000

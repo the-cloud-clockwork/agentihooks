@@ -164,7 +164,7 @@ def test_panel_rows_carry_no_plan_path():
 
 def test_the_feed_time_is_the_cached_feed_file_time(tmp_path, monkeypatch):
     feed = tmp_path / "feed.json"
-    monkeypatch.setattr(metrics_fleet, "feed_path", lambda: feed)
+    monkeypatch.setattr(metrics_fleet.brain, "feed_file", lambda: feed)
     assert metrics_fleet.feed_at_ms() == 0
     feed.write_text("{}")
     assert metrics_fleet.feed_at_ms() == int(feed.stat().st_mtime * 1000)
