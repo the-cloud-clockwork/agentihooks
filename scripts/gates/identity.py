@@ -39,7 +39,7 @@ def rewrite_refusal(who):
     )
 
 
-def _tokens(text):
+def _tokens(text: str) -> list[str]:
     try:
         return list(shell_text.lexer(text, "".join(CONTROL)))
     except ValueError:

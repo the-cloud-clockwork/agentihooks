@@ -130,8 +130,6 @@ def command_heads(command: str) -> frozenset[str]:
             skip = 1
         elif _REDIRECT_ATTACHED.match(tok) or not at_start:
             pass
-        elif tok.startswith("#"):
-            at_start = False
         elif tok in _TRANSPARENT or _ASSIGNMENT.match(tok):
             pass
         elif tok in _WRAPPERS:
@@ -148,6 +146,8 @@ def command_heads(command: str) -> frozenset[str]:
 
 
 def _program_names(program: str, operands: list[str]) -> set[str]:
+    if program.startswith("#"):
+        return set()
     name = PurePosixPath(program).name.lower()
     script = _script_name(operands) if name in _SCRIPT_SHELLS else ""
     return {name, script} if script else {name}
