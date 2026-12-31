@@ -109,6 +109,10 @@
     "tests/test_owned_certify_server.py::test_certification_ticket_failure_starts_no_server",
     "tests/test_owned_certify_server.py::test_certification_parent_claim_failure_preserves_termination_and_wait",
     "tests/test_owned_certify_server.py::test_certification_failed_readiness_keeps_the_record_and_original_error_cleanup",
-    "tests/test_owned_certify_server.py::test_real_certification_server_self_claims_http_in_its_selected_registry"
+    "tests/test_owned_certify_server.py::test_real_certification_server_self_claims_http_in_its_selected_registry",
+    "tests/test_owned_address_probe.py::test_address_probe_reserves_each_waiting_client_before_spawn_and_preserves_settings",
+    "tests/test_owned_address_probe.py::test_address_probe_ticket_failure_starts_no_client_and_keeps_its_false_result",
+    "tests/test_owned_address_probe.py::test_second_address_client_ticket_failure_still_drains_the_first",
+    "tests/test_owned_address_probe.py::test_real_address_clients_claim_before_socket_inspection_and_keep_raw_client_mode"
   ]
 }
