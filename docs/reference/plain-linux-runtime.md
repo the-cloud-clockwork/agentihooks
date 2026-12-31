@@ -10,6 +10,16 @@ Linux display and audio settings, and omits the interoperation variables. Agent
 launchers export the filtered path after loading their environment sources.
 Native Windows target installation and command wrappers keep their Windows behavior.
 
+Service unit generation filters the executable search path before discovering
+tools. The hive unit and native children receive the same Linux path even when
+the installing shell inherited drive folders. After installation, regenerate
+the hive unit with `agentihooks hive install` and restart the hive user service
+so its process inherits the new unit environment.
+
+Installed workstation acceptance traces children of the running hive service
+for one minute: every child has a Linux search path and the trace records no
+cancelled drive request. A manually started process does not replace this check.
+
 Master sign in discovers Linux Chrome profiles on Linux. When Chrome is absent,
 the native login prints its authorization link in the pane and accepts the code
 there. Automatic authorization can consume a state-matched code through the
