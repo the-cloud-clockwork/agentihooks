@@ -230,7 +230,7 @@ def test_role_files_and_unicode_budget_are_preserved(tmp_path: Path) -> None:
     role.write_text(body)
     result = _compile()(Doctrine(), [("engineer", role)], "claude")
     assert body in result.role
-    with pytest.raises(ValueError, match="role"):
+    with pytest.raises(ValueError, match="role budget exceeded: 4002 > 4000; sources: engineer=4002"):
         _compile()(Doctrine(), [("engineer", "🛰" * 2_001)], "claude")
 
 

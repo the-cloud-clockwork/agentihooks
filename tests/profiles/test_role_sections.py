@@ -99,6 +99,18 @@ def test_a_home_without_disclosure_starts_with_the_sections(split: dict[str, Pat
 
 
 @pytest.mark.feature("role-texts-fit")
+@pytest.mark.parametrize("text", ["version: 2\n", "version: 1\nnewer: key\n", "version: 1\nsections: [\n"])
+def test_a_doctrine_file_this_build_cannot_read_stops_no_start_without_disclosure(
+    split: dict[str, Path], text: str, capfd: pytest.CaptureFixture[str]
+) -> None:
+    file = split["roles"] / "engineer" / "doctrine.yaml"
+    _write(file, text)
+
+    assert "PACKAGE ROLE MARKER" in (_render() / "CLAUDE.md").read_text()
+    assert f"WARNING: {file}: " in capfd.readouterr().err
+
+
+@pytest.mark.feature("role-texts-fit")
 def test_the_file_of_the_sections_is_a_traced_source(split: dict[str, Path]) -> None:
     from scripts.profiles import sources
 

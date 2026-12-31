@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -139,3 +140,13 @@ def own_sections(root: Path) -> dict[str, tuple[Section, Path]]:
         and (path := owner.path) is not None
         and path.parent.name != "manifestos"
     }
+
+
+def own_files(root: Path) -> list[Path]:
+    """The files that hold the own sections of *root*. A doctrine file this build cannot read is warned of and left
+    out: a home without disclosure starts without it."""
+    try:
+        return list(dict.fromkeys(path for _, path in own_sections(root).values()))
+    except DoctrineError as exc:
+        print(f"WARNING: {exc}; the start text goes without the sections it names", file=sys.stderr)
+        return []

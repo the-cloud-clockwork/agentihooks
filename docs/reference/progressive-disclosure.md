@@ -60,7 +60,8 @@ sections:
 A section ID is the document ID, a dot and the number of its heading. A home with disclosure lists each section in its
 index and serves it whole; the document ID alone serves the whole file. A home without disclosure keeps no documents on
 demand, so its start text holds the file after `CLAUDE.md`. A section whose heading the file lacks refuses the render of
-a home with disclosure. When two layers use one ID, the later layer's section stands, so give each layer IDs of its own.
+a home with disclosure. A home without disclosure warns of a `doctrine.yaml` it cannot read and starts
+without those sections. When two layers use one ID, the later layer's section stands, so give each layer IDs of its own.
 An installed package older than these sections refuses a bundle that names them: update every machine first.
 
 ## Compiled homes

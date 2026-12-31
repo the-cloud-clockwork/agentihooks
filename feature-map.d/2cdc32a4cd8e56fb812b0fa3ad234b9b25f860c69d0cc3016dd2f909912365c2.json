@@ -13,6 +13,7 @@
     "tests/profiles/test_role_sections.py::test_a_disclosed_home_names_each_section_and_serves_it_whole",
     "tests/profiles/test_role_sections.py::test_a_later_layer_replaces_a_section_of_the_same_id",
     "tests/profiles/test_role_sections.py::test_a_home_without_disclosure_starts_with_the_sections",
+    "tests/profiles/test_role_sections.py::test_a_doctrine_file_this_build_cannot_read_stops_no_start_without_disclosure",
     "tests/profiles/test_role_sections.py::test_the_file_of_the_sections_is_a_traced_source",
     "tests/profiles/test_role_sections.py::test_a_section_without_its_heading_refuses_the_render_by_name",
     "tests/profiles/test_role_sections.py::test_a_manifesto_document_adds_no_second_copy"
