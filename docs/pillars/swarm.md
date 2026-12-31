@@ -781,7 +781,8 @@ forces another every window while the outage lasts. When the forced launch fails
 within two minutes, the tick promotes the oldest live engineer. The promoted engineer gets a generated inbox prompt
 naming what failed; it stays on its task and seat but does not act as master: it answers no chat as master, writes
 no tasks and does not steer the swarm. Its only purpose, in order: bring the master back as soon as possible, fix
-the outage causes in code pushed straight to `dev`, never as follow ups, and throughout tell the swarm and
+the outage causes in code pushed straight to `dev`, never as follow ups, brought to this machine at once with
+`agentihooks deps sync`, and throughout tell the swarm and
 the operator what failed and what it is doing. If it dies, the next live engineer is promoted. When a real master
 binds, or the swarm stops, the tick ends the promotion and tells the engineer to return to its task. Every
 promotion, prompt and hand back is a tick journal line and an event on the seat history of the master seat and the

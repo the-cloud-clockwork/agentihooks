@@ -121,6 +121,7 @@ linked bundle's development tools.
 ```bash
 agentihooks deps check
 agentihooks deps sync
+agentihooks deps swept REPO
 agentihooks deps ensure [--quiet]
 agentihooks deps browser [--check]
 agentihooks deps mark-changed --reason "MCP registration changed"
@@ -130,6 +131,7 @@ agentihooks deps mark-changed --reason "MCP registration changed"
 |--------|----------|
 | `check` | Report dangling skill links, missing declared Python distributions and unsatisfied bundle tools; exit 1 if any are missing, otherwise 0. Python reports include a repair command using the current interpreter. |
 | `sync` | Require the CLI's own source checkout to be on `dev`, fast forward from `origin/dev`, install added or changed runtime requirements plus missing distributions into the running Python environment, and report installed specs. Exit 1 on a refused branch, failed pull or failed install. |
+| `swept` | Print `swept` and exit 0 when REPO is the checkout this command runs from and the hourly reinstall sweep looks after it; otherwise print nothing and exit 1. While the scheduler does not answer, a sweep that finished on this machine before counts. `wt.sh done` asks it and leaves such a checkout where it is, so new code arrives with the hourly install; `sync` moves it by hand. |
 | `ensure` | Repair skill links and refresh the Codex hook wrapper; on an uncached bundle preflight, attempt missing declared Python requirements and bundle tool repairs. A required missing system tool is reported and returns status 4: install it in a pane you open, where the operator only types the sudo password. Declared Python install errors are reported while preflight continues. |
 | `browser` | Install the Chromium build named by the `playwright` of the Python that starts the [task browser](task-browser.md), and the one named by the `playwright` of the system `python3`, where it is missing. It leaves every other build in place. With `--check` it installs nothing, names each Python that lacks its build and exits 1 if there is one. A Python that fails to answer counts as lacking its build and does not hold back the other. It also exits 1 when neither Python has `playwright`. |
 | `mark-changed` | Record a session-affecting dependency change so managed sessions restart at their next stop; seats of a ledger or quick swarm are never restarted and pick it up with their successor, and a session whose resume could not start keeps running. `--reason` defaults to `manual`; this action does not install packages. |

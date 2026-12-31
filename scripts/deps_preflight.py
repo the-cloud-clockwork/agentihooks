@@ -513,6 +513,15 @@ def sync() -> int:
     return 0
 
 
+def swept(repo: str) -> int:
+    from hooks.lifecycle import reinstall
+
+    if not reinstall.swept(Path(repo)):
+        return 1
+    print("swept")
+    return 0
+
+
 def browser_build(*, check: bool) -> int:
     from scripts.profiles import browser
 
@@ -530,13 +539,18 @@ def browser_build(*, check: bool) -> int:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks deps")
-    parser.add_argument("action", choices=["browser", "check", "ensure", "mark-changed", "sync"])
+    parser.add_argument("action", choices=["browser", "check", "ensure", "mark-changed", "swept", "sync"])
+    parser.add_argument("repo", nargs="?", default="", help="swept: the checkout asked about")
     parser.add_argument("--quiet", action="store_true")
     parser.add_argument("--check", action="store_true", help="browser: report a missing Chromium build, install none")
     parser.add_argument("--reason", default="manual", help="mark-changed: what changed (recorded in the install log)")
     args = parser.parse_args(argv)
     if args.check and args.action != "browser":
         parser.error("--check goes with browser")
+    if bool(args.repo) != (args.action == "swept"):
+        parser.error("swept takes a checkout, and nothing else does")
+    if args.action == "swept":
+        return swept(args.repo)
     if args.action == "browser":
         return browser_build(check=args.check)
     if args.action == "ensure":

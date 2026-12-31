@@ -9,6 +9,7 @@
 #   wt.sh tmp  [name] [--repo DIR] [--from REF]  # throwaway detached worktree under <repo>/_tmp/; prints the path
 #   wt.sh ls   [--repo DIR | --all]           # branch, dirty, ahead/behind origin/<base>
 #   wt.sh done <name> [--repo DIR] [--force]  # remove a worktree + its local branch, fast-forward the primary checkout to origin/<base>
+#                                             # (a checkout the hourly agentihooks sweep installs from stays where it is)
 #              [--pushed]                    # parked work: drop a clean worktree and its local branch once origin holds its head; keep the remote branch unless its work is on origin/<base>
 #                                             # (<name> may be a _tmp path printed by 'tmp'; those are removed even if dirty)
 #   wt.sh root                                # print the worktree root
@@ -122,6 +123,11 @@ lease() {
 release() {
   command -v agentihooks >/dev/null 2>&1 || return 0
   agentihooks serena release "$1" >/dev/null 2>&1 || true
+}
+
+swept() {
+  command -v agentihooks >/dev/null 2>&1 || return 1
+  [[ "$(agentihooks deps swept "$1" 2>/dev/null)" == swept ]]
 }
 
 origin_repo() {
@@ -340,6 +346,8 @@ case "${cmd}" in
       echo "wt: primary checkout ${REPO} is on '${PRIMARY_BR}', not ${BASE} — local ${BASE} NOT synced" >&2
     elif [[ -n "$(git -C "${REPO}" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
       echo "wt: primary checkout ${REPO} has uncommitted changes — local ${BASE} NOT synced" >&2
+    elif swept "${REPO}"; then
+      echo "wt: this machine's agentihooks runs from ${REPO} — it stays at $(git -C "${REPO}" rev-parse --short HEAD), the next full hour brings origin/${BASE}"
     elif ! git -C "${REPO}" fetch --quiet origin "${BASE}"; then
       echo "wt: 'git fetch origin ${BASE}' failed in ${REPO} — local ${BASE} NOT synced" >&2
     elif git -C "${REPO}" merge --ff-only --quiet "origin/${BASE}"; then
@@ -370,7 +378,7 @@ case "${cmd}" in
     ;;
 
   -h|--help|help)
-    sed -n '2,16p' "${BASH_SOURCE[0]}"
+    sed -n '2,17p' "${BASH_SOURCE[0]}"
     ;;
 
   *)
