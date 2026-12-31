@@ -104,6 +104,11 @@
     "tests/test_owned_reload_proof.py::test_reload_proof_ticket_failure_starts_no_server",
     "tests/test_owned_reload_proof.py::test_reload_proof_parent_claim_failure_still_kills_and_reaps_its_server",
     "tests/test_owned_reload_proof.py::test_reload_proof_failed_readiness_keeps_the_record_and_original_cleanup",
-    "tests/test_owned_reload_proof.py::test_real_reload_proof_server_self_claims_http_in_the_selected_registry"
+    "tests/test_owned_reload_proof.py::test_real_reload_proof_server_self_claims_http_in_the_selected_registry",
+    "tests/test_owned_certify_server.py::test_certification_server_reserves_before_spawn_and_keeps_filtered_environment_and_log",
+    "tests/test_owned_certify_server.py::test_certification_ticket_failure_starts_no_server",
+    "tests/test_owned_certify_server.py::test_certification_parent_claim_failure_preserves_termination_and_wait",
+    "tests/test_owned_certify_server.py::test_certification_failed_readiness_keeps_the_record_and_original_error_cleanup",
+    "tests/test_owned_certify_server.py::test_real_certification_server_self_claims_http_in_its_selected_registry"
   ]
 }
