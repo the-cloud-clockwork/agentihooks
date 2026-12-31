@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -158,7 +159,6 @@ def test_target_environment_removes_only_wrapper_metadata() -> None:
 
 
 @pytest.mark.feature("condition-helper-claim-before-exec")
-@pytest.mark.skipif(os.name != "posix", reason="POSIX pipe gate")
 def test_piped_child_is_claimed_before_target_execution_without_a_python_bootstrap(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -167,6 +167,7 @@ def test_piped_child_is_claimed_before_target_execution_without_a_python_bootstr
     claimed = owned_exec.owned_launches.claim_process
 
     def claim(record_id: str, pid: int, *, home: Path) -> None:
+        time.sleep(0.1)
         assert not marker.exists()
         claimed(record_id, pid, home=home)
         calls.append((record_id, pid, home))
@@ -201,7 +202,6 @@ def test_piped_child_is_claimed_before_target_execution_without_a_python_bootstr
 
 
 @pytest.mark.feature("condition-helper-claim-before-exec")
-@pytest.mark.skipif(os.name != "posix", reason="POSIX pipe gate")
 def test_failed_piped_claim_reaps_the_child_without_executing_the_target(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -215,6 +215,7 @@ def test_failed_piped_claim_reaps_the_child_without_executing_the_target(
         return process
 
     def claim(record_id: str, pid: int, *, home: Path) -> None:
+        time.sleep(0.1)
         assert not marker.exists()
         raise ValueError("claim unavailable")
 
