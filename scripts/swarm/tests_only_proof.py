@@ -479,9 +479,13 @@ class _Sources:
                 data = merge_queue.READER.download(
                     f"repos/{self.repo}/tarball/{quote(self.sha, safe='')}", deadline=self.deadline.child(30)
                 )
-                with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
-                    for entry in archive:
+                with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:  # NOSONAR
+                    size = 0
+                    for index, entry in enumerate(archive):
                         self.deadline.live()
+                        size += entry.size
+                        if index >= 50_000 or size > 256 * 1024 * 1024:
+                            raise ValueError("source archive exceeds its count or size limit")
                         name = entry.name.partition("/")[2]
                         if entry.isfile() and name.startswith("tests/") and name.endswith(".py"):
                             source = archive.extractfile(entry)
