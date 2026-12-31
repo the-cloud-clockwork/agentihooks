@@ -38,12 +38,12 @@ CONSUMERS: dict[str, Any] = {"units": [], "tests": {f"{TEST}::test_probe": {"uni
 
 
 def reads() -> bool:
-    """Whether tests alone, and a source only CI runs, close on a run that executed the tests and on no other run, a
-    workflow closes on a run of the job it changed, and a runtime file, also beside that workflow, or that source once a
-    runtime module computes its name, asks for a registered check."""
+    """Whether tests alone, also behind four older green runs without them, and a source only CI runs, close on a run
+    that executed the tests and on no other run, a workflow closes on a run of the job it changed, and a runtime file,
+    also beside that workflow, or that source once a runtime module computes its name, asks for a registered check."""
     from scripts.swarm import fresh_proof
 
-    closed = [refusal(TEST), refusal(CI_ONLY), refusal(WORKFLOW, ran="success")]
+    closed = [refusal(TEST, older=4), refusal(CI_ONLY), refusal(WORKFLOW, ran="success")]
     unproven = refusal(TEST, log="")
     waiting = [refusal(WORKFLOW), refusal(WORKFLOW, ran="skipped")]
     held = [refusal(RUNTIME), refusal(CI_ONLY, COMPUTED), refusal(WORKFLOW, ran="success", beside=RUNTIME)]
@@ -52,13 +52,20 @@ def reads() -> bool:
     return closed == ["", "", ""] and unnamed and named and bool(unproven) and fresh_proof.NAMELESS not in unproven
 
 
-def refusal(changed: str, runtime: str = SUMMED, log: str = RAN, ran: str = "", beside: str = "") -> str:
+def refusal(
+    changed: str, runtime: str = SUMMED, log: str = RAN, ran: str = "", beside: str = "", older: int = 0
+) -> str:
     """Why the close of a fix that landed the changed file, and one beside it, is refused, empty when it closes; ran is
-    how the changed job ended in the one run of its workflow."""
+    how the changed job ended in the one run of its workflow, older the green runs of the landed commit without tests."""
     from scripts.swarm import fresh_proof, github_reads, merge_queue, store, tests_only_proof
     from scripts.swarm_ledger import ledger_tasks
 
     def read(path: str) -> Any:
+        if older and "/actions/workflows/dev-push.yml/" in path:
+            push = {**RUN, "head_sha": LANDED, "event": "push", "created_at": "2026-12-27T00:00:00Z"}
+            return {"workflow_runs": [{**push, "id": 20 + number} for number in range(older)]}
+        if "/actions/runs/2" in path:
+            return {"artifacts": [], "jobs": []}
         if beside and path.startswith(f"repos/o/r/commits/{LANDED}?"):
             return {"files": [{"filename": changed}, {"filename": beside}]}
         if ran and "/actions/workflows/check.yml/" in path:

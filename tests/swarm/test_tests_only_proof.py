@@ -439,6 +439,53 @@ def test_a_run_of_the_landed_commit_is_read_before_the_newest_runs(
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("older", [SHA, LATER], ids=["of-the-landed-commit", "of-later-pushes"])
+@pytest.mark.parametrize("newest", ["executed", "not-executed", "red"])
+def test_the_newest_green_run_is_read_beside_four_older_ones(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, older: str, newest: str
+) -> None:
+    read = fresh_proof._read
+    download = merge_queue.GitHubSourceControl.download
+    pushes = [
+        {**proof["run"], "id": number, "head_sha": older, "created_at": f"2026-12-27T0{number - 10}:00:00Z"}
+        for number in (14, 13, 12, 11)
+    ]
+    last = {
+        **proof["run"],
+        "id": 15,
+        "head_sha": LATER,
+        "event": "workflow_dispatch",
+        "conclusion": "failure" if newest == "red" else "success",
+        "created_at": "2026-12-27T09:00:00Z",
+    }
+
+    def listed(path: str) -> Any:
+        if "/actions/workflows/" in path:
+            runs = pushes if "/dev-push.yml/" in path else [last]
+            return {
+                "workflow_runs": [
+                    run for run in runs if f"head_sha={run['head_sha']}" in path or "head_sha=" not in path
+                ]
+            }
+        answer = read(path)
+        if "/actions/runs/15/" in path and "/artifacts?" in path:
+            return {"artifacts": [{**answer["artifacts"][0], "id": 15}]}
+        if "/actions/runs/15/" in path and "/jobs?" in path:
+            return {"jobs": [{**answer["jobs"][0], "id": 15}]}
+        return answer
+
+    def fetching(self: Any, path: str, *, deadline: Any) -> bytes:
+        content = download(self, path, deadline=deadline)
+        ran = path.endswith("/jobs/15/logs") and newest != "not-executed"
+        return content if ran or not path.endswith("/logs") else b""
+
+    monkeypatch.setattr(fresh_proof, "_read", listed)
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", fetching)
+    assert (close() == "") is (newest == "executed")
+    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 4
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 @pytest.mark.parametrize("readers", [229, 317])
 def test_plant_closes_on_its_selected_dev_consumers(proof: dict[str, Any], readers: int) -> None:
     support = "tests/ci_lab/plants/lint.hold-the-fastmcp-source-contract.json"
