@@ -142,7 +142,7 @@ def refusals(waits: dict, local: dict, since: int) -> str:
     return f"Admission refusals, latest first: {', '.join(shown[found] for found in ordered)}" if ordered else ""
 
 
-def findings(store, slug: str) -> list[Finding]:
+def findings(store: RedisStore, slug: str) -> list[Finding]:
     state = read(store, slug)
     if "since" not in state or state["at"] - state["since"] < STALL_MS:
         return []
