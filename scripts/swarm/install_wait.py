@@ -35,6 +35,7 @@ class Measurement:
                 if started is None:
                     raise ValueError("step start was not measured")
                 self.seconds[name] = time.perf_counter() - started
+                self.missing = [part for part in self.missing if part != f"{name}.seconds"]
             except Exception:
                 self.missing.append(f"{name}.seconds")
 

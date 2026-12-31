@@ -5,7 +5,7 @@
   "ordered_at": "2026-12-30",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-install-builds-profiles-once",
   "behaviour": "One install constructs each changed profile home once, not again for its live document notice. Unchanged relevant source and renderer inputs reuse the existing home; changed profile, global, overlay, kernel and renderer inputs rebuild while older live homes stay intact. Equivalent brain discovery answers are shared within one install, with distinct endpoint, headers and bound origin kept separate and later installs asking again. Pulls confined to tests, docs, feature maps or GitHub workflows advance the checkout without installation or service restarts. Runtime changes and pending failed installs still install. A checkout moving during an install is not recorded as installed and is handled on the next hourly sweep; failed installation records no new installed head.",
-  "seam": "hooks.lifecycle.reinstall.run_sweep and reinstall_once, scripts.install.cmd_init_unified, scripts.profiles.render.rerender and render_claude, scripts.profiles.brain_server.proxied and scripts.doctrine.reload.reload; registered fresh check install-profiles-once via scripts.feature_checks.install_profiles.holds",
+  "seam": "hooks.lifecycle.reinstall.run_sweep, reinstall_once and _install, scripts.swarm.install_wait.Measurement.step, scripts.install.cmd_init_unified, scripts.profiles.render.rerender and render_claude, scripts.profiles.brain_server.proxied and scripts.doctrine.reload.reload; registered fresh check install-profiles-once via scripts.feature_checks.install_profiles.holds",
   "semgrep_rule": "feature-fleet-reinstall-sweep",
   "live_check": ["python", "-m", "scripts.feature_checks.install_profiles"],
   "tests": [

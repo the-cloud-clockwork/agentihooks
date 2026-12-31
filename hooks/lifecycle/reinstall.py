@@ -14,6 +14,8 @@ import json
 import os
 import subprocess
 from collections.abc import Callable
+from contextlib import nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
@@ -40,6 +42,7 @@ SWEEP_IDENTITY = "agentihooks-reinstall"
 STUCK_AFTER = 3
 INIT_KEY = "agentihooks init"
 INIT_FAILED = "Fleet reinstall sweep: agentihooks init failed after a fast-forward; the next sweep retries it."
+_measurement: ContextVar[install_wait.Measurement | None] = ContextVar("install_measurement", default=None)
 
 
 class Decision(Enum):
@@ -158,10 +161,13 @@ def _install(python: str, cwd: Path, command: str, *args: str) -> bool:
     """An env file of the machine fills in a removed variable again, so the two session variables go in empty."""
     env = {key: value for key, value in os.environ.items() if key not in STRIPPED_ENV} | dict.fromkeys(BLANKED_ENV, "")
     argv = [python, "-m", "scripts.install", command, *args]
-    try:
-        result = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=600)
-    except subprocess.TimeoutExpired:
-        result = subprocess.CompletedProcess(argv, 124, "", "timed out")
+    measured = _measurement.get()
+    name = {"init": "init", "swarm-terminal": "swarm_terminal", "refresh-rules": "rules_refresh"}[command]
+    with measured.step(name) if measured is not None else nullcontext():
+        try:
+            result = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=600)
+        except subprocess.TimeoutExpired:
+            result = subprocess.CompletedProcess(argv, 124, "", "timed out")
     return _succeeded(f"agentihooks {command}", result)
 
 
@@ -316,7 +322,11 @@ def run_sweep(python: str, root: Path, repos: list[Path], notify: str) -> list[O
     with measured.step("packages"):
         refreshed = refresh_packages(python, repos)
     with measured.step("install_and_rules"):
-        init = False if refreshed is False else reinstall_once(python, root, bool(refreshed) or moved)
+        token = _measurement.set(measured)
+        try:
+            init = False if refreshed is False else reinstall_once(python, root, bool(refreshed) or moved)
+        finally:
+            _measurement.reset(token)
     if init is False:
         _notify_once(notified, tell, INIT_KEY, "failed", INIT_FAILED)
     else:
