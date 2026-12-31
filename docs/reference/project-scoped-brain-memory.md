@@ -95,8 +95,8 @@ and `reasoner_feedback.py` hardcodes `project: brain-keeper`.
 
 ### Lessons, signals, decisions, milestones
 
-Markers are captured by agentihooks, not by the kernel. `brain_writer_hook.write_markers`
-runs on Stop and SubagentStop, scans the transcript and POSTs each marker to `/marker`.
+Markers are captured by agentihooks, not by the kernel. The connector host runs
+`brain_writer_hook.write_markers` on Stop and SubagentStop of a session that names the brain connector. It scans the transcript and POSTs each marker to `/marker`.
 - **Direct path.** `_marker_request` sets only `attrs.session_id` and `attrs.source`
   (`AGENTICORE_AGENT_NAME` or `agent`).
 - **Outbox path.** `_write_to_outbox` adds `project` from `CLAUDE_PROJECT_DIR`. The

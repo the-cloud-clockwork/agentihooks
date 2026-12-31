@@ -118,9 +118,19 @@ Each call runs with a deadline of five seconds. A connector that raises, hangs o
 text for that event, with the reason in the hooks log. The next event asks it again, except after a hang: then the
 session leaves it alone for five minutes, so one slow source does not hold up every prompt.
 
+### The end of a turn
+
+`stop` is optional. A connector that has it gets the end of each turn of a session or a helper: `event.transcript` names
+the file of the conversation and `event.message` holds its last words. It answers nothing, gets no `state`, and runs in
+a detached job of at most 60 seconds, so the deadline above does not hold for it. A turn that left neither a transcript
+nor a message is not handed on.
+
+The brain's package has no `stop`: AgentiHooks keeps the brain markers of the turn for it, while the brain's settings
+turn the writer on. A session whose home names no brain writes no marker.
+
 ### Tools and content
 
-Two methods are optional. The shared MCP server asks for them once, when it starts.
+Two more methods are optional. The shared MCP server asks for them once, when it starts.
 
 - `provider()` returns a FastMCP provider or a `FastMCP` server.
 - `proxy()` returns the address or the client configuration of another MCP server. Requests to it carry what the

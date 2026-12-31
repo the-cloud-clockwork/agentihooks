@@ -115,6 +115,19 @@ def compact(session: str, cwd: str) -> None:
     _guarded("compact", session, cwd, step)
 
 
+def stop(session: str, cwd: str, transcript: str, message: str) -> None:
+    """A turn of the session or of a helper ended, leaving a transcript, last words or both."""
+
+    def step(caller: Caller) -> list[Text]:
+        from hooks.connectors import host
+
+        host.stop(caller, transcript, message)
+        return []
+
+    if transcript or message:
+        _guarded("stop", session, cwd, step)
+
+
 def end(session: str) -> None:
     def step(caller: Caller) -> list[Text]:
         from hooks.connectors import host

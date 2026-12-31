@@ -48,8 +48,8 @@
   "C901": 13
  },
  "hooks/hook_manager.py::on_stop": {
-  "C901": 23,
-  "PLR0912": 22
+  "C901": 21,
+  "PLR0912": 20
  },
  "hooks/hook_manager.py::parse_transcript_metrics": {
   "C901": 17,

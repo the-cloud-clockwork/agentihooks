@@ -1,6 +1,6 @@
 """Brain writer hook — scans session transcript for brain markers, routes them.
 
-Called from on_stop() in hook_manager.py. Reads appended transcript records,
+Called at the stop of the brain connector (hooks.connectors.host). Reads appended transcript records,
 extracts assistant response text, parses HTML comment markers, then POSTs
 each marker to brain-api (``{BRAIN_URL}/marker``). Markers that cannot be
 POSTed (brain-api down, BRAIN_URL unset) buffer in the local outbox and are

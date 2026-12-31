@@ -3,8 +3,9 @@
 A connector returns blocks and never prints. It reads its own settings under its own names: agentihooks owns which
 connectors a profile turns on, how often each refreshes and how much it may say.
 
-Two methods are optional, and the shared MCP server asks for them: ``provider`` returns a FastMCP provider or server,
-``proxy`` returns the url or the client configuration of a server to forward to.
+Three methods are optional. ``stop`` takes the event of a turn that ended, in a job of its own, and answers nothing.
+The shared MCP server asks for the other two: ``provider`` returns a FastMCP provider or server, ``proxy`` returns the
+url or the client configuration of a server to forward to.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
 START, PROMPT, REFRESH, COMPACT, STATUS = METHODS = ("start", "prompt", "refresh", "compact", "status")
+STOP = "stop"
 PROXY = "proxy"
 FACETS = ("provider", PROXY)
 SEVERITIES = ("info", "alert", "critical")
@@ -46,6 +48,8 @@ class Event:
     """One moment of one session.
 
     ``state`` is what this connector kept for this session: JSON values it may change, saved after the call.
+    ``transcript`` and ``message``, the file of the conversation and its last words, come with a stop alone; a stop
+    gets no state.
     """
 
     name: str
@@ -54,6 +58,8 @@ class Event:
     target: str
     prompt: str = ""
     state: dict[str, Any] = field(default_factory=dict[str, Any])
+    transcript: str = ""
+    message: str = ""
 
 
 @dataclass(frozen=True)
@@ -128,7 +134,7 @@ def faults(name: str, connector: object) -> list[str]:
     event = Event(START, "", "", "")
     found += [
         f"{method} is not a method that takes one event"
-        for method in METHODS
+        for method in (*METHODS, *([STOP] if getattr(connector, STOP, None) is not None else []))
         if not _takes(getattr(connector, method, None), event)
     ]
     offered = [facet for facet in (*FACETS, "cadence") if getattr(connector, facet, None) is not None]

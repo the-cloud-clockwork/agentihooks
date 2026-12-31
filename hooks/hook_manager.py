@@ -2360,24 +2360,7 @@ def on_stop(payload: dict) -> None:
         },
     )
 
-    try:
-        from hooks.config import BRAIN_WRITER_ENABLED
-
-        if BRAIN_WRITER_ENABLED and (transcript_path or payload.get("last_assistant_message")):
-            from hooks._async import fork_and_call
-            from hooks.context.brain_writer_hook import write_markers
-
-            last_msg = payload.get("last_assistant_message", "")
-            fork_and_call(
-                write_markers,
-                session_id,
-                transcript_path,
-                last_message=last_msg,
-                timeout_sec=60,
-                task_name="brain_writer",
-            )
-    except Exception as e:
-        log("brain_writer_hook dispatch failed", {"error": str(e)})
+    connectors.stop(session_id, payload.get("cwd", ""), transcript_path, payload.get("last_assistant_message", ""))
 
     _request_trace_flush(payload, "stop")
 
@@ -2524,7 +2507,7 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
 
 
 def on_subagent_stop(payload: dict[str, Any]) -> None:
-    """Handle SubagentStop event — capture brain markers from subagent output."""
+    """Handle SubagentStop event: end the helper's records and hand its turn to the connectors."""
     if not (agent_id := payload.get("agent_id")):
         return
     transcript_path = payload.get("agent_transcript_path") or payload.get("transcript_path", "")
@@ -2537,23 +2520,7 @@ def on_subagent_stop(payload: dict[str, Any]) -> None:
     enforcement.forget_sub_agent(payload)
     broadcast.end_sub_agent(payload)
 
-    try:
-        from hooks.config import BRAIN_WRITER_ENABLED
-
-        if BRAIN_WRITER_ENABLED and (transcript_path or last_msg):
-            from hooks._async import fork_and_call
-            from hooks.context.brain_writer_hook import write_markers
-
-            fork_and_call(
-                write_markers,
-                agent_id,
-                transcript_path,
-                last_message=last_msg,
-                timeout_sec=60,
-                task_name="brain_writer_subagent",
-            )
-    except Exception as e:
-        log("brain_writer subagent_stop dispatch failed", {"error": str(e)})
+    connectors.stop(agent_id, payload.get("cwd", ""), transcript_path, last_msg)
 
     try:
         from hooks.context.branch_guard import clear_branch_signal, clear_pr_signal

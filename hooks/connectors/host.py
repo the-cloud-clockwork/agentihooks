@@ -24,6 +24,7 @@ from hooks.connectors.settings import Setting, settings
 KIND = "connector"
 KEPT, KEPT_S = "connectors", 7 * 24 * 3600
 REST_S = 300
+STOP_S = 60
 CUT = "\n[cut to the size its profile allows]"
 Text = tuple[str, str]
 
@@ -291,6 +292,40 @@ def compact(caller: Caller) -> None:
 
 def forget(caller: Caller) -> None:
     state_file.drop(KEPT, caller.session)
+
+
+def _ending(name: str, named: Mapping[str, Setting]) -> Callable[[Event], object] | None:
+    """What this connector does with the end of a turn. The brain's package offers nothing for it, so the marker writer
+    of agentihooks stands in, once for a home that names the brain twice."""
+    from hooks.connectors import brain
+
+    connector = _loaded(name)
+    if connector is None:
+        return None
+    offered = cast(Callable[[Event], object] | None, getattr(connector, contract.STOP, None))
+    if offered is None and name == discovery.spelled(brain.NAME, named):
+        return brain.ending()
+    return offered
+
+
+def end_turn(name: str, home: Path | None, event: Event) -> None:
+    """The job of one connector at the end of a turn, in an interpreter of its own."""
+    step = _ending(name, settings(home))
+    if step is not None:
+        step(event)
+
+
+def stop(caller: Caller, transcript: str, message: str) -> None:
+    """Hand the end of a turn to each connector of the home that takes it. Each gets a detached job, because reading a
+    conversation and sending it can take far longer than a hook may."""
+    from hooks._async import fork_and_call
+
+    named = settings(caller.home)
+    event = Event(contract.STOP, caller.session, caller.cwd, caller.target, transcript=transcript, message=message)
+    for name in named:
+        if _ending(name, named) is not None:
+            job = f"connector-stop-{name}"
+            fork_and_call(end_turn, name, caller.home, event, timeout_sec=STOP_S, task_name=job)
 
 
 def status(caller: Caller, name: str) -> dict[str, Any]:

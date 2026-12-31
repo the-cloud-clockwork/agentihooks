@@ -12,6 +12,9 @@ from hooks import config
 from hooks.connectors.settings import settings
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from hooks.connectors.contract import Event
     from hooks.connectors.host import Caller
 
 NAME = "brain"
@@ -79,3 +82,14 @@ def refresh(caller: Caller) -> bool:
     if NAME in said.faults:
         raise contract.ConnectorError(f"connector {NAME!r} failed: {said.faults[NAME]}")
     return bool(said.texts)
+
+
+def _write(event: Event) -> None:
+    from hooks.context.brain_writer_hook import write_markers
+
+    write_markers(event.session, event.transcript, last_message=event.message)
+
+
+def ending() -> Callable[[Event], None] | None:
+    """What keeps the markers of a turn that ended, None while the writer is off."""
+    return _write if config.BRAIN_WRITER_ENABLED else None
