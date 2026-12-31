@@ -327,6 +327,31 @@ def test_the_login_check_picks_the_machine_that_names_the_folder_and_leaves_the_
     assert login_clock._chosen(elsewhere) is None
 
 
+@pytest.mark.feature("login-machine-chosen")
+@pytest.mark.parametrize("opens", ["page", "window"])
+def test_the_machine_whose_chrome_is_signed_out_of_claude_reaches_the_authorize_button_through_google(
+    second_machine: Environ, page: Imitate, opens: str
+) -> None:
+    google = (CHOOSE, CONFIRM.format(EMAIL))
+    shown = page(WITH_GOOGLE.format(opens), google=google, then=AUTHORIZE.format(EMAIL))
+    assert browser.authorize(shown.link, ACCOUNT, second_machine) == "success"
+    *before, authorized = shown.clicks
+    assert before == [*CHOSEN, "/google/confirm"]
+    assert authorized.startswith("/oauth/authorize")
+
+
+@pytest.mark.feature("login-machine-chosen")
+@pytest.mark.parametrize(
+    ("asks", "outcome"), [(CAPTCHA, "captcha"), ("<h1>Welcome</h1><input type=password>", "signed_out")]
+)
+def test_a_captcha_or_a_password_of_google_ends_the_try_on_that_machine(
+    second_machine: Environ, page: Imitate, asks: str, outcome: str
+) -> None:
+    shown = page(WITH_GOOGLE.format("window"), google=(asks,), then=AUTHORIZE.format(EMAIL))
+    assert browser.authorize(shown.link, ACCOUNT, second_machine) == outcome
+    assert shown.clicks == CHOSEN[:1]
+
+
 @pytest.mark.feature("master-login-browser-click")
 def test_the_account_name_is_compared_and_not_its_spelling(environ: Environ, page: Imitate) -> None:
     shown = page(AUTHORIZE.format("Holder@Example.com"))
