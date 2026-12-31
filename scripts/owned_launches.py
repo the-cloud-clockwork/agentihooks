@@ -239,11 +239,14 @@ def directory_identity(path: Path, proc: Path) -> dict[str, Any] | None:
 def prepare_process(
     kind: str,
     *,
-    owner_directory: Path,
+    owner_directory: Path | None = None,
+    owner_pid: int | None = None,
     home: Path | None = None,
     proc: Path = Path("/proc"),
 ) -> str:
-    owner = directory_identity(owner_directory, proc)
+    if (owner_directory is None) == (owner_pid is None):
+        raise ValueError("launch ticket needs exactly one owner")
+    owner = directory_identity(owner_directory, proc) if owner_directory is not None else identity(owner_pid, proc)
     policy = POLICIES.get(kind)
     if policy is None or policy.resource != "process":
         raise ValueError(f"unregistered process kind: {kind}")
@@ -258,12 +261,29 @@ def prepare_process(
             "identity": None,
             "owner": owner,
             "created_at": time.time(),
-            "scope": owner["path"] if owner else str(owner_directory.absolute()),
+            "scope": str(owner_directory.resolve()) if owner_directory is not None else "",
             "protected": policy.protected,
             "phase": "pending",
         },
     )
     return record_id
+
+
+def stdio_identity(pid: int, proc: Path = Path("/proc")) -> dict[str, str] | None:
+    try:
+        folder = proc / str(pid)
+        result = {str(fd): (folder / "fd" / str(fd)).readlink().as_posix() for fd in (0, 1)}
+        for fd in (0, 1):
+            flags = next(
+                line.split()[1]
+                for line in (folder / "fdinfo" / str(fd)).read_text().splitlines()
+                if line.startswith("flags:")
+            )
+            if not result[str(fd)].startswith("pipe:[") or int(flags, 8) & os.O_ACCMODE != fd:
+                return None
+        return result
+    except (OSError, ValueError, StopIteration):
+        return None
 
 
 def claim_process(
@@ -273,7 +293,10 @@ def claim_process(
     home: Path,
     proc: Path = Path("/proc"),
     stateless_http: bool | None = None,
+    stdio: bool = False,
 ) -> None:
+    if stdio and stateless_http is not None:
+        raise ValueError("launch ticket has conflicting client modes")
     path = record_path(home, record_id)
     with file_lock(home / "owned-launches.lock"):
         if path.is_symlink():
@@ -291,15 +314,22 @@ def claim_process(
                 return
             raise ValueError("launch ticket process identity differs")
         record.update(identity=current, phase="running")
-        if stateless_http is not None and current is not None:
-            mode = "stateless-http" if stateless_http else "sessionful-http"
+        if (stateless_http is not None or stdio) and current is not None:
+            mode = "stdio" if stdio else ("stateless-http" if stateless_http else "sessionful-http")
             if record.get("client_mode", mode) != mode:
                 raise ValueError("launch ticket client mode differs")
             record["client_mode"] = mode
+            if stdio:
+                endpoints = stdio_identity(pid, proc)
+                if "stdio" in record and record["stdio"] != endpoints:
+                    raise ValueError("launch ticket stdio identity differs")
+                record["stdio"] = endpoints
         atomic(path, record)
 
 
-def claim_environment(*, stateless_http: bool | None = None, proc: Path = Path("/proc")) -> tuple[str, Path] | None:
+def claim_environment(
+    *, stateless_http: bool | None = None, stdio: bool = False, proc: Path = Path("/proc")
+) -> tuple[str, Path] | None:
     record_id = os.environ.pop("AGENTIHOOKS_OWNED_LAUNCH", "")
     raw_home = os.environ.pop("AGENTIHOOKS_OWNED_HOME", "")
     if not record_id:
@@ -307,7 +337,7 @@ def claim_environment(*, stateless_http: bool | None = None, proc: Path = Path("
     home = Path(raw_home)
     if not raw_home or not home.is_absolute():
         raise ValueError("launch ticket needs an absolute durable home")
-    claim_process(record_id, os.getpid(), home=home, proc=proc, stateless_http=stateless_http)
+    claim_process(record_id, os.getpid(), home=home, proc=proc, stateless_http=stateless_http, stdio=stdio)
     return record_id, home
 
 

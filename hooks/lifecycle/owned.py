@@ -106,7 +106,7 @@ def protected_agent(pid: int, snap: Snapshot, proc: Path) -> bool:
 def fingerprint(record: dict[str, Any]) -> str:
     value = {
         key: record.get(key)
-        for key in ("id", "kind", "identity", "owner", "protected", "created_at", "scope", "client_mode")
+        for key in ("id", "kind", "identity", "owner", "protected", "created_at", "scope", "client_mode", "stdio")
     }
     policy = POLICIES.get(record.get("kind", ""))
     value["policy"] = asdict(policy) if policy is not None else None

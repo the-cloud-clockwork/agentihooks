@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import errno
 import json
+import os
+import select
+import stat
 import time
 from pathlib import Path
 from typing import Any
 
 from hooks.lifecycle.liveness import Snapshot
 from hooks.lifecycle.owned_records import POLICIES, atomic, identity, record_path, state_home, valid_identity
+from scripts.owned_launches import stdio_identity
 
 
 def publish_clients(
@@ -69,10 +74,58 @@ def kernel_clients(pid: int, snap: Snapshot, proc: Path) -> bool | None:
         return None
 
 
+def pipe_peer(path: Path, expected: str, *, writing: bool) -> bool | None:
+    try:
+        descriptor = os.open(path, (os.O_WRONLY if writing else os.O_RDONLY) | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError as exc:
+        return False if writing and exc.errno == errno.ENXIO else None
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISFIFO(info.st_mode) or f"pipe:[{info.st_ino}]" != expected:
+            return None
+        poller = select.poll()
+        poller.register(descriptor, select.POLLOUT if writing else select.POLLIN)
+        mask = dict(poller.poll(0)).get(descriptor, 0)
+        if mask & select.POLLNVAL or (not writing and mask & select.POLLERR):
+            return None
+        return not bool(mask & (select.POLLERR if writing else select.POLLHUP))
+    finally:
+        os.close(descriptor)
+
+
+def stdio_clients(record: dict[str, Any], proc: Path) -> bool | None:
+    target, expected = record.get("identity"), record.get("stdio")
+    if not valid_identity(target) or not isinstance(expected, dict) or not hasattr(select, "poll"):
+        return None
+    pid = target["pid"]
+    if identity(pid, proc) != target or stdio_identity(pid, proc) != expected:
+        return None
+    try:
+        folder = proc / str(pid) / "fd"
+        peers = [pipe_peer(folder / str(fd), expected[str(fd)], writing=bool(fd)) for fd in (0, 1)]
+        if any(peer is True for peer in peers):
+            return True
+        if any(peer is None for peer in peers):
+            return None
+        links = {item.readlink().as_posix() for item in folder.iterdir()}
+        if any(
+            link.startswith("socket:[") or (link.startswith("pipe:[") and link not in expected.values())
+            for link in links
+        ):
+            return None
+        if identity(pid, proc) != target or stdio_identity(pid, proc) != expected:
+            return None
+        return False
+    except (OSError, KeyError, TypeError):
+        return None
+
+
 def clients(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> bool | None:
     target = record.get("identity")
     if not valid_identity(target):
         return None
+    if record.get("client_mode") == "stdio":
+        return stdio_clients(record, proc)
     connected = kernel_clients(target["pid"], snap, proc)
     if connected is not False:
         return connected
