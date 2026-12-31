@@ -242,3 +242,42 @@ def test_profile_discovery_cleans_path_before_lookup(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(master_login_profiles.shutil, "which", lambda name, *, path: searched.append(path))
     assert master_login_profiles._locations({"HOME": str(tmp_path), "PATH": "/mnt/c/bin:/usr/bin"}) == []
     assert searched and set(searched) == {"/usr/bin"}
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_hive_unit_path_is_clean_before_any_child_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from scripts import dependency_environment
+    from scripts.hive import daemon
+
+    searched = []
+    monkeypatch.setattr(dependency_environment.shutil, "which", lambda name, *, path: searched.append(path))
+    monkeypatch.setenv("PATH", "/usr/bin:/mnt/c/Windows:/mnt/Z/Tools:/bin")
+    unit = daemon.unit("/usr/bin/agentihooks")
+    line = next(line for line in unit.splitlines() if line.startswith("Environment="))
+    path = json.loads(line.partition("=")[2]).removeprefix("PATH=")
+    assert "/mnt/c" not in path and "/mnt/Z" not in path
+    assert searched and all("/mnt/c" not in value and "/mnt/Z" not in value for value in searched)
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_native_service_child_inherits_a_clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import dependency_environment
+
+    monkeypatch.setattr(dependency_environment.shutil, "which", lambda name, *, path: None)
+    monkeypatch.setenv("PATH", "/usr/bin:/mnt/c/Windows:/bin")
+    monkeypatch.setenv("WSL_INTEROP", "synthetic")
+    monkeypatch.setenv("WSLENV", "PATH/p")
+    child = dependency_environment.environment()
+    forwarded = [key for key in ("WSL_INTEROP", "WSLENV") if key in child]
+    assert forwarded == []
+    done = subprocess.run(
+        ["/bin/sh", "-c", 'printf "%s" "$PATH"'],
+        env=child,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    )
+    assert "/mnt/c" not in done.stdout
