@@ -13,7 +13,9 @@ pytestmark = pytest.mark.feature("handoff-actual-successor")
 
 @pytest.fixture
 def attached() -> tuple[RedisStore, AgentRecord, dict[str, Any]]:
-    store = RedisStore(fresh_proof.memory_client())
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 2, 0))
     old = AgentRecord(store.next_name("sw", "eng"), "eng", "task", seat="eng-1@sw", state="finished")
     store.put_agent("sw", old)
