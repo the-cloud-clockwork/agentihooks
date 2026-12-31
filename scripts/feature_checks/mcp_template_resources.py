@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory, TemporaryFile
 
 from hooks.proc import Process
 from hooks.proc import find as _process
-from scripts import tool_deps
+from scripts import owned_exec, owned_launches, tool_deps
 
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 30
@@ -96,8 +96,15 @@ def _end_group(pid: int, identity: Process | None, reason: str) -> bool:
 
 def _owned_run(command: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[bytes]:
     with TemporaryFile() as output, TemporaryFile() as errors:
+        argv, environment = owned_exec.command(command, kind="proof-server", env=env, stdio=False)
         child = subprocess.Popen(
-            command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=output, stderr=errors, start_new_session=True
+            argv,
+            cwd=ROOT,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=output,
+            stderr=errors,
+            start_new_session=True,
         )
         identity = _process(child.pid, Path("/proc"))
         deadline = time.monotonic() + SECONDS
@@ -134,6 +141,7 @@ def run(module: str, *, cleanup: Callable[[Path, str], None] | None = None, owne
         env = {
             "HOME": folder,
             "AGENTIHOOKS_HOME": folder,
+            "AGENTIHOOKS_OWNED_REGISTRY_HOME": str(owned_launches.state_home().resolve()),
             "XDG_CONFIG_HOME": str(Path(folder, "config")),
             "XDG_STATE_HOME": str(Path(folder, "state")),
             "XDG_CACHE_HOME": str(Path(folder, "cache")),
