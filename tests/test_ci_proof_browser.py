@@ -35,9 +35,7 @@ def test_proof_dependencies_install_offline_into_the_baked_venv(
     tools = tmp_path / "tools"
     for python in [tools / "python", *([venv / "bin/python"] if baked else [])]:
         python.parent.mkdir(parents=True)
-        python.write_text(
-            '#!/usr/bin/env bash\n[[ $# -lt 3 ]] || touch "$3/agentihooks-0.editable-py3-none-any.whl"\n'
-        )
+        python.write_text('#!/usr/bin/env bash\n[[ $# -lt 3 ]] || touch "$3/agentihooks-0.editable-py3-none-any.whl"\n')
         python.chmod(0o755)
     (tools / "uv").write_text(
         '#!/usr/bin/env bash\necho "$*" >> "$CALLS"\n[[ "$*" != *--offline* ]] || exit "$OFFLINE_CODE"\n'
