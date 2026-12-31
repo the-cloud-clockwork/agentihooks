@@ -248,7 +248,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Checked waits
 
-- `scripts/swarm`: `lab_wait`, `long_wait`, `pr_wait`, `run_wait`, `waits`
+- `scripts/swarm`: `install_wait`, `lab_wait`, `long_wait`, `pr_wait`, `run_wait`, `waits`
 
 ### Dispatcher
 

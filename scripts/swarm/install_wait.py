@@ -114,15 +114,59 @@ def _matching(record: dict[str, Any], repos: list[Path], held: dict[str, Any]) -
     return False
 
 
-def publish(record: dict[str, Any], repos: list[Path]) -> None:
+def _receipts(record: dict[str, Any], history: Path | None) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    if history is not None:
+        try:
+            with history.open("rb") as handle:
+                offset = max(0, handle.seek(0, 2) - 1048576)
+                handle.seek(offset)
+                if offset:
+                    handle.readline()
+                for line in handle:
+                    try:
+                        prior = json.loads(line)
+                    except ValueError:
+                        continue
+                    if prior.get("init") is True and prior.get("started_at") and prior.get("revisions"):
+                        records.append(prior)
+        except OSError:
+            records = []
+    if record.get("init") is True and not any(item["started_at"] == record["started_at"] for item in records):
+        records.append(record)
+    return records
+
+
+def _record_task(ledger: Any, slug: str, task_id: str, record: dict[str, Any]) -> bool:
+    task = ledger.task(slug, task_id)
+    if not task:
+        return False
+    proof = dict(task.get("proof") or {})
+    text = "Hourly install completion\n" + json.dumps(record, sort_keys=True)
+    previous = proof.get("output", "")
+    if text in previous:
+        return True
+    proof["output"] = "\n\n".join(part for part in (previous, text) if part)
+    updated = ledger.update_task(
+        slug,
+        task_id,
+        {"proof": proof},
+        by=AUTHOR,
+        if_match={"claimed_by": task.get("claimed_by", ""), "claim_generation": task.get("claim_generation", 0)},
+    )
+    return text in updated.get("proof", {}).get("output", "")
+
+
+def publish(record: dict[str, Any], repos: list[Path], history: Path | None = None) -> None:
     from scripts.swarm import idle, store
     from scripts.swarm.ledger_client import LedgerClient
 
-    if record.get("init") is not True:
+    records = _receipts(record, history)
+    if not records:
         return
     try:
         shared = store.connect()
-        ledger = LedgerClient()
+        ledger = LedgerClient(service=True)
         for slug in shared.slugs():
             key = _key(slug, "waiting")
             for token, raw in shared.redis.hgetall(key).items():
@@ -132,16 +176,13 @@ def publish(record: dict[str, Any], repos: list[Path]) -> None:
                     if idle.wait(shared.redis, slug, name) != held:
                         shared.redis.hdel(key, token)
                         continue
-                    if not _matching(record, repos, held):
+                    matched = next((item for item in records if _matching(item, repos, held)), None)
+                    if matched is None:
                         continue
-                    ledger.comment_beside(
-                        slug,
-                        request["task"],
-                        "Hourly install completion\n" + json.dumps(record, sort_keys=True),
-                        AUTHOR,
-                    )
+                    if not _record_task(ledger, slug, request["task"], matched):
+                        continue
                     if idle.wait(shared.redis, slug, name) == held:
-                        shared.redis.set(_key(slug, f"result:{token}"), json.dumps(record), ex=RESULT_TTL)
+                        shared.redis.set(_key(slug, f"result:{token}"), json.dumps(matched), ex=RESULT_TTL)
                     shared.redis.hdel(key, token)
                 except Exception:
                     continue

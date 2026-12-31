@@ -68,6 +68,15 @@ def on_all(pairs: list[list[str]], task: str) -> dict[str, Any]:
     return {**held, "next": [target for _, target in others]}
 
 
+def declare_wait(
+    redis: Any, slug: str, name: str, until: int, reason: str, at: int, on: dict[str, Any] | None = None
+) -> None:
+    idle.declare_wait(redis, slug, name, until, reason, at, on=on)
+    if on and on["kind"] == "install":
+        held = {"until": until, "reason": reason, "at": at, "on": on}
+        install_wait.register(redis, slug, name, on["task"], held)
+
+
 def checks_resolution(
     held: dict[str, Any], github: Callable[[str], Any], reread: Callable[[str], Any] | None = None
 ) -> str:
