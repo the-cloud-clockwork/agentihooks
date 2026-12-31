@@ -5,7 +5,6 @@
   "behaviour": "Synchronous POSIX condition helpers preserve ownership before target execution and exact input without starting a second Python interpreter; a failed claim reaps the blocked child.",
   "seam": "The owned piped process launch boundary",
   "tests": [
-    "tests/test_owned_exec.py::test_piped_child_is_claimed_before_target_execution_without_a_python_bootstrap",
-    "tests/test_owned_exec.py::test_failed_piped_claim_reaps_the_child_without_executing_the_target"
+    "tests/test_owned_exec.py::test_piped_launch_claims_before_releasing_input_or_keeps_the_portable_wrapper"
   ]
 }
