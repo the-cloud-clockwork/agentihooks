@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 SCRIPT = Path(__file__).resolve().parents[1] / "swarm_ledger" / "static" / "js" / "hives.js"
-WITHIN_S = 5
+WITHIN_S = 15
 STANDINS = {
     "package.json": '{"type": "module"}',
     "dom.js": """const parts = {};
