@@ -80,6 +80,7 @@
     "tests/lifecycle/test_owned_registry.py::test_fresh_wrapper_claims_in_the_reserved_registry_despite_private_target_configuration",
     "tests/lifecycle/test_owned_registry.py::test_default_sweep_finds_durable_records_and_preserves_scope",
     "tests/lifecycle/test_owned_registry.py::test_default_sweeps_share_the_registry_lock_across_configurations",
+    "tests/lifecycle/test_owned_registry.py::test_default_sweep_still_respects_its_configuration_lock",
     "tests/lifecycle/test_owned_registry.py::test_explicit_sweep_home_remains_isolated_from_machine_records_and_lock",
     "tests/lifecycle/test_owned_registry.py::test_daemon_reserves_in_the_shared_registry_before_spawn_with_private_home",
     "tests/lifecycle/test_owned_registry.py::test_async_worker_and_intermediate_reserve_in_shared_registry_before_fork"

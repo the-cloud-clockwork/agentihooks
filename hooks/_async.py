@@ -66,8 +66,8 @@ def fork_and_call(
     except Exception as e:  # noqa: BLE001
         _best_effort_log(f"{task_name}: job not serializable: {type(e).__name__}: {e}")
         return
-    home = Path.home() / ".agentihooks"
     try:
+        home = owned_launches.state_home().resolve()
         scope = str(Path.cwd())
         record_id = owned_launches.prepare_job("hook-helper", timeout_sec, home=home, scope=scope)
         intermediate_id = (

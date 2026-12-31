@@ -120,6 +120,17 @@ def test_default_sweeps_share_the_registry_lock_across_configurations(
 
 
 @pytest.mark.feature("owned-resource-provenance")
+def test_default_sweep_still_respects_its_configuration_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    registry, config = tmp_path / "registry", tmp_path / "config"
+    config.mkdir()
+    monkeypatch.setenv("AGENTIHOOKS_OWNED_REGISTRY_HOME", str(registry))
+    monkeypatch.setattr(run, "state_home", lambda: config)
+    with (config / "gc.lock").open("a+") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert run.sweep([], Snapshot("boot", 100, 100)) == {"skipped": "another sweep is running"}
+
+
+@pytest.mark.feature("owned-resource-provenance")
 def test_explicit_sweep_home_remains_isolated_from_machine_records_and_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

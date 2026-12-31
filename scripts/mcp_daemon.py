@@ -440,7 +440,7 @@ def _spawn_detached(python: str, transport: str, cwd: str, *, start_new_session:
 
     logfile().parent.mkdir(parents=True, exist_ok=True)
     _roll_log_if_large()
-    home = Path.home() / ".agentihooks"
+    home = owned_launches.state_home().resolve()
     record_id = owned_launches.prepare_process("tool-server", owner_directory=state_dir(), home=home)
     environment = _child_env(transport) | {
         "AGENTIHOOKS_OWNED_LAUNCH": record_id,

@@ -101,6 +101,7 @@ def test_async_launcher_reserves_worker_and_intermediate_before_the_first_fork(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     home = tmp_path / ".agentihooks"
+    monkeypatch.setenv("AGENTIHOOKS_OWNED_REGISTRY_HOME", str(home))
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     monkeypatch.setattr(_async, "_LOG_FILE", home / "logs/async-hooks.log")
 

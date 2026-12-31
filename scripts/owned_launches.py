@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, TypedDict, TypeGuard, cast
 from uuid import uuid4
 
-from scripts.platform_compat import file_lock
+from scripts.platform_compat import account_home, file_lock
 
 
 class ProcessIdentity(TypedDict):
@@ -123,7 +123,11 @@ POLICIES = {
 def state_home(home: Path | None = None) -> Path:
     if home is not None:
         return home
-    return Path(os.environ.get("AGENTIHOOKS_HOME", str(Path.home() / ".agentihooks")))
+    value = os.environ.get("AGENTIHOOKS_OWNED_REGISTRY_HOME")
+    root = Path(value) if value is not None else account_home() / ".agentihooks"
+    if not root.is_absolute():
+        raise ValueError("ownership registry needs an absolute home")
+    return root
 
 
 def boot_id(proc: Path) -> str:

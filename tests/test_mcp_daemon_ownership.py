@@ -23,6 +23,7 @@ def test_detached_spawn_registers_before_launch_and_keeps_its_original_directory
     state.mkdir()
     original = state.stat()
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(state))
+    monkeypatch.setenv("AGENTIHOOKS_OWNED_REGISTRY_HOME", str(tmp_path / ".agentihooks"))
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     seen: list[dict[str, Any]] = []
 
