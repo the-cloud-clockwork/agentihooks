@@ -24,3 +24,19 @@ read when the settings are rendered, at install, and written for each harness:
 The setting wins over a profile or bundle layer: a layer can neither raise the window nor
 turn idle compaction on. A changed value reaches a session with the next install and the
 next start of that session.
+
+## The pair
+
+Every session that is not a sub agent keeps a compaction handoff, two files in its scratch
+folder, so that what a compaction drops can be read again:
+
+| File | Written by | Holds |
+|---|---|---|
+| `compaction-handoff.md` | the agent, from a template laid at session start and never written over | the intent of the session, the orders in force, pending work and the next step, automations, decisions, files that matter, and the key map of the JSON |
+| `compaction-handoff.json` | the hooks alone | every prompt the operator typed, word for word with its time, and, written before each compaction, the session, its profile chain and overlays, the instruction files with the reason of their last load, the context size, the limit and every compaction |
+
+In Claude Code the summary writer of a compaction is pointed at the pair and told to
+summarise only what the two files do not hold. Codex takes no text before a compaction,
+so there the pair is written and nothing is told.
+
+`AGENTIHOOKS_COMPACTION_HANDOFF` (default true) switches the pair off.

@@ -344,6 +344,7 @@ def on_session_start(payload: dict[str, Any]) -> None:
         reset(session_id)
         _inject_refocus(session_id, "compact")
     _close_master_coding(session_id, payload.get("source"))
+    _compaction_handoff("start", payload)
     from hooks.context import keep_going, master_question, rules_refresh
     from hooks.lifecycle.guard import session_event
 
@@ -635,6 +636,8 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     _quick_root_cron_fired(payload)
     _prompt_secrets(payload)
     typed = bool(_operator_words(payload))
+    if typed:
+        _compaction_handoff("order", payload)
     keep_going.tell(payload, typed)
     master_checkpoints.prompt(payload, typed)
     _order_limits(payload, typed)
@@ -1395,6 +1398,18 @@ def _inject_refocus(session_id: str, event: str, agent_id: str = "") -> None:
 
     for context in _refocus_blocks(session_id, event, agent_id):
         inject_context(context, also_log=False, skip_compression=True, kind="refocus")
+
+
+def _compaction_handoff(step: str, payload: dict[str, Any]) -> None:
+    try:
+        from hooks.common import inject_context
+        from hooks.context import compaction_handoff as pair
+
+        told = {"start": pair.start, "order": pair.order, "snapshot": pair.snapshot}[step](payload)
+        if told:
+            inject_context(told, also_log=False, skip_compression=True)
+    except Exception as e:
+        log("compaction handoff failed", {"step": step, "error": str(e)})
 
 
 def _wait_nudge_blocks(payload: dict) -> list[str]:
@@ -2649,6 +2664,7 @@ def on_pre_compact(payload: dict[str, Any]) -> None:
         cron_texts.compacted(payload)
     except (ImportError, OSError) as e:
         log("quota band compact reset failed", {"error": str(e)})
+    _compaction_handoff("snapshot", payload)
     _request_trace_flush(payload, "compact")
 
 
