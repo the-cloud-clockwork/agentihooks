@@ -16,6 +16,7 @@ import shlex
 import stat
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 VARIABLE = "AGENTIHOOKS_SWARM_BRAIN"
@@ -96,7 +97,7 @@ def credential(doc: dict, kind: str) -> dict:
 
 def resolve(
     environ: Mapping[str, str], credentials: Mapping[str, str] | None = None, bound_at: str | None = None
-) -> dict:
+) -> dict[str, Any]:
     """The bound connection for this launch; Refused names why there is none.
 
     ``credentials`` is where the credential variables must be set, when that is not ``environ`` itself.
@@ -129,7 +130,7 @@ def decide(environ: Mapping[str, str], credentials: Mapping[str, str] | None = N
         return {"status": REFUSED, "reason": str(exc)}
 
 
-def current(environ: Mapping[str, str]) -> dict | None:
+def current(environ: Mapping[str, str]) -> dict[str, Any] | None:
     raw = environ.get(VARIABLE)
     return json.loads(raw) if raw else None
 

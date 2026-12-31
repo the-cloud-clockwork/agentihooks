@@ -84,7 +84,7 @@ EXPECTED = {
 FEED = "the feed of the swarm's brain"
 CREDENTIALS = {"SWARM_BRAIN_API_TOKEN": "check-api", "SWARM_BRAIN_MCP_KEY": "check-mcp"}
 ORIGINS = {
-    "cluster": {"api": "http://api.check-brain.svc:8080", "mcp": "http://mcp.check-brain.svc:8080/mcp"},
+    "cluster": {"api": "https://api.check-brain.svc", "mcp": "https://mcp.check-brain.svc/mcp"},
     "lan": {"api": "https://api.check-brain.invalid", "mcp": "https://mcp.check-brain.invalid/mcp"},
 }
 BINDING = {
@@ -149,7 +149,7 @@ def told_on_a_hive(home: Path) -> int:
     operators.parent.mkdir(parents=True)
     operators.write_text(json.dumps(BINDING))
     operators.chmod(0o600)
-    launch = {"HOME": str(home), "KUBERNETES_SERVICE_HOST": "10.0.0.1", **CREDENTIALS}
+    launch = {"HOME": str(home), "KUBERNETES_SERVICE_HOST": "check-cluster", **CREDENTIALS}
     bound = brain_binding.resolve(launch)
     session = {brain_binding.VARIABLE: json.dumps(bound), "BRAIN_URL": bound["api"], "BRAIN_HTTP_TOKEN": "check-api"}
     return _played(home, HIVE_SESSION, **CREDENTIALS, **session).count(FEED)
