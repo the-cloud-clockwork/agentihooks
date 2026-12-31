@@ -1,0 +1,10 @@
+{
+  "id": "dead-pane-watch-findings-grant",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/bug-dead-screens-no-agent",
+  "behaviour": "The operator watch publishes its shared findings with a member credential while retaining local audit and actions even when publication is refused; unrelated records remain protected.",
+  "seam": "Real watch pass, member write grants and shared pane findings reader",
+  "tests": [
+    "tests/hive/test_pane_watch_authorization.py::test_member_watch_keeps_local_evidence_and_publishes_only_its_exact_findings_key"
+  ]
+}

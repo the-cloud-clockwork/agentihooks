@@ -1,0 +1,13 @@
+{
+  "id": "dead-pane-watch-departed-inventory",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/bug-dead-screens-no-agent",
+  "behaviour": "Existing viewer panes remain observable after an agent row disappears; exact retained execution and terminal identities protect live, foreign and unknown screens.",
+  "seam": "Live herdr pane inventory, retained Codex viewer bindings and the watch's audited action recheck",
+  "tests": [
+    "tests/codex_session/test_departed_pane_watch.py::test_departed_viewer_is_closed_after_its_original_tail_is_saved",
+    "tests/codex_session/test_departed_pane_watch.py::test_older_viewer_of_a_live_execution_uses_supported_reopen",
+    "tests/codex_session/test_departed_pane_watch.py::test_unknown_viewers_are_named_without_capture_or_action",
+    "tests/codex_session/test_departed_pane_watch.py::test_departed_viewer_close_rechecks_the_current_terminal"
+  ]
+}
