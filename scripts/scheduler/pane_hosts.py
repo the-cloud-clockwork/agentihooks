@@ -4,7 +4,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 from hooks.secrets import redact
@@ -118,7 +118,7 @@ class Hosts:
         rows: object = json.loads(lines[-1] if lines else "")
         if not isinstance(rows, list):
             raise ValueError("the probe answered without a list of panes")
-        return rows
+        return cast(list[dict[str, Any]], rows)
 
     def act(self, machine_id: str, row: dict[str, Any], action: str) -> None:
         if machine_id == "local":
