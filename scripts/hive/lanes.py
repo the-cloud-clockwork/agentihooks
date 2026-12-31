@@ -23,7 +23,6 @@ from scripts.hive import (
     lane_places,
     launch_steps,
     nats_grant,
-    placement,
     pod_identity,
     pod_owner,
     presence,
@@ -34,7 +33,7 @@ from scripts.hive import (
 )
 from scripts.hive.spoke import Committed, SlotsLeft, Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
-from scripts.swarm import agent_lists, expert_launch, expert_lineage, readable_swarms, readiness, seat_classes
+from scripts.swarm import agent_lists, readable_swarms, readiness
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.probe import ROOT
 from scripts.swarm_v2.runtime.base import SpawnRequest
@@ -193,7 +192,6 @@ class HiveCount:
         self._history: dict[str, list[dict[str, Any]]] = {}
         self._slugs: list[str] | None = None
         self._record: dict[str, Any] | None = None
-        self._waiting: list[tuple[str, str]] | None = None
 
     def slugs(self) -> list[str]:
         if self._slugs is None:
@@ -245,21 +243,6 @@ class HiveCount:
         live = sum(_works(agent) and agent.hive in hosts for agent in agents)
         live += agent_lists.unlisted(self.store.redis, self.hive, listed, self._recorded().get("max_agents") or 0)
         return max(live, reports.sessions_among(agents, self.hive, measured)) if self.hive == ROOT else live
-
-    def _experts(self) -> list[tuple[str, str]]:
-        """The running expert lineages of every swarm without a live expert, none on a hive that takes no expert."""
-        if self._waiting is None:
-            record = {"id": self.hive, **self._recorded()}
-            slugs = self.slugs() if placement.hosts(expert_launch.LANE, record) else ()
-            slugs = [slug for slug in slugs if seat_classes.takes(self.store.config(slug), expert_launch.LANE, record)]
-            self._waiting = [
-                (slug, lineage.id)
-                for slug, agents in agent_lists.everywhere(slugs, self.agents).rows.items()
-                for lineage in expert_lineage.on_hive(
-                    self.store, expert_lineage.waiting(self.store, slug, agents), self.hive
-                )
-            ]
-        return self._waiting
 
 
 def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], held: dict) -> list[Spoke]:
