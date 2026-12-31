@@ -183,7 +183,7 @@ def test_the_page_check_fails_once_the_row_or_the_wait_hides_the_refuted_cause(
 
 
 @pytest.mark.feature("landed-fix-session-checks")
-@pytest.mark.parametrize("fault", ["code", *proof_missing_names.STARTS])
+@pytest.mark.parametrize("fault", ["code", "start renamed", *proof_missing_names.STARTS])
 def test_the_proof_names_check_fails_once_a_missing_test_passes_or_an_action_stops_asking(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
@@ -192,6 +192,9 @@ def test_the_proof_names_check_fails_once_a_missing_test_passes_or_an_action_sto
     assert check() is True
     if fault == "code":
         changed(monkeypatch, ci_proof_names, "missing", "if not _may_hold(", "if False and not _may_hold(")
+    elif fault == "start renamed":
+        path, start = next(iter(proof_missing_names.STARTS.items()))
+        shipped(monkeypatch, path, start, "renamed")
     else:
         shipped(monkeypatch, fault, proof_missing_names.ASKED, "run: true\n")
     assert check() is False

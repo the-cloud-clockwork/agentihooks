@@ -34,4 +34,5 @@ def refused() -> bool:
         code, said = _asked(here, gone)
         if (code, _asked(here)) != (1, (0, "")) or gone not in said or here in said:
             return False
-    return all(ASKED in shipped_file.text(path).partition(start)[0] for path, start in STARTS.items())
+    actions = [shipped_file.text(path).partition(start) for path, start in STARTS.items()]
+    return all(start and ASKED in before for before, start, _ in actions)
