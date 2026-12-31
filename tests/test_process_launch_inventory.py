@@ -73,7 +73,7 @@ def test_synchronous_subprocess_has_the_explicit_bounded_child_policy(tmp_path: 
 
 
 @pytest.mark.feature("owned-launch-inventory")
-@pytest.mark.parametrize("operation", sorted(inventory().ASYNC | inventory().SYNC | {"scripts.mcp_client.connect"}))
+@pytest.mark.parametrize("operation", sorted(inventory().ASYNC | inventory().SYNC | {inventory().SDK}))
 def test_every_known_start_is_found_through_an_alias(tmp_path: Path, operation: str) -> None:
     module, _, name = operation.rpartition(".")
     source(tmp_path, f"from {module} import {name} as start\nstart('child')\n")
