@@ -130,6 +130,11 @@ def test_the_file_of_another_process_and_an_expired_job_read_as_no_session_cron(
     at = json.loads(session_crons.path().read_text())["jobs"]["j1"]["at"]
     assert session_crons.held(root_cron.named, at + session_crons.KEPT_S - 1)
     assert not session_crons.held(root_cron.named, at + session_crons.KEPT_S)
+    kept = json.loads(session_crons.path().read_text())
+    kept["jobs"]["j1"]["at"] = "soon"
+    session_crons.path().write_text(json.dumps(kept))
+    assert session_crons.jobs() == {}
+    _create("j2")
     monkeypatch.setattr(session_crons, "_born", lambda pid: "another start")
     assert session_crons.jobs() == {}
 
@@ -210,12 +215,12 @@ def test_the_session_start_hook_tells_the_master_and_a_firing_is_followed_by_the
 ) -> None:
     told: list[str] = []
     monkeypatch.setattr("hooks.common.inject_context", lambda text, **kept: told.append(text))
-    hook_manager._quick_root_cron({"session_id": "s1"}, "start")
+    hook_manager._quick_root_cron_start({"session_id": "s1"})
     assert told == [quick_root_cron.SET.format(name="Session Root Cron", call=root_cron.CALL)]
     root_cron.add(master, "watch the deploy of the api")
-    hook_manager._quick_root_cron({"session_id": "s1", "prompt": root_cron.PROMPT}, "fired")
+    hook_manager._quick_root_cron_fired({"session_id": "s1", "prompt": root_cron.PROMPT})
     assert told[1] == "Reminders added to the Session Root Cron:\n1. watch the deploy of the api"
-    hook_manager._quick_root_cron({"session_id": "s1", "prompt": "anything else"}, "fired")
+    hook_manager._quick_root_cron_fired({"session_id": "s1", "prompt": "anything else"})
     assert len(told) == 2
 
 

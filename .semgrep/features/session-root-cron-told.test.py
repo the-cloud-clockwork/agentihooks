@@ -8,7 +8,10 @@ from scripts.quick import root_cron
 def keep_going(payload: dict[str, Any]) -> None: ...
 
 
-def _quick_root_cron(payload: dict[str, Any], moment: str) -> None: ...
+def _quick_root_cron_start(payload: dict[str, Any]) -> None: ...
+
+
+def _quick_root_cron_fired(payload: dict[str, Any]) -> None: ...
 
 
 def _stop_block_for(payload: dict) -> str | None:
@@ -31,7 +34,7 @@ class Unread:
 # ok: feature-session-root-cron-told
 def on_session_start(payload: dict[str, Any]) -> None:
     master_question.start(payload)
-    _quick_root_cron(payload, "start")
+    _quick_root_cron_start(payload)
     keep_going(payload)
 
 
@@ -45,7 +48,7 @@ class Silent:
 class OtherMoment:
     # ruleid: feature-session-root-cron-told
     def on_session_start(payload: dict[str, Any]) -> None:
-        _quick_root_cron(payload, "fired")
+        _quick_root_cron_fired(payload)
 
 
 # ok: feature-session-root-cron-told

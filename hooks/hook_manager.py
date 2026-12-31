@@ -25,7 +25,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
@@ -351,7 +351,7 @@ def on_session_start(payload: dict[str, Any]) -> None:
     operator_mode.reset(payload)
     rules_refresh.started(payload)
     master_question.start(payload)
-    _quick_root_cron(payload, "start")
+    _quick_root_cron_start(payload)
     keep_going.compacted(payload)  # pyright: ignore[reportUnknownArgumentType]
     _run_start_conditions(payload)
     try:
@@ -632,7 +632,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
 
     his = _keep_typed_time(payload)
     _quick_grace("typed", payload)
-    _quick_root_cron(payload, "fired")
+    _quick_root_cron_fired(payload)
     _prompt_secrets(payload)
     typed = bool(_operator_words(payload))
     keep_going.tell(payload, typed)
@@ -1099,22 +1099,33 @@ def _quick_grace(moment: str, payload: dict[str, Any]) -> None:
         log("quick master time not kept", {"moment": moment, "error": str(e)})
 
 
-def _quick_root_cron(payload: dict[str, Any], moment: str) -> None:
-    """Tell a quick swarm master at its session start to set its Session Root Cron, and follow each firing of it with
-    the reminders added to it."""
+def _quick_master_told(read: Callable[[dict[str, Any]], str], payload: dict[str, Any]) -> None:
+    """Inject what ``read`` has to tell the master of a quick swarm about its Session Root Cron, if anything."""
     if sys.platform == "win32":
         return
     try:
-        from hooks.context import quick_root_cron
-
-        told = quick_root_cron.start(payload) if moment == "start" else quick_root_cron.fired(payload)
-    except (OSError, RuntimeError, ValueError, LookupError, ImportError) as e:
-        log("quick root cron not told", {"moment": moment, "error": str(e)})
+        told = read(payload)
+    except (OSError, RuntimeError, ValueError, LookupError) as e:
+        log("quick root cron not told", {"error": str(e)})
         return
     if told:
         from hooks.common import inject_context
 
         inject_context(told, also_log=False, skip_compression=True, kind="refocus")
+
+
+def _quick_root_cron_start(payload: dict[str, Any]) -> None:
+    """Tell a quick swarm master at its session start to set its Session Root Cron."""
+    from hooks.context import quick_root_cron
+
+    _quick_master_told(quick_root_cron.start, payload)
+
+
+def _quick_root_cron_fired(payload: dict[str, Any]) -> None:
+    """Follow a firing of the Session Root Cron at a quick swarm master with the reminders added to it."""
+    from hooks.context import quick_root_cron
+
+    _quick_master_told(quick_root_cron.fired, payload)
 
 
 def _swarm_outcome(payload: dict) -> None:

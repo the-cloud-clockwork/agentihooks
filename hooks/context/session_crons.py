@@ -60,8 +60,16 @@ def jobs(now: float | None = None) -> dict[str, Job]:
     return {
         str(job_id): cast(Job, job)
         for job_id, job in (cast(dict[object, object], found).items() if isinstance(found, dict) else ())
-        if isinstance(job, dict) and at - float(cast(Job, job).get("at") or 0) < KEPT_S
+        if isinstance(job, dict) and at - _since(cast(Job, job)) < KEPT_S
     }
+
+
+def _since(job: Job) -> float:
+    """When the job was recorded; one whose time cannot be read counts as expired."""
+    try:
+        return float(job.get("at") or 0)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _save(kept: dict[str, Job]) -> bool:
