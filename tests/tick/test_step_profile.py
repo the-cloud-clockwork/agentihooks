@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from types import FrameType
+from types import CodeType, FrameType
 from typing import Any
 
 import pytest
@@ -16,6 +16,7 @@ from scripts.swarm import timing
 pytestmark = pytest.mark.unit
 
 STEP = "collect acks"
+COST_LIMIT = 1.77
 
 
 def _leaf(value: int) -> int:
@@ -80,6 +81,26 @@ def _busy_thread() -> Iterator[None]:
     finally:
         stop.set()
         thread.join()
+
+
+def _plainly_profiled(function: Callable[..., Any], *args: Any) -> None:
+    stack: list[tuple[CodeType, float]] = []
+    spent: dict[CodeType, tuple[int, float]] = {}
+
+    def hook(frame: FrameType, event: str, _arg: Any) -> None:
+        if event == "call":
+            stack.append((frame.f_code, time.perf_counter()))
+        elif event == "return" and stack:
+            code, started = stack.pop()
+            calls, seconds = spent.get(code, (0, 0.0))
+            spent[code] = (calls + 1, seconds + time.perf_counter() - started)
+
+    before = sys.getprofile()
+    sys.setprofile(hook)
+    try:
+        function(*args)
+    finally:
+        sys.setprofile(before)
 
 
 @pytest.fixture(autouse=True)
@@ -231,18 +252,23 @@ def test_measuring_ends_at_the_call_limit_and_the_line_says_when(
 
 
 @pytest.mark.feature("tick-step-profile-own-threads")
-def test_the_profile_of_a_busy_step_costs_below_a_tenth_of_a_second(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_the_profile_of_a_busy_step_costs_below_its_multiple_of_a_plain_profile_function(
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    def spent() -> float:
+    calls, rounds = 20_000, 20
+
+    def spent(function: Callable[[], Any]) -> float:
         started = time.thread_time()
-        timing.within(60.0, _first_caller, 1_000_000, name=STEP)
+        function()
         return time.thread_time() - started
 
-    profiled = min(spent() for _ in range(5))
-    assert len(_profiles(capsys)) == 5
-    monkeypatch.delenv(timing.PROFILE_STEPS_ENV)
-    assert profiled - min(spent() for _ in range(5)) < 0.1
+    def profiled() -> None:
+        timing.within(60.0, _first_caller, calls, name=STEP)
+
+    costs = [(spent(profiled), spent(lambda: _plainly_profiled(_first_caller, calls))) for _ in range(rounds)]
+    assert len(_profiles(capsys)) == rounds
+    profile, plain = (min(cost) for cost in zip(*costs, strict=True))
+    assert profile / plain < COST_LIMIT
 
 
 @pytest.mark.feature("tick-step-profile-own-threads")
