@@ -29,7 +29,7 @@ def test_external_command_reserves_its_directory_before_exec(tmp_path: Path) -> 
     )
     record = owned_launches.read_records(home)[0]
     assert record["identity"] is None and record["phase"] == "pending"
-    assert record["owner"] == owned_launches.directory_identity(owner)
+    assert record["owner"] == owned_launches.directory_identity(owner, Path("/proc"))
     assert argv == (sys.executable, "-m", "scripts.owned_exec", "--", "provider", "--stdio")
     assert env["AGENTIHOOKS_OWNED_LAUNCH"] == record["id"] != "inherited"
     assert env["AGENTIHOOKS_OWNED_HOME"] == str(home)
@@ -46,7 +46,7 @@ def test_external_command_reserves_its_directory_before_exec(tmp_path: Path) -> 
 def test_external_command_without_a_project_captures_the_router_process(tmp_path: Path) -> None:
     _, env = wrapper().command(("provider",), kind="serena-server", home=tmp_path)
     record = owned_launches.read_records(tmp_path)[0]
-    assert record["owner"] == owned_launches.identity(os.getpid())
+    assert record["owner"] == owned_launches.identity(os.getpid(), Path("/proc"))
     assert env["AGENTIHOOKS_OWNED_LAUNCH"] == record["id"]
 
 

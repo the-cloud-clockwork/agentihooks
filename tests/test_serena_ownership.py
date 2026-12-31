@@ -26,12 +26,13 @@ def test_serena_sdk_transport_reserves_the_exact_owner_and_wraps_the_original_co
     assert len(records) == 1
     record = records[0]
     assert record["kind"] == "serena-server" and record["identity"] is None
-    expected = owned_launches.identity(os.getpid())
+    expected = owned_launches.identity(os.getpid(), Path("/proc"))
     assert record["owner"] == expected
     assert transport.command == sys.executable
     assert transport.args == ["-m", "scripts.owned_exec", "--", "provider", "--stdio"] + (
         ["--project", str(root)] if root else []
     )
+    assert transport.env is not None
     assert transport.env["AGENTIHOOKS_OWNED_LAUNCH"] == record["id"]
     assert transport.env["SERENA_TEST_SETTING"] == "retained"
     assert transport.cwd == (str(root) if root else None)
