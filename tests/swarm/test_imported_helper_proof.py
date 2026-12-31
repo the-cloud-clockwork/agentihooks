@@ -142,12 +142,15 @@ def test_a_helper_needs_readable_source_and_a_selected_passing_importer(
     [
         (subprocess.TimeoutExpired("gh", 30), "time was up"),
         (
-            subprocess.CalledProcessError(
-                1, "gh", stderr=b"gh: Get https://codeload.example/x?token=made-up: HTTP 502"
-            ),
-            "HTTP 502",
+            subprocess.CalledProcessError(1, "gh", stderr=b"gh: https://codeload.example/x?token=made-up (HTTP 502)"),
+            "GitHub answered 502",
         ),
-        (tarfile.ReadError("not a gzip file"), "not a gzip file"),
+        (
+            subprocess.CalledProcessError(1, "gh", output="HTTP/2.0 403 Forbidden\r\nAuthorization: token made-up\r\n"),
+            "GitHub answered 403",
+        ),
+        (subprocess.CalledProcessError(4, "gh", stderr=b"token made-up"), "ended with code 4"),
+        (tarfile.ReadError("token made-up"), "ReadError"),
     ],
 )
 def test_the_refusal_and_the_log_name_an_unread_source_archive(
@@ -175,6 +178,6 @@ def test_the_refusal_and_the_log_name_an_unread_source_archive(
     refusal = close()
     assert f"needs a green dev run that executed {helper} before it closes" in refusal
     assert "run 7" in refusal and "source archive was not read" in refusal and said in refusal
-    assert "token" not in refusal
+    assert "made-up" not in refusal + caplog.text
     assert [refusal in record.getMessage() for record in caplog.records] == [True]
     assert re.search(r"\d+ seconds", caplog.records[0].getMessage())

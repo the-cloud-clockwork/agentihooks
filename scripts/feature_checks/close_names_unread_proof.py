@@ -42,7 +42,7 @@ def refused(changed: str, stalled: str) -> str:
     log = logging.getLogger(tests_only_proof.__name__)
     with (
         patch.object(store, "shared_client", return_value=None),
-        patch.object(github_reads, "job_log", lambda endpoint, fetch: tests_only_close.RAN),
+        patch.object(github_reads, "job_log", return_value=tests_only_close.RAN),
         patch.object(merge_queue.GitHubSourceControl, "download", download),
         patch.object(log, "disabled", True),
     ):
