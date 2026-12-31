@@ -1,0 +1,15 @@
+{
+  "id": "landing-stop-own-branch",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landing-stop-lets-own-branch-push",
+  "behaviour": "A landing stop resolves the shell working directory and permits only proven pushes to the agent branch while holding protected and unreadable destinations.",
+  "seam": "blocker_window.checked with local git metadata and an isolated running stop",
+  "tests": [
+    "tests/swarm/test_landing_stop.py::test_exact_reported_push_uses_the_tool_directory",
+    "tests/swarm/test_landing_stop.py::test_a_tool_directory_on_a_protected_branch_is_held",
+    "tests/swarm/test_landing_stop.py::test_a_proven_push_to_the_checked_out_branch_goes_on",
+    "tests/swarm/test_landing_stop.py::test_protected_or_unreadable_push_destinations_are_held",
+    "tests/swarm/test_landing_stop.py::test_an_implicit_push_with_unproven_configuration_is_held",
+    "tests/swarm/test_landing_stop.py::test_an_unreadable_push_directory_is_held"
+  ]
+}
