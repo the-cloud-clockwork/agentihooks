@@ -37,7 +37,7 @@
   "scripts/feature_checks/mcp_changed_code.py:copied:subprocess.Popen:1": "proof-server",
   "scripts/feature_checks/mcp_changed_code.py:serving:subprocess.Popen:1": "proof-server",
   "scripts/feature_checks/mcp_missing_state.py:serving:subprocess.Popen:1": "proof-server",
-  "scripts/feature_checks/mcp_template_resources.py:_owned_run:subprocess.Popen:1": "proof-server",
+  "scripts/feature_checks/mcp_template_resources.py:_owned_run:subprocess.Popen:1": "bounded-child",
   "scripts/feature_checks/own_ports_held.py:held:subprocess.Popen:1": "proof-server",
   "scripts/feature_checks/profile_homes_side_by_side.py:both_end_well:subprocess.Popen:1": "proof-server",
   "scripts/feature_checks/profile_homes_side_by_side.py:both_end_well:subprocess.Popen:2": "proof-server",

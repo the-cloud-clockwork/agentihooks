@@ -96,7 +96,7 @@ def _end_group(pid: int, identity: Process | None, reason: str) -> bool:
 
 def _owned_run(command: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[bytes]:
     with TemporaryFile() as output, TemporaryFile() as errors:
-        argv, environment = owned_exec.command(command, kind="proof-server", env=env, stdio=False)
+        argv, environment = owned_exec.command(command, kind="bounded-child", env=env, stdio=False)
         child = subprocess.Popen(
             argv,
             cwd=ROOT,

@@ -30,7 +30,7 @@ def test_owned_proof_runner_reserves_before_spawn_and_preserves_group_cleanup_ou
 
     def spawn(argv: Sequence[str], **kwargs: Any) -> Mock:
         [record] = owned_launches.read_records(registry)
-        assert record["kind"] == "proof-server" and record["identity"] is None
+        assert record["kind"] == "bounded-child" and record["identity"] is None
         assert record["owner"] == owned_launches.identity(os.getpid(), Path("/proc"))
         assert tuple(argv) == (sys.executable, "-m", "scripts.owned_exec", "--no-stdio", "--", *command)
         assert kwargs["env"]["AGENTIHOOKS_OWNED_HOME"] == str(registry)
