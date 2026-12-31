@@ -27,13 +27,14 @@ Commands:
 
     agentihooks codex [--route SLUG | --slot N] [codex args]
         Route to an AH_CX_TOKEN account (the default login only when none is set) and launch Codex.
-        --slot N picks the account by its number.
+        --slot N starts on the login saved in Codex slot N only.
 
-    agentihooks codex slots
-        Number and name of every Codex account, and which login to renew.
+    agentihooks codex login --slot N | --list | --remove N
+        Sign in to a Codex login slot, show the slots, or empty a free one.
 
     agentup [--codex] [--slot N] [flags]
-        Shell function added by init: Claude on claude ai login slot N, or Codex with --codex.
+        Shell function added by init: Claude on claude ai login slot N, or Codex on Codex
+        login slot N with --codex. Slot 1 without --slot.
 
     agentihooks codex login <slug> [--device-auth] [--openbao|--no-openbao]
         Log in a ChatGPT workspace in its own Codex folder, write AH_CX_TOKEN_<slug> and

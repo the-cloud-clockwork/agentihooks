@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, cast
 
-from scripts import codex_router, codex_slots, quota_freshness, quota_state, session_bands
+from scripts import codex_router, quota_freshness, quota_state, session_bands
 from scripts.claude_quota_balancer import (
     MASTERS_ONLY,
     OPEN,
@@ -90,7 +90,6 @@ class QuotaRow:
     fable_resets_at: int | None = None
     identity: str = ""
     reserved: str = ""
-    slot: int | None = None
 
 
 def claude_rows(
@@ -349,7 +348,6 @@ def _cells(rank: str, row: QuotaRow, now: int, current: str) -> list[str]:
             part
             for part in (
                 row.account,
-                f"slot={row.slot}" if row.slot else "",
                 row.identity and f"#{row.identity}",
                 mark,
                 row.master,
@@ -504,8 +502,7 @@ def _codex(now: float, force: bool = False) -> list[QuotaRow]:
     quotas.update(codex_router.quotas(live, environ))
     identities = fingerprints(pool + live, environ)
     rows = without_routing(codex_rows(pool + live, quotas, sessions, now, identities=identities), live)
-    numbers = codex_slots.shown(pool, quotas, environ, now)
-    rows = [replace(row, slot=numbers.get(row.account)) for row in with_unrouted(rows, os.environ, sessions, now)]
+    rows = with_unrouted(rows, os.environ, sessions, now)
     master = _masters("codex").get("codex")
     marked = [_mark(row, master) for row in rows + api_rows(CodexApiSource(sessions), "codex", now)]
     return mark_next(marked, next_account(pool, quotas, sessions, now, dict(environ)))

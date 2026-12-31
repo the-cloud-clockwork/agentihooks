@@ -853,33 +853,52 @@ agentihooks codex login developer@example.com
 ```
 
 `agentihooks codex login <slug> [--device-auth] [--openbao | --no-openbao]`
-runs the browser login, or device login with `--device-auth`, in an isolated
-`CODEX_HOME` at `~/.agentihooks/codex/<slug>`. It selects Codex's file credential
+runs the browser login, or device login with `--device-auth`, in a temporary
+`CODEX_HOME` and moves the finished login to `~/.agentihooks/codex/<slug>`. It selects Codex's file credential
 store, which saves the token pair in `auth.json`. A successful login writes
 `AH_CX_TOKEN_<slug>` and enables `AGENTIHOOKS_AICODE_TOKEN_REFRESH` in the managed
 shell block. A failed login does not update that block or OpenBao.
 
 The forms `agentihooks codex login` without a slug, `login status`, `login help`,
 and `login --<flag>` pass through to native Codex login instead of registering
-a routed account.
+a routed account, except for the slot flags below.
 
-### Codex account numbers
+### Codex login slots
 
-`agentihooks codex --slot N` and `agentup --codex --slot N` pick an account by its
-number. The numbers are the order of the names in
-`~/.agentihooks/codex-slots.json`, which holds no token.
+A Codex slot is a numbered place that holds the saved login of one account, as
+the claude ai slots do. There are five, or as many as
+`AGENTIHOOKS_CODEX_LOGIN_SLOTS` says.
 
-- The first command that needs the numbers gives one to every account with a
-  valid login, most week left first.
-- An account signed in later gets the next free number, and the login prints it.
-  An account whose token came from OpenBao gets its number at the next `--slot`,
-  `codex slots` or `balance`.
-- A number stays with its account when the login expires or is removed. Its slot
-  then refuses and names the login command.
+```bash
+agentihooks codex login --slot 2     # sign in to slot 2, again when it holds a login
+agentihooks codex login developer@example.com   # the slot of that account, else the first empty one
+agentihooks codex login --list
+agentihooks codex login --remove 2
+agentihooks codex --slot 2           # start on that login only
+```
 
-`agentihooks codex slots` lists them. A session the router started holds one
-token and gives out no number. A file that cannot be read refuses the launch and
-is never rewritten.
+- **First move.** The first command that needs the slots moves the accounts that
+  are signed in already into them, most week left first, with no new sign in.
+  After that a slot changes only by a login, a remove or a logout.
+- **Sign in.** Codex signs in to a folder of its own, and the result replaces the
+  saved login only once it is complete. A sign in that fails, or that was for
+  another account than the slot holds, leaves the slot as it was. `--device-auth`
+  and the OpenBao flags work with a slot too.
+- **Start.** `--slot N` starts on that login whatever quota it has left. An empty,
+  expired or unknown slot refuses with its reason and starts nothing else. A
+  login that ends within three days warns. A swarm worker still stops at the
+  [worker line](../pillars/load-balancing.md#the-worker-line).
+- **Remove.** `--remove N` empties a slot nobody uses. The account stays in the
+  pool; [`codex logout`](#codex-logout) removes it there too and empties its slot.
+- **One renewer.** `~/.agentihooks/codex-slots.json` names the account of each
+  slot. The login itself stays in the one folder `codex login` keeps for the
+  account, with its copy in OpenBao. A session on a slot gets the access token
+  and never the renewal key, so `agentihooks codex refresh` stays its only
+  renewer. A sign in waits for a refresh that is running. Where another machine
+  renews the account, a slot whose saved token ended reads the newer one from
+  OpenBao.
+- **Conversations.** A slot changes the login and not the Codex home, so
+  `codex resume` finds the same conversations from every slot.
 
 ## Codex logout
 

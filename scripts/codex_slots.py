@@ -1,39 +1,184 @@
-"""The number of each Codex account, for ``agentihooks codex --slot N``.
+"""The Codex login slots: numbered places, each holding the saved login of one account.
 
-The number is the place of the account in one file of names. Names are only added at its end, so a number never
-moves to another account, and the file never holds a token.
+A slot names the folder ``agentihooks codex login`` keeps for its account, which ``agentihooks codex refresh`` alone
+renews. This module reads the access token there and never the renewal key, so no session can use that key up.
 """
 
+import contextlib
 import fcntl
 import json
+import math
 import os
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
 from pathlib import Path
 from typing import Any, cast
 
-from hooks.context.account_sessions import CODEX_TOKEN_PREFIX
-from scripts import aicode_tokens, session_bands
-from scripts.cli_parser import ArgumentParser
+from hooks.context.account_sessions import CODEX_TOKEN_PREFIX, codex_sessions_by_account
+from scripts import aicode_tokens, codex_login, codex_router, openbao_kv, session_bands
 from scripts.codex_quota import CodexQuota
-from scripts.codex_router import TOKEN_ENV, CodexAccount, CodexAccountSource, RoutingError, refusal, token_accounts
+from scripts.codex_router import CodexAccount, CodexAccountSource, RoutingError
 
 FLAG = "--slot"
+SLOTS_ENV = "AGENTIHOOKS_CODEX_LOGIN_SLOTS"
+DEFAULT_SLOTS = 5
 FILENAME = "codex-slots.json"
-LOGIN = "agentihooks codex login {name}"
-UNREADABLE = (
-    "the Codex slot numbers in {path} cannot be read ({why}); repair the file, a list of account names in order"
-)
-NO_ACCOUNT = "no Codex account has slot '{chosen}'; slots: {slots}"
-NOBODY = "no Codex account has a slot; sign in with agentihooks codex login NAME"
+WARN_S = 3 * 24 * 3600
+SIGN_IN = "agentihooks codex login --slot {number}"
+RANGE = "Codex slot '{number}' is outside 1 to {cap}"
+EMPTY = f"Codex slot {{number}} holds no login; run {SIGN_IN}"
+EXPIRED = f"the login of Codex slot {{number}} ({{name}}) expired; run {SIGN_IN}"
+ENDS = f"the login of Codex slot {{number}} ({{name}}) ends {{ends}}; unless it is renewed before, run {SIGN_IN}"
+UNREADABLE = "the Codex slots in {path} cannot be read ({why}); repair or remove that file"
 BOTH = "--slot and --route each pick the account; pass one"
+OTHER = "Codex slot {number} holds {name} and the sign in was for another account; the slot is unchanged"
+ELSEWHERE = "that account is already in Codex slot {number} ({name}); run agentihooks codex login --slot {number}"
+NO_EMAIL = "the sign in names no email; run agentihooks codex login EMAIL"
+IN_USE = "Codex slot {number} ({name}) is {used}; end them first"
+REMOVED = "Codex slot {number} is empty; {name} stays in the pool, agentihooks codex logout {name} removes it there too"
+FREE = "free"
 
 
 def path() -> Path:
     home = os.environ.get("AGENTIHOOKS_HOME")
     return (Path(home) if home else Path.home() / ".agentihooks") / FILENAME
+
+
+def numbers() -> range:
+    try:
+        cap = int(os.environ.get(SLOTS_ENV) or DEFAULT_SLOTS)
+    except ValueError:
+        cap = DEFAULT_SLOTS
+    return range(1, max(1, cap) + 1)
+
+
+def checked(chosen: str) -> int:
+    if not chosen.isdecimal() or int(chosen) not in numbers():
+        raise RoutingError(RANGE.format(number=chosen, cap=numbers()[-1]))
+    return int(chosen)
+
+
+def read() -> dict[int, str]:
+    """The account name of each slot that holds one."""
+    try:
+        found: object = json.loads(path().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        raise RoutingError(UNREADABLE.format(path=path(), why=exc)) from exc
+    slots = cast("dict[str, object]", found) if isinstance(found, dict) else {"": found}
+    if not all(number.isdecimal() and isinstance(name, str) for number, name in slots.items()):
+        raise RoutingError(UNREADABLE.format(path=path(), why="not a name for each number"))
+    return {int(number): str(name) for number, name in slots.items()}
+
+
+@contextlib.contextmanager
+def editing() -> Generator[dict[int, str]]:
+    """The slots under their lock; what the block leaves in them is stored when it ends without an error."""
+    path().parent.mkdir(parents=True, exist_ok=True)
+    with path().with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        slots = read()
+        yield slots
+        aicode_tokens.atomic_write(path(), json.dumps(slots).encode(), 0o600)
+
+
+def _claims(token: str) -> Mapping[str, Any]:
+    return cast("Callable[[str], dict[str, Any]]", codex_router._claims)(token)  # pyright: ignore[reportPrivateUsage]
+
+
+def _ends(token: str) -> float:
+    """When a token expires; never for one that carries no date."""
+    exp = _claims(token).get("exp")
+    return float(exp) if isinstance(exp, int | float) else math.inf
+
+
+def _date(token: str) -> str:
+    ends = _ends(token)
+    return codex_login.UNKNOWN if ends == math.inf else time.strftime(codex_login.EXPIRY_FORMAT, time.gmtime(ends))
+
+
+def _login(name: str) -> dict[str, Any]:
+    return codex_login._tokens(codex_login.homes() / name)  # pyright: ignore[reportPrivateUsage]
+
+
+def saved(name: str, environ: Mapping[str, str], now: float) -> str:
+    """The newest access token of an account: from its folder or this shell, else from OpenBao, where another machine
+    that renews the account leaves it."""
+    env_name = f"{CODEX_TOKEN_PREFIX}{name}"
+    found = [str(_login(name).get("access_token") or ""), environ.get(env_name, "")]
+    bao = openbao_kv.from_env(environ)
+    if bao and not any(token and _ends(token) > now for token in found):
+        with contextlib.suppress(openbao_kv.OpenBaoError):
+            found.append(openbao_kv.read(bao, openbao_kv.codex_creds(environ))[0].get(env_name, ""))
+    return max(filter(None, found), key=_ends, default="")
+
+
+def _routed_session(environ: Mapping[str, str]) -> bool:
+    """Whether this is a session the router started, which holds the token of its own account alone."""
+    own = environ.get(codex_router.TOKEN_ENV)
+    return bool(own) and own in [value for name, value in environ.items() if name.startswith(CODEX_TOKEN_PREFIX)]
+
+
+def _week_left(reading: CodexQuota | None, now: float) -> float | None:
+    return session_bands.left(reading.seven_day.used, reading.seven_day.resets_at, now) if reading else None
+
+
+def filled(
+    environ: Mapping[str, str], run: Callable[..., Any] = subprocess.run, refresh: bool = True
+) -> dict[int, str]:
+    """The slots; the first call moves the accounts that are signed in already into them, most week left first."""
+    if path().exists() or _routed_session(environ) or not codex_router.token_accounts(environ):
+        return read()
+    now, source = time.time(), CodexAccountSource(run, refresh=refresh)
+    pool = source.pool(environ)
+    readings = source.readings(pool, environ, now)
+    left: dict[str, float] = {}
+    for account in pool:
+        reading = readings.get(account.name)
+        if not (reading and reading.expired):
+            week = _week_left(reading, now)
+            left[account.name] = -1.0 if week is None else week
+    if not left:
+        return {}
+    with editing() as slots:
+        if not slots:
+            slots.update(zip(numbers(), sorted(left, key=lambda name: -left[name]), strict=False))
+    return slots
+
+
+def _admit(number: int, name: str, environ: Mapping[str, str], run: Callable[..., Any]) -> None:
+    """Refuse a login the service refuses, and a worker on the account of a live master past the worker line."""
+    from scripts.routing import reservation
+
+    account = CodexAccount(name, f"{CODEX_TOKEN_PREFIX}{name}")
+    reading = codex_router.quotas([account], environ).get(name)
+    if reading and reading.expired:
+        reading = codex_router.probe(account, environ, run)
+        if reading and reading.expired:
+            raise RoutingError(EXPIRED.format(number=number, name=name))
+    if environ.get(reservation.AGENT_NAME) and not reservation.is_master_session(environ):
+        gate = reservation.slot_gate("codex", environ)
+        if gate.closes(name, _week_left(reading, time.time())):
+            raise RoutingError(gate.reason)
+
+
+def start(chosen: str, environ: Mapping[str, str], run: Callable[..., Any] = subprocess.run) -> tuple[str, str]:
+    """The account of a slot and the access token a session on it starts with."""
+    number, now = checked(chosen), time.time()
+    name = filled(environ, run).get(number, "")
+    token = saved(name, environ, now) if name else ""
+    if not token:
+        raise RoutingError(EMPTY.format(number=number))
+    if _ends(token) <= now:
+        raise RoutingError(EXPIRED.format(number=number, name=name))
+    _admit(number, name, {**environ, f"{CODEX_TOKEN_PREFIX}{name}": token}, run)
+    if _ends(token) - now < WARN_S:
+        ends = ENDS.format(number=number, name=name, ends=_date(token))
+        print(f"agentihooks codex: warning: {ends}", file=sys.stderr)
+    return name, token
 
 
 def take(args: list[str]) -> tuple[str | None, list[str]]:
@@ -51,128 +196,109 @@ def take(args: list[str]) -> tuple[str | None, list[str]]:
     return chosen, kept
 
 
-def read() -> dict[str, int]:
-    try:
-        names: object = json.loads(path().read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError) as exc:
-        raise RoutingError(UNREADABLE.format(path=path(), why=exc)) from exc
-    listed = cast("list[object]", names) if isinstance(names, list) else [None]
-    if not all(isinstance(name, str) for name in listed):
-        raise RoutingError(UNREADABLE.format(path=path(), why="not a list of names"))
-    return {str(name): at for at, name in enumerate(listed, 1)}
-
-
-def number(names: Iterable[str]) -> dict[str, int]:
-    """Give each name that has no number the next free one."""
-    path().parent.mkdir(parents=True, exist_ok=True)
-    with path().with_suffix(".lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        listed = list(read())
-        fresh = [name for name in dict.fromkeys(names) if name not in listed]
-        if fresh:
-            aicode_tokens.atomic_write(path(), json.dumps([*listed, *fresh]).encode(), 0o600)
-        return read()
-
-
-def _routed_session(environ: Mapping[str, str]) -> bool:
-    """Whether this is a session the router started, which holds the token of its own account alone."""
-    own = environ.get(TOKEN_ENV)
-    return bool(own) and own in [value for name, value in environ.items() if name.startswith(CODEX_TOKEN_PREFIX)]
-
-
-def _numbered(pool: Iterable[CodexAccount], readings: Mapping[str, CodexQuota | None], now: float) -> dict[str, int]:
-    """Every number, after each account of the pool whose login is not expired got one, most week left first."""
-    left: dict[str, float] = {}
-    for account in pool:
-        reading = readings.get(account.name)
-        if account.is_token and not (reading and reading.expired):
-            week = session_bands.left(reading.seven_day.used, reading.seven_day.resets_at, now) if reading else None
-            left[account.name] = -1.0 if week is None else week
-    names = sorted(left, key=lambda name: -left[name])
-    numbers = read()
-    return numbers if all(name in numbers for name in names) else number(names)
-
-
-def assign(
-    environ: Mapping[str, str], run: Callable[..., Any] = subprocess.run, refresh: bool = True
-) -> dict[str, int]:
-    """Every number, after each account with a valid login and no number got one."""
-    numbers = read()
-    if _routed_session(environ) or all(account.name in numbers for account in token_accounts(environ)):
-        return numbers
-    source = CodexAccountSource(run, refresh=refresh)
-    fresh = [account for account in source.pool(environ) if account.name not in numbers]
-    now = time.time()
-    return _numbered(fresh, source.readings(fresh, environ, now), now) if fresh else numbers
-
-
-def shown(
-    pool: Iterable[CodexAccount], readings: Mapping[str, CodexQuota | None], environ: Mapping[str, str], now: float
-) -> dict[str, int]:
-    """The numbers for a table that has read its accounts already; none when the file cannot be read or written."""
-    try:
-        return read() if _routed_session(environ) else _numbered(pool, readings, now)
-    except (OSError, RoutingError):
-        return {}
-
-
-def _refusal(name: str, environ: Mapping[str, str]) -> str:
-    """Why the login of an account cannot start a session, with the command that renews it; empty when it can."""
-    reason = refusal(CodexAccount(name, f"{CODEX_TOKEN_PREFIX}{name}"), environ)
-    login = LOGIN.format(name=name)
-    return reason if not reason or login in reason else f"{reason}; run {login}"
-
-
-def account(chosen: str, environ: Mapping[str, str], run: Callable[..., Any] = subprocess.run) -> str:
-    """The name of the account a slot stands for; refuses a number nobody has and a login that cannot start."""
-    found = {str(at): name for name, at in read().items()}
-    if chosen not in found:
-        found = {str(at): name for name, at in assign(environ, run).items()}
-    if not found:
-        raise RoutingError(NOBODY)
-    if chosen not in found:
-        slots = ", ".join(f"{at} {name}" for at, name in found.items())
-        raise RoutingError(NO_ACCOUNT.format(chosen=chosen, slots=slots))
-    name = found[chosen]
-    reason = _refusal(name, environ)
-    if reason:
-        raise RoutingError(f"slot {chosen} is {name}: {reason}")
-    return name
-
-
 def routed(
-    args: list[str], route: str, environ: Mapping[str, str], run: Callable[..., Any] = subprocess.run
-) -> tuple[str, list[str]]:
-    """The route of a launch, the account of its slot when it names one, and its arguments without the slot."""
+    args: list[str], route: str, environ: dict[str, str], run: Callable[..., Any] = subprocess.run
+) -> tuple[str, list[str], dict[str, str]]:
+    """The route, arguments and environment of a launch, with those of its slot when it names one."""
     chosen, kept = take(args)
     if chosen is None:
-        return route, kept
+        return route, kept, environ
     if route:
         raise RoutingError(BOTH)
-    return account(chosen, environ, run), kept
+    name, token = start(chosen, environ, run)
+    return f"{codex_router.SLOT_ROUTE}{name}", kept, {**environ, f"{CODEX_TOKEN_PREFIX}{name}": token}
 
 
-def signed_in(name: str, token: str, environ: Mapping[str, str]) -> int:
-    """The number of the account a login just stored; the accounts that were there before it are numbered with it."""
-    assign({**environ, f"{CODEX_TOKEN_PREFIX}{name}": token}, refresh=False)
-    return number([name])[name]
+def _owner(tokens: Mapping[str, Any]) -> tuple[str, str]:
+    """The ChatGPT account id and the email a login belongs to, each empty when it names none."""
+    access, identity = _claims(str(tokens.get("access_token") or "")), _claims(str(tokens.get("id_token") or ""))
+    account_id = cast("Callable[..., str]", codex_router._chatgpt_account_id)  # pyright: ignore[reportPrivateUsage]
+    profile = access.get(codex_router.OPENAI_PROFILE_CLAIM) or identity
+    return account_id(access), str(profile.get("email") or "").lower()
 
 
-def main(args: list[str], environ: Mapping[str, str], run: Callable[..., Any] = subprocess.run) -> int:
-    ArgumentParser(
-        prog="agentihooks codex slots", description="The number of each Codex account, for agentihooks codex --slot N."
-    ).parse_args(args)
-    try:
-        numbers = assign(environ, run)
-    except RoutingError as exc:
-        print(f"agentihooks codex slots: {exc}", file=sys.stderr)
-        return 3
-    if not numbers:
-        print(f"agentihooks codex slots: {NOBODY}", file=sys.stderr)
-        return 1
-    width = max(map(len, numbers))
-    for name, at in numbers.items():
-        print(f"{at:>2}  {name:<{width}}  {_refusal(name, environ)}".rstrip())
+def _same(one: tuple[str, str], other: tuple[str, str]) -> bool | None:
+    """Whether two logins belong to one account; None when one of them does not say."""
+    if not (one[0] and other[0]):
+        return None
+    return one[0] == other[0] and (not (one[1] and other[1]) or one[1] == other[1])
+
+
+def _kept(name: str, environ: Mapping[str, str]) -> Mapping[str, Any]:
+    return _login(name) or {"access_token": environ.get(f"{CODEX_TOKEN_PREFIX}{name}", "")}
+
+
+def settle(slug: str, number: int | None, tokens: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[str, int]:
+    """Where a finished sign in belongs: the account name it is kept under and its slot, 0 when all are taken. A slot
+    never changes its account, so a sign in for another one is refused."""
+    signed = _owner(tokens)
+    with editing() as slots:
+        owned = {at: _same(signed, _owner(_kept(name, environ))) for at, name in slots.items()}
+        held = next((at for at, name in slots.items() if owned[at] or name == slug), 0)
+        if number is None:
+            place = held or next((at for at in numbers() if at not in slots), 0)
+            return (slots.setdefault(place, slug) if place else slug), place
+        if number in slots:
+            if owned[number] is False:
+                raise RoutingError(OTHER.format(number=number, name=slots[number]))
+            return slots[number], number
+        if held:
+            raise RoutingError(ELSEWHERE.format(number=held, name=slots[held]))
+        if not signed[1]:
+            raise RoutingError(NO_EMAIL)
+        slots[number] = aicode_tokens.slug(signed[1])
+        return slots[number], number
+
+
+def _used(name: str, sessions: Mapping[str, int]) -> str:
+    count = sessions.get(name, 0)
+    if not count:
+        return FREE
+    registry = cast("Callable[[], dict[str, dict[str, Any]]]", codex_router._registry)()  # pyright: ignore[reportPrivateUsage]
+    live = [info for info in registry.values() if info.get("account") == name and info.get("status") != "closed"]
+    who = ", ".join(sorted({str(info["name"]) for info in live if info.get("name")}))
+    return f"in use by {count} session{'s' if count > 1 else ''}{f' ({who})' if who else ''}"
+
+
+def listing(environ: Mapping[str, str], run: Callable[..., Any] = subprocess.run) -> int:
+    slots, now, sessions = filled(environ, run), time.time(), codex_sessions_by_account()
+    tokens = {name: token for name in slots.values() if (token := saved(name, environ, now))}
+    active = {**environ, **{f"{CODEX_TOKEN_PREFIX}{name}": token for name, token in tokens.items()}}
+    pool = [CodexAccount(name, f"{CODEX_TOKEN_PREFIX}{name}") for name in tokens]
+    readings = codex_router.fresh_quotas(pool, active, now, run)
+    for number in sorted({*numbers(), *slots}):
+        name = slots.get(number)
+        if name is None:
+            print(f"slot {number}: empty")
+            continue
+        token = tokens.get(name, "")
+        week = _week_left(readings.get(name), now)
+        left = codex_login.UNKNOWN if week is None else f"{week:.0f}% left"
+        ends = f"{'ended' if _ends(token) <= now else 'ends'} {_date(token)}" if token else "no login"
+        plan = (_claims(token).get(codex_router.OPENAI_AUTH_CLAIM) or {}).get("chatgpt_plan_type")
+        print(
+            f"slot {number}: {name}, plan {plan or codex_login.UNKNOWN}, week {left}, {ends}, {_used(name, sessions)}"
+        )
     return 0
+
+
+def remove(number: int) -> int:
+    checked(str(number))
+    with editing() as slots:
+        name = slots.pop(number, None)
+        if name is None:
+            raise RoutingError(EMPTY.format(number=number))
+        used = _used(name, codex_sessions_by_account())
+        if used != FREE:
+            raise RoutingError(IN_USE.format(number=number, name=name, used=used))
+    print(REMOVED.format(number=number, name=name))
+    return 0
+
+
+def forget(names: Iterable[str]) -> None:
+    """Empty the slots of accounts that were logged out."""
+    gone = set(names)
+    if not gone.isdisjoint(read().values()):
+        with editing() as slots:
+            for number in [number for number, name in slots.items() if name in gone]:
+                print(f"Codex slot {number} is empty: {slots.pop(number)} was logged out")

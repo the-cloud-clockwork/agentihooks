@@ -577,15 +577,16 @@ Launch Codex on one of the `AH_CX_TOKEN_<slug>` accounts, with every other
 argument passed through.
 
 ```bash
-agentihooks codex                    # the account the router picks
+agentihooks codex                    # the account the router picks by quota
 agentihooks codex --route work       # AH_CX_TOKEN_work
-agentihooks codex --slot 2           # the account with number 2, never passed on to Codex
-agentihooks codex slots              # number and name of every account, and which login to renew
+agentihooks codex --slot 2           # only the login saved in Codex slot 2, whatever quota it has left
+agentihooks codex login --slot 2     # sign in to slot 2
+agentihooks codex login --list       # account, plan, week left, end date and who uses each slot
+agentihooks codex login --remove 2   # empty a free slot
 ```
 
-An unknown number or an expired login refuses with its reason and starts
-nothing. `--slot` and `--route` together refuse. How an account gets its number
-is in [Codex account numbers](account-login.md#codex-account-numbers).
+`--slot` never reaches Codex, and `--slot` with `--route` refuses. See
+[Codex login slots](account-login.md#codex-login-slots).
 
 ## `agentup`
 
@@ -594,10 +595,10 @@ file, so it replaces an older function of the same name above it.
 
 ```bash
 agentup                         # agentihooks claude --route claude-ai --slot 1
-agentup --slot 2 -r             # the same on claude ai login slot 2, resuming
-agentup --codex                 # agentihooks codex, on the account the router picks
+agentup --slot 2 -r             # Claude on claude ai login slot 2, resuming
+agentup --codex                 # agentihooks codex --slot 1
 agentup --codex --slot 2 -r     # agentihooks codex --slot 2 resume
-agentup --help                  # both, in five lines
+agentup --help                  # both on one screen
 ```
 
 `--codex` may stand anywhere before `--`. With it, `-r` and `--resume`, with or
@@ -1484,8 +1485,6 @@ agentihooks balance --current    # which account this session runs on
 agentihooks balance --refresh    # ignore the 60-second quota cache
 agentihooks balance --fable      # include the Fable weekly quota
 ```
-
-A Codex account shows its number as `slot=N` behind its name.
 
 `SESSIONS` counts live interactive Claude processes per account from `/proc`;
 sessions on no account are listed under the table as `unrouted`.
