@@ -20,6 +20,7 @@ from scripts.swarm import (
     outage,
     profile_choice,
     prompt,
+    seat_classes,
     spawn_counts,
 )
 from scripts.swarm.execution import relaunched_at
@@ -84,8 +85,10 @@ def blocker(
     worktree: str,
     exists: Callable[[str], bool] = os.path.isdir,
     has_quota: Any = account_quota,
+    on_login: bool = False,
 ) -> str:
-    """Why the agent cannot reopen its own conversation; empty when it can."""
+    """Why the agent cannot reopen its own conversation; empty when it can. A seat of a class ``on_login`` asks the
+    stored claude ai logins and not the pool account of the same name."""
     if not agent.conversation_id:
         return "no conversation id"
     if not worktree:
@@ -98,6 +101,8 @@ def blocker(
 
     if slave_login.shares(agent.lane, agent.harness):
         return slave_login.blocker(agent.account)
+    if on_login:
+        return seat_classes.blocker(seat_classes.SLOTS)
     if agent.account and has_quota(agent.harness, agent.account) is False:
         return f"account {agent.account} out of quota"
     return ""
@@ -187,7 +192,9 @@ def _attempt(
         transfers.attach(store, slug, agent)
     from scripts.swarm import slave_login
 
-    why = blocker(agent, worktree, has_quota=context.has_quota) or slave_login.apart(store, slug, agent)
+    on_login = seat_classes.class_on_login(store, slug, agent)
+    why = blocker(agent, worktree, has_quota=context.has_quota, on_login=on_login)
+    why = why or slave_login.apart(store, slug, agent)
     why = why or front_hold(store, slug, agent, context.at)
     placed = None
     if not why:

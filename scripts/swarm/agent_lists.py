@@ -10,7 +10,8 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 from scripts.storage.errors import BadValue, LoginMalformed, StoreRefused
-from scripts.swarm.store import MASTER, SLAVE, AgentRecord, SwarmError, Unreachable
+from scripts.swarm import seat_classes
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmError, Unreachable
 
 BROKEN = (SwarmError, StoreRefused, BadValue, KeyError, ValueError, TypeError, AttributeError)
 WHOLE_STORE = (Unreachable, LoginMalformed)
@@ -71,7 +72,7 @@ def unlisted(redis: Any, hive: str, found: Listed, full: int) -> int:
     if report is None:
         count, used = full if found.unread or not readable else 0, f"all {full} places"
     else:
-        count = _unclaimed(report, found.agents)
+        count = _unclaimed(report, found.agents, on_logins(RedisStore(redis), found))
         used = f"the {count} processes beside the listed agents"
     for slug, error in {**found.unread, **(found.kept if count else {})}.items():
         say(slug, hive, f"{used} of hive {hive}", error)
@@ -124,7 +125,26 @@ def _checked(report: Any) -> dict[str, Any]:
     return slots
 
 
-def _unclaimed(report: dict[str, Any], agents: list[AgentRecord]) -> int:
+def on_logins(store: RedisStore, found: Listed) -> set[str]:
+    """The executions of the listed workers on a claude ai login. One whose settings cannot be read is none."""
+    executions: set[str] = set()
+    for slug, agents in found.rows.items():
+        try:
+            executions |= {agent.execution_id for agent in agents if seat_classes.class_on_login(store, slug, agent)}
+        except BROKEN as exc:
+            if isinstance(exc, WHOLE_STORE):
+                raise
+    return executions
+
+
+def seats_apart(report: dict[str, Any], slot: str, seated: set[str], classed: set[str]) -> int:
+    """The processes of ``slot`` that belong to masters and slaves: those reported on a login, without the ones of
+    ``classed`` workers, and never fewer than the ``seated`` executions."""
+    ran = set(report.get("_executions", {}).get(slot, []))
+    return max(report.get(f"interactive:{slot}", 0) - len(ran & classed), len(ran & seated))
+
+
+def _unclaimed(report: dict[str, Any], agents: list[AgentRecord], classed: set[str]) -> int:
     """The processes of a hive's sessions report that belong to no listed agent and to no interactive session."""
     executions: dict[str, list[str]] = report.get("_executions", {})
     seated = {agent.execution_id for agent in agents if agent.lane in (MASTER, SLAVE)}
@@ -134,8 +154,7 @@ def _unclaimed(report: dict[str, Any], agents: list[AgentRecord]) -> int:
         if slot == "_executions" or slot.startswith("interactive:"):
             continue
         ran = set(executions.get(slot, []))
-        apart = max(report.get(f"interactive:{slot}", 0), len(ran & seated))
-        count += max(0, processes - apart - len(ran & workers))
+        count += max(0, processes - seats_apart(report, slot, seated, classed) - len(ran & workers))
     return count
 
 

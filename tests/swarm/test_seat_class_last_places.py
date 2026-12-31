@@ -9,12 +9,16 @@ import pytest
 
 from scripts import master_claude_login as login
 from scripts.handoff import transfers
-from scripts.hive import login_screens
+from scripts.hive import launch, login_screens
 from scripts.routing import login_clock_holders as holders
-from scripts.swarm import idle, naming, revoked_seats, seat_classes
+from scripts.swarm import agent_lists, idle, naming, resume, revoked_seats, seat_classes
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.tick import SpawnError
 from scripts.swarm_v2.runtime.base import SpawnRequest, Status
 from scripts.tick.steps.agents import _reap  # pyright: ignore[reportPrivateUsage]
+from tests.hive.test_controller_launch import setup as setup
+from tests.hive.test_placement_role_census import _report, _start  # pyright: ignore[reportPrivateUsage]
+from tests.hive.test_placement_role_census import census as census
 from tests.swarm.test_master_stall import START, SlugLedger
 from tests.swarm.test_tick import FakeRuntime
 from tests.swarm.test_tick import store as store
@@ -116,6 +120,57 @@ def test_a_class_seat_on_a_refused_login_is_freed_with_the_handoff_of_its_task(s
     assert row["next"] == "Answer the operator's words quoted under Stopped at before anything else."
     assert "Continue task expert-20" in row["handoff"] and "> go on\n> ## now" in row["handoff"]
     assert "workspace:expert-20/progress" in row["handoff"] and "inbox:expert" not in row["handoff"]
+
+
+@pytest.mark.feature("seat-class-last-places")
+@pytest.mark.parametrize("asked", ["on-a-login", "on-the-pool"])
+@pytest.mark.parametrize("room", [True, False])
+def test_a_dead_class_seat_reopens_by_the_quota_of_the_route_it_ran_on(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, asked: str, room: bool
+) -> None:
+    on_login = asked == "on-a-login"
+    agent = replace(_seat(store, ROW, "interactive" if on_login else "subscription", "claude"), conversation_id="c1")
+    monkeypatch.setattr(login, "logins", lambda: {2: "second", 3: "third"})
+    monkeypatch.setattr(login, "drained", lambda account, now: on_login and not room)
+    runtime = Mock()
+    runtime.resume.side_effect = SpawnError("reached")
+    monkeypatch.setattr("os.path.isdir", lambda path: True)
+    context = resume.RestoreContext(runtime, NOW, "ledger", lambda *_: room if not on_login else not room)
+    outcome = resume._attempt(store, "sw", agent, "/wt", context, _restored(store, agent))  # pyright: ignore[reportPrivateUsage]
+    refused = seat_classes.NO_ROOM if on_login else "account third out of quota"
+    assert outcome.reason == ("resume failed to start: reached" if room else refused)
+
+
+def _restored(store: RedisStore, agent: AgentRecord) -> dict[str, Any]:
+    return transfers.record(store, "sw", agent, "restore", "", NOW)
+
+
+def _expert(census: Any, route: str) -> AgentRecord:
+    census.store.update(census.config.slug, classes={"expert": {"login": "slots"}})
+    agent = _start(census, "expert", 20)
+    census.store.put_agent(census.config.slug, replace(agent, route_kind=route))
+    return agent
+
+
+@pytest.mark.feature("seat-class-last-places")
+@pytest.mark.parametrize("route", ["master-login", "interactive"])
+@pytest.mark.parametrize(("masters", "strangers"), [(0, 1), (1, 1), (1, 0), (0, 0)])
+def test_an_expert_on_a_login_is_no_master_in_the_count_of_its_hive(
+    census: Any, route: str, masters: int, strangers: int
+) -> None:
+    seated = [_start(census, "master", index + 1) for index in range(masters)]
+    ran = [agent.execution_id for agent in [*seated, _expert(census, route)]]
+    _report(census, len(ran) + strangers, ran, markers=len(ran))
+    assert launch.loaded_hives(census.store)[0]["agents"] == 1 + strangers
+
+
+@pytest.mark.feature("seat-class-last-places")
+def test_a_process_beside_an_expert_on_a_login_is_counted_while_a_list_is_unreadable(census: Any) -> None:
+    expert = _expert(census, "master-login")
+    _report(census, 2, [expert.execution_id], markers=1)
+    slug = census.config.slug
+    listed = agent_lists.Listed({slug: census.store.agents(slug)}, {}, {"torn": "broken"})
+    assert agent_lists.unlisted(census.store.redis, "workstation", listed, 12) == 1
 
 
 def _tick(world: World, lane: str, classes: dict[str, dict[str, str]], **task: Any) -> Any:

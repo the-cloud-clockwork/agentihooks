@@ -105,6 +105,7 @@ def loaded_hives(
     listed = agent_lists.everywhere(store.slugs(), store.agents)
     agents = listed.agents
     seated = {agent.execution_id for agent in agents if agent.lane in (placement.MASTER, SLAVE)}
+    classed = agent_lists.on_logins(store, listed)
     hives, now = registry.hives(store.redis), lease.now_ms(store)
     for hive in hives:
         report, readable = agent_lists.processes(store.redis, hive["id"])
@@ -112,7 +113,7 @@ def loaded_hives(
         executions = counts.get("_executions", {})
         seen = {execution for ids in executions.values() for execution in ids}
         reported = {
-            key: max(0, count - max(counts.get(f"interactive:{key}", 0), len(set(executions.get(key, [])) & seated)))
+            key: max(0, count - agent_lists.seats_apart(counts, key, seated, classed))
             for key, count in counts.items()
             if key != "_executions" and not key.startswith("interactive:")
         }

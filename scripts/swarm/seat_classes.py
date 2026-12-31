@@ -93,15 +93,19 @@ def starts_on_slot(held: Settings) -> bool:
     return slotted(held.login) and held.name != MASTER
 
 
-def on_login(store: Any, slug: str, agent: Any) -> bool:
-    """Whether a running seat sits on a stored claude ai login. A master and a slave always do. Another class does once
-    a hub ordered it there, or once it started there itself, which the bare login of a class on the pool looks like, so
-    only then its settings are read."""
-    if agent.lane in naming.MASTER_KINDS or naming.master_lane(agent.name):
-        return True
-    if agent.harness != "claude" or agent.route_kind not in LOGIN_ROUTES:
+def class_on_login(store: Any, slug: str, agent: Any) -> bool:
+    """Whether a running seat of a class other than the master's and the slave's sits on a stored claude ai login: a hub
+    ordered it there, or it started there itself, which the bare login of a class on the pool looks like, so only then
+    its settings are read."""
+    if agent.lane in naming.MASTER_KINDS or agent.harness != "claude" or agent.route_kind not in LOGIN_ROUTES:
         return False
     return agent.route_kind == HUB_LOGIN or slotted(settings(store.config(slug), agent.lane, agent.profile).login)
+
+
+def on_login(store: Any, slug: str, agent: Any) -> bool:
+    """Whether a running seat sits on a stored claude ai login, as a master and a slave always do."""
+    seated = agent.lane in naming.MASTER_KINDS or naming.master_lane(agent.name)
+    return seated or class_on_login(store, slug, agent)
 
 
 def tied(held: Settings) -> str:
