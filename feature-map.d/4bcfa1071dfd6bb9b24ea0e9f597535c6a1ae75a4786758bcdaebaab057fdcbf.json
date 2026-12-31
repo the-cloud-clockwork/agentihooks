@@ -9,6 +9,10 @@
   "semgrep_rule": "feature-fleet-reinstall-sweep",
   "live_check": ["python", "-m", "scripts.feature_checks.install_profiles"],
   "tests": [
+    "tests/lifecycle/test_install_wait_receipt.py::test_real_install_records_each_inner_step_and_releases_measurement_context",
+    "tests/lifecycle/test_install_wait_receipt.py::test_failed_inner_step_is_measured_and_keeps_later_steps_missing",
+    "tests/lifecycle/test_install_wait_receipt.py::test_skipped_install_does_not_invent_inner_step_timings",
+    "tests/lifecycle/test_install_wait_receipt.py::test_inner_measurement_clock_failure_preserves_success_and_missing_steps",
     "tests/swarm/test_install_profiles_check.py::test_install_profiles_once_is_registered_and_passes",
     "tests/swarm/test_install_profiles_check.py::test_install_profiles_check_rejects_lost_behavior",
     "tests/lifecycle/test_install_changes.py::test_non_runtime_pull_moves_checkout_without_install",
