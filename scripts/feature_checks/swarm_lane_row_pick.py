@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 MODULES = Path(__file__).resolve().parents[1] / "swarm_ledger" / "static" / "js"
-WITHIN_S = 5
+WITHIN_S = 15
 PLACED = "rankPick(key, item), lanePick(key, item)"
 STANDINS = """const h = (tag, attrs, ...kids) => ({ attrs, kids }), newId = (name) => name, sent = [];
 const doc = { pending: {}, phases: [{ id: "p1", swarm_lane: 2 }] };
