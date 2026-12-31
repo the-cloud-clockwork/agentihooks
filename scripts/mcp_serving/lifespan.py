@@ -23,6 +23,7 @@ from watchfiles import Change, DefaultFilter
 
 from hooks.context import profile_chain
 from hooks.doctrine import gate, loader
+from hooks.doctrine.index import manifestos
 from hooks.doctrine.layers import Layer
 from hooks.doctrine.schema import Doctrine, Section
 from hooks.mcp import _peer
@@ -184,11 +185,7 @@ def _source_documents(
             roles=roles,
         )
         sections[identifier] = section
-    declared = {
-        name: [document.path.stem]
-        for name, document in index.documents.items()
-        if document.path is not None and document.path.parent.name == "manifestos"
-    }
+    declared = {name: [stem] for name, stem in manifestos(index.documents).items()}
     return documents, sections, {**declared, **{name: list(ids) for name, ids in catalogue.aliases.items()}}
 
 

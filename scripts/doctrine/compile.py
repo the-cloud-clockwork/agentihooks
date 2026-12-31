@@ -184,9 +184,5 @@ def compile(
         triggers,
         discovery,
         _front_door(layers),
-        {
-            name: document.path.stem
-            for name, document in documents.items()
-            if document.path is not None and document.path.parent.name == "manifestos"
-        },
+        index.manifestos(documents),
     )

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -17,7 +16,6 @@ FIXTURES = Path(__file__).with_name("fixtures")
 LAYERS: list[dict[str, Any]] = json.loads((FIXTURES / "master_doctrine.json").read_text())
 EXPECTED: dict[str, list[str]] = json.loads((FIXTURES / "master_addresses.json").read_text())
 ROLES = [("anton-base", "BASE ROLE"), ("master", "MASTER ROLE"), ("brain", ""), ("swarm-brain", "")]
-NUMBERED = re.compile(r"(.+)\.(\d+(?:\.\d+)*)")
 
 
 def named(index: str) -> dict[str, str]:
@@ -91,8 +89,8 @@ def write(root: Path) -> list[Layer]:
     numbers: dict[str, dict[str, str]] = {}
     for row in LAYERS:
         for name, entry in row.get("sections", {}).items():
-            if (owner := entry.get("document")) and (found := NUMBERED.fullmatch(name)):
-                numbers.setdefault(owner, {})[found[2]] = entry["title"]
+            if owner := entry.get("document"):
+                numbers.setdefault(owner, {})[name.removeprefix(f"{owner}.")] = entry["title"]
     for name, parts in numbers.items():
         numbers[name] = dict(sorted(parts.items(), key=lambda part: [*map(int, part[0].split("."))]))
     layers: list[Layer] = []

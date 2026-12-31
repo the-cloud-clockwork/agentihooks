@@ -318,6 +318,9 @@ def test_a_floor_taken_by_heading_stands_word_for_word_and_once(tmp_path: Path) 
     assert kernel.count("Never print a secret.") == 1
     assert "SECURITY DIGEST" not in kernel and "OTHER DIGEST" in kernel
     assert "OTHER\n" not in kernel
+    found = loader.load(layers)
+    checked = gate._compile(found, gate.catalogue(layers), gate._floors(found)[0])  # pyright: ignore[reportPrivateUsage]
+    assert checked.outputs["kernel"] == f"{SECURITY}\n\nOTHER DIGEST"
     row = next(row for row in compiled.rows(compiled.origins(layers, {})) if row.text == SECURITY)
     assert row.file.name == "floors.md"
 
