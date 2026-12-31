@@ -8,6 +8,7 @@ from scripts.events.subjects import stream_name
 
 Record = dict[str, Any]
 TERMINAL = {"done", "settled", "dead", "cancelled", "blocked", "handed_off", "completed", "failed"}
+UNTIMED = "source keeps no valid last change time"
 
 
 def validate_sources(snapshot: Record, swarm: str) -> None:
@@ -233,7 +234,7 @@ def unproven_reason(rows: list[Record], cutoff: int | None) -> str:
         return ""
     changes = [row.get("changed_ms") for row in rows]
     if any(type(value) is not int or value <= 0 for value in changes):
-        return "source keeps no valid last change time"
+        return UNTIMED
     if max(cast(list[int], changes)) >= cutoff:
         return "last change is between source readings"
     return ""
@@ -325,7 +326,10 @@ def compare_snapshots(before: Record, after: Record) -> Record:
             _work_evidence(row, current, after, index), after_cut
         )
         if reason:
-            result["unproven"].append({**row, "reason": reason})
+            entry = {**row, "reason": reason}
+            if row["kind"] == "task":
+                entry["second"] = current and {key: current.get(key) for key in ("state", "owner", "generation")}
+            result["unproven"].append(entry)
         elif row.get("state") not in TERMINAL:
             result[verdict].append(row)
     _compare_starts(before, after, result, cutoffs)
@@ -358,4 +362,9 @@ def summary(result: Record) -> Record:
         **{name: len(rows) for name, rows in result.items()},
         "unproven_reasons": dict(sorted(reasons.items())),
         "lost_rows": [{key: row[key] for key in identity if key in row} for row in result["lost"]],
+        "untimed_rows": [
+            {key: row[key] for key in (*identity, "second") if key in row}
+            for row in result.get("unproven", [])
+            if row["reason"] == UNTIMED
+        ],
     }

@@ -55,4 +55,8 @@ def told() -> bool:
             "spoke-work: last change is between source readings": 1,
         },
         "lost_rows": [lost],
+        "untimed_rows": [
+            {"id": "untimed-one", "kind": "inbox", "swarm": swarm},
+            {"id": "untimed-two", "kind": "inbox", "swarm": swarm},
+        ],
     }

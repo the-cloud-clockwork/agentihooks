@@ -450,13 +450,16 @@ def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Recor
         task = indexed.get(key, {})
         state = "done" if task.get("done") else task.get("state", "claimed")
         fields = {"state": state, "owner": task.get("claimed_by", ""), "generation": task.get("claim_generation", 0)}
-        if state != "done":
-            fields.update(claims.get(key, {}))
+        claim = claims.get(key)
+        if state == "done" or (claim and key in indexed and claim["generation"] <= fields["generation"]):
+            claim = None
+        if claim:
+            fields.update(claim)
         if TIMESTAMPS.get():
             changes = (
                 [milliseconds(task.get("changed_ms", task.get("updated_at", task.get("updated_ms"))))] if task else []
             )
-            if state != "done" and key in claims:
+            if claim:
                 changes.extend((redis.changed_ms(prefix + key), redis.changed_ms(prefix + key + ":generation")))
             fields["changed_ms"] = change_bound(*changes)
         result.append(work("task", swarm, key, fields))
