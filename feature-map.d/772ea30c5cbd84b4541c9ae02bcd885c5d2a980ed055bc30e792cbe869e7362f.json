@@ -118,6 +118,9 @@
     "tests/test_owned_exec_binding.py::test_wrapper_refuses_a_process_ticket_without_a_reserved_command",
     "tests/test_owned_exec_binding.py::test_reserved_wrapper_command_keeps_its_arguments_environment_and_claim_order",
     "tests/test_owned_exec_binding.py::test_reserved_command_binding_keeps_only_an_opaque_digest",
-    "tests/integration/test_failover_owned_registry.py::test_read_only_failover_fixture_keeps_actual_herdr_launch_records_in_its_writable_namespace"
+    "tests/integration/test_failover_owned_registry.py::test_read_only_failover_fixture_keeps_actual_herdr_launch_records_in_its_writable_namespace",
+    "tests/lifecycle/test_owned_http_real.py::test_real_idle_http_observation_distinguishes_stateless_from_missing_session_evidence",
+    "tests/lifecycle/test_owned_http_real.py::test_real_http_connection_remains_protected_with_internal_descriptors",
+    "tests/lifecycle/test_owned_http_real.py::test_real_http_with_an_unreported_unix_listener_keeps_unknown_client_state"
   ]
 }
