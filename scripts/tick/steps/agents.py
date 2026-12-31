@@ -627,8 +627,8 @@ def _free_refused_login(
     found = tick.revoked_seats.refused_login(store, slug, agent, now_ms)
     if found is None:
         return []
-    paired = agent.lane == SLAVE
-    lead = tick.revoked_seats.refused_master(store, slug, agent, now_ms) if paired else agent
+    slave = agent.lane == SLAVE
+    lead = tick.revoked_seats.refused_master(store, slug, agent, now_ms) if slave else agent
     if lead and operator_grace.keeps(store, slug, lead, True, now_ms):
         return [f"holding {agent.name} in its seat, {lead.name} stays: {operator_grace.TALKING}"]
     text, said = tick.revoked_seats.seated_handoff(slug, agent, found), f"master login slot {found['slot']} was refused"
@@ -640,10 +640,10 @@ def _free_refused_login(
     if not tick.retire_watch.retire_unless_gone(store, runtime, agent, homes, now_ms):
         return [f"could not retire {agent.name}, {said}, retrying next tick"]
     tick.transfers.record(store, slug, agent, tick.revoked_seats.REFUSED, text, now_ms)
-    dropped = tick._drop(slug, store, ledger, rows, agent, refund=not paired)
+    dropped = tick._drop(slug, store, ledger, rows, agent, refund=not slave)
     return [
         f"retired {agent.name}: {said}"
-        + (dropped if paired else tick._stop_hive(slug, store, agent, "refused", dropped))
+        + (dropped if slave else tick._stop_hive(slug, store, agent, "refused", dropped))
     ]
 
 

@@ -95,7 +95,7 @@ def spawn(lane, route_kind, seated):
 
 # ok: feature-seat-class-table
 def sessions(store, slug, agents):
-    return [agent for agent in agents if seat_classes.on_login(agent, partial(store.config, slug))]
+    return [agent for agent in agents if seat_classes.on_login(store, slug, agent)]
 
 
 def uncapped(machine, lane):

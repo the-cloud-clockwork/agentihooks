@@ -93,7 +93,7 @@ def starts_on_slot(held: Settings) -> bool:
     return slotted(held.login) and held.name != MASTER
 
 
-def on_login(agent: Any, config: Callable[[], Any]) -> bool:
+def on_login(store: Any, slug: str, agent: Any) -> bool:
     """Whether a running seat sits on a stored claude ai login. A master and a slave always do. Another class does once
     a hub ordered it there, or once it started there itself, which the bare login of a class on the pool looks like, so
     only then its settings are read."""
@@ -101,7 +101,7 @@ def on_login(agent: Any, config: Callable[[], Any]) -> bool:
         return True
     if agent.harness != "claude" or agent.route_kind not in LOGIN_ROUTES:
         return False
-    return agent.route_kind == HUB_LOGIN or slotted(settings(config(), agent.lane, agent.profile).login)
+    return agent.route_kind == HUB_LOGIN or slotted(settings(store.config(slug), agent.lane, agent.profile).login)
 
 
 def tied(held: Settings) -> str:

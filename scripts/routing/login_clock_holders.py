@@ -1,7 +1,6 @@
 import os
 import time
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -57,7 +56,7 @@ def _agents(store: Any, named: dict[int, str], slugs: tuple[str, ...]) -> dict[i
         for agent in store.agents(slug):
             if agent.state in agent_lists.ENDED:
                 continue
-            if not seat_classes.on_login(agent, partial(store.config, slug)):
+            if not seat_classes.on_login(store, slug, agent):
                 continue
             if agent.route_kind != "master-login" and agent.harness != "claude":
                 continue

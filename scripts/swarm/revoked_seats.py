@@ -1,8 +1,6 @@
 """Agents on an account whose token the provider revoked or rejects: no turn can run there, so the tick retires each
 one at once and hands its seat on with a runtime handoff; the successor routes to an open account."""
 
-from functools import partial
-
 from scripts import claude_quota_balancer as balancer
 from scripts.handoff import transfers
 from scripts.inbox.seats import seat_address
@@ -105,8 +103,8 @@ workspace:{task}/proof
 
 def refused_login(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> idle.RefusedLogin | None:
     """What the hive of a seat on a claude ai login says of its refused login, None for any other agent."""
-    on_login = seat_classes.on_login(agent, partial(store.config, slug))
-    return idle.refused_login(store.redis, slug, agent.name, now_ms) if on_login else None
+    held = seat_classes.on_login(store, slug, agent)
+    return idle.refused_login(store.redis, slug, agent.name, now_ms) if held else None
 
 
 def refused_master(store: RedisStore, slug: str, slave: AgentRecord, now_ms: int) -> AgentRecord | None:

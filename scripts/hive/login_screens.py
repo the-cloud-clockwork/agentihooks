@@ -8,7 +8,6 @@ import socket
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
@@ -111,7 +110,7 @@ def sessions(redis: "StoreClient", herdr: Any) -> list[tuple[str, "AgentRecord"]
         (slug, agent)
         for slug in store.slugs()
         for agent in store.agents(slug)
-        if agent.harness == "claude" and seat_classes.on_login(agent, partial(store.config, slug))
+        if agent.harness == "claude" and seat_classes.on_login(store, slug, agent)
     ]
     if not found:
         return []
