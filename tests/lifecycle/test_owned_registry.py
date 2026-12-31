@@ -14,6 +14,7 @@ from hooks.lifecycle import run
 from hooks.lifecycle.liveness import Snapshot
 from scripts import owned_exec, owned_launches, platform_compat
 
+
 @pytest.mark.feature("owned-resource-provenance")
 def test_default_registry_ignores_disposable_configuration_and_private_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
