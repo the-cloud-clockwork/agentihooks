@@ -1,0 +1,23 @@
+{
+  "id": "expert-cap-and-effort-by-variable",
+  "origin": "operator",
+  "operator_words": "i say no more experts in max only xhigh, but honestly i want to also limit the experts to MAX high all these settings should be changed with environment variables AGENTIHOOKS_VAR_X AND BESIDES THAT i want to limit the numer of experts in a swarm with also a var that forbids how many experts we have in a swarm. AGENTIHOOKS_EXPERT_AGENT_CAP=N in my case 2 MAX TO EXPERTS PER SWARM -- AND THEY SHOULD BE AWAKEN TO SOLVE A PARTICUALRY TASK A HARD TASK AND DIE PERIOD",
+  "ordered_at": "2026-12-31",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-expert-cap-and-effort-by-variable",
+  "behaviour": "Expert lineages take one hard mission and end on accepted proof or an inability report, with atomic per swarm admission defaulting to two, environment limited effort defaulting to high and no worker room held for waiting experts.",
+  "seam": "expert_launch.held, expert_lineage.start, expert_seat.run, expert status and expert cannot",
+  "semgrep_rule": "feature-expert-launch-pin",
+  "live_check": ["python", "-m", "scripts.feature_checks.expert_policy"],
+  "tests": [
+    "tests/swarm/test_expert_policy.py::test_stored_effort_is_clamped_across_read_launch_resume_and_child",
+    "tests/swarm/test_expert_policy.py::test_environment_limit_is_the_default_and_allows_its_own_effort",
+    "tests/swarm/test_expert_policy.py::test_invalid_effort_limit_names_the_refusal_and_uses_high",
+    "tests/swarm/test_expert_policy.py::test_third_start_names_both_places_and_writes_nothing",
+    "tests/swarm/test_expert_policy.py::test_two_simultaneous_starts_take_only_one_last_place",
+    "tests/swarm/test_expert_policy.py::test_cap_zero_refuses_every_start",
+    "tests/swarm/test_expert_policy.py::test_proof_completion_frees_a_place_and_never_awaits_another_mission",
+    "tests/swarm/test_expert_policy.py::test_expert_cannot_go_on_ends_lineage_reports_to_master_and_frees_place",
+    "tests/swarm/test_expert_policy.py::test_seats_launch_oldest_only_when_existing_lineages_exceed_new_cap",
+    "tests/swarm/test_expert_policy.py::test_waiting_expert_holds_no_worker_room"
+  ]
+}
