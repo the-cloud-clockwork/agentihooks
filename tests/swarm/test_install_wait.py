@@ -33,7 +33,7 @@ def receipt() -> dict[str, Any]:
 
 def rig(monkeypatch: pytest.MonkeyPatch) -> tuple[RedisStore, Mock]:
     store = RedisStore(StoreDouble())
-    store.create(SwarmConfig(slug="sw", repo="https://github.com/example/project"))
+    store.create(SwarmConfig(slug="sw", repo="https://github.com/example/project", max_eng=1, max_ci=1))
     store.put_agent("sw", AgentRecord(name=NAME, lane="eng", task="t1", seat="eng-1@sw"))
     ledger = Mock()
     monkeypatch.setattr("scripts.swarm.store.connect", lambda: store)
@@ -64,11 +64,13 @@ def end(store: RedisStore) -> list[str]:
     )
 
 
+@pytest.mark.feature("install-ends-task-wait")
 def test_existing_task_and_time_wait_validation_stays_available() -> None:
     assert waits.target_problem("task", "other", "t1", {"other": {"state": "open"}}, None) == ""
     assert waits.on("time", "2026-12-31T01:00Z")["kind"] == "time"
 
 
+@pytest.mark.feature("install-ends-task-wait")
 def test_install_wait_requires_own_task_and_a_full_commit_url() -> None:
     assert waits.on("install", TARGET, task="t1")["task"] == "t1"
     assert waits.target_problem("install", TARGET, "t1", {}, None) == ""
@@ -78,6 +80,7 @@ def test_install_wait_requires_own_task_and_a_full_commit_url() -> None:
         waits.on("install", TARGET)
 
 
+@pytest.mark.feature("install-ends-task-wait")
 def test_matching_install_records_exact_receipt_before_ending_only_its_wait(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -102,6 +105,7 @@ def test_matching_install_records_exact_receipt_before_ending_only_its_wait(
 
 
 @pytest.mark.parametrize("change", ["failed", "no_install", "other_repo", "newer_request", "missing_revision"])
+@pytest.mark.feature("install-ends-task-wait")
 def test_nonmatching_or_unproven_install_keeps_the_wait(
     monkeypatch: pytest.MonkeyPatch,
     change: str,
@@ -126,6 +130,7 @@ def test_nonmatching_or_unproven_install_keeps_the_wait(
     ledger.comment_beside.assert_not_called()
 
 
+@pytest.mark.feature("install-ends-task-wait")
 def test_an_unrelated_commit_never_ends_the_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import install_wait
 
@@ -137,6 +142,7 @@ def test_an_unrelated_commit_never_ends_the_wait(monkeypatch: pytest.MonkeyPatch
     ledger.comment_beside.assert_not_called()
 
 
+@pytest.mark.feature("install-ends-task-wait")
 def test_task_receipt_failure_leaves_the_wait_unresolved(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import install_wait
 
@@ -149,6 +155,7 @@ def test_task_receipt_failure_leaves_the_wait_unresolved(monkeypatch: pytest.Mon
     assert idle.wait(store.redis, "sw", NAME) is not None
 
 
+@pytest.mark.feature("install-ends-task-wait")
 def test_receipt_for_a_replaced_wait_never_resolves_the_replacement(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import install_wait
 
