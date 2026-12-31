@@ -145,19 +145,23 @@ def test_real_idle_http_server_is_told_idle_beside_an_ended_process_nobody_reape
 @contextmanager
 def hidden_process() -> Generator[None]:
     script = (
-        "import ctypes, sys\n"
+        "import ctypes, time\n"
         "assert ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) == 0\n"
         "print('hidden', flush=True)\n"
-        "sys.stdin.read()\n"
+        "time.sleep(120)\n"
     )
-    with subprocess.Popen([sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
-        assert child.stdout is not None
-        assert child.stdout.readline() == b"hidden\n"
-        process = Path("/proc") / str(child.pid)
-        with pytest.raises(PermissionError):
-            os.listdir(process / "fd")
-        assert refused_process(process).endswith("same user")
-        yield
+    with subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE) as child:
+        try:
+            assert child.stdout is not None
+            assert child.stdout.readline() == b"hidden\n"
+            process = Path("/proc") / str(child.pid)
+            with pytest.raises(PermissionError):
+                os.listdir(process / "fd")
+            assert refused_process(process).endswith("same user")
+            yield
+            assert child.poll() is None
+        finally:
+            child.kill()
 
 
 @pytest.mark.feature("owned-resource-provenance")
