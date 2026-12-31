@@ -17,6 +17,7 @@ import re
 import stat
 from collections.abc import Mapping, MutableMapping
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from scripts.swarm import brain_binding
@@ -165,6 +166,13 @@ def apply(environ: MutableMapping[str, str]) -> dict | None:
     return receipt
 
 
+def _receipt(text: str) -> dict[str, Any]:
+    doc = json.loads(text)
+    if not isinstance(doc, dict) or "status" not in doc or not isinstance(doc.get("generation", 0), int):
+        raise ValueError("the text is no brain receipt")
+    return doc
+
+
 def remember(environ: Mapping[str, str], session: str) -> str | None:
     """Persist this session's receipt and say whether it is fresh, unchanged, invalidated by a route change or stale.
 
@@ -174,15 +182,15 @@ def remember(environ: Mapping[str, str], session: str) -> str | None:
     raw = environ.get(RECEIPT)
     if not raw or not _SESSION.fullmatch(session):
         return None
-    receipt = json.loads(raw)
+    receipt = _receipt(raw)
     found = store(environ) / "sessions" / f"{session}.json"
     try:
-        previous = json.loads(found.read_text(encoding="utf-8"))
+        previous = _receipt(found.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         previous = None
     if previous == receipt:
         return SAME
-    if previous and receipt["status"] == ROUTED and receipt["generation"] < previous.get("generation", 0):
+    if previous and receipt["status"] == ROUTED and receipt.get("generation", 0) < previous.get("generation", 0):
         return STALE
     found.parent.mkdir(parents=True, exist_ok=True)
     found.write_text(json.dumps(receipt, sort_keys=True), encoding="utf-8")
