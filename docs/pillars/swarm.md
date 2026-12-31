@@ -2159,7 +2159,7 @@ The operator or a live master sets the `long-wait` gate with `agentihooks swarm 
 
 1. adds a waiting task in the slave lane, which no worker claims, and hangs the agent's task on it;
 2. asks the agent once, by inbox, to finish any other work the task has, then to push its branch and run `park` with its handoff, or `handoff --reason exit` when the task records no branch. The agent keeps its place until that document arrives;
-3. closes the waiting task when the wait ends, so a successor starts from the document. An agent that never handed off goes on with its task, and a wait it declares after the ask takes the place of the first.
+3. closes the waiting task when the wait ends, so a successor starts from the document. A wait on an install, `wait --on install <full-commit-url>`, ends with the first hourly install of the workstation that holds the commit, also when its agent parked and left; the install writes its measured times on the task. An agent that never handed off goes on with its task, and a wait it declares after the ask takes the place of the first.
 
 In log only mode each long wait writes one `observe` row to the gate log of the machine that ran the tick instead, and the same row stays in the swarm's store (`long-waits-logged`) for 7 days. The rows of one pass are stored in one write; when the store refuses it, the next pass logs those waits again. Nothing else changes.
 
@@ -5887,7 +5887,7 @@ Every GitHub request the machine is charged for is one row of `~/.agentihooks/gi
 
 #### A checked wait ends the turn
 
-A checked wait (`--on checks|merge|reply|task|intent`) that the command accepts prints one JSON line with a `next` field:
+A checked wait (`--on checks|merge|reply|task|intent|lab|time|install`) that the command accepts prints one JSON line with a `next` field:
 
 ```bash
 agentihooks swarm my-swarm wait --on checks https://github.com/<owner>/<repo>/pull/<number>

@@ -16,7 +16,7 @@ from typing import Any
 from scripts.gates import Who, modes, quiet
 from scripts.gates import log as gate_log
 from scripts.inbox import record_step
-from scripts.swarm import agent_reads, done_gate, hash_pages, hold_expiry, idle, waits
+from scripts.swarm import agent_reads, done_gate, hash_pages, hold_expiry, idle, install_wait, waits
 from scripts.swarm.store import AgentRecord
 
 MINUTE_MS = 60_000
@@ -133,7 +133,7 @@ def run(work: Pass) -> list[str]:
             start, reason = _long(work, stored[agent.name], wait)
             if not reason:
                 if raw := opened.get(agent.task):
-                    _follow(work, agent.task, json.loads(raw), wait)
+                    _follow(work, agent, json.loads(raw), wait)
                 continue
             kept[agent.name] = start
             if mode == "enforce":
@@ -227,7 +227,7 @@ def _hand_over(work: Pass, agent: AgentRecord, wait: dict[str, Any], reason: str
     if rows.get(waiting, {}).get("state") == "done":
         return []
     if record["asked"]:
-        return _follow(work, agent.task, record, wait)
+        return _follow(work, agent, record, wait)
     _save(work, agent.task, record)
     row = rows[agent.task]
     if waiting not in rows:
@@ -249,16 +249,29 @@ def _hand_over(work: Pass, agent: AgentRecord, wait: dict[str, Any], reason: str
     return [f"hung task {agent.task} on {waiting} and asked {agent.name} for its handoff: {reason}"]
 
 
-def _follow(work: Pass, task: str, record: dict[str, Any], wait: dict[str, Any]) -> list[str]:
+def _follow(work: Pass, agent: AgentRecord, record: dict[str, Any], wait: dict[str, Any]) -> list[str]:
     """Hold the waiting task for the wait its agent declared last, when it declared another after it was asked."""
     if (_thing(record), record["until"]) != (_thing(wait), wait["until"]):
-        _save(work, task, {**record, "on": wait.get("on"), "until": wait["until"]})
+        _save(work, agent.task, {**record, **_held(agent, wait)})
     return []
 
 
 def _record(agent: AgentRecord, wait: dict[str, Any]) -> dict[str, Any]:
     waiting = f"{agent.task[:47]}-wait-{int(wait['at']) // 1000}"
-    return {"waiting": waiting, "on": wait.get("on"), "until": wait["until"], "asked": False}
+    return {"waiting": waiting, "asked": False, **_held(agent, wait)}
+
+
+def _held(agent: AgentRecord, wait: dict[str, Any]) -> dict[str, Any]:
+    """What the waiting task is held for: the thing, its end at the latest, and the agent with its whole wait, which
+    name the receipt of an install."""
+    return {"on": wait.get("on"), "until": wait["until"], "by": agent.name, "held": wait}
+
+
+def parked(store: Any, slug: str, task: str, name: str, held: dict[str, Any]) -> bool:
+    """Whether ``task`` hangs on the wait ``held`` that ``name`` declared, though that agent may be gone."""
+    raw = store.redis.hget(store.key(slug, OPEN), task)
+    record: dict[str, Any] = json.loads(raw) if raw else {}
+    return (record.get("by"), record.get("held")) == (name, held)
 
 
 def _save(work: Pass, task: str, record: dict[str, Any]) -> None:
@@ -324,4 +337,6 @@ def _ended(work: Pass, record: dict[str, Any]) -> str:
         return "its time passed"
     if not record["on"]:
         return ""
+    if record["on"]["kind"] == "install":
+        return install_wait.resolution(work.store.redis, work.slug, record.get("by", ""), record.get("held", {}))
     return waits.resolution(record["on"], reads.rows, reads.inbox, reads.github, reads.reread, False, reads.verdicts)

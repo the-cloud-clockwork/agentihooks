@@ -82,6 +82,7 @@ empty.
 - A lab check run on your pull request, by its check run url: `agentihooks swarm <slug> wait --on lab <url>`.
 - A reply to an inbox item: `agentihooks swarm <slug> wait --on reply <id>`.
 - Another task: `agentihooks swarm <slug> wait --on task <id>`.
+- The next hourly install on the operator's workstation that holds your commit: `agentihooks swarm <slug> wait --on install <full-commit-url>`. The install writes its start, end and measured steps on your task, so ask nobody to read them.
 - A time, at most a day away: `agentihooks swarm <slug> wait --on time 2026-12-27T08:15Z`.
 - A pipeline or rollout, at most an hour: `agentihooks swarm <slug> wait 20 --reason "<what>"`.
 
