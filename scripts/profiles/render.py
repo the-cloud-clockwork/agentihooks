@@ -1216,11 +1216,11 @@ def _held_seats(target: str, key: str) -> list[str]:
     return [seat for seat, home in held if home is not None and (home / target).is_dir()] or [key]
 
 
-def _codex_options(seat: str) -> dict[str, bool]:
-    """What the launch of a Codex home asked for beside its profile, read from the home, so a renewal keeps it."""
+def _codex_options(seat: str) -> tuple[bool, bool]:
+    """Whether the launch of a Codex home isolated it and pushed to it, read from the home, so a renewal keeps both."""
     home = homes.current(rendered_root(), seat)
     kept = (_read_json(home / "codex" / STAMP) if home is not None else None) or {}
-    return {name: True for name in ("isolate", "push") if kept.get(name)}
+    return bool(kept.get("isolate")), bool(kept.get("push"))
 
 
 def rerender(target: str, skip: Sequence[str] = ()) -> list[str]:
@@ -1247,10 +1247,10 @@ def rerender(target: str, skip: Sequence[str] = ()) -> list[str]:
             for seat in _held_seats(target, key):
                 if seat in skip:
                     continue
-                options = _codex_options(seat) if target == "codex" else {}
+                isolate, push = _codex_options(seat)
                 try:
                     with _as_seated(seat):
-                        built = render(target, name, force=force, overlays=overlays, **options)
+                        built = render(target, name, force=force, overlays=overlays, isolate=isolate, push=push)
                 except ValueError as exc:
                     print(f"{_i._DIM}[--] Profile home {seat} kept as it was: {exc}{_i._RESET}")
                     continue
