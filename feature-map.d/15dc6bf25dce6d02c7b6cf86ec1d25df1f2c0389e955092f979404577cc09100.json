@@ -6,6 +6,8 @@
   "seam": "scripts.hub.runner.HubRunner.run_once with the inbox-wake reactor, observed through InboxStore messages and the hub log",
   "tests": [
     "tests/hub/test_hive_mail_relay.py::test_a_burst_of_hive_mail_is_relayed_side_by_side_and_each_arrives_once",
+    "tests/hub/test_hive_mail_relay.py::test_a_wake_outlasts_the_write_conflicts_of_all_wakes_beside_it",
+    "tests/hub/test_hive_mail_relay.py::test_mail_whose_hive_copy_stayed_open_has_arrived_once_and_the_next_look_ends_the_copy",
     "tests/hub/test_hive_mail_relay.py::test_the_hub_says_how_long_a_wake_waited_and_what_it_cost",
     "tests/hub/test_runner.py::test_a_batch_served_side_by_side_keeps_the_events_of_one_entity_in_order",
     "tests/hub/test_runner.py::test_a_failed_event_served_side_by_side_is_redelivered_and_the_others_are_handled",

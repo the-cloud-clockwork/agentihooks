@@ -10,10 +10,11 @@ import pytest
 from scripts.events.envelope import Envelope
 from scripts.events.subjects import subject
 from scripts.hive import auth, scope
+from scripts.hub.inbox_wake import SIDE_BY_SIDE
 from scripts.hub.registry import Registry
 from scripts.hub.runner import HubRunner
 from scripts.inbox import relay
-from scripts.inbox.store import Contended, Gone, InboxError, InboxStore, Item
+from scripts.inbox.store import Contended, Gone, InboxError, InboxStore, Item, Moved
 from scripts.swarm.store_faults import Changed, StoreGone
 from tests.hub.test_inbox_wake import rig as rig
 
@@ -206,6 +207,47 @@ def test_a_burst_of_hive_mail_is_relayed_side_by_side_and_each_arrives_once(
     assert sorted(overlapped) == ids
     assert sorted(item.id for item in mail.rig.inbox.open_items("eng-2@sw")) == ids
     assert [len(mail.rig.inbox.history(item_id)) for item_id in ids] == [1] * len(ids)
+
+
+def conflicts(monkeypatch: pytest.MonkeyPatch, lost: int) -> None:
+    reading = InboxStore.last_pending
+    left = lost
+
+    def last_pending(self: InboxStore, pipe: Any, item: Item) -> bool:
+        nonlocal left
+        if self.world == "hive" and left:
+            left -= 1
+            raise Changed("another message of the address left its pending list")
+        return reading(self, pipe, item)
+
+    monkeypatch.setattr(InboxStore, "last_pending", last_pending)
+
+
+@pytest.mark.feature("hub-relays-burst-side-by-side")
+def test_a_wake_outlasts_the_write_conflicts_of_all_wakes_beside_it(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conflicts(monkeypatch, SIDE_BY_SIDE - 1)
+    observe(mail, "arrival")
+    assert mail.source.get(mail.item.id).reason == relay.RELAYED
+    assert len(mail.rig.inbox.history(mail.item.id)) == 1
+
+
+@pytest.mark.feature("hub-relays-burst-side-by-side")
+def test_mail_whose_hive_copy_stayed_open_has_arrived_once_and_the_next_look_ends_the_copy(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as contended:
+        conflicts(contended, 1000)
+        with pytest.raises(Moved):
+            observe(mail, "arrival")
+    assert mail.source.get(mail.item.id).state == "pending"
+    assert [item.id for item in mail.rig.inbox.open_items("eng-2@sw")] == [mail.item.id]
+    observe(mail, "arrival")
+    observe(mail, "outbox")
+    assert mail.source.get(mail.item.id).reason == relay.RELAYED
+    assert [item.id for item in mail.rig.inbox.open_items("eng-2@sw")] == [mail.item.id]
+    assert len(mail.rig.inbox.history(mail.item.id)) == 1
 
 
 @pytest.mark.feature("hub-relays-burst-side-by-side")
