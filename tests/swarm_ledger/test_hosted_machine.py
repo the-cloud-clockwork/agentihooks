@@ -120,7 +120,9 @@ def test_install_retires_only_hosted_ledger_containers_and_preserves_data(
     else:
         assert not stopgap.exists()
         removals = [call.args[0] for call in run.call_args_list if "rm" in call.args[0]]
-        assert removals == [["docker", "container", "rm", "--force", "one", "two", "three", "four", "seven", "eight"]]
+        assert removals == [
+            ["docker", "container", "rm", "--force", "one", "two", "three", "four", "five", "six", "seven", "eight"]
+        ]
         assert all("--volumes" not in call.args[0] and "-v" not in call.args[0] for call in run.call_args_list)
 
 

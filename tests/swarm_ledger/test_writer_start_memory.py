@@ -13,7 +13,7 @@ import pytest
 from scripts.swarm_ledger import warm_writer
 from scripts.swarm_ledger.new_ledger import build_doc
 from scripts.swarm_ledger.repository import host_entries
-from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
+from scripts.swarm_ledger.repository.sqlite import DATABASE, SQLiteLedgerRepository
 
 
 def document() -> dict[str, Any]:
@@ -63,7 +63,7 @@ def resident() -> int:
 @pytest.mark.feature("ledger-writer-start-memory")
 def test_saved_writer_memory_names_the_retained_roots(tmp_path: Path) -> None:
     copies = host_entries.Copies(tmp_path / "entries", "memory-replay")
-    database = tmp_path / "ledger.sqlite3"
+    database = tmp_path / DATABASE
     repository = SQLiteLedgerRepository(database)
     repository.copies = copies
     for index in range(4):
@@ -73,6 +73,8 @@ def test_saved_writer_memory_names_the_retained_roots(tmp_path: Path) -> None:
     gc.collect()
     saved = sum(file.stat().st_size for file in copies.held.iterdir() if file.is_file())
     assert saved > 0
+    with repository.snapshot() as snapshot:
+        assert snapshot is not None and len(snapshot.slugs()) == 4
     reports: list[dict[str, Any]] = []
     tracemalloc.start()
     try:
@@ -97,6 +99,7 @@ def test_saved_writer_memory_names_the_retained_roots(tmp_path: Path) -> None:
             seen: set[int] = set()
             for name in ("state", "fragments", "writer", "views"):
                 roots[name] = sum(reachable(getattr(entry, name), seen) for entry in repository._cache.values())
+            del seen
             report["entry_roots_bytes"] = roots
             reports.append(report)
             tracemalloc.reset_peak()
