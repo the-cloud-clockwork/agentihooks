@@ -23,6 +23,7 @@ def policy(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("saved", ["xhigh", "max", "high"])
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
 def test_stored_effort_is_clamped_across_read_launch_resume_and_child(store: RedisStore, saved: str) -> None:
     lineage = started(store, effort="high")
     key = store.key("sw", expert_lineage.LINEAGES)
@@ -38,6 +39,7 @@ def test_stored_effort_is_clamped_across_read_launch_resume_and_child(store: Red
 
 
 @pytest.mark.parametrize("limit", ["medium", "high", "xhigh"])
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
 def test_environment_limit_is_the_default_and_allows_its_own_effort(
     monkeypatch: pytest.MonkeyPatch, limit: str
 ) -> None:
@@ -48,6 +50,7 @@ def test_environment_limit_is_the_default_and_allows_its_own_effort(
 
 
 @pytest.mark.parametrize("invalid", ["max", "unknown"])
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
 def test_invalid_effort_limit_names_the_refusal_and_uses_high(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], invalid: str
 ) -> None:
@@ -57,6 +60,7 @@ def test_invalid_effort_limit_names_the_refusal_and_uses_high(
     assert "AGENTIHOOKS_EXPERT_EFFORT_MAX" in refused and invalid in refused and "high" in refused
 
 
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
 def test_third_start_names_both_places_and_writes_nothing(store: RedisStore) -> None:
     first, second = started(store, effort="high"), started(store, effort="high")
     seated(store, EXPERT, first.id)
@@ -67,6 +71,7 @@ def test_third_start_names_both_places_and_writes_nothing(store: RedisStore) -> 
     assert store.redis.get(store.key("sw", expert_lineage.SEQUENCE)) == "2"
 
 
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
 def test_two_simultaneous_starts_take_only_one_last_place(store: RedisStore) -> None:
     started(store, effort="high")
 
@@ -82,6 +87,7 @@ def test_two_simultaneous_starts_take_only_one_last_place(store: RedisStore) -> 
     assert len(expert_lineage.running(store, "sw")) == 2
 
 
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
 def test_cap_zero_refuses_every_start(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_EXPERT_AGENT_CAP", "0")
     with pytest.raises(SwarmError, match="0"):
@@ -89,6 +95,7 @@ def test_cap_zero_refuses_every_start(store: RedisStore, monkeypatch: pytest.Mon
     assert expert_lineage.running(store, "sw") == []
 
 
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
 def test_proof_completion_frees_a_place_and_never_awaits_another_mission(store: RedisStore) -> None:
     first = started(store, effort="high")
     started(store, effort="high")
@@ -97,6 +104,7 @@ def test_proof_completion_frees_a_place_and_never_awaits_another_mission(store: 
     assert not expert_lineage.runs(store, "sw", first.id)
 
 
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
 def test_expert_cannot_go_on_ends_lineage_reports_to_master_and_frees_place(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -113,6 +121,7 @@ def test_expert_cannot_go_on_ends_lineage_reports_to_master_and_frees_place(
     assert started(store, effort="high").id == "expert-3"
 
 
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
 def test_seats_launch_oldest_only_when_existing_lineages_exceed_new_cap(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -125,6 +134,7 @@ def test_seats_launch_oldest_only_when_existing_lineages_exceed_new_cap(
     assert launched == [rows[1].id, rows[2].id]
 
 
+@pytest.mark.feature("expert-cap-and-effort-by-variable")
 def test_waiting_expert_holds_no_worker_room() -> None:
     waiting = seat_priority.Wait(seat_priority.Request("sw/expert-1", "expert"), 1, "no account")
     room = seat_priority.Room("hive:one", 1, 0, waits=(waiting,))
