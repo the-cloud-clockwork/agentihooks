@@ -135,15 +135,17 @@ def _check_event(entry: dict[str, object]) -> None:
         pass
 
 
-def _sha(*paths: Path) -> str:
+def _fingerprint(*paths: Path) -> dict[str, str]:
     digest = hashlib.sha256()
     for path in paths:
         digest.update(str(path).encode())
         digest.update(path.read_bytes())
+    manifest_digest = digest.hexdigest()
+    tool_digest = hashlib.sha256()
+    interpreter_digest = hashlib.sha256()
     search_path = dependency_environment.environment().get("PATH", "")
     deps = declared(list(paths))
     commands = {argv[0] for dep in deps for argv in (dep.check, dep.install) if argv}
-    commands.add(sys.executable)
     files: set[str] = set()
     for dep in deps:
         for arg in (*dep.check[1:], *dep.install[1:]):
@@ -154,7 +156,7 @@ def _sha(*paths: Path) -> str:
                     files.add(arg)
             except OSError:
                 continue
-    for command in sorted(commands | files):
+    for command in sorted(commands | files | {sys.executable}):
         resolved = command if command in files else shutil.which(command, path=search_path)
         identity: tuple[object, ...] = (command, resolved)
         if resolved:
@@ -164,20 +166,57 @@ def _sha(*paths: Path) -> str:
                 identity += (str(path), stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_mode)
             except OSError:
                 identity += ("unreadable",)
-        digest.update(repr(identity).encode())
-    return digest.hexdigest()
+        encoded = repr(identity).encode()
+        digest.update(encoded)
+        if command in commands or command in files:
+            tool_digest.update(encoded)
+        if command == sys.executable:
+            interpreter_digest.update(encoded)
+    return {
+        "digest": digest.hexdigest(),
+        "manifest": manifest_digest,
+        "tools": tool_digest.hexdigest(),
+        "interpreter": interpreter_digest.hexdigest(),
+    }
+
+
+def _sha(*paths: Path) -> str:
+    return _fingerprint(*paths)["digest"]
+
+
+def _cache_state(fingerprint: dict[str, str]) -> tuple[dict[str, Any], str]:
+    try:
+        stamp = json.loads(_stamp().read_text())
+    except FileNotFoundError:
+        return {}, "missing"
+    except (OSError, ValueError, TypeError):
+        return {}, "invalid"
+    if not isinstance(stamp, dict):
+        return {}, "invalid"
+    failed = stamp.get("failed")
+    if not isinstance(failed, list) or not all(isinstance(item, str) for item in failed):
+        return stamp, "invalid"
+    if os.environ.get("AGENTIHOOKS_HIVE_ID") and stamp.get("hostname") != socket.gethostname():
+        return stamp, "hostname"
+    if stamp.get("manifest_sha") != fingerprint["digest"]:
+        previous = stamp.get("inputs")
+        if isinstance(previous, dict):
+            for component in ("manifest", "interpreter", "tools"):
+                if previous.get(component) != fingerprint[component]:
+                    return stamp, component
+        return stamp, "inputs"
+    try:
+        age = time.time() - stamp.get("ok_at", 0)
+        if age < 0:
+            return stamp, "clock"
+        return stamp, "fresh" if 0 <= age < STAMP_TTL_SECONDS else "expired"
+    except (ValueError, TypeError):
+        return stamp, "invalid"
 
 
 def stamp_fresh(*paths: Path) -> bool:
     try:
-        stamp = json.loads(_stamp().read_text())
-        return (
-            isinstance(stamp.get("failed"), list)
-            and all(isinstance(item, str) for item in stamp["failed"])
-            and (not os.environ.get("AGENTIHOOKS_HIVE_ID") or stamp.get("hostname") == socket.gethostname())
-            and stamp.get("manifest_sha") == _sha(*paths)
-            and 0 <= time.time() - stamp.get("ok_at", 0) < STAMP_TTL_SECONDS
-        )
+        return _cache_state(_fingerprint(*paths))[1] == "fresh"
     except (OSError, ValueError, TypeError, AttributeError):
         return False
 
@@ -318,7 +357,9 @@ def ensure(*, quiet: bool = False, force: bool = False) -> int:
     repair()
     refresh_codex_wrapper("deps")
     missing_system = [
-        dep for dep in _checked(install=True, quiet=quiet, force=force) if dep.kind == "system" and dep.required
+        dep
+        for dep in _checked(install=True, quiet=quiet, force=force, caller="ensure")
+        if dep.kind == "system" and dep.required
     ]
     for dep in missing_system:
         print(
@@ -329,19 +370,37 @@ def ensure(*, quiet: bool = False, force: bool = False) -> int:
     return EXIT_MISSING_SYSTEM if missing_system else 0
 
 
-def _checked(*, install: bool = False, quiet: bool = True, force: bool = False) -> list[Dep]:
+def _checked(*, install: bool = False, quiet: bool = True, force: bool = False, caller: str = "checked") -> list[Dep]:
     paths = manifest_paths()
     if not paths:
         return []
     with _lock():
         deps = declared(paths)
-        fresh = not force and stamp_fresh(*paths)
-        stamp: dict[str, Any] = json.loads(_stamp().read_text()) if fresh else {}
-        failed: set[str] = set(stamp.get("failed", []))
+        fingerprint = _fingerprint(*paths)
+        inputs = {key: value for key, value in fingerprint.items() if key != "digest"}
+        stamp, reason = _cache_state(fingerprint)
+        fresh = not force and reason == "fresh"
+        failed: set[str] = set(stamp.get("failed", [])) if fresh else set()
         now = time.time()
+        observation: dict[str, object] = {
+            "run_id": f"{os.getpid()}:{time.monotonic_ns()}",
+            "pid": os.getpid(),
+            "caller": caller,
+            "force": force,
+            "started_at": now,
+            "digest_before": stamp.get("manifest_sha"),
+            "digest_after": fingerprint["digest"],
+            "inputs": inputs,
+            "reason": "forced" if force else reason,
+        }
         if fresh and (not failed or now - stamp.get("retry_at", stamp["ok_at"]) < FAILED_RETRY_SECONDS):
+            _check_event({**observation, "event": "reuse", "failed": sorted(failed)})
             return [dep for dep in deps if dep.id in failed]
         selected = [dep for dep in deps if dep.id in failed] if fresh else deps
+        observation["run"] = "retry" if fresh else "full"
+        if fresh:
+            observation["reason"] = "retry"
+        _check_event({**observation, "event": "start", "ts": now})
         if install:
             install_declared(quiet=quiet)
         for dep in selected:
@@ -353,12 +412,24 @@ def _checked(*, install: bool = False, quiet: bool = True, force: bool = False) 
                 ok, exit_code, stderr_tail = _fix(dep)
                 if not ok:
                     _report_failure(dep, action, exit_code, stderr_tail, quiet=quiet)
+            _check_event(
+                {
+                    "event": "dependency",
+                    "run_id": observation["run_id"],
+                    "pid": os.getpid(),
+                    "id": dep.id,
+                    "present": dep.present,
+                    "satisfied": ok,
+                }
+            )
             if ok:
                 failed.discard(dep.id)
             else:
                 failed.add(dep.id)
+        fingerprint = _fingerprint(*paths)
         record = {
-            "manifest_sha": _sha(*paths),
+            "manifest_sha": fingerprint["digest"],
+            "inputs": {key: value for key, value in fingerprint.items() if key != "digest"},
             "ok_at": stamp["ok_at"] if fresh else now,
             "retry_at": time.time(),
             "failed": sorted(failed),
@@ -367,7 +438,16 @@ def _checked(*, install: bool = False, quiet: bool = True, force: bool = False) 
         temporary = _stamp().with_suffix(".pending")
         temporary.write_text(json.dumps(record))
         temporary.replace(_stamp())
-        _check_event({"run": "retry" if fresh else "full", "checked": len(selected), "failed": sorted(failed)})
+        _check_event(
+            {
+                **observation,
+                "event": "finish",
+                "digest_after": fingerprint["digest"],
+                "inputs_after": record["inputs"],
+                "checked": len(selected),
+                "failed": sorted(failed),
+            }
+        )
         return [dep for dep in deps if dep.id in failed]
 
 
