@@ -89,7 +89,10 @@ def test_the_github_drill_runs_the_automation_proof() -> None:
 
 
 @pytest.mark.feature("automation-only-failover")
-def test_the_registry_selectors_move_one_front_door_to_automation(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("automation_cap", [32, 0])
+def test_the_registry_selectors_move_one_front_door_to_automation(
+    monkeypatch: pytest.MonkeyPatch, automation_cap: int
+) -> None:
     import importlib
     import time
     from pathlib import Path
@@ -115,8 +118,13 @@ def test_the_registry_selectors_move_one_front_door_to_automation(monkeypatch: p
     for host in ("worker-one", "worker-two", "automation"):
         monkeypatch.setattr(fixture.socket, "gethostname", lambda host=host: host)
         fixture.beat(store.redis)
+    registry.update(store.redis, "automation", [f"max-agents={automation_cap}"])
     registry.beat(store.redis, "workstation", {"heartbeat_at": int(time.time() * 1000) - 4000})
     record = fixture.prove(store, config)
     record["isolation"] = evidence()["isolation"]
     assert validate(record)["automation"] == "passed"
     assert [row["selected"] for row in record["stages"]] == [["automation"]] * len(STAGES)
+    assert all(
+        next(hive for hive in row["candidates"] if hive["id"] == "automation")["cap"] == automation_cap
+        for row in record["stages"]
+    )
