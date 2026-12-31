@@ -111,12 +111,25 @@ def test_a_member_refused_the_login_records_learns_the_true_holders(fleet: Fleet
 
 
 @pytest.mark.feature("member-learns-login-holders")
-def test_a_machine_only_the_hub_can_name_protects_every_slot_until_it_beats(fleet: Fleet, bus: Any) -> None:
+@pytest.mark.parametrize("own", [False, True])
+@pytest.mark.parametrize(
+    ("old", "member", "hive"),
+    [(True, False, False), (False, True, False), (True, True, False), (False, False, True), (True, False, True)],
+)
+def test_a_silent_member_or_hive_protects_every_slot_and_an_old_host_name_none(
+    fleet: Fleet, bus: Any, monkeypatch: pytest.MonkeyPatch, own: bool, old: bool, member: bool, hive: bool
+) -> None:
     served(bus, fleet)
-    fleet.hub.hset(machine.MACHINES, "ssh://silent:22", "silent")
-    assert holders.snapshot().protected == dict.fromkeys((1, 2), "machine inventory unreadable")
-    fleet.beat("silent")
-    assert set(holders.snapshot().protected) == {2}
+    if own:
+        monkeypatch.delenv("AGENTIHOOKS_HIVE_URL")
+        monkeypatch.setattr(holders.swarm_store, "connect", lambda environ: fleet.store(fleet.hub))
+    if old:
+        fleet.hub.hset(machine.MACHINES, "ssh://old:22", "old")
+    if member:
+        auth.mint(fleet.hub, "silent")
+    if hive:
+        registry.beat(fleet.hub, "stopped", {"heartbeat_at": 1, "slots": []})
+    assert set(holders.snapshot().protected) == ({1, 2} if member or hive else {2})
 
 
 def silent(bus: Any, fleet: Fleet) -> None:
@@ -185,7 +198,7 @@ def test_a_signed_member_login_gets_the_holders_and_still_no_login_record(
 
 @pytest.mark.feature("member-learns-login-holders")
 def test_an_older_hub_is_named_as_the_reason_every_slot_is_protected(fleet: Fleet, bus: Any) -> None:
-    refusal = {"ok": False, "error": "unknown slot operation 'recorded_machines'"}
+    refusal = {"ok": False, "error": "unknown slot operation 'owned_machines'"}
     answering(json.dumps(refusal).encode())(bus, fleet)
     reasons = holders.snapshot().protected
     assert set(reasons) == {1, 2}
@@ -213,8 +226,8 @@ def test_a_member_without_master_rights_signs_nothing_in(
 @pytest.mark.feature("member-learns-login-holders")
 def test_the_fresh_check_fails_once_a_member_reads_the_records_itself(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks.registered import member_learns_login_holders
-    from scripts.hive import recorded_machines
+    from scripts.hive import owned_machines
 
     assert member_learns_login_holders.check()
-    monkeypatch.setattr(recorded_machines, "names", recorded_machines.machine.recorded)
+    monkeypatch.setattr(owned_machines, "names", machine.owned)
     assert not member_learns_login_holders.check()

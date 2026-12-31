@@ -178,7 +178,7 @@ def test_a_failure_without_a_message_is_named_by_its_type(hub, monkeypatch):
 
 
 @pytest.mark.feature("member-learns-login-holders")
-def test_the_hub_names_the_recorded_machines_and_nothing_else_of_the_login_records():
+def test_the_hub_names_the_machines_with_a_record_and_nothing_else_of_the_login_records():
     from types import SimpleNamespace
 
     from scripts.hive import auth, machine
@@ -186,14 +186,12 @@ def test_the_hub_names_the_recorded_machines_and_nothing_else_of_the_login_recor
 
     redis, bus = StoreDouble(), open_bus(BusConfig(scoped=True))
     minted = auth.mint(redis, "automation")
-    redis.hset(machine.MACHINES, "ssh://silent:22", "silent")
+    redis.hset(machine.MACHINES, "ssh://old:22", "old")
     slots.serve(bus, admitter=SimpleNamespace(store=SimpleNamespace(redis=redis)))
     try:
         ask = account_slots.asker(bus, "rig", minted["id"])
-        names = ask({"op": "recorded_machines", "hive": minted["id"]})
-        assert names == sorted(names) and {"automation", "silent"} <= set(names)
-        assert not any(secret in json.dumps(names) for secret in (minted["ledger_credential"], "ssh://"))
+        assert ask({"op": "owned_machines", "hive": minted["id"]}) == ["automation"]
         with pytest.raises(account_slots.Unavailable, match="names hive 'another'"):
-            ask({"op": "recorded_machines", "hive": "another"})
+            ask({"op": "owned_machines", "hive": "another"})
     finally:
         bus.close()

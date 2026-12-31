@@ -6,7 +6,7 @@
   "seam": "scripts.routing.login_clock_holders.snapshot; scripts.hive.recorded_machines.names; scripts.hub.slots.handle; scripts.routing.login_clock_state.alone; scripts.hive.daemon.beat",
   "tests": [
     "tests/routing/test_login_clock_member.py::test_a_member_refused_the_login_records_learns_the_true_holders",
-    "tests/routing/test_login_clock_member.py::test_a_machine_only_the_hub_can_name_protects_every_slot_until_it_beats",
+    "tests/routing/test_login_clock_member.py::test_a_silent_member_or_hive_protects_every_slot_and_an_old_host_name_none",
     "tests/routing/test_login_clock_member.py::test_a_hub_that_names_no_machine_protects_every_slot",
     "tests/routing/test_login_clock_member.py::test_a_machine_that_is_no_member_reads_the_records_itself",
     "tests/routing/test_login_clock_member.py::test_a_signed_member_login_gets_the_holders_and_still_no_login_record",
@@ -15,6 +15,6 @@
     "tests/routing/test_login_clock_member.py::test_a_member_without_master_rights_signs_nothing_in",
     "tests/routing/test_login_clock_member.py::test_the_fresh_check_fails_once_a_member_reads_the_records_itself",
     "tests/hive/test_master_login_advertisement.py::test_a_beat_observes_the_holders_once_for_all_its_logins",
-    "tests/hub/test_slots.py::test_the_hub_names_the_recorded_machines_and_nothing_else_of_the_login_records"
+    "tests/hub/test_slots.py::test_the_hub_names_the_machines_with_a_record_and_nothing_else_of_the_login_records"
   ]
 }
