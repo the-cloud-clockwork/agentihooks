@@ -306,10 +306,10 @@ def test_channel_reconciliation_is_separate_for_connectors_and_reaches_new_subsc
     monkeypatch.setattr(cli, "connected", lambda _operation: store)
     monkeypatch.setattr(channel_send, "receivers", lambda _channel, _sender: (readers, ()))
     blocks = [(Block("feed", channel="brain"), "feed")]
-    channels.reconcile("one", "/home", blocks)
-    channels.reconcile("two", "/home", blocks)
+    channels.reconcile("one", "/home", "start", blocks)
+    channels.reconcile("two", "/home", "start", blocks)
     readers.append("second")
-    channels.reconcile("one", "/home", blocks)
+    channels.reconcile("one", "/home", "start", blocks)
     assert [item.text for item in store.mailbox("first")] == ["feed", "feed"]
     assert [item.text for item in store.mailbox("second")] == ["feed"]
 

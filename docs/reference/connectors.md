@@ -147,10 +147,12 @@ A `Block` with no `channel` is text for the session itself. It goes before the b
 drops text; with the severity `alert` or `critical` it goes with the alerts.
 
 A `Block` with a `channel` goes to the inbox of every live session on this host that listens to that channel, and is not
-told to the session that asked. A listener gets the same text once, and the new one when it changes. The next answer
-without a block for that channel, at any event, withdraws the text and tells the listeners so: return the block at every
-event as long as it holds. With nobody listening nothing is sent and the hooks log says so. To send one message
-yourself, use `agentihooks channel publish`.
+told to the session that asked. A listener gets the same text once, and the new one when it changes. Each event, `start`,
+`prompt` or `refresh`, keeps its own text for a channel until the same event answers again, in any session of the home: an
+answer without a block for that channel then withdraws it and tells the listeners so. The empty answer of another event
+changes nothing. To withdraw at once, at any event, answer with a block that names the channel and has an empty text: it
+ends what every event of the connector gave for that channel. With nobody listening nothing is sent and the hooks log
+says so. To send one message yourself, use `agentihooks channel publish`.
 
 ## Host rules
 
