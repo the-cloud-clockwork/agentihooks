@@ -14,6 +14,7 @@ import pytest
 from hooks.context import master_coding
 from hooks.context.session_cron_guard import refusal
 from hooks.hook_manager import BlockAction
+from scripts.quick import root_cron
 from scripts.scheduler import commands
 from tests.quick import live_swarm
 
@@ -309,8 +310,53 @@ def test_a_quick_swarm_seat_is_refused_with_the_seat_cron_that_reaches_it(
     for tool_name, tool_input in calls:
         with pytest.raises(BlockAction) as refused:
             pre_tool_use("claude", tool_name, tool_input)
-        assert str(refused.value) == QUICK_REFUSAL.format(seat=address)
+        assert str(refused.value) == (MASTER_REFUSAL if address == live_swarm.MASTER else WORKER_REFUSAL)
     assert commands.target_slot("seat", address).record()["kind"] == "quick"
+
+
+ROOT_CALL = {"cron": "*/30 * * * *", "prompt": root_cron.PROMPT}
+WORKER_REFUSAL = QUICK_REFUSAL.format(seat=live_swarm.WORKER)
+MASTER_REFUSAL = (
+    f"{QUICK_REFUSAL.format(seat=live_swarm.MASTER)} The one recurring session cron a quick swarm master sets is its "
+    f"Session Root Cron: {root_cron.CALL}"
+)
+
+
+@pytest.mark.feature("session-cron-block")
+def test_the_master_of_a_quick_swarm_passes_with_its_session_root_cron_word_for_word(
+    pre_tool_use: Callable[[str, str, dict[str, Any]], None], monkeypatch: pytest.MonkeyPatch, quick_folder: Path
+) -> None:
+    _sit(monkeypatch, quick_folder, live_swarm.MASTER)
+    pre_tool_use("claude", "CronCreate", ROOT_CALL)
+    pre_tool_use("claude", "CronCreate", {**ROOT_CALL, "recurring": True})
+    near = ({"cron": "*/5 * * * *"}, {"prompt": f"{root_cron.PROMPT} And more."}, {"prompt": "Session Root Cron"})
+    for changed in near:
+        with pytest.raises(BlockAction) as refused:
+            pre_tool_use("claude", "CronCreate", {**ROOT_CALL, **changed})
+        assert str(refused.value) == MASTER_REFUSAL
+
+
+@pytest.mark.feature("session-cron-block")
+def test_a_quick_worker_and_a_swarm_seat_are_refused_the_session_root_cron(
+    pre_tool_use: Callable[[str, str, dict[str, Any]], None], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with pytest.raises(BlockAction) as refused:
+        pre_tool_use("claude", "CronCreate", ROOT_CALL)
+    assert str(refused.value) == REFUSAL
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
+    folder = tmp_path / "quick"
+    live_swarm.up(folder, os.environ)
+    monkeypatch.setenv("HERDR_PANE_ID", live_swarm.MASTER_PANE)
+    with pytest.raises(BlockAction) as refused:
+        pre_tool_use("claude", "CronCreate", ROOT_CALL)
+    assert str(refused.value) == REFUSAL
+    for name in WORKER:
+        monkeypatch.delenv(name)
+    monkeypatch.delenv("HERDR_PANE_ID")
+    _sit(monkeypatch, folder, live_swarm.WORKER)
+    with pytest.raises(BlockAction) as refused:
+        pre_tool_use("claude", "CronCreate", ROOT_CALL)
+    assert str(refused.value) == WORKER_REFUSAL
 
 
 @pytest.mark.feature("session-cron-block")
