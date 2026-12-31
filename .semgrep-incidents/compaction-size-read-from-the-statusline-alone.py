@@ -1,5 +1,6 @@
 from hooks import config
 from hooks.context import context_usage
+from hooks.context.context_usage import used_tokens
 from hooks.targets import current_target
 
 
@@ -26,3 +27,8 @@ def the_edge_from_either_harness(session: str) -> bool:
     # ok: compaction-size-read-from-the-statusline-alone
     used, limit = size(session)
     return (used or 0) >= limit - 50_000
+
+
+def the_size_after_from_the_name_alone(session: str) -> int | None:
+    # ruleid: compaction-size-read-from-the-statusline-alone
+    return used_tokens(session)

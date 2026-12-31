@@ -13,7 +13,9 @@ rules:
         - /hooks/context/compaction_gate.py
         - compaction-size-read-from-the-statusline-alone.py
     patterns:
-      - pattern: context_usage.used_tokens(...)
+      - pattern-either:
+          - pattern: context_usage.used_tokens(...)
+          - pattern: used_tokens(...)
       - pattern-not-inside: |
           def size(...):
               ...

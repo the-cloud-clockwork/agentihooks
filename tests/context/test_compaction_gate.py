@@ -457,7 +457,7 @@ def codex(monkeypatch: pytest.MonkeyPatch, found: CodexContext | None) -> list[s
 
 @pytest.mark.parametrize(
     ("window", "below", "above", "limit"),
-    [(828_400, 549_000, 551_000, 600), (400_000, 309_000, 311_000, 360)],
+    [(828_400, 549_000, 551_000, 600), (400_000, 327_000, 330_000, 378)],
     ids=["a window above the limit", "a window below the limit"],
 )
 @pytest.mark.feature("compaction-handoff")
@@ -495,6 +495,7 @@ def test_the_json_of_a_codex_session_holds_its_context_size_and_the_limit_of_its
     codex(monkeypatch, CodexContext(used=445_000, window=500_000))
     compaction_handoff.start(event(tmp_path, source="startup"))
     compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+    codex(monkeypatch, CodexContext(used=44_010, window=500_000))
     compaction_handoff.start(event(tmp_path, source="compact"))
     codex(monkeypatch, CodexContext(used=40_000, window=500_000))
     assert compaction_gate.check("Bash", PUSH, SESSION)
@@ -509,7 +510,7 @@ def test_the_json_of_a_codex_session_holds_its_context_size_and_the_limit_of_its
         445_000,
         40_000,
     )
-    assert (doc["numbers"]["context_tokens"], doc["numbers"]["compact_at"]) == (445_000, 450_000)
+    assert (doc["numbers"]["context_tokens"], doc["numbers"]["compact_at"]) == (44_010, 473_684)
 
 
 @pytest.mark.feature("compaction-handoff")
@@ -520,4 +521,6 @@ def test_a_claude_session_never_reads_a_codex_record(tmp_path: Path, monkeypatch
 
     assert compaction_gate.check("Bash", PUSH, SESSION) is None
     compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+    compaction_handoff.start(event(tmp_path, source="compact"))
+    assert compaction_gate.check("Bash", BRIEF, SESSION) is None
     assert asked == []
