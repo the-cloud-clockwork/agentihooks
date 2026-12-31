@@ -1,10 +1,12 @@
 import asyncio
 import json
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -156,6 +158,70 @@ async def test_many_requests_after_one_change_tell_each_client_once_without_sess
             write_home(home, {"rule/one": "ONE", "rule/new": "NEWER"})
             assert await refresh(instance)
             assert await told(first, second, later) == [6, 6, 3]
+
+
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.feature("mcp-list-change-once-without-sessions")
+async def test_ten_open_clients_that_list_again_fall_quiet_after_a_restart_and_a_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, known: bool
+) -> None:
+    import fastmcp
+    from fastmcp.server.middleware import Middleware
+
+    from scripts.mcp_serving import lifespan
+    from scripts.mcp_serving.watch import refresh
+
+    async def another() -> str:
+        return uuid4().hex
+
+    monkeypatch.setattr(fastmcp.settings, "stateless_http", True)
+    if not known:
+        monkeypatch.setattr(lifespan, "calling_client", another)
+    home = write_home(tmp_path / "home", {"rule/one": "ONE"})
+    instance = server()
+    asked: Counter[str] = Counter()
+
+    class Count(Middleware):
+        async def on_request(self, context: Any, call_next: Any) -> Any:
+            asked[context.method] += 1
+            return await call_next(context)
+
+    instance.add_middleware(Count())
+    clients: list[Any] = []
+    relisting: set[asyncio.Task[Any]] = set()
+
+    def listing(position: int) -> Any:
+        async def hear(message: Any) -> None:
+            kind = getattr(message, "method", "").split("/")[1:2]
+            if kind and kind[0] in ("tools", "prompts", "resources"):
+                relisting.add(asyncio.create_task(getattr(clients[position], f"list_{kind[0]}")()))
+
+        return hear
+
+    async with AsyncExitStack() as running:
+        for position in range(10):
+            sent = {_session.header("AGENTIHOOKS_AGENT_NAME"): f"client-{position}"}
+            opened = caller(instance, home, sent=sent, mode="legacy", message_handler=listing(position))
+            clients.append(await running.enter_async_context(opened))
+        state = lifespan.changes(instance)
+        state.dirty.clear()
+        state.seen.clear()
+        write_home(home, {"rule/one": "ONE", "rule/new": "NEW"})
+        assert await refresh(instance)
+        asked.clear()
+        for client in clients:
+            await client.list_tools()
+        await asyncio.sleep(1)
+        settled = Counter(asked)
+        await asyncio.sleep(1)
+        later = asked - settled
+        print(f"known={known} settled={dict(settled)} next second={dict(later)}")
+        for task in relisting:
+            task.cancel()
+        await asyncio.gather(*relisting, return_exceptions=True)
+    assert bool(later) is not known
+    if known:
+        assert settled == {"tools/list": 20, "prompts/list": 10, "resources/list": 10}
 
 
 @pytest.mark.parametrize("contract", ["paths", "poll_delay_ms", "rust_timeout"])

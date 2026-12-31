@@ -91,7 +91,7 @@ async def _served(server: "FastMCP[Any]") -> AsyncGenerator[str]:
     try:
         while not serving.done() and not mcp_daemon.port_open(network["host"], network["port"]):
             await asyncio.sleep(0.05)
-        yield f"http://{network['host']}:{network['port']}{network['path']}"
+        yield f"http://127.0.0.1:{network['port']}{network['path']}"
     finally:
         serving.cancel()
         with suppress(asyncio.CancelledError):
