@@ -91,6 +91,10 @@
     "tests/codex_session/test_attach_ownership.py::test_default_attach_paths_reserve_the_waiting_cli_before_spawn_without_changing_terminal_settings",
     "tests/codex_session/test_attach_ownership.py::test_default_attach_ticket_failure_starts_no_viewer",
     "tests/codex_session/test_attach_ownership.py::test_injected_attach_runners_and_process_constructors_keep_their_original_interface",
-    "tests/codex_session/test_attach_ownership.py::test_real_attach_spawn_claims_before_the_viewer_payload_and_consumes_only_launch_metadata"
+    "tests/codex_session/test_attach_ownership.py::test_real_attach_spawn_claims_before_the_viewer_payload_and_consumes_only_launch_metadata",
+    "tests/test_owned_proof_runner.py::test_owned_proof_runner_reserves_before_spawn_and_preserves_group_cleanup_output_and_arguments",
+    "tests/test_owned_proof_runner.py::test_failed_proof_ticket_starts_no_runner_or_group_cleanup",
+    "tests/test_owned_proof_runner.py::test_fresh_probe_environment_retains_the_selected_registry_even_on_the_direct_run_path",
+    "tests/test_owned_proof_runner.py::test_real_owned_proof_runner_claims_before_its_payload_and_keeps_raw_client_mode"
   ]
 }
