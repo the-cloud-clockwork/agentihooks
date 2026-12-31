@@ -11,6 +11,7 @@ from typing import Any
 
 from hooks.lifecycle.liveness import Snapshot
 from hooks.lifecycle.owned_records import POLICIES, atomic, identity, record_path, state_home, valid_identity
+from hooks.lifecycle.owned_unix import internal_sockets
 from scripts.owned_launches import stdio_identity
 
 
@@ -69,7 +70,11 @@ def kernel_clients(pid: int, snap: Snapshot, proc: Path) -> bool | None:
         sockets = {link[8:-1] for link in links if link.startswith("socket:[")}
         if pipes:
             return True if pipe_clients(pipes, pid, snap, proc) else None
-        return tcp_clients(sockets, pid, proc) if sockets else False
+        connected = tcp_clients(sockets, pid, proc) if sockets else False
+        if connected is not None:
+            return connected
+        internal = internal_sockets(pid, sockets, proc)
+        return tcp_clients(sockets - internal, pid, proc) if internal else None
     except OSError:
         return None
 
