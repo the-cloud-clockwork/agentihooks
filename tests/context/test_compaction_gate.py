@@ -254,3 +254,12 @@ def test_the_gate_switch_is_shipped_and_the_docs_name_the_command() -> None:
     assert shipped[VARIABLE] == "true"
     words = " ".join((ROOT / "docs/reference/compaction-handoff.md").read_text().split())
     assert f"`{VARIABLE}`" in words and "`agentihooks compaction brief`" in words
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_fresh_session_check_holds_the_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import compaction_handoff as feature
+
+    assert feature.gate_held() is True
+    monkeypatch.setattr(compaction_gate, "check", lambda *_asked: None)
+    assert feature.gate_held() is False
