@@ -33,7 +33,10 @@ EXPIRED = f"the login of Codex slot {{number}} ({{name}}) expired; run {SIGN_IN}
 ENDS = f"the login of Codex slot {{number}} ({{name}}) ends {{ends}}; unless it is renewed before, run {SIGN_IN}"
 UNREADABLE = "the Codex slots in {path} cannot be read ({why}); repair or remove that file"
 BOTH = "--slot and --route each pick the account; pass one"
-OTHER = "Codex slot {number} holds {name} and the sign in was for another account; the slot is unchanged"
+OTHER = (
+    "the sign in was for another account than the one saved as {name}, which is unchanged; to replace it, run "
+    "agentihooks codex logout {name} first"
+)
 ELSEWHERE = "that account is already in Codex slot {number} ({name}); run agentihooks codex login --slot {number}"
 NO_EMAIL = "the sign in names no email; run agentihooks codex login EMAIL"
 IN_USE = "Codex slot {number} ({name}) is {used}; end them first"
@@ -228,26 +231,42 @@ def _kept(name: str, environ: Mapping[str, str]) -> Mapping[str, Any]:
     return _login(name) or {"access_token": environ.get(f"{CODEX_TOKEN_PREFIX}{name}", "")}
 
 
-def settle(slug: str, number: int | None, tokens: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[str, int]:
-    """Where a finished sign in belongs: the account name it is kept under and its slot, 0 when all are taken. A slot
-    never changes its account, so a sign in for another one is refused."""
+def _place(
+    slug: str, number: int | None, signed: tuple[str, str], slots: Mapping[int, str], environ: Mapping[str, str]
+) -> tuple[str, int]:
+    """The account name and the slot of a sign in, 0 when it names no slot and all are taken."""
+    own = (at for at, name in slots.items() if _same(signed, _owner(_kept(name, environ))))
+    held = next(own, 0) or next((at for at, name in slots.items() if name == slug), 0)
+    if number is None:
+        place = held or next((at for at in numbers() if at not in slots), 0)
+        return slots.get(place, slug), place
+    if number in slots:
+        return slots[number], number
+    if held:
+        raise RoutingError(ELSEWHERE.format(number=held, name=slots[held]))
+    if not signed[1]:
+        raise RoutingError(NO_EMAIL)
+    return aicode_tokens.slug(signed[1]), number
+
+
+def settle(
+    slug: str,
+    number: int | None,
+    tokens: Mapping[str, Any],
+    environ: Mapping[str, str],
+    keep: Callable[[str], object],
+) -> tuple[str, int]:
+    """Save a finished sign in with ``keep`` under its account name and give it its slot, both under the slot lock. A
+    saved login never becomes one of another account, so a sign in for another one is refused."""
     signed = _owner(tokens)
     with editing() as slots:
-        owned = {at: _same(signed, _owner(_kept(name, environ))) for at, name in slots.items()}
-        held = next((at for at, name in slots.items() if owned[at] or name == slug), 0)
-        if number is None:
-            place = held or next((at for at in numbers() if at not in slots), 0)
-            return (slots.setdefault(place, slug) if place else slug), place
-        if number in slots:
-            if owned[number] is False:
-                raise RoutingError(OTHER.format(number=number, name=slots[number]))
-            return slots[number], number
-        if held:
-            raise RoutingError(ELSEWHERE.format(number=held, name=slots[held]))
-        if not signed[1]:
-            raise RoutingError(NO_EMAIL)
-        slots[number] = aicode_tokens.slug(signed[1])
-        return slots[number], number
+        name, place = _place(slug, number, signed, slots, environ)
+        if _same(signed, _owner(_kept(name, environ))) is False:
+            raise RoutingError(OTHER.format(name=name))
+        keep(name)
+        if place:
+            slots[place] = name
+    return name, place
 
 
 def _used(name: str, sessions: Mapping[str, int]) -> str:

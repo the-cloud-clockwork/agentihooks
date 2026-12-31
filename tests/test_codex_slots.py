@@ -292,6 +292,58 @@ def test_a_sign_in_that_fails_or_is_for_another_account_leaves_every_login_whole
 
 
 @pytest.mark.feature("agentup-codex-slot")
+@pytest.mark.parametrize("args", [["twinatexample_com"], ["--slot", "3"]])
+@pytest.mark.parametrize("slots", [{1: "full"}, {1: "full", 2: "twinatexample_com"}])
+def test_a_second_account_of_one_email_never_replaces_the_saved_login(
+    home: Path, args: list[str], slots: dict[int, str]
+) -> None:
+    _hold(slots)
+    saved = _save("twinatexample_com", owner="first").read_bytes()
+    assert _login(*args, run=_sign_in("twin")) == 1
+    assert codex_slots.read() == slots
+    assert (codex_login.homes() / "twinatexample_com" / "auth.json").read_bytes() == saved
+
+
+@pytest.mark.feature("agentup-codex-slot")
+def test_two_sign_ins_to_one_empty_slot_keep_the_first_account(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _hold({1: "full"})
+    keep, second = codex_login._keep, threading.Event()
+    codes: dict[str, int] = {}
+
+    def slow(stage: Path, name: str, access: str, old: tuple[str, ...]) -> None:
+        second.wait(1)
+        keep(stage, name, access, old)
+
+    monkeypatch.setattr(codex_login, "_keep", slow)
+
+    def sign_in(owner: str) -> None:
+        codes[owner] = _login("--slot", "3", run=_sign_in(owner))
+
+    both = [threading.Thread(target=sign_in, args=(owner,)) for owner in ("one", "two")]
+    for each in both:
+        each.start()
+    for each in both:
+        each.join(20)
+    first = next(owner for owner, code in codes.items() if code == 0)
+    assert sorted(codes.values()) == [0, 1]
+    assert codex_slots.read() == {1: "full", 3: f"{first}atexample_com"}
+    assert _tokens(f"{first}atexample_com")["access_token"] == _access(first)
+
+
+@pytest.mark.feature("agentup-codex-slot")
+def test_a_login_that_cannot_be_saved_takes_no_slot(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _hold({1: "full"})
+
+    def refuses(stage: Path, name: str, access: str, old: tuple[str, ...]) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(codex_login, "_keep", refuses)
+    with pytest.raises(OSError, match="disk full"):
+        _login("--slot", "3", run=_sign_in("fresh"))
+    assert codex_slots.read() == {1: "full"}
+
+
+@pytest.mark.feature("agentup-codex-slot")
 def test_an_email_login_goes_to_the_slot_of_its_account_else_to_the_first_empty_one(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

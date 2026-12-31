@@ -84,7 +84,7 @@ def _sign_in(
     return code, tokens
 
 
-def _keep(stage: Path, name: str, access: str, old: tuple[str, ...]) -> Path:
+def _keep(stage: Path, name: str, access: str, old: tuple[str, ...]) -> None:
     """Put a finished sign in where its account is kept, while no refresh holds the renewal key it replaces."""
     from scripts import codex_refresh
 
@@ -97,7 +97,6 @@ def _keep(stage: Path, name: str, access: str, old: tuple[str, ...]) -> Path:
         print(term_colors.blue(STEP_BLOCK))
         entries = {f"{CODEX_TOKEN_PREFIX}{name}": access, REFRESH_FLAG: "true"}
         aicode_tokens.write_rc(rc, entries, _names(CODEX_TOKEN_PREFIX, old))
-    return rc
 
 
 def _publish(bao: openbao_kv.OpenBao, name: str, old: tuple[str, ...], environ: Mapping[str, str]) -> int:
@@ -116,6 +115,10 @@ def _publish(bao: openbao_kv.OpenBao, name: str, old: tuple[str, ...], environ: 
 
 def _names(prefix: str, slugs: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(f"{prefix}{slug}" for slug in slugs)
+
+
+def _replaced(given: str | None, name: str) -> tuple[str, ...]:
+    return () if given in (None, name) else (str(given),)
 
 
 def _describe(slug: str, access: str, rc: Path) -> None:
@@ -155,15 +158,16 @@ def _account(
         code, tokens = _sign_in(stage, options.device_auth, environ, run)
         if code:
             return code
-        name, place = codex_slots.settle(slug, options.slot, tokens, environ)
-        old = () if options.slug in (None, name) else (options.slug,)
-        rc = _keep(stage, name, tokens["access_token"], old)
+        access = tokens["access_token"]
+        name, place = codex_slots.settle(
+            slug, options.slot, tokens, environ, lambda name: _keep(stage, name, access, _replaced(options.slug, name))
+        )
     finally:
         shutil.rmtree(stage, ignore_errors=True)
-    _describe(name, tokens["access_token"], rc)
+    _describe(name, access, aicode_tokens.rc_file())
     print(IN_SLOT.format(number=place) if place else NO_SLOT)
     bao = cast("Callable[..., Any]", openbao_step.target)(options.openbao, environ, console, opener)
-    return 0 if bao is None else _publish(bao, name, old, environ)
+    return 0 if bao is None else _publish(bao, name, _replaced(options.slug, name), environ)
 
 
 def main(
