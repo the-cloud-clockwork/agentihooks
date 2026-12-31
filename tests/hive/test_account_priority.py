@@ -58,9 +58,7 @@ def test_a_higher_account_wait_keeps_the_next_opening_across_hives(
 
 @pytest.mark.feature("seat-priority-account-order")
 @pytest.mark.parametrize("higher", ["master", "expert"])
-def test_account_order_uses_the_profile_and_never_the_master_ownership_flag(
-    rig: SimpleNamespace, higher: str
-) -> None:
+def test_account_order_uses_the_profile_and_never_the_master_ownership_flag(rig: SimpleNamespace, higher: str) -> None:
     request = p.Request("first", "review", higher)
     rig.first.wait("first", "claude", "a", request, "session ceiling")
     value = json.loads(rig.bus.state("account-slots").get(a.key("claude", "a")).value)
