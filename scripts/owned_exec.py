@@ -43,7 +43,6 @@ def piped(argv: Sequence[str], *, kind: str, env: Mapping[str, str], cwd: str | 
     if not argv:
         raise ValueError("owned command is empty")
     home = owned_launches.state_home().resolve()
-    record_id = None
     if os.name == "posix":
         record_id = owned_launches.prepare_process(kind, owner_pid=os.getpid(), home=home)
         child_env = dict(env)
@@ -64,7 +63,7 @@ def piped(argv: Sequence[str], *, kind: str, env: Mapping[str, str], cwd: str | 
         text=True,
         errors="replace",
     )
-    if record_id is not None:
+    if os.name == "posix":
         try:
             owned_launches.claim_process(record_id, process.pid, home=home)
             assert process.stdin is not None
