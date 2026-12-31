@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import importlib
+import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from scripts import owned_launches
+from scripts import owned_exec, owned_launches
 
 
 def wrapper() -> Any:
@@ -153,3 +155,78 @@ def test_target_environment_removes_only_wrapper_metadata() -> None:
         "AGENTIHOOKS_MCP_DETACHED_STATE": "/retained-state",
     }
     assert incoming["PYTHONPATH"] == "wrapper-source"
+
+
+@pytest.mark.feature("condition-helper-claim-before-exec")
+@pytest.mark.skipif(os.name != "posix", reason="POSIX pipe gate")
+def test_piped_child_is_claimed_before_target_execution_without_a_python_bootstrap(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    marker = tmp_path / "ran"
+    calls = []
+    claimed = owned_exec.owned_launches.claim_process
+
+    def claim(record_id: str, pid: int, *, home: Path) -> None:
+        assert not marker.exists()
+        claimed(record_id, pid, home=home)
+        calls.append((record_id, pid, home))
+
+    def wrapped(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("the synchronous child must not start a Python bootstrap")
+
+    monkeypatch.setattr(owned_exec.owned_launches, "claim_process", claim)
+    monkeypatch.setattr(owned_exec, "command", wrapped)
+    process = owned_exec.piped(
+        [
+            sys.executable,
+            "-c",
+            "import pathlib,sys; pathlib.Path(sys.argv[1]).touch(); sys.stdout.write(sys.stdin.read())",
+            str(marker),
+        ],
+        kind="bounded-child",
+        env=dict(os.environ),
+        cwd=str(tmp_path),
+    )
+    stdout, stderr = process.communicate("first line\nsecond line\n", timeout=10)
+    assert process.returncode == 0
+    assert stdout == "first line\nsecond line\n"
+    assert stderr == ""
+    assert marker.exists()
+    assert len(calls) == 1
+    assert calls[0][1] == process.pid
+    record = json.loads(owned_exec.owned_launches.record_path(calls[0][2], calls[0][0]).read_text())
+    assert record["phase"] == "running"
+    assert record["identity"]["pid"] == process.pid
+    assert record["owner"]["pid"] == os.getpid()
+
+
+@pytest.mark.feature("condition-helper-claim-before-exec")
+@pytest.mark.skipif(os.name != "posix", reason="POSIX pipe gate")
+def test_failed_piped_claim_reaps_the_child_without_executing_the_target(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    marker = tmp_path / "ran"
+    children = []
+    popen = subprocess.Popen
+
+    def started(*args: Any, **kwargs: Any) -> Any:
+        process = popen(*args, **kwargs)
+        children.append(process)
+        return process
+
+    def claim(record_id: str, pid: int, *, home: Path) -> None:
+        assert not marker.exists()
+        raise ValueError("claim unavailable")
+
+    monkeypatch.setattr(subprocess, "Popen", started)
+    monkeypatch.setattr(owned_exec.owned_launches, "claim_process", claim)
+    with pytest.raises(ValueError, match="claim unavailable"):
+        owned_exec.piped(
+            [sys.executable, "-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).touch()", str(marker)],
+            kind="bounded-child",
+            env=dict(os.environ),
+            cwd=str(tmp_path),
+        )
+    assert not marker.exists()
+    assert len(children) == 1
+    assert children[0].poll() is not None

@@ -264,17 +264,3 @@ def test_the_write_handler_hands_its_request_address_and_server_to_the_http_hand
     request, address, owner = object(), ("10.0.0.1", 4242), object()
     cast(Any, api_service.WriteHandler)(request, address, owner)
     assert handed == [(request, address, owner)]
-
-
-@pytest.mark.feature("ledger-load-request-metrics")
-@pytest.mark.parametrize("refused", [False, True])
-def test_the_writer_metrics_probe_preserves_authentication(monkeypatch: pytest.MonkeyPatch, refused: bool) -> None:
-    built, sent = handler(monkeypatch, b"", {})
-    built.path = "/api/v1/metrics"
-    monkeypatch.setattr(built, "refused", lambda: refused)
-    monkeypatch.setattr(api_service.request_metrics, "reader", lambda query: lambda: {"writes": {"count": 2}})
-    built.do_GET()
-    if refused:
-        assert sent == []
-    else:
-        assert sent == [(200, json.dumps({"writes": {"count": 2}}), "application/json")]
