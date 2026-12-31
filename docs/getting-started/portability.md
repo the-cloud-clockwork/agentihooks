@@ -265,7 +265,7 @@ source ~/.bashrc
 | `enforcement_delivery_state.json` | Rules each live session was already told; cleared per session at compaction and session end |
 | `quota-accounts/` | Quota tracking config |
 | `known-mcp-servers.json` | MCP server registry |
-| `brain-feed/`, `brain-outbox/`, `brain_adapter_hash.json` | Brain pipeline data |
+| `brain-feed/`, `brain-outbox/`, `brain/` | Brain pipeline data |
 | `logs/` | Diagnostic history |
 | `agent_memories.jsonl` | Memory store |
 | `claude_usage.json`, `claude_auth_state.json` | Usage tracking |

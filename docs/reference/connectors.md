@@ -132,13 +132,17 @@ connector can list, read or call it.
 
 ## The brain
 
-The brain still reaches a session through the adapter inside AgentiHooks. When a package offers a connector named
-`brain` and a home names it, that connector takes over the start, the refresh and the alert check for the sessions of
-that home. The adapter's own alert check stops with it, so a brain connector must look for alerts in `prompt`. When it
-is missing or does not load, the adapter goes on. The adapter reads the feed at a start and on no tool call, so
-`connector_status` names its pace as `every: 0`, which means never. `brain_status` and `brain_refresh` are older names
-for `connector_status` and `connector_refresh` with the name `brain`.
-[`agentihooks brain`](cli-commands.md#agentihooks-brain) asks the same source from a shell.
+The brain reaches a session through its connector alone. The package `agentibrain` offers it, under the names `brain`
+and `agentibrain`, and a home names it with its profiles; the hive and swarm images carry the package. At a start it
+tells the feed, the memory of the project and what the brain knows on the title of the swarm task, and at a refresh only
+what changed. On no count of tool calls does it read again, so `connector_status` names its pace as `every: 0`, which
+means never. A home that names no brain, and one whose connector is missing or does not load, is told nothing.
+`brain_status` and `brain_refresh` are older names for `connector_status` and `connector_refresh` with the name
+`agentibrain`. [`agentihooks brain`](cli-commands.md#agentihooks-brain) asks the installed connector from a shell in every
+home.
+
+The settings of the brain belong to the connector too. A `BRAIN_*` name read from `hooks.config` answers from it, with one
+line in the log that this way is deprecated; without the package each one stands for a brain that is off.
 
 What the connector tells a swarm task's session is counted in the consultation record: one
 record for each start and each refresh, without the text. It is `delivered` when the connector said something,
@@ -173,20 +177,6 @@ says nothing, the launch the home was rendered for decides. A brain tool of the 
 the direct one where searches are counted and where a trigger or an enforcement names `mcp__agentibrain`:
 `mcp__agentihooks__brain_kb_search` is `mcp__agentibrain__kb_search` there. `brain_status` and `brain_refresh` are the
 shared server's own tools and stay outside.
-
-### Homes still on the adapter
-
-The adapter and its alert check serve every home whose profile names no `brain` connector, and every home where that
-connector is missing or does not load. The swarm seats are among them: a seat's brain is bound at launch with its own
-login, and its profile names no connector. The adapter can go when all of these hold:
-
-- the profiles of the swarm seats name the brain connector;
-- the profiles that ship with AgentiHooks declare `disclosure`, without which no connector can be named;
-- Copilot homes are certified with the connector;
-- the brain's own instructions call `connector_status` and `connector_refresh` in place of `brain_status` and
-  `brain_refresh`;
-- the Stop hook that writes to the brain and the project cache no longer import from the adapter's
-  file.
 
 ## The examples
 

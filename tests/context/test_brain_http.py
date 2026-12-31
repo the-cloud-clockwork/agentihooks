@@ -2,7 +2,6 @@
 
 Covers:
 - hooks._brain_http.brain_http_enabled / get / post
-- hooks.context.brain_adapter.HttpBrainSource
 - hooks.context.brain_writer_hook._publish_to_http
 
 All tests mock the network layer (urllib.request.urlopen) — no real sockets.
@@ -146,73 +145,6 @@ def test_brain_http_swallows_http_error(monkeypatch):
 
     with patch("agentibrain.connector.source.urlopen", side_effect=boom):
         assert bh.get("/feed") is None
-
-
-# ── brain_adapter.HttpBrainSource ─────────────────────────────────────
-
-
-def test_http_brain_source_parses_feed_payload(monkeypatch):
-    _reload_config_with_env(monkeypatch, BRAIN_URL="http://kb:8080", KB_ROUTER_TOKEN="t")
-    import hooks._brain_http as bh
-    import hooks.context.brain_adapter as ba
-
-    importlib.reload(bh)
-    importlib.reload(ba)
-
-    payload = {
-        "hot_arcs": [
-            {"id": "hot-arcs-today", "title": "Hot", "content": "body1", "priority": 10},
-        ],
-        "inject_blocks": [
-            {"id": "inject", "title": "Inject", "content": "body2", "priority": 9},
-        ],
-        "entries": [
-            {"id": "intent", "title": "Intent", "content": "body3", "priority": 7},
-        ],
-        "generated_at": "2026-04-22T00:00:00+00:00",
-        "hash": "abc",
-    }
-    with patch("agentibrain.connector.source.urlopen", return_value=_fake_http_response(payload)):
-        entries = ba.HttpBrainSource().fetch()
-
-    assert [e.id for e in entries] == ["hot-arcs-today", "inject", "intent"]
-    assert entries[0].priority == 10
-    assert entries[1].content == "body2"
-
-
-def test_http_brain_source_preserves_state_on_failure(monkeypatch):
-    _reload_config_with_env(monkeypatch, BRAIN_URL="http://kb:8080", KB_ROUTER_TOKEN="t")
-    import hooks._brain_http as bh
-    import hooks.context.brain_adapter as ba
-
-    importlib.reload(bh)
-    importlib.reload(ba)
-
-    with patch("agentibrain.connector.source.urlopen", side_effect=OSError("boom")):
-        with pytest.raises(ba.BrainSourceUnavailable):
-            ba.HttpBrainSource().fetch()
-
-
-def test_brain_adapter_selects_http_when_enabled(monkeypatch):
-    _reload_config_with_env(monkeypatch, BRAIN_URL="http://kb:8080", KB_ROUTER_TOKEN="t")
-    import hooks._brain_http as bh
-    import hooks.context.brain_adapter as ba
-
-    importlib.reload(bh)
-    importlib.reload(ba)
-    source = ba._get_source()
-    assert isinstance(source, ba.HttpBrainSource)
-
-
-def test_brain_adapter_falls_back_to_file(monkeypatch):
-    _reload_config_with_env(monkeypatch, BRAIN_URL="", BRAIN_SOURCE_TYPE="file", BRAIN_SOURCE_PATH="/tmp/nowhere")
-    import hooks._brain_http as bh
-    import hooks.context.brain_adapter as ba
-
-    importlib.reload(bh)
-    importlib.reload(ba)
-    source = ba._get_source()
-    assert isinstance(source, ba.FileBrainSource)
 
 
 # ── brain_writer_hook._publish_to_http ────────────────────────────────

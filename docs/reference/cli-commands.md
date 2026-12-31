@@ -284,9 +284,9 @@ agentihooks brain status
 agentihooks brain refresh
 ```
 
-Where the profile home names a [brain connector](connectors.md#the-brain), both ask that connector: `status` prints its settings and what it reports, `refresh` publishes its blocks. Everywhere else the brain adapter answers. The home is the one this session runs with, or else the first installed one that holds doctrine.
+Both ask the installed [brain connector](connectors.md#the-brain), whether this home names it or not: `status` prints its settings, what it reports and how many brain routes and cache scopes were refused, `refresh` reads the brain again. The home is the one this session runs with, or else the first installed one that holds doctrine.
 
-A connector that fails during `status` shows its `fault`. One that fails during `refresh` is named on stderr and the command exits 1, with nothing published by the adapter. When the named connector does not load, a warning on stderr says why and the adapter answers, as it does for the sessions of that home.
+A connector that fails or does not load shows its `fault` in `status`. `refresh` names it on stderr and exits 1.
 
 ---
 

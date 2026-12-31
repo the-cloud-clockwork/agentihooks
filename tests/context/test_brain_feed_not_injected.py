@@ -1,79 +1,41 @@
-"""No session gets the brain feed, at its start or once a refresh read it again; the recall stays."""
+"""A home that names no brain connector gets no brain feed, though the brain is on, installed and full."""
 
 from __future__ import annotations
 
-import json
-from collections.abc import Callable
+from importlib import import_module
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
-from hooks import config
-from hooks.context import brain_adapter, broadcast, project_cache
+from hooks.connectors import lifecycle
 
 pytestmark = pytest.mark.unit
 
-FEED, RECALL = "the arcs of the feed", "the recall of the task"
-
-
-class Source(brain_adapter.BrainSource):
-    text = FEED
-
-    def fetch(self) -> list[brain_adapter.BrainEntry]:
-        return [brain_adapter.BrainEntry("arcs", "Active Hot Arcs", self.text, severity="critical")]
-
-
-@pytest.fixture(autouse=True)
-def source(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Source:
-    found = Source()
-    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
-    monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path)
-    monkeypatch.setattr(config, "BRAIN_ENABLED", True)
-    monkeypatch.setattr(config, "reload_brain_env", dict)
-    monkeypatch.setattr(broadcast, "BASE_CHANNELS", ("brain",))
-    monkeypatch.setattr(brain_adapter, "_get_source", lambda: found)
-    monkeypatch.setattr(brain_adapter, "task_recall", lambda session=None: RECALL)
-    return found
-
 
 @pytest.fixture
-def start(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> Callable[[str], str]:
-    def said(session: str) -> str:
-        brain_adapter.inject_on_session_start(session, str(tmp_path))
-        return capsys.readouterr().out
-
-    return said
-
-
-@pytest.mark.feature("brain-feed-not-injected")
-def test_a_start_brings_the_recall_and_no_feed(start: Callable[[str], str]) -> None:
-    said = start("new")
-    assert FEED not in said
-    assert RECALL in said
+def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Mock:
+    feed = import_module("agentibrain.connector.feed")
+    fetch = Mock(return_value=[feed.Entry("arcs", "Active Hot Arcs", "the arcs of the feed", severity="critical")])
+    monkeypatch.setattr(feed, "fetch", fetch)
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    monkeypatch.setenv("BRAIN_ENABLED", "true")
+    monkeypatch.setenv("BRAIN_URL", "")
+    return fetch
 
 
 @pytest.mark.feature("brain-feed-not-injected")
-def test_no_refresh_brings_the_feed(source: Source, capsys: pytest.CaptureFixture[str]) -> None:
-    brain_adapter.force_refresh()
-    source.text = f"{FEED}, changed"
-    brain_adapter.force_refresh()
-    assert FEED not in capsys.readouterr().out
-    assert source.text in project_cache.feed_file().read_text()
-
-
-@pytest.mark.feature("brain-feed-not-injected")
-def test_the_feed_is_still_kept_on_disk(start: Callable[[str], str]) -> None:
-    start("new")
-    assert [row["content"] for row in json.loads(project_cache.feed_file().read_text())["entries"]] == [FEED]
-
-
-@pytest.mark.feature("brain-feed-not-injected")
-def test_a_refresh_tells_whether_the_feed_changed(source: Source) -> None:
-    assert [brain_adapter.force_refresh(), brain_adapter.force_refresh()] == [True, False]
-    source.text = "other arcs"
-    assert brain_adapter.force_refresh() is True
-
-
-@pytest.mark.feature("brain-feed-not-injected")
-def test_the_status_names_no_missing_broadcast() -> None:
-    assert not [line for line in brain_adapter.get_status()["warnings"] if "broadcast" in line]
+@pytest.mark.parametrize("named", [False, True], ids=["not named", "named"])
+def test_only_a_home_that_names_the_brain_is_told_its_feed(
+    named: bool, fetched: Mock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", "brain" if named else "")
+    told = Mock()
+    monkeypatch.setattr(lifecycle, "inject_context", told)
+    for session in ("new", "helper"):
+        lifecycle.start(session, str(tmp_path))
+        lifecycle.prompt({"cwd": str(tmp_path), "prompt": "go"}, session)
+        lifecycle.after_tool({"cwd": str(tmp_path)}, session)
+    assert fetched.call_count == (2 if named else 0)
+    assert ["the arcs of the feed" in call.args[0] for call in told.call_args_list] == ([True, True] if named else [])

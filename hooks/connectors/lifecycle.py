@@ -6,6 +6,7 @@ and its hooks do not even load the host.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -56,8 +57,18 @@ def active() -> bool:
     return bool(settings(session_home()))
 
 
+def _remember_route(session: str) -> None:
+    from hooks.context import brain_routes
+
+    try:
+        brain_routes.remember(os.environ, session)
+    except (OSError, ValueError) as exc:
+        log("brain route not kept", {"session_id": session, "detail": str(exc)})
+
+
 def start(session: str, cwd: str) -> None:
     """A session or a helper begins, is resumed or comes back from a compaction."""
+    _remember_route(session)
 
     def step(caller: Caller) -> list[Text]:
         from hooks.connectors import contract, host

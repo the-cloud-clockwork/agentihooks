@@ -9,8 +9,9 @@ from datetime import datetime, timezone
 import pytest
 
 import hooks._brain_http as brain_http
-from hooks.context import brain_adapter, broadcast
+from hooks.connectors.brain import brain_id
 from hooks.context import brain_writer_hook as writer
+from hooks.context import broadcast
 from scripts.swarm import brain_binding
 from scripts.swarm_v2.keyspace import brain_identity
 
@@ -159,7 +160,7 @@ def test_a_personal_marker_records_its_route_credential_reference(brains, monkey
     writer._write_to_outbox([MARKER], "personal-session", str(brains.outbox))
     [written] = [json.loads(f.read_text()) for f in brains.outbox.rglob("*.json")]
     assert written["destination"] == {
-        "brain": brain_adapter.brain_id(),
+        "brain": brain_id(),
         "audience": "personal",
         "reference": "WORK_BRAIN_TOKEN",
     }
@@ -235,7 +236,7 @@ def test_a_personal_marker_without_a_route_records_the_session_credential(brains
     writer._write_to_outbox([MARKER], "personal-session", str(brains.outbox))
     [written] = [json.loads(f.read_text()) for f in brains.outbox.rglob("*.json")]
     assert written["destination"] == {
-        "brain": brain_adapter.brain_id(),
+        "brain": brain_id(),
         "audience": "personal",
         "reference": "BRAIN_HTTP_TOKEN",
     }
@@ -256,10 +257,3 @@ def test_a_foreign_marker_sorted_first_never_stops_the_drain(brains, monkeypatch
 
     assert writer._drain_outbox(str(brains.outbox)) == 1
     assert [content for content, _ in brains.received[PERSONAL]] == [LESSON]
-
-
-def test_the_publish_hash_survives_a_missing_state_folder(brains, monkeypatch, tmp_path):
-    monkeypatch.setattr(brain_adapter, "_HASH_CACHE_FILE", tmp_path / "state" / "brain" / "brain_feed_hash")
-    client(monkeypatch, SWARM, swarm=True)
-    brain_adapter._save_persisted_hash("swarm-hash")
-    assert brain_adapter._load_persisted_hash() == "swarm-hash"
