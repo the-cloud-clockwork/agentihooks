@@ -195,54 +195,6 @@ def test_a_pace_an_older_brain_file_still_names_is_not_handed_on(
     assert "BRAIN_REFRESH_TOOL_CALLS" not in os.environ
 
 
-class _StubSource:
-    def fetch(self):
-        return []
-
-
-def _adapter_with_stub_source(monkeypatch):
-    import hooks.context.brain_adapter as adapter
-
-    importlib.reload(adapter)
-    monkeypatch.setattr(adapter, "_get_source", lambda: _StubSource())
-    return adapter
-
-
-def test_status_warns_when_a_source_resolved_but_the_adapter_is_off(brain_env, monkeypatch):
-    """The failure that reads as health: every field correct, nothing injected."""
-    _, load = brain_env
-    monkeypatch.setenv("BRAIN_URL", "http://127.0.0.1:8103")
-    monkeypatch.setenv("BRAIN_HTTP_TOKEN", "t0ken")
-    monkeypatch.setenv("BRAIN_ENABLED", "false")
-    load()
-
-    status = _adapter_with_stub_source(monkeypatch).get_status()
-
-    assert status["enabled"] is False
-    assert any("BRAIN_ENABLED is false" in w for w in status["warnings"])
-
-
-def test_status_warns_when_a_url_carries_no_token(brain_env, monkeypatch):
-    _, load = brain_env
-    monkeypatch.setenv("BRAIN_URL", "http://127.0.0.1:8103")
-    load()
-
-    status = _adapter_with_stub_source(monkeypatch).get_status()
-
-    assert any("401" in w for w in status["warnings"])
-
-
-def test_status_is_quiet_when_correctly_wired(brain_env, monkeypatch):
-    _, load = brain_env
-    monkeypatch.setenv("BRAIN_URL", "http://127.0.0.1:8103")
-    monkeypatch.setenv("BRAIN_HTTP_TOKEN", "t0ken")
-    load()
-
-    status = _adapter_with_stub_source(monkeypatch).get_status()
-
-    assert status["warnings"] == []
-
-
 @pytest.mark.feature("connector-tools")
 def test_brain_compatibility_reads_connector_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock

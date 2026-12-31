@@ -2,13 +2,9 @@
   "id": "brain-feed-not-injected",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-brain-feed-out",
-  "behaviour": "No session and no sub-agent gets an entry of the brain feed at its start or once the feed is read again. The feed is still read and kept on disk, where the fleet panel reads its age, and the task recall reaches the session as before. Agents read the feed with the brain feed tool.",
-  "seam": "hooks.context.brain_adapter.inject_on_session_start and force_refresh",
+  "behaviour": "A session or a sub agent whose home names no brain connector gets no entry of the brain feed at its start, at a prompt or after a tool, and the feed is not read for it. A home that names the connector is told the feed once at each start.",
+  "seam": "hooks.connectors.lifecycle with and without the brain connector named",
   "tests": [
-    "tests/context/test_brain_feed_not_injected.py::test_a_start_brings_the_recall_and_no_feed",
-    "tests/context/test_brain_feed_not_injected.py::test_no_refresh_brings_the_feed",
-    "tests/context/test_brain_feed_not_injected.py::test_the_feed_is_still_kept_on_disk",
-    "tests/context/test_brain_feed_not_injected.py::test_a_refresh_tells_whether_the_feed_changed",
-    "tests/context/test_brain_feed_not_injected.py::test_the_status_names_no_missing_broadcast"
+    "tests/context/test_brain_feed_not_injected.py::test_only_a_home_that_names_the_brain_is_told_its_feed"
   ]
 }

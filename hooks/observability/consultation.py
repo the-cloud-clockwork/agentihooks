@@ -17,7 +17,7 @@ from hooks import config
 from hooks.connectors import brain
 from hooks.context import project_cache
 from hooks.memory.api.ingest import Grant
-from scripts.swarm_v2.keyspace import Namespace, key, stamp
+from scripts.swarm_v2.keyspace import Namespace, key, stamp, sweep_legacy
 
 SCHEMA = "CREATE TABLE IF NOT EXISTS consultation_event (scope TEXT, id TEXT, data TEXT, PRIMARY KEY(scope, id))"
 COMMON = {"kind", "session", "task", "context"}
@@ -245,6 +245,7 @@ def _consult(session: str, bound: dict[str, Any], pack: str) -> None:
     project_cache._write(
         _consultation_path(session), stamp(project_cache.namespace(), "consultation", {**bound, **told})
     )
+    sweep_legacy(project_cache._state_dir())
 
 
 def _delivery(session: str, pack: str | None, outcome: str, purpose: str) -> None:

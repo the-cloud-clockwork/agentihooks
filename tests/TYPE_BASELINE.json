@@ -26,7 +26,6 @@
   "hooks/context/account_sessions.py": 11,
   "hooks/context/auto_dev_switch.py": 1,
   "hooks/context/bash_output_filter.py": 6,
-  "hooks/context/brain_adapter.py": 76,
   "hooks/context/brain_routes.py": 45,
   "hooks/context/brain_writer_hook.py": 115,
   "hooks/context/branch_guard.py": 42,

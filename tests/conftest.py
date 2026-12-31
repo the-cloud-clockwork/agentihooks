@@ -480,7 +480,6 @@ def _isolate_real_user_paths(
     monkeypatch.setattr("hooks.context.voice_output._QUOTA_FLAG", fake_state_dir / "voice_flags" / "quota_exhausted")
     monkeypatch.setattr("hooks.context.voice_output._LAST_SPOKE_FLAG", fake_state_dir / "voice_flags" / "last_spoke_ts")
     monkeypatch.setattr("hooks.observability.agent_trace.CURSOR_DIR", fake_state_dir / "agent_trace")
-    monkeypatch.setattr("hooks.context.brain_adapter._HASH_CACHE_FILE", fake_state_dir / "brain_feed_hash")
     monkeypatch.setattr("hooks.context.profile_chain.state_path", lambda: fake_state_dir / "state.json")
     monkeypatch.setattr("hooks.context.conditions._cache_path", lambda *a: fake_state_dir / "cache" / "conditions.json")
     monkeypatch.setattr("hooks.context.conditions.runtime_dir", lambda: fake_state_dir / "conditions")

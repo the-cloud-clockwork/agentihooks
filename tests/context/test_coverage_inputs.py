@@ -4,48 +4,6 @@ from urllib.error import URLError
 import pytest
 
 
-@pytest.mark.parametrize(
-    "enabled, session_id, recall",
-    [(True, "session", "task recall"), (True, "session", ""), (True, "", ""), (False, "session", "")],
-)
-def test_brain_session_start_controls_refresh_and_task_recall(
-    enabled: bool, session_id: str, recall: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from hooks import config
-    from hooks.context import brain_adapter
-
-    monkeypatch.setattr(config, "BRAIN_ENABLED", enabled)
-    refresh = Mock(return_value=True)
-    monkeypatch.setattr(brain_adapter, "force_refresh", refresh)
-    project = Mock(return_value="project")
-    monkeypatch.setattr("hooks.context.project_identity.resolve_project", project)
-    record = Mock()
-    monkeypatch.setattr("hooks.context.project_sessions.record_session", record)
-    lookup = Mock(return_value=recall)
-    monkeypatch.setattr(brain_adapter, "task_recall", lookup)
-    inject = Mock()
-    monkeypatch.setattr("hooks.common.inject_context", inject)
-
-    assert brain_adapter.inject_on_session_start(session_id, "repo") is enabled
-
-    if enabled:
-        refresh.assert_called_once_with()
-    else:
-        refresh.assert_not_called()
-    if enabled and session_id:
-        project.assert_called_once_with("repo")
-        record.assert_called_once_with(session_id, "project")
-        lookup.assert_called_once_with(session="project")
-    else:
-        project.assert_not_called()
-        record.assert_not_called()
-        lookup.assert_not_called()
-    if recall:
-        inject.assert_called_once_with(recall, skip_compression=True, kind="brain")
-    else:
-        inject.assert_not_called()
-
-
 def test_brain_http_without_authentication(monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks import config
     from hooks.connectors import host

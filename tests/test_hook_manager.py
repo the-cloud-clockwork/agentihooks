@@ -183,7 +183,7 @@ def test_brain_writer_skips_dispatch(event, enabled, transcript_path, last_messa
 @pytest.mark.feature("connector-hook-host-only")
 @pytest.mark.parametrize("enabled", [True, False])
 @pytest.mark.parametrize("event", ["SessionStart", "SubagentStart", "SessionEnd"])
-def test_connector_lifecycle_replaces_the_brain_adapter(
+def test_the_connector_lifecycle_gets_every_start_and_end(
     enabled: bool,
     event: str,
     brain_dispatch: object,
@@ -196,10 +196,6 @@ def test_connector_lifecycle_replaces_the_brain_adapter(
     from hooks import config, hook_manager
 
     monkeypatch.setattr(config, "BRAIN_ENABLED", enabled)
-    adapter_start = Mock()
-    adapter_end = Mock()
-    monkeypatch.setattr("hooks.context.brain_adapter.inject_on_session_start", adapter_start)
-    monkeypatch.setattr("hooks.context.brain_adapter.clear_session_state", adapter_end, raising=False)
     lifecycle_step = Mock()
     step = "end" if event == "SessionEnd" else "start"
     monkeypatch.setattr(hook_manager.connectors, step, lifecycle_step)
@@ -211,8 +207,6 @@ def test_connector_lifecycle_replaces_the_brain_adapter(
     else:
         identity = "helper" if event == "SubagentStart" else "session"
         lifecycle_step.assert_called_once_with(identity, str(tmp_path))
-    adapter_start.assert_not_called()
-    adapter_end.assert_not_called()
 
 
 _START_PAYLOADS = {

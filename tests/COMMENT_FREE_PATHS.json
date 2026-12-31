@@ -7,7 +7,6 @@
   "hooks/context/account_sessions.py",
   "hooks/context/auto_dev_switch.py",
   "hooks/context/bash_output_filter.py",
-  "hooks/context/brain_adapter.py",
   "hooks/context/brain_routes.py",
   "hooks/context/brain_writer_hook.py",
   "hooks/context/branch_guard.py",

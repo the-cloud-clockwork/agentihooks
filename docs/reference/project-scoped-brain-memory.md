@@ -50,9 +50,9 @@ repo (swarm task pm3).
 
 ### The feed agentihooks reads
 
-`HttpBrainSource.fetch` in the agentihooks brain adapter calls `GET /feed` with no
-arguments. It flattens `hot_arcs`, `inject_blocks` and `entries` into `BrainEntry(id,
-title, content, priority, ttl, severity, metadata)` and keeps them on disk for the project
+`HttpBrainSource.fetch` in the agentihooks brain adapter, which the brain connector has replaced, called `GET /feed` with no
+arguments. It flattened `hot_arcs`, `inject_blocks` and `entries` into `BrainEntry(id,
+title, content, priority, ttl, severity, metadata)` and kept them on disk for the project
 memory pack. Until 27 December 2026 each refresh also published them to every session
 subscribed to the broadcast channel `brain`; since then no session is given the feed.
 
