@@ -1053,3 +1053,17 @@ def test_the_ordinary_load_failure_keeps_only_the_small_server_logs() -> None:
     assert upload["uses"] == "./.github/actions/retry-upload"
     assert upload["with"]["path"].splitlines() == ["load-evidence/**/server.log", "load-evidence/**/server-read.log"]
     assert upload["with"]["retention-days"] == 7
+
+
+def test_the_load_retains_request_steps_after_the_measured_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = []
+
+    def opened(request: Any, timeout: float) -> Any:
+        seen.append((request.full_url, timeout))
+        return io.BytesIO(b'{"writes": {"count": 2, "publish_seconds": 0.06}}')
+
+    monkeypatch.setattr(ledger_load.urllib.request, "urlopen", opened)
+    assert ledger_load.request_metrics(1234, "test-token") == {"writes": {"count": 2, "publish_seconds": 0.06}}
+    assert seen == [("http://127.0.0.1:1234/api/v1/metrics", ledger_load.TIMEOUT_S)]
