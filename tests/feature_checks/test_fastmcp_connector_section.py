@@ -35,7 +35,16 @@ def test_the_registered_check_reads_the_shipped_section() -> None:
 
 
 @pytest.mark.feature("connector-documentation")
-@pytest.mark.parametrize("body", ["", PLACEHOLDER, "Implement `Connector` of `hooks.connectors.contract`."])
+@pytest.mark.parametrize(
+    "body",
+    [
+        "",
+        PLACEHOLDER,
+        "Implement `Connector` of `hooks.connectors.contract`.",
+        "Implement `Connector`; discover `agentihooks.connectors` entry points.",
+        "Implement `hooks.connectors.contract`; discover `agentihooks.connectors` entry points.",
+    ],
+)
 def test_the_check_refuses_a_section_that_does_not_name_the_contract(tmp_path: Path, body: str) -> None:
     root = package(tmp_path)
     assert fastmcp_connector_section.read(root) is True
@@ -43,6 +52,16 @@ def test_the_check_refuses_a_section_that_does_not_name_the_contract(tmp_path: P
     rewritten(root, body)
 
     assert fastmcp_connector_section.read(root) is False
+
+
+@pytest.mark.feature("connector-documentation")
+def test_a_manifesto_without_the_section_gets_no_pass(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = package(tmp_path)
+    manifesto = root / "manifestos" / "FASTMCP-MANIFESTO.md"
+    manifesto.write_text(manifesto.read_text().replace("## 13. Connectors", "Connectors"))
+    monkeypatch.setattr(sidecar, "PACKAGE", root)
+
+    assert fresh_proof._observe(CHECK) is False
 
 
 @pytest.mark.feature("connector-documentation")
