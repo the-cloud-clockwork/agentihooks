@@ -1,3 +1,3 @@
-from scripts.feature_checks.hive_beat_no_claude import check
+from scripts.feature_checks import hive_beat_no_claude
 
-__all__ = ["check"]
+check = hive_beat_no_claude.check
