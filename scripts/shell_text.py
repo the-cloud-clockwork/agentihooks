@@ -2,7 +2,7 @@ import re
 import shlex
 
 PIECES = re.compile(
-    r"""(?<![^\s;|&()<>])(?:\\\n)*(?P<comment>\#[^\n]*)
+    r"""(?<![^\s;|&()<>])(?P<opening>\\\n(?:\\\n)*(?:\#[^\n]*)?|\#[^\n]*)
     |(?P<escaping>\$'(?:\\.|[^'\\])*')\#*
     |(?:\\.|\$\$|'[^']*'|"(?:\\.|[^"\\])*")\#*""",
     re.DOTALL | re.VERBOSE,
@@ -12,8 +12,9 @@ QUOTE_SIGNS = str.maketrans("", "", "'\"\\")
 
 
 def _readable(found: re.Match[str]) -> str:
-    if comment := found["comment"]:
-        return "\n" + comment.translate(QUOTE_SIGNS)
+    if opening := found["opening"]:
+        _, sign, comment = opening.partition("#")
+        return f"\n#{comment.translate(QUOTE_SIGNS)}" if sign else opening
     return ESCAPED.sub("", found[0]) if found["escaping"] else found[0]
 
 
