@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
@@ -153,6 +154,16 @@ def test_a_successful_status_command_with_no_server_still_starts_the_dedicated_s
     monkeypatch.setattr(subprocess, "Popen", opened)
     runtime = hive_session.Runtime("fixture-session", {"HOME": "/private", "PATH": "/bin", "ACCOUNT_TOKEN": "fixture"})
     runtime.ensure()
-    assert opened.call_args.args[0] == ["herdr", "--session", "fixture-session", "server"]
+    assert opened.call_args.args[0] == [
+        sys.executable,
+        "-m",
+        "scripts.owned_exec",
+        "--no-stdio",
+        "--",
+        "herdr",
+        "--session",
+        "fixture-session",
+        "server",
+    ]
     assert "ACCOUNT_TOKEN" not in opened.call_args.kwargs["env"]
     assert runtime.server is opened.return_value
