@@ -23,7 +23,8 @@
     "tests/hive/test_beat_no_claude_check.py::test_replaced_service_does_not_pass",
     "tests/hive/test_beat_no_claude_check.py::test_missing_installed_service_is_not_a_pass",
     "tests/hive/test_beat_no_claude_check.py::test_descendants_are_read_from_every_service_thread_and_no_other_parent",
-    "tests/hive/test_beat_no_claude_check.py::test_a_descendant_exiting_during_traversal_does_not_hide_the_service"
+    "tests/hive/test_beat_no_claude_check.py::test_a_descendant_exiting_during_traversal_does_not_hide_the_service",
+    "tests/hive/test_heartbeat_login.py::test_missing_login_discards_old_answer"
   ],
   "semgrep_rule": "hive-beat-no-claude"
 }
