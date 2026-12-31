@@ -57,6 +57,18 @@ def test_another_checkout_and_the_sweep_of_another_root_answer_no(installed: Pat
 
 
 @pytest.mark.feature("worktree-done-keeps-installed-checkout")
+def test_an_install_that_replaces_the_sweep_meanwhile_changes_no_answer(
+    installed: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def replaced(_self: Scheduler, entry_id: str) -> None:
+        raise KeyError(entry_id)
+
+    reinstall.install_timer("python", str(installed))
+    monkeypatch.setattr(Scheduler, "get", replaced)
+    assert reinstall.swept(installed)
+
+
+@pytest.mark.feature("worktree-done-keeps-installed-checkout")
 def test_a_silent_scheduler_leaves_the_word_to_a_sweep_that_finished_here(
     installed: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -67,7 +79,9 @@ def test_a_silent_scheduler_leaves_the_word_to_a_sweep_that_finished_here(
 
     monkeypatch.setattr(reinstall, "_scheduler", gone)
     assert not reinstall.swept(installed)
-    reinstall.save_seen({str(installed): "a" * 40})
+    reinstall.save_seen({str(tmp_path): "a" * 40})
+    assert not reinstall.swept(installed)
+    reinstall.save_seen({str(installed.resolve()): "a" * 40})
     assert reinstall.swept(installed)
     assert not reinstall.swept(tmp_path)
 

@@ -448,9 +448,13 @@ def _scheduler() -> "Scheduler":
     return Scheduler()
 
 
-def scheduled(scheduler: "Scheduler") -> list[str]:
+def _live(scheduler: "Scheduler") -> list[dict[str, Any]]:
     records = scheduler.records()  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    return [str(entry["id"]) for entry in records if entry["owner"] == UNIT and entry["state"] in LIVE]  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+    return [entry for entry in records if entry["owner"] == UNIT and entry["state"] in LIVE]  # pyright: ignore[reportUnknownVariableType]
+
+
+def scheduled(scheduler: "Scheduler") -> list[str]:
+    return [str(entry["id"]) for entry in _live(scheduler)]
 
 
 def swept(repo: Path) -> bool:
@@ -462,10 +466,9 @@ def swept(repo: Path) -> bool:
     if repo.resolve() != tool_deps.SOURCE:
         return False
     try:
-        scheduler = _scheduler()
-        roots = [json.loads(scheduler.get(entry_id).record["payload"])["root"] for entry_id in scheduled(scheduler)]
+        roots = [json.loads(entry["payload"])["root"] for entry in _live(_scheduler())]
     except state.unavailable():
-        return _seen_path().exists()
+        return str(tool_deps.SOURCE) in load_seen()
     return any(Path(root).resolve() == tool_deps.SOURCE for root in roots)
 
 

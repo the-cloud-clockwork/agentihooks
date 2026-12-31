@@ -10,6 +10,7 @@
     "tests/lifecycle/test_swept_checkout.py::test_the_installed_checkout_is_swept_once_its_sweep_is_scheduled",
     "tests/lifecycle/test_swept_checkout.py::test_a_link_to_the_installed_checkout_is_that_checkout",
     "tests/lifecycle/test_swept_checkout.py::test_another_checkout_and_the_sweep_of_another_root_answer_no",
+    "tests/lifecycle/test_swept_checkout.py::test_an_install_that_replaces_the_sweep_meanwhile_changes_no_answer",
     "tests/lifecycle/test_swept_checkout.py::test_a_silent_scheduler_leaves_the_word_to_a_sweep_that_finished_here",
     "tests/lifecycle/test_swept_checkout.py::test_the_deps_command_prints_the_answer_for_a_script",
     "tests/lifecycle/test_swept_checkout.py::test_only_the_swept_question_takes_a_checkout_and_it_needs_one",
