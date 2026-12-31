@@ -5,7 +5,11 @@
   "behaviour": "A task can wait for an ordinary hourly install containing a named full commit. A successful stable install writes its exact start, end, measured step seconds, missing measurements and revision on the task before the matching checked wait ends. Failed, unrelated, older or unstable installs cannot satisfy it. Replaced waits and slave owned fresh session checks stay unchanged. Measurement or receipt delivery failures do not change install success or hourly cadence.",
   "seam": "Hourly run_sweep completion, install wait registration, task receipt and checked wait resolution",
   "tests": [
-    "tests/swarm/test_install_wait.py",
-    "tests/lifecycle/test_install_wait_receipt.py"
+    "tests/swarm/test_install_wait.py::test_matching_install_records_exact_receipt_before_ending_only_its_wait",
+    "tests/swarm/test_install_wait.py::test_receipt_for_a_replaced_wait_never_resolves_the_replacement",
+    "tests/swarm/test_install_wait.py::test_task_receipt_failure_leaves_the_wait_unresolved",
+    "tests/lifecycle/test_install_wait_receipt.py::test_sweep_records_measured_boundaries_and_names_unmeasured_parts",
+    "tests/lifecycle/test_install_wait_receipt.py::test_a_checkout_moved_during_install_has_no_proven_revision",
+    "tests/lifecycle/test_install_wait_receipt.py::test_receipt_delivery_failure_does_not_change_successful_install"
   ]
 }
