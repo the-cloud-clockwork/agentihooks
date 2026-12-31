@@ -95,6 +95,12 @@ class Watch:
             self._save()
         self._event(machine, row, at, kind, reason, action, "pending")
         try:
+            if action == "close":
+                evidence = redact("\n".join(str(row.get("last_lines", "")).splitlines()[-40:]), mode="strict")[-2000:]
+                message = redact(
+                    f"{row['agent']} on {machine}: {reason}. Original pane output:\n{evidence}", mode="strict"
+                )
+                self._notice(f"close/{machine}/{key}/{row['pane']}/{row['terminal']}", row["slug"], message)
             self.backend.act(machine, row, action)
         except Exception as error:
             self._event(machine, row, at, kind, f"{reason}; {type(error).__name__}: {error}", action, "failed")
