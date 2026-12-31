@@ -19,7 +19,9 @@ from datetime import UTC, datetime
 from enum import Enum
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+from scripts.swarm import install_wait
 
 if TYPE_CHECKING:
     from scripts.events.bus import StateStore
@@ -241,7 +243,7 @@ def _log_path() -> Path:
     return AGENTIHOOKS_HOME / "reinstall-sweep.log"
 
 
-def log_run(outcomes: list[Outcome], init: bool | None) -> None:
+def log_run(outcomes: list[Outcome], init: bool | None, receipt: dict[str, Any] | None = None) -> None:
     path = _log_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     entry: dict[str, object] = {
@@ -252,31 +254,69 @@ def log_run(outcomes: list[Outcome], init: bool | None) -> None:
         ],
         "init": init,
     }
+    if receipt:
+        entry.update(receipt)
     if _errors:
         entry["errors"] = list(_errors)
     with path.open("a") as handle:
         handle.write(json.dumps(entry) + "\n")
 
 
+def _measured_receipt(
+    measured: install_wait.Measurement,
+    repos: list[Path],
+    heads: dict[str, str],
+    outcomes: list[Outcome],
+    init: bool | None,
+) -> dict[str, Any]:
+    revisions: dict[str, str] = {}
+    urls: dict[str, str] = {}
+    try:
+        after = _commits(repos)
+        for outcome in outcomes:
+            repo = outcome.repo
+            name = str(repo)
+            if (
+                init is True
+                and outcome.decision in {Decision.UP_TO_DATE, Decision.REINSTALL}
+                and heads.get(name)
+                and after.get(name) == heads[name]
+                and is_clean(repo)
+            ):
+                revisions[name] = heads[name]
+            urls[name] = install_wait.repository_url(repo)
+    except Exception:
+        revisions.clear()
+    record = measured.record()
+    record.update(revisions=revisions, repository_urls=urls)
+    if not revisions:
+        record["missing"].append("stable_installed_revision")
+    return record
+
+
 def run_sweep(python: str, root: Path, repos: list[Path], notify: str) -> list[Outcome]:
+    measured = install_wait.Measurement()
     _errors.clear()
     tell = partial(_tell, notify, root)
     notified = load_notified()
-    before = _commits(repos)
     outcomes: list[Outcome] = []
-    for repo in repos:
-        decision = decide(repo)
-        if decision in NOTIFY_ON:
-            _notify_once(notified, tell, str(repo), decision.value, notice_text(repo, decision))
-        elif decision is not Decision.FETCH_FAILED:
-            notified.pop(str(repo), None)
-        outcome = Outcome(repo, decision, decision is Decision.REINSTALL and fast_forward(repo))
-        _count_failures(notified, tell, outcome)
-        outcomes.append(outcome)
-    heads = _commits(repos)
-    moved = runtime_moved(repos, before, heads)
-    refreshed = refresh_packages(python, repos)
-    init = False if refreshed is False else reinstall_once(python, root, bool(refreshed) or moved)
+    with measured.step("repositories"):
+        before = _commits(repos)
+        for repo in repos:
+            decision = decide(repo)
+            if decision in NOTIFY_ON:
+                _notify_once(notified, tell, str(repo), decision.value, notice_text(repo, decision))
+            elif decision is not Decision.FETCH_FAILED:
+                notified.pop(str(repo), None)
+            outcome = Outcome(repo, decision, decision is Decision.REINSTALL and fast_forward(repo))
+            _count_failures(notified, tell, outcome)
+            outcomes.append(outcome)
+        heads = _commits(repos)
+        moved = runtime_moved(repos, before, heads)
+    with measured.step("packages"):
+        refreshed = refresh_packages(python, repos)
+    with measured.step("install_and_rules"):
+        init = False if refreshed is False else reinstall_once(python, root, bool(refreshed) or moved)
     if init is False:
         _notify_once(notified, tell, INIT_KEY, "failed", INIT_FAILED)
     else:
@@ -284,7 +324,12 @@ def run_sweep(python: str, root: Path, repos: list[Path], notify: str) -> list[O
             notified.pop(INIT_KEY, None)
         save_seen(heads)
     save_notified(notified)
-    log_run(outcomes, init)
+    receipt = _measured_receipt(measured, repos, heads, outcomes, init)
+    log_run(outcomes, init, receipt)
+    try:
+        install_wait.publish({**receipt, "init": init}, repos)
+    except Exception:
+        pass
     return outcomes
 
 
