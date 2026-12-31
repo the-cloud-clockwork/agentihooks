@@ -65,6 +65,17 @@ def test_an_expert_without_an_account_keeps_no_room_on_any_hive(
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
+def test_the_hub_names_one_hive_with_an_account_for_a_waiting_expert(
+    hives: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = hives(hive_a=48, hive_b=48)
+    _accounts(monkeypatch, capacity.Account("claude", "claude-free", "OPEN", 0, None, 90, 8))
+    lineage = _expert_waits(found)
+
+    assert found.rig.admitter._expert_waiting() == {"hive-a": [(SLUG, lineage)]}
+
+
+@pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
 def test_an_eligible_expert_reserves_no_hive_room_before_or_after_seating(hives: Callable[..., Any]) -> None:
     found = hives(hive_a=48, hive_b=48, root=48)
     lineage = _expert_waits(found)

@@ -259,6 +259,18 @@ def test_the_hosted_address_drops_only_spaces_and_trailing_slashes():
     assert hosted_probe.address({}) == ""
 
 
+@pytest.mark.parametrize("settings", [{hosted_probe.HOSTED_ENV: "https://hosted.example"}, TOKEN, HIVE])
+def test_an_address_or_a_credential_alone_answers_empty_without_a_health_request(
+    monkeypatch: pytest.MonkeyPatch, settings: dict[str, str]
+) -> None:
+    def asked(url: str) -> bool:
+        pytest.fail(f"asked {url}")
+
+    monkeypatch.setattr(hosted_probe, "healthy", asked)
+
+    assert hosted_probe.hosted(workstation(**settings)) == ""
+
+
 @pytest.mark.parametrize(
     ("status", "body"), [(200, b"<html>sign in</html>"), (200, b'["not", "health"]'), (503, b"{}")]
 )
