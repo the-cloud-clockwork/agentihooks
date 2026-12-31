@@ -15,7 +15,7 @@ from typing import Any
 from urllib.parse import quote
 
 from scripts import ci_test_plan
-from scripts.swarm import ci_only_sources, done_gate, github_reads, merge_queue, store
+from scripts.swarm import ci_only_sources, done_gate, github_reads, merge_queue, store, test_helper_proof
 from scripts.swarm.ci_only_sources import Held
 from scripts.swarm.store import SwarmError
 from scripts.tick.deadline import Deadline
@@ -227,16 +227,29 @@ def _record(
 
 
 def _affected(
-    repo: str, changed: set[str], run: dict[str, Any], read: Callable[[str], Any], deadline: Deadline
+    repo: str,
+    changed: set[str],
+    run: dict[str, Any],
+    read: Callable[[str], Any],
+    deadline: Deadline,
+    kinds: dict[str, bool | None],
 ) -> dict[str, set[str]] | None:
-    tests = {path: {path} for path in changed if PurePosixPath(path).name.startswith("test_") and path.endswith(".py")}
+    tests = {
+        path: {path}
+        for path in changed
+        if kinds.get(path) is True
+        or kinds.get(path) is None
+        and PurePosixPath(path).name.startswith("test_")
+        and path.endswith(".py")
+    }
     support = changed - tests.keys()
     if not support:
         return tests
 
+    helpers = {path for path in support if kinds.get(path) is False}
     found = _record(repo, run["created_at"], read, deadline)
     if found is None:
-        return None
+        return tests | {path: {path} for path in support} if support <= helpers else None
     _, manifest = found
     units = [unit.partition("::")[0] for unit in manifest["units"]]
     for path in support:
@@ -245,9 +258,9 @@ def _affected(
             for node, entry in manifest["tests"].items()
             if path in [*entry.get("files", []), *entry.get("outside", []), *(units[index] for index in entry["units"])]
         }
-        if not consumers:
+        if not consumers and path not in helpers:
             return None
-        tests[path] = consumers
+        tests[path] = consumers or {path}
     return tests
 
 
@@ -281,6 +294,7 @@ def _executed(
     read: Callable[[str], Any],
     deadline: Deadline,
     missing: set[str],
+    executed: set[str],
 ) -> bool:
     root = f"repos/{repo}/actions"
     artifacts = _pages(f"{root}/runs/{run['id']}/artifacts", "artifacts", read)
@@ -305,16 +319,20 @@ def _executed(
         counts = record["counts"]
         if not counts.get("passed") or counts.get("failed") or counts.get("error") or counts.get("errors"):
             continue
-        if not chosen:
-            continue
         for job in jobs:
             matching = job["name"].endswith(f"tests leg {leg}") or leg == 1 and job["name"].startswith("tests-one /")
             if job["conclusion"] != "success" or not matching:
                 continue
             outcomes = OUTCOME.findall(ANSI.sub("", _log(repo, job["id"], deadline)))
+            executed.update(
+                path
+                for outcome, path in outcomes
+                if outcome == "PASSED" and any(_selected(path, entry) for entry in record["paths"])
+            )
             covered.update(chosen.intersection(path for outcome, path in outcomes if outcome == "PASSED"))
             rejected.update(path for outcome, path in outcomes if outcome != "PASSED")
     covered.difference_update(rejected)
+    executed.difference_update(rejected)
     for path, consumers in tests.items():
         required = consumers if path in consumers else consumers.intersection(selected)
         missing.update(required - covered if required else {path})
@@ -451,11 +469,17 @@ def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any])
         for index, run in enumerate(_green_runs(repo, sha, bounded)):
             if index == 4:
                 break
-            affected = _affected(repo, changed, run, bounded, deadline)
+            sources = test_helper_proof.Sources(repo, run["head_sha"], deadline)
+            kinds = {path: sources.tests(path) for path in sorted(changed)}
+            affected = _affected(repo, changed, run, bounded, deadline, kinds)
             if affected is None:
                 continue
             missing: set[str] = set()
-            if not affected or _executed(repo, run, affected, bounded, deadline, missing):
+            executed: set[str] = set()
+            if not affected or _executed(repo, run, affected, bounded, deadline, missing, executed):
+                return set()
+            missing = {path for path in missing if kinds.get(path) is not False or not sources.imported(path, executed)}
+            if not missing:
                 return set()
             if len(missing) <= len(pending):
                 pending = missing
