@@ -218,3 +218,110 @@ def test_the_headers_below_a_name_are_read_a_page_a_call(clock: Clock, loop: asy
     found = paged(connection, loop, read).notes("list")
     assert sorted(found) == sorted(keys)
     assert [count for count in read if count] == [records.LISTED, 3]
+
+
+@pytest.mark.feature("record-listing-replies")
+@pytest.mark.parametrize(
+    ("fault", "error", "replies", "sequence"),
+    [
+        ("first", records.BusTimeout, 0, 0),
+        ("terminal", records.BusTimeout, 2, 2),
+        ("cancelled", asyncio.CancelledError, 2, 2),
+        ("sequence", records.BusTimeout, 2, 1),
+    ],
+)
+def test_a_failed_answer_names_its_reply_progress_without_values(
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fault: str,
+    error: type[BaseException],
+    replies: int,
+    sequence: int,
+) -> None:
+    connection = Connection(clock, [(0.0, NEWEST)])
+    next_msg, calls = connection.next_msg, 0
+
+    async def next_reply(timeout: float) -> SimpleNamespace:
+        nonlocal calls
+        assert timeout == 5.0
+        calls += 1
+        clock.now += 0.125
+        if fault == "first" or calls == 3:
+            raise error("private-exception")
+        message = await next_msg(timeout)
+        if fault == "sequence" and calls == 2:
+            message.headers["Nats-Last-Sequence"] = "999"
+        return message
+
+    monkeypatch.setattr(connection, "next_msg", next_reply)
+    with pytest.raises(error):
+        read(connection, ["private-a", "private-b"])
+    reports = [row for row in caplog.messages if row.startswith("record-listing-answer ")]
+    assert len(reports) == 1
+    report = json.loads(reports[0].removeprefix("record-listing-answer "))
+    assert report["stream"] == "KV_proof"
+    assert report["reply"] == "_INBOX.proof"
+    assert report["subjects"] == 3
+    assert report["replies"] == replies
+    assert report["last_sequence"] == sequence
+    assert report["last_status"] is None
+    assert report["phase"] == ("check" if fault == "sequence" else "reply")
+    assert report["outcome"] == error.__name__
+    assert report["wall_ms"] == calls * 125
+    assert report["requested_at"] <= report["published_at"] <= report["finished_at"]
+    if replies:
+        assert report["published_at"] <= report["last_reply_at"] <= report["finished_at"]
+    else:
+        assert report["last_reply_at"] is None
+    assert "private" not in reports[0]
+    assert "batch" not in reports[0]
+    assert list(connection.messages) == []
+
+
+@pytest.mark.feature("record-listing-replies")
+@pytest.mark.parametrize("seconds", [0.0, 2.0])
+def test_only_a_slow_completed_answer_logs_its_terminal_reply(
+    clock: Clock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, seconds: float
+) -> None:
+    connection = Connection(clock, [(0.0, NEWEST)])
+    next_msg = connection.next_msg
+
+    async def next_reply(timeout: float) -> SimpleNamespace:
+        clock.now += seconds / 3
+        return await next_msg(timeout)
+
+    monkeypatch.setattr(connection, "next_msg", next_reply)
+    assert read(connection, ["a", "b"]) == ({"a": Record(b"batch", 1), "b": Record(b"batch", 2)}, True)
+    reports = [row for row in caplog.messages if row.startswith("record-listing-answer ")]
+    assert len(reports) == (1 if seconds else 0)
+    if seconds:
+        report = json.loads(reports[0].removeprefix("record-listing-answer "))
+        assert report["replies"] == 3
+        assert report["last_sequence"] == 2
+        assert report["last_status"] == "204"
+        assert report["phase"] == "complete"
+        assert report["outcome"] == "returned"
+        assert report["wall_ms"] == pytest.approx(2000)
+    assert list(connection.messages) == []
+
+
+@pytest.mark.feature("record-listing-replies")
+def test_a_failed_diagnostic_does_not_replace_the_read_failure_or_skip_cleanup(
+    clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connection = Connection(clock, [(0.0, NEWEST)])
+    lost = records.BusTimeout("private-error")
+
+    async def next_reply(timeout: float) -> SimpleNamespace:
+        raise lost
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise OSError("logging failed")
+
+    monkeypatch.setattr(connection, "next_msg", next_reply)
+    monkeypatch.setattr("logging.Logger.warning", broken)
+    with pytest.raises(records.BusTimeout) as raised:
+        read(connection, ["a", "b"])
+    assert raised.value is lost
+    assert list(connection.messages) == []

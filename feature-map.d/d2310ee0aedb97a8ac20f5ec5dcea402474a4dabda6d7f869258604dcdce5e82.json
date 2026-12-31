@@ -1,0 +1,12 @@
+{
+  "id": "record-listing-replies",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-store-listing-lost-last-reply",
+  "behaviour": "A failed or slow direct record answer emits one measured client diagnostic with its stream, reply inbox, UTC request, publication and last receipt times, reply count, last sequence, status, phase and outcome. Requested keys, payloads and exception text stay private. Fast successful answers stay silent. A lost first or terminal reply, a sequence gap and cancellation still fail and unsubscribe; diagnostic failure changes neither outcome nor cleanup. Client progress alone does not establish whether the server omitted a reply or the client lost it; that cause remains unproven without a matching server trace.",
+  "seam": "Records.at_once over a controlled message transport, with read outcomes, cleanup and captured structured diagnostics",
+  "tests": [
+    "tests/inbox/test_records_wait.py::test_a_failed_answer_names_its_reply_progress_without_values",
+    "tests/inbox/test_records_wait.py::test_only_a_slow_completed_answer_logs_its_terminal_reply",
+    "tests/inbox/test_records_wait.py::test_a_failed_diagnostic_does_not_replace_the_read_failure_or_skip_cleanup"
+  ]
+}
