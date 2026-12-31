@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import gate_import, injection_trace, profile_chain, quarantine, refusal_trace, tool_matcher
+from scripts import owned_exec
 from scripts.aicode_tokens import atomic_write
 
 STEPS = {"pre": "PreToolUse", "post": "PostToolUse", "stop": "Stop", "start": "SessionStart"}
@@ -543,18 +544,19 @@ def execute(entry: dict, step: str, payload: dict, timeout: float) -> dict:
     if cwd and not os.path.isdir(cwd):
         cwd = None
     try:
+        argv, environment = owned_exec.command(cmd, kind="bounded-child", env=_env(entry, step, payload), stdio=False)
         proc = subprocess.Popen(
-            cmd,
+            argv,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             cwd=cwd,
-            env=_env(entry, step, payload),
+            env=environment,
             start_new_session=True,
             text=True,
             errors="replace",
         )
-    except OSError as e:
+    except (OSError, ValueError) as e:
         return {"error": str(e)}
     try:
         stdout, stderr = proc.communicate(json.dumps(payload), timeout=timeout)

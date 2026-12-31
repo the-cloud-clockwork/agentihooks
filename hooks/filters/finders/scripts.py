@@ -7,6 +7,7 @@ from hooks import config
 from hooks.common import log
 from hooks.context import conditions, profile_chain
 from hooks.filters.finders import explanation_tail, string_literals
+from scripts import owned_exec
 
 _BUILTINS = {"string_literals": string_literals.find, "explanation_tail": explanation_tail.find}
 
@@ -44,8 +45,10 @@ def _validate(raw: object, text: str) -> list[dict]:
 
 def _execute(finder: Path, text: str, path: str, tool: str) -> object:
     command = [sys.executable if finder.suffix == ".py" else "bash", str(finder)]
+    argv, environment = owned_exec.command(command, kind="bounded-child", stdio=False)
     proc = subprocess.Popen(
-        command,
+        argv,
+        env=environment,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

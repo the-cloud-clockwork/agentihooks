@@ -533,7 +533,7 @@ def test_forced_ensure_without_a_manifest_installs_nothing(
     assert not deps_preflight._stamp().exists()
 
 
-def test_session_start_kick_spawns_only_when_stale(tmp_path, monkeypatch):
+def test_session_start_kick_spawns_only_when_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     spawned = []
     monkeypatch.setattr(deps_kick.shutil, "which", lambda name: "/usr/bin/agentihooks")
     monkeypatch.setattr(deps_kick.subprocess, "Popen", lambda argv, **kw: spawned.append(argv) or Mock())
@@ -541,7 +541,19 @@ def test_session_start_kick_spawns_only_when_stale(tmp_path, monkeypatch):
     assert deps_kick.kick(home=tmp_path) is True
     (tmp_path / "deps.stamp").write_text(json.dumps({"ok_at": time.time()}))
     assert deps_kick.kick(home=Path(tmp_path)) is False
-    assert spawned == [["/usr/bin/agentihooks", "deps", "ensure", "--quiet"]]
+    assert spawned == [
+        (
+            sys.executable,
+            "-m",
+            "scripts.owned_exec",
+            "--no-stdio",
+            "--",
+            "/usr/bin/agentihooks",
+            "deps",
+            "ensure",
+            "--quiet",
+        )
+    ]
 
 
 def _live_group_members(pgid: int) -> list[str]:

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from hooks.common import log
 from hooks.lifecycle.guard import _home
+from scripts import owned_exec
 from scripts.aicode_tokens import refresh_authority
 
 INTERVAL_ENV = "AGENTIHOOKS_AICODE_TOKEN_REFRESH_INTERVAL_H"
@@ -53,8 +54,9 @@ def _start(home: Path, environ: Mapping[str, str]) -> bool:
     home.mkdir(parents=True, exist_ok=True)
     stamp.touch()
     try:
-        process = subprocess.Popen([exe, "codex", "refresh"], **DETACHED)
-    except OSError:
+        argv, environment = owned_exec.command([exe, "codex", "refresh"], kind="bounded-child", stdio=False)
+        process = subprocess.Popen(argv, env=environment, **DETACHED)
+    except (OSError, ValueError):
         stamp.unlink()
         raise
     with contextlib.suppress(subprocess.TimeoutExpired):
