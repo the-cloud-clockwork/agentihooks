@@ -19,6 +19,7 @@ pytestmark = pytest.mark.unit
 def test_the_effort_check_needs_every_step_to_keep_the_requested_effort_and_each_live_expert_on_its_lineage(
     monkeypatch: pytest.MonkeyPatch, fault: str, live: int
 ) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_EXPERT_EFFORT_MAX", "xhigh")
     effort = "high"
 
     def changed(call: Any) -> Any:

@@ -766,7 +766,7 @@ The first rule that matches decides:
 
 | Order | Environment | Client |
 |---|---|---|
-| 1 | `AGENTIHOOKS_HOSTED_LEDGER_URL` set, the session holds `AGENTIHOOKS_LEDGER_AGENT_TOKEN` or `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL`, and the address answers `/healthz` | Remote, to the hosted address, in every mode |
+| 1 | `AGENTIHOOKS_HOSTED_LEDGER_URL` set | Remote, to the hosted address, in every mode and through outages |
 | 2 | `SWARM_URL` set, and `AGENTIHOOKS_SWARM` is unset or names this ledger | Remote, in every mode, `local` included |
 | 3 | `AGENTIHOOKS_DEPLOYMENT` unset and `LEDGER_URL` set | Remote |
 | 4 | `AGENTIHOOKS_DEPLOYMENT` unset and `LEDGER_URL` unset | Local |
@@ -775,27 +775,29 @@ The first rule that matches decides:
 
 A hub address with no mode is remote because it is the safe default: a worker handed the hub's `LEDGER_URL` and
 nothing else must not fall back to a local client that reads a local ledger credential. Local mode needs either no
-hub address at all or an explicit `AGENTIHOOKS_DEPLOYMENT=local`, and rule 1 still sends a session with a hosted
-credential to an answering hosted ledger in local mode.
+hub address at all or an explicit `AGENTIHOOKS_DEPLOYMENT=local`. A configured hosted ledger takes precedence over
+local mode. A standalone installation without a hosted address keeps its own ledger.
 
 A remote client sends to `SWARM_URL`, else `LEDGER_URL`, with any trailing slash removed.
 
 ### Hosted ledger first
 
-`AGENTIHOOKS_HOSTED_LEDGER_URL` names the hosted ledger every agent tries first. A process checks it once, with a
-2 second `/healthz` request. It answers only with a JSON object; a refused, reset or timed out connection, an error
-status, or a page such as an access login does not. The answer is
-kept for 30 seconds in `hosted-ledger-probe.json` under the agentihooks home, so hooks and commands inside that
-window reuse it instead of waiting on a silent ledger. When it does not answer, the process falls through to rule 3
-onwards: a workstation agent reaches its workstation ledger server, a hive agent its `SWARM_URL` or `LEDGER_URL`.
-A command after the window checks again. A session without a hosted credential never takes rule 2, so it keeps the
-workstation server and its page credential.
+`AGENTIHOOKS_HOSTED_LEDGER_URL` identifies the machine's ledger independently of credentials and health checks.
+When a shell has no value, the installed Claude profile's environment supplies the hosted address. Automation uses
+`agentihooks ledger mode` to load the machine settings and resolve the same ownership before selecting services.
+An unavailable endpoint or missing credential reports a hosted failure and retains that address. Session hooks,
+explicit ensure, watchdog and Doctor repair start no local ledger on this machine. `agentihooks swarm <slug> url`
+uses the hosted page. Port 8765 belongs only to installations whose own ledger runs locally.
+
+Installation removes the obsolete adopted `swarm`, `api`, `front` and `swarm-tailnet` containers and the stopgap
+`ledger-local.env`. It preserves the ledger folder and every volume. Controller, NATS and Redis services with
+consumers remain in place.
 
 The launch settings carry the address and the credential:
 
 - On the workstation, set `AGENTIHOOKS_HOSTED_LEDGER_URL` in the env file the tick loads. The tick then reads the
   hosted server secret (`SWARM_SECRET`, else OpenBao) and hands each spawned agent its
-  `AGENTIHOOKS_LEDGER_AGENT_TOKEN`; without the secret the tick still runs and its agents keep the workstation server.
+  `AGENTIHOOKS_LEDGER_AGENT_TOKEN`; without the secret the tick still runs and its agents retain the hosted address.
 - On a hive, set `AGENTIHOOKS_HOSTED_LEDGER_URL` in the hive's `hive.env`. Every launch hands it to the
   worker home beside `AGENTIHOOKS_SWARM_API_URL`.
 

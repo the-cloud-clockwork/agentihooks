@@ -220,6 +220,19 @@ class BindingStore:
         rows = {pane: json.loads(raw) for pane, raw in self.redis.hgetall(self.store.key(slug, VIEWERS)).items()}
         return {pane: terminal for pane, (owner, terminal) in sorted(rows.items()) if owner == execution_id}
 
+    def viewer_records(self, slug: str, panes: dict[str, str]) -> list[TransportRecord]:
+        if not panes:
+            return []
+        executions = set()
+        for pane, raw in zip(panes, self.redis.hmget(self.store.key(slug, VIEWERS), list(panes)), strict=True):
+            if raw:
+                execution, terminal = json.loads(raw)
+                if terminal and terminal == panes[pane]:
+                    executions.add(execution)
+        if not executions:
+            return []
+        return [decode(raw) for raw in self.redis.hmget(self.store.key(slug, RECORDS), sorted(executions)) if raw]
+
     def forget_viewers(self, slug: str, panes: list[str]) -> None:
         if panes:
             self.redis.hdel(self.store.key(slug, VIEWERS), *panes)

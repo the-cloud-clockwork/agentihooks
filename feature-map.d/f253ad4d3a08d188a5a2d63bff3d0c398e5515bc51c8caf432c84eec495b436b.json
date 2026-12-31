@@ -1,0 +1,43 @@
+{
+  "id": "quick-session-root-cron",
+  "origin": "operator",
+  "operator_words": "QUICK SWARM AGENTS: AGENTS ALWAYS MUST PUT SESSIONS CRONS EVERY 30 MINUTES TO REMIND THEM OF THE FOLLOWING: CHECK FOR CREW MEMBERS IDLE OR UNRESPONSIVE MONITORS STALE OR STUCK EVERY CREW MEMBER THAT IS NOT RESPONSIVE FOR LONGER THAN 1H IS REPLACED IN PLACE ON ITS PANE WITH ITS HANDOFF FOR THE NEXT AGENT SO BASICALLY THIS IS MANDATORY FOR ANY QUICK SWARM MASTER, EVERY TIME A MASTER GETS INTO A SEAT, ON OF THE TOP 5 THINGS IT NEEDS TO DO IS TO SET THIS SESSION CRON TO ALLOW THEM TO CHECK FOR STUFF AND BEING PINGED FROM THE SESSION CRON so basically this cron will be referred as \"Session Root Cron\" this si the cron quick swarm we will have and extend for stuff we need for whatever the quick swarm is doing or the operator wants to establish a persistent enforced reminder of the tasks its doing, so they get reminded instead of going idle, stale or unseen. This is a preventive mechanism core for the quick masters and should be protected against regressions and enforced. Every new master checks its cron, and if for some reason we have a master that started a session without the session cron we will have a session hook that will check this on session start and ping the agent and also on agent stop of doesnt t¡detect the name of the session cron. Session crons are saved in a file so it is deterministic this check very easy to do.",
+  "ordered_at": "2026-12-31",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-session-root-cron",
+  "behaviour": "Every quick swarm master runs its Session Root Cron: a session cron every 30 minutes whose one text, kept in the package, reminds it to check for crew members idle or unresponsive, for monitors stale or stuck, and that a crew member not responsive for longer than one hour is replaced in place on its pane with its handoff. The harness writes no file of its session crons, so the post tool hook records each CronCreate, CronList and CronDelete call in a file kept for the agent process. While that file holds no Session Root Cron the master is told the exact call at its session start, with its quick swarm block and at each stop, refused once; a master that runs it hears nothing, and an engineer, a sub agent and a session outside a quick swarm are never told. A harness with no session cron is named and runs it as the durable cron of the master's seat. A master or the operator adds reminders that are kept in the quick folder and follow every firing, also after a handover. The master's opening prompt and the three quick swarm skills put setting it among the first five things of every master.",
+  "seam": "scripts.quick.root_cron, hooks.context.session_crons.record and held, hooks.context.quick_root_cron.missing, stop and fired through hooks.hook_manager on_session_start, _stop_block_for and the prompt hook, hooks.context.quick_swarm.refocus, agentihooks quick root-cron, scripts.scheduler.slots.QuickSlot.deliver and scripts.quick.seeds.opening",
+  "semgrep_rule": "feature-session-root-cron-told",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.session_root_cron"
+  ],
+  "tests": [
+    "tests/quick/test_root_cron.py::test_the_cron_is_named_fires_every_30_minutes_and_carries_his_three_checks",
+    "tests/quick/test_root_cron.py::test_only_the_call_word_for_word_is_the_session_root_cron",
+    "tests/quick/test_root_cron.py::test_a_created_session_cron_is_kept_in_the_file_and_a_deleted_one_leaves_it",
+    "tests/quick/test_root_cron.py::test_a_listing_replaces_the_file_with_what_the_harness_holds",
+    "tests/quick/test_root_cron.py::test_the_answer_of_the_tool_is_read_as_fields_as_json_and_as_its_sentence",
+    "tests/quick/test_root_cron.py::test_the_file_of_another_process_and_an_expired_job_read_as_no_session_cron",
+    "tests/quick/test_root_cron.py::test_the_file_is_dropped_at_session_end_and_kept_through_a_clear",
+    "tests/quick/test_root_cron.py::test_a_master_with_no_session_root_cron_is_told_the_exact_call_at_start_and_at_stop",
+    "tests/quick/test_root_cron.py::test_a_master_that_holds_it_hears_nothing",
+    "tests/quick/test_root_cron.py::test_the_stop_is_refused_once_and_never_for_a_master_whose_handoff_waits",
+    "tests/quick/test_root_cron.py::test_only_the_master_of_a_quick_swarm_is_told",
+    "tests/quick/test_root_cron.py::test_a_sub_agent_of_the_master_is_never_told",
+    "tests/quick/test_root_cron.py::test_a_harness_with_no_session_cron_is_named_and_runs_the_durable_seat_cron",
+    "tests/quick/test_root_cron.py::test_the_session_start_hook_tells_the_master_and_a_firing_is_followed_by_the_reminders",
+    "tests/quick/test_root_cron.py::test_a_firing_keeps_its_time_and_reaches_only_the_master",
+    "tests/quick/test_root_cron.py::test_reminders_are_kept_in_the_quick_folder_in_order_once_each",
+    "tests/quick/test_root_cron.py::test_the_command_prints_the_call_and_the_reminders_and_changes_them",
+    "tests/quick/test_root_cron.py::test_the_durable_way_adds_the_seat_cron_of_the_master_once_and_keeps_its_time",
+    "tests/quick/test_root_cron.py::test_a_durable_cron_the_scheduler_refuses_keeps_no_time_and_takes_no_reminder",
+    "tests/quick/test_root_cron.py::test_a_start_that_told_the_master_keeps_its_first_block_from_telling_it_twice",
+    "tests/quick/test_root_cron.py::test_a_durable_firing_brings_the_reminders_into_the_room_and_keeps_the_cron_alive",
+    "tests/quick/test_root_cron.py::test_the_first_block_of_a_master_brings_the_call_and_an_engineer_block_does_not",
+    "tests/quick/test_root_cron.py::test_the_opening_of_every_master_puts_the_cron_among_its_first_five_things",
+    "tests/quick/test_root_cron.py::test_each_quick_skill_names_the_cron_and_the_master_skill_lists_it_in_the_first_five",
+    "tests/quick/test_root_cron.py::test_the_registered_check_passes_on_this_build",
+    "tests/quick/test_root_cron.py::test_the_check_fails_once_the_tell_is_lost_or_reaches_another_session"
+  ]
+}

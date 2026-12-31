@@ -1,5 +1,8 @@
 import json
+import os
 import subprocess
+import time
+from contextlib import ExitStack
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Callable
@@ -17,9 +20,12 @@ from hooks.lifecycle.locks import removing
 from hooks.lifecycle.login_folders import sweep_login_folders
 from hooks.lifecycle.maintenance import maintain, primaries
 from hooks.lifecycle.model import ACTIONABLE, Finding, Root
+from hooks.lifecycle.owned import sweep_owned
+from hooks.lifecycle.owned_containers import sweep_containers
 from hooks.lifecycle.scratch import classify_scratch, walk_stats
 from hooks.lifecycle.state import confirm
 from hooks.lifecycle.worktrees import classify, discover
+from scripts import owned_launches
 
 
 def state_home() -> Path:
@@ -104,11 +110,16 @@ def sweep(
     act: bool = False,
     fresh: Callable[[], Snapshot] = take_snapshot,
 ) -> dict:
+    started = time.process_time_ns()
+    children = os.times()
+    registry = home if home is not None else owned_launches.state_home()
     home = home or state_home()
-    home.mkdir(parents=True, exist_ok=True)
-    with open(home / "gc.lock", "a+") as lock:
+    with ExitStack() as locks:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for root in sorted({home.resolve(), registry.resolve()}):
+                root.mkdir(parents=True, exist_ok=True)
+                lock = locks.enter_context(open(root / "gc.lock", "a+"))
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return {"skipped": "another sweep is running"}
         snap = snap or take_snapshot()
@@ -121,10 +132,23 @@ def sweep(
             findings = enforce(findings, roots, home, fresh)
         report = summarize(findings, snap)
         report["ledger_servers"] = sweep_servers(snap.table, home, scope, act)
+        report["owned_resources"] = sweep_owned(snap, registry, scope, act)
+        report["owned_containers"] = sweep_containers(snap, registry, scope, act)
         report["codex_homes"] = sweep_codex_homes(snap, home, scope, act)
         report["login_folders"] = sweep_login_folders(snap, home, scope, act)
         report["inbox_mail"] = {} if scope else sweep_mail(act)
         checkouts = [path for path in checkouts if not scope or _within(str(path), scope)]
         report["git_maintenance"] = maintain(checkouts, act)
+        current_children = os.times()
+        report["child_cpu_ns"] = int(
+            (
+                current_children.children_user
+                + current_children.children_system
+                - children.children_user
+                - children.children_system
+            )
+            * 1_000_000_000
+        )
+        report["cpu_ns"] = time.process_time_ns() - started
         (home / "gc-last.json").write_text(json.dumps(report), encoding="utf-8")
         return report

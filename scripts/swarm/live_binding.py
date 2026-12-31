@@ -360,9 +360,17 @@ def record(
     store: RedisStore, slug: str, agent: AgentRecord, facts: dict, now_ms: int, pending: dict[str, str] | None = None
 ) -> dict:
     """Judge the agent's facts against its assignment and store the report, or add it to ``pending`` for ``write``."""
+    from scripts.swarm import master_fallback, master_start
+
     differences = (
         {"pane": {"expected": "closed", "actual": facts["pane"]}} if "pane" in facts else compare(agent, facts)
     )
+    unseen = unobserved(agent, facts)
+    if "account" in differences and not facts.get("account"):
+        beat = master_start.beat_at(store, slug, agent)
+        if beat > 0 and now_ms - beat < master_fallback.minutes(os.environ) * 60_000:
+            del differences["account"]
+            unseen["account"] = agent.account
     if "process" in differences:
         differences["process"] |= provenance(store, agent, facts)
     report = {
@@ -373,7 +381,7 @@ def record(
     }
     if "pane" not in facts and facts.get("process") is not False:
         report["unknown"] = unknown(agent, facts)
-        report["unobserved"] = unobserved(agent, facts)
+        report["unobserved"] = unseen
     if pending is None:
         store.redis.hset(store.key(slug, "live-bindings"), agent.name, json.dumps(report))
     else:

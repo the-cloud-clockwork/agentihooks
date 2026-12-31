@@ -1,6 +1,7 @@
 """agentihooks hive add: a UI hive saves a machine in herdr and delivers its member credential over SSH."""
 
 import json
+import os
 import re
 import subprocess
 from collections.abc import Callable, Collection, Iterable, Mapping
@@ -44,14 +45,14 @@ def name(redis: "StoreClient", machine: str, run: Callable[..., subprocess.Compl
     from scripts.storage.errors import Changed
 
     client: Any = redis
-    held, owned = held_names(redis, run), _owned(redis)
+    held, in_use = held_names(redis, run), owned(redis)
     with client.pipeline() as pipe:
         while True:
             try:
                 pipe.watch(MACHINES)
                 named = pipe.hgetall(MACHINES)
                 kept = named.get(machine)
-                if kept and (names.valid(kept) or kept in owned):
+                if kept and (names.valid(kept) or kept in in_use):
                     return kept
                 found = names.fresh(held | set(named.values()))
                 pipe.multi()
@@ -62,7 +63,7 @@ def name(redis: "StoreClient", machine: str, run: Callable[..., subprocess.Compl
                 continue
 
 
-def _owned(redis: "StoreClient") -> set[str]:
+def owned(redis: "StoreClient") -> set[str]:
     """The name of every hive member and the name and id of every hive record."""
     records = {str(record[field]) for record in registry.hives(redis) for field in ("name", "id")}
     return records | {str(found["name"]) for found in auth.members(redis).values()}
@@ -71,7 +72,7 @@ def _owned(redis: "StoreClient") -> set[str]:
 def recorded(redis: "StoreClient") -> set[str]:
     """Every name a store holds: hives, members, machines hive add named and hives already removed."""
     client: Any = redis
-    return _owned(redis) | set(client.hvals(MACHINES)) | set(removed(redis))
+    return owned(redis) | set(client.hvals(MACHINES)) | set(removed(redis))
 
 
 def held_names(redis: "StoreClient", run: Callable[..., subprocess.CompletedProcess[str]]) -> set[str]:
@@ -104,6 +105,45 @@ def endpoint(target: str) -> str | None:
     return f"{name}:{port}" if port not in (None, 22) else parsed.hostname
 
 
+def terminal_target(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    try:
+        parts = urlsplit(value)
+        valid = (
+            parts.scheme == "ssh"
+            and parts.hostname
+            and parts.username
+            and parts.password is None
+            and not (parts.path or parts.query or parts.fragment)
+            and (parts.port or 22) > 0
+        )
+    except ValueError:
+        return ""
+    return value if valid else ""
+
+
+def pod_ordinal(member: str) -> str:
+    found = re.fullmatch(r".+-([01])", member)
+    return found[1] if found else ""
+
+
+def pod_target(member: str) -> str:
+    try:
+        targets = json.loads(os.environ.get("HIVE_TERMINAL_TARGETS", "{}"))
+    except ValueError:
+        return ""
+    ordinal = pod_ordinal(member)
+    return terminal_target(targets.get(ordinal)) if ordinal and isinstance(targets, dict) else ""
+
+
+def check_entry_label(label: str) -> None:
+    # Important operator order. Do not change. A random code everywhere, never a number or a count.
+    hive, separator, suffix = label.rpartition("-")
+    if separator and suffix.isdecimal() and names.valid(hive):
+        raise auth.HiveError("a herdr entry uses the hive code alone, without a number")
+
+
 def add(
     redis: "StoreClient",
     local_id: str,
@@ -112,6 +152,7 @@ def add(
     delivery: Delivery,
     run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
 ) -> dict:
+    check_entry_label(label)
     check_ui(redis, local_id)
     listed = _listed(run)
     _one_per_machine(listed, target, label)
@@ -182,6 +223,7 @@ def label_member(redis: "StoreClient", label: str) -> str | None:
 def save(
     redis: "StoreClient", local_id: str, target: str, label: str, run: Callable[..., subprocess.CompletedProcess]
 ) -> None:
+    check_entry_label(label)
     check_ui(redis, local_id)
     _keep(_listed(run), target, label, run)
     removal(redis, label, None)
@@ -194,6 +236,7 @@ def check_ui(redis: "StoreClient", local_id: str) -> None:
 
 
 def _keep(listed: list[dict], target: str, label: str, run: Callable[..., subprocess.CompletedProcess]) -> None:
+    check_entry_label(label)
     if not any(saved.get("target") == target or saved.get("label") == label for saved in listed):
         run_checked(
             run,
@@ -272,6 +315,7 @@ def switch(
 
 def relabel(saved: dict[str, Any], label: str, run: Callable[..., subprocess.CompletedProcess[str]]) -> None:
     """Renames a saved herdr machine in place, keeping its id, target and host key."""
+    check_entry_label(label)
     run_checked(run, ["herdr", "machine", "rename", saved["id"], "--label", label], None, HERDR_TIMEOUT_S)
 
 
@@ -290,3 +334,7 @@ def run_checked(
     if done.returncode != 0:
         raise auth.HiveError(f"{argv[0]} exited {done.returncode}: {done.stderr.strip()}")
     return done.stdout
+
+
+def last_line(answer: str) -> str:
+    return answer.strip().rpartition("\n")[2]

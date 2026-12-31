@@ -95,6 +95,40 @@ def test_the_launcher_table_routes_claude_ai_to_the_standalone_launcher():
     assert claude_ai.ROUTE == "claude-ai"
 
 
+@pytest.mark.parametrize("front", [False, True])
+@pytest.mark.parametrize("inherited_directory", [None, "profile"])
+@pytest.mark.feature("mcp-operator-workflows")
+def test_slot_exec_sets_pwd_to_the_repository_without_changing_login_homes(
+    tmp_path: Path,
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    executed: list[tuple[str, list[str], dict[str, str]]],
+    front: bool,
+    inherited_directory: str | None,
+) -> None:
+    repo = tmp_path / "repository"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    _slot(1, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
+    environ = _environ(rendered, AGENTIHOOKS_PROFILE="master" if front else "engineer")
+    if inherited_directory is not None:
+        environ["PWD"] = str(rendered)
+    if front:
+        monkeypatch.setattr(login, "prepare", lambda environ, cwd: (login.home(1), "nestor_coltatgmail_com"))
+        monkeypatch.setattr(native_login, "rejected", lambda environ, account: False)
+    args = ["--name", "master 1 · rig"] if front else []
+    claude_ai.launch_claude("/opt/claude", args, environ, "")
+    child = executed[0][2]
+    assert checked
+    assert child["PWD"] == str(repo)
+    assert child["AGENTIHOOKS_CALLER_CWD"] == str(repo)
+    assert Path(child["CLAUDE_CONFIG_DIR"]) != repo
+    assert child[claude_ai.STORE] == str(login.home(1))
+    assert environ.get("PWD") == (str(rendered) if inherited_directory else None)
+
+
 def test_the_preferred_login_wins_over_the_one_with_more_room(rendered, monkeypatch, checked, executed):
     _slot(1, SECOND)
     _slot(2, PREFERRED)

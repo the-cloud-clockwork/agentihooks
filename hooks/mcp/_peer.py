@@ -123,6 +123,14 @@ def _holds_quick_master_seat(pid: int, sessions: list[str]) -> bool:
     return bool(found and found.seat.seat == MASTER and found.seat.session_id in sessions)
 
 
+def holds_quick_seat(pid: int) -> bool:
+    """Whether the process behind *pid* is bound to any quick swarm seat at all, master or not."""
+    from scripts.quick import member
+
+    names = (member.DIR_ENV, member.SEAT_ENV, "HERDR_PANE_ID", "AGENTIHOOKS_HOME", "HOME")
+    return member.find(environment(pid, names)) is not None
+
+
 def holds_master_seat() -> bool:
     """Whether the calling process is a master session: launched as one, seated as one since, or a quick swarm's."""
     from hooks.context.broadcast import live_session_ids

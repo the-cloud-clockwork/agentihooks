@@ -40,15 +40,25 @@ The mounted entry carries no settings of its own:
 {
   "mcpServers": {
     "playwright-cmd": {
-      "command": "/home/<user>/dev/tcc-ecosystem/.venv/bin/python",
-      "args": ["-I", "-m", "scripts.profiles.browser"]
+      "command": "/bin/sh",
+      "args": [
+        "-c",
+        "exec \"$(dirname \"$(readlink -f \"$0\")\")/python\" \"$@\"",
+        "/home/<user>/.local/bin/agentihooks",
+        "-I", "-m", "scripts.profiles.browser"
+      ]
     }
   }
 }
 ```
 
-The command is the detected workspace interpreter, or the interpreter running
-the render when none is found. To give an engineer, CI or planner seat the
+The server runs on the Python of the installed `agentihooks` command. Every
+install of the command puts it in a folder with a new name, so the entry names
+the command's link and the shell line finds the folder when the server starts:
+an install changes no profile home for it, and a session that starts later runs
+the new folder. With no installed command, and on Windows, the entry names the
+Python itself: the one of the installed command, else the detected workspace
+interpreter, else the interpreter running the render. To give an engineer, CI or planner seat the
 browser, run its task with the frontend profile
 (`agentihooks api --slug <slug> task set <id> profile=frontend`).
 

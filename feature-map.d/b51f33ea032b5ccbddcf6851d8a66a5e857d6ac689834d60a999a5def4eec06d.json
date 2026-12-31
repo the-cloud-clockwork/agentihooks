@@ -1,0 +1,13 @@
+{
+  "id": "transfers-prune-ended-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-transfers-prune-ended",
+  "behaviour": "A fresh session shows that pruning drains ended handoff transfers past the retention window in steps under the batch limit of the record store, and keeps pending, recent, running and restored transfers.",
+  "seam": "scripts.handoff.transfers.prune",
+  "tests": [
+    "tests/feature_checks/test_transfers_prune_ended.py::test_the_registered_check_passes_and_asks_no_live_store",
+    "tests/feature_checks/test_transfers_prune_ended.py::test_the_check_fails_on_the_batch_the_store_refused",
+    "tests/feature_checks/test_transfers_prune_ended.py::test_the_check_fails_when_nothing_is_pruned",
+    "tests/feature_checks/test_transfers_prune_ended.py::test_the_check_fails_when_a_retained_row_is_pruned"
+  ]
+}

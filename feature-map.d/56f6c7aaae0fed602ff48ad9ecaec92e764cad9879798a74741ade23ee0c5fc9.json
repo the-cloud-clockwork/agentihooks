@@ -8,6 +8,8 @@
     "tests/events/test_nats.py::test_a_repeat_event_log_consumer_reuses_its_one_pull_subscription",
     "tests/tick/steps/test_review_queue.py::test_review_passes_on_a_nats_bus_keep_one_pull_subscription_per_kind",
     "tests/events/test_nats.py::test_an_event_log_rebinds_after_its_durable_is_deleted",
-    "tests/events/test_nats.py::test_an_empty_event_log_fetch_keeps_its_cached_binding"
+    "tests/events/test_nats.py::test_an_empty_event_log_fetch_keeps_its_cached_binding",
+    "tests/events/test_nats_consumer_recovery.py::test_fetch_recovers_a_missing_consumer_before_retrying_once",
+    "tests/events/test_nats_consumer_recovery.py::test_fetch_propagates_unrecoverable_errors_without_another_retry"
   ]
 }

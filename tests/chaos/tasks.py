@@ -342,7 +342,7 @@ def _beat_report(store: Any, hive: str, runtime: StandIn, started_at: int, stopp
     start of its pod. The panes are listed as a hive that also hosts placed agents lists them, because the hub takes
     an agent it admitted as ended at once only by a pane that is gone; a report that merely names it no longer counts
     after the six minutes a starting agent is given, longer than a play."""
-    from scripts.hive import reports
+    from scripts.hive import parts, reports
 
     key = reports.key(hive)
     while not stopping.is_set():
@@ -356,7 +356,8 @@ def _beat_report(store: Any, hive: str, runtime: StandIn, started_at: int, stopp
                 "observed_at": now_ms(),
                 "started_at": started_at,
             }
-            store.redis.set(key, json.dumps(report), ex=int(BEAT_S * 4))
+            whole = parts.joined(store.redis, hive, key, report, reports.joined)
+            store.redis.set(key, json.dumps(whole), ex=int(BEAT_S * 4))
         except Exception as exc:
             print(f"chaos tasks: execution report failed ({type(exc).__name__}: {exc})", file=sys.stderr)
         stopping.wait(BEAT_S)

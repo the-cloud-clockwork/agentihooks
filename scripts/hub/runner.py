@@ -7,8 +7,10 @@ import socket
 import sys
 import threading
 import traceback
+from collections import deque
 from collections.abc import Callable
 from contextlib import suppress
+from contextvars import copy_context
 from dataclasses import replace
 from pathlib import Path
 from time import monotonic, sleep
@@ -21,6 +23,7 @@ from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.events.nats import NatsBus
+from scripts.events.nats_legacy import EVENTS_MAX_AGE_S
 from scripts.hive import auth, buckets
 from scripts.hub import exits, lease, master_grants, readers, registry, slots
 from scripts.hub.admission import Admission
@@ -93,6 +96,7 @@ class HubRunner:
     ) -> None:
         """FREE tells whether another hub is free of loops and answers the claims; without it no poll is held back."""
         self._bus = bus
+        self._marks_checked = False
         self._free, self._clock = free, clock
         self._taken_ms: dict[str, int] = {}
         self._reactors = list(reactors)
@@ -122,6 +126,19 @@ class HubRunner:
         self.stopped = threading.Event()
 
     def run_once(self, batch: int = BATCH, timeout_ms: int = FETCH_TIMEOUT_MS) -> dict[str, list[str]]:
+        if not self._marks_checked:
+            self._marks_checked = True
+            reconcile = getattr(self._bus, "reconcile_marks_age", None)
+            if callable(reconcile):
+                try:
+                    reconcile()
+                    status = cast(Callable[[], dict[str, float | int | str]], getattr(self._bus, "marks_age_status"))()
+                    print(
+                        f"hub: handled marks age_s={status['age_s']} messages={status['messages']} oldest={status['oldest']}",
+                        file=sys.stderr,
+                    )
+                except Exception as error:
+                    print(f"hub: handled marks audit failed: {type(error).__name__}: {error}", file=sys.stderr)
         self._start_detached(batch, timeout_ms)
         self._cost.report(self._loops)
         return {**self._round(self._main, batch, timeout_ms), **self._drain()}
@@ -351,13 +368,13 @@ class HubRunner:
             return ["standby"]
         if not guard():
             return ["standby"]
-        outcomes = []
-        for delivery in self._consumers[reactor.name].fetch(batch, timeout_ms):
-            if singleton and outcomes and not guard():
-                delivery.nak()
-                outcomes.append("standby")
-                continue
-            outcomes.append(self._deliver(reactor, delivery))
+        outcomes: list[str] = []
+        deliveries = self._consumers[reactor.name].fetch(batch, timeout_ms)
+        if reactor.side_by_side > 1 and len(deliveries) > 1:
+            outcomes = self._serve_side_by_side(reactor, deliveries, guard)
+        else:
+            for delivery in deliveries:
+                outcomes.append(self._deliver_held(reactor, delivery, guard if outcomes else lambda: True))
         if reactor.poll is not None and not self._waits(reactor.name):
             try:
                 if reactor.background_poll:
@@ -370,6 +387,45 @@ class HubRunner:
                 outcomes.append("failed")
         return outcomes
 
+    def _deliver_held(self, reactor: Reactor, delivery: Delivery, guard: Callable[[], bool]) -> str:
+        if not guard():
+            delivery.nak()
+            return "standby"
+        return self._deliver(reactor, delivery)
+
+    def _serve_side_by_side(self, reactor: Reactor, deliveries: list[Delivery], guard: Callable[[], bool]) -> list[str]:
+        """Handle a batch on several threads, the events of one entity in their order on one of them. The threads are
+        daemons, so a hub told to stop never waits for a handler still at work. The ledger client refuses a credential
+        with SystemExit, which would end a thread without a word, so anything raised is a failed event."""
+        entities: dict[str, list[Delivery]] = {}
+        for delivery in deliveries:
+            entities.setdefault(handled_key(reactor, delivery.event), []).append(delivery)
+        waiting, outcomes = deque(entities.values()), list[str]()
+
+        def serve() -> None:
+            while True:
+                try:
+                    entity = waiting.popleft()
+                except IndexError:
+                    return
+                for delivery in entity:
+                    try:
+                        outcomes.append(self._deliver_held(reactor, delivery, guard))
+                    except BaseException:
+                        print(f"hub: reactor {reactor.name} transport failed", file=sys.stderr)
+                        traceback.print_exc()
+                        outcomes.append("failed")
+
+        threads = [
+            threading.Thread(target=copy_context().run, args=(serve,), name=f"hub-serve-{reactor.name}", daemon=True)
+            for _ in range(min(reactor.side_by_side, len(entities)))
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        return outcomes
+
     def _waits(self, name: str) -> bool:
         """Whether the poll of NAME is held back: this hub answers the claims itself, and it took the loop less than
         ALONE_MS ago, as the one fresh hub of a roll does until the next one is ready."""
@@ -379,6 +435,10 @@ class HubRunner:
 
     def _deliver(self, reactor: Reactor, delivery: Delivery) -> str:
         event = delivery.event
+        age = EVENTS_MAX_AGE_S if callable(getattr(self._bus, "reconcile_marks_age", None)) else None
+        if age is not None and self._clock() - event.time > age * 1000:
+            delivery.ack()
+            return "skipped"
         key = handled_key(reactor, event)
         entry = self._versions.get(key)
         if entry is not None and int(entry.value) >= event.version:
@@ -529,6 +589,18 @@ def report_ready(bus: Bus, serving: str | None) -> None:
                 f"swarms not open after {took}: {len(closed)}" if closed else f"opened the bus of every swarm in {took}"
             )
             print(f"hub: {said}", file=sys.stderr)
+    if isinstance(bus, NatsBus):
+        try:
+            counts = bus.reader_position_counts()
+        except Exception as error:
+            print(f"hub: reader position audit failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+        else:
+            print(
+                f"hub: reader positions lasting={counts['lasting']} legacy={counts['legacy']} "
+                f"differing={counts['differing']}",
+                file=sys.stderr,
+                flush=True,
+            )
     if serving:
         Path(serving).touch()
 
@@ -596,7 +668,10 @@ def main(argv: list[str]) -> int:
     start.did("answers")
     report_ready(bus, serving)
     start.did("swarms")
-    print(start.said(), file=sys.stderr)
+    copy_line = "".join(
+        f" copies_{name}={count}/{elapsed}ms" for name, (count, elapsed) in admission.copy_times.items()
+    )
+    print(f"{start.said()}{copy_line}", file=sys.stderr)
     verdict_bus.provision(bus)
     if config.backend == "nats":
         lab_records.provision(bus, config.replicas)

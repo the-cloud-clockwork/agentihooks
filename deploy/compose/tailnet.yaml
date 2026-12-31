@@ -1,6 +1,6 @@
 services:
   swarm-tailnet:
-    profiles: [tailnet]
+    profiles: [standalone-ledger-tailnet]
     image: mirror.gcr.io/library/nginx:1.27-alpine
     network_mode: host
     environment:

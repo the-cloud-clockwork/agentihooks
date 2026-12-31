@@ -74,17 +74,19 @@ def test_checks_take_a_pull_request_or_a_run_and_merge_takes_only_a_pull_request
 
 
 @pytest.mark.feature("swarm-run-wait")
-def test_a_mutation_wait_is_refused_with_the_kinds_list(started, capsys):  # noqa: F811
+def test_a_mutation_wait_is_refused_with_the_kinds_list(started: Any, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811
     store, _ = started
     assert run("sw", "--as", ME, "wait", "--on", "mutation", RUN, "--reason", "preflight") == 1
-    assert capsys.readouterr().err.endswith("swarm: wait on one of: checks, merge, reply, task, intent, lab, time\n")
+    assert capsys.readouterr().err.endswith(
+        "swarm: wait on one of: checks, merge, reply, task, intent, lab, time, install\n"
+    )
     assert held(store) is None
 
 
-def test_a_stored_mutation_wait_ends_with_the_kinds_list(tick):  # noqa: F811
+def test_a_stored_mutation_wait_ends_with_the_kinds_list(tick: Any) -> None:  # noqa: F811
     on = {"kind": "mutation", "target": RUN, "task": "t1"}
     idle.declare_wait(tick.store.redis, "sw", ME, 10_000_000, "", 1, on=on)
-    outcome = f"mutation {RUN}, now ended; wait on one of: checks, merge, reply, task, intent, lab, time"
+    outcome = f"mutation {RUN}, now ended; wait on one of: checks, merge, reply, task, intent, lab, time, install"
     assert tick.end() == [f"ended the wait of {ME}: {outcome}"]
     assert idle.wait(tick.store.redis, "sw", ME) is None
 

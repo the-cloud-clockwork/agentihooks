@@ -7,6 +7,7 @@ from typing import cast
 __all__ = [
     "Path",
     "commands",
+    "background_count",
     "located",
     "re",
     "shlex",
@@ -455,17 +456,21 @@ def _masked(quoted: re.Match[str]) -> str:
     return text if closes or text == "\\\n" else text.translate(_MASK)
 
 
+def _shell_tokens(command: str) -> list[str]:
+    lexer = shlex.shlex(_QUOTED.sub(_masked, command), posix=True, punctuation_chars=_SEPARATORS)
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    return list(lexer)
+
+
 def located(command: str, depth: int = 0, folders: list[str] | None = None) -> list[tuple[list[str], list[str]]]:
     if depth > 10:
         raise ValueError("Shell wrapper nesting exceeds ten levels")
     base = list(folders or [])
     command, scripts = _filled(command)
     command, result = _heredocs(command, depth, base)
-    lexer = shlex.shlex(_QUOTED.sub(_masked, command), posix=True, punctuation_chars=_SEPARATORS)
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    tokens = list(lexer)
+    tokens = _shell_tokens(command)
     current = sequence = pipeline = base
     piped, frames, words = False, [], []
     for position, token in enumerate(tokens):
@@ -501,6 +506,68 @@ def located(command: str, depth: int = 0, folders: list[str] | None = None) -> l
     for script in _substitutions(command) + scripts:
         result.extend(located(script, depth + 1, base))
     return result
+
+
+def _background_operators(token: str, arithmetic: int) -> tuple[int, int]:
+    count = 0
+    while token:
+        if token.startswith("(("):
+            arithmetic += 1
+            token = token[2:]
+        elif arithmetic and token.startswith("))"):
+            arithmetic -= 1
+            token = token[2:]
+        else:
+            operator = next(operator for operator in _OPERATORS if token.startswith(operator))
+            token = token[len(operator) :]
+            count += int(operator == "&" and not arithmetic)
+    return count, arithmetic
+
+
+def _background_texts(command: str) -> tuple[str, list[str]]:
+    frames: list[str] = []
+    spans: list[tuple[int, int]] = []
+    start = position = 0
+    while found := _FRAME_TOKENS.get(frames[-1] if frames else "", _PLAIN).search(command, position):
+        token, position = found[0], found.end()
+        if frames and token == _CLOSERS[frames[-1]]:
+            if frames.pop() == "$(" and "$(" not in frames:
+                spans.append((start, position))
+        elif token in _FRAMES:
+            if token == "$(" and "$(" not in frames:
+                start = found.start()
+            frames += _FRAMES[token]
+    scripts = [command[start + 2 : end - 1] for start, end in spans]
+    for start, end in reversed(spans):
+        command = command[:start] + "SUBSTITUTION" + command[end:]
+    for script in _substitutions(command):
+        command = command.replace(f"`{script}`", "SUBSTITUTION")
+        scripts.append(script)
+    return command, scripts
+
+
+def background_count(command: str, depth: int = 0) -> int:
+    if depth > 10:
+        raise ValueError("Shell wrapper nesting exceeds ten levels")
+    command, scripts = _filled(command)
+    command, _ = _heredocs(command, depth, [])
+    command, substitutions = _background_texts(command)
+    scripts += substitutions
+    tokens = _shell_tokens(command)
+    count = arithmetic = 0
+    for position, token in enumerate(tokens):
+        if not token or token.strip(_SEPARATORS):
+            continue
+        redirect = token == "&" and (
+            (position > 0 and tokens[position - 1].endswith((">", "<")))
+            or any(word.startswith(">") for word in tokens[position + 1 : position + 2])
+        )
+        if not redirect:
+            found, arithmetic = _background_operators(token, arithmetic)
+            count += found
+    for script in scripts:
+        count += background_count(script, depth + 1)
+    return count
 
 
 def commands(command: str, depth: int = 0) -> list[list[str]]:

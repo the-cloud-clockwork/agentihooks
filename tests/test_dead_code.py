@@ -75,6 +75,24 @@ def test_a_name_used_only_outside_hooks_and_scripts_is_dead(tmp_path):
     assert dead_code.measure(tree) == {"hooks/a.py": 1}
 
 
+@pytest.mark.feature("connector-settings-runtime-hook")
+def test_module_getattr_is_live_but_nested_and_ordinary_functions_still_grade(tmp_path: Path) -> None:
+    from types import ModuleType
+
+    code = (
+        "def __getattr__(name: str) -> object:\n    raise AttributeError(name)\n\n"
+        "def outer() -> int:\n    def __getattr__(name: str) -> str:\n        return name\n    return 1\n\n"
+        "outer()\n\ndef ordinary() -> int:\n    return 2\n"
+    )
+    tree = _tree(tmp_path, {"hooks/a.py": code})
+    module = ModuleType("settings_fixture")
+    exec(code, module.__dict__)
+    with pytest.raises(AttributeError):
+        getattr(module, "missing")
+    assert dead_code.measure(tree) == {"hooks/a.py": 2}
+    assert sum("unused function '__getattr__'" in row for row in dead_code.hits(tree)["hooks/a.py"]) == 1
+
+
 def test_an_allowlisted_file_may_stay_but_not_grow(tmp_path, capsys):
     base = _recorded(tmp_path / "base", {"hooks/guard.py": PLANTED})
     head = _recorded(tmp_path / "head", {"hooks/guard.py": PLANTED + "\n\ndef other():\n    return 3\n"})

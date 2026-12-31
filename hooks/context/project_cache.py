@@ -1,10 +1,8 @@
-import hashlib
 import json
-from dataclasses import asdict
 from pathlib import Path
 
 from scripts.aicode_tokens import atomic_write
-from scripts.swarm_v2.keyspace import Namespace, admits, installation, key, stamp, sweep_legacy
+from scripts.swarm_v2.keyspace import Namespace, admits, installation
 
 
 def _state_dir() -> Path:
@@ -27,7 +25,7 @@ def _write(path: Path, value: dict) -> None:
 
 def namespace() -> Namespace:
     from hooks.config import AGENTIHOOKS_HOME
-    from hooks.context.brain_adapter import brain_id
+    from hooks.connectors.brain import brain_id
 
     return Namespace(installation(Path(AGENTIHOOKS_HOME)).installation_id, brain_id())
 
@@ -59,23 +57,3 @@ def _scoped(path: Path, scope: Namespace, kind: str) -> dict:
         log("brain_project: cache scope mismatch", {"kind": kind})
         _count(_mismatch_path(), kind)
     return {}
-
-
-def _feed_path(scope: Namespace) -> Path:
-    return _state_dir() / f"{key(scope, 'feed')}.json"
-
-
-def feed_file() -> Path:
-    return _feed_path(namespace())
-
-
-def store_feed(entries: list) -> None:
-    from hooks.context.broadcast import _file_lock
-
-    scope = namespace()
-    path = _feed_path(scope)
-    rows = [asdict(entry) for entry in entries]
-    digest = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
-    with _file_lock(path):
-        _write(path, stamp(scope, "feed", {"hash": digest, "entries": rows}))
-    sweep_legacy(_state_dir())

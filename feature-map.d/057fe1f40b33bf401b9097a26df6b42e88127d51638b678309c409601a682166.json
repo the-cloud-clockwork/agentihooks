@@ -1,0 +1,10 @@
+{
+  "id": "capacity-phone-natural-height",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-red-dev-status-fields-phone-panel",
+  "behaviour": "Phone panels stack without resize handles or saved desktop heights, and Capacity keeps its expert and slave counts visible below 640 pixels without clipping content.",
+  "seam": "Rendered phone Capacity panel and persisted panel layout",
+  "tests": [
+    "tests/swarm_ledger/test_swarm_resize.py::test_phone_width_stacks_the_panels_hides_the_handles_and_ignores_saved_sizes"
+  ]
+}

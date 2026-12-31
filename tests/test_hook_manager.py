@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -132,83 +133,64 @@ def test_stop_hands_its_payload_to_the_handed_off_close(
     close.assert_called_once_with(payload)
 
 
-@pytest.mark.parametrize("event, task_name", [("Stop", "brain_writer"), ("SubagentStop", "brain_writer_subagent")])
+@pytest.mark.feature("connector-turn-end")
+@pytest.mark.parametrize("event", ["Stop", "SubagentStop"])
 @pytest.mark.parametrize(
     "transcript_path, last_message", [("transcript.jsonl", ""), ("", "marker"), ("transcript.jsonl", "marker")]
 )
-def test_brain_writer_dispatch(event, task_name, transcript_path, last_message, brain_dispatch, monkeypatch):
-    from unittest.mock import call
+def test_the_end_of_a_turn_goes_to_the_connectors_alone(
+    event: str, transcript_path: str, last_message: str, brain_dispatch: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
 
+    from hooks import hook_manager
     from hooks.context.brain_writer_hook import write_markers
-    from hooks.hook_manager import EVENT_HANDLERS
 
     monkeypatch.setattr("hooks.config.BRAIN_WRITER_ENABLED", True)
+    stop = Mock()
+    monkeypatch.setattr(hook_manager.connectors, "stop", stop, raising=False)
     payload = {
         "session_id": "session",
+        "cwd": "/w",
         "transcript_path": transcript_path,
         "last_assistant_message": last_message,
     }
     if event == "SubagentStop":
         payload.update(agent_id="agent", agent_transcript_path=transcript_path)
-    EVENT_HANDLERS[event](payload)
+    hook_manager.EVENT_HANDLERS[event](payload)
 
-    assert [c for c in brain_dispatch.call_args_list if c.args[0] is write_markers] == [
-        call(
-            write_markers,
-            "agent" if event == "SubagentStop" else "session",
-            transcript_path,
-            last_message=last_message,
-            timeout_sec=60,
-            task_name=task_name,
-        )
-    ]
-
-
-@pytest.mark.parametrize("event", ["Stop", "SubagentStop"])
-@pytest.mark.parametrize(
-    "enabled, transcript_path, last_message", [(False, "transcript.jsonl", "marker"), (True, "", "")]
-)
-def test_brain_writer_skips_dispatch(event, enabled, transcript_path, last_message, brain_dispatch, monkeypatch):
-    from hooks.context.brain_writer_hook import write_markers
-    from hooks.hook_manager import EVENT_HANDLERS
-
-    monkeypatch.setattr("hooks.config.BRAIN_WRITER_ENABLED", enabled)
-    EVENT_HANDLERS[event](
-        {"session_id": "session", "transcript_path": transcript_path, "last_assistant_message": last_message}
-    )
-
+    identity = "agent" if event == "SubagentStop" else "session"
+    stop.assert_called_once_with(identity, "/w", transcript_path, last_message)
     assert not any(c.args[0] is write_markers for c in brain_dispatch.call_args_list)
 
 
+@pytest.mark.feature("connector-hook-host-only")
 @pytest.mark.parametrize("enabled", [True, False])
-def test_brain_reader_session_start_dispatch(enabled, brain_dispatch, monkeypatch, tmp_path):
+@pytest.mark.parametrize("event", ["SessionStart", "SubagentStart", "SessionEnd"])
+def test_the_connector_lifecycle_gets_every_start_and_end(
+    enabled: bool,
+    event: str,
+    brain_dispatch: object,
+    quiet_session_start: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     from unittest.mock import Mock
 
-    from hooks import config
-    from hooks.hook_manager import EVENT_HANDLERS
+    from hooks import config, hook_manager
 
     monkeypatch.setattr(config, "BRAIN_ENABLED", enabled)
-    for flag in (
-        "PROJECT_BRIDGE_ENABLED",
-        "MCP_SESSION_ID_BANNER_ENABLED",
-        "AGENTIHOOKS_FORCE_DEV_BRANCH",
-        "CI_MANIFESTO_ENABLED",
-    ):
-        monkeypatch.setattr(config, flag, False)
-    monkeypatch.setattr("hooks.lifecycle.guard.session_event", Mock())
-    monkeypatch.setattr("hooks.lifecycle.deps_kick.kick", Mock())
-    codex_refresh_kick = Mock()
-    monkeypatch.setattr("hooks.lifecycle.codex_refresh_kick.kick", codex_refresh_kick)
-    monkeypatch.setattr("hooks.lifecycle.herdr_resume.kick", Mock())
-    monkeypatch.setattr("hooks.context.injection_trace.record_session_start", Mock())
-    monkeypatch.setattr("hooks.context.enforcement.get_session_start_enforcements", Mock(return_value=""))
-    monkeypatch.setattr("hooks.context.voice_output.cleanup_stale_flags", Mock(return_value=0))
-    inject = Mock()
-    monkeypatch.setattr("hooks.context.brain_adapter.inject_on_session_start", inject)
-    EVENT_HANDLERS["SessionStart"]({"session_id": "session", "cwd": str(tmp_path)})
+    lifecycle_step = Mock()
+    step = "end" if event == "SessionEnd" else "start"
+    monkeypatch.setattr(hook_manager.connectors, step, lifecycle_step)
+    payload = {"session_id": "session", "agent_id": "helper", "cwd": str(tmp_path)}
+    hook_manager.EVENT_HANDLERS[event](payload)
 
-    codex_refresh_kick.assert_called_once_with()
-    inject.assert_called_once_with("session", str(tmp_path))
+    if event == "SessionEnd":
+        lifecycle_step.assert_called_once_with("session")
+    else:
+        identity = "helper" if event == "SubagentStart" else "session"
+        lifecycle_step.assert_called_once_with(identity, str(tmp_path))
 
 
 _START_PAYLOADS = {

@@ -16,7 +16,7 @@ import pytest
 
 from hooks.mcp import _session
 from hooks.mcp._library import LIBRARY, OWN_HOME
-from tests.mcp_homes import caller, reply, skill, write_home
+from tests.mcp_homes import caller, reply, skill, typed, write_home
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_native_install import TARGETS, _install, _persona, _skills
@@ -318,6 +318,28 @@ async def test_the_four_prompts_name_the_related_documents_the_home_holds(tmp_pa
     assert "CI-MANIFESTO#12" not in release and "Templates to fill in" not in release
 
 
+@pytest.mark.parametrize("name", ["release", "audit", "handoff", "swarm"])
+@pytest.mark.feature("mcp-disclosure-prompts")
+async def test_a_prompt_receives_the_whole_typed_request(tmp_path: Path, name: str) -> None:
+    docs = {
+        "rule/delivery-tiers": "Tiers.",
+        "DEVELOPMENT-MANIFESTO#6": "Gates.",
+        "skill/handoff": skill("handoff"),
+        "skill/swarm-ledger": skill("swarm-ledger"),
+    }
+    home = write_home(tmp_path / "all", docs)
+    codex = {_session.header(_session.TARGET): "codex", _session.header("CODEX_HOME"): str(home)}
+    async with caller(_server(), home) as client:
+        split = await typed(client, name, "check the whole change today")
+        one = await _prompt(client, name, request="check the whole change today")
+    async with caller(_server(), home, sent=codex) as client:
+        listed = {found.name: [row.name for row in found.arguments or []] for found in await client.list_prompts()}
+        named = await _prompt(client, name, request="check the whole change today")
+    assert "Asked for: check the whole change today\n" in split
+    assert split == one == named
+    assert listed[name] == ["request"]
+
+
 @pytest.mark.feature("mcp-disclosure-tools")
 async def test_the_lookup_ranks_the_callers_documents_and_reports_progress(home: Path) -> None:
     heard: list[tuple[float, float | None]] = []
@@ -580,7 +602,7 @@ def test_the_library_keeps_the_homes_last_asked_for_and_drops_a_removed_one(tmp_
     whole = index.read_text()
     index.write_text("{")
     assert library.refresh() == frozenset()
-    index.write_text(whole)
+    index.write_text(whole.replace("about rule/one", "changed"))
     assert library.refresh() == {roots[0]}
     assert library.home(roots[0]).reloaded
     os.replace(index, tmp_path / "gone.json")

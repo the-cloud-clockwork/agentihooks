@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from scripts import owned_exec
 from scripts.codex_session.binding import CONNECTED, EXITED, FAILED, BindingStore, TransportRecord
 
 if TYPE_CHECKING:
@@ -138,10 +139,15 @@ def server_ended(read: Read) -> bool:
     return record is None or server_alive(record) is False
 
 
+def spawn_viewer(command: list[str]) -> ViewerProcess:
+    argv, environment = owned_exec.command(command, kind="codex-attach", stdio=False)
+    return subprocess.Popen(argv, env=environment)
+
+
 def watched(
     command: list[str],
     read: Read,
-    popen: Callable[[list[str]], ViewerProcess] = subprocess.Popen,
+    popen: Callable[[list[str]], ViewerProcess] = spawn_viewer,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     """Run the viewer until it closes, or end it once its app-server is gone: Codex keeps a dead reconnect open."""
@@ -266,7 +272,7 @@ def main(argv: list[str], read: Read | None = None, run: Run | None = None) -> i
         current = read or recorded(args.slug, args.agent)
         return attach(
             current,
-            run or (lambda command: watched(command, current, subprocess.Popen, time.sleep)),
+            run or (lambda command: watched(command, current, spawn_viewer, time.sleep)),
             args.codex_bin,
             args.timeout,
             ready=session_ready,

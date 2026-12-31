@@ -1,0 +1,13 @@
+{
+  "id": "shell-comments-read-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-red-shell-text-backtracking",
+  "behaviour": "Setting the comments of a shell command apart takes time that follows the length of the command, for a long run of backslash line breaks and for every other piece it reads, and a run of line breaks before a comment or a word keeps its reading.",
+  "seam": "scripts.shell_text.comments_apart on a long command, timed at two lengths",
+  "tests": [
+    "tests/test_shell_comments_growth.py::test_a_command_four_times_as_long_takes_no_eight_times_the_time",
+    "tests/test_shell_comments_growth.py::test_a_run_of_line_breaks_keeps_its_reading",
+    "tests/test_shell_comments_growth.py::test_the_registered_check_passes_on_the_reader",
+    "tests/test_shell_comments_growth.py::test_the_check_fails_once_a_run_is_read_again_from_each_break"
+  ]
+}

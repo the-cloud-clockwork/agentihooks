@@ -63,9 +63,10 @@ def of(config):
 
 def bounds(config: Any, lane: str, front: bool = False) -> tuple[str, ...]:
     """The swarm range; the front door master held at xhigh, every other master at high, a slave medium to high; an
-    expert at xhigh."""
+    expert at its environment ceiling."""
     if lane == expert_launch.LANE:
-        return expert_launch.DEFAULT_EFFORT, expert_launch.DEFAULT_EFFORT
+        ceiling = expert_launch.policy().effort_max
+        return ceiling, ceiling
     if lane == "slave":
         return SLAVE
     if lane != "master":
@@ -86,7 +87,7 @@ def child(config: Any, lane: str, argv: list[str]) -> tuple[str, ...]:
     given = [after for arg, after in zip(argv, argv[1:]) if arg == "--effort"]
     given += [arg.removeprefix(CODEX_EFFORT).replace('"', "") for arg in argv if arg.startswith(CODEX_EFFORT)]
     if lane == expert_launch.LANE:
-        held = given[-1] if given and given[-1] in expert_launch.EFFORTS else expert_launch.DEFAULT_EFFORT
+        held = expert_launch.held(given[-1] if given else None)
         return held, held
     chosen = level(given[-1]) if given else None
     held = chosen or OTHER_MASTER
@@ -150,8 +151,9 @@ def launch_args(agent: str, args: list[str], environ: dict[str, str]) -> list[st
     from scripts.init_agent import asked_effort, model_effort, model_flags
 
     asked, lane = asked_effort(agent, args), environ.get(LANE_ENV, "")
-    if expert_launch.holds(lane, agent, asked):
-        return [*_without_effort(args), *model_flags(agent, effort=asked)]
+    if lane == expert_launch.LANE and agent == expert_launch.HARNESS:
+        kept = expert_launch.held(asked or environ.get(f"AGENTIHOOKS_{agent.upper()}_EFFORT"), environ)
+        return [*_without_effort(args), *model_flags(agent, effort=kept)]
     refused = (asked or environ.get(f"AGENTIHOOKS_{agent.upper()}_EFFORT")) == REFUSED
     if refused:
         print(HELD, file=sys.stderr)

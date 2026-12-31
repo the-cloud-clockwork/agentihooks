@@ -7,7 +7,7 @@
 ## Use agentihooks
 
 Load the `agentihooks-toolbelt` skill. `agentihooks msg`: close every item with where its work went.
-Only a master changes conditions (`condition_set`, `condition_clear`).
+Worker lanes (engineer, ci, planner, dispatcher, reviewer) skip conditions (`condition_set`, `condition_clear`).
 
 ## Proven cause before a fix
 

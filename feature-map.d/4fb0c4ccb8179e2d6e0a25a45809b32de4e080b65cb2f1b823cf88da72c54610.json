@@ -1,0 +1,12 @@
+{
+  "id": "lab-worker-image-holds-bytecode",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-test-grade-fifteen-units",
+  "behaviour": "The CI lab worker image holds compiled bytecode for its installed packages, because the worker runs on a read only root and could not keep any, and its build fails before it publishes when a package the tool server imports has none.",
+  "seam": "docker/ci-lab/Dockerfile, and the image check of docker/ci-lab/smoke.sh run on a planted package with and without bytecode",
+  "tests": [
+    "tests/test_ci_lab_image.py::test_the_whole_environment_is_compiled_after_its_last_install",
+    "tests/test_ci_lab_image.py::test_the_image_checks_refuse_packages_without_bytecode"
+  ],
+  "rules": []
+}

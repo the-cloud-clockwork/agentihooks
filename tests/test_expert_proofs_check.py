@@ -1,5 +1,7 @@
 """The live check of the mission proofs over a stand-in store."""
 
+import json
+from dataclasses import asdict
 from types import SimpleNamespace
 from typing import Any
 
@@ -38,11 +40,17 @@ def _for(slug: str, text: str = VALID) -> str:
 
 
 def _ended(store: Store, slug: str, proofs: list[str | None]) -> None:
-    """Start one lineage per entry and complete each one whose entry is a proof text."""
+    legacy: list[expert_lineage.Lineage] = []
     for at, proof in enumerate(proofs, 1):
-        lineage = expert_lineage.start(store, slug, GOOD, SOURCE, "xhigh", "operator", at)
+        lineage = expert_lineage.start(store, slug, GOOD, SOURCE, "high", "operator", at)
         if proof is not None:
             expert_lineage.complete(store, slug, lineage.id, EXPERT, proof, at + 100)
+        else:
+            legacy.append(lineage)
+            expert_lineage.stop(store, slug, lineage.id, "operator", "historical fixture", at + 100)
+    for lineage in legacy:
+        store.redis.hset(store.key(slug, "expert-lineages"), lineage.id, json.dumps(asdict(lineage)))
+        store.redis.sadd(store.key(slug, expert_lineage.ACTIVE), lineage.id)
 
 
 def test_a_fleet_with_no_completed_lineage_passes_and_says_so(capsys: pytest.CaptureFixture[str]) -> None:

@@ -67,6 +67,7 @@ def test_a_member_writes_only_its_granted_patterns() -> None:
         f"{ROOT}:hive:m1:*",
         f"{ROOT}:swarm:state:hive-m1:*",
         f"{ROOT}:swarm:state:scheduler-m1:*",
+        "swarm:pane-watch",
         f"{ROOT}:swarm:*:agents",
         f"{ROOT}:swarm:*:admitting",
         f"{ROOT}:swarm:*:successor-admission:*",

@@ -32,7 +32,10 @@ def registry_work(swarm: str, rows: Record) -> list[Record]:
 
 
 async def registry_sources(js: Any, redis: Any, swarms: list[str]) -> dict[str, list[Record]]:
-    backend = state.backend()
+    from scripts.drills.work_sources import TIMESTAMPS
+
+    offline = TIMESTAMPS.get()
+    backend = "redis" if offline else state.backend()
     kv = await js.key_value(fencing.BUCKET) if backend == "bus" else None
     states = RedisStateStore(redis, fencing.BUCKET)
 
@@ -53,6 +56,8 @@ async def registry_sources(js: Any, redis: Any, swarms: list[str]) -> dict[str, 
     result: dict[str, list[Record]] = {}
     port = RedisRecords(redis)
     for swarm in swarms:
+        if offline:
+            redis.reset_changes()
         if backend == "redis" and port.layout(swarm) == fencing.RECORDS:
             sections = port.sections(swarm, ("executions", "archive"))
             document = {section: {key: row.value for key, row in rows.items()} for section, rows in sections.items()}
@@ -61,4 +66,8 @@ async def registry_sources(js: Any, redis: Any, swarms: list[str]) -> dict[str, 
             if document is None:
                 document = legacy_registry(redis, swarm)
         result[swarm] = registry_work(swarm, {**document.get("archive", {}), **document.get("executions", {})})
+        if offline:
+            changed = redis.last_change()
+            for row in result[swarm]:
+                row["changed_ms"] = changed
     return result

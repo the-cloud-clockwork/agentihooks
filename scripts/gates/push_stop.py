@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hooks.config import CONDITIONS_TIMEOUT_SEC
+from scripts import owned_launches
 from scripts.gates.base import Call, Decision, Who
 from scripts.swarm.naming import lane_of, plain
 from scripts.swarm_ledger import ledger_kinds
@@ -104,7 +105,7 @@ def trees(root, name):
     return [tree for tree in found if tree is not None]
 
 
-def gate_refusal(tree, budget):
+def gate_refusal(tree: Tree, budget: "Callable[[], float]") -> str | None:
     """Why the pre push gate keeps HEAD off origin, or None: a repo without one passes, a stamped HEAD is not rerun."""
     if not (tree.path / PREPUSH).is_file():
         return None
@@ -115,37 +116,42 @@ def gate_refusal(tree, budget):
     seconds = budget()
     if seconds < FLOOR_S:
         return GATE_LATE.format(path=tree.path)
-    gate = subprocess.Popen(
-        [sys.executable, "-m", "scripts.ci_prepush"],
-        cwd=tree.path,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
-    try:
-        code = gate.wait(seconds)
-    except subprocess.TimeoutExpired:
-        os.killpg(gate.pid, signal.SIGKILL)
-        gate.wait()
-        return GATE_SLOW.format(path=tree.path, seconds=round(seconds, 1))
+    with owned_launches.waited(
+        lambda: subprocess.Popen(
+            [sys.executable, "-m", "scripts.ci_prepush"],
+            cwd=tree.path,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    ) as gate:
+        try:
+            code = gate.wait(seconds)
+        except subprocess.TimeoutExpired:
+            os.killpg(gate.pid, signal.SIGKILL)
+            gate.wait()
+            return GATE_SLOW.format(path=tree.path, seconds=round(seconds, 1))
     return None if code == 0 else GATE_FAILED.format(path=tree.path)
 
 
-def push(tree, branch, seconds):
+def push(tree: Tree, branch: str, seconds: float) -> bool:
     ref = f"refs/heads/{branch}"
     lease = [] if branch == tree.branch else [f"--force-with-lease={ref}"]
-    process = subprocess.Popen(
-        ["git", "-C", str(tree.path), "push", *lease, "--set-upstream", "origin", f"refs/heads/{tree.branch}:{ref}"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
-    try:
-        return process.wait(min(GIT_TIMEOUT_S, seconds)) == 0
-    except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
-        return False
+    command = ["git", "-C", str(tree.path), "push", *lease, "--set-upstream", "origin"]
+    with owned_launches.waited(
+        lambda: subprocess.Popen(
+            [*command, f"refs/heads/{tree.branch}:{ref}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    ) as process:
+        try:
+            return process.wait(min(GIT_TIMEOUT_S, seconds)) == 0
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+            return False
 
 
 def target(tree, task):

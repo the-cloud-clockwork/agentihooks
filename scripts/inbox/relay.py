@@ -8,7 +8,7 @@ from typing import Any
 
 from scripts.hive import scope
 from scripts.inbox.exits import FOREIGN_SENDER, MASTER_SEAT, MOVING_SEAT, refuse_master_mail
-from scripts.inbox.store import CLOSED, MOVE_ATTEMPTS, DuplicateItem, Gone, InboxStore, Item
+from scripts.inbox.store import CLOSED, MOVE_ATTEMPTS, DuplicateItem, Gone, InboxStore, Item, Moved
 
 RELAYER = "inbox"
 RELAYED = "relayed to its address's inbox"
@@ -56,8 +56,18 @@ def relay_item(world: InboxStore, item: Item) -> str:
             sent = item.id
             break
     with suppress(Gone):
-        world.withdraw(item.id, RELAYER, RELAYED)
+        _end_copy(world, item.id)
     return sent
+
+
+def _end_copy(world: InboxStore, item_id: str) -> None:
+    """Every message that leaves the same address in between costs one of the tries of a withdrawal, and the hub relays
+    a burst side by side, so a withdrawal that ran out of tries is taken up again."""
+    for _ in range(MOVE_ATTEMPTS - 1):
+        with suppress(Moved):
+            world.withdraw(item_id, RELAYER, RELAYED)
+            return
+    world.withdraw(item_id, RELAYER, RELAYED)
 
 
 def relay(redis: Any) -> list[str]:

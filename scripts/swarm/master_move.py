@@ -2,6 +2,7 @@
 start that replaces a silent front door master takes the seat from it here first."""
 
 import json
+import os
 import sys
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -222,17 +223,25 @@ def reported_at(store: RedisStore, slug: str) -> int:
 def supersede(store: RedisStore, slug: str, live: set[str], now_ms: int) -> list[str]:
     """Take the front door seat from every holder that is not live, before a start places another master: mark it as
     replaced, order its silent hive to end it and finish its current record. Returns their names."""
+    from scripts.swarm import master_fallback
+
     gone = {name: agent for name, agent in holders(store, slug).items() if name not in live}
     current = store.execution_occupants(slug).get(seat_address(slug, MASTER))
     listed = {agent.name for agent in store.agents(slug)}
+    ended: list[str] = []
     for name, agent in gone.items():
+        beat = master_start.beat_at(store, slug, agent)
+        if beat > 0 and now_ms - beat < master_fallback.minutes(os.environ) * 60_000:
+            continue
         seat_fence.mark(store.redis, slug, name, now_ms)
         if agent.hive and agent.execution_id and _hive_silent(store, agent.hive, now_ms):
             _order_end(slug, store, agent, now_ms)
         stale = bool(agent.execution_id) and (current is None or agent.execution_id != current.execution_id)
         if name in listed and agent.state not in ("finished", "ended") and not stale:
             operator_grace.end(store, slug, agent)
-    return sorted(gone)
+        print(f"ended master {name} rule=supersede beat_age_ms={now_ms - beat if beat else 'never'}", file=sys.stderr)
+        ended.append(name)
+    return sorted(ended)
 
 
 def _hive_silent(store: RedisStore, hive: str, now_ms: int) -> bool:

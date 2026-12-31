@@ -380,7 +380,8 @@ def test_status_observation_carries_source_and_time_for_recorded_and_legacy_agen
     }
 
 
-def test_status_report_rows_keep_their_fields_and_add_the_observation(monkeypatch):
+@pytest.mark.feature("status-row-class-contract")
+def test_status_report_rows_keep_their_fields_and_add_the_observation() -> None:
     from scripts.swarm import status
 
     store, agent = fresh_store()
@@ -397,7 +398,9 @@ def test_status_report_rows_keep_their_fields_and_add_the_observation(monkeypatc
         "route",
         "hive_join",
         "hive_name",
+        "agent_class",
     }
+    assert row["agent_class"] == "engineer"
     assert row["hive_join"] == {}
     assert (row["name"], row["observation"]["sources"]["heartbeat"]["observed_at"]) == (agent.name, NOW - 5.0)
 

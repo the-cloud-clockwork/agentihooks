@@ -20,6 +20,7 @@ from scripts.swarm import (
     outage,
     profile_choice,
     prompt,
+    seat_classes,
     spawn_counts,
 )
 from scripts.swarm.execution import relaunched_at
@@ -84,8 +85,10 @@ def blocker(
     worktree: str,
     exists: Callable[[str], bool] = os.path.isdir,
     has_quota: Any = account_quota,
+    on_login: bool = False,
 ) -> str:
-    """Why the agent cannot reopen its own conversation; empty when it can."""
+    """Why the agent cannot reopen its own conversation; empty when it can. A seat of a class ``on_login`` asks the
+    stored claude ai logins and not the pool account of the same name."""
     if not agent.conversation_id:
         return "no conversation id"
     if not worktree:
@@ -98,9 +101,18 @@ def blocker(
 
     if slave_login.shares(agent.lane, agent.harness):
         return slave_login.blocker(agent.account)
+    if on_login:
+        return seat_classes.blocker(seat_classes.SLOTS)
     if agent.account and has_quota(agent.harness, agent.account) is False:
         return f"account {agent.account} out of quota"
     return ""
+
+
+def _blocked(store: RedisStore, slug: str, agent: AgentRecord, worktree: str, has_quota: object = account_quota) -> str:
+    from scripts.swarm import slave_login
+
+    on_login = seat_classes.class_on_login(store, slug, agent)
+    return blocker(agent, worktree, has_quota=has_quota, on_login=on_login) or slave_login.apart(store, slug, agent)
 
 
 def restored_text(slug: str, agent: AgentRecord, ledger: object) -> str:
@@ -185,9 +197,7 @@ def _attempt(
         if store.seats.occupant(agent.seat).occupant != agent.name:
             store.seats.occupy(agent.seat, agent.name, context.at)
         transfers.attach(store, slug, agent)
-    from scripts.swarm import slave_login
-
-    why = blocker(agent, worktree, has_quota=context.has_quota) or slave_login.apart(store, slug, agent)
+    why = _blocked(store, slug, agent, worktree, context.has_quota)
     why = why or front_hold(store, slug, agent, context.at)
     placed = None
     if not why:
@@ -501,11 +511,11 @@ def recover_outages(
 
 
 def _recover_process(store: Any, slug: str, agent: Any, task: Any, context: Any, text: str) -> str:
-    from scripts.swarm import slave_login, snapshot
+    from scripts.swarm import snapshot
     from scripts.swarm.tick import SpawnError
 
     worktree = snapshot.worktrees(store.config(slug).repo, [agent.name]).get(agent.name, "")
-    why = blocker(agent, worktree) or slave_login.apart(store, slug, agent)
+    why = _blocked(store, slug, agent, worktree)
     if not _recovery_current(store, slug, agent, context):
         return "task ownership changed"
     try:

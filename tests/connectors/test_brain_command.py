@@ -1,13 +1,11 @@
-"""``agentihooks brain`` asks the brain connector where the home names one, and the adapter where it names none."""
+"""``agentihooks brain`` asks the installed brain connector, whether the home names it or not."""
 
 import argparse
 from typing import Any
-from unittest.mock import Mock
 
 import pytest
 
 from hooks.connectors.contract import Block, Event
-from hooks.context.brain_adapter import BrainEntry
 from scripts import brain_cli
 from scripts import install as cli
 from tests.connectors.conftest import Homes, Install
@@ -15,31 +13,8 @@ from tests.connectors.fakes import Fake
 
 pytestmark = pytest.mark.unit
 
-ADAPTER_STATUS = {
-    "enabled": True,
-    "source_type": "file",
-    "source_path": "/brain",
-    "channel": "brain",
-    "entry_count": 2,
-    "content_hash": "",
-}
-ADAPTER_LINES = [
-    "  enabled:    True",
-    "  source:     file → /brain",
-    "  channel:    brain",
-    "  entries:    2",
-    "  hash:       (none)",
-]
 PUBLISHED = f"{brain_cli.OK} Brain content refreshed."
 UNCHANGED = "No changes (content unchanged or source empty)."
-
-
-@pytest.fixture(autouse=True)
-def adapter(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The adapter of this machine: one entry in its source and a status of its own."""
-    source = Mock(fetch=Mock(return_value=[BrainEntry("one", "Feed", "adapter text")]))
-    monkeypatch.setattr("hooks.context.brain_adapter._get_source", Mock(return_value=source))
-    monkeypatch.setattr("hooks.context.brain_adapter.get_status", Mock(return_value=ADAPTER_STATUS))
 
 
 def _run(action: str) -> None:
@@ -51,21 +26,29 @@ def _breaks(event: Event) -> Any:
 
 
 @pytest.mark.feature("connector-brain-command")
-def test_a_home_without_a_brain_connector_reads_as_before(
-    home: Homes, install: Install, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("switch", ["", "off", "project-rules"])
+def test_a_home_that_names_no_brain_still_asks_the_installed_connector(
+    switch: str,
+    home: Homes,
+    install: Install,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    install(brain=Fake())
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", switch)
+    fake = Fake(says={"refresh": [Block("connector text")]})
+    install(brain=fake)
     home()
     _run("status")
     _run("refresh")
-    _run("refresh")
     said = capsys.readouterr()
-    assert said.out.splitlines() == [*ADAPTER_LINES, PUBLISHED, UNCHANGED]
+    assert "  connector:  brain" in said.out.splitlines()
+    assert said.out.splitlines()[-1] == PUBLISHED
     assert said.err == ""
+    assert fake.asked() == ["status", "refresh"]
 
 
 @pytest.mark.feature("connector-brain-command")
-def test_a_refresh_asks_the_connector_and_not_the_adapter(
+def test_a_refresh_tells_whether_the_connector_said_anything(
     home: Homes, install: Install, capsys: pytest.CaptureFixture[str]
 ) -> None:
     fake = Fake(says={"refresh": [Block("connector text")]})
@@ -91,15 +74,15 @@ def test_the_status_is_the_one_of_the_connector(
         "  max_bytes:  4096",
         "  loaded:     True",
         "  facets:     []",
+        "  brain_route_resolution_failures: 0",
+        "  cache_scope_mismatch_total: 0",
         "  asked:      1",
     ]
     assert said.err == ""
 
 
 @pytest.mark.feature("connector-brain-command")
-def test_a_connector_that_fails_is_named_and_the_adapter_stays_out(
-    home: Homes, install: Install, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_connector_that_fails_is_named(home: Homes, install: Install, capsys: pytest.CaptureFixture[str]) -> None:
     install(brain=Fake(does={"refresh": _breaks, "status": _breaks}))
     home({"brain": {}})
     _run("status")
@@ -112,17 +95,19 @@ def test_a_connector_that_fails_is_named_and_the_adapter_stays_out(
 
 
 @pytest.mark.feature("connector-brain-command")
-def test_a_connector_that_does_not_load_is_named_before_the_adapter_answers(
-    home: Homes, install: Install, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("named", [{}, {"brain": {}}], ids=["not named", "named"])
+def test_a_brain_that_is_not_installed_is_said_and_never_taken_for_an_empty_one(
+    named: dict[str, Any], home: Homes, install: Install, capsys: pytest.CaptureFixture[str]
 ) -> None:
     install()
-    home({"brain": {}})
+    home(named)
     _run("status")
-    _run("refresh")
+    lines = capsys.readouterr().out.splitlines()
+    assert "  loaded:     False" in lines
+    assert any(line.startswith("  fault:      no connector 'brain' is installed") for line in lines)
+    with pytest.raises(SystemExit) as ended:
+        _run("refresh")
     said = capsys.readouterr()
-    assert said.out.splitlines() == [*ADAPTER_LINES, PUBLISHED]
-    warnings = said.err.splitlines()
-    assert len(warnings) == 2
-    for line in warnings:
-        assert line.startswith("Warning: no connector 'brain' is installed")
-        assert line.endswith("; the brain adapter answers in its place")
+    assert ended.value.code == 1
+    assert said.out == ""
+    assert said.err.startswith("Error: no connector 'brain' is installed")

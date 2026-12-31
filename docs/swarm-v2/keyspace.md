@@ -13,7 +13,7 @@ deduplication key when they share a native session ID, a path and every display 
 - **Brain**: `brain_identity(url=..., path=...)` hashes a secret-free normalized identity. A URL keeps only the
   lowercased scheme and host, a non-default port and the path without its trailing slash; credentials, query and
   fragment are dropped before hashing (`url-<32 hex>`). A file source hashes its resolved path (`file-<32 hex>`).
-  No source is `none`. `hooks.context.brain_adapter.brain_id()` applies the adapter's source precedence and
+  No source is `none`. `hooks.connectors.brain.brain_id()` applies the connector's source precedence and
   returns `invalid` for a URL it cannot normalize.
 - **Namespace**: installation, brain, canonical project (SV2-IDN-01 `project_id`), policy version and generation.
   Live hooks leave the generation empty until a runtime package registers one.
@@ -50,14 +50,13 @@ whichever brain is configured at replay; an outbox file without one replays with
 
 ## Migration and rollback
 
-- Legacy cache files (`feed.json`, `<24 hex>.json`, `pending-<24 hex>.json`) are never read. Each feed store
+- Legacy cache files (`feed.json`, `<24 hex>.json`, `pending-<24 hex>.json`) are never read. Each consultation receipt
   removes at most 32 of them (`sweep_legacy`); they are rebuildable caches.
-- The legacy publish hash file is read as empty, so the next refresh rewrites it stamped.
 - Hook session state in Redis moves to installation keys at the upgrade. Old keys are never read and expire
   with their TTL; the controls switch has none and stays behind, unread. A live session starts again from empty
   state once: retry counts, file read cache, branch and PR signals and the controls switch reset to their safe
   defaults, and the transcript logger re-logs that session's transcript from its first line.
-- The first feed store after the upgrade removes undelivered legacy deferred contexts, one per session at most.
+- The first consultation receipt after the upgrade removes undelivered legacy deferred contexts, one per session at most.
 - The controls switch (`disable controls`) becomes per installation. Before, every installation on one Redis and
   one prefix shared it; now a pod's switch never reaches the operator's workstation or another pod, and a switch
   set before the upgrade lapses until set again.

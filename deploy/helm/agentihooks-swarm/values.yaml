@@ -1,5 +1,9 @@
 deployment: distributed
 
+experts:
+  agentCap: 2
+  effortMax: high
+
 # Fleet state buckets that live in their root NATS KV bucket instead of the swarm's own store, comma separated; empty
 # keeps them there. Rendered on every swarm.env workload and hive-join, which hands it to every hive in its refresh grant.
 stateBusBuckets: ""
@@ -530,6 +534,29 @@ workers:
   ssh:
     enabled: false
     port: 2222
+    targets: {}
+  herdr:
+    enabled: false
+    hiveCode: ""
+    serverSecret:
+      name: ""
+    clientSecret:
+      name: ""
+    service:
+      type: LoadBalancer
+      annotations: {}
+      loadBalancerSourceRanges: []
+    dns:
+      namespace: kube-system
+      podLabels:
+        k8s-app: kube-dns
+    store:
+      secretName: ""
+      key: AGENTIHOOKS_BUS_URL
+      credentialsKey: ""
+      namespace: ""
+      podLabels: {}
+      port: 4222
   # Memory in MiB per agent, multiplied by maxAgents into the pod's memory request and limit.
   memoryPerAgentMi:
     request: 700

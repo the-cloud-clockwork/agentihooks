@@ -276,17 +276,68 @@ def run_round(environ: Mapping[str, str], herdr: Herdr | None = None) -> list[Ro
     return rows
 
 
+def _tried(start: Callable[[], str], folder: Path, seat: str, environ: Mapping[str, str], herdr: Herdr) -> str:
+    """The outcome of one start of the five minute check, kept for the seat's streak; a start that raises is an
+    outcome too, so it reaches the master and the end of the tries."""
+    try:
+        outcome = start()
+    except (OSError, subprocess.SubprocessError, herdr_host.HerdrError) as error:
+        outcome = f"error-{type(error).__name__}"
+    _track(folder, seat, outcome, environ, herdr)
+    return outcome
+
+
+def _row(folder: Path, seat: registry.Seat, outcome: str) -> list[Row]:
+    return [{"folder": str(folder), "seat": seat.seat, "outcome": outcome}] if outcome else []
+
+
+def _replaced(folder: Path, seat: registry.Seat, herdr: Herdr, now: float, force: Relaunch) -> str:
+    """Replace the crew member when it is measured unresponsive; the outcome, empty when nothing was done."""
+    from scripts.quick import silence
+
+    try:
+        return silence.replace(folder, seat, herdr, now, force)
+    except (OSError, subprocess.SubprocessError, herdr_host.HerdrError) as error:
+        return f"replace-failed-{type(error).__name__}"
+
+
+def _successor(folder: Path, seat: registry.Seat, herdr: Herdr, now: float, relaunch: Relaunch) -> str:
+    """Start the successor a replacement still owes the seat; the outcome. A seat whose start failed the same way
+    twice in a row is tried no more, as in the hourly round."""
+    from scripts.quick import silence
+
+    if recovery.blocked(folder, seat.seat):
+        return "successor-blocked"
+    return silence.finish(folder, seat, herdr, now, relaunch)
+
+
 def checks(environ: Mapping[str, str], herdr: Herdr | None = None, now: float | None = None) -> list[Row]:
-    """The step between the hourly rounds, for the master of every live quick swarm on this host: its time limits at
-    half the time and at the deadline, the task completion round when one is due, and the word that room lines wait."""
+    """The step between the hourly rounds, for every live quick swarm on this host. For its master: its time limits at
+    half the time and at the deadline, the task completion round when one is due, and the word that room lines wait.
+    For its crew: a member measured unresponsive for over an hour is replaced in place, once, and a replacement whose
+    successor did not start is finished here once the seat's pane is a bare shell."""
+    from scripts.quick import launch, silence
+
     live = herdr or LiveHerdr(dict(environ))
     at = time.time() if now is None else now
+
+    def force(folder: Path, seat: str) -> str:
+        return _tried(lambda: launch.force(folder, seat, environ, bare=live.bare), folder, seat, environ, live)
+
+    def relaunch(folder: Path, seat: str) -> str:
+        again = launch.relaunch
+        return _tried(lambda: again(folder, seat, environ, bare=live.bare, wait_s=0.0), folder, seat, environ, live)
+
     rows: list[Row] = []
     for folder in paths.folders(environ):
         swarm = registry.load(folder)
         master = swarm.seat(MASTER) if swarm else None
         if swarm is None or master is None:
             continue
+        for seat in silence.owed(folder, swarm):
+            rows += _row(folder, seat, _successor(folder, seat, live, at, relaunch))
+        for seat in silence.crew(swarm):
+            rows += _row(folder, seat, _replaced(folder, seat, live, at, force))
         for text in limits.notices(str(folder), datetime.fromtimestamp(at, UTC)):
             room.post(folder, "time-limits", MASTER, text, int(at))
         check = completion.start(folder, environ, at)

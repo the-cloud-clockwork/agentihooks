@@ -175,7 +175,7 @@ def test_a_stored_lab_wait_on_a_bad_target_ends_without_reading_github(
 
 
 def test_the_kinds_list_names_the_lab_wait() -> None:
-    assert waits.KINDS == ("checks", "merge", "reply", "task", "intent", "lab", "time")
+    assert waits.KINDS == ("checks", "merge", "reply", "task", "intent", "lab", "time", "install")
 
 
 @pytest.fixture

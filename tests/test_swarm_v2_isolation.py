@@ -8,7 +8,6 @@ import pytest
 from targets.codex_target import codex_home
 
 from hooks import _redis
-from hooks.config import _agentibrain_home
 from hooks.observability import event_relay
 from scripts.claude_config import claude_home
 from scripts.herdr_setup import config_path as herdr_config_path
@@ -50,7 +49,7 @@ def test_a_every_live_resolver_points_inside_the_test_directory(tmp_path):
     for label, path in (
         ("claude home", claude_home()),
         ("codex home", codex_home()),
-        ("brain home", _agentibrain_home()),
+        ("brain home", swarm_v2_isolation.brain_home()),
         ("herdr config", herdr_config_path()),
         ("kubeconfig", Path(os.environ["KUBECONFIG"])),
     ):
@@ -134,7 +133,7 @@ def test_a_identities_steer_claude_codex_brain_and_kube_into_the_fixture(tmp_pat
     confine_environ(ids, os.environ)
     assert claude_home().resolve() == ids.claude_home.resolve()
     assert codex_home().resolve() == ids.codex_home.resolve()
-    assert _agentibrain_home().resolve() == ids.brain_home.resolve()
+    assert swarm_v2_isolation.brain_home().resolve() == ids.brain_home.resolve()
     assert sorted(ids.environ()) == [
         "AGENTIBRAIN_HOME",
         "AGENTIHOOKS_SWARM_REDIS_URL",
@@ -179,7 +178,7 @@ def test_a_writes_inside_the_fixture_are_allowed(tmp_path):
     assert (ids.vault / "note.md").read_text() == "x"
 
 
-def test_a_herdr_is_absent_by_default_and_the_swarm_session_does_not_leak_in():
+def test_a_herdr_is_absent_by_default_and_the_swarm_session_does_not_leak_in(tmp_path: Path) -> None:
     from scripts import herdr_host, herdr_setup
 
     assert herdr_host.binary() is None and herdr_setup.binary() is None
@@ -187,8 +186,18 @@ def test_a_herdr_is_absent_by_default_and_the_swarm_session_does_not_leak_in():
         herdr_host._cli(["workspace", "list"], dict(os.environ))
     assert herdr_host.server_running(dict(os.environ)) is False
     inherited = sorted(n for n in os.environ if n.startswith("AGENTIHOOKS_"))
-    assert inherited == ["AGENTIHOOKS_MCP_SUPERVISOR", "AGENTIHOOKS_SWARM_KEY_PREFIX", "AGENTIHOOKS_SWARM_STORE_CREATE"]
+    assert inherited == [
+        "AGENTIHOOKS_HIVE_POD_IDENTITY",
+        "AGENTIHOOKS_MCP_SUPERVISOR",
+        "AGENTIHOOKS_OWNED_REGISTRY_HOME",
+        "AGENTIHOOKS_SWARM_KEY_PREFIX",
+        "AGENTIHOOKS_SWARM_STORE_CREATE",
+    ]
+    assert os.environ["AGENTIHOOKS_HIVE_POD_IDENTITY"] == "false"
     assert os.environ["AGENTIHOOKS_MCP_SUPERVISOR"] == "none"
+    registry = Path(os.environ["AGENTIHOOKS_OWNED_REGISTRY_HOME"]).resolve()
+    assert registry == (Path.home() / ".agentihooks").resolve()
+    assert registry.is_relative_to(tmp_path.resolve())
 
 
 # T-SV2-FND-05-B

@@ -99,14 +99,7 @@ def claim(payload: dict, roots: list[Root] | None = None, home: Path | None = No
 
 
 def free_gb() -> float:
-    paths = [Path.home()] + ([Path("/mnt/c")] if Path("/mnt/c/Windows").is_dir() else [])
-    sizes = []
-    for path in paths:
-        try:
-            sizes.append(shutil.disk_usage(path).free)
-        except OSError:
-            continue
-    return min(sizes) / GB if sizes else float("inf")
+    return shutil.disk_usage(Path.home()).free / GB
 
 
 def kick(force: bool = False, home: Path | None = None) -> None:

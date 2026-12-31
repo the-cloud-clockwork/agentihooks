@@ -41,3 +41,9 @@ The quick swarm block names your seat folder. Everything goes there.
    its opening prompt. If it does not, the pane shows the reason and the command
    that starts it, and it is tried again after 1, 2, 4 and 8 minutes, then by
    each hourly quick tick round.
+
+   A master's Session Root Cron ends with this session. The successor sets it
+   again as one of its first five things, and it is told to at its start. The
+   reminders you added with `agentihooks quick root-cron add "<reminder>"` stay
+   in the quick folder and follow its firings, so they need no line in your
+   handoff.

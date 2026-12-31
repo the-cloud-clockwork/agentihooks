@@ -46,6 +46,19 @@ These variables control how `agentihooks init` installs and configures Claude Co
 
 ---
 
+## Experts
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `AGENTIHOOKS_EXPERT_EFFORT_MAX` | `high` | Expert effort ceiling and default for a start: `medium`, `high` or `xhigh`. Stored efforts are clamped for launches, resumes and handovers. Invalid values, including `max`, print a refusal and use `high`. |
+| `AGENTIHOOKS_EXPERT_AGENT_CAP` | `2` | Open expert lineages per swarm, running and waiting together. A whole number from zero; zero refuses every start. Invalid values print a refusal and use two. Admission and the write are atomic; refusal names the occupied places. |
+
+Controller, hub, hives and workstation read their environment. The Helm chart's
+`experts.agentCap` and `experts.effortMax` pass these same variables to the
+services and hive containers. `expert status` prints effective values, sources
+and places taken. Each expert lineage takes one hard mission and ends on its
+accepted proof or its expert's inability report.
+
 ## MCP Transport
 
 The `agentihooks` MCP server is one process per machine that every session
@@ -82,7 +95,7 @@ reaches over HTTP. See [MCP Transport](../hooks/mcp-transport.md).
 | `AGENTIHOOKS_LOG_MAX_MB` | `20` | Size at which `hooks.log` and `async-hooks.log` rotate. |
 | `LIFECYCLE_GC_ENABLED` | `true` | Workspace lifecycle: per-call claims, disk warning, session-triggered sweeps and the hourly `agentihooks-gc` scheduler cron. `false` removes the cron on the next install. |
 | `AGENTIHOOKS_GC_INTERVAL_MIN` | `60` | Minimum minutes between session-triggered sweeps. |
-| `AGENTIHOOKS_DISK_WARN_GB` | `100` | Free space (smaller of `$HOME` and, on WSL, `/mnt/c`) below which every tool call is warned and a sweep starts. |
+| `AGENTIHOOKS_DISK_WARN_GB` | `100` | Free space on the `$HOME` disk below which tool calls are warned and a sweep starts. |
 | `AGENTIHOOKS_LOG_BACKUPS` | `3` | Rotated copies kept per log (`.1` newest). `0` truncates instead. |
 | `LOG_TRANSCRIPT` | `true` | Auto-log conversation transcript entries on each hook event. |
 | `LOG_HOOKS_COMMANDS` | `false` | Enable verbose command output logging. |
@@ -254,7 +267,7 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 | `AGENTIHOOKS_HIVE_LAN_URL` | — | Hive endpoint a machine on the cluster LAN reaches, such as `https://swarm-lan.example.internal:8770`. Read by `agentihooks hive invite --lan` on the inviting host |
 | `AGENTIHOOKS_HIVE_LAN_LEDGER_URL` | — | Ledger address a machine on the cluster LAN reaches, such as `https://swarm-lan.example.internal:8765`. Read by `agentihooks hive invite --lan` on the inviting host |
 | `AGENTIHOOKS_HIVE_RECONNECT_SECONDS` | `120` | Seconds without a successful heartbeat before the hive replaces both Redis clients and restarts its helpers. Also caps the delay between reconnect attempts. |
-| `AGENTIHOOKS_HIVE_POD_IDENTITY` | `false` | `true` lets a hive of more than one pod name the pod that acts for it, by its host name. The hub, the controller and every hive read it. While it is off none of them writes, sends or reads a pod name. The hive endpoint does not read it: it honours a pod name in any request. While it is on a starting pod also keeps a hive wide drain that a person or `hive remove` set. Turn it on only when every one of them runs a release that has it, since an older one refuses an agent record that names a pod |
+| `AGENTIHOOKS_HIVE_POD_IDENTITY` | `true` | Names the pod that acts for a hive by its host name when absent or explicitly enabled. Set `false`, `0`, `no` or an empty value to preserve whole hive behavior. The hub, the controller and every hive read it. While it is off none of them writes, sends or reads a pod name. The hive endpoint does not read it: it honours a pod name in any request. While it is on a starting pod also keeps a hive wide drain that a person or `hive remove` set. Every participant must run a release that supports pod identity, since an older one refuses an agent record that names a pod |
 | `HIVE_MEMBERS` | `1` | How many pods a hive wants, set by its chart. Read only while `AGENTIHOOKS_HIVE_POD_IDENTITY` is on; a hive with fewer live pods for 10 minutes raises the `missing hive pod` finding |
 | `AGENTIHOOKS_HIVE_SESSION_CEILING` | `12` | Most live sessions one Claude login account runs across every hive until its quota is exhausted. The hub's value holds for all of them: each hive takes it over with its next heartbeat or with the next task the hub admits to it, and hands it to the panes it opens |
 | `AGENTIHOOKS_LAUNCH_UNTIL` | set by `init-agent` | Epoch milliseconds at which the launch gives up. A pane whose account slot request gets no answer asks again until then; the agent it starts never sees the variable |
@@ -264,6 +277,7 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 | — | — | Every Claude master runs on a stored claude ai login, never on a pool token, and keeps the current slot until 98% of its week is used. Workers stop on the account of a live master at 70% of the week left. Neither rule has a variable (see [Master accounts and reserved headroom](../pillars/load-balancing.md#master-accounts-and-reserved-headroom)) |
 | `AGENTIHOOKS_MASTER_LOGIN_ORDER` | — | Comma list of claude ai login emails. The first stored one is where a hive with no current slot starts, and the first entry is the primary login of the reserve; after that masters and `--route claude-ai` stay on the hive's current slot until 98% of its week is used and take the next number with room (see [Live sessions on a claude ai login](account-login.md#live-sessions-on-a-claude-ai-login)) |
 | `AGENTIHOOKS_MASTER_LOGIN_SLOTS` | `5` | Number of stored claude ai login slots |
+| `AGENTIHOOKS_LOGIN_CHROME_FOLDER` | the Chrome folder of the system | Folder in which the Chrome of this machine keeps its data, read by the sign in of a master login, such as `~/.config/google-chrome-hive`. A folder on a Windows drive is not read on Linux (see [The Chrome profile of a slot](account-login.md#the-chrome-profile-of-a-slot)) |
 | `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` | `2` | 7-day left % on the first entry of `AGENTIHOOKS_MASTER_LOGIN_ORDER` at or under which nothing new places there (master login placement, worker token routing, controller admission; the claude-ai route only tries it last); a master already there gets a handoff directive |
 | `QUOTA_USAGE_INJECTION_ENABLED` | `true` | Inject the [quota usage banner](../pillars/load-balancing.md#quota-usage-banner) when the week enters another band |
 | `QUOTA_USAGE_STALE_SEC` | `300` | Age in seconds after which a quota reading is ignored by the banner and the quota policy |
@@ -496,7 +510,7 @@ and the step starvation step floors every step's alarm window to it, critical an
 | `AGENTIHOOKS_TICK_CADENCE` | `1` | The slow lane cadence in whole minutes, `1` to `5`. `scripts.tick.engine.cadence_s` refuses a value that is not a whole number, is below one, or breaks a guard: from six minutes the delivery guard and heartbeat limit, from eight the stale watcher as well; the lease TTL check does not depend on the cadence. It does not change when a pass starts or how long it runs: a pass runs until it finishes and the next starts after it ends, with no fixed interval and no fixed total limit; the host holder stops only a pass that made no progress for 540 seconds. It changes only how far `resting` and the step starvation step's alarm windows stretch past a pass |
 | `AGENTIHOOKS_SCHEDULER_UNIT` | unset | Set to `1` only by the `agentihooks-scheduler.service` user unit. A supervisor that sees it marks its runtime folder so `ensure_running` starts the unit instead of a child, and drains a supervisor started outside the unit. Never set it by hand; see [The scheduler runs in its own user unit](../pillars/swarm.md#the-scheduler-runs-in-its-own-user-unit) |
 | `AGENTIHOOKS_TICK_HOOK_READS` | `observe` | What a live site hook's read of a pass box key its site does not declare does: `observe` logs a warning and the read answers, `enforce` raises `UndeclaredHookRead`, `off` checks nothing. Stripped and lowercased; an unknown value observes. Read each time a pass builds its site hooks; see [Site hook reads](tick-engine-steps.md#site-hook-reads) |
-| `AGENTIHOOKS_TICK_PROFILE_STEPS` | unset | Comma separated engine step names, as the tick step catalogue prints them, such as `master scale,reap`. `scripts.swarm.timing.within` runs each listed step under `cProfile` and writes one `swarm_tick_step_profile` JSON line to standard error per run, with its wall time, pass id and top 25 functions by cumulative and by own time. Unset or empty profiles nothing. Profiling slows the listed steps, so empty it once the lines are read; see [Profile a step](tick-engine-steps.md#profile-a-step) |
+| `AGENTIHOOKS_TICK_PROFILE_STEPS` | unset | Comma separated engine step names, as the tick step catalogue prints them, such as `master scale,reap`. `scripts.swarm.timing.within` measures the threads of each listed step, not the work beside it, and writes one `swarm_tick_step_profile` JSON line to standard error per run, with its wall time, pass id and top 10 functions by cumulative and by own time, each with its callers. Unset or empty profiles nothing. Profiling slows the listed steps, so empty it once the lines are read; see [Profile a step](tick-engine-steps.md#profile-a-step) |
 | `AGENTIHOOKS_TICK_STAGE` | `S1` | Rollout stage whose round target holds new spawns at two or more outlier rounds of the last ten: `S1` 384, `S2` 240, `S3` 120, `S4` 100 seconds (the golden pass duration, `scripts.tick.engine.GOLDEN_PASS_S`), matched exactly, so `s2` is refused. Any other value makes `update_pass_budget` raise `KeyError` inside the tick pass, before the observe group runs |
 
 Set the stage by adding or editing one `AGENTIHOOKS_TICK_STAGE=S2` line in `~/.agentihooks/.env`; keep a single line
@@ -574,7 +588,7 @@ settings on each adapter call.
 
 ---
 
-## Brain Adapter
+## Brain Connector
 
 Every variable in this section is owned by Agentibrain and stored in
 ~/.agentibrain/.env. AgentiHooks consumes the allowlisted values without
@@ -582,9 +596,9 @@ duplicating them into its own environment file.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BRAIN_ENABLED` | `true` when `BRAIN_URL` is set, else `false` | Enable the brain adapter, which reads the brain feed and gives a swarm task its recall at start. The legacy default also flips to `true` when `~/.agentihooks/brain-feed/` holds `.md` files. An explicit value always wins. |
+| `BRAIN_ENABLED` | `true` when `BRAIN_URL` is set, else `false` | Enable the brain connector, which tells a session the brain feed and gives a swarm task its recall at start. The legacy default also flips to `true` when `~/.agentihooks/brain-feed/` holds `.md` files. An explicit value always wins. |
 | `AGENTIBRAIN_HOME` | `~/.agentibrain` | The brain's own config directory. Its `.env` is the source for every `BRAIN_*` and brain credential setting consumed by AgentiHooks. Database and provider credentials are not adopted into the hook process. |
-| `BRAIN_URL` | discovered from `$AGENTIBRAIN_HOME/.env` | Base URL of brain-api. Setting it moves the adapter off the filesystem onto HTTP and turns the reader and writer on by default. |
+| `BRAIN_URL` | discovered from `$AGENTIBRAIN_HOME/.env` | Base URL of brain-api. Setting it moves the connector off the filesystem onto HTTP and turns the reader and writer on by default. |
 | `BRAIN_HTTP_TOKEN` | falls back to `KB_ROUTER_TOKEN` | Bearer token for brain-api. Without it every read and every marker POST answers 401. |
 | `BRAIN_WRITER_ENABLED` | `true` when `BRAIN_URL` is set, else `false` | POST `@lesson` / `@signal` / `@decision` / `@milestone` markers to `{BRAIN_URL}/marker` on session Stop. |
 | `BRAIN_WRITER_OUTBOX` | `~/.agentihooks/brain-outbox` | Local buffer for markers that could not be POSTed. Drains on the next session Stop after brain-api is reachable. |

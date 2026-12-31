@@ -10,6 +10,7 @@ from typing import Any, cast
 
 from scripts.events.bus import Bus, StateConflict, StateStore
 from scripts.events.envelope import Envelope
+from scripts.events.nats_legacy import EVENTS_MAX_AGE_S
 from scripts.events.subjects import subject
 from scripts.hub import lease
 from scripts.hub.registry import Reactor
@@ -341,10 +342,13 @@ class Pulls:
         entry = self._state.get(key(url))
         return None if entry is None else json.loads(entry.value)
 
-    def _publish(self, url: str, rows: list[dict]) -> None:
+    def _publish(self, url: str, rows: list[dict[str, Any]]) -> None:
         if not rows:
             return
+        now = self._clock()
         for row in rows:
+            if EVENTS_MAX_AGE_S is not None and now - row["event"]["time"] > EVENTS_MAX_AGE_S * 1000:
+                continue
             self._events.publish(row["subject"], Envelope.from_dict(row["event"]))
         sent = {row["event"]["id"] for row in rows}
         _update(

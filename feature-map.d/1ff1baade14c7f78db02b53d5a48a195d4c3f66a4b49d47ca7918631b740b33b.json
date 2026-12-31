@@ -1,0 +1,15 @@
+{
+  "id": "unread-closed-counts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-unread-notice-counts-closed",
+  "behaviour": "Unread notices and alerts count only still pending messages, exclude historical closed or misaddressed pointers, and preserve genuine unread escalation and recurring notices. A host transfer keeps an existing relayed destination copy including its routing, settled state, history and entry, and retains the source as a closed relay shadow without deleting either message.",
+  "seam": "InboxStore.pending, pending_items and move_world, tick and hub unread escalation, and the registered unread-closed-counts session check",
+  "tests": [
+    "tests/inbox/test_unread_closed.py::test_pending_readers_exclude_closed_and_wrong_address_pointers",
+    "tests/inbox/test_unread_closed.py::test_closed_pointers_do_not_inflate_notices_or_suppress_real_alerts",
+    "tests/inbox/test_unread_closed.py::test_world_move_keeps_the_existing_relay_copy_and_retires_its_source",
+    "tests/inbox/test_unread_closed.py::test_world_move_watches_a_destination_created_during_transfer",
+    "tests/inbox/test_unread_closed.py::test_world_move_reuses_a_relay_shadow_without_losing_real_unread_work",
+    "tests/inbox/test_unread_closed.py::test_fresh_check_detects_closed_pending_pointers"
+  ]
+}

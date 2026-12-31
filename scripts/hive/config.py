@@ -199,10 +199,9 @@ def _deps() -> list[str]:
     from scripts import deps_preflight
 
     try:
-        declared = deps_preflight.declared()
+        return sorted(dep.id for dep in deps_preflight.checked())
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return []
-    return sorted(dep.id for dep in declared if deps_preflight.satisfied(dep))
 
 
 def _graded(found: Mapping[str, Any], section: str, masterless: bool) -> set[str]:
@@ -332,3 +331,9 @@ def _base_settings(redis: "StoreClient", local_id: str) -> frozenset[str]:
 def read(redis: "StoreClient", hive_id: str) -> dict | None:
     raw = redis.get(_key(hive_id))
     return json.loads(raw) if raw else None
+
+
+def read_all(redis: "StoreClient", hive_ids: list[str]) -> dict[str, dict[str, Any] | None]:
+    """The configuration snapshot of each named hive, asked for in one request; None for a hive that has none."""
+    raws = redis.mget([_key(hive_id) for hive_id in hive_ids]) if hive_ids else []
+    return {hive_id: json.loads(raw) if raw else None for hive_id, raw in zip(hive_ids, raws, strict=True)}

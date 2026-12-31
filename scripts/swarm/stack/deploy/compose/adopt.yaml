@@ -1,5 +1,6 @@
 services:
   swarm:
+    profiles: [standalone-ledger]
     command: [python, "${SWARM_ADOPT_CODE:?run agentihooks swarm init --adopt}/scripts/swarm_ledger/server_supervisor.py"]
     working_dir: ${SWARM_ADOPT_CODE}
     user: ${SWARM_ADOPT_UID:?run agentihooks swarm init --adopt}:${SWARM_ADOPT_GID:?run agentihooks swarm init --adopt}
@@ -36,6 +37,7 @@ services:
       start_period: 10s
       start_interval: 1s
   api:
+    profiles: [standalone-ledger]
     command: [python, "${SWARM_ADOPT_CODE:?run agentihooks swarm init --adopt}/scripts/swarm_ledger/api_service.py", --serve]
     working_dir: ${SWARM_ADOPT_CODE}
     user: ${SWARM_ADOPT_UID:?run agentihooks swarm init --adopt}:${SWARM_ADOPT_GID:?run agentihooks swarm init --adopt}
@@ -66,6 +68,7 @@ services:
     healthcheck:
       test: [CMD, python, -c, "import os, urllib.request; from scripts.swarm_ledger.ledger_link import scheme, transport; urllib.request.urlopen(scheme() + '://127.0.0.1:' + os.environ['LEDGER_API_PORT'] + '/healthz', timeout=2, **transport()).read()"]
   front:
+    profiles: [standalone-ledger]
     network_mode: host
     ports: !reset []
     entrypoint: [/bin/sh, -ec]
@@ -98,3 +101,11 @@ services:
           scheme=http;
           if [ -n "$$LEDGER_TLS_CERT" ] && [ -n "$$LEDGER_TLS_KEY" ]; then scheme=https; fi;
           wget --no-check-certificate -q -O- "$$scheme://127.0.0.1:$${LEDGER_PORT}/healthz"
+  controller:
+    profiles: [standalone-ledger]
+    depends_on:
+      swarm: !reset null
+    environment:
+      LEDGER_URL: ${AGENTIHOOKS_HOSTED_LEDGER_URL:-http://swarm:8765}
+  nats:
+    profiles: [standalone-ledger, join]

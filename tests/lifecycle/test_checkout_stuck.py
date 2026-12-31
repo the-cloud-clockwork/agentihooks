@@ -60,6 +60,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path / "ah-home")
     monkeypatch.setattr(reinstall, "run_init", Mock(return_value=True))
     monkeypatch.setattr(reinstall, "refresh_rules", Mock(return_value=True))
+    monkeypatch.setattr(reinstall, "refresh_packages", Mock(return_value=None))
     return tmp_path / "ah-home"
 
 

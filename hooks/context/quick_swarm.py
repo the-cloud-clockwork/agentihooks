@@ -3,6 +3,7 @@ the operator's grace of a quick master reads."""
 
 import json
 import os
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,9 @@ STATE_DIR = "quick_refocus"
 
 
 def refocus(session_id: str, event: str, environ: Mapping[str, str] | None = None) -> str:
-    """The quick swarm block on the member's first prompt or tool call and once after each compaction."""
+    """The quick swarm block on the member's first prompt or tool call and once after each compaction; a master that
+    runs no Session Root Cron is told to set it with the block."""
+    from hooks.context import quick_root_cron
     from scripts.quick import member, paths, seeds
 
     env = os.environ if environ is None else environ
@@ -24,7 +27,9 @@ def refocus(session_id: str, event: str, environ: Mapping[str, str] | None = Non
     if state.get("last") != event or due:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"delivered": True, "last": event}))
-    return seeds.block(found) if due else ""
+    if not due:
+        return ""
+    return "\n".join(filter(None, [seeds.block(found), quick_root_cron.block(found, session_id, env)]))
 
 
 def grace(moment: str, payload: Mapping[str, Any]) -> None:
@@ -39,6 +44,20 @@ def grace(moment: str, payload: Mapping[str, Any]) -> None:
         folder = "" if moment == kept.ANSWERED and payload.get("agent_id") else member.master_folder(os.environ)
     if folder:
         kept.keep(Path(folder), moment, str(payload.get("prompt") or ""))
+
+
+def life(moment: str, payload: Mapping[str, Any]) -> None:
+    """Keep a sign of life of the quick swarm member whose session ran this hook event, and whether a tool call of it
+    began or returned: the silent hour of a crew member is measured from these. The end of a sub agent is a sign of
+    life and closes no tool call of its parent."""
+    from scripts.quick import member, silence
+
+    found = member.find(os.environ)
+    if found is None:
+        return
+    ended = payload.get("agent_id") and moment in silence.CLOSES
+    call = str(payload.get("tool_use_id") or "")
+    silence.keep(found.folder, found.seat.seat, "seen" if ended else moment, time.time(), call)
 
 
 def _typed_to(payload: Mapping[str, Any]) -> str:

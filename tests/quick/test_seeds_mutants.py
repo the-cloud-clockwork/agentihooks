@@ -28,6 +28,16 @@ def test_the_master_seed_pins_every_exact_sentence(tmp_path: Path) -> None:
             BRIEF,
             "Load the quick-swarm-master skill right after your seat brief: it covers how this quick swarm is built, "
             "how a seat launches and registers, how messages travel, and how to troubleshoot or force a handoff.",
+            "Set your Session Root Cron now, among your first five actions as master, and check that it is set at "
+            'every start: CronCreate with cron "*/30 * * * *", recurring true and this prompt, word for word: '
+            "Session Root Cron of this quick swarm master, every 30 minutes. 1. Check for crew members idle or "
+            "unresponsive. 2. Check for monitors stale or stuck. 3. Every crew member that is not responsive for "
+            "longer than one hour is replaced in place on its pane, with its handoff for the next agent. The lines "
+            "that follow this prompt hold the reminders added to this cron and what code measured of each crew "
+            "member; when none follow, print them with the command agentihooks quick root-cron. With a harness that "
+            "has no session cron run `agentihooks quick root-cron --durable` instead. Add what this quick swarm must "
+            'be reminded of with `agentihooks quick root-cron add "<reminder>"`: the reminders stay in the quick '
+            "folder, so your successor sets the same cron and receives them.",
             "Take work from whatever source the operator names, tickets, issues or pull requests, with the tools you have.",
             "Your engineers, the only agents you contact:",
             f"- eng-1 in pane 2 (claude, session quick-abc-eng-1); seat folder {paths.seat_dir(tmp_path, 'eng-1')}; authentication routed, automatic tiers",

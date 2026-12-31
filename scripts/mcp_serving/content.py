@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import mcp.types as mt
 from fastmcp.exceptions import PromptError, ResourceError
-from fastmcp.prompts import Prompt
+from fastmcp.prompts import FunctionPrompt, Prompt, PromptResult
 from fastmcp.resources import Resource, ResourceContent, ResourceResult, ResourceTemplate
 from fastmcp.resources.security import ResourceSecurity
 from fastmcp.server.providers import Provider
@@ -25,11 +25,11 @@ from fastmcp.skills.provider import SkillFileResource, SkillManifestProvider
 from fastmcp.utilities.versions import VersionSpec
 from pydantic import AnyUrl, Field
 
+from hooks.mcp import prompts as workflows
 from hooks.mcp._library import Document, Home, caller_home, etag
 from hooks.mcp._tags import DOCTRINE, ROLE
 from hooks.mcp._tags import TEMPLATE as TEMPLATE_FILE
 from hooks.mcp.doctrine import NETWORK
-from hooks.mcp.prompts import prompts as workflow_prompts
 from scripts.mcp_serving import doctrine as disclosure
 from scripts.mcp_serving.limits import RESPONSE_LIMIT
 from scripts.profiles.sidecar import DoctrineError
@@ -206,13 +206,19 @@ async def _composed(composition: Composition, request: str) -> str:
     return "\n".join(lines)
 
 
+class RequestPrompt(FunctionPrompt):
+    async def render(self, arguments: dict[str, Any] | None = None) -> PromptResult:
+        return await super().render(workflows.joined(arguments))
+
+
 def _prompt(composition: Composition) -> Prompt:
     async def compose(
         request: Annotated[str, Field(description="What this is about, in one or two sentences")] = "",
     ) -> str:
         return await _composed(composition, request)
 
-    return Prompt.from_function(compose, name=composition.name, description=composition.description)
+    prompt = RequestPrompt.from_function(compose, name=composition.name, description=composition.description)
+    return prompt.model_copy(update={"arguments": [*(prompt.arguments or []), *workflows.words()]})
 
 
 class DoctrineResource(Resource):
@@ -339,14 +345,14 @@ class DoctrineProvider(Provider):
         home = await caller_home()
         if home is None:
             return await super()._list_prompts()
-        workflows = workflow_prompts(home)
-        names = {prompt.name for prompt in workflows}
+        current = workflows.prompts(home)
+        names = {prompt.name for prompt in current}
         legacy = [
             _prompt(composition)
             for composition in COMPOSITIONS
             if composition.main in home.documents and composition.name not in names
         ]
-        return [*legacy, *workflows]
+        return [*legacy, *current]
 
 
 class HomeSkills(SkillManifestProvider):

@@ -1,0 +1,12 @@
+{
+  "id": "adopted-master-clears-exit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-adopted-master-clears-exit",
+  "behaviour": "An unrecorded live master adopted into its existing seat after a slow start is seated again when its exit belongs to the current occupancy. The master is held and its slave is placed on the next pass. Subsequent passes and historical exits preserve the generation; genuinely ended or finished masters remain absent.",
+  "seam": "scripts.tick.steps.masters._recover_master, scripts.inbox.seats.SeatRegistry.left, scripts.swarm_v2.masters.held, scripts.swarm_v2.slave_seats.run",
+  "tests": [
+    "tests/tick/steps/test_adopted_master_exit.py::test_a_live_adopted_master_holds_its_seat_and_gets_a_slave_once",
+    "tests/tick/steps/test_adopted_master_exit.py::test_an_ended_master_is_not_reseated",
+    "tests/tick/steps/test_adopted_master_exit.py::test_the_registered_check_detects_a_missing_reseat"
+  ]
+}

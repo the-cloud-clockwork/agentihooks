@@ -128,6 +128,169 @@ def test_a_command_that_lands_nothing_there_goes_on(store: RedisStore, late: Non
     assert typed(tree, command) is None
 
 
+@pytest.mark.feature("landing-stop-own-branch")
+@pytest.mark.parametrize("relative", [False, True])
+def test_exact_reported_push_uses_the_tool_directory(store: RedisStore, late: None, tree: Path, relative: bool) -> None:
+    primary = tree.parent / "primary"
+    subprocess.run(["git", "init", "-q", "-b", "dev", str(primary)], check=True)
+    subprocess.run(["git", "-C", str(primary), "remote", "add", "origin", f"https://github.com/{OWN}.git"], check=True)
+    stop(store)
+    workdir = "../work" if relative else str(tree)
+    assert (
+        blocker_window.checked(
+            {
+                "tool_name": "Bash",
+                "tool_input": {"command": "git push origin HEAD", "workdir": workdir},
+                "cwd": str(primary),
+            }
+        )
+        is None
+    )
+
+
+@pytest.mark.feature("landing-stop-own-branch")
+@pytest.mark.parametrize("destination", ["dev", "main", "master"])
+def test_a_tool_directory_on_a_protected_branch_is_held(
+    store: RedisStore, late: None, tree: Path, destination: str
+) -> None:
+    primary = tree.parent / "primary"
+    subprocess.run(["git", "init", "-q", "-b", destination, str(primary)], check=True)
+    subprocess.run(["git", "-C", str(primary), "remote", "add", "origin", f"https://github.com/{OWN}.git"], check=True)
+    stop(store)
+    reason = blocker_window.checked(
+        {
+            "tool_name": "Bash",
+            "tool_input": {"command": "git push origin HEAD", "workdir": str(primary)},
+            "cwd": str(tree),
+        }
+    )
+    assert landing_stop.STOPPED in (reason or "")
+
+
+@pytest.mark.feature("landing-stop-own-branch")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push origin HEAD",
+        "git push -u origin HEAD",
+        "git push origin",
+        "git push origin HEAD:engineer-a1b2c3-0009",
+        "git push origin HEAD:refs/heads/engineer-a1b2c3-0009",
+        "git push origin +HEAD:refs/heads/engineer-a1b2c3-0009",
+        "git push origin --delete engineer-a1b2c3-0009",
+        "git push origin -d engineer-a1b2c3-0009",
+        "git push lab -o branch=engineer-a1b2c3-0009 HEAD",
+        "git push lab --push-option=branch=engineer-a1b2c3-0009 HEAD",
+        "git -C . push origin HEAD",
+        "cd . && git push origin HEAD",
+    ],
+)
+def test_a_proven_push_to_the_checked_out_branch_goes_on(
+    store: RedisStore, late: None, tree: Path, command: str
+) -> None:
+    stop(store)
+    assert typed(tree, command) is None
+
+
+@pytest.mark.feature("landing-stop-own-branch")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push origin HEAD:dev",
+        "git push origin HEAD:main",
+        "git push origin HEAD:master",
+        "git push origin HEAD:refs/heads/main",
+        "git push origin HEAD:refs/heads/master",
+        "git push origin HEAD:engineer-a1b2c3-0009 HEAD:dev",
+        "git push origin HEAD:engineer-a1b2c3-0009 HEAD:master",
+        "git push origin --all",
+        "git push origin --mirror",
+        "git push origin :",
+        "git push origin 'refs/heads/*:refs/heads/*'",
+        "git push origin HEAD:$TARGET",
+        "git push missing HEAD:dev",
+        "git push $REMOTE HEAD",
+        "git push origin HEAD:someone-else",
+        "git push origin --delete dev",
+        "git push origin --delete main",
+        "git push origin --delete master",
+        "git push origin -d dev",
+        "git push origin -d main",
+        "git push origin -d master",
+        "git --git-dir .git push origin HEAD:dev",
+        "git --git-dir .git push origin HEAD:$TARGET",
+        "git --work-tree . push origin HEAD:master",
+        "git --work-tree . push origin HEAD:$TARGET",
+        "git -c remote.origin.mirror=true push origin HEAD",
+        "git push --repo=unknown origin HEAD",
+        "GIT_CONFIG_COUNT=1 git push origin HEAD",
+        "git push lab -o branch=dev HEAD",
+        "git push lab HEAD",
+    ],
+)
+def test_protected_or_unreadable_push_destinations_are_held(
+    store: RedisStore, late: None, tree: Path, command: str
+) -> None:
+    stop(store)
+    assert landing_stop.STOPPED in (typed(tree, command) or "")
+
+
+@pytest.mark.feature("landing-stop-own-branch")
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("remote.origin.push", "HEAD:dev"), ("push.default", "matching"), ("remote.origin.mirror", "true")],
+)
+def test_an_implicit_push_with_unproven_configuration_is_held(
+    store: RedisStore, late: None, tree: Path, key: str, value: str
+) -> None:
+    subprocess.run(["git", "-C", str(tree), "config", key, value], check=True)
+    stop(store)
+    assert landing_stop.STOPPED in (typed(tree, "git push origin") or "")
+
+
+@pytest.mark.feature("landing-stop-own-branch")
+def test_an_unreadable_push_directory_is_held(store: RedisStore, late: None, tree: Path) -> None:
+    stop(store)
+    reason = blocker_window.checked(
+        {
+            "tool_name": "Bash",
+            "tool_input": {"command": "git push origin HEAD", "workdir": str(tree / "missing")},
+            "cwd": str(tree),
+        }
+    )
+    assert landing_stop.STOPPED in (reason or "")
+
+
+@pytest.mark.feature("landing-stop-own-branch")
+def test_a_push_from_a_directory_without_a_repository_is_held(store: RedisStore, late: None, tree: Path) -> None:
+    plain = tree.parent / "plain"
+    plain.mkdir()
+    stop(store)
+    reason = blocker_window.checked(
+        {
+            "tool_name": "Bash",
+            "tool_input": {"command": "git push origin HEAD", "workdir": str(plain)},
+            "cwd": str(tree),
+        }
+    )
+    assert landing_stop.STOPPED in (reason or "")
+
+
+@pytest.mark.feature("landing-stop-own-branch")
+def test_the_fresh_command_check_detects_the_original_directory_bug(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import landing_stop as hook
+    from scripts.feature_checks import landing_stop_own_branch
+
+    assert landing_stop_own_branch.holds()
+    checked = hook.checked
+
+    def ignores_workdir(payload: dict[str, Any]) -> str:
+        return checked({**payload, "tool_input": {"command": payload["tool_input"]["command"]}})
+
+    monkeypatch.setattr(hook, "checked", ignores_workdir)
+    assert not landing_stop_own_branch.holds()
+
+
 @pytest.mark.feature("landing-stop")
 def test_a_repository_the_stop_does_not_name_lands(store: RedisStore, late: None, tree: Path) -> None:
     stop(store, repositories=(CORE,))

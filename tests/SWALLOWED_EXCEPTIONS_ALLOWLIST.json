@@ -3,15 +3,12 @@
   "BLE001": 2,
   "S110": 5
  },
- "hooks/_brain_http.py": {
-  "BLE001": 2
- },
  "hooks/common.py": {
   "BLE001": 8,
   "S110": 5
  },
  "hooks/config.py": {
-  "S110": 3,
+  "S110": 1,
   "S112": 1
  },
  "hooks/context/account_sessions.py": {
@@ -19,10 +16,6 @@
  },
  "hooks/context/auto_dev_switch.py": {
   "BLE001": 2
- },
- "hooks/context/brain_adapter.py": {
-  "BLE001": 7,
-  "S110": 4
  },
  "hooks/context/brain_writer_hook.py": {
   "S110": 3
@@ -106,8 +99,8 @@
   "S112": 1
  },
  "hooks/context/voice_output.py": {
-  "BLE001": 13,
-  "S110": 9
+  "BLE001": 10,
+  "S110": 7
  },
  "hooks/filters/check.py": {
   "BLE001": 1
@@ -119,8 +112,8 @@
   "BLE001": 1
  },
  "hooks/hook_manager.py": {
-  "BLE001": 98,
-  "S110": 18,
+  "BLE001": 94,
+  "S110": 17,
   "S112": 1
  },
  "hooks/integrations/aws.py": {
@@ -165,8 +158,7 @@
   "BLE001": 1
  },
  "hooks/lifecycle/guard.py": {
-  "BLE001": 2,
-  "S112": 1
+  "BLE001": 2
  },
  "hooks/lifecycle/inbox_mail.py": {
   "BLE001": 1
@@ -193,7 +185,7 @@
   "S110": 1
  },
  "hooks/mcp/channels.py": {
-  "BLE001": 3
+  "BLE001": 1
  },
  "hooks/mcp/conditions.py": {
   "BLE001": 4

@@ -244,26 +244,20 @@ def test_a_root_hive_with_no_record_gets_none_from_the_count(hives: Any, capsys:
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
-def test_a_hive_keeps_its_last_slot_for_a_waiting_expert_past_the_old_hold_limit(
+def test_a_waiting_expert_leaves_the_last_worker_slot_available_past_the_old_hold_limit(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=2, hive_b=5)
     found.works("hive-a")
     expert_lineage.start(found.rig.store, SLUG, GOOD, "/missions/batch.md", "xhigh", "master@a1b2c3-0001", 1_000)
     found.offer(PLAIN)
-
-    def refusals() -> int:
-        return len(re.findall("refused: .* kept for expert lineages", capsys.readouterr().err))
-
+    for elapsed in (0, expert_lineage.HOLD_MS - 1, expert_lineage.HOLD_MS):
+        found.wall = 7_000 + elapsed
+        registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
+        assert found.rig.admitter._full("hive-a", 0) == ""
+    assert found.run("hive-a") == ["started"]
     assert found.run("hive-a") == ["held"]
-    assert refusals() == 1
-    found.now += 30_000
-    found.wall += expert_lineage.HOLD_MS - 1
-    assert found.run("hive-a") == ["held"]
-    assert refusals() == 0
-    found.wall += 1
-    registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
-    assert found.run("hive-a") == ["held"]
+    assert "kept for expert" not in capsys.readouterr().err
 
 
 def _expert_waits(found: Hives) -> str:
@@ -275,102 +269,101 @@ def _refusals(capsys: pytest.CaptureFixture[str]) -> int:
     return len(re.findall("refused: room for .* kept for expert lineages", capsys.readouterr().err))
 
 
-def _held_once(found: Hives, capsys: pytest.CaptureFixture[str], cap: str = "48") -> None:
-    """Hive A with measured room for one more agent, which the hub keeps for the waiting expert, after its first ask."""
+def _legacy_expert_mark(found: Hives, capsys: pytest.CaptureFixture[str], cap: str = "48") -> None:
     _measured(found.rig, cap, 1)
+    registry.keep_slots(found.rig.redis, "hive-a", 1, found.wall, registry.EXPERT_ROOM)
     found.offer(PLAIN)
-    assert found.run("hive-a") == ["held"]
-    assert _refusals(capsys) == 1
+    assert found.rig.admitter._full("hive-a", 0) == ""
+    assert _refusals(capsys) == 0
     found.now += 30_000
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
 @pytest.mark.parametrize("cap", ["48", "auto"])
-def test_hives_leave_worker_offers_while_an_expert_waits_even_when_another_hive_has_room(
+def test_a_waiting_expert_does_not_stop_a_hive_from_taking_its_worker_offer(
     hives: Any, capsys: pytest.CaptureFixture[str], cap: str
 ) -> None:
     found = hives(hive_a=48, hive_b=5)
     _expert_waits(found)
-    _held_once(found, capsys, cap)
+    _legacy_expert_mark(found, capsys, cap)
 
-    assert found.run("hive-a") == ["held"]
+    assert found.run("hive-a") == ["started"]
     assert _refusals(capsys) == 0
-    assert found.run("hive-b") == ["started"]
+    assert found.run("hive-b") == ["empty"]
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_a_hive_leaves_offers_while_the_hub_counts_room_beside_the_waiting_expert(
+def test_the_hub_clears_legacy_expert_room_while_workers_take_offers(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=48)
     _expert_waits(found)
-    _held_once(found, capsys)
+    _legacy_expert_mark(found, capsys)
     _measured(found.rig, "48", 2)
 
-    assert found.run("hive-a") == ["held"]
     found.rig.admitter.count_waiting()
-    assert found.run("hive-a") == ["held"]
+    assert registry.slots_kept(registry.show(found.rig.redis, "hive-a") or {}, found.wall, registry.EXPERT_ROOM) == 0
+    assert found.run("hive-a") == ["started"]
     assert _refusals(capsys) == 0
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_the_hub_keeps_the_mark_of_the_expert_room_fresh_past_the_old_hold_limit(
+def test_the_hub_keeps_worker_room_available_past_the_old_hold_limit(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=48)
     _expert_waits(found)
     ends = found.wall + expert_lineage.HOLD_MS
-    _held_once(found, capsys)
+    _legacy_expert_mark(found, capsys)
     while found.wall + registry.KEPT_SLOTS_MS // 2 < ends:
         found.wall += registry.KEPT_SLOTS_MS // 2
         registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
         found.rig.admitter.count_waiting()
 
-    assert found.run("hive-a") == ["held"]
+    assert found.rig.admitter._full("hive-a", 0) == ""
     assert _refusals(capsys) == 0
     found.wall = ends
     registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
     found.rig.admitter.count_waiting()
-    assert found.run("hive-a") == ["held"]
+    assert found.run("hive-a") == ["started"]
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
 def test_the_count_of_the_expert_room_starts_no_hold(hives: Any, capsys: pytest.CaptureFixture[str]) -> None:
     found = hives(hive_a=48)
-    lineage = _expert_waits(found)
+    _expert_waits(found)
     _measured(found.rig, "48", 1)
     found.rig.admitter.count_waiting()
 
-    assert not expert_lineage.hold_runs(found.rig.store, SLUG, lineage, "hive-a", found.wall)
-    assert found.run("hive-a") == ["held"]
+    assert found.rig.store.redis.keys("*expert-room-holds*") == []
+    found.offer(PLAIN)
+    assert found.run("hive-a") == ["started"]
     assert _refusals(capsys) == 0
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_a_hive_asks_again_once_the_hub_stopped_counting_the_expert_room(
-    hives: Any, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_legacy_expert_marker_never_excludes_a_worker(hives: Any, capsys: pytest.CaptureFixture[str]) -> None:
     found = hives(hive_a=48)
     _expert_waits(found)
-    _held_once(found, capsys)
+    _legacy_expert_mark(found, capsys)
 
     found.wall += registry.KEPT_SLOTS_MS - 1
-    assert found.run("hive-a") == ["held"]
+    assert found.rig.admitter._full("hive-a", 0) == ""
     assert _refusals(capsys) == 0
     found.wall += 1
     registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
-    assert found.run("hive-a") == ["held"]
-    assert _refusals(capsys) == 1
+    assert found.run("hive-a") == ["started"]
+    assert _refusals(capsys) == 0
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_a_hive_takes_offers_again_as_soon_as_the_expert_is_seated(
+def test_worker_admission_stays_open_before_and_after_the_expert_is_seated(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=48)
     lineage = _expert_waits(found)
-    _held_once(found, capsys)
-    assert found.run("hive-a") == ["held"]
+    _legacy_expert_mark(found, capsys)
+    assert found.rig.admitter._full("hive-a", 0) == ""
     assert _refusals(capsys) == 0
     name = found.rig.store.next_name(SLUG, "expert")
     expert = AgentRecord(name, "expert", lineage, seat=f"{lineage}@{SLUG}", started_at=2, hive="hive-a")
@@ -380,7 +373,7 @@ def test_a_hive_takes_offers_again_as_soon_as_the_expert_is_seated(
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_expert_room_that_cannot_be_recorded_says_so_and_the_hub_still_refuses(
+def test_a_failed_legacy_expert_mark_clear_does_not_refuse_a_worker(
     hives: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=48)
@@ -389,8 +382,8 @@ def test_expert_room_that_cannot_be_recorded_says_so_and_the_hub_still_refuses(
     monkeypatch.setattr(registry, "keep_slots", Mock(side_effect=RuntimeError("no store")))
     found.offer(PLAIN)
 
-    assert found.run("hive-a") == ["held"]
+    assert found.run("hive-a") == ["started"]
     found.rig.admitter.count_waiting()
     lines = capsys.readouterr().err
-    assert "refused: room for 1 more on the hive with 1 kept" in lines
-    assert lines.count("hub: kept expert room not recorded: RuntimeError: no store") == 2
+    assert "kept for expert lineages" not in lines
+    assert lines.count("hub: kept expert room not recorded: RuntimeError: no store") == 1

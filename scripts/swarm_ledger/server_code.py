@@ -40,6 +40,7 @@ CODE_DIRS = (
         )
     ),
     ROOT / "hooks",
+    ROOT / "profiles",
 )
 SUFFIXES = (".py", ".html", ".js", ".css")
 RECORD = ".server.code"

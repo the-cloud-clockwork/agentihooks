@@ -1,5 +1,5 @@
-"""Live check of the brain command: a home that names a brain connector is refreshed and reported by it alone, and a home
-that names none by the brain adapter. Each home is a folder of its own, so nothing of this machine is touched."""
+"""Live check of the brain command: the installed brain connector refreshes and reports, in a home that names it and in
+one that names none. Each home is a folder of its own, so nothing of this machine is touched."""
 
 import json
 import os
@@ -43,8 +43,6 @@ def _asked(root: Path, connectors: dict[str, dict[str, int]]) -> tuple[list[str]
     """Who was asked at a refresh, and the lines of the status, in a home that names these connectors."""
     (root / "home" / "doctrine").mkdir(parents=True)
     (root / "home" / "doctrine" / "index.json").write_text(json.dumps({"docs": [], "connectors": connectors}))
-    (root / "feed").mkdir()
-    (root / "feed" / "one.md").write_text("text of the adapter")
     _install(root / "packages")
     asked = root / "asked"
     env = {
@@ -54,9 +52,6 @@ def _asked(root: Path, connectors: dict[str, dict[str, int]]) -> tuple[list[str]
         "PYTHONPATH": str(root / "packages"),
         "BROADCAST_FILE": str(root / "broadcast.json"),
         ASKED: str(asked),
-        "BRAIN_ENABLED": "true",
-        "BRAIN_SOURCE_TYPE": "file",
-        "BRAIN_SOURCE_PATH": str(root / "feed"),
     }
 
     def run(action: str) -> str:
@@ -70,12 +65,7 @@ def _asked(root: Path, connectors: dict[str, dict[str, int]]) -> tuple[list[str]
 
 def asks_connector() -> bool:
     with TemporaryDirectory() as folder, ThreadPoolExecutor(2) as pool:
-        named = pool.submit(_asked, Path(folder) / "named", {"brain": {}})
-        plain = pool.submit(_asked, Path(folder) / "plain", {})
-        (by_connector, reported), (by_adapter, told) = named.result(), plain.result()
-    return (
-        by_connector == ["connector"]
-        and "  answers:    connector" in reported
-        and by_adapter == []
-        and "  entries:    1" in told
-    )
+        homes: dict[str, dict[str, dict[str, int]]] = {"named": {"brain": {}}, "plain": {}}
+        runs = [pool.submit(_asked, Path(folder) / name, connectors) for name, connectors in homes.items()]
+        answers = [run.result() for run in runs]
+    return all(asked == ["connector"] and "  answers:    connector" in told for asked, told in answers)

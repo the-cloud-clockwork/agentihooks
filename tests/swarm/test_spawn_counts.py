@@ -198,7 +198,7 @@ def test_a_resumed_process_stays_counted_when_its_metadata_write_fails(
     runtime = SimpleNamespace(resume=lambda *args: Placed("new", "claude", launched_at=now), retire=lambda agent: None)
     context = SimpleNamespace(runtime=runtime, at=now)
     monkeypatch.setattr(snapshot, "worktrees", lambda *args: {})
-    monkeypatch.setattr(resume, "blocker", lambda *args: "")
+    monkeypatch.setattr(resume, "blocker", lambda *args, **kwargs: "")
     monkeypatch.setattr(resume, "_recovery_current", lambda *args: True)
 
     def refused(*args: Any) -> None:

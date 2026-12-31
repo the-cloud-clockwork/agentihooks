@@ -24,7 +24,9 @@ as a compatibility alias of `agentihooks api`, but every skill, rule and prompt 
 
 A ledger `<slug>` is a record in the SQLite database `ledgers.sqlite3` in
 `~/development-ledger/` (`$LEDGER_DIR`); no per ledger JSON or HTML file is
-written. The local server (`$LEDGER_PORT`, default 8765) serves the page shell,
+written. A configured hosted ledger owns its page and starts no local fallback, even during an outage or without
+credentials. Use `agentihooks swarm <slug> url` for its page. Only standalone installations use their own
+local server (`$LEDGER_PORT`, default 8765), which serves the page shell,
 its reads and its event stream; the operator's edit on the page is a write, and
 every write (POST, PUT, PATCH, DELETE) goes to a separate ledger API service
 that a front routes to by method, running the same ledger API route code

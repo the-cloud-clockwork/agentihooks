@@ -1,0 +1,11 @@
+{
+  "id": "worker-kind-drain-poll",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-red-dev-worker-image-drain-key",
+  "behaviour": "The worker image proof waits for a positive stopping mark on a sparse starting record and fails if the mark never arrives, with pod identity enabled or disabled.",
+  "seam": "The embedded worker kind proof drain poll and hive registry member drain",
+  "tests": [
+    "tests/deployment/test_worker_drain_poll.py::test_the_poll_waits_for_the_stopping_pods_real_mark",
+    "tests/deployment/test_worker_drain_poll.py::test_the_poll_fails_when_no_stopping_mark_arrives"
+  ]
+}

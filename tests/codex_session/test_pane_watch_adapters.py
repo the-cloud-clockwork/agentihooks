@@ -13,6 +13,7 @@ import pytest
 from scripts.codex_session import attach, supervisor
 from scripts.codex_session.binding import CONNECTED, TransportRecord
 from scripts.scheduler import pane_hosts, pane_probe
+from scripts.scheduler.pane_watch import Watch
 from scripts.swarm import naming
 from scripts.swarm.health import pane_watch
 from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord
@@ -45,6 +46,7 @@ def owned(monkeypatch: pytest.MonkeyPatch, terminal: str = "terminal") -> tuple[
     bindings = Mock()
     bindings.get.return_value = record
     bindings.viewers.return_value = {"pane": "terminal"}
+    bindings.viewer_records.return_value = []
     monkeypatch.setattr(pane_probe, "BindingStore", lambda store: bindings)
     monkeypatch.setattr(pane_probe.herdr_panes, "load", lambda environ: [])
     state: dict[str, Any] = {
@@ -66,15 +68,16 @@ def test_process_probe_matches_terminal_and_actual_server_identity(monkeypatch: 
     state["process_info"]["foreground_processes"] = [{"name": "codex", "pid": 1}]
     assert pane_probe.observe({}, store)[0]["viewer_alive"] is True
     state["panes"][0]["terminal_id"] = "operator-terminal"
-    assert pane_probe.observe({}, store) == []
+    assert pane_probe.observe({}, store)[0]["owned"] is False
 
 
 def test_foreign_server_process_and_missing_pane_are_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
     store, state, record = owned(monkeypatch)
     binding = Mock()
+    binding.viewer_records.return_value = []
     binding.get.return_value = replace(record, host_id="another-machine")
     monkeypatch.setattr(pane_probe, "BindingStore", lambda store: binding)
-    assert pane_probe.observe({}, store) == []
+    assert pane_probe.observe({}, store)[0]["owned"] is False
     binding.get.return_value = record
     binding.viewers.return_value = {"pane": "terminal"}
     state["panes"] = []
@@ -110,6 +113,48 @@ def test_remote_watch_uses_the_installed_package_command(monkeypatch: pytest.Mon
     assert backend._remote("machine", action, incoming) == "[]"
     assert called.call_args.args[0][-1] == f"agentihooks-pane-probe {action} --session 'named session'"
     assert called.call_args.args[2] == incoming
+
+
+SHELL_LINE = "[agentienv] loaded 3 env file(s)\n"
+
+
+def answering(monkeypatch: pytest.MonkeyPatch, answer: str) -> tuple[pane_hosts.Hosts, list[list[str]]]:
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], environ: dict[str, str], incoming: str | None = None) -> str:
+        calls.append(argv)
+        if argv[:3] == ["herdr", "machine", "list"]:
+            return json.dumps([{"id": "machine", "target": "ssh://worker@hive:2222"}])
+        return answer if argv[0] == "ssh" else "[]"
+
+    monkeypatch.setattr(pane_hosts, "run", run)
+    return pane_hosts.Hosts({}), calls
+
+
+@pytest.mark.feature("dead-pane-watch-reads-past-shell-line")
+@pytest.mark.parametrize("before", ["", SHELL_LINE, SHELL_LINE + "Welcome\n\n"])
+@pytest.mark.parametrize("rows", [[], [{"pane": "w1:p1", "last_lines": "one\ntwo"}]])
+def test_remote_answer_is_read_behind_earlier_shell_lines(
+    monkeypatch: pytest.MonkeyPatch, before: str, rows: list[dict[str, Any]]
+) -> None:
+    backend, _ = answering(monkeypatch, f"{before}{json.dumps(rows)}\n")
+    backend.machines()
+    assert backend.observe("machine") == rows
+
+
+@pytest.mark.feature("dead-pane-watch-reads-past-shell-line")
+@pytest.mark.parametrize(
+    "answer",
+    ["", "\n", SHELL_LINE, SHELL_LINE + '[{"pane": "w1', SHELL_LINE + "{}\n", "3\n", "[]\n" + SHELL_LINE],
+)
+def test_remote_answer_without_a_whole_list_stays_unreachable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: str
+) -> None:
+    backend, calls = answering(monkeypatch, answer)
+    watch = Watch(tmp_path, backend)
+    watch.run_pass(1000)
+    assert [(row["machine"], row["outcome"]) for row in watch.last_day(1000)] == [("machine", "unreachable")]
+    assert len(calls) == 3
 
 
 @pytest.mark.feature("dead-pane-watch-installed-interpreter")

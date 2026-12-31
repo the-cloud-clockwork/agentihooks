@@ -136,11 +136,31 @@ def _clip(text, limit):
     return text if len(text) <= limit else text[: max(0, limit - 1)].rstrip() + "…"
 
 
-def _read_ledger(folder, slug, task_id):
+def _focus_keys(task_id: str) -> tuple[str, ...]:
+    focus = ("priorities",) if master_coding.MASTER_TASK.fullmatch(task_id) else (f"tasks/{task_id}",)
+    return "title", "overview", "phases", *focus
+
+
+def pending_read(session_id: str, event: str) -> tuple[Path, str, tuple[str, ...]] | None:
+    binding = _binding(os.environ)
+    if not (binding and session_id) or worker_mode.active():
+        return None
+    state = _read_json(STATE_DIR / f"{session_id}.json")
+    if not _due(state if isinstance(state, dict) else {}, event):
+        return None
+    return _ledger_dir(os.environ), binding[0], _focus_keys(binding[1])
+
+
+def _read_ledger(folder: Path, slug: str, task_id: str) -> dict[str, Any] | None:
+    from scripts.swarm_ledger.prompt_read import CURRENT
     from scripts.swarm_ledger.storage import read_ledger
 
-    focus = ("priorities",) if master_coding.MASTER_TASK.fullmatch(task_id) else (f"tasks/{task_id}",)
-    return read_ledger(folder, slug, "title", "overview", "phases", *focus)
+    keys = _focus_keys(task_id)
+    if reader := CURRENT.get():
+        shared, state = reader.refocus(folder, slug, keys)
+        if shared:
+            return state
+    return read_ledger(folder, slug, *keys)
 
 
 def _read_json(path):

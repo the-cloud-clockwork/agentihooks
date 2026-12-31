@@ -128,7 +128,11 @@ def test_a_planted_violation_gives_its_own_kind(
     found = _found(layers)
 
     assert (kind, where) in found
-    assert {name for name, _ in found} <= {kind, "budget"}
+    allowed = {kind, "budget"}
+    if where == "ci.9":
+        assert ("coverage", "ci.2.1") in found
+        allowed.add("coverage")
+    assert {name for name, _ in found} <= allowed
 
 
 @pytest.mark.feature("doctrine-drift-gate")

@@ -1,0 +1,14 @@
+{
+  "id": "close-run-search-bounded",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-close-hangs-on-job-file-fix",
+  "behaviour": "The close of a fix that changed a job file is answered inside the limit of its step. The search for a finished dev run that shows the changed job reads no run older than the landing, whatever that run shows. A GitHub proof that does not end in 90 seconds refuses the close with that reason, never as a landing that names no check, and the next try goes on from the answers that were kept.",
+  "seam": "scripts.swarm.fresh_proof.require over scripts.swarm.tests_only_proof",
+  "tests": [
+    "tests/swarm/test_ci_only_fix_closes.py::test_runs_older_than_the_landing_are_not_searched",
+    "tests/swarm/test_ci_only_fix_closes.py::test_a_slow_search_is_answered_in_time_and_the_next_try_goes_on",
+    "tests/feature_checks/test_close_search_bounded.py::test_the_registered_check_passes_and_asks_neither_github_nor_the_store",
+    "tests/feature_checks/test_close_search_bounded.py::test_the_check_fails_when_older_runs_are_searched",
+    "tests/feature_checks/test_close_search_bounded.py::test_the_check_fails_when_the_proof_outlasts_the_step_of_the_close"
+  ]
+}

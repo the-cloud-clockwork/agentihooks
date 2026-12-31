@@ -2,6 +2,16 @@
   "fragments": true,
   "features": [
     {
+      "id": "prompt-heartbeat-attribution",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/bug-prompt-hook-slow",
+      "behaviour": "A claimed prompt heartbeat reads joined member inventory at most once on root and never as a joined hive member, retaining heartbeat, turn, typed time and pending operator word. A later prompt reloads inventory and follows a changed host. Isolated real store profiles retain numeric wall, CPU and command attribution.",
+      "seam": "The complete prompt heartbeat over isolated NATS records and state buckets",
+      "tests": [
+        "tests/swarm/test_prompt_heartbeat_cost.py::test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values"
+      ]
+    },
+    {
       "id": "lab-private-test-fixtures",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-test-grade-fifteen-units",
@@ -9,7 +19,8 @@
       "seam": "Test socket-home fixture and test watch recording context",
       "tests": [
         "tests/test_entry_light_imports.py::test_a_long_pytest_folder_keeps_the_ledger_probe_socket_reachable",
-        "tests/tick/test_left_out_steps.py::test_a_foreign_swarm_watch_does_not_hold_this_tests_watch"
+        "tests/tick/test_left_out_steps.py::test_a_foreign_swarm_watch_does_not_hold_this_tests_watch",
+        "tests/tick/test_left_out_steps.py::test_a_cut_watch_does_not_hold_the_next_test"
       ]
     },
     {
@@ -35,6 +46,8 @@
         "tests/swarm/test_prompt_gate_check.py::test_fresh_prompt_gate_check_is_registered_and_passes",
         "tests/swarm/test_prompt_gate_check.py::test_fresh_prompt_gate_check_rejects_lost_snapshot_and_missing_timing",
         "tests/test_prompt_budget.py::test_every_prompt_reports_one_metadata_only_completion_even_when_fast",
+        "tests/swarm_ledger/test_gate_read.py::test_gate_projection_bounds_transferred_rows_for_a_large_crew",
+        "tests/swarm_ledger/test_gate_read.py::test_gate_projection_preserves_nested_legacy_claims",
         "tests/swarm_ledger/test_gate_read.py::test_gate_does_not_decode_handled_events_or_other_members_progress",
         "tests/swarm_ledger/test_gate_read.py::test_gate_projection_matches_routing_for_every_member",
         "tests/swarm_ledger/test_gate_read.py::test_gate_projection_reads_new_orders_and_acknowledgements_without_a_cache"
@@ -2841,20 +2854,20 @@
       "id": "hub-admission-expert-room-reserve",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-expert-room-reserve",
-      "behaviour": "While an account-eligible expert lineage waits for a place, hub admission keeps room on one compatible hive until its expert is seated or the lineage ends. Accountless experts keep no room and the other hives keep taking worker offers. Rising measured room, missing headroom readings and elapsed hold periods do not release an eligible hold. Existing quota rules, caps, root reservations and expert seat launch ordering stay unchanged.",
+      "behaviour": "Each account-eligible waiting expert keeps one place on a compatible hive, including the last measured place below its count cap. Workers may use extra room. Accountless experts keep no room and unrelated hives remain free. A waiting lineage stays eligible across old hold periods, and seating or stopping it releases its place. Quota rules, operator caps and root reservations remain enforced.",
       "seam": "expert_lineage.waiting through Admission.admit, Admission._full and the existing expert seat pass",
       "tests": [
-        "tests/hub/test_expert_priority.py::test_workers_leave_rising_room_for_the_expert_until_the_expert_seat_pass",
-        "tests/hub/test_expert_priority.py::test_waiting_expert_priority_outlives_readings_and_old_hold_periods_until_the_lineage_ends",
+        "tests/hub/test_expert_priority.py::test_workers_and_experts_both_launch_when_waiting_experts_reserve_no_room",
+        "tests/hub/test_expert_priority.py::test_waiting_experts_reserve_no_worker_room_across_old_hold_periods",
         "tests/hub/test_admission.py::test_the_hub_holds_a_launch_on_a_hive_one_below_max_agents_while_a_running_expert_lineage_waits",
         "tests/hub/test_admission.py::test_a_lineage_of_another_swarm_waiting_for_an_expert_also_holds_the_hive",
         "tests/hub/test_admission.py::test_the_hub_admits_a_launch_below_max_agents_while_no_running_expert_lineage_waits",
         "tests/hub/test_admission.py::test_the_slot_kept_for_a_waiting_lineage_goes_to_its_successor_and_then_the_hive_is_full",
         "tests/hub/test_admission.py::test_a_hive_that_takes_no_expert_keeps_no_slot_for_a_waiting_lineage",
-        "tests/hub/test_expert_room.py::test_a_waiting_expert_and_not_an_ordinary_task_gets_the_last_measured_room_of_a_hive_far_below_its_cap",
-        "tests/hub/test_expert_room.py::test_the_hub_holds_a_launch_beside_a_waiting_expert_with_measured_room_for_both_or_no_reading",
-        "tests/hub/test_expert_room.py::test_the_room_kept_for_a_waiting_lineage_stays_kept_after_the_old_limit",
-        "tests/swarm/test_expert_lineage.py::test_the_room_hold_of_a_lineage_ends_after_its_limit_on_each_hive_and_starts_fresh_for_its_next_expert",
+        "tests/hub/test_expert_room.py::test_a_worker_gets_the_last_measured_hive_room_while_an_expert_waits",
+        "tests/hub/test_expert_room.py::test_a_waiting_expert_leaves_worker_admission_open_with_spare_or_unknown_room",
+        "tests/hub/test_expert_room.py::test_a_waiting_lineage_reserves_no_worker_room_before_or_after_the_old_limit",
+        "tests/swarm/test_expert_lineage.py::test_a_waiting_lineage_and_its_successor_write_no_worker_room_hold",
         "tests/swarm/test_fresh_checks.py::test_the_expert_room_check_fails_once_waiting_priority_opens_or_never_releases"
       ],
       "rules": []
@@ -4541,8 +4554,9 @@
       "origin": "regression",
       "ordered_at": "2026-12-04",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2936",
-      "behaviour": "No agent creates a recurring schedule owned by its own session, whether the swarm launched it, it took the master seat by hand or it sits in a quick swarm seat, known by its launch variables or its herdr pane. The pre tool hook refuses, on every harness, a native CronCreate call that is recurring or leaves recurring unset (wrapped names included), the agentihooks scheduler tool cron_add aimed at a session, and a shell agentihooks cron add given a session target in any spelling, naming the durable seat cron instead; the scheduler refuses a cron aimed at a session inbox before saving anything, so the command line, the tool server and workflow scheduling all hold the same boundary. A quick swarm seat is told the seat cron with its own address, and a schedule aimed at that address posts one line a firing to the quick room and tells the idle pane; while the seat's handoff waits, a missed firing is told again as soon as the old session can answer, and the successor's opening prompt lists the firings nobody read; an address with no live quick seat is refused. Seat crons, one shot CronCreate and ScheduleWakeup calls, session timers such as the quota wait timer, swarm waits and text that only mentions cron keep working.",
+      "behaviour": "No agent creates a recurring schedule owned by its own session, whether the swarm launched it, it took the master seat by hand or it sits in a quick swarm seat, known by its launch variables or its herdr pane. The pre tool hook refuses, on every harness, a native CronCreate call that is recurring or leaves recurring unset (wrapped names included), the agentihooks scheduler tool cron_add aimed at a session, and a shell agentihooks cron add given a session target in any spelling, naming the durable seat cron instead; the scheduler refuses a cron aimed at a session inbox before saving anything, so the command line, the tool server and workflow scheduling all hold the same boundary. The one pass is the master of a quick swarm with its Session Root Cron, word for word in expression, recurring and prompt, and once, a second one being refused while the file of session crons holds the first; any other recurring session cron of that master, the same call from a quick engineer and from a swarm seat stay refused, and the master's refusal names that call. A quick swarm seat is told the seat cron with its own address, and a schedule aimed at that address posts one line a firing to the quick room and tells the idle pane; while the seat's handoff waits, a missed firing is told again as soon as the old session can answer, and the successor's opening prompt lists the firings nobody read; an address with no live quick seat is refused. Seat crons, one shot CronCreate and ScheduleWakeup calls, session timers such as the quota wait timer, swarm waits and text that only mentions cron keep working.",
       "seam": "hooks.hook_manager.on_pre_tool_use on each harness, observed as BlockAction or a pass; scripts.scheduler.commands.add_cron through agentihooks cron add and the cron_add tool, observed as the refusal and an empty scheduler",
+      "semgrep_rule": "feature-session-root-cron-pass",
       "tests": [
         "tests/context/test_session_cron_guard.py::test_a_recurring_schedule_aimed_at_the_session_is_refused",
         "tests/context/test_session_cron_guard.py::test_seat_crons_one_shot_wakes_and_plain_mentions_pass",
@@ -4581,7 +4595,11 @@
         "tests/scheduler/test_commands.py::test_a_session_outside_any_swarm_keeps_its_own_cron",
         "tests/scheduler/test_cli.py::test_cron_add_refuses_a_session_and_saves_nothing",
         "tests/scheduler/test_cli.py::test_cron_add_on_a_seat_and_timer_add_on_a_session_still_arm",
-        "tests/scheduler/test_mcp_tools.py::test_cron_add_refuses_a_named_session_and_saves_nothing"
+        "tests/scheduler/test_mcp_tools.py::test_cron_add_refuses_a_named_session_and_saves_nothing",
+        "tests/context/test_session_cron_guard.py::test_the_master_of_a_quick_swarm_passes_with_its_session_root_cron_word_for_word",
+        "tests/context/test_session_cron_guard.py::test_a_quick_worker_and_a_swarm_seat_are_refused_the_session_root_cron",
+        "tests/context/test_session_cron_guard.py::test_a_second_session_root_cron_is_refused_while_the_file_holds_the_first",
+        "tests/context/test_session_cron_refused_check.py::test_the_check_fails_once_the_master_no_longer_passes_with_its_session_root_cron_alone"
       ]
     },
     {
@@ -7518,7 +7536,7 @@
       "id": "herdr-hive-lifecycle",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-herdr-dead-hive-lifecycle",
-      "behaviour": "Operator terminal sync never removes a hive machine or its host key because the hive is unreachable or missing from a registry read: a hive machine unreachable for fifteen minutes of persisted failed connections while its hive is not live, including hives that never report and swarm-hive names missing from the registry, is disabled in herdr and logged with the reason, and enabled again once its hive is live. Brief restarts and manual machines are retained and recovery resets the deadline. Only an explicit hive remove removes the machine and its host key, on this client and on other clients through the removal record. A live hive keeps its machine through any outage while its deadline runs; every pass saves each registered hive machine target and host keys in the sync state, a registry read that misses the hive keeps that saved entry, the fifteen minute setup refresh keeps it, and a live, non draining hive missing from herdr, matched by hive name or member name, is added back from that saved entry with its host key, retried five minutes after a failed add, never from a guessed target or a host and port another machine holds.",
+      "behaviour": "Operator terminal sync never removes a hive machine or its host key because the hive is unreachable or missing from a registry read: a hive machine unreachable for fifteen minutes of persisted failed connections while its hive is not live, including hives that never report and swarm-hive names missing from the registry, is disabled in herdr and logged with the reason, and enabled again once its hive is live and its own terminal address answers. Brief restarts and manual machines are retained and recovery resets the deadline. Only an explicit hive remove removes the machine and its host key, on this client and on other clients through the removal record. A live hive keeps its machine through any outage while its deadline runs; every pass saves each registered hive machine target and host keys in the sync state, a registry read that misses the hive keeps that saved entry, the fifteen minute setup refresh keeps it, and a live, non draining hive missing from herdr, matched by hive name or member name, is added back from that saved entry with its host key, retried five minutes after a failed add, never from a guessed target or a host and port another machine holds.",
       "seam": "operator Service run_pass, saved and resume, operator setup reset_sync, hive machine switch and forget, and hive remove unregister",
       "tests": [
         "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_unregistered_and_unplugged_hives_are_disabled_never_removed_and_keep_their_host_key",
@@ -7855,12 +7873,15 @@
     {
       "id": "inbox-addresses",
       "origin": "inventory",
-      "behaviour": "A message to an unregistered address is refused, names the sender's swarm seats, their holders and its live sessions without a keyspace scan or a read of every minted name, and stores nothing; names, seats, the operator and session ids are accepted.",
+      "behaviour": "A message to an unregistered address is refused, names the sender's swarm seats, their holders and its live sessions without a keyspace scan or a read of every minted name, and stores nothing; names, seats, the operator and session ids are accepted. A hive also accepts exact session names in fresh indexed readings from other hosts, preserving stale and unknown name refusal and existing write permissions.",
       "seam": "The inbox address check",
       "rules": [
         "inbox-refusal-reads-every-name"
       ],
       "tests": [
+        "tests/inbox/test_addresses.py::test_hive_can_send_and_reply_to_a_fresh_second_host_session_name",
+        "tests/inbox/test_addresses.py::test_hive_refuses_session_names_without_fresh_second_host_evidence",
+        "tests/inbox/test_addresses.py::test_shared_session_lookup_is_skipped_for_known_addresses_and_nonmember_callers",
         "tests/inbox/test_addresses.py::test_a_refusal_lists_the_seat_holders_and_never_reads_every_minted_name",
         "tests/inbox/test_addresses.py::test_unknown_destination_is_refused_with_sender_swarm_addresses_and_nothing_stored",
         "tests/inbox/test_addresses.py::test_real_names_seats_operator_and_session_ids_still_accept_messages",
@@ -10396,14 +10417,13 @@
       "id": "brain-task-recall",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/dk3",
-      "behaviour": "A session bound to a swarm task receives at session start the brain's vault search hits for the significant words of its task title, framed as recalled context and capped by the brain payload limit; no block without a bound task, a readable task, a reachable search or a hit matching half the query words. The search asks for the projects of the repositories the task declares, else for the project the session start resolved, so text of another project stays out and text that names no project stays in; a repository without a project name is left out of the filter, and when none has a name no filter is sent.",
-      "seam": "hooks.context.brain_adapter.task_recall and inject_on_session_start",
+      "behaviour": "A session bound to a swarm task receives at session start the brain's vault search hits for the significant words of its task title, framed as recalled context and capped by the brain payload limit; no block without a bound task, a readable task, a reachable search or a hit matching half the query words. The search asks for the projects of the repositories the task declares, else for the project the session start resolved, so text of another project stays out and text that names no project stays in; a repository without a project name is left out of the filter, when none has a name the project of the session stands, and without that no filter is sent.",
+      "seam": "hooks.connectors.lifecycle.start with the installed brain connector, which reads the task and searches the vault",
       "tests": [
         "tests/context/test_task_recall.py::test_a_bound_task_recalls_brain_hits_for_its_title",
         "tests/context/test_task_recall.py::test_hits_matching_under_half_the_query_words_are_dropped",
         "tests/context/test_task_recall.py::test_no_recall_without_a_bound_task_and_a_matching_hit",
         "tests/context/test_task_recall.py::test_recall_is_capped_by_the_payload_limit",
-        "tests/context/test_task_recall.py::test_session_start_injects_the_task_recall",
         "tests/context/test_task_recall.py::test_recall_renders_the_exact_block_from_one_vault_search",
         "tests/context/test_task_recall.py::test_the_ledger_folder_defaults_under_home",
         "tests/context/test_task_recall.py::test_an_unbound_session_reads_no_ledger",
@@ -18982,7 +19002,8 @@
       "behaviour": "Browser screenshot tests retain the default GitHub archive folder and honor the writable CI_RESULTS folder when the lab binds source read only.",
       "seam": "Screenshot directory selection shared by browser proof tests",
       "tests": [
-        "tests/swarm_ledger/test_screenshot_output.py::test_screenshots_keep_the_default_archive_or_use_the_writable_attempt_folder"
+        "tests/swarm_ledger/test_screenshot_output.py::test_screenshots_keep_the_default_archive_or_use_the_writable_attempt_folder",
+        "tests/swarm_ledger/test_screenshot_output.py::test_screenshots_use_the_destination_retained_by_the_pass_recorder"
       ]
     }
   ],

@@ -6,6 +6,9 @@ nav_order: 72
 
 # Ledger watchdog signal records
 
+Hosted configuration disables local watchdog repair even when the hosted endpoint is unavailable or credentials
+are missing. Only an installation with its own local ledger uses the restart behavior below.
+
 The ledger watchdog records each signal it sends before attempting to stop a
 local ledger server. Use this evidence when a server exits cleanly but its
 own output does not explain who requested the exit.

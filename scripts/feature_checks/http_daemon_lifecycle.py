@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
-import signal
 import socket
 import sys
 import time
-from contextlib import suppress
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
+from hooks.lifecycle.ledger_servers import terminate
+from hooks.proc import find as _process
 from scripts.feature_checks.mcp_template_resources import ROOT, home, run
 
 
@@ -44,16 +46,28 @@ def ended(pid: int, seconds: float) -> bool:
     return False
 
 
-def cleanup(pid: int | None, handle: int | None) -> None:
-    if handle is None:
+def cleanup_owned(root: Path, reason: str) -> None:
+    records = root / "owned-daemons.jsonl"
+    if not records.exists():
         return
-    try:
-        if pid is not None:
-            with suppress(ProcessLookupError):
-                signal.pidfd_send_signal(handle, signal.SIGKILL)
-            ended(pid, 1)
-    finally:
-        os.close(handle)
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    for line in records.read_text().splitlines():
+        try:
+            record = json.loads(line)
+            pid = int(record["pid"])
+            current = _process(pid, Path("/proc"))
+            action = "already ended"
+            if current is not None and current.state != "Z":
+                if record["boot_id"] != boot or current.start_time != record["start_time"]:
+                    action = "kept: launch identity differs"
+                else:
+                    terminate(current, Path("/proc"))
+                    ended(pid, 1)
+                    current = _process(pid, Path("/proc"))
+                    action = "stopped" if current is None or current.state == "Z" else "stop requested"
+            print(json.dumps({"pid": pid, "reason": reason, "action": action}), file=sys.stderr)
+        except (OSError, ValueError, TypeError, KeyError):
+            print(json.dumps({"reason": reason, "action": "kept: unreadable launch record"}), file=sys.stderr)
 
 
 def probe(root: Path) -> bool:
@@ -78,40 +92,59 @@ def probe(root: Path) -> bool:
             "MCP_CATEGORIES": "doctrine,disclosure",
         }
     )
-    pid: int | None = None
-    handle: int | None = None
-    try:
-        first = mcp_daemon.ensure_running("http", sys.executable, str(ROOT), restart=False)
-        pid = first.pid
-        if pid is not None:
-            handle = os.pidfd_open(pid)
-        if not first.running or pid is None:
-            print(first.detail, file=sys.stderr)
-            if mcp_daemon.logfile().is_file():
-                print(mcp_daemon.logfile().read_text()[-4000:], file=sys.stderr)
-            return False
-        registrations = list[str]()
-        for _ in range(2):
-            os.environ["CLAUDE_CODE_SESSION_ID"] = uuid4().hex
-            registrations.append(str(build_config()["mcpServers"][MCP_SERVER_NAME]["url"]))
-            reused = mcp_daemon.ensure_running("http", sys.executable, str(ROOT), restart=False)
-            if not reused.running or reused.pid != pid:
+    launch = cast(Callable[..., int], getattr(mcp_daemon, "_spawn_detached"))
+
+    def start(python: str, transport: str, cwd: str) -> int:
+        pid = launch(python, transport, cwd, start_new_session=False)
+        row = _process(pid, Path("/proc"))
+        if row is not None:
+            owner = _process(os.getpid(), Path("/proc"))
+            record = {
+                "pid": pid,
+                "start_time": row.start_time,
+                "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+                "owner": [owner.pid, owner.start_time] if owner else None,
+            }
+            try:
+                with (root / "owned-daemons.jsonl").open("a") as output:
+                    output.write(json.dumps(record) + "\n")
+            except BaseException:
+                print(
+                    json.dumps({"pid": pid, "reason": "launch record could not be saved", "action": "stop requested"}),
+                    file=sys.stderr,
+                )
+                terminate(row, Path("/proc"))
+                raise
+        return pid
+
+    with patch.object(mcp_daemon, "_spawn_detached", side_effect=start):
+        try:
+            first = mcp_daemon.ensure_running("http", sys.executable, str(ROOT), restart=False)
+            pid = first.pid
+            if not first.running or pid is None:
+                print(first.detail, file=sys.stderr)
+                if mcp_daemon.logfile().is_file():
+                    print(mcp_daemon.logfile().read_text()[-4000:], file=sys.stderr)
                 return False
-        url = f"http://127.0.0.1:{port}/mcp"
-        if any(entry != url for entry in registrations) or not asyncio.run(connect(url, root)):
-            return False
-        if not mcp_daemon.stop():
-            return False
-        stopped = ended(pid, 2)
-        if stopped:
-            pid = None
-        return stopped
-    finally:
-        cleanup(pid, handle)
+            registrations = list[str]()
+            for _ in range(2):
+                os.environ["CLAUDE_CODE_SESSION_ID"] = uuid4().hex
+                registrations.append(str(build_config()["mcpServers"][MCP_SERVER_NAME]["url"]))
+                reused = mcp_daemon.ensure_running("http", sys.executable, str(ROOT), restart=False)
+                if not reused.running or reused.pid != pid:
+                    return False
+            url = f"http://127.0.0.1:{port}/mcp"
+            if any(entry != url for entry in registrations) or not asyncio.run(connect(url, root)):
+                return False
+            if not mcp_daemon.stop():
+                return False
+            return ended(pid, 2)
+        finally:
+            cleanup_owned(root, "HTTP lifecycle probe ended")
 
 
 def read() -> bool:
-    return run(__name__)
+    return run(__name__, cleanup=cleanup_owned)
 
 
 if __name__ == "__main__":

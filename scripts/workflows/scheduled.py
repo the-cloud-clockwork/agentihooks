@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from scripts import owned_launches
 from scripts.workflows import cli, machine, store
 
 if TYPE_CHECKING:
@@ -19,6 +20,7 @@ SENDER = "scheduler"
 FAILED = "failed"
 RESULT = "result"
 NOTICED = "noticed"
+RUN_SECONDS = 24 * 3600
 
 
 class Receipts(Protocol):
@@ -56,13 +58,16 @@ def start(
         return False
     try:
         with (folder / LOG).open("ab") as log:
-            popen(
-                command(name, Path(case).resolve(), delivery_id, owner, hive),
-                cwd=project or None,
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=log,
-                start_new_session=True,
+            owned_launches.job(
+                lambda: popen(
+                    command(name, Path(case).resolve(), delivery_id, owner, hive),
+                    cwd=project or None,
+                    stdin=subprocess.DEVNULL,
+                    stdout=log,
+                    stderr=log,
+                    start_new_session=True,
+                ),
+                seconds=RUN_SECONDS,
             )
     except OSError:
         shutil.rmtree(folder)

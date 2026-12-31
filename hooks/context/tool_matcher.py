@@ -17,11 +17,11 @@ hyphens, Codex writes underscores.
 from __future__ import annotations
 
 import re
-import shlex
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from hooks.connectors import brain
+from scripts import shell_text
 
 _ALTERNATIVE = re.compile(r"^[a-z0-9_.\-]+$")
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -146,6 +146,8 @@ def command_heads(command: str) -> frozenset[str]:
 
 
 def _program_names(program: str, operands: list[str]) -> set[str]:
+    if program.startswith("#"):
+        return set()
     name = PurePosixPath(program).name.lower()
     script = _script_name(operands) if name in _SCRIPT_SHELLS else ""
     return {name, script} if script else {name}
@@ -169,10 +171,7 @@ def _script_name(operands: list[str]) -> str:
 
 
 def _tokenize(text: str) -> list[str]:
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()\n")
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = True
-    return list(lexer)
+    return list(shell_text.lexer(text, ";&|()\n"))
 
 
 def _is_control(tok: str, prev: str) -> bool:

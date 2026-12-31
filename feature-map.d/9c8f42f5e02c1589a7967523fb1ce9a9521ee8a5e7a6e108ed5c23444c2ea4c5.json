@@ -1,0 +1,11 @@
+{
+  "id": "event-fan-in-first-run",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-scoped-streams-test-first-run",
+  "behaviour": "The scoped event stream check consumes its two messages across partial batches within one total second, acknowledges each delivery once, and fails if a stream misses that deadline.",
+  "seam": "tests.events.test_scoped_nats.test_hub_fans_in_scoped_event_streams_with_existing_reactor_filters consuming MergedConsumer.fetch",
+  "tests": [
+    "tests/events/test_event_fan_in_first_run.py::test_event_fan_in_consumes_partial_batches_with_one_deadline",
+    "tests/events/test_event_fan_in_first_run.py::test_event_fan_in_still_fails_when_a_stream_misses_the_original_deadline"
+  ]
+}

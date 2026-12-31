@@ -415,9 +415,10 @@ def test_unit_installs_extras_with_uv_and_no_uv_cache() -> None:
     }
     assert install["run"].strip().splitlines() == [
         'if [[ -x "$BAKED_VENV/bin/python" && "$("$BAKED_VENV/bin/python" -c \'import sys; print(sys.base_prefix)\')" == "$pythonLocation" ]]; then ln -s "$BAKED_VENV" "$HOME/venv"; else uv venv --python "$PYTHON_PATH" "$HOME/venv"; fi',
-        'uv pip install --offline --no-index --find-links /opt/wheelhouse --exact --constraint .github/test-requirements.lock --python "$HOME/venv/bin/python" --excludes .github/test-excludes.txt -e ".[dev,all]" && { echo "::notice title=Wheelhouse hit::The runner wheelhouse served the install offline"; exit 0; }',
+        'uv pip install --offline --no-index --find-links /opt/wheelhouse --exact --constraint .github/test-requirements.lock --python "$HOME/venv/bin/python" --excludes .github/test-excludes.txt -e ".[dev,all]" && { bash .github/scripts/brain-package.sh "$HOME/venv/bin/python"; echo "::notice title=Wheelhouse hit::The runner wheelhouse served the install offline"; exit 0; }',
         'echo "::notice title=Wheelhouse miss::The runner wheelhouse cannot serve the install; fetching from PyPI"',
         'bash .github/scripts/pypi-retry.sh "Install dependencies" -- uv pip install --exact --constraint .github/test-requirements.lock --python "$HOME/venv/bin/python" --excludes .github/test-excludes.txt -e ".[dev,all]"',
+        'bash .github/scripts/brain-package.sh "$HOME/venv/bin/python"',
     ]
 
 
@@ -1495,12 +1496,14 @@ def _sample(folder: Path, run: str, seconds: float) -> None:
     (path / "durations.json").write_text(json.dumps({"t.py::a@g": seconds}))
 
 
-def test_samples_refresh_keeps_the_newest_runs_and_never_calls_github(tmp_path, monkeypatch):
+def test_samples_refresh_keeps_the_newest_runs_and_never_calls_github(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     samples = tmp_path / "samples"
     for run, seconds in [("8", 9.0), ("9", 9.0), ("10", 1.0), ("11", 2.0), ("12", 3.0)]:
         _sample(samples, run, seconds)
 
-    def offline(*args):
+    def offline(*args: object) -> None:
         raise AssertionError("the samples refresh reached GitHub")
 
     monkeypatch.setattr(refresh_durations, "_ROOT", tmp_path)
@@ -1509,10 +1512,12 @@ def test_samples_refresh_keeps_the_newest_runs_and_never_calls_github(tmp_path, 
     monkeypatch.setattr(refresh_durations, "ci_download", offline)
     refresh_durations.main(["--samples", str(samples), "--ci-run", "12", "--ci", "3"])
     assert sorted(path.name for path in samples.iterdir()) == ["10", "11", "12"]
-    assert json.loads((tmp_path / ".test_durations").read_text()) == {"t.py::a": 2.0}
+    assert json.loads((tmp_path / ".test_durations").read_text()) == {"t.py::a": 3.0}
 
 
-def test_samples_refresh_keeps_a_rerun_older_than_the_newest_runs(tmp_path, monkeypatch):
+def test_samples_refresh_keeps_a_rerun_older_than_the_newest_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     samples = tmp_path / "samples"
     for run, seconds in [("5", 4.0), ("10", 1.0), ("11", 2.0), ("12", 3.0)]:
         _sample(samples, run, seconds)
@@ -1520,7 +1525,7 @@ def test_samples_refresh_keeps_a_rerun_older_than_the_newest_runs(tmp_path, monk
     monkeypatch.setattr(refresh_durations, "collected_tests", lambda root: ["t.py::a"])
     refresh_durations.main(["--samples", str(samples), "--ci-run", "5", "--ci", "3"])
     assert sorted(path.name for path in samples.iterdir()) == ["11", "12", "5"]
-    assert json.loads((tmp_path / ".test_durations").read_text()) == {"t.py::a": 3.0}
+    assert json.loads((tmp_path / ".test_durations").read_text()) == {"t.py::a": 4.0}
 
 
 def test_samples_under_the_run_limit_are_all_kept(tmp_path):
@@ -1555,7 +1560,9 @@ def test_refresh_durations_names_missing_shards_from_the_push_unit_matrix():
     assert matrix["shard"] == list(range(1, refresh_durations.SHARDS + 1))
 
 
-def test_samples_refresh_keeps_earlier_durations_for_the_tests_of_a_failed_shard(tmp_path, monkeypatch):
+def test_samples_refresh_keeps_earlier_durations_for_the_tests_of_a_failed_shard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     samples = tmp_path / "samples"
     for run, shard, durations in [
         ("11", 1, {"t.py::a@g": 1.0}),
@@ -1569,7 +1576,7 @@ def test_samples_refresh_keeps_earlier_durations_for_the_tests_of_a_failed_shard
     monkeypatch.setattr(refresh_durations, "collected_tests", lambda root: ["t.py::a", "t.py::b"])
     refresh_durations.main(["--samples", str(samples), "--ci-run", "12", "--ci", "5"])
     for name in (".test_durations", ".test_durations-3.12"):
-        assert json.loads((tmp_path / name).read_text()) == {"t.py::a": 2.0, "t.py::b": 4.0}
+        assert json.loads((tmp_path / name).read_text()) == {"t.py::a": 3.0, "t.py::b": 4.0}
 
 
 def test_refreshed_durations_take_the_median_so_one_slow_run_does_not_move_a_test():
@@ -2415,7 +2422,7 @@ def _planner_third_party() -> set[str]:
         path = next((p for p in (base.with_suffix(".py"), base / "__init__.py") if p.is_file()), None)
         for dep in _planner_imports(path) if path else ():
             parts = dep.split(".")
-            if parts[0] in ("scripts", "tests"):
+            if parts[0] in ("scripts", "tests", "profiles"):
                 queue += [".".join(parts[:i]) for i in range(1, len(parts) + 1)]
             elif parts[0] not in sys.stdlib_module_names:
                 third.add(parts[0])

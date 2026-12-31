@@ -5,7 +5,7 @@ import json
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import nullcontext, suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 from weakref import WeakKeyDictionary
 
@@ -39,6 +39,38 @@ _ROOMS: WeakKeyDictionary[Any, dict[str, asyncio.Semaphore]] = WeakKeyDictionary
 _REMOVES: WeakKeyDictionary[Any, dict[str, bool]] = WeakKeyDictionary()
 
 
+async def available(subscription: JetStreamContext.PullSubscription, batch: int, timeout: float) -> list[Msg]:
+    bound = cast(Any, subscription)
+    messages: list[Msg] = []
+    while bound.pending_msgs and len(messages) < batch:
+        msg = await bound._sub.next_msg(timeout=timeout)
+        if not JetStreamContext.is_status_msg(msg):
+            messages.append(msg)
+    if len(messages) == batch:
+        return messages
+    await bound._nc.publish(
+        bound._nms, json.dumps({"batch": batch - len(messages), "no_wait": True}).encode(), bound._deliver
+    )
+    deadline = asyncio.get_running_loop().time() + timeout
+    while len(messages) < batch:
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            return messages
+        try:
+            msg = await bound._sub.next_msg(timeout=remaining)
+        except BusTimeout:
+            return messages
+        status = JetStreamContext.is_status_msg(msg)
+        if status == CONTROL:
+            continue
+        if status in {"404", "408", "409"}:
+            return messages
+        if status:
+            raise APIError.from_msg(msg)
+        messages.append(msg)
+    return messages
+
+
 def room(connection: Any, name: str, size: int) -> asyncio.Semaphore:
     """The places a connection has for one kind of large read, whoever asks for it. The server closes a connection for
     which more than 64 MiB wait, and everything else that uses the connection fails with it."""
@@ -56,6 +88,7 @@ class Last:
     data: bytes
     headers: dict[str, str]
     seq: int
+    changed_ms: int | None = field(default=None, compare=False)
 
 
 def _body(
@@ -215,7 +248,9 @@ async def _end(js: JetStreamContext, stream: str, sub: Subscription, info: dict[
 
 
 def _read(msg: Msg) -> Last:
-    return Last(msg.data or b"", dict(msg.headers or {}), msg.metadata.sequence.stream)
+    stamp = getattr(msg.metadata, "timestamp", None)
+    changed = int(stamp.timestamp() * 1000) if stamp is not None else None
+    return Last(msg.data or b"", dict(msg.headers or {}), msg.metadata.sequence.stream, changed)
 
 
 async def _numbered(js: JetStreamContext, sub: Subscription, number: int, after: int | None = None) -> Msg | None:
@@ -419,7 +454,9 @@ async def one_by_one(js: JetStreamContext, stream: str, subjects: list[str]) -> 
                 if error.err_code != NO_MESSAGE:
                     raise
                 return None
-            return Last(found.data or b"", dict(found.headers or {}), found.seq or 0)
+            stamp = getattr(found, "time", None)
+            changed = int(stamp.timestamp() * 1000) if stamp is not None else None
+            return Last(found.data or b"", dict(found.headers or {}), found.seq or 0, changed)
 
     reads = [asyncio.ensure_future(last(subject)) for subject in subjects]
     try:

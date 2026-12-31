@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
+from scripts import owned_launches
 from scripts.profiles import doctrine, measure
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -185,10 +186,21 @@ def serving(env: Mapping[str, str], log: Path) -> Generator[tuple[int, int]]:
     from scripts.mcp_daemon import port_open
 
     port = free_port()
-    asked = {**env, "MCP_TRANSPORT": "streamable-http", "MCP_HOST": "127.0.0.1", "MCP_PORT": str(port)}
+    registry = owned_launches.state_home().resolve()
+    record_id = owned_launches.prepare_process("proof-server", owner_pid=os.getpid(), home=registry)
+    asked = {
+        **env,
+        "AGENTIHOOKS_OWNED_REGISTRY_HOME": str(registry),
+        "AGENTIHOOKS_OWNED_HOME": str(registry),
+        "AGENTIHOOKS_OWNED_LAUNCH": record_id,
+        "MCP_TRANSPORT": "streamable-http",
+        "MCP_HOST": "127.0.0.1",
+        "MCP_PORT": str(port),
+    }
     with log.open("wb") as out:
         server = subprocess.Popen([sys.executable, "-m", "hooks.mcp"], cwd=ROOT, env=asked, stdout=out, stderr=out)
     try:
+        owned_launches.claim_process(record_id, server.pid, home=registry)
         deadline = time.monotonic() + SERVER_TIMEOUT_S
         while not port_open("127.0.0.1", port, timeout=0.2):
             if server.poll() is not None or time.monotonic() > deadline:

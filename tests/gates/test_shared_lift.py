@@ -1,5 +1,6 @@
 import io
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -7,6 +8,7 @@ import pytest
 
 from scripts.gates import entry, lift
 from scripts.gates.subagents import SubagentBudget
+from scripts.gates.verdicts import Verdicts
 from scripts.swarm import cli
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
@@ -119,3 +121,43 @@ def test_shared_revocation_does_not_fall_back_to_a_stale_local_lift(hosts):
     path.write_text(json.dumps({"at": 100}))
     with patch("scripts.swarm.store.connect", return_value=hive):
         assert not lift.task_lifted(SLUG, TASK, "subagents", hive_home, now=101)
+
+
+@pytest.mark.feature("intent-lift-hive-session")
+def test_a_cli_intent_lift_reaches_the_session_condition_on_each_hive(
+    hosts: tuple[RedisStore, RedisStore, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    master, hive, master_home, hive_home = hosts
+    homes = (hive_home, hive_home / "second")
+    monkeypatch.setattr(cli, "LedgerClient", lambda: SimpleNamespace(task=lambda *args: {}))
+    monkeypatch.setattr(entry.modes, "swarm_gates", lambda *args: {"intent": "enforce"})
+    now = 1000.0
+    monkeypatch.setattr(lift.time, "time", lambda: now)
+    env = {"AGENTIHOOKS_SWARM": SLUG, "AGENTIHOOKS_AGENT_NAME": AGENT, "AGENTIHOOKS_SWARM_TASK": TASK}
+    payload = {"tool_name": "Bash", "tool_input": {"command": f"agentihooks swarm {SLUG} done"}}
+
+    def condition(home: Path) -> int:
+        return entry.main(["intent"], io.StringIO(json.dumps(payload)), env, home)
+
+    for home in homes:
+        Verdicts(SLUG, "intent", home).write(TASK, "fail", "fresh refusal", 1)
+        with patch("scripts.swarm.store.connect", return_value=hive):
+            assert condition(home) == 2
+    with (
+        patch("scripts.swarm.store.connect", return_value=master),
+        patch("scripts.gates.log.gates_dir", side_effect=lambda *args: master_home / SLUG / "gates"),
+    ):
+        cli.cmd_lift(master, SimpleNamespace(slug=SLUG, agent=AGENT, gate="intent"))
+    with patch("scripts.swarm.store.connect", return_value=hive):
+        now += 1
+        for home in homes:
+            assert condition(home) == 0
+            record = Verdicts(SLUG, "intent", home).read(TASK)
+            assert record is not None and record["reason"] == "fresh refusal"
+        assert not lift.task_lifted("another-swarm", TASK, "intent", hive_home)
+        assert not lift.task_lifted(SLUG, "another-task", "intent", hive_home)
+        assert not lift.task_lifted(SLUG, TASK, "subagents", hive_home)
+        exhaust(hive_home)
+        assert check(hive_home) == 2
+        now += lift.LIFT_SECONDS
+        assert all(condition(home) == 2 for home in homes)

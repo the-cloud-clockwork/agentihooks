@@ -2,6 +2,7 @@ import asyncio
 import json
 import socket
 import sys
+from multiprocessing import connection
 from pathlib import Path
 from typing import Any
 from urllib.request import urlopen
@@ -9,12 +10,14 @@ from urllib.request import urlopen
 import nats as library
 import pytest
 
+from hooks import _async
 from scripts.events import nats, request_counts
 from scripts.events.config import BusConfig
 from scripts.hive import account_push
 from scripts.inbox import channel
 from scripts.stream_keeper import service
 from scripts.swarm_v2 import backup_jetstream
+from scripts.tick import cpu_worker
 
 from . import nats_server
 
@@ -141,3 +144,29 @@ def test_the_inbox_channel_names_its_program_though_it_starts_from_inline_code(m
     with pytest.raises(Reached):
         channel.main()
     assert named == ["inbox-channel@hub-0"]
+
+
+@pytest.mark.parametrize(
+    ("code", "words", "started", "program"),
+    [
+        (_async._WORKER, ["/logs/async-job-1", "60", "t-some-task"], "hooks._async.run_job", "hook-job"),
+        (cpu_worker.ENTRYPOINT, ["3", json.dumps(sys.path), "one.job"], "scripts.tick.cpu_worker.serve", "tick-worker"),
+    ],
+)
+@pytest.mark.feature("bus-connection-names-program-and-host")
+def test_a_process_started_from_inline_code_names_its_program(
+    monkeypatch: pytest.MonkeyPatch, code: str, words: list[str], started: str, program: str
+) -> None:
+    named: list[object] = []
+
+    def start(*given: object) -> None:
+        named.append(nats.connect_options(BusConfig(backend="nats")).get("name"))
+
+    def opened(descriptor: int) -> int:
+        return descriptor
+
+    monkeypatch.setattr(sys, "argv", ["-c", *words])
+    monkeypatch.setattr(connection, "Connection", opened)
+    monkeypatch.setattr(started, start)
+    exec(code, {})
+    assert named == [f"{program}@hub-0"]

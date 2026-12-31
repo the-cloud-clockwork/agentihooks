@@ -3,6 +3,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from hooks.context.profile_chain import layer_root, unlayered
+from scripts import compaction_limit
 from scripts.targets._common import _install_module
 
 
@@ -41,7 +42,7 @@ def native_settings(
 
     apply_langfuse_env(rendered, profile_dirs, settings_profile_dir)
     apply_collector_env(rendered)
-    return rendered
+    return compaction_limit.apply(rendered, install_target)
 
 
 def _apply_layer(rendered: dict, install_target: str, root: Path, label: str, say) -> dict:

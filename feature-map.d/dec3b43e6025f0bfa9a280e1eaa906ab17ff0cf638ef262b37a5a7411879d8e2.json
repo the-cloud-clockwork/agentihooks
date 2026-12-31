@@ -1,0 +1,11 @@
+{
+  "id": "start-trigger-block-names-no-digest",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-short-start-reads-before-answering",
+  "behaviour": "The trigger block of a start names, for each triggered document, its matchers and its id, and no digest. The home keeps the digest in its doctrine record, and the hook tells it at the tool call a matcher names, as before. With the digests in it the trigger text of a start stood at 1,637 characters in every role and 1,908 in the operator's profile against a line of 2,000, and the trigger entries of the plan's doctrine slices, about 2,300 characters of digest, did not fit beside them, counted on 30 December 2026; the plan's own design gives the digests to the injector at the tool call and not to the start.",
+  "seam": "the trigger block in the CLAUDE.md of a home rendered for a profile with a sidecar, scripts.profiles.doctrine.trigger_text, and scripts.profiles.doctrine.record of that home for the digest",
+  "semgrep_rule": "feature-start-trigger-block-names-no-digest",
+  "tests": [
+    "tests/profiles/test_doctrine_sidecar.py::test_the_trigger_block_names_matchers_and_document_and_the_home_keeps_the_digest_for_the_hook"
+  ]
+}

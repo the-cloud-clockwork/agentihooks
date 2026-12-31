@@ -105,11 +105,11 @@ def test_a_malformed_mission_is_refused_with_every_fault_and_takes_no_lineage(st
     assert started(store).id == "expert-1"
 
 
-@pytest.mark.parametrize("effort", ["low", "medium", "", "XHIGH", "maximum", "MAX", "max"])
+@pytest.mark.parametrize("effort", ["low", "", "XHIGH", "maximum", "MAX", "max"])
 def test_an_effort_other_than_xhigh_or_max_is_refused_and_takes_no_lineage(store: RedisStore, effort: str) -> None:
     with pytest.raises(SwarmError) as refused:
         started(store, effort=effort)
-    assert str(refused.value) == f"an expert runs at effort high or xhigh, not {effort}"
+    assert str(refused.value) == f"an expert runs at effort medium or high or xhigh, not {effort}"
     assert stored(store, "expert-missions") == stored(store, "expert-lineages") == {}
     assert indexed(store) == set()
     assert started(store, effort="xhigh").id == "expert-1"
@@ -340,25 +340,12 @@ def test_a_launch_that_succeeds_drops_the_failure_kept_before_it(store: RedisSto
 
 
 @pytest.mark.feature("hub-admission-expert-room-reserve")
-def test_the_room_hold_of_a_lineage_ends_after_its_limit_on_each_hive_and_starts_fresh_for_its_next_expert(
-    store: RedisStore,
-) -> None:
-    started(store)
-    limit = expert_lineage.HOLD_MS
-
-    def held(hive: str, now: int) -> bool:
-        return expert_lineage.room_held(store, "sw", "expert-1", hive, now)
-
-    assert held("hive-a", 1_000)
-    assert held("hive-a", 1_000 + limit - 1)
-    assert not held("hive-a", 1_000 + limit)
-    assert held("hive-b", 1_000 + limit)
-    [first] = [key for key in store.redis.keys("*expert-room-holds*") if key.endswith("hive-a")]
-    assert limit < store.redis.pttl(first) <= limit + expert_lineage.OPEN_MS
-    store.redis.delete(first)
-    assert held("hive-a", 1_000 + limit + expert_lineage.OPEN_MS)
-    expert_lineage.launched(store, "sw", "expert-1")
-    assert held("hive-a", 1_000 + 3 * limit)
+def test_a_waiting_lineage_and_its_successor_write_no_worker_room_hold(store: RedisStore) -> None:
+    lineage = started(store)
+    assert expert_lineage.waiting(store, "sw", []) == [lineage]
+    expert_lineage.launched(store, "sw", lineage.id)
+    assert expert_lineage.waiting(store, "sw", []) == [lineage]
+    assert store.redis.keys("*expert-room-holds*") == []
 
 
 @pytest.mark.feature("expert-launch-wait-reason")
@@ -380,3 +367,13 @@ def test_the_reason_a_launch_waits_is_kept_for_a_running_lineage_until_a_launch_
     expert_lineage.launch_waited(store, "sw", second.id, "no room", 9)
     expert_lineage.stop(store, "sw", second.id, MASTER, "superseded", 10)
     assert expert_lineage.launch_waits(store, "sw") == {}
+
+
+@pytest.mark.feature("seat-priority-overdue")
+def test_a_lineage_refusal_keeps_its_first_wait_time_across_refreshes(store: RedisStore) -> None:
+    started(store)
+    expert_lineage.launch_waited(store, "sw", "expert-1", "no account", 5)
+    expert_lineage.launch_waited(store, "sw", "expert-1", "no slot", 100)
+    raw = json.loads(store.redis.hget(store.key("sw", expert_lineage.WAITS), "expert-1"))
+    assert raw["since"] == 5
+    assert expert_lineage.launch_waits(store, "sw")["expert-1"] == {"at": 100, "reason": "no slot"}

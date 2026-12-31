@@ -1,6 +1,7 @@
 import functools
 import os
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ def shared() -> str | None:
     return postgres.url(os.environ)
 
 
-def store(directory):
+def store(directory: Any) -> Any:
     """The shared database when its URL is set, else the ledger folder given."""
     address = shared()
     return postgres.Database(address) if address else directory
@@ -54,6 +55,14 @@ def read_gate(directory: object, slug: str, name: str) -> dict[str, Any] | None:
     return projection(store(directory), slug, name)
 
 
+def read_prompt(
+    directory: Path, slug: str, name: str, focus: tuple[str, ...]
+) -> tuple[dict[str, Any] | None, dict[str, Any] | Exception | None]:
+    from scripts.swarm_ledger.repository.gate_read import read_prompt as projection
+
+    return projection(store(directory), slug, name, focus)
+
+
 def read_ledgers(directory, *keys: str) -> dict:
     return sqlite.read_ledgers(store(directory), *keys)
 
@@ -78,6 +87,12 @@ def reads_commit_first(folder: Path) -> bool:
     from scripts.swarm_ledger.repository import read_probe
 
     return read_probe.commit_first(folder)
+
+
+def prompt_reads_shared(probe: Callable[[Path, Callable[[str, dict[str, Any]], None]], bool]) -> bool:
+    from scripts.swarm_ledger.repository import read_probe
+
+    return read_probe.prompt_shared(probe)
 
 
 def build(path: Path | None = None, domain: object | None = None) -> LedgerRepository:

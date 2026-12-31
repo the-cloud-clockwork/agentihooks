@@ -1,0 +1,10 @@
+{
+  "id": "hub-relay-reads-members-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-passes-hive-mail",
+  "behaviour": "The hub reads the hive member records once for each inbox wake it handles and once for each look at the wake outbox, so relaying hive mail does not ask the bus again for every member at every step.",
+  "seam": "scripts.hub.inbox_wake.InboxWake.handle and flush, observed through the reads of scripts.hive.auth.members",
+  "tests": [
+    "tests/hub/test_hive_mail_relay.py::test_the_hub_reads_the_member_records_once_for_all_mail_it_sees_together"
+  ]
+}

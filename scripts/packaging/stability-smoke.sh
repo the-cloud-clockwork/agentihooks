@@ -2,6 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
+source scripts/packaging/owned-label.sh
 run="stability-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
 tls="$(mktemp -d -p "${RUNNER_TEMP:-${TMPDIR:-/tmp}}")"
 override="$tls/compose.override.yaml"
@@ -75,7 +76,7 @@ then
   exit 1
 fi
 
-docker run -d --name "$run-member" --network "${run}_default" -v "$tls/ca.pem:/tls/ca.pem:ro" \
+docker run -d --name "$run-member" "${owned[@]}" --network "${run}_default" -v "$tls/ca.pem:/tls/ca.pem:ro" \
   -v "${run}_swarm-data:/data" -e LEDGER_DIR=/data \
   -e AGENTIHOOKS_DEPLOYMENT=compose -e SSL_CERT_FILE=/tls/ca.pem -e LEDGER_URL=https://swarm:8765 \
   -e AGENTIHOOKS_SWARM="$slug" \

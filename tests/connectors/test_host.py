@@ -333,9 +333,13 @@ def quiet(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 @pytest.mark.feature("connector-blocks")
 @pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.parametrize("enabled", [True, False])
 def test_the_hooks_hand_every_event_of_a_session_to_its_connectors(
-    target: str, home: Homes, install: Install, quiet: Any, capsys: pytest.CaptureFixture[str]
+    target: str, enabled: bool, home: Homes, install: Install, quiet: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    from hooks import config
+
+    quiet.setattr(config, "BRAIN_ENABLED", enabled)
     fake = Fake(every=1, says={name: [Block(f"text of {name}")] for name in ("start", "prompt", "refresh")})
     install(fake=fake)
     home({"fake": {}}, target=target)
@@ -351,6 +355,36 @@ def test_the_hooks_hand_every_event_of_a_session_to_its_connectors(
     assert fake.asked("helper") == ["start"]
     told = capsys.readouterr().out + "\n".join(text for _, text in emitter.drain_blocks())
     assert [told.count(f"text of {name}") for name in ("start", "prompt", "refresh")] == [2, 1, 1]
+
+
+@pytest.mark.feature("connector-hook-host-only")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.parametrize("selection", ["absent", "missing", "failing"])
+def test_a_connector_that_cannot_deliver_leaves_the_start_silent(
+    target: str,
+    selection: str,
+    home: Homes,
+    install: Install,
+    quiet: Any,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from hooks import config
+
+    quiet.setattr(config, "BRAIN_ENABLED", True)
+    failure = Mock(side_effect=RuntimeError("connector unavailable"))
+    fake = Fake(does={"start": failure})
+    install(fake=fake)
+    selected = {} if selection == "absent" else {("fake" if selection == "failing" else "missing"): {}}
+    home(selected, target=target)
+
+    _dispatch("SessionStart", source="startup")
+    _dispatch("SubagentStart", agent_id="helper")
+
+    assert fake.asked("one") == (["start"] if selection == "failing" else [])
+    assert fake.asked("helper") == (["start"] if selection == "failing" else [])
+    told = capsys.readouterr().out + "\n".join(text for _, text in emitter.drain_blocks())
+    assert "=== CONNECTOR" not in told
+    assert "BRAIN CONTEXT" not in told
 
 
 @pytest.mark.feature("connector-blocks")

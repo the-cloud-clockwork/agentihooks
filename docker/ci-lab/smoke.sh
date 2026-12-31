@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Offline smoke of a CI lab worker image: the entrypoint self test, no sudo, bwrap, semgrep, helm, the baked lockfile digest,
-# the script that picks what only a base needs, the venv imports and a trampoline of one file from the image's own
-# working directory, then a start of the worker as the lab chart runs it, on a full work root that belongs to another
-# user, up to its first lease call.
+# the script that picks what only a base needs, the venv imports, the packages' bytecode and a trampoline of one file
+# from the image's own working directory, then a start of the worker as the lab chart runs it, on a full work root that
+# belongs to another user, up to its first lease call.
 set -euo pipefail
 
 image="${1:?usage: smoke.sh IMAGE LOCK_DIGEST}"
@@ -34,6 +34,7 @@ printf 'gone==1.0\nkept==1.0\n' > "$locks/base"
 printf 'kept==1.0\n' > "$locks/head"
 bash /opt/ci-lab/base-only-deps.sh "$locks/base" "$locks/head" echo | grep -x -- '--no-deps gone==1.0'
 /opt/agentihooks-venv/bin/python -m scripts.ci_lab_smoke pytest xdist nats yaml boto3
+/opt/agentihooks-venv/bin/python -c 'import sys; from importlib.util import find_spec; from pathlib import Path; bare = [name for name in sys.argv[1:] if not Path(find_spec(name).cached).is_file()]; sys.exit(f"without bytecode: {bare}" if bare else 0)' fastmcp mcp pydantic starlette uvicorn agentibrain
 tree="$(mktemp -d)"
 mkdir "$tree/scripts"
 printf 'def fee(amount, rate):\n    return amount * rate + 1\n' > "$tree/scripts/sample.py"

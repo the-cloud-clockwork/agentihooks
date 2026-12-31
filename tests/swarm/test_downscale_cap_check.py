@@ -2,6 +2,7 @@ from typing import Any
 
 import pytest
 
+from scripts import seat_priority
 from scripts.hive import lanes
 from scripts.swarm import dispatch_seat, expert_seat, fresh_proof, swarm_priority
 
@@ -42,6 +43,10 @@ def test_the_fresh_check_rejects_lost_priority_or_cap_exceptions(monkeypatch: py
         if lost == "unlimited" and store.config(slug).max_agents == 0:
             return "blocked"
         held = hold(store, slug, request, now_ms, *args, **kwargs)
+        if lost == "expert" and request.lane != "expert" and not held:
+            waits = seat_priority.waiting(store.redis, f"swarm:{slug}")
+            if any(wait.request.lane == "expert" for wait in waits):
+                return "waiting expert"
         return "" if f"waiting {lost}" in held else held
 
     monkeypatch.setattr(swarm_priority, "hold", broken)

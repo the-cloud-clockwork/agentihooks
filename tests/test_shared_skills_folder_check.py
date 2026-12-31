@@ -31,7 +31,7 @@ def _own_only(home: Path, name: str) -> Path:
         (doctrine, "skill_folder", None, True),
         (doctrine, "skill_folder", _own_only, False),
         (doctrine_check, "_link_faults", lambda *_: [], False),
-        (_library, "_skills", lambda *_: [], False),
+        (_library, "read_skills", lambda *_: [], False),
     ],
 )
 def test_the_check_fails_once_a_reader_misses_the_shared_folder_or_hides_a_real_fault(

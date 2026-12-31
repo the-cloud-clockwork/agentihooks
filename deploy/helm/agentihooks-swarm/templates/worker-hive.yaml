@@ -202,6 +202,10 @@ spec:
       {{- with $workers.priorityClassName }}
       priorityClassName: {{ . | quote }}
       {{- end }}
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
       {{- with $workers.hostAliases }}
       hostAliases:
         {{- toYaml . | nindent 8 }}
@@ -224,6 +228,7 @@ spec:
                 command: ["sh", "-c", {{ printf "agentihooks hive drain --wait %d >>/proc/1/fd/1 2>&1" $drain | quote }}]
           {{- include "swarm.containerSecurity" $root | nindent 10 }}
           env:
+            {{- include "swarm.expertEnv" $root | nindent 12 }}
             {{- include "swarm.databaseEnv" (dict "root" $root "env" (dict) "secretEnv" (list) "skip" (gt (len ($workers.envFromSecrets | default list)) 0)) | nindent 12 }}
             {{- if $brain.secretName }}
             - name: HIVE_BRAIN_BINDING_FILE
@@ -313,11 +318,13 @@ spec:
             {{- end }}
             {{- if $workers.ssh.enabled }}
             - name: HIVE_SSH_AUTHORIZED_KEYS_FILE
-              value: /run/hive-join/ssh/authorized_keys
+              value: /run/hive-join/ssh/authorized_keys{{ if ($workers.herdr | default dict).enabled }} /run/herdr-public/authorized_keys{{ end }}
             - name: HIVE_SSH_HOST_KEY_FILE
               value: /run/hive-join/ssh/host_key
             - name: HIVE_SSH_PORT
               value: {{ $workers.ssh.port | quote }}
+            - name: HIVE_TERMINAL_TARGETS
+              value: {{ $workers.ssh.targets | default dict | toJson | quote }}
             {{- end }}
           {{- if $workers.ssh.enabled }}
           ports:
@@ -332,6 +339,11 @@ spec:
                 name: {{ . }}
             {{- end }}
           volumeMounts:
+            {{- if ($workers.herdr | default dict).enabled }}
+            - name: herdr-public
+              mountPath: /run/herdr-public
+              readOnly: true
+            {{- end }}
             {{- if $brain.secretName }}
             - name: swarm-brain
               mountPath: /run/swarm-brain
@@ -361,6 +373,15 @@ spec:
         {{- include "swarm.mastersContainer" (dict "root" $root "workers" $workers "suffix" $suffix "pair" $pair "share" $share "storage" $storage) | nindent 8 }}
         {{- end }}
       volumes:
+        {{- if ($workers.herdr | default dict).enabled }}
+        - name: herdr-public
+          secret:
+            secretName: {{ $workers.herdr.clientSecret.name }}
+            defaultMode: 0440
+            items:
+              - key: worker_key.pub
+                path: authorized_keys
+        {{- end }}
         {{- if $masters.enabled }}
         {{- include "swarm.mastersVolumes" (dict "workers" $workers "pair" $pair "storage" $storage "folder" $folder) | nindent 8 }}
         {{- end }}

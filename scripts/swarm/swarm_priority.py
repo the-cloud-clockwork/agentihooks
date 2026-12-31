@@ -1,28 +1,48 @@
 import json
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any, cast
 
 from scripts import seat_priority
 from scripts.hive import lane_places, lanes
-from scripts.swarm import hold_expiry, preempt, readiness
+from scripts.inbox.seats import seat_address
+from scripts.swarm import hold_expiry, orders, preempt, readiness
 from scripts.swarm.execution import TERMINAL_STATES
+from scripts.swarm.store import MASTER, AgentRecord
+from scripts.swarm_v2 import masters as master_seats
 
 READY = "ready-handoffs"
 FRESH_MS = 120_000
 
 
 def handoffs(
-    store: Any, view: readiness.Snapshot, now_ms: int, read: dict[str, dict[str, Any] | None] | None = None
+    store: Any,
+    view: readiness.Snapshot,
+    now_ms: int,
+    read: dict[str, dict[str, Any] | None] | None = None,
+    *,
+    focused: frozenset[str] | None = None,
 ) -> list[dict[str, Any]]:
     candidates = [row for row in view.rows.values() if readiness.offerable(row, view)]
+    if focused is None:
+        classes = view.classes
+        focused = frozenset(
+            row["id"] for row in candidates if classes.focus.get(row["id"], classes.unfocused) != classes.unfocused
+        )
     envelopes = store.handoff_envelopes(view.slug, [row["id"] for row in candidates]) if read is None else read
     agents = store.agents(view.slug)
     yielded = preempt.gave_way(store, view.slug, [row["id"] for row in candidates], now_ms)
     result: list[dict[str, Any]] = []
     for row in candidates:
+        if row["id"] in yielded:
+            continue
+        if row["id"] in focused and (at := orders.marked(row)) is not None:
+            if not lane_places.read(store, view.slug, row["lane"], agents, now_ms, row["id"]).refusal(row["id"]):
+                result.append({"task": row["id"], "lane": row["lane"], "at": at, "focused": True})
+            continue
         envelope = envelopes.get(row["id"])
-        if not envelope or row["id"] in yielded or envelope.get("reason") == "exit":
+        if not envelope or envelope.get("reason") == "exit":
             continue
         at = int(datetime.fromisoformat(envelope.get("time") or "1970-01-01T00:00:00+00:00").timestamp() * 1000)
         if now_ms - at >= lane_places.KEPT_MS:
@@ -34,7 +54,7 @@ def handoffs(
         if lane_places.read(store, view.slug, row["lane"], agents, now_ms, row["id"]).refusal(row["id"]):
             continue
         result.append({"task": row["id"], "lane": row["lane"], "at": at})
-    return sorted(result, key=lambda row: (row["at"], row["task"]))
+    return sorted(result, key=lambda row: (not row.get("focused"), row["at"], row["task"]))
 
 
 def publish(store: Any, slug: str, waiting: list[dict[str, Any]], now_ms: int) -> None:
@@ -108,7 +128,7 @@ def hold(
     agents = store.agents(slug)
     for candidate in waiting.get("tasks", []):
         wanted = candidate["task"]
-        if not store.redis.exists(store.key(slug, "handoff-envelope", wanted)):
+        if not candidate.get("focused") and not store.redis.exists(store.key(slug, "handoff-envelope", wanted)):
             continue
         if store.claimant(slug, wanted) or any(
             row.task == wanted and row.state not in TERMINAL_STATES for row in agents
@@ -116,9 +136,31 @@ def hold(
             continue
         if lane_places.read(store, slug, candidate["lane"], agents, now_ms, wanted).refusal(wanted):
             continue
-        return "" if wanted == task else f"place kept for waiting handoff {wanted}"
+        label = "ordered focused task" if candidate.get("focused") else "waiting handoff"
+        return "" if wanted == task else f"place kept for {label} {wanted}"
     return ""
 
 
 def started(store: Any, slug: str, request: seat_priority.Request) -> None:
     seat_priority.forget(store.redis, f"swarm:{slug}", request.identity)
+
+
+def master_settled(store: Any, slug: str, agent: AgentRecord, *, seated: bool) -> None:
+    is_lead = cast(Callable[[str, AgentRecord], bool], master_seats.is_lead)
+    if not is_lead(slug, agent):
+        return
+    names = {agent.name}
+    if seated:
+        names.update(record.name for record in store.agents(slug) if is_lead(slug, record))
+        history = (json.loads(row) for row in store.redis.lrange(store.key(slug, "history"), 0, -1))
+        names.update(
+            row["name"]
+            for row in history
+            if row.get("lane") == MASTER and row.get("seat", "") in ("", seat_address(slug, MASTER))
+        )
+        if store.seats.occupant(seat_address(slug, MASTER)).occupant != agent.name:
+            return
+    for name in names:
+        member = f"{slug}/{name}"
+        seat_priority.forget_owner(store.redis, member, known=("hive:root", f"swarm:{slug}"))
+        seat_priority.forget_owner(store.redis, f"{slug}/{MASTER}", member=member)

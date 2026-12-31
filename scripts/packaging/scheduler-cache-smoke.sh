@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(dirname "$0")/owned-label.sh"
 
 image="${SWARM_SMOKE_IMAGE:-ghcr.io/the-cloud-clockwork/agentihooks-swarm:dev}"
 name="scheduler-cache-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
@@ -20,7 +21,7 @@ run=(--network none --read-only --cap-drop ALL --security-opt no-new-privileges 
   --entrypoint python -v "$cache_volume:/cache" -v "$proof_volume:/proof"
   -e CI_LAB_CACHE_ROOT=/cache -e CI_LAB_CACHE_LIMIT_BYTES=1048576
   -e CI_LAB_CACHE_POD_UID=11111111-1111-4111-8111-111111111111)
-docker run -d --name "$name" "${run[@]}" "$image" /proof/scheduler_cache_probe.py breach >/dev/null
+docker run -d --name "$name" "${owned[@]}" "${run[@]}" "$image" /proof/scheduler_cache_probe.py breach >/dev/null
 status="$(timeout 45 docker wait "$name")"
 docker logs "$name"
 [[ "$status" != 0 ]]

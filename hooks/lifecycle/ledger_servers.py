@@ -1,9 +1,13 @@
 import json
 import os
+import shutil
 import signal
+import subprocess
 import time
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 from hooks.proc import Process, _process
 from scripts.swarm_ledger.ledger_link import address
@@ -107,3 +111,69 @@ def sweep_servers(
         except (OSError, ValueError, KeyError) as exc:
             records.append({"pid": row.pid, "action": "error", "error": str(exc)})
     return records
+
+
+def retire_hosted(
+    home: Path,
+    environ: Mapping[str, str] = os.environ,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> list[str]:
+    from scripts.swarm_ledger import hosted_probe
+
+    if not hosted_probe.address(environ):
+        return []
+    stack = Path(environ.get("AGENTIHOOKS_HOME") or home / ".agentihooks") / "swarm-stack"
+    if (stack / "compose.yaml").is_file():
+        from scripts.swarm.stack_init import BUNDLED
+
+        overlays = stack / "deploy" / "compose"
+        overlays.mkdir(parents=True, exist_ok=True)
+        for name in ("adopt.yaml", "tailnet.yaml", "start-tailnet.sh"):
+            shutil.copyfile(BUNDLED / "deploy" / "compose" / name, overlays / name)
+    from scripts.swarm.stack_init import project as stack_project
+
+    project = stack_project(stack)
+    services = {"swarm", "api", "front", "swarm-tailnet", "controller", "nats", "redis", "redis-tailnet"}
+    removed: list[str] = []
+    try:
+        result = run(
+            [
+                "docker",
+                "ps",
+                "--all",
+                "--filter",
+                f"label=com.docker.compose.project={project}",
+                "--format",
+                '{{.Label "com.docker.compose.service"}} {{.ID}}',
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        )
+        rows = [parts for row in result.stdout.splitlines() if len(parts := row.split()) == 2]
+        if any(parts[0] in {"hive", "nats-tailnet"} for parts in rows):
+            services.discard("nats")
+        containers = [parts[1] for parts in rows if parts[0] in services]
+        if containers:
+            run(
+                ["docker", "container", "rm", "--force", *containers],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=True,
+            )
+            removed.append(f"Retired {len(containers)} local ledger containers; volumes preserved.")
+    except FileNotFoundError:
+        removed.append("Docker is unavailable; no local ledger containers were removed.")
+    stopgap = home / ".agentihooks" / "ledger-local.env"
+    if stopgap.exists():
+        stopgap.unlink()
+        removed.append("Removed obsolete local ledger settings.")
+    return removed
+
+
+def reconcile_install(rendered: Mapping[str, Any]) -> None:
+    environ = {**rendered.get("_agentihooks", {}).get("env", {}), **rendered.get("env", {}), **os.environ}
+    for message in retire_hosted(Path.home(), environ):
+        print(message)

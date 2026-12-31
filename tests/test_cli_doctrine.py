@@ -107,7 +107,7 @@ def test_check_reads_a_bare_paragraph_as_the_development_manifesto(
     doctrine_world: dict[str, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     home = _render(doctrine_world, SIDECAR)
-    _write(config.PACKAGE_MANIFESTOS / "DEVELOPMENT-MANIFESTO.md", DEVELOPMENT)
+    _write(doctrine_world["bundle"] / "manifestos" / "DEVELOPMENT-MANIFESTO.md", DEVELOPMENT)
     _plant(doctrine_world)
 
     assert cli.main(["check", "--home", str(home)]) == 0
@@ -173,7 +173,9 @@ def test_check_of_a_named_bundle_folder_reads_that_folder(tmp_path: Path) -> Non
     done = subprocess.run(command, cwd=REPO, env=dict(os.environ), capture_output=True, text=True)
 
     assert done.returncode == 1, done.stderr
-    assert [row["where"] for row in json.loads(done.stdout)["findings"]] == ["shared/gone"]
+    findings = json.loads(done.stdout)["findings"]
+    assert [row["where"] for row in findings if row["kind"] != "coverage"] == ["shared/gone"]
+    assert any(row["where"] == "ci.2" and not row["soft"] for row in findings)
 
 
 @pytest.mark.feature("doctrine-command")

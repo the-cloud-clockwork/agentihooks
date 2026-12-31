@@ -73,18 +73,18 @@ def test_a_workstation_agent_resolves_the_answering_hosted_ledger_first(answerin
     assert ledger_link.remote(environ)
 
 
-def test_a_workstation_agent_falls_back_to_the_workstation_server_when_the_hosted_one_does_not_answer(silent):
+def test_a_workstation_agent_keeps_the_hosted_ledger_when_it_does_not_answer(silent: str) -> None:
     environ = workstation(**TOKEN, **{hosted_probe.HOSTED_ENV: silent})
 
-    assert ledger_link.base(environ) == WORKSTATION
-    assert not ledger_link.remote(environ)
+    assert ledger_link.base(environ) == silent
+    assert ledger_link.remote(environ)
 
 
-def test_a_session_without_a_hosted_credential_keeps_the_workstation_server(answering):
+def test_a_session_without_a_hosted_credential_keeps_the_hosted_address(answering: str) -> None:
     environ = workstation(**{hosted_probe.HOSTED_ENV: answering})
 
-    assert ledger_link.base(environ) == WORKSTATION
-    assert not ledger_link.remote(environ)
+    assert ledger_link.base(environ) == answering
+    assert ledger_link.remote(environ)
 
 
 def test_a_hive_agent_resolves_the_hosted_ledger_before_its_swarm_address(answering, silent):
@@ -94,7 +94,7 @@ def test_a_hive_agent_resolves_the_hosted_ledger_before_its_swarm_address(answer
     assert ledger_link.remote(environ)
 
 
-def test_a_hive_agent_falls_back_to_its_swarm_address_when_the_hosted_ledger_does_not_answer(silent):
+def test_a_hive_agent_keeps_the_hosted_address_when_the_ledger_does_not_answer(silent: str) -> None:
     environ = {
         **HIVE,
         "AGENTIHOOKS_DEPLOYMENT": "distributed",
@@ -102,7 +102,7 @@ def test_a_hive_agent_falls_back_to_its_swarm_address_when_the_hosted_ledger_doe
         hosted_probe.HOSTED_ENV: silent,
     }
 
-    assert ledger_link.base(environ) == "https://workstation.example"
+    assert ledger_link.base(environ) == silent
 
 
 def test_the_workstation_tick_binds_the_hosted_secret_so_launches_carry_hosted_tokens(monkeypatch):
@@ -186,14 +186,15 @@ def test_a_hive_launch_without_a_hosted_ledger_hands_only_the_swarm_api(monkeypa
 
 
 def test_a_later_command_reuses_a_fresh_probe_answer_instead_of_waiting_on_a_silent_ledger(
-    silent, tmp_path, monkeypatch
-):
+    silent: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     environ = workstation(**TOKEN, **{hosted_probe.HOSTED_ENV: silent})
-    assert ledger_link.base(environ) == WORKSTATION
+    assert hosted_probe.hosted(environ) == ""
     monkeypatch.setattr(hosted_probe, "_answers", {})
     monkeypatch.setattr(hosted_probe, "healthy", lambda url: pytest.fail("probed again inside the cache window"))
 
-    assert ledger_link.base(environ) == WORKSTATION
+    assert hosted_probe.hosted(environ) == ""
+    assert ledger_link.base(environ) == silent
 
 
 def test_a_later_command_reuses_a_fresh_answer_that_the_hosted_ledger_answered(answering, monkeypatch):
@@ -239,13 +240,15 @@ def test_a_probe_answer_written_this_instant_is_reused(silent, tmp_path, monkeyp
     assert hosted_probe.answered(silent, {})
 
 
-def test_a_session_keeps_its_probe_answer_in_its_own_agentihooks_home(answering, tmp_path, monkeypatch):
+def test_a_session_keeps_its_probe_answer_in_its_own_agentihooks_home(
+    answering: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(hosted_probe, "probe_file", PROBE_FILE)
     home = tmp_path / "hooks-home"
     home.mkdir()
     environ = workstation(**TOKEN, AGENTIHOOKS_HOME=str(home), **{hosted_probe.HOSTED_ENV: answering})
 
-    assert ledger_link.base(environ) == answering
+    assert hosted_probe.hosted(environ) == answering
     assert json.loads((home / "hosted-ledger-probe.json").read_text())["url"] == answering
 
 
@@ -256,10 +259,22 @@ def test_the_hosted_address_drops_only_spaces_and_trailing_slashes():
     assert hosted_probe.address({}) == ""
 
 
+@pytest.mark.parametrize("settings", [{hosted_probe.HOSTED_ENV: "https://hosted.example"}, TOKEN, HIVE])
+def test_an_address_or_a_credential_alone_answers_empty_without_a_health_request(
+    monkeypatch: pytest.MonkeyPatch, settings: dict[str, str]
+) -> None:
+    def asked(url: str) -> bool:
+        pytest.fail(f"asked {url}")
+
+    monkeypatch.setattr(hosted_probe, "healthy", asked)
+
+    assert hosted_probe.hosted(workstation(**settings)) == ""
+
+
 @pytest.mark.parametrize(
     ("status", "body"), [(200, b"<html>sign in</html>"), (200, b'["not", "health"]'), (503, b"{}")]
 )
-def test_an_access_login_page_or_an_error_status_is_not_the_hosted_ledger_answering(status, body):
+def test_an_access_login_page_or_an_error_status_is_not_the_hosted_ledger_answering(status: int, body: bytes) -> None:
     class Page(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(status)
@@ -274,7 +289,8 @@ def test_an_access_login_page_or_an_error_status_is_not_the_hosted_ledger_answer
     try:
         url = f"http://127.0.0.1:{httpd.server_address[1]}"
         environ = workstation(**TOKEN, **{hosted_probe.HOSTED_ENV: url})
-        assert ledger_link.base(environ) == WORKSTATION
+        assert hosted_probe.hosted(environ) == ""
+        assert ledger_link.base(environ) == url
     finally:
         httpd.shutdown()
         httpd.server_close()

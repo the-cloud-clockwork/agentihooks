@@ -264,6 +264,7 @@ def master_fence_before_fallback() -> bool:
 
     writes: dict[str, Any] = {"hset.side_effect": mark, "hexists.side_effect": marked, "get.return_value": None}
     redis: Any = Mock(**writes)
+    redis.mget.return_value = [None, None]
     reads: dict[str, Any] = {
         "redis": redis,
         "agents.return_value": [],
@@ -842,6 +843,7 @@ def master_start_keeps_session() -> bool:
         names: dict[str, Any] = {"next_name.return_value": name, "agents.return_value": []}
         calls: dict[str, Any] = {"spawn.side_effect": SpawnError("probe"), "live_names.side_effect": [answer]}
         store: Any = Mock(**names)
+        store.redis.hgetall.return_value = {}
         runtime: Any = Mock(**calls)
         try:
             cast(Any, master_launch)._new(store, "probe", runtime, 1, False)
@@ -887,6 +889,7 @@ def tick_master_start_keeps_session() -> bool:
         listed: dict[str, Any] = {"agents.return_value": [], "redis.get.return_value": None}
         calls: dict[str, Any] = {"live_names.side_effect": [gone, answer]}
         store: Any = Mock(**listed)
+        store.redis.hgetall.return_value = {}
         runtime: Any = Mock(**calls)
         cast(Any, masters)._launch_master("probe", SimpleNamespace(state="running"), store, runtime, 1, False)
         return not store.drop_agent.called
@@ -2117,31 +2120,16 @@ def scope_ruling_verdict() -> bool:
 
 
 def expert_room_hold() -> bool:
-    """Whether worker admission stays behind waiting experts through room changes and old hold periods."""
     from scripts.hive import registry
     from scripts.hub.admission import Admission
-    from scripts.swarm import agent_lists, expert_lineage
+    from scripts.swarm import expert_lineage
 
-    held: dict[str, tuple[int, int]] = {}
     now = [1]
-
-    def get(key: str) -> int | None:
-        value, ends = held.get(key, (0, 0))
-        return value if now[0] < ends else None
-
-    def keep(key: str, value: int, nx: bool, px: int) -> None:
-        if get(key) is None:
-            held[key] = (value, value + px)
-
-    def key(slug: str, *parts: str) -> str:
-        return ":".join((slug, *parts))
 
     def run_step(body: Callable[[Any], Any], _keys: object) -> Any:
         return body(redis)
 
     redis = SimpleNamespace(
-        set=keep,
-        get=get,
         hget=Mock(return_value=None),
         hgetall=Mock(return_value={}),
         hset=Mock(),
@@ -2149,29 +2137,26 @@ def expert_room_hold() -> bool:
     )
     redis.run_step = run_step
     agents = SimpleNamespace(agents=Mock(return_value=[]))
-    store = SimpleNamespace(redis=redis, key=key, slugs=lambda: ["probe"], execution_registry=agents)
+    store = SimpleNamespace(redis=redis, slugs=lambda: ["probe"], execution_registry=agents)
     unread = cast(Any, SimpleNamespace())
     admission = cast(Any, Admission(cast(Any, store), unread, unread, lambda: now[0]))
 
-    def refusal(room: int, lineages: list[Any]) -> str:
-        def waiting(_listed: agent_lists.Listed | None = None) -> dict[str, list[tuple[str, str]]]:
-            return {"probe": [("probe", row.id) for row in expert_lineage.waiting(store, "probe", [])]}
-
+    def refusal(lineages: list[Any]) -> str:
+        waiting = {"probe": [("probe", row.id) for row in lineages]}
         with (
             patch.object(registry, "show", return_value={"max_agents": 48, "excluded": []}),
             patch.object(expert_lineage, "running", return_value=lineages),
-            patch.object(Admission, "_expert_waiting", side_effect=waiting),
-            patch.object(Admission, "_expert_room", return_value=room),
+            patch.object(Admission, "_expert_waiting", return_value=waiting),
         ):
-            return admission._full("probe", 0)
+            return admission._full("probe", 47)
 
     waiting = [SimpleNamespace(id="expert-1")]
-    kept = all("kept for expert lineages waiting for an expert" in refusal(room, waiting) for room in (1, 13, 26, 1))
-    released = not refusal(1, [])
+    kept = not refusal(waiting)
+    released = not refusal([])
     now[0] += expert_lineage.HOLD_MS
-    after_hold = bool(refusal(26, waiting))
+    after_hold = not refusal(waiting)
     now[0] += expert_lineage.OPEN_MS
-    return kept and released and after_hold and bool(refusal(1, waiting))
+    return kept and released and after_hold and not refusal(waiting)
 
 
 def inbox_every_hive() -> bool:

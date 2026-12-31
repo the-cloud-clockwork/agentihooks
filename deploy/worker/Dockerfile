@@ -26,6 +26,7 @@ WORKDIR /build
 RUN python -c "import tomllib; print(*tomllib.load(open('pyproject.toml', 'rb'))['build-system']['requires'], sep='\\n')" > /build-env/source-requires.txt \
     && pip install --no-cache-dir -r /build-env/source-requires.txt \
     && SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS="$AGENTIHOOKS_VERSION" pip wheel --no-deps --no-build-isolation --wheel-dir /wheels . \
+    && pip wheel --no-cache-dir --no-deps --require-hashes --wheel-dir /wheels -r scripts/packaging/brain.lock \
     && python -c "import tomllib; dev = tomllib.load(open('pyproject.toml', 'rb'))['project']['optional-dependencies']['dev']; print(*[r for r in dev if r.startswith('ruff==')])" > /wheels/tools.txt
 
 FROM mirror.gcr.io/library/python:3.12-slim-bookworm AS gh

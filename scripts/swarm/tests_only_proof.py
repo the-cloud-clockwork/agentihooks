@@ -1,3 +1,4 @@
+import ast
 import contextlib
 import io
 import itertools
@@ -27,6 +28,7 @@ ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 MATRIX = re.compile(r" \([^()]*\)(?= / |$)")
 EVENTS = ("push", "workflow_dispatch", "schedule")
 RUNS = 100
+PROOF_S = 90
 SEEN = "a session or a service may load it"
 UNSHOWN = "no changed test, script or job of the landing shows it"
 CHECKED = (*ci_only_sources.CI_SCRIPTS, *done_gate.PROSE)
@@ -45,6 +47,16 @@ UNREADABLE = (
     tarfile.TarError,
     zipfile.BadZipFile,
 )
+
+
+def _within(deadline: Deadline, read: Callable[[str], Any]) -> Callable[[str], Any]:
+    """``read``, refused once the deadline expired."""
+
+    def bounded(path: str) -> Any:
+        deadline.live()
+        return read(path)
+
+    return bounded
 
 
 def _pages(resource: str, field: str, read: Callable[[str], Any]) -> list[dict[str, Any]]:
@@ -227,13 +239,30 @@ def _record(
 
 
 def _affected(
-    repo: str, changed: set[str], run: dict[str, Any], read: Callable[[str], Any], deadline: Deadline
+    repo: str,
+    changed: set[str],
+    run: dict[str, Any],
+    read: Callable[[str], Any],
+    deadline: Deadline,
+    kinds: dict[str, bool | None],
 ) -> dict[str, set[str]] | None:
-    tests = {path: {path} for path in changed if PurePosixPath(path).name.startswith("test_") and path.endswith(".py")}
+    tests = {
+        path: {path}
+        for path in changed
+        if kinds.get(path) is True
+        or kinds.get(path) is None
+        and path.endswith(".py")
+        and (
+            PurePosixPath(path).name.startswith("test_")
+            or path.startswith("tests/")
+            and PurePosixPath(path).name != "conftest.py"
+        )
+    }
+    helpers = {path for path in changed if kinds.get(path) is False}
+    tests.update({path: set() for path in helpers})
     support = changed - tests.keys()
     if not support:
         return tests
-
     found = _record(repo, run["created_at"], read, deadline)
     if found is None:
         return None
@@ -281,6 +310,7 @@ def _executed(
     read: Callable[[str], Any],
     deadline: Deadline,
     missing: set[str],
+    executed: set[str],
 ) -> bool:
     root = f"repos/{repo}/actions"
     artifacts = _pages(f"{root}/runs/{run['id']}/artifacts", "artifacts", read)
@@ -305,16 +335,22 @@ def _executed(
         counts = record["counts"]
         if not counts.get("passed") or counts.get("failed") or counts.get("error") or counts.get("errors"):
             continue
-        if not chosen:
+        if not chosen and all(tests.values()):
             continue
         for job in jobs:
             matching = job["name"].endswith(f"tests leg {leg}") or leg == 1 and job["name"].startswith("tests-one /")
             if job["conclusion"] != "success" or not matching:
                 continue
             outcomes = OUTCOME.findall(ANSI.sub("", _log(repo, job["id"], deadline)))
+            executed.update(
+                path
+                for outcome, path in outcomes
+                if outcome == "PASSED" and any(_selected(path, entry) for entry in record["paths"])
+            )
             covered.update(chosen.intersection(path for outcome, path in outcomes if outcome == "PASSED"))
             rejected.update(path for outcome, path in outcomes if outcome != "PASSED")
     covered.difference_update(rejected)
+    executed.difference_update(rejected)
     for path, consumers in tests.items():
         required = consumers if path in consumers else consumers.intersection(selected)
         missing.update(required - covered if required else {path})
@@ -322,29 +358,45 @@ def _executed(
 
 
 def _holds(repo: str, sha: str, run: dict[str, Any], read: Callable[[str], Any]) -> bool:
+    """Whether the head of a run holds the commit; the swarm store keeps a yes for each pair of them."""
     head = run["head_sha"]
-    return head == sha or read(f"repos/{repo}/compare/{sha}...{head}")["status"] in ("ahead", "identical")
+
+    def ask() -> bool | None:
+        return read(f"repos/{repo}/compare/{sha}...{head}")["status"] in ("ahead", "identical") or None
+
+    return head == sha or bool(remembered("holds", (repo, sha, head), ask))
 
 
 def _green_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
-    """The green dev runs of the landed commit itself, then the newest ones of a later dev."""
-    seen: set[int] = set()
-    for scope in (f"head_sha={sha}&", ""):
+    """The green dev runs of the landed commit itself and the newest ones of a later dev, up to the first without the
+    commit, in turn."""
+
+    def listed(scope: str) -> Generator[dict[str, Any]]:
         for workflow, event in (("dev-push.yml", "push"), ("proofs.yml", "workflow_dispatch")):
             query = f"{scope}branch=dev&event={event}&status=success&per_page=20"
             for run in read(f"repos/{repo}/actions/workflows/{workflow}/runs?{query}")["workflow_runs"]:
                 found = run["head_branch"], run["event"], run["status"], run["conclusion"]
-                if run["id"] in seen or found != ("dev", event, "completed", "success"):
-                    continue
-                seen.add(run["id"])
-                if _holds(repo, sha, run, read):
+                if found == ("dev", event, "completed", "success"):
                     yield run
+
+    def newest() -> Generator[dict[str, Any]]:
+        ordered = sorted(listed(""), key=lambda run: run["created_at"], reverse=True)
+        yield from itertools.takewhile(lambda run: _holds(repo, sha, run, read), ordered)
+
+    seen: set[int] = set()
+    for run in itertools.chain.from_iterable(itertools.zip_longest(listed(f"head_sha={sha}&"), newest())):
+        if run is None or run["id"] in seen:
+            continue
+        seen.add(run["id"])
+        if _holds(repo, sha, run, read):
+            yield run
 
 
 def _finished_runs(
     repo: str, sha: str, workflow: str, read: Callable[[str], Any]
 ) -> Generator[tuple[str, dict[str, Any]]]:
-    """The dev runs of a workflow that ended by themselves, those of the commit itself first, then the newest."""
+    """The dev runs of a workflow that hold the commit and ended by themselves, those of the commit itself first, then
+    the newest. GitHub lists runs newest first, so the first one without the commit ends the search."""
     seen: set[int] = set()
     name = PurePosixPath(workflow).name
     for scope in (f"head_sha={sha}&", ""):
@@ -352,6 +404,8 @@ def _finished_runs(
         for run in read(f"repos/{repo}/actions/workflows/{name}/runs?{query}")["workflow_runs"]:
             ended = run["status"] == "completed" and run["conclusion"] in ("success", "failure")
             if run["id"] not in seen and run["head_branch"] == "dev" and run["event"] in EVENTS and ended:
+                if not _holds(repo, sha, run, read):
+                    return
                 seen.add(run["id"])
                 yield workflow, run
 
@@ -412,9 +466,7 @@ def _unrun(repo: str, sha: str, placed: ci_only_sources.Placed, read: Callable[[
         waiting = {path: [step for step in placed[path] if step.workflow == workflow] for path in left}
         if any(waiting.values()):
             jobs = _ran_jobs(repo, run, read)
-            shown = {path for path, steps in waiting.items() if any(_shows(step, jobs) for step in steps)}
-            if shown and _holds(repo, sha, run, read):
-                left -= shown
+            left -= {path for path, steps in waiting.items() if any(_shows(step, jobs) for step in steps)}
     return left
 
 
@@ -426,7 +478,8 @@ def scripts_shown(
     task: dict[str, Any], repo: str, sha: str, paths: Iterable[str], read: Callable[[str], Any]
 ) -> str | Held:
     """Empty when a green job on dev ran each of these landed files, else the run they need or the file that needs a
-    session check."""
+    session check. Raises a timeout when GitHub did not show it in PROOF_S."""
+    read = _within(Deadline.after(PROOF_S), read)
     scripts: set[str] = set()
     for path in paths:
         if not path.endswith(ci_only_sources.SCRIPTS):
@@ -439,23 +492,104 @@ def scripts_shown(
     return _needs_run(task, sorted(left)) if left else ""
 
 
-def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any]) -> set[str]:
+class _Sources:
+    def __init__(self, repo: str, sha: str, deadline: Deadline) -> None:
+        self.repo = repo
+        self.sha = sha
+        self.deadline = deadline
+        self.trees: dict[str, ast.Module | None] = {}
+        self.files: dict[str, bytes] | None = None
+
+    def read(self, path: str) -> ast.Module | None:
+        if self.files is None:
+            self.files = {}
+            try:
+                data = merge_queue.READER.download(
+                    f"repos/{self.repo}/tarball/{quote(self.sha, safe='')}", deadline=self.deadline.child(30)
+                )
+                with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:  # NOSONAR
+                    size = 0
+                    for index, entry in enumerate(archive):
+                        self.deadline.live()
+                        size += entry.size
+                        if index >= 50_000 or size > 256 * 1024 * 1024:
+                            raise ValueError("source archive exceeds its count or size limit")
+                        name = entry.name.partition("/")[2]
+                        if entry.isfile() and name.startswith("tests/") and name.endswith(".py"):
+                            source = archive.extractfile(entry)
+                            if source is not None:
+                                self.files[name] = source.read()
+            except (OSError, subprocess.SubprocessError, ValueError, tarfile.TarError):
+                self.files = {}
+        if path not in self.trees:
+            tree = None
+            try:
+                tree = ast.parse(self.files[path])
+            except (ValueError, KeyError, SyntaxError):
+                pass
+            self.trees[path] = tree
+        return self.trees[path]
+
+    def tests(self, path: str) -> bool | None:
+        if not path.startswith("tests/") or not path.endswith(".py") or PurePosixPath(path).name == "conftest.py":
+            return None
+        tree = self.read(path)
+        if tree is None:
+            return None
+        return any(
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and (node.name.startswith("test_") or node.name == "runTest")
+            or isinstance(node, ast.ClassDef)
+            and node.name.startswith("Test")
+            or isinstance(node, ast.alias)
+            and (node.asname or node.name).startswith("test_")
+            for node in ast.walk(tree)
+        )
+
+    def imported(self, helper: str, executed: set[str]) -> bool:
+        target = PurePosixPath(helper).with_suffix("")
+        module = ".".join(target.parts[:-1] if target.name == "__init__" else target.parts)
+        for path in sorted(executed):
+            self.deadline.live()
+            if not path.startswith("tests/") or not path.endswith(".py") or path == helper:
+                continue
+            tree = self.read(path)
+            if tree is None:
+                continue
+            package = PurePosixPath(path).parent.parts
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import) and any(alias.name == module for alias in node.names):
+                    return True
+                if not isinstance(node, ast.ImportFrom) or node.level > len(package):
+                    continue
+                prefix = ".".join(package[: len(package) - node.level + 1]) if node.level else ""
+                base = ".".join(part for part in (prefix, node.module) if part)
+                if base == module or any(f"{base}.{alias.name}" == module for alias in node.names):
+                    return True
+        return False
+
+
+def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any], deadline: Deadline) -> set[str]:
     pending = changed
-    deadline = Deadline.after(90)
-
-    def bounded(path: str) -> Any:
-        deadline.live()
-        return read(path)
-
+    snapshots: dict[str, _Sources] = {}
     try:
-        for index, run in enumerate(_green_runs(repo, sha, bounded)):
+        for index, run in enumerate(_green_runs(repo, sha, read)):
             if index == 4:
                 break
-            affected = _affected(repo, changed, run, bounded, deadline)
+            sources = snapshots.setdefault(run["head_sha"], _Sources(repo, run["head_sha"], deadline))
+            kinds = {path: sources.tests(path) for path in sorted(changed)}
+            affected = _affected(repo, changed, run, read, deadline, kinds)
             if affected is None:
                 continue
             missing: set[str] = set()
-            if not affected or _executed(repo, run, affected, bounded, deadline, missing):
+            executed: set[str] = set()
+            try:
+                if not affected or _executed(repo, run, affected, read, deadline, missing, executed):
+                    return set()
+            except UNREADABLE:
+                continue
+            missing = {path for path in missing if kinds.get(path) is not False or not sources.imported(path, executed)}
+            if not missing:
                 return set()
             if len(missing) <= len(pending):
                 pending = missing
@@ -465,23 +599,34 @@ def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any])
 
 
 def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | None:
+    """Empty when dev runs show the whole landing, else the run it needs, the file that needs a session check or that
+    the proof did not end in PROOF_S; None when GitHub did not answer."""
     from scripts.swarm import fresh_proof
 
     link = fresh_proof.COMMIT_RE.match(task.get("pr_url") or "")
     if link is None:
         return None
     repo, sha = link.groups()
+    deadline = Deadline.after(PROOF_S)
+    bounded = _within(deadline, read)
     try:
-        landed = _landed_change(task, repo, sha, read)
+        landed = _landed_change(task, repo, sha, bounded)
         if isinstance(landed, Held):
             return landed
         tests, placed = landed
-        left = _unrun(repo, sha, placed, read)
+        left = _unrun(repo, sha, placed, bounded)
         if not all(path.endswith(ci_only_sources.SCRIPTS) for path in left):
             return _needs_run(task, sorted(left))
         if not tests and not left:
             return ""
-        missing = _missing(repo, sha, tests | left, read)
+        missing = _missing(repo, sha, tests | left, bounded, deadline)
+        if missing:
+            deadline.live()
         return _needs_run(task, sorted(missing)) if missing else ""
     except UNREADABLE:
-        return None
+        if not deadline.expired:
+            return None
+        return (
+            f"tasks/{task['id']} stays open: GitHub did not show in {PROOF_S} seconds what its landing changed and "
+            "which dev runs passed, run the same command again, it goes on from the answers that were kept"
+        )

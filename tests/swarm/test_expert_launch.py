@@ -9,10 +9,15 @@ from scripts.swarm.tick import SpawnError
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def expert_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_EXPERT_EFFORT_MAX", "xhigh")
+
+
 def test_the_pin_is_claude_code_on_fable_at_xhigh_or_high() -> None:
     assert (expert_launch.LANE, expert_launch.HARNESS, expert_launch.MODEL) == ("expert", "claude", "fable")
-    assert expert_launch.EFFORTS == ("high", "xhigh")
-    assert expert_launch.DEFAULT_EFFORT == "xhigh"
+    assert expert_launch.EFFORTS == ("medium", "high", "xhigh")
+    assert expert_launch.DEFAULT_EFFORT == "high"
     assert expert_launch.EFFORT_KEY == "expert_effort"
 
 

@@ -1,0 +1,41 @@
+rules:
+  - id: feature-session-root-cron-told
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-31, every quick swarm master always runs its Session Root Cron, enforced by code: the stop of a
+      master that runs none is refused once through quick_root_cron.stop in the stop chain, its session start tells it
+      through _quick_root_cron_start(payload), and what it is told is decided by the file of session crons alone,
+      session_crons.held(root_cron.named, ...). Do not take any of the three away or decide it another way.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def _stop_block_for($PAYLOAD):
+                  ...
+          - pattern-not: |
+              def _stop_block_for($PAYLOAD):
+                  ...
+                  return <... quick_root_cron.stop($PAYLOAD) ...>
+      - patterns:
+          - pattern: |
+              def on_session_start($PAYLOAD):
+                  ...
+          - pattern-not: |
+              def on_session_start($PAYLOAD):
+                  ...
+                  _quick_root_cron_start($PAYLOAD)
+                  ...
+      - patterns:
+          - pattern: |
+              def told($FOUND, ...):
+                  ...
+          - pattern-not: |
+              def told($FOUND, ...):
+                  ...
+                  $HELD = session_crons.held(root_cron.named, ...)
+                  ...
+    paths:
+      include:
+        - /hooks/hook_manager.py
+        - /hooks/context/quick_root_cron.py
+        - session-root-cron-told.test.py

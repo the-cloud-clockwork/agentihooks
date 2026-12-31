@@ -5,6 +5,7 @@ import sys
 from contextlib import ExitStack
 
 from hooks.mcp import _peer
+from scripts import owned_exec
 
 
 def read() -> bool:
@@ -27,10 +28,16 @@ def read() -> bool:
             server, port = listener.getsockname()[1], 0
             callers: list[tuple[subprocess.Popen[str], socket.socket]] = []
             for host in ("127.0.0.1", "::1"):
+                command, env = owned_exec.command(
+                    [sys.executable, "-c", script, host, str(server), str(port)],
+                    kind="bounded-child",
+                    env={"PATH": os.defpath},
+                    stdio=False,
+                )
                 process = stack.enter_context(
                     subprocess.Popen(
-                        [sys.executable, "-c", script, host, str(server), str(port)],
-                        env={"PATH": os.defpath},
+                        command,
+                        env=env,
                         stdin=subprocess.DEVNULL,
                         stdout=subprocess.PIPE,
                         stderr=subprocess.DEVNULL,

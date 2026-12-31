@@ -28,7 +28,16 @@ def hosted(environ=os.environ) -> str:
 def address(environ: Mapping[str, str] = os.environ) -> str:
     if proof_own_ledger.own(environ):
         return ""
-    return environ.get(HOSTED_ENV, "").strip().rstrip("/")
+    if HOSTED_ENV in environ or environ is not os.environ:
+        return environ.get(HOSTED_ENV, "").strip().rstrip("/")
+    from scripts.claude_config import claude_home
+
+    path = claude_home(environ) / "settings.json"
+    try:
+        settings = json.loads(path.read_text())
+    except FileNotFoundError:
+        return ""
+    return str(settings.get("env", {}).get(HOSTED_ENV, "")).strip().rstrip("/")
 
 
 def probe_file(environ=os.environ) -> Path:

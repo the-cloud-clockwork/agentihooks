@@ -402,3 +402,43 @@ def test_runtime_binding_reads_stay_fixed_as_managed_agents_grow(
     assert live >= {agent.name for agent in agents}
     assert len(bound) <= 12, bound
     assert len(issued) - len(bound) <= 12, issued[len(bound) :]
+
+
+@pytest.mark.feature("seat-take-reads-hook-beat")
+@pytest.mark.parametrize("reported", [False, True])
+@pytest.mark.parametrize("age", [1, 120_000, None])
+@pytest.mark.parametrize("hive", ["", "home"])
+def test_verify_never_stops_a_master_with_a_fresh_own_beat(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, reported: bool, age: int | None, hive: str
+) -> None:
+    from typing import cast
+
+    from scripts.swarm.store import MASTER
+
+    monkeypatch.setenv("AGENTIHOOKS_MASTER_FALLBACK_MINUTES", "2")
+    name = cast(Any, store).next_name(SLUG, MASTER)
+    agent = store.start_execution(
+        SLUG, AgentRecord(name, MASTER, MASTER, seat=f"master@{SLUG}", hive=hive, state="working", started_at=1)
+    )
+    store.seats.occupy(agent.seat, name, 1)
+    if age is not None:
+        key = idle.key(SLUG, "heartbeat", name, f"{scope.root(hive)}:swarm")
+        store.redis.set(key, json.dumps({"state": idle.WORKING, "at": NOW - age}))
+    facts = {name: {"process": False, "reason": "process id differs"}} if reported else {}
+    runtime = _Runtime(facts)
+    retire, stop = Mock(return_value=True), Mock(return_value="")
+    monkeypatch.setattr(tick, "_retire_or_stop", retire)
+    monkeypatch.setattr(tick, "_stop_hive", stop)
+    monkeypatch.setattr(tick, "_drop", lambda *args, **kwargs: "")
+    with scope.one_pass():
+        actions = observe._verify(SLUG, store, _Ledger(), runtime, {}, NOW)
+    if age == 1 or not reported:
+        assert actions == []
+        retire.assert_not_called()
+        stop.assert_not_called()
+        assert store.seats.occupant(agent.seat).occupant == name
+        assert next(record for record in store.agents(SLUG) if record.name == name).state == "working"
+    else:
+        retire.assert_called_once()
+        stop.assert_called_once()
+        assert any(f"retired {name} after mismatched process" in action for action in actions)

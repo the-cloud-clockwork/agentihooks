@@ -1,0 +1,13 @@
+{
+  "id": "http-daemon-proof-cleanup",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-owned-process-collector",
+  "behaviour": "The HTTP lifecycle proof cleans recorded and contained child servers on exit or timeout, preserves unmatched identities, and reports uncertain ownership without an unbounded wait.",
+  "seam": "HTTP lifecycle probe and its isolated runner",
+  "tests": [
+    "tests/test_http_daemon_lifecycle_check.py::test_probe_ends_every_server_it_started",
+    "tests/test_http_daemon_lifecycle_check.py::test_cleanup_preserves_processes_without_matching_launch_identity",
+    "tests/test_http_daemon_lifecycle_check.py::test_unavailable_identity_is_kept_without_an_unbounded_context_wait",
+    "tests/test_http_daemon_lifecycle_check.py::test_runner_ends_servers_before_removing_launch_records"
+  ]
+}

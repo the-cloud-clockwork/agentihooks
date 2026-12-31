@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import tool_deps
+from scripts import owned_launches, tool_deps
 from scripts.feature_checks import (
     fastmcp_lint_refuses_fault,
     http_daemon_lifecycle,
@@ -30,6 +30,15 @@ CHECKS = {
         "in {'ResourcesAsTools', 'PromptsAsTools'} else original(self, transform)"
     ),
 }
+
+
+def _private_env(home: Path) -> dict[str, str]:
+    return {
+        "HOME": str(home),
+        "AGENTIHOOKS_HOME": str(home),
+        "AGENTIHOOKS_OWNED_REGISTRY_HOME": str(owned_launches.state_home()),
+        "PATH": os.defpath,
+    }
 
 
 @pytest.mark.feature("disclosure-session-checks")
@@ -58,7 +67,7 @@ def test_checks_refuse_their_removed_capability(name: str, tmp_path: Path) -> No
     done = subprocess.run(
         [str(tool_deps.command_python() or sys.executable), "-c", source, str(tmp_path / "profile")],
         cwd=Path(__file__).resolve().parents[2],
-        env={"HOME": str(tmp_path), "AGENTIHOOKS_HOME": str(tmp_path), "PATH": os.defpath},
+        env=_private_env(tmp_path),
         capture_output=True,
         text=True,
         timeout=30,
@@ -81,7 +90,7 @@ def test_daemon_cleanup_kills_a_daemon_that_misses_the_port_wait(tmp_path: Path)
     done = subprocess.run(
         [str(tool_deps.command_python() or sys.executable), "-c", source, str(tmp_path / "profile")],
         cwd=Path(__file__).resolve().parents[2],
-        env={"HOME": str(tmp_path), "AGENTIHOOKS_HOME": str(tmp_path), "PATH": os.defpath},
+        env=_private_env(tmp_path),
         capture_output=True,
         text=True,
         timeout=20,
@@ -89,6 +98,7 @@ def test_daemon_cleanup_kills_a_daemon_that_misses_the_port_wait(tmp_path: Path)
     assert done.returncode == 1, done.stderr
     assert "Traceback" not in done.stderr, done.stderr
     record = json.loads((tmp_path / "mcp-daemon.pid").read_text())
+    assert record["pid"] in _recorded_servers()
     for _ in range(50):
         try:
             os.kill(record["pid"], 0)
@@ -120,7 +130,7 @@ def test_daemon_cleanup_kills_concurrent_daemons_under_load(tmp_path: Path) -> N
         done = subprocess.run(
             [python, "-c", source, str(home / "profile")],
             cwd=root,
-            env={"HOME": str(home), "AGENTIHOOKS_HOME": str(home), "PATH": os.defpath},
+            env=_private_env(home),
             capture_output=True,
             text=True,
             timeout=30,
@@ -136,6 +146,7 @@ def test_daemon_cleanup_kills_concurrent_daemons_under_load(tmp_path: Path) -> N
         assert "Traceback" not in done.stderr, done.stderr
         record = json.loads((home / "mcp-daemon.pid").read_text())
         pids.append(int(record["pid"]))
+    assert set(pids) <= _recorded_servers()
 
     for _ in range(50):
         if all(_dead(pid) for pid in pids):
@@ -153,6 +164,11 @@ def _dead(pid: int) -> bool:
     return False
 
 
+def _recorded_servers() -> set[int]:
+    records = owned_launches.read_records(owned_launches.state_home())
+    return {record["identity"]["pid"] for record in records if record["kind"] == "tool-server"}
+
+
 @pytest.mark.feature("disclosure-session-checks")
 def test_daemon_cleanup_survives_an_ineffective_stop(tmp_path: Path) -> None:
     import json
@@ -166,7 +182,7 @@ def test_daemon_cleanup_survives_an_ineffective_stop(tmp_path: Path) -> None:
     done = subprocess.run(
         [str(tool_deps.command_python() or sys.executable), "-c", source, str(tmp_path / "profile")],
         cwd=Path(__file__).resolve().parents[2],
-        env={"HOME": str(tmp_path), "AGENTIHOOKS_HOME": str(tmp_path), "PATH": os.defpath},
+        env=_private_env(tmp_path),
         capture_output=True,
         text=True,
         timeout=20,
@@ -174,5 +190,6 @@ def test_daemon_cleanup_survives_an_ineffective_stop(tmp_path: Path) -> None:
     assert done.returncode == 1, done.stderr
     assert "Traceback" not in done.stderr, done.stderr
     record = json.loads((tmp_path / "mcp-daemon.pid").read_text())
+    assert record["pid"] in _recorded_servers()
     with pytest.raises(ProcessLookupError):
         os.kill(record["pid"], 0)

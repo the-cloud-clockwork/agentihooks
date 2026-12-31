@@ -134,15 +134,19 @@ def test_launch_check_removes_a_trailing_route_flag():
     ]
 
 
+@pytest.mark.feature("mcp-operator-workflows")
 @pytest.mark.parametrize("expired", [False, True])
-def test_front_login_checks_the_claim_and_releases_it_on_auth_failure(tmp_path, monkeypatch, expired):
+def test_front_login_checks_the_claim_and_releases_it_on_auth_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, expired: bool
+) -> None:
     from unittest.mock import Mock
 
-    environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
+    monkeypatch.chdir(tmp_path)
+    environ = {"AGENTIHOOKS_AGENT_NAME": "master@next", "PWD": str(tmp_path / "profile-home")}
     target = tmp_path / "two"
     linked = tmp_path / "linked"
     base_child = {"CLAUDE_CONFIG_DIR": str(linked), "AH_ROUTE_INTERACTIVE_two": "1"}
-    child = {**base_child, claude_ai.STORE: str(target)}
+    child = {**base_child, claude_ai.STORE: str(target), "PWD": str(tmp_path), "AGENTIHOOKS_CALLER_CWD": str(tmp_path)}
     prepare = Mock(return_value=(target, "two"))
     build = Mock(return_value=base_child)
     authenticate = Mock(side_effect=native_login.LoginError("expired login") if expired else None)
@@ -169,10 +173,14 @@ def test_front_login_checks_the_claim_and_releases_it_on_auth_failure(tmp_path, 
     authenticate.assert_called_once_with(child, "two")
 
 
-def test_front_login_refuses_a_revoked_login_that_passes_the_local_status(tmp_path, monkeypatch):
+@pytest.mark.feature("mcp-operator-workflows")
+def test_front_login_refuses_a_revoked_login_that_passes_the_local_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from unittest.mock import Mock
 
-    environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
+    monkeypatch.chdir(tmp_path)
+    environ = {"AGENTIHOOKS_AGENT_NAME": "master@next", "PWD": str(tmp_path / "profile-home")}
     target = tmp_path / "two"
     linked = tmp_path / "linked"
     base_child = {"CLAUDE_CONFIG_DIR": str(linked)}
@@ -190,7 +198,10 @@ def test_front_login_refuses_a_revoked_login_that_passes_the_local_status(tmp_pa
     with pytest.raises(login.LoginRefused) as refused:
         claude_ai._front(environ, tmp_path)
     assert str(refused.value) == native_login.EXPIRED
-    probed.assert_called_once_with({**base_child, claude_ai.STORE: str(target)}, "two")
+    probed.assert_called_once_with(
+        {**base_child, claude_ai.STORE: str(target), "PWD": str(tmp_path), "AGENTIHOOKS_CALLER_CWD": str(tmp_path)},
+        "two",
+    )
     release.assert_called_once_with(target, environ)
 
 
@@ -201,13 +212,24 @@ def test_front_login_moves_a_refused_claim_to_the_next_stored_login(
 ) -> None:
     from unittest.mock import Mock, call
 
-    environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
+    monkeypatch.chdir(tmp_path)
+    environ = {"AGENTIHOOKS_AGENT_NAME": "master@next", "PWD": str(tmp_path / "profile-home")}
     refused, kept = tmp_path / "one", tmp_path / "two"
     linked = {"one": tmp_path / "linked-one", "two": tmp_path / "linked-two"}
     bases = {"one": {"CLAUDE_CONFIG_DIR": str(linked["one"])}, "two": {"CLAUDE_CONFIG_DIR": str(linked["two"])}}
     children = {
-        "one": {**bases["one"], claude_ai.STORE: str(refused)},
-        "two": {**bases["two"], claude_ai.STORE: str(kept)},
+        "one": {
+            **bases["one"],
+            claude_ai.STORE: str(refused),
+            "PWD": str(tmp_path),
+            "AGENTIHOOKS_CALLER_CWD": str(tmp_path),
+        },
+        "two": {
+            **bases["two"],
+            claude_ai.STORE: str(kept),
+            "PWD": str(tmp_path),
+            "AGENTIHOOKS_CALLER_CWD": str(tmp_path),
+        },
     }
 
     def check(child: dict[str, str], found: str) -> dict[str, object]:

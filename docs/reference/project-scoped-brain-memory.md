@@ -50,9 +50,9 @@ repo (swarm task pm3).
 
 ### The feed agentihooks reads
 
-`HttpBrainSource.fetch` in the agentihooks brain adapter calls `GET /feed` with no
-arguments. It flattens `hot_arcs`, `inject_blocks` and `entries` into `BrainEntry(id,
-title, content, priority, ttl, severity, metadata)` and keeps them on disk for the project
+`HttpBrainSource.fetch` in the agentihooks brain adapter, which the brain connector has replaced, called `GET /feed` with no
+arguments. It flattened `hot_arcs`, `inject_blocks` and `entries` into `BrainEntry(id,
+title, content, priority, ttl, severity, metadata)` and kept them on disk for the project
 memory pack. Until 27 December 2026 each refresh also published them to every session
 subscribed to the broadcast channel `brain`; since then no session is given the feed.
 
@@ -95,8 +95,8 @@ and `reasoner_feedback.py` hardcodes `project: brain-keeper`.
 
 ### Lessons, signals, decisions, milestones
 
-Markers are captured by agentihooks, not by the kernel. `brain_writer_hook.write_markers`
-runs on Stop and SubagentStop, scans the transcript and POSTs each marker to `/marker`.
+Markers are captured by agentihooks, not by the kernel. The connector host runs
+`brain_writer_hook.write_markers` on Stop and SubagentStop of a session that names the brain connector. It scans the transcript and POSTs each marker to `/marker`.
 - **Direct path.** `_marker_request` sets only `attrs.session_id` and `attrs.source`
   (`AGENTICORE_AGENT_NAME` or `agent`).
 - **Outbox path.** `_write_to_outbox` adds `project` from `CLAUDE_PROJECT_DIR`. The
@@ -275,7 +275,7 @@ tasks s1, s2, g7). Two things are worth taking for this work:
 
 ### Behaviour
 
-1. At SessionStart the brain adapter resolves the session's **project identity** from its
+1. At SessionStart the brain connector resolves the session's **project identity** from its
    working folder.
    - Inside a git checkout it uses the repo name of the common dir, so a worktree counts
      as its repo, plus the remote slug.
@@ -416,7 +416,7 @@ Title: **Project scoped memory: a project on every entry, per project intent, pe
 ## Sources
 
 - **agentihooks:**
-  - brain adapter: `HttpBrainSource`, `maybe_refresh_on_tool_call`;
+  - the brain adapter of that time, which the brain connector has replaced;
   - broadcast delivery: `get_pending_broadcasts`, `register_session`;
   - brain writer: `_marker_request`, `_write_to_outbox`, `_drain_outbox`;
   - git helpers: `conditions.repo_root`, `project_bridge`;

@@ -275,12 +275,44 @@ def test_the_holder_is_awaited_until_it_owns_the_lease(docker: Docker, clock: Cl
     assert clock.now == 100.1
 
 
+def slow_looks(docker: Docker, clock: Clock, seconds: list[float], last: str) -> None:
+    pending = list(seconds)
+
+    def answer(args: tuple[str, ...]) -> str:
+        if args[1] == "-d":
+            return "one"
+        clock.sleep(pending.pop(0))
+        return '{"holder": null}' if pending else last
+
+    docker.answer = answer
+
+
 @pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_holder_without_a_lease_is_refused_at_the_deadline(docker: Docker, clock: Clock) -> None:
-    docker.answer = lambda args: "one" if args[1] == "-d" else '{"holder": null}'
-    with pytest.raises(RuntimeError, match="^scheduler holder never acquired its lease$"):
+    slow_looks(docker, clock, [20.0] * 5, '{"holder": null}')
+    with pytest.raises(RuntimeError) as refused:
         drill.Drill("net", "image", 3).holder()
-    assert clock.now == 115.0
+    assert str(refused.value) == (
+        "scheduler holder never acquired its lease in 5 looks: "
+        "vm ready 20.0s, vm ready 20.0s, vm ready 20.0s, vm ready 20.0s, vm ready 20.0s"
+    )
+    assert clock.now == 200.4
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("seconds", [[16.5, 2.0], [14.9, 4.0, 3.0], [100.0, 40.0, 5.0]])
+def test_slow_looks_do_not_end_the_wait_for_the_holder(docker: Docker, clock: Clock, seconds: list[float]) -> None:
+    slow_looks(docker, clock, seconds, '{"holder": {"pid": 7}}')
+    subject = drill.Drill("net", "image", 3)
+    assert subject.holder() == ("one", {"pid": 7})
+    assert subject.steps == [f"vm ready {look:.1f}s" for look in seconds]
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_three_looks_are_taken_even_past_the_deadline(docker: Docker, clock: Clock) -> None:
+    slow_looks(docker, clock, [100.0, 40.0, 5.0], '{"holder": null}')
+    with pytest.raises(RuntimeError, match="in 3 looks: vm ready 100.0s, vm ready 40.0s, vm ready 5.0s$"):
+        drill.Drill("net", "image", 3).holder()
 
 
 class World:
@@ -565,12 +597,30 @@ def test_a_healthy_run_is_graded_and_leaves_no_container(docker: Docker, clock: 
 def test_a_failed_run_still_removes_its_containers(docker: Docker, clock: Clock) -> None:
     world = World(docker, clock)
     docker.answer = lambda args: (1, "", "refused") if args[-1] == "seed" else world.answer(args)
-    with pytest.raises(RuntimeError, match="^workstation seed: refused$"):
+    with pytest.raises(RuntimeError, match="(?m)^workstation seed: refused$"):
         drill.Drill("net", "image", 3).run("silence")
     assert world.trace()[-3:] == [
         "rm -f -v workstation-heartbeat",
         "rm -f -v vm-heartbeat",
         "rm -f -v fallback-heartbeat",
+    ]
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_failed_receive_keeps_dispatch_state_and_step_times(docker: Docker, clock: Clock) -> None:
+    world = World(docker, clock)
+    docker.answer = lambda args: (
+        (1, "", "missing payload receipt: observed 1 of 4") if args[-1] == "receive" else world.answer(args)
+    )
+    with pytest.raises(RuntimeError, match="missing payload receipt: observed 1 of 4") as failed:
+        drill.Drill("net", "image", 3).run("silence")
+    kept = json.loads(failed.value.__notes__[0])
+    assert kept["dispatches"] == [{"host": "vm", "action": "recover", "result": world.host("vm", "recover")}]
+    assert kept["steps"] == [
+        "workstation seed 1.0s",
+        "vm ready 1.0s",
+        "vm recover 1.0s",
+        "vm receive 1.0s",
     ]
 
 
@@ -638,7 +688,7 @@ def test_a_single_recovery_is_measured_without_its_wait_too(docker: Docker, cloc
     result = drill.Drill("net", "image", 3).run("scheduler-death")
     assert (result["due_waits"], result["elapsed"]) == ([60], pytest.approx(73))
     slow_recovery(docker, clock, 133, 60, "vm", "dispatch")
-    with pytest.raises(EvidenceError, match="^recovery exceeded budget; .*; counted 76.0s$"):
+    with pytest.raises(EvidenceError, match="(?m)^recovery exceeded budget; .*; counted 76.0s$"):
         drill.Drill("net", "image", 3).run("scheduler-death")
 
 
@@ -646,7 +696,9 @@ def test_a_single_recovery_is_measured_without_its_wait_too(docker: Docker, cloc
 @pytest.mark.parametrize("due_wait", [None, 61, 6])
 def test_a_wait_longer_than_its_recovery_fails_the_drill(docker: Docker, clock: Clock, due_wait: Any) -> None:
     slow_recovery(docker, clock, 2, due_wait, "vm", "dispatch")
-    with pytest.raises(EvidenceError, match=f"^impossible wait for a due minute: {due_wait} in a recovery of 5.0s$"):
+    with pytest.raises(
+        EvidenceError, match=f"(?m)^impossible wait for a due minute: {due_wait} in a recovery of 5.0s$"
+    ):
         drill.Drill("net", "image", 3).run("scheduler-death")
 
 
@@ -1123,6 +1175,22 @@ def test_the_suite_reports_every_failed_case_after_all_have_run(
     assert str(failed.value) == "\n".join(f"{case}: broken" for case in CLEAN)
     assert json.loads((tmp_path / "silence.json").read_text()) == {"error": "broken"}
     assert len(list(tmp_path.glob("*.json"))) == 10
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_the_suite_retains_failure_diagnostics_in_its_artifact(
+    subject: type[Subject], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    error = RuntimeError("missing payload receipt: observed 1 of 4")
+    note = json.dumps({"steps": ["fallback receive 1.0s"], "dispatches": [{"fired": 1}]})
+    error.add_note(note)
+    monkeypatch.setattr(subject, "failure", error)
+    monkeypatch.setattr(drill, "ThreadPoolExecutor", Pool)
+    monkeypatch.setattr(drill, "fault_run", lambda *args: {"result": "red"})
+    with pytest.raises(RuntimeError, match="missing payload receipt: observed 1 of 4"):
+        drill.suite("net", "image", tmp_path)
+    kept = json.loads((tmp_path / "fallback.json").read_text())
+    assert kept == {"error": str(error), "diagnostics": [note]}
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")

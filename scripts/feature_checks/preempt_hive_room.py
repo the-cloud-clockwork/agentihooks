@@ -18,7 +18,10 @@ def _asked(**rooms: int) -> list[tuple[str, int, int]]:
     """The task each asked agent gives up, with the agents and the cap of the waiting task's lane the hub logs, after
     two passes over live hives with that many places. Two engineers sit on the full hive, an urgent ci task waits."""
     from scripts.events import state
+    from scripts.events.config import BusConfig
+    from scripts.events.memory import open_bus
     from scripts.hive import both_stores, headroom, registry, scope
+    from scripts.hive.orders import DONE, Ack, CommandOrder, Orders
     from scripts.hub import preemption
     from scripts.inbox import bus, record_bell
     from scripts.swarm import engine_migration, fresh_proof
@@ -35,14 +38,32 @@ def _asked(**rooms: int) -> list[tuple[str, int, int]]:
     ledger.metadata.return_value = {"_meta": {"rev": 1}}
     ledger.state.return_value = {"tasks": list(rows.values()), "phases": [], "freezes": []}
     now, shown = int(time.time() * 1000), io.StringIO()
+
+    def work_answer(orders: Orders, hive: str, order: CommandOrder) -> Ack:
+        return Ack(
+            DONE,
+            {},
+            work_state={
+                "execution_id": order.execution_id,
+                "generation": order.generation,
+                "observed_at": now,
+                "known": True,
+                "dirty": False,
+                "unpushed": False,
+            },
+        )
+
     with (
         TemporaryDirectory() as folder,
+        contextlib.closing(open_bus(BusConfig(backend="memory"))) as events,
+        patch.object(preemption.factory, "open_bus", return_value=Mock(state=events.state)),
         patch.dict(os.environ, {"AGENTIHOOKS_HOME": folder}),
         patch.object(state, "backend", return_value="redis"),
         patch.object(both_stores, "buckets", return_value=frozenset()),
         patch.object(scope, "member", return_value=""),
         patch.object(bus, "publish"),
         patch.object(record_bell, "publish"),
+        patch.object(Orders, "command", work_answer),
         patch.object(engine_migration, "repo_origin", return_value=""),
         contextlib.redirect_stderr(shown),
     ):
@@ -61,6 +82,8 @@ def _asked(**rooms: int) -> list[tuple[str, int, int]]:
             preemption.Preemption(store, ledger, clock=lambda at=at: at).poll()
     found: list[tuple[str, int, int]] = []
     for line in shown.getvalue().splitlines():
+        if " decision=" not in line:
+            raise ValueError(f"unexpected hub output: {shown.getvalue()}")
         action, decision = line.split(" decision=", 1)
         lane = json.loads(decision)["lanes"]["ci"]
         found.append((action.split(" to hand off task ")[1].split()[0], lane["held"], lane["cap"]))

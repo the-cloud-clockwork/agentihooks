@@ -277,7 +277,11 @@ record unless only the read back failed, and exits 1 with one line:
 agentihooks claude login: master login slot 1 is unchanged: the browser authorization ended in captcha
 ```
 
-One renewal runs at a time on a machine. What a killed one left is removed by the next.
+One renewal runs at a time on a machine. What a killed one left is removed by the next. The clock and a renewal without
+a terminal also hold one lease in the shared hive records, so they run on one machine at a time across all of them. While
+another machine holds it, or while the records do not answer, the command changes nothing and names the reason, and the
+clock starts nothing until its next hourly check. A machine that died frees the lease after 90 seconds. A person at a
+terminal is not held by it.
 
 Each renewal, by hand or by the clock, writes its time before the sign in starts and its result after it to
 `$AGENTIHOOKS_HOME/login-tries.json`, one entry a slot and no key. A try that was killed stays there as
@@ -310,13 +314,17 @@ only failed its check waits like any other while it is read, since a check fails
 in time. The prompt hook keeps the time the operator last typed in
 `$AGENTIHOOKS_HOME/operator-typed.at`, for sessions of a swarm and for his own. A slot that waits writes one line to
 `login-check.log` with the check that starts it, once for each end date, and `$AGENTIHOOKS_HOME/login-waits.json` keeps
-what was said. Only processes of this machine count: a session on another machine that reads the same account does not
-hold the slot.
+what was said. A session on another machine that reads the same account counts like one of this machine.
+
+No slot is tried while a master or a slave of any machine sits on its login. Every slot is protected while that cannot
+be told: a machine with a member record or a hive record that does not beat, or a store that cannot be read. A name that
+stands only in the table of old hosts protects none. The login of a hive member may not read the member records, so its
+machine asks the hub for the machine names, and a hub that gives no answer, or runs an older release, protects every
+slot too. `agentihooks claude login --master --list` names the reason beside the slot.
 
 A slot is tried only on a machine that holds the browser of its account: a valid row in its local Chrome map, every
 variable its server refers to, and the command of that server. The scheduler service has a bare environment, so the
-clock asks the operator's login shell for a variable that is not set, and looks for the command on the `PATH` and then
-in the Windows folder `/mnt/c/Windows/System32`. When the table names the account and one of them is still missing, each
+clock asks the operator's login shell for a variable that is not set, and looks for the command on the `PATH`. When the table names the account and one of them is still missing, each
 check writes one line to `login-check.log` with the slot and the names of what is missing, never a value. Before the
 sign in the process takes a newer login another machine stored, and then leaves the slot alone.
 
@@ -520,8 +528,12 @@ directory, name and email. Pick a directory there, or pass it without a prompt:
 agentihooks claude login --master --slot 1 --chrome-profile Default
 ```
 
-Profiles come from Chrome's Local State on Linux, macOS, or Windows through
-WSL. An existing slot accepts only a profile signed in to its account. The
+Profiles come from Chrome's Local State on Linux and macOS. A machine whose
+Chrome keeps its data elsewhere names that folder in
+`AGENTIHOOKS_LOGIN_CHROME_FOLDER`, such as `~/.config/google-chrome-hive`; unset
+means the folder of the system. A folder on a Windows drive is not read on
+Linux. A saved row keeps its folder, so set the browser of the slot again after
+the setting changes. An existing slot accepts only a profile signed in to its account. The
 returned login must also match that account before the saved login changes.
 The sign in runs in a private folder while the previous login stays in place.
 
@@ -569,7 +581,11 @@ opens, even when the browser server is configured.
 Pass `--browser-server NAME` with profile selection or `--set-browser` to record
 an installed browser server directly in that row. This also configures a new
 slot for automatic authorization without creating the old table; choose the
-server connected to the selected Chrome profile. The agent can only select
+server connected to the selected Chrome profile. A Chrome that already runs with
+a debugging address is joined by a server with `--cdp-endpoint`, such as
+`http://127.0.0.1:9222`. Chrome needs the `DISPLAY` of its desktop to hand the
+link to the running one, so a machine that signs in by the clock sets that
+variable beside the folder. The agent can only select
 the tab already opened there and refuses when that connection cannot see it.
 
 One short Claude session on a pool token gets that one server and four of its

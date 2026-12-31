@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
-from scripts import herdr_host
+from scripts import herdr_host, owned_launches
 from scripts.quick import launch, paths, recipe, registry
 from scripts.quick.guard import QuickError
 from scripts.quick.member import Member
@@ -245,11 +245,13 @@ def reopen(folder: Path, seat_name: str, environ: dict[str, str], forced: bool) 
 def detach(folder: Path, seat_name: str, environ: Mapping[str, str], forced: bool) -> None:
     """Run the relaunch outside the pane, so the pane's shell is bare again when the successor starts there."""
     command = [sys.executable, "-m", "scripts.quick.cli", "relaunch", seat_name, "--folder", str(folder)]
-    subprocess.Popen(
-        [*command, "--keep-trying", *(["--force"] if forced else [])],
-        env=dict(environ),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
+    owned_launches.job(
+        lambda: subprocess.Popen(
+            [*command, "--keep-trying", *(["--force"] if forced else [])],
+            env=dict(environ),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
     )

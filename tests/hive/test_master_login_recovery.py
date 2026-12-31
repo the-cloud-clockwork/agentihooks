@@ -18,6 +18,10 @@ REAL_SETTINGS = config._settings
 
 @pytest.fixture(autouse=True)
 def isolated_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.routing import login_clock_holders, login_clock_state
+
+    monkeypatch.setattr(login_clock_holders, "snapshot", lambda: login_clock_holders.Snapshot({}, {}, ()))
+    monkeypatch.setattr(login_clock_state, "_shared", lambda number: None)
     monkeypatch.setattr(recovery, "_snapshot", (0.0, {}))
     monkeypatch.setattr(config, "_settings", lambda environ, home, state, shared=frozenset(): [])
     monkeypatch.setattr(config_probes, "sections", lambda environ: {name: [] for name in config_probes.PROBES})

@@ -27,9 +27,10 @@ def fresh(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 @pytest.fixture
 def install(monkeypatch: pytest.MonkeyPatch) -> Install:
-    """Offer connectors as the entry points of an installed package."""
+    """Offer connectors as the entry points of an installed package, beside those of agentihooks itself and no other."""
 
-    installed_points = discovery.entry_points(group=discovery.GROUP)
+    offered = discovery.entry_points(group=discovery.GROUP)
+    installed_points = [point for point in offered if point.module.startswith("hooks.")]
 
     def offer(**connectors: object) -> None:
         points = [EntryPoint(name.replace("_", "-"), f"made.{name}:it", discovery.GROUP) for name in connectors]

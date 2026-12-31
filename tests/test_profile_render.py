@@ -2966,7 +2966,7 @@ def test_init_and_rule_refresh_rerender_an_overlay_home_with_its_overlays(world,
 
     home = render.render_claude("rb-eng", overlays=["ov-a"])
     pair = render.render_claude("rb-eng", overlays=["ov-b", "ov-a"])
-
+    monkeypatch.setattr(render, "_claude_fresh", lambda *_: False)
     world["install"]._rerender_profile_homes("claude")
 
     rerendered = render.profile_dir("rb-eng", ["ov-a"]) / "claude"

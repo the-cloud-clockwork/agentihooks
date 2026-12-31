@@ -176,4 +176,4 @@ def lookup(home: Home, query: str, limit: int) -> list[dict[str, str | float]]:
 
 def invalidate() -> None:
     catalogue.cache_clear()
-    LIBRARY.refresh()
+    LIBRARY.reread()

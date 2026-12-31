@@ -4,7 +4,6 @@ import itertools
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -15,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hooks.proc import _process
+from scripts import shell_text
 from scripts.swarm_v2 import filesystem
 from scripts.swarm_v2.supervision_protocol import matches, read
 
@@ -84,10 +84,8 @@ def session_start_commands(home: Path, harness: str) -> list:
 
 
 def command_segments(command: str) -> list[list[str]]:
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
     segments = [[]]
-    for token in lexer:
+    for token in shell_text.lexer(command):
         if token in SHELL_OPERATORS:
             segments.append([])
         else:

@@ -64,8 +64,8 @@ AgentiHooks is organized around four pillars. When working on this codebase, und
 |--------|-----------|-------------|
 | **Identity** | `scripts/install.py`, `profiles/`, `settings.base.json`, `scripts/targets/` | Profile system, chaining, two-axis model, bundle merge, install targets |
 | **Guardrails** | `hooks/secrets.py`, `hooks/context/retry_breaker.py`, `hooks/context/branch_guard.py`, `hooks/context/prod_lockdown.py`, `hooks/context/ci_manifesto.py`, `hooks/context/_strip.py`, `hooks/context/version_guard.py`, `hooks/context/claude_md_sanity.py` | Two-tier secrets, retry breaker, branch/PR gating, prod lockdown, CI manifesto signal parsing, shared command stripping, version guard, CLAUDE.md bloat guard |
-| **Context Intelligence** | `hooks/context/preprocessor.py`, `hooks/context/brain_adapter.py`, `hooks/context/rules_refresh.py`, `hooks/context/conditions.py`, `hooks/context/tool_matcher.py` | Token compression, task recall, one-shot rule refresh to running sessions, bundle conditions and the tool matcher they share with enforcements |
-| **Fleet Command** | `hooks/context/broadcast.py`, `scripts/inbox/channel_send.py`, `hooks/mcp/channels.py`, CLI in `install.py`, `scripts/claude_quota_balancer.py`, `scripts/init_agent.py`, `hooks/context/account_sessions.py`, `hooks/context/quota_policy.py` | The session list and broadcasts through the inbox with channel-based targeting, brain adapter, Claude account load balancing and the quota handoff policy |
+| **Context Intelligence** | `hooks/context/preprocessor.py`, `hooks/connectors/`, `hooks/context/rules_refresh.py`, `hooks/context/conditions.py`, `hooks/context/tool_matcher.py` | Token compression, task recall, one-shot rule refresh to running sessions, bundle conditions and the tool matcher they share with enforcements |
+| **Fleet Command** | `hooks/context/broadcast.py`, `scripts/inbox/channel_send.py`, `hooks/mcp/channels.py`, CLI in `install.py`, `scripts/claude_quota_balancer.py`, `scripts/init_agent.py`, `hooks/context/account_sessions.py`, `hooks/context/quota_policy.py` | The session list and broadcasts through the inbox with channel-based targeting, Claude account load balancing and the quota handoff policy |
 
 ## Architecture
 
@@ -132,9 +132,9 @@ A broadcast is one inbox message to every live session of this host, found in th
 
 **Channels:** A message can name a channel; the session list records the channels of each session. Subscriptions are env-driven via `AGENTIHOOKS_BASE_CHANNELS` (comma-separated). Default ships in `profiles/default/.claude/settings.overrides.json` `env` block as `"brain,amygdala"`. Layering: profile env → repo `.claude/settings.json` → repo `.claude/settings.local.json` → container ENV at launch (highest). Empty / unset → session only receives messages with no channel.
 
-### Brain adapter
+### Brain connector
 
-`hooks/context/brain_adapter.py` reads brain-api `/feed` or the legacy file source and keeps it on disk, where the fleet panel reads its age; no session gets the feed or its project's memory, agents read both with the brain's tools. SessionStart and SubagentStart read it and give a swarm task its recall; no tool call reads it. Source failures leave the kept feed as it is.
+The kernel's `brain` connector, enabled by the brain overlay, delivers the feed, project memory and hot arcs once at a session or subagent start and once at the start after compaction, within its payload cap. Prompts deliver nothing; counted refresh is off by default, and explicit refresh delivers changes. Without the connector a session is told nothing of the brain, and `BRAIN_*` reads of `hooks.config` answer off values. The fleet panel reads the age of the kept feed; source failures leave that snapshot unchanged.
 
 ### Claude account load balancing
 

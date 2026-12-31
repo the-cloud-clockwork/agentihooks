@@ -1294,7 +1294,16 @@ def test_snapshot_quota_uses_the_newest_attributed_local_reading(monkeypatch, tm
     assert quota["claude:one"]["seven_day"] == {"used": 30, "resets_at": 2000}
 
 
-def test_idle_claude_login_is_advertised_without_credentials(monkeypatch):
+@pytest.fixture
+def plain_login(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(daemon, "_CLAUDE_STATUS", None)
+    (tmp_path / ".credentials.json").touch()
+
+
+def test_idle_claude_login_is_advertised_without_credentials(
+    monkeypatch: pytest.MonkeyPatch, plain_login: None
+) -> None:
     monkeypatch.setattr(
         daemon.subprocess,
         "run",
@@ -1317,12 +1326,14 @@ def test_idle_claude_login_is_advertised_without_credentials(monkeypatch):
         {"loggedIn": True, "authMethod": "api_key"},
     ],
 )
-def test_claude_status_requires_an_interactive_login(monkeypatch, result):
+def test_claude_status_requires_an_interactive_login(
+    monkeypatch: pytest.MonkeyPatch, result: dict, plain_login: None
+) -> None:
     monkeypatch.setattr(daemon.subprocess, "run", Mock(return_value=Mock(returncode=0, stdout=json.dumps(result))))
     assert daemon.claude_signed_in() is False
 
 
-def test_missing_claude_binary_is_not_an_interactive_login(monkeypatch):
+def test_missing_claude_binary_is_not_an_interactive_login(monkeypatch: pytest.MonkeyPatch, plain_login: None) -> None:
     monkeypatch.setattr(daemon.subprocess, "run", Mock(side_effect=FileNotFoundError))
     assert daemon.claude_signed_in() is False
 
@@ -2578,3 +2589,26 @@ def test_each_beat_reports_the_release_the_hive_runs(redis: Any, monkeypatch: py
     second = registry.show(redis, "machine")
     assert second is not None
     assert second["version"] == "1.4.3"
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+def test_each_pod_beat_reports_its_charted_terminal_address(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        daemon,
+        "observe",
+        lambda **kwargs: {
+            "slots": [],
+            "interactive": {"claude": "", "codex": ""},
+            "repos": [],
+            "sessions": {},
+            "quota": {},
+        },
+    )
+    monkeypatch.setattr(registry, "member_name", lambda: "worker-0")
+    monkeypatch.setenv("HIVE_TERMINAL_TARGETS", '{"0": "ssh://worker@10.10.30.207:2250"}')
+
+    daemon.beat(redis, "machine")
+
+    record = registry.show(redis, "machine")
+    assert record is not None
+    assert record["members"]["worker-0"]["terminal_target"] == "ssh://worker@10.10.30.207:2250"

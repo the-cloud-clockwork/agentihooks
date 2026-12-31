@@ -791,11 +791,15 @@ def test_prompt_reports_a_submission_herdr_refused(monkeypatch, error):
 
 def _started_with(monkeypatch: pytest.MonkeyPatch, environ: dict[str, str]) -> dict[str, str]:
     """The environment a terminal server gets when a launch with ``environ`` starts it."""
+    from scripts import owned_exec
+
     answers = iter([False, True])
     started: dict[str, dict[str, str]] = {}
     monkeypatch.setattr(herdr_host, "server_running", lambda environ: next(answers))
     monkeypatch.setattr(herdr_host, "binary", lambda: "/bin/herdr")
-    monkeypatch.setattr(herdr_host.subprocess, "Popen", lambda args, env, **kw: started.update(env=env))
+    monkeypatch.setattr(
+        herdr_host.subprocess, "Popen", lambda args, env, **kw: started.update(env=owned_exec.target_environment(env))
+    )
     before = dict(environ)
     assert herdr_host.ensure_server(environ) is True
     assert environ == before
@@ -843,7 +847,6 @@ def test_a_server_an_agent_started_carries_nothing_of_that_agent(monkeypatch: py
             "DISPLAY": ":0",
             "WAYLAND_DISPLAY": "wayland-0",
             "WSL_DISTRO_NAME": "Ubuntu",
-            "WSL_INTEROP": "/run/WSL/1_interop",
             "HERDR_SOCKET_PATH": "/run/herdr.sock",
         },
         {

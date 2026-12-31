@@ -83,10 +83,20 @@ def _store(
         hexists=lambda key, field: False,
         exists=lambda key: False,
         hget=lambda key, field: None,
+        hgetall=lambda key: {},
+        lrange=lambda key, start, end: [],
+        run_step=lambda body, keys: body(
+            SimpleNamespace(hgetall=lambda key: {}, hdel=lambda *args: 0, delete=lambda *args: 0)
+        ),
         get=get or (lambda key: None),
+        mget=_given(lambda keys: [None] * len(keys)),
         pexpire=calls.fn("pexpire"),
     )
-    seats = SimpleNamespace(occupant=lambda seat: SimpleNamespace(occupant=occupant), occupy=calls.fn("occupy"))
+    seats = SimpleNamespace(
+        occupant=lambda seat: SimpleNamespace(occupant=occupant),
+        occupy=calls.fn("occupy"),
+        left=lambda name, seat: False,
+    )
     return SimpleNamespace(
         redis=redis,
         seats=seats,

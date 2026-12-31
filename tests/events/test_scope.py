@@ -70,15 +70,15 @@ def test_routed_log_preserves_the_configured_default_policy():
         bus.close()
 
 
-def test_aggregate_fetch_honors_the_budget_and_rotates_empty_sources(monkeypatch):
+def test_aggregate_fetch_honors_the_budget_and_rotates_empty_sources(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = SimpleNamespace(now=0.0)
     monkeypatch.setattr(scope, "monotonic", lambda: clock.now, raising=False)
-    calls = []
+    calls: list[int] = []
 
-    def log(index):
-        def fetch(batch, timeout_ms):
+    def log(index: int) -> SimpleNamespace:
+        def fetch(batch: int, timeout_ms: int) -> list[object]:
             calls.append(index)
-            clock.now += 0.01
+            clock.now += min(0.01, timeout_ms / 1000)
             return []
 
         return SimpleNamespace(consumer=lambda *_: SimpleNamespace(fetch=fetch))
@@ -86,12 +86,14 @@ def test_aggregate_fetch_honors_the_budget_and_rotates_empty_sources(monkeypatch
     logs = [log(index) for index in range(5)]
     consumer = scope.MergedConsumer(lambda: logs, "durable", "swarm.>", None)
     assert consumer.fetch(10, 20) == []
-    assert calls == [0, 1]
+    assert calls == [0, 1, 2, 3, 4]
+    assert clock.now <= 0.02
     assert consumer.fetch(10, 20) == []
-    assert calls == [0, 1, 2, 3]
+    assert calls == [0, 1, 2, 3, 4] * 2
+    assert clock.now <= 0.04
 
 
-def test_aggregate_fetch_rotates_sources_with_sustained_backlog():
+def test_aggregate_fetch_rotates_sources_with_sustained_backlog() -> None:
     calls = []
 
     def log(index):
@@ -104,7 +106,7 @@ def test_aggregate_fetch_rotates_sources_with_sustained_backlog():
     logs = [log(index) for index in range(3)]
     consumer = scope.MergedConsumer(lambda: logs, "durable", "swarm.>", None)
     assert [consumer.fetch(2, 100) for _ in range(6)] == [[0, 0], [1, 1], [2, 2]] * 2
-    assert calls == [0, 1, 2, 0, 1, 2]
+    assert consumer.fetch(2, 100) == [0, 0]
 
 
 @pytest.mark.feature("swarm-review-trigger")
@@ -142,7 +144,7 @@ def test_scoped_adapters_forward_owned_work_and_explicit_policy():
     assert scope.scoped_subject("rig", "dead", "dead.>") == "swarm.rig.dead.>"
 
 
-def test_aggregate_reuses_consumers_and_preserves_budget_and_batch(monkeypatch):
+def test_aggregate_reuses_consumers_and_preserves_budget_and_batch(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock
 
     monkeypatch.setattr(scope, "monotonic", lambda: 0.0)
@@ -157,7 +159,7 @@ def test_aggregate_reuses_consumers_and_preserves_budget_and_batch(monkeypatch):
     first.consumer.assert_called_once_with("durable", "swarm.>", policy)
     second.consumer.assert_called_once_with("durable", "swarm.>", policy)
     first.consumer.return_value.fetch.assert_called_with(3, 1000)
-    second.consumer.return_value.fetch.assert_called_with(2, 1000)
+    second.consumer.return_value.fetch.assert_called_with(3, 1000)
     with pytest.raises(ValueError) as caught:
         routed.consumer("durable", "swarm.other.>")
     assert str(caught.value) == "durable consumer 'durable' already has another filter or policy"
@@ -165,14 +167,14 @@ def test_aggregate_reuses_consumers_and_preserves_budget_and_batch(monkeypatch):
     second.consumer.return_value.fetch.reset_mock()
     consumer.fetch(3, 1)
     first.consumer.return_value.fetch.assert_called_once_with(3, 1)
-    second.consumer.return_value.fetch.assert_called_once_with(2, 1)
+    second.consumer.return_value.fetch.assert_called_once_with(3, 1)
 
 
-def test_aggregate_deadline_uses_milliseconds(monkeypatch):
+def test_aggregate_deadline_uses_milliseconds(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock
 
     moments = iter([0.0, 0.9995])
-    monkeypatch.setattr(scope, "monotonic", lambda: next(moments))
+    monkeypatch.setattr(scope, "monotonic", lambda: next(moments, 0.9995))
     log = Mock()
     log.consumer.return_value.fetch.return_value = []
     assert scope.MergedConsumer(lambda: [log], "durable", "swarm.>", None).fetch(1, 1000) == []
@@ -225,10 +227,9 @@ def test_a_swarm_that_can_not_be_bound_drops_no_event_of_the_others_and_is_bound
             raise RuntimeError("no quorum")
 
     reader = _reader([Swarm("a"), Swarm("broken", refuse), Swarm("b")])
-    assert reader.fetch(10, 1_000) == ["a"]
+    assert reader.fetch(10, 1_000) == ["a", "b"]
     with pytest.raises(RuntimeError, match="no quorum"):
         reader.fetch(10, 1_000)
-    assert reader.fetch(10, 1_000) == ["b"]
     broken.clear()
     assert reader.fetch(10, 1_000) == ["broken"]
 

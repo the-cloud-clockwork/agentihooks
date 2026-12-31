@@ -491,8 +491,8 @@ def main(argv: list[str]) -> int:
     if args.action in ("review-save", "send") and (args.mail or args.report):
         try:
             mail, values = file_values(store, args.repo, args.mail, args.report)
-        except (ValueError, KeyError, TypeError, OSError):
-            print("refused")
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            print(f"refused: {exc}")
             return 1
         if args.action == "send":
             code, text = send_file(store, args.repo, mail, values, by)

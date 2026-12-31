@@ -114,9 +114,16 @@ def _serve(slug: str, config: Any, store: Any, runtime: Any, now_ms: int) -> lis
         if agent.state != "finished" and agent.task not in kept and agent.seat not in launching:
             actions += _guarded(agent.task, _end, slug, store, agent)
     seated = {agent.task for agent in experts if agent.state not in ("finished", "ended")}
-    for lineage in lineages:
+    cap = expert_launch.policy().cap
+    occupied = seated | {row.id for row in lineages if row.seat in launching}
+    places = max(0, cap - len(occupied))
+    for index, lineage in enumerate(lineages):
         if lineage.id in seated or lineage.seat in launching:
             continue
+        if index >= cap or places == 0:
+            expert_lineage.launch_waited(store, slug, lineage.id, f"expert cap {cap}", now_ms)
+            continue
+        places -= 1
         if config.state in HELD:
             expert_lineage.launch_waited(store, slug, lineage.id, HALTED.format(state=config.state), now_ms)
         else:
@@ -136,7 +143,10 @@ def _guarded(lineage: str, serve: Callable[..., list[str]], *given: Any) -> list
 def _closed(slug: str, store: Any, lineage: expert_lineage.Lineage) -> list[str]:
     """Run the closing steps a completed lineage is still owed, from the proof it kept. They need no expert record:
     the reap may have dropped a dead expert before this pass."""
-    close(store, slug, lineage, expert_lineage.proof(store, slug, lineage.id))
+    if lineage.state == expert_lineage.STOPPED:
+        close_cannot(store, slug, lineage)
+    else:
+        close(store, slug, lineage, expert_lineage.proof(store, slug, lineage.id))
     return [ENDED.format(name=lineage.ended_by, lineage=lineage.id, state=lineage.state)]
 
 
@@ -179,6 +189,23 @@ def close(store: Any, slug: str, ended: expert_lineage.Lineage, text: str) -> No
     for agent in agents:
         if agent.name == ended.ended_by and agent.state != "finished":
             store.put_agent(slug, replace(agent, state="finished"))
+    expert_lineage.closed(store, slug, ended.id)
+
+
+def close_cannot(store: Any, slug: str, ended: expert_lineage.Lineage) -> None:
+    inbox = InboxStore(store.redis)
+    with contextlib.suppress(DuplicateItem):
+        inbox.send(
+            ended.ended_by,
+            seat_address(slug, MASTER),
+            f"Expert lineage {ended.id} cannot go on with {ended.title}: {ended.note}",
+            item_id=outbox.stable_id("expert-cannot", slug, ended.id),
+        )
+    store.clear_handoff(slug, ended.id)
+    returned(store, slug, ended.seat, ended.id, ended.state)
+    for agent in store.agents(slug):
+        if agent.task == ended.id and agent.lane == LANE and agent.state != "finished":
+            _end(slug, store, agent)
     expert_lineage.closed(store, slug, ended.id)
 
 

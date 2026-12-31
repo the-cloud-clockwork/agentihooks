@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from scripts.swarm import tick as tick_module
+from scripts.swarm.store import AgentRecord
 from scripts.tick import engine, registry
 from scripts.tick.adapters.calls import LedgerCalls, RuntimeCalls
 from scripts.tick.adapters.fakes import fake_tools
@@ -72,6 +73,7 @@ def _fakes(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, tuple[Any, ...]]]
     monkeypatch.setattr(agent_steps, "_conversations", fake("conversations", None))
     monkeypatch.setattr(agent_steps, "_session_models", fake("models", ["model"]))
     monkeypatch.setattr(tick_module.transfers, "observe", fake("transfers", ["transfer"]))
+    monkeypatch.setattr(tick_module.transfers, "prune", lambda *args: [])
     return seen
 
 
@@ -539,6 +541,6 @@ def test_a_moved_reap_helper_reaches_a_patched_tick_seam(monkeypatch: pytest.Mon
     seen: list[tuple[object, ...]] = []
     monkeypatch.setattr(tick_module, "_watch_idle", lambda *args: seen.append(args) or ["watched"])
     monkeypatch.setattr(tick_module.revoked_seats, "on_revoked", lambda agent: False)
-    agent = SimpleNamespace(name="engineer@1-1", lane="eng")
+    agent = AgentRecord("engineer@1-1", "eng", "t1")
     assert agent_steps._watch_agent("sw", "store", "ledger", "runtime", {}, agent, 7) == ["watched"]
     assert seen == [("sw", "store", "ledger", "runtime", {}, agent, 7)]

@@ -20,7 +20,7 @@ runs:
       shell: bash
       env:
         KEY_PREFIX: venv-${{ runner.os }}-${{ inputs.python-version }}
-        KEY_INPUTS: ${{ hashFiles(format('{0}pyproject.toml', inputs.root), format('{0}.github/test-excludes.txt', inputs.root)) }}-${{ hashFiles(format('{0}.github/test-constraints.txt', inputs.root)) }}-${{ hashFiles(format('{0}.github/test-requirements.lock', inputs.root)) }}
+        KEY_INPUTS: ${{ hashFiles(format('{0}pyproject.toml', inputs.root), format('{0}.github/test-excludes.txt', inputs.root)) }}-${{ hashFiles(format('{0}.github/test-constraints.txt', inputs.root)) }}-${{ hashFiles(format('{0}.github/test-requirements.lock', inputs.root)) }}-${{ hashFiles(format('{0}scripts/packaging/brain.lock', inputs.root)) }}
       run: |
         date=$(date -u +%F)
         echo "key=$KEY_PREFIX-$date-$KEY_INPUTS" >> "$GITHUB_OUTPUT"

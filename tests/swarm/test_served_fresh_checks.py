@@ -57,9 +57,7 @@ def service(monkeypatch: pytest.MonkeyPatch) -> Iterator[Service]:
     httpd.server_close()
 
 
-def local_refusal() -> str:
-    names = ", ".join(sorted(fresh_proof.CHECKS))
-    return f"a fix closes only on a registered fresh session check: set fresh_check= one of {names}"
+REFUSED = "a fix closes only on a registered fresh session check"
 
 
 @pytest.mark.feature("fresh-check-judged-by-service")
@@ -92,7 +90,8 @@ def test_a_check_only_the_service_knows_waits_for_its_receipt_and_closes_on_it(
 def test_a_check_neither_knows_is_refused_with_the_same_words(service: Service, status: int) -> None:
     service.status = status
     store = redis()
-    assert fresh_proof.require(store, "s", fix(fresh_check=NOWHERE)) == local_refusal()
+    refusal = fresh_proof.require(store, "s", fix(fresh_check=NOWHERE))
+    assert refusal.startswith(REFUSED) and f"{NOWHERE} is not in this build yet" in refusal
     assert store.hlen(fresh_proof.PENDING) == 0
     assert service.asked == ["/api/v1/fresh-checks"]
 
@@ -100,7 +99,7 @@ def test_a_check_neither_knows_is_refused_with_the_same_words(service: Service, 
 @pytest.mark.feature("fresh-check-judged-by-service")
 def test_a_known_or_missing_check_asks_nobody(service: Service) -> None:
     assert WAITING in fresh_proof.require(redis(), "s", fix())
-    assert fresh_proof.require(redis(), "s", fix(fresh_check="")) == local_refusal()
+    assert fresh_proof.require(redis(), "s", fix(fresh_check="")).startswith(REFUSED)
     assert service.asked == []
 
 

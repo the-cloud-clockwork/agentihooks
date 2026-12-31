@@ -64,6 +64,7 @@ runs:
       run: |
         uv venv --python "$PYTHON_PATH" "$HOME/venv"
         uv pip install --constraint .github/test-requirements.lock --python "$HOME/venv/bin/python" --excludes .github/test-excludes.txt -e ".[dev,all]"
+        bash .github/scripts/brain-package.sh "$HOME/venv/bin/python"
     - name: Save the test environment from dev
       if: steps.install.outcome == 'success' && env.UNIT_SOURCE == '' && steps.venv.outcome == 'success' && steps.venv.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev'
       continue-on-error: true

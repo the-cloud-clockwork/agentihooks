@@ -8,8 +8,9 @@ from unittest.mock import patch
 
 import pytest
 
-from hooks.context import brain_adapter, project_cache
-from hooks.context.brain_adapter import BrainEntry
+from hooks.connectors import brain, host
+from hooks.connectors.brain import brain_id
+from hooks.context import project_cache
 from hooks.context.brain_writer_hook import _drain_outbox, _marker_request, _write_to_outbox
 from hooks.context.project_identity import ProjectIdentity
 from hooks.context.project_sessions import record_session
@@ -27,7 +28,6 @@ SECRETS = ("fixture-secret", "fixture-token", "operator")
 def world(monkeypatch, tmp_path):
     home = tmp_path / FIXTURE["home"]
     monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", home)
-    monkeypatch.setattr("hooks.context.brain_adapter._HASH_CACHE_FILE", home / "brain_feed_hash")
     monkeypatch.setattr("hooks.common.LOG_FILE", str(tmp_path / "hooks.log"))
     monkeypatch.setenv("AGENTIHOOKS_SWARM", FIXTURE["swarm"])
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", FIXTURE["task"])
@@ -52,14 +52,17 @@ def scope() -> dict:
     return {**IDENTITY.attributes(), "swarm": FIXTURE["swarm"], "task": FIXTURE["task"]}
 
 
+def cache_file() -> Path:
+    return consultation._consultation_path(SESSION)
+
+
 def refresh(lesson: str) -> None:
-    project_cache.store_feed([BrainEntry("hot-arcs", "Arcs", lesson)])
+    project_cache._write(cache_file(), keyspace.stamp(project_cache.namespace(), "consultation", {"lesson": lesson}))
 
 
 def kept() -> str:
-    """The text of the feed this installation and brain hold; empty when they hold none of their own."""
-    rows = project_cache._scoped(project_cache.feed_file(), project_cache.namespace(), "feed").get("entries", [])
-    return "\n".join(row["content"] for row in rows)
+    """The receipt text this installation and brain hold; empty when they hold none of their own."""
+    return consultation.consulted(SESSION).get("lesson", "")
 
 
 def files(home: Path) -> dict[str, bytes]:
@@ -71,16 +74,14 @@ def run_installation(monkeypatch, home: Path, name: str) -> dict:
     use_brain(monkeypatch, name)
     record_session(SESSION, IDENTITY)
     refresh(f"{name} lesson")
-    brain_adapter._save_persisted_hash(f"{name}-hash")
     _, key = _marker_request({**marker(), "scope": scope()}, SESSION)
     snapshot = files(home)
     result = {
         "installation": record.installation_id,
-        "brain": brain_adapter.brain_id(),
+        "brain": brain_id(),
         "marker_key": key,
         "caches": sorted(name for name in snapshot if keyspace.NAMESPACED.fullmatch(Path(name).name)),
         "feed": kept(),
-        "publish_hash": brain_adapter._load_persisted_hash(),
         "secret_free": not any(secret.encode() in body for body in snapshot.values() for secret in SECRETS),
         "mismatches": project_cache.cache_scope_mismatch_total(),
     }
@@ -102,7 +103,6 @@ def test_paired_installations_on_the_same_path_get_independent_identities(world,
     assert not set(personal["caches"]) & set(swarm["caches"])
     for name, run in runs.items():
         assert run["feed"] == f"{name} lesson"
-        assert run["publish_hash"] == f"{name}-hash"
         assert run["secret_free"]
         assert run["mismatches"] == 0
 
@@ -111,7 +111,6 @@ def test_a_second_independent_fixture_is_independent_too(world, monkeypatch, tmp
     first = paired(monkeypatch, world)
     second_home = tmp_path / "second" / FIXTURE["home"]
     monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", second_home)
-    monkeypatch.setattr("hooks.context.brain_adapter._HASH_CACHE_FILE", second_home / "brain_feed_hash")
     second = paired(monkeypatch, second_home)
     identities = [run["installation"] for run in (*first.values(), *second.values())]
     assert len(set(identities)) == 4
@@ -148,12 +147,12 @@ def test_the_session_index_keeps_the_canonical_project(world):
 
 
 def forge(monkeypatch) -> Path:
-    """Put the personal brain's feed under the swarm brain's name, and select the swarm brain."""
+    """Put the personal brain's receipt under the swarm brain's name, and select the swarm brain."""
     use_brain(monkeypatch, "personal")
     refresh("personal lesson")
-    source = project_cache.feed_file()
+    source = cache_file()
     use_brain(monkeypatch, "swarm")
-    target = project_cache.feed_file()
+    target = cache_file()
     target.write_bytes(source.read_bytes())
     return target
 
@@ -171,25 +170,15 @@ def test_a_cache_entry_from_another_brain_cannot_satisfy_a_context_request(world
     assert not any(secret in log for secret in SECRETS)
 
 
-def test_a_publish_hash_from_another_brain_reads_as_empty(world, monkeypatch):
-    install(world)
-    use_brain(monkeypatch, "personal")
-    brain_adapter._save_persisted_hash("personal-hash")
-    use_brain(monkeypatch, "swarm")
-    assert brain_adapter._load_persisted_hash() == ""
-    (world / "brain_feed_hash").write_text(json.dumps({"hash": "legacy"}))
-    assert brain_adapter._load_persisted_hash() == ""
-
-
 def test_an_invalid_brain_url_is_never_hashed_or_echoed(world, monkeypatch):
     monkeypatch.setattr("hooks.config.BRAIN_URL", "ftp://operator:fixture-secret@brain")
-    assert brain_adapter.brain_id() == "invalid"
+    assert brain_id() == "invalid"
     monkeypatch.setattr("hooks.config.BRAIN_URL", "")
     monkeypatch.setattr("hooks.config.BRAIN_SOURCE_TYPE", "file")
     monkeypatch.setattr("hooks.config.BRAIN_SOURCE_PATH", str(world / "feed"))
-    assert brain_adapter.brain_id() == keyspace.brain_identity(path=str(world / "feed"))
+    assert brain_id() == keyspace.brain_identity(path=str(world / "feed"))
     monkeypatch.setattr("hooks.config.BRAIN_SOURCE_TYPE", "none")
-    assert brain_adapter.brain_id() == "none"
+    assert brain_id() == "none"
 
 
 def test_a_tampered_installation_record_is_refused(world):
@@ -221,7 +210,7 @@ def test_legacy_entries_coexist_and_are_never_read_as_current(world, monkeypatch
     legacy = legacy_files(world / "brain" / "project-memory", 3)
     assert kept() == ""
     assert all(path.exists() for path in legacy)
-    refresh("swarm lesson")
+    consultation._consult(SESSION, {"lesson": "swarm lesson"}, "text of the brain")
     assert kept() == "swarm lesson"
     assert not any(path.exists() for path in legacy)
     assert project_cache.cache_scope_mismatch_total() == 0
@@ -298,9 +287,9 @@ def test_an_outbox_replay_keeps_the_key_of_its_first_post(world, monkeypatch, tm
 def test_rollback_drops_only_new_rebuildable_caches(world, monkeypatch, capsys):
     install(world)
     use_brain(monkeypatch, "swarm")
-    refresh("swarm lesson")
     state = world / "brain" / "project-memory"
-    for kind in ("project-memory", "pending"):
+    state.mkdir(parents=True)
+    for kind in ("feed", "project-memory", "pending"):
         (state / f"{keyspace.key(project_cache.namespace(), kind, SESSION)}.json").write_text("{}")
     legacy = legacy_files(state, 2)
     durable = {name: body for name, body in files(world).items() if not keyspace.REBUILDABLE.fullmatch(Path(name).name)}
@@ -374,7 +363,8 @@ def test_brain_status_reports_cache_scope_mismatches(world, monkeypatch):
     install(world)
     forge(monkeypatch)
     assert kept() == ""
-    assert brain_adapter.get_status()["cache_scope_mismatch_total"] == 1
+    monkeypatch.setattr(host, "status", lambda caller, name: {})
+    assert brain.status(host.Caller(None, "", "", "claude"))["cache_scope_mismatch_total"] == 1
 
 
 def test_concurrent_installation_creation_keeps_the_first_record(tmp_path, monkeypatch):
@@ -524,10 +514,10 @@ def test_live_marker_keys_use_the_installation_brain_and_event_time_scope(world,
     record = install(world)
     use_brain(monkeypatch, "swarm")
     content = FIXTURE["marker"]["content"]
-    namespace = keyspace.Namespace(record.installation_id, brain_adapter.brain_id(), IDENTITY.project_id)
+    namespace = keyspace.Namespace(record.installation_id, brain_id(), IDENTITY.project_id)
     expected = keyspace.marker_key(namespace, SESSION, "lesson", FIXTURE["task"], content)
     assert _marker_request({**marker(), "scope": scope()}, SESSION)[1] == expected
-    bare = keyspace.Namespace(record.installation_id, brain_adapter.brain_id())
+    bare = keyspace.Namespace(record.installation_id, brain_id())
     assert _marker_request({**marker(), "scope": {}}, SESSION)[1] == keyspace.marker_key(
         bare, SESSION, "lesson", "", content
     )
@@ -538,10 +528,9 @@ def test_cache_paths_hash_their_namespace_kind_and_identity(world, monkeypatch):
     record = install(world)
     use_brain(monkeypatch, "swarm")
     brain = project_cache.namespace()
-    assert brain == keyspace.Namespace(record.installation_id, brain_adapter.brain_id())
+    assert brain == keyspace.Namespace(record.installation_id, brain_id())
     state = world / "brain" / "project-memory"
-    assert project_cache.feed_file() == state / f"{keyspace.key(brain, 'feed')}.json"
-    assert consultation._consultation_path(SESSION) == state / f"{keyspace.key(brain, 'consultation', SESSION)}.json"
+    assert cache_file() == state / f"{keyspace.key(brain, 'consultation', SESSION)}.json"
 
 
 def test_each_refused_read_is_counted_by_kind_and_logged_without_the_brain(world, monkeypatch):
@@ -551,11 +540,11 @@ def test_each_refused_read_is_counted_by_kind_and_logged_without_the_brain(world
     assert [kept(), kept()] == ["", ""]
     assert target.read_bytes() == before
     state = world / "brain" / "project-memory"
-    assert json.loads((state / "cache-scope-mismatches.json").read_text()) == {"feed": 2}
+    assert json.loads((state / "cache-scope-mismatches.json").read_text()) == {"consultation": 2}
     assert (state / "cache-scope-mismatches.json.lock").exists()
     entries = [json.loads(line) for line in (world.parents[1] / "hooks.log").read_text().splitlines()]
     refused = [entry for entry in entries if entry["message"] == "brain_project: cache scope mismatch"]
-    assert [entry["payload"] for entry in refused] == [{"kind": "feed"}, {"kind": "feed"}]
+    assert [entry["payload"] for entry in refused] == [{"kind": "consultation"}] * 2
 
 
 def test_a_fresh_installation_records_utc_and_the_usage_goes_to_stderr(tmp_path, capsys):

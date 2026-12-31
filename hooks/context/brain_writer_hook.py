@@ -1,6 +1,6 @@
 """Brain writer hook — scans session transcript for brain markers, routes them.
 
-Called from on_stop() in hook_manager.py. Reads the full session transcript,
+Called at the stop of the brain connector (hooks.connectors.host). Reads appended transcript records,
 extracts assistant response text, parses HTML comment markers, then POSTs
 each marker to brain-api (``{BRAIN_URL}/marker``). Markers that cannot be
 POSTed (brain-api down, BRAIN_URL unset) buffer in the local outbox and are
@@ -67,39 +67,117 @@ def _markers_at(text: str) -> list[tuple[dict[str, Any], int]]:
     return results
 
 
-def _parse_transcript_for_markers(transcript_path: str, max_markers: int) -> list[dict]:
-    """Extract markers from assistant text in a transcript (claude or codex)."""
+def _stream_tag(handle: Any, pattern: re.Pattern[str], start: int) -> tuple[Any, int | None]:
+    import codecs
+
+    handle.seek(start)
+    decoder = codecs.getincrementaldecoder("utf-8")("surrogateescape")
+    buffer, base = "", start
+    while True:
+        chunk = handle.read(65536)
+        buffer += decoder.decode(chunk, final=not chunk)
+        match = pattern.search(buffer)
+        if match:
+            first = base + len(buffer[: match.start()].encode("utf-8", "surrogateescape"))
+            last = base + len(buffer[: match.end()].encode("utf-8", "surrogateescape"))
+            return (match.groups(), first, last), None
+        keep = buffer.rfind("<!--")
+        suffix = buffer[keep:] if keep >= 0 else ""
+        if keep < 0 or "-->" in suffix or not re.match(r"<!--\s*(?:@|$)", suffix):
+            keep = max(0, len(buffer) - 3)
+        if not chunk:
+            return None, base + keep if "<!--".startswith(buffer[keep:]) or buffer[keep:].startswith("<!--") else None
+        base += len(buffer[:keep].encode("utf-8", "surrogateescape"))
+        buffer = buffer[keep:]
+
+
+def _scan_marker_stream(
+    handle: Any, start: int, maximum: int, starts: list[int], stamps: list[Any]
+) -> tuple[list[Any], int]:
     from bisect import bisect_right
 
-    from hooks.memory.transcript_reader import iter_transcript_records
-
-    all_text: list[str] = []
-    starts: list[int] = []
-    stamps: list[object] = []
-    offset = 0
-    for rec in iter_transcript_records(transcript_path):
-        if rec.get("kind") in ("assistant_text", "turn_complete") and rec.get("text"):
-            all_text.append(rec["text"])
-            starts.append(offset)
-            stamps.append((rec.get("raw") or {}).get("timestamp"))
-            offset += len(rec["text"]) + 1
-
-    if not all_text:
-        return []
-
+    opening = re.compile(_BLOCK_RE.pattern.partition("(.*?)")[0], re.DOTALL)
     markers = []
-    for marker, start in _markers_at("\n".join(all_text))[:max_markers]:
-        stamp = stamps[bisect_right(starts, start) - 1]
-        if stamp:
-            marker["at"] = stamp
-        markers.append(marker)
-    return markers
+    cursor, unresolved = start, None
+    while len(markers) < maximum:
+        found, partial = _stream_tag(handle, opening, cursor)
+        if not found:
+            if partial is not None:
+                unresolved = partial if unresolved is None else min(unresolved, partial)
+            break
+        groups, first, body = found
+        closing = re.compile(r"<!--\s*@/" + re.escape(groups[0]) + r"\s*-->", re.DOTALL)
+        closed, _ = _stream_tag(handle, closing, body)
+        if not closed:
+            unresolved = first if unresolved is None else min(unresolved, first)
+            cursor = first + 1
+            continue
+        _, end_body, cursor = closed
+        if groups[0].lower() in _WRITER_TYPES:
+            handle.seek(body)
+            content = handle.read(end_body - body).decode("utf-8", "replace").strip()
+            if content:
+                marker = {"type": groups[0].lower(), "attrs": _parse_attrs(groups[1]), "content": content}
+                stamp = stamps[bisect_right(starts, first) - 1]
+                if stamp:
+                    marker["at"] = stamp
+                markers.append((marker, first))
+    handle.seek(0, 2)
+    stable = unresolved if unresolved is not None else (cursor if len(markers) >= maximum else handle.tell())
+    return markers, stable
+
+
+def _scan_marker_checkpoint(state: dict[str, Any], spool: Any, maximum: int) -> list[dict[str, Any]]:
+    from bisect import bisect_right
+
+    kept = state.setdefault("markers", [])
+    starts, stamps = state.get("starts", []), state.get("stamps", [])
+    scanned, stable = _scan_marker_stream(spool, state.get("start", 0), maximum - len(kept), starts, stamps)
+    result = kept + [marker for marker, _ in scanned]
+    state["markers"] = kept + [marker for marker, at in scanned if at < stable]
+    state["start"] = stable
+    index = max(0, bisect_right(starts, stable) - 1)
+    state["starts"], state["stamps"] = starts[index:], stamps[index:]
+    return result
+
+
+def _parse_transcript_for_markers(transcript_path: str, max_markers: int) -> list[dict]:
+    from hooks.memory.transcript_checkpoint import conversation_checkpoint
+
+    if not transcript_path or not Path(transcript_path).exists():
+        return []
+    with conversation_checkpoint(transcript_path, f"brain-markers:{max_markers}") as checkpoint:
+        state = checkpoint.state
+        spool_path = checkpoint.storage.with_suffix(".text")
+        with spool_path.open("r+b" if spool_path.exists() else "w+b") as spool:
+            size = state.get("size", 0)
+            spool.truncate(size)
+            spool.seek(size)
+            for rec in checkpoint.records():
+                if (
+                    len(state.get("markers", [])) >= max_markers
+                    or rec.get("kind") not in ("assistant_text", "turn_complete")
+                    or not rec.get("text")
+                ):
+                    continue
+                pending = state.get("start", 0) < spool.tell()
+                if not pending and "<!--" not in rec["text"]:
+                    continue
+                if spool.tell():
+                    spool.write(b"\n")
+                state.setdefault("starts", []).append(spool.tell())
+                state.setdefault("stamps", []).append((rec.get("raw") or {}).get("timestamp"))
+                spool.write(rec["text"].encode("utf-8"))
+                if not pending:
+                    _scan_marker_checkpoint(state, spool, max_markers)
+            state["size"] = spool.tell()
+            return _scan_marker_checkpoint(state, spool, max_markers)
 
 
 def _destination() -> dict | None:
     from hooks._brain_http import brain_http_enabled
+    from hooks.connectors.brain import brain_id
     from hooks.context import brain_routes
-    from hooks.context.brain_adapter import brain_id
     from scripts.swarm import brain_binding
     from scripts.swarm_v2.keyspace import brain_identity
 
@@ -130,7 +208,7 @@ def _drain_folders(outbox: Path, destination: dict) -> list[Path]:
     Unbound legacy markers and the backlog belong to the personal path only; a swarm brain
     never adopts them. The backlog drains first so append-only vault targets stay chronological.
     """
-    from hooks.context.brain_adapter import brain_id
+    from hooks.connectors.brain import brain_id
 
     if destination["brain"] != brain_id():
         return []
@@ -213,7 +291,7 @@ def _marker_request(marker: dict, session_id: str, cwd: str | None = None) -> tu
 
 def _marker_key(marker: dict, session_id: str, scope: dict, content: str) -> str:
     from hooks.config import AGENTIHOOKS_HOME
-    from hooks.context.brain_adapter import brain_id
+    from hooks.connectors.brain import brain_id
     from scripts.swarm_v2 import keyspace
 
     recorded = marker.get("idempotency_key")

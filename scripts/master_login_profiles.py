@@ -3,7 +3,6 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-import platform
 import shlex
 import shutil
 import subprocess
@@ -19,14 +18,10 @@ from hooks import config as hooks_config
 from hooks.context import profile_chain
 from scripts import aicode_tokens
 
-WINDOWS_USERS = Path("/mnt/c/Users")
-WINDOWS_CHROME = (
-    Path("/mnt/c/Program Files/Google/Chrome/Application/chrome.exe"),
-    Path("/mnt/c/Program Files (x86)/Google/Chrome/Application/chrome.exe"),
-)
 MAC_CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 SLOT = "AGENTIHOOKS_BROWSER_SLOT"
 BROWSER_SERVER = "AGENTIHOOKS_LOGIN_BROWSER_SERVER"
+CHROME_FOLDER = "AGENTIHOOKS_LOGIN_CHROME_FOLDER"
 MAP = "login-slot-browsers.json"
 
 
@@ -54,13 +49,6 @@ def _read(path: Path) -> dict[str, Any]:
     return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
 
 
-def _windows(path: Path) -> str:
-    parts = path.parts
-    if len(parts) > 3 and parts[1] == "mnt" and len(parts[2]) == 1:
-        return parts[2].upper() + ":\\" + "\\".join(parts[3:])
-    return str(path)
-
-
 @dataclass(frozen=True)
 class Profile:
     email: str
@@ -70,26 +58,20 @@ class Profile:
     executable: str
 
     def command(self) -> list[str]:
-        folder = _windows(self.user_data) if self.executable.endswith(".exe") else str(self.user_data)
+        folder = str(self.user_data)
         return [self.executable, f"--user-data-dir={folder}", f"--profile-directory={self.directory}"]
 
 
 def _locations(environ: Mapping[str, str]) -> list[tuple[Path, str]]:
+    from hooks.environment import clean, windows_drive
+
+    environ = clean(environ)
     home = Path(environ.get("HOME", str(Path.home())))
-    if (
-        environ.get("WSL_DISTRO_NAME")
-        or environ.get("WSL_INTEROP")
-        or (sys.platform == "linux" and "microsoft" in platform.release().lower())
-    ):
-        locations: list[tuple[Path, str]] = []
-        for folder in sorted(WINDOWS_USERS.glob("*/AppData/Local/Google/Chrome/User Data")):
-            candidates = (*WINDOWS_CHROME, folder.parent / "Application" / "chrome.exe")
-            executable = next((str(path) for path in candidates if path.is_file()), "")
-            if executable:
-                locations.append((folder, executable))
-        return locations
+    named = environ.get(CHROME_FOLDER, "").strip()
+    own = home / named.removeprefix("~/") if named else None
     if sys.platform == "darwin":
-        return [(home / "Library/Application Support/Google/Chrome", str(MAC_CHROME))] if MAC_CHROME.is_file() else []
+        folder = own or home / "Library/Application Support/Google/Chrome"
+        return [(folder, str(MAC_CHROME))] if MAC_CHROME.is_file() else []
     executable = next(
         (
             found
@@ -98,8 +80,10 @@ def _locations(environ: Mapping[str, str]) -> list[tuple[Path, str]]:
         ),
         "",
     )
-    folder = Path(environ.get("XDG_CONFIG_HOME", str(home / ".config"))) / "google-chrome"
-    return [(folder, executable)] if executable else []
+    folder = own or Path(environ.get("XDG_CONFIG_HOME", str(home / ".config"))) / "google-chrome"
+    if not executable or (sys.platform == "linux" and windows_drive(str(folder))):
+        return []
+    return [(folder, executable)]
 
 
 def discover(environ: Mapping[str, str]) -> tuple[Profile, ...]:
@@ -256,9 +240,11 @@ def for_account(account: str, environ: Mapping[str, str]) -> tuple[int, Profile]
 
 
 def open_url(profile: Profile, url: str, environ: Mapping[str, str]) -> None:
+    from hooks.environment import clean
+
     process = subprocess.Popen(
         [*profile.command(), url],
-        env=dict(environ),
+        env=clean(environ),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
@@ -268,6 +254,10 @@ def open_url(profile: Profile, url: str, environ: Mapping[str, str]) -> None:
 
 def opener(profile: Profile | None, folder: Path) -> str:
     if profile is None:
+        if sys.platform == "linux" and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            for name in ("xdg-open", "firefox", "chromium", "chromium-browser"):
+                if command := shutil.which(name):
+                    return command
         return "true"
     path = folder / "open-chrome"
     path.write_text(

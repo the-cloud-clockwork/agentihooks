@@ -8,7 +8,7 @@ ends; this module is the only writer of the lineage records and of the saved mis
 import json
 from collections.abc import Callable, Iterable
 from dataclasses import MISSING, dataclass, fields, replace
-from typing import Any
+from typing import Any, cast
 
 from scripts.inbox.seats import seat_address  # pyright: ignore[reportUnknownVariableType]
 from scripts.swarm import expert_launch, expert_mission, naming
@@ -23,7 +23,6 @@ PROOFS = "expert-proofs"
 LAUNCHES = "expert-launches"
 FAILURES = "expert-launch-failures"
 WAITS = "expert-launch-waits"
-ROOM_HOLDS = "expert-room-holds"
 HOLD_MS = OPEN_MS = 15 * 60_000
 CLOSING = "expert-closing"
 RUNNING = "running"
@@ -88,33 +87,46 @@ def _start(
     starter: tuple[str, int],
     affinity: Affinity,
 ) -> Lineage:
-    """Save the mission text and open a running lineage for it; a malformed mission or another effort is refused."""
     found = expert_mission.problems(text)
     if found:
         raise SwarmError("mission refused; fix the document and start again:\n" + "\n".join(f"- {p}" for p in found))
     if effort not in expert_launch.EFFORTS:
         raise SwarmError(f"an expert runs at effort {' or '.join(expert_launch.EFFORTS)}, not {effort}")
-    name = naming.seat_label(expert_launch.LANE, int(store.redis.incr(store.key(slug, SEQUENCE))))
+    policy = expert_launch.policy()
+    key, active, sequence = (store.key(slug, part) for part in (LINEAGES, ACTIVE, SEQUENCE))
     by, at = starter
-    lineage = Lineage(
-        id=name,
-        seat=seat_address(slug, name),
-        mission=expert_mission.address(slug, text),
-        title=expert_mission.title(text),
-        source=source,
-        effort=effort,
-        state=RUNNING,
-        started_by=by,
-        started_at=at,
-        workstation=affinity.workstation,
-        hive=affinity.hive,
-    )
-    with store.redis.pipeline() as pipe:
+
+    def write(pipe: Any) -> Lineage:
+        names = sorted(pipe.smembers(active))
+        raws: list[str | None] = pipe.hmget(key, names) if names else []
+        places = [row.id for raw in raws if raw and (row := _read(raw)).state == RUNNING]
+        if len(places) >= policy.cap:
+            raise SwarmError(
+                f"expert cap {policy.cap} reached for swarm {slug}; places held by: {', '.join(places) or 'none'}"
+            )
+        number = int(pipe.get(sequence) or 0) + 1
+        name = naming.seat_label(expert_launch.LANE, number)
+        lineage = Lineage(
+            id=name,
+            seat=seat_address(slug, name),
+            mission=expert_mission.address(slug, text),
+            title=expert_mission.title(text),
+            source=source,
+            effort=expert_launch.held(effort),
+            state=RUNNING,
+            started_by=by,
+            started_at=at,
+            workstation=affinity.workstation,
+            hive=affinity.hive,
+        )
+        pipe.multi()
+        pipe.set(sequence, number)
         pipe.hset(store.key(slug, MISSIONS), expert_mission.digest(text), text)
-        pipe.hset(store.key(slug, LINEAGES), name, _dump(lineage))
-        pipe.sadd(store.key(slug, ACTIVE), name)
-        pipe.execute()
-    return lineage
+        pipe.hset(key, name, _dump(lineage))
+        pipe.sadd(active, name)
+        return lineage
+
+    return store.redis.transaction(write, key, active, sequence, value_from_callable=True)
 
 
 def start(store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int) -> Lineage:
@@ -232,24 +244,6 @@ def waiting(store: Any, slug: str, agents: Iterable[Any]) -> list[Lineage]:
     return [lineage for lineage in running(store, slug) if lineage.id not in live]
 
 
-def room_held(store: Any, slug: str, name: str, hive: str, now: int) -> bool:
-    """Whether the hive still keeps room for the next expert of the lineage. The first call starts the hold, which
-    ends after HOLD_MS; OPEN_MS later the hive may hold again. Each expert of the lineage has its own hold."""
-    key = _hold_key(store, slug, name, hive)
-    store.redis.set(key, now, nx=True, px=HOLD_MS + OPEN_MS)
-    return now - int(store.redis.get(key) or now) < HOLD_MS
-
-
-def hold_runs(store: Any, slug: str, name: str, hive: str, now: int) -> bool:
-    """Whether a hold ``room_held`` started on the hive for the next expert of the lineage still runs; starts none."""
-    started = store.redis.get(_hold_key(store, slug, name, hive))
-    return started is not None and now - int(started) < HOLD_MS
-
-
-def _hold_key(store: Any, slug: str, name: str, hive: str) -> str:
-    return store.key(slug, ROOM_HOLDS, name, str(launches(store, slug, name)), hive)
-
-
 def _indexed(store: Any, slug: str, index: str) -> list[Lineage]:
     """The lineages an index set names, read by its ids; an id whose record is gone is left out."""
     names: list[str] = list(store.redis.smembers(store.key(slug, index)))
@@ -275,6 +269,22 @@ def stop(store: Any, slug: str, name: str, by: str, note: str, at: int) -> Linea
     if not note.strip():
         raise SwarmError("stopping a lineage needs a note that says why")
     return _end(store, slug, name, lambda found: replace(found, state=STOPPED, ended_by=by, ended_at=at, note=note), "")
+
+
+def cannot(store: Any, slug: str, name: str, by: str, note: str, at: int) -> Lineage:
+    if not note.strip():
+        raise SwarmError("an expert that cannot go on reports why")
+    found = get(store, slug, name)
+    if found.state == STOPPED and found.ended_by == by and found.note == note:
+        return found
+    return _end(
+        store,
+        slug,
+        name,
+        lambda row: replace(row, state=STOPPED, ended_by=by, ended_at=at, note=note),
+        "",
+        report=True,
+    )
 
 
 def complete(store: Any, slug: str, name: str, by: str, proof: str, at: int) -> Lineage:
@@ -324,8 +334,16 @@ def launch_failed(store: Any, slug: str, name: str, agent: str, reason: str, at:
 
 
 def launch_waited(store: Any, slug: str, name: str, reason: str, at: int) -> None:
-    """Keep why the launch of a running lineage waits and when a pass last said so."""
-    store.redis.hset(store.key(slug, WAITS), name, json.dumps({"at": at, "reason": reason}))
+    key = store.key(slug, WAITS)
+
+    def write(pipe: Any) -> None:
+        raw = pipe.hget(key, name)
+        previous = cast(dict[str, Any], json.loads(raw) if raw else {})
+        since = previous.get("since", previous.get("at", at))
+        pipe.multi()
+        pipe.hset(key, name, json.dumps({"at": at, "since": since, "reason": reason}))
+
+    store.redis.transaction(write, key)
 
 
 def launch_recovered(store: Any, slug: str, name: str) -> None:
@@ -340,7 +358,10 @@ def launch_failures(store: Any, slug: str) -> dict[str, dict[str, Any]]:
 
 
 def launch_waits(store: Any, slug: str) -> dict[str, dict[str, Any]]:
-    """Why the launch of each running lineage waits, by lineage id."""
+    return {name: {"at": row["at"], "reason": row["reason"]} for name, row in _beside(store, slug, WAITS).items()}
+
+
+def launch_waits_durable(store: Any, slug: str) -> dict[str, dict[str, Any]]:
     return _beside(store, slug, WAITS)
 
 
@@ -372,7 +393,9 @@ def every(store: Any, slug: str) -> list[Lineage]:
     return [_read(raw) for raw in raws if raw]
 
 
-def _end(store: Any, slug: str, name: str, change: Callable[[Lineage], Lineage], proof: str) -> Lineage:
+def _end(
+    store: Any, slug: str, name: str, change: Callable[[Lineage], Lineage], proof: str, report: bool = False
+) -> Lineage:
     from scripts import seat_priority
 
     key = store.key(slug, LINEAGES)
@@ -390,6 +413,7 @@ def _end(store: Any, slug: str, name: str, change: Callable[[Lineage], Lineage],
         pipe.srem(store.key(slug, ACTIVE), name)
         if proof:
             pipe.hset(store.key(slug, PROOFS), name, proof)
+        if proof or report:
             pipe.sadd(store.key(slug, CLOSING), name)
         return ended
 

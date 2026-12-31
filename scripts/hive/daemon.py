@@ -18,6 +18,7 @@ from hooks.observability import agent_count
 from scripts import claude_quota_balancer as balancer
 from scripts import codex_router, dependency_environment, github_app_cli, master_claude_login, session_bands, updater
 from scripts.ci_lab.remote import checkout
+from scripts.claude_config import claude_home
 from scripts.events.bus import StateConflict
 from scripts.hive import (
     bundle_refresh,
@@ -65,7 +66,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def beat(redis: "StoreClient", local_id: str) -> None:
-    from scripts.hive import parts, reports, starts
+    from scripts.hive import machine, parts, reports, starts
     from scripts.hive.orders import Consumer, alive
     from scripts.hive.run_consumer import RunConsumer
 
@@ -110,7 +111,10 @@ def beat(redis: "StoreClient", local_id: str) -> None:
     elif RESTORE[local_id]["name"] == local_id:
         _name_hive(redis, local_id)
     release = fields["version"] if pod_identity.enabled() else ""
-    registry.join(redis, local_id, registry.member_name(), beat_ms, started=local_id not in JOINED, version=release)
+    pod = registry.member_name()
+    registry.join(
+        redis, local_id, pod, beat_ms, started=local_id not in JOINED, version=release, target=machine.pod_target(pod)
+    )
     JOINED.add(local_id)
     sessions = parts.joined(redis, local_id, f"{key}:sessions", report["sessions"], parts.summed)
     with redis.pipeline() as pipe:
@@ -166,16 +170,17 @@ def _kept_login(redis: "StoreClient", local_id: str) -> dict[str, Any]:
 
 def _master_login_inventory() -> list[dict[str, Any]]:
     from scripts import master_logins
-    from scripts.routing import login_clock
+    from scripts.routing import login_clock, login_clock_holders
 
     offered, now, read = _offered_logins(), time.time(), master_claude_login.readers()
+    observed = login_clock_holders.snapshot()
     return [
         {
             "harness": "claude",
             "account": offered[number],
             "slot": number,
             "week_left": master_logins.left(offered[number], now),
-            **login_clock.shown(number, read),
+            **login_clock.shown(number, read, observed),
         }
         for number in master_claude_login.in_order(offered, now)
     ]
@@ -544,7 +549,8 @@ def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
                     writes.settle("config", CONFIG_READS.pop(local_id))
                 # Important operator order. Do not change. Nothing of ours may stop a login renewal while it runs: a key
                 # sent twice makes Claude revoke the whole login.
-                if not (renewing := master_login_recovery.running(*recovery)) and not _launching() and _moved(loaded):
+                renewing = master_login_recovery.running(*recovery)
+                if not renewing and not _launching() and _moved(loaded) and not (_unit_renewed() and _launching()):
                     return
                 now = time.monotonic()
                 if beaten or HEARTBEAT_WRITTEN.get():
@@ -588,6 +594,21 @@ def _moved(loaded: str) -> bool:
         f"the hive {os.getpid()} restarts on the new code: the checkout moved from {loaded} to {current}",
         file=sys.stderr,
     )
+    return True
+
+
+def _unit_renewed() -> bool:
+    """Run the checkout's own hive install where this machine has the unit, and return whether it was run."""
+    if not (Path.home() / ".config" / "systemd" / "user" / UNIT).exists():
+        return False
+    argv = [sys.executable, "-m", "scripts.entry", "hive", "install"]
+    try:
+        done = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, timeout=60)
+        failed = done.stderr.strip()[-300:] or f"exit code {done.returncode}" if done.returncode else ""
+    except (OSError, subprocess.SubprocessError) as exc:
+        failed = str(exc)
+    if failed:
+        print(f"hive unit not renewed: {failed}", file=sys.stderr)
     return True
 
 
@@ -701,13 +722,36 @@ def _claude_snapshots(observed: dict) -> None:
             observed[account] = (at, result)
 
 
+_CLAUDE_STATUS: tuple[tuple[Path, int, int, int], bool, float | None] | None = None
+
+
 def claude_signed_in() -> bool:
+    global _CLAUDE_STATUS
+    login = claude_home() / ".credentials.json"
+    try:
+        metadata = login.stat()
+    except OSError:
+        _CLAUDE_STATUS = None
+        return False
+    identity = (login, metadata.st_mtime_ns, metadata.st_size, metadata.st_ino)
+    if _CLAUDE_STATUS is not None:
+        previous, signed_in, retry_at = _CLAUDE_STATUS
+        if previous == identity and (retry_at is None or time.monotonic() < retry_at):
+            return signed_in
+    signed_in, answered = False, False
     try:
         result = subprocess.run(["claude", "auth", "status", "--json"], capture_output=True, text=True, timeout=5)
         status = json.loads(result.stdout)
+        if isinstance(status, dict):
+            logged_in = status.get("loggedIn")
+            answered = (result.returncode == 0 and isinstance(logged_in, bool)) or (
+                result.returncode == 1 and logged_in is False
+            )
+            signed_in = result.returncode == 0 and logged_in is True and status.get("authMethod") == "claude.ai"
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        return False
-    return result.returncode == 0 and status.get("loggedIn") is True and status.get("authMethod") == "claude.ai"
+        pass
+    _CLAUDE_STATUS = (identity, signed_in, None if answered else time.monotonic() + 600)
+    return signed_in
 
 
 def _subscriptions(environ: Mapping[str, str], counts: dict, now: float) -> tuple[list, dict]:

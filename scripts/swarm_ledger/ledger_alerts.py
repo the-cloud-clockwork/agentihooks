@@ -3,6 +3,7 @@ and closes it done with an outcome."""
 
 from typing import Any
 
+from scripts.swarm_ledger import ports
 from scripts.swarm_ledger.op_context import OpContext
 
 SETTLING = ("alert_claim", "alert_close")
@@ -126,6 +127,13 @@ def settled(alert: dict[str, Any] | None, op: dict[str, Any], ctx: OpContext, wh
 def settling_refusal(text: str) -> bool:
     """Whether a refusal is an alert claim's or close's own reason, which raises no new alert."""
     return text.startswith(tuple(f"{kind} refused: " for kind in SETTLING))
+
+
+def awaits_build(text: str) -> bool:
+    """Whether a close is refused only until the next update, which brings the check its task names; nobody has
+    anything to do for it, so it raises no alert."""
+    proof = ports.swarm().fresh_proof
+    return proof.NAMELESS in text and proof.UNBUILT in text
 
 
 def refuse(ctx: OpContext, reason: str) -> bool:

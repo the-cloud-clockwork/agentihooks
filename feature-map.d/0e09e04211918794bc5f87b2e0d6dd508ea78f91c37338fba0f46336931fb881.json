@@ -2,11 +2,11 @@
   "id": "herdr-hive-pod-terminals",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-09-deployment-repo",
-  "behaviour": "A herdr machine named after a hive with -0 or -1 added is the terminal of one pod of that hive. The operator sync saves both entries while the hive is registered, never disables either while the hive is live, enables both once it lives again, adds each missing one back at its own port although both pods share one address, and removes both with the hive. A hive that itself carries such a name wins over the reading as a pod, hive remove given a pod's label never reaches the hive, and the single terminal a hive had before does not come back beside its pod terminals.",
+  "behaviour": "Legacy numbered pod entries remain usable until the separate operator switch, with own-address recovery, explicit removal, identity and outage protections. Missing numbered entries are never restored or discovered. The canonical hive code represents its independent session containing agents from both pods.",
   "seam": "scripts.hive.machine pod_hive and label_member, and hive_lifecycle.reconcile through the operator Service run_pass",
   "tests": [
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_neither_pod_terminal_of_a_live_hive_is_disabled",
-    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_both_pod_terminals_of_a_live_hive_are_restored_on_their_shared_address",
+    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_missing_numbered_pod_entries_are_not_restored",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_both_pod_terminals_are_disabled_with_their_dead_hive_and_enabled_once_it_lives",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_pod_terminal_whose_hive_no_store_knows_is_disabled",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_removing_a_hive_removes_both_pod_terminals_and_restores_neither",

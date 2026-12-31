@@ -1,5 +1,7 @@
 """The live check of the expert handoffs over a stand-in store."""
 
+import json
+from dataclasses import asdict
 from types import SimpleNamespace
 from typing import Any
 
@@ -44,7 +46,15 @@ class Store:
 
 
 def _started(store: Store, slug: str, count: int = 1) -> list[expert_lineage.Lineage]:
-    return [expert_lineage.start(store, slug, GOOD, SOURCE, "xhigh", "operator", at) for at in range(1, count + 1)]
+    legacy: list[expert_lineage.Lineage] = []
+    for at in range(1, count + 1):
+        lineage = expert_lineage.start(store, slug, GOOD, SOURCE, "high", "operator", at)
+        legacy.append(lineage)
+        expert_lineage.stop(store, slug, lineage.id, "operator", "historical fixture", at + 100)
+    for lineage in legacy:
+        store.redis.hset(store.key(slug, "expert-lineages"), lineage.id, json.dumps(asdict(lineage)))
+        store.redis.sadd(store.key(slug, expert_lineage.ACTIVE), lineage.id)
+    return legacy
 
 
 def _for(slug: str) -> str:

@@ -179,11 +179,13 @@ def test_main_reads_the_named_agent_and_runs_the_viewer_by_default(monkeypatch: 
     monkeypatch.setattr(attach, "session_ready", lambda record: True)
     asked, ran = [], []
     monkeypatch.setattr(attach, "recorded", lambda slug, name: asked.append((slug, name)) or reads(RECORD))
-    monkeypatch.setattr(attach.subprocess, "Popen", lambda command: ran.append(command) or Viewer([0]))
+    monkeypatch.setattr(attach.subprocess, "Popen", lambda command, **kwargs: ran.append(command) or Viewer([0]))
     monkeypatch.setattr(attach.time, "sleep", bounded(3)[0])
     assert attach.main(["--slug", "sw", "--agent", "sw-master-1"]) == 0
     assert asked == [("sw", "sw-master-1")]
-    assert ran == [attach.viewer_argv("codex", RECORD)]
+    assert ran == [
+        (attach.sys.executable, "-m", "scripts.owned_exec", "--no-stdio", "--", *attach.viewer_argv("codex", RECORD))
+    ]
 
 
 class Viewer:
@@ -290,7 +292,7 @@ def test_main_ends_the_default_viewer_once_its_server_exits(monkeypatch: pytest.
     monkeypatch.setattr(attach, "session_ready", lambda record: True)
     viewer = Viewer([None, None, None, None])
     monkeypatch.setattr(attach, "recorded", lambda slug, name: reads(RECORD, RECORD, replace(RECORD, state=EXITED)))
-    monkeypatch.setattr(attach.subprocess, "Popen", lambda command: viewer)
+    monkeypatch.setattr(attach.subprocess, "Popen", lambda command, **kwargs: viewer)
     monkeypatch.setattr(attach.time, "sleep", bounded(10)[0])
     assert attach.main(["--slug", "sw", "--agent", "sw-master-1"]) == 3
     assert viewer.signals == ["terminate"]

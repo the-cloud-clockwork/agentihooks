@@ -244,6 +244,9 @@ PLANT_LOCK = ".github/ci-tools/plant.lock"
 PLANT_PINS = (
     "build==1.3.0\nmutmut==3.6.0\npip-audit==2.10.1\npytest==9.0.1\npyyaml==6.0.3\nruff==0.15.12\nsemgrep==1.177.0\n"
 )
+BRAIN_LOCK = "scripts/packaging/brain.lock"
+PLANT_ARCHIVE = f"brain @ https://example.invalid/archive/{'0' * 40}.tar.gz"
+HASHED_ARCHIVE = re.compile(r"[\w.-]+ @ https://\S+/[0-9a-f]{40}\.tar\.gz --hash=sha256:[0-9a-f]{64}")
 UNCONSTRAINED = "no checked in constraint"
 SOURCES = {".yml", ".yaml", ".sh", ".py"}
 RUNNERS = {"uvx", "uv tool run", "pipx run"}
@@ -637,12 +640,16 @@ def _floating_lines(path: Path, seen: frozenset[Path] = frozenset()) -> list[str
         included = path.parent / nested.group(1) if nested else None
         if included is not None and included.is_file():
             floating += [] if included in seen | {path} else _floating_lines(included, seen | {path})
-        elif nested or NESTED_EDITABLE.fullmatch(text) or (text[:1] not in {"", "-"} and _pin(text) is None):
+        elif nested or NESTED_EDITABLE.fullmatch(text):
+            floating.append(text)
+        elif text[:1] not in {"", "-"} and _pin(text) is None and not HASHED_ARCHIVE.fullmatch(text):
             floating.append(text)
     return floating
 
 
 def _constraint_file(value: str, root: Path) -> Path | None:
+    if value == BRAIN_LOCK and (root / BRAIN_LOCK).is_file():
+        return root / BRAIN_LOCK
     start = value.find(".github/")
     relative = value[start:]
     if start < 0 or (start and value[start - 1] != "/") or not (root / relative).is_file():
@@ -790,6 +797,14 @@ def test_every_ci_tool_install_pins_an_exact_version_under_a_checked_in_constrai
             {".github/workflows/plant.yml": _job("bash deploy/plant.sh"), "deploy/plant.sh": "uv tool install ruff\n"},
             {"deploy/plant.sh": f"UV_CONSTRAINT={PLANT_LOCK} uv tool install ruff==0.15.12\n"},
             id="shell script a step runs uv tool install",
+        ),
+        pytest.param(
+            {
+                ".github/scripts/plant.sh": f'lock="{BRAIN_LOCK}"\nuv pip install --no-deps --require-hashes -r "$lock"\n',
+                BRAIN_LOCK: f"{PLANT_ARCHIVE}\n",
+            },
+            {BRAIN_LOCK: f"{PLANT_ARCHIVE} --hash=sha256:{'0' * 64}\n"},
+            id="commit archive in the brain lock without its checksum",
         ),
         pytest.param(
             {
@@ -1173,6 +1188,7 @@ PINNED_TOOL_STEPS = {
     (".github/workflows/test.yml", "lint", "Install ruff"): ("ruff",),
     (".github/workflows/test.yml", "lint", "Install vulture"): ("vulture",),
     (".github/workflows/test.yml", "lint-actions", "Prepare the dashboard query checker in the background"): (
+        "cryptography",
         "jsonschema",
         "lz4",
         "orjson",

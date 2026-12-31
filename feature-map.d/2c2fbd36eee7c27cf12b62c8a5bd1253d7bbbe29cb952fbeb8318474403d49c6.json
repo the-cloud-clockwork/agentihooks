@@ -1,0 +1,13 @@
+{
+  "id": "mcp-same-list-told-to-nobody",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mcp-server-request-flood",
+  "behaviour": "A profile home or source layer whose files are written again with the same content is no change: no session is told, and answers carry no notice. A home counts as changed when its documents, skills, templates, instructions, role or connectors differ from what it served before, also when it had lost its place in memory.",
+  "seam": "hooks.mcp._library.Library and the check mcp-same-list-quiet over the source watcher",
+  "tests": [
+    "tests/test_mcp_home_changes.py::test_a_home_written_again_is_reported_only_when_what_it_serves_differs",
+    "tests/test_mcp_home_changes.py::test_a_request_that_reads_a_home_written_again_reports_no_change_and_gives_no_notice",
+    "tests/feature_checks/test_mcp_same_list.py::test_the_same_list_check_is_registered_and_holds",
+    "tests/feature_checks/test_mcp_same_list.py::test_the_same_list_check_wants_silence_first_and_one_telling_after"
+  ]
+}

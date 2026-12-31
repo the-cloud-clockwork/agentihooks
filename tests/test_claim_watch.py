@@ -414,15 +414,15 @@ def test_a_lost_pushed_claim_still_exits_through_the_swarm_gates(monkeypatch: py
     assert [argv for argv, _ in spawn.calls] == [[*INTERPRETER, "swarm", "sw", "--as", NAME, "exit"]]
 
 
-@pytest.mark.parametrize("session", [{}, {"session_id": "s1"}])
+@pytest.mark.parametrize("session", [{}, {"session_id": "s1"}, {"session_id": "s1", "agent_id": "a1"}])
 def test_the_pre_tool_hook_passes_the_session_to_swarm_gates(hive, monkeypatch, session):
     from hooks import hook_manager
     from hooks.context import swarm_gates
 
     calls = []
 
-    def pretool(tool_name, tool_input, session_id):
-        calls.append((tool_name, tool_input, session_id))
+    def pretool(tool_name, tool_input, session_id, agent_id):
+        calls.append((tool_name, tool_input, session_id, agent_id))
         return "stop"
 
     monkeypatch.setattr(swarm_gates, "pretool", pretool)
@@ -430,7 +430,8 @@ def test_the_pre_tool_hook_passes_the_session_to_swarm_gates(hive, monkeypatch, 
         hook_manager.on_pre_tool_use(
             {**session, "tool_name": "Bash", "tool_input": {"command": "git status"}, "cwd": "/"}
         )
-    assert calls == [("Bash", {"command": "git status"}, session.get("session_id", ""))]
+    asked = ("Bash", {"command": "git status"}, session.get("session_id", ""), session.get("agent_id", ""))
+    assert calls == [asked]
 
 
 def test_the_swarm_gates_run_in_order_and_the_first_block_wins(monkeypatch):

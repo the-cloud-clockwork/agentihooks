@@ -5,11 +5,13 @@ lane, and that no other lane ever reaches max."""
 import contextlib
 import io
 import json
+import os
 from dataclasses import asdict
 from typing import Any, cast
 from unittest.mock import MagicMock
 
 from scripts.feature_checks import expert_launch_pin
+from scripts.swarm import expert_launch
 
 MAX = "max"
 OTHERS = ("eng", "ci", "plan", "master", "slave", "dispatch")
@@ -21,7 +23,7 @@ def _launched(lane: str, effort: str = MAX) -> set[str]:
     from scripts.swarm import effort_range, expert_launch, model_pick, runtime
 
     spawn, profile = cast(Any, runtime), cast(Any, select_profile)
-    environ = {effort_range.LANE_ENV: lane, effort_range.VARIABLE: "xhigh:xhigh"}
+    environ = {**os.environ, effort_range.LANE_ENV: lane, effort_range.VARIABLE: "xhigh:xhigh"}
     args = ["--effort", effort]
     asked = model_pick.ModelPick(expert_launch.MODEL, effort, source="handoff")
     picked = expert_launch.pin(lane, asked, expert_launch.HARNESS, effort)
@@ -48,11 +50,12 @@ def _resumed(effort: str = MAX) -> str:
 
 
 def kept() -> bool:
-    """Whether every launch step and resume keeps an explicitly asked for high as-is, coerces a requested max for an
-    expert to xhigh the same as every other lane, max stays out of other lanes, and each working expert runs at its
-    lineage's effort."""
-    steps = _launched("expert", "high") == {"high"} and _resumed("high") == "high"
-    coerced = _launched("expert", MAX) == {"xhigh"} and _resumed(MAX) == "xhigh"
+    if not all(effort in expert_launch.EFFORTS for effort in ("medium", "high", "xhigh")):
+        return False
+    selected = expert_launch.held("high")
+    ceiling = expert_launch.policy().effort_max
+    steps = _launched("expert", "high") == {selected} and _resumed("high") == selected
+    coerced = _launched("expert", MAX) == {ceiling} and _resumed(MAX) == ceiling
     held = all(MAX not in _launched(lane) for lane in OTHERS)
     if not (steps and coerced and held):
         return False

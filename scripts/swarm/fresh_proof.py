@@ -53,6 +53,10 @@ SHA_RE = re.compile(r"[0-9a-f]{40}")
 HISTORY = 5000
 WAITS = "it waits for a session started after its release to show its fix check {check}"
 NAMELESS = "closes only on a registered fresh session check"
+UNBUILT = "is not in this build yet, so the task waits for the next update"
+LISTING = "agentihooks ledger fresh-checks"
+CLOSEST = 5
+WORD_RE = re.compile(r"[a-z0-9]+")
 UNANSWERED = (
     "stays open: the hosted ledger service did not say whether it knows the fresh session check {check}, "
     "try again in a minute"
@@ -823,6 +827,7 @@ class _LabRecords:
 
         self.bus = SimpleNamespace(_nc=SimpleNamespace(stats={"reconnects": 0}, is_connected=True))
         self.logins, self.sent, self._revision, self._held = self, 0, 0, dict[str, Any]()
+        self._notes: dict[str, dict[str, str]] = {}
 
     def put(self, key: str, value: bytes | None) -> None:
         from scripts.inbox.records import Record
@@ -850,6 +855,15 @@ class _LabRecords:
             [key for key, one in self._held.items() if key.startswith(f"{root}.") and one.revision > after]
         )
 
+    def notes(self, root: str) -> dict[str, dict[str, str]]:
+        found = {
+            key: self._notes.get(key, {})
+            for key, record in self._held.items()
+            if key.startswith(f"{root}.") and record.value is not None
+        }
+        self.sent += len(found)
+        return found
+
     def now_ms(self) -> int:
         return 1_800_000_000_000
 
@@ -859,6 +873,7 @@ class _LabRecords:
     def commit(self, step: Any) -> None:
         for key, write in {**step.fresh, **step.unchecked, **step.writes}.items():
             self.put(key, write.value)
+            self._notes[key] = dict(write.notes)
 
 
 def _lab_client(records: _LabRecords) -> Any:
@@ -1094,9 +1109,18 @@ def unmarked(task: dict[str, Any]) -> str:
         return ""
     return (
         f"tasks/{task['id']} is not marked as a fix, but its landing changed {path}, which an agent or the operator "
-        f"sees{why}, so it {NAMELESS}: send the front door master {url} to set "
-        f"{FIELD}= one of {', '.join(sorted(CHECKS))}"
+        f"sees{why}, so it {NAMELESS}: send the front door master {url} to {_naming_hint(task)}"
     )
+
+
+def _naming_hint(task: dict[str, Any]) -> str:
+    """How to name a check for the task: the command that lists them all and the few whose names share most words with
+    its id and title."""
+    words = {word for word in WORD_RE.findall(f"{task['id']} {task.get('title') or ''}".lower()) if len(word) > 3}
+    shared = {name: len(words.intersection(name.split("-"))) for name in CHECKS}
+    close = sorted((name for name, count in shared.items() if count), key=lambda name: (-shared[name], name))
+    near = f", such as {', '.join(close[:CLOSEST])}" if close else ""
+    return f"set {FIELD}= to a name that {LISTING} lists{near}"
 
 
 def unmarked_landing(task: dict[str, Any], *links: str) -> str:
@@ -1299,9 +1323,8 @@ def require(
     if names is None:
         return f"tasks/{task['id']} {UNANSWERED.format(check=check)}"
     if check not in names:
-        known = ", ".join(sorted(CHECKS))
         held = f" for {shown.path} ({shown.why})" if shown else ""
-        return f"a fix {NAMELESS}{held}: set {FIELD}= one of {known}"
+        return f"a fix {NAMELESS}{held}: {f'{check} {UNBUILT}' if check else _naming_hint(task)}"
     entry = {"slug": slug, "task": task["id"], "check": check, "pr_url": task.get("pr_url", "")}
     waits = f"tasks/{task['id']} {WAITS.format(check=check)}"
     try:

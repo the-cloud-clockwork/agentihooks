@@ -1,6 +1,8 @@
 """The root hive ends its run between beats when its checkout moved, so its unit starts it again on the new code."""
 
 import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 from unittest.mock import Mock
@@ -223,3 +225,98 @@ def test_the_login_keeper_goes_on_while_the_checkout_stays(monkeypatch: pytest.M
     with pytest.raises(KeyboardInterrupt):
         daemon.run(_connect())
     assert len(passes) == 2
+
+
+STALE = 'Environment="PATH=/usr/bin:/mnt/c/Windows:/bin"\n'
+
+
+def _unit_file(text: str) -> Path:
+    unit = Path.home() / ".config" / "systemd" / "user" / daemon.UNIT
+    unit.parent.mkdir(parents=True, exist_ok=True)
+    unit.write_text(text)
+    return unit
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_a_moved_checkout_writes_the_unit_once_before_the_restart(monkeypatch: pytest.MonkeyPatch) -> None:
+    unit = _unit_file(STALE)
+    systemctl, children = Mock(return_value=Mock(returncode=0)), list[tuple[list[str], Path]]()
+
+    def child(argv: list[str], *, cwd: Path, **_: object) -> Mock:
+        children.append((argv, cwd))
+        daemon.install("/bin/agentihooks", unit.parent, systemctl)
+        return Mock(returncode=0)
+
+    monkeypatch.setenv("PATH", "/usr/bin:/mnt/c/Windows:/bin")
+    monkeypatch.setattr(daemon.subprocess, "run", child)
+    _, beats = _hive(monkeypatch, ["loaded", "moved"], Mock(side_effect=AssertionError("waited after the move")))
+    daemon.run(_connect())
+    assert beats == ["root"]
+    assert children == [([sys.executable, "-m", "scripts.entry", "hive", "install"], CHECKOUT)]
+    assert unit.read_text() == daemon.unit("/bin/agentihooks")
+    assert "/mnt/c" not in unit.read_text()
+    assert all("restart" not in call.args[0] for call in systemctl.call_args_list)
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_a_moved_checkout_installs_no_unit_where_none_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    child = Mock()
+    monkeypatch.setattr(daemon.subprocess, "run", child)
+    _, beats = _hive(monkeypatch, ["loaded", "moved"], Mock(side_effect=AssertionError("waited after the move")))
+    daemon.run(_connect())
+    assert beats == ["root"]
+    child.assert_not_called()
+
+
+@pytest.mark.feature("plain-linux-runtime")
+@pytest.mark.parametrize(
+    ("child", "said"),
+    [
+        (Mock(return_value=Mock(returncode=1, stderr="no systemd\n")), "no systemd"),
+        (Mock(side_effect=subprocess.TimeoutExpired("hive install", 60)), "timed out after 60 seconds"),
+    ],
+)
+def test_a_failed_unit_install_is_told_and_still_restarts(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], child: Mock, said: str
+) -> None:
+    unit = _unit_file(STALE)
+    monkeypatch.setattr(daemon.subprocess, "run", child)
+    _, beats = _hive(monkeypatch, ["loaded", "moved"], Mock(side_effect=AssertionError("waited after the move")))
+    daemon.run(_connect())
+    assert beats == ["root"]
+    assert unit.read_text() == STALE
+    told = [line for line in capsys.readouterr().err.splitlines() if line.startswith("hive unit not renewed")]
+    assert len(told) == 1 and said in told[0]
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_a_launch_begun_during_the_unit_install_holds_the_restart(monkeypatch: pytest.MonkeyPatch) -> None:
+    _unit_file(STALE)
+    monkeypatch.setattr(daemon.subprocess, "run", Mock(return_value=Mock(returncode=0)))
+    wait = Mock(side_effect=[None, AssertionError("waited after the launch ended")])
+    _, beats = _hive(monkeypatch, ["loaded", "moved", "moved"], wait, busy=[False, True, False, False])
+    daemon.run(_connect())
+    assert beats == ["root", "root"]
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_the_real_unit_install_replaces_a_stale_unit_and_leaves_an_equal_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    unit, tools, log = _unit_file(STALE), tmp_path / "tools", tmp_path / "systemctl.log"
+    tools.mkdir()
+    for name, body in (("systemctl", f'echo "$*" >> "{log}"'), ("agentihooks", "exit 0")):
+        (tools / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tools / name).chmod(0o755)
+    monkeypatch.setenv("HOME", str(Path.home()))
+    monkeypatch.setenv("PATH", f"{tools}:/mnt/c/Windows:/usr/bin:/bin")
+    assert daemon._unit_renewed()
+    written = unit.read_text()
+    assert "/mnt/c" not in written and f'ExecStart="{tools}/agentihooks" hive run\n' in written
+    assert log.read_text().splitlines().count("--user daemon-reload") == 1
+    before = unit.stat().st_mtime_ns
+    assert daemon._unit_renewed()
+    assert unit.stat().st_mtime_ns == before
+    lines = log.read_text().splitlines()
+    assert lines.count("--user daemon-reload") == 1
+    assert not any("restart" in line for line in lines)

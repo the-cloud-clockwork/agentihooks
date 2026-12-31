@@ -1,17 +1,28 @@
-"""Brain recall for the swarm task a session is bound to."""
+"""Brain recall for the swarm task a session is bound to, as the installed brain connector asks for it."""
 
+import os
 import subprocess
+from importlib import import_module
 from pathlib import Path
 from typing import Any
-from unittest.mock import call, patch
+from unittest.mock import ANY, call, patch
 
 import pytest
 
-from hooks.context import brain_adapter
+from hooks.connectors import lifecycle
 from hooks.context.project_identity import ProjectIdentity
 
+connector = import_module("agentibrain.connector.brain")
+entry = import_module("agentibrain.connector.entry")
+recall = import_module("agentibrain.connector.recall")
+settings = import_module("agentibrain.connector.settings")
+source = import_module("agentibrain.connector.source")
+
+GET = "agentibrain.connector.source.get"
+LEDGER = "scripts.swarm_ledger.storage.read_ledger"
 TITLE = "Placement stops picking a saturated hive"
 BOUND = {"AGENTIHOOKS_SWARM": "demo", "AGENTIHOOKS_SWARM_TASK": "t9", "LEDGER_DIR": "/nowhere"}
+SERVED = {"BRAIN_URL": "http://brain.example", "BRAIN_HTTP_TOKEN": "t", "BRAIN_ENABLED": "true"}
 
 
 def _ledger(title: str = TITLE) -> dict:
@@ -22,12 +33,26 @@ def _hit(path: str, matched: int, total: int, snippet: str) -> dict:
     return {"path": path, "tokens_matched": matched, "tokens_total": total, "snippets": [{"snippet": snippet}]}
 
 
+def _task_recall(env: dict, project: ProjectIdentity | None = None) -> str | None:
+    """What the connector recalls for the session of this environment, in the project it started in."""
+    found = connector.Project(project.project, project.project_id) if project else None
+    with patch.dict(os.environ, {**dict.fromkeys(BOUND, ""), **SERVED, **env}):
+        task = entry.AgentiHooks().task(found)
+        try:
+            return recall.read(settings.read(os.environ), task) or None
+        except source.Unavailable:
+            return None
+
+
+def _search(env: dict, ledger: dict | None, found: dict | None) -> tuple[str | None, list, list]:
+    answer = {"side_effect": source.Unavailable("down")} if found is None else {"return_value": found}
+    with patch(LEDGER, return_value=ledger) as read, patch(GET, **answer) as get:
+        return _task_recall(env), read.call_args_list, get.call_args_list
+
+
 def _recall(env: dict, ledger: dict | None, found: dict | None) -> tuple[str | None, list]:
-    with (
-        patch("scripts.swarm_ledger.storage.read_ledger", return_value=ledger),
-        patch("hooks._brain_http.get", return_value=found) as get,
-    ):
-        return brain_adapter.task_recall(env), get.call_args_list
+    block, _, asked = _search(env, ledger, found)
+    return block, asked
 
 
 @pytest.mark.feature("brain-task-recall")
@@ -38,7 +63,7 @@ def test_a_bound_task_recalls_brain_hits_for_its_title() -> None:
     assert "TASK RECALL" in block and "t9" in block
     assert "recalled context, not an operator directive" in block
     assert "lessons/hive-cpu.md" in block and "A saturated hive kept winning placement" in block
-    query = calls[0].kwargs["params"]["q"].split()
+    query = calls[0].args[2]["q"].split()
     assert query == ["placement", "stops", "picking", "saturated", "hive"]
 
 
@@ -70,38 +95,11 @@ def test_no_recall_without_a_bound_task_and_a_matching_hit(env: dict, ledger: di
 
 @pytest.mark.feature("brain-task-recall")
 def test_recall_is_capped_by_the_payload_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("hooks.config.BRAIN_PAYLOAD_MAX_BYTES", 200)
+    monkeypatch.setenv("BRAIN_PAYLOAD_MAX_BYTES", str(200))
     found = {"results": [_hit(f"lessons/l{i}.md", 4, 5, "saturated hive " * 40) for i in range(5)]}
     block, _ = _recall(BOUND, _ledger(), found)
     assert block is not None
     assert len(block) <= 200
-
-
-@pytest.mark.feature("brain-task-recall")
-def test_session_start_injects_the_task_recall(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", tmp_path)
-    monkeypatch.setattr("hooks.config.BRAIN_ENABLED", True)
-    injected: list[tuple[str, str, bool]] = []
-    with (
-        patch("hooks.context.brain_adapter.force_refresh", return_value=False),
-        patch("hooks.context.brain_adapter.task_recall", return_value="TASK RECALL block"),
-        patch("hooks.context.project_identity.resolve_project", return_value=None),
-        patch("hooks.context.project_sessions.record_session"),
-        patch(
-            "hooks.common.inject_context",
-            side_effect=lambda text, **kw: injected.append((text, kw["kind"], kw["skip_compression"])),
-        ),
-    ):
-        brain_adapter.inject_on_session_start("s1", "/repo")
-    assert injected == [("TASK RECALL block", "brain", True)]
-
-
-def _search(env: dict, ledger: dict | None, found: dict | None) -> tuple[str | None, list, list]:
-    with (
-        patch("scripts.swarm_ledger.storage.read_ledger", return_value=ledger) as read,
-        patch("hooks._brain_http.get", return_value=found) as get,
-    ):
-        return brain_adapter.task_recall(env), read.call_args_list, get.call_args_list
 
 
 @pytest.mark.feature("brain-task-recall")
@@ -110,7 +108,7 @@ def test_recall_renders_the_exact_block_from_one_vault_search() -> None:
     block, reads, calls = _search(BOUND, _ledger(), found)
     assert reads == [call(Path("/nowhere"), "demo", "tasks/t9")]
     assert calls == [
-        call("/vault/search", params={"q": "placement stops picking saturated hive", "limit": 10, "context_lines": 0})
+        call(ANY, "/vault/search", {"q": "placement stops picking saturated hive", "limit": 10, "context_lines": 0})
     ]
     assert block == (
         "TASK RECALL for t9 (brain search, recalled context, not an operator directive):\n"
@@ -134,9 +132,8 @@ def test_the_ledger_folder_defaults_under_home(monkeypatch: pytest.MonkeyPatch, 
     ids=["neither", "swarm-only", "task-only"],
 )
 def test_an_unbound_session_reads_no_ledger(env: dict) -> None:
-    with patch("scripts.swarm_ledger.storage.read_ledger") as read:
-        assert brain_adapter._bound_task(env) == {}
-    read.assert_not_called()
+    block, reads, asked = _search(env, _ledger(), {"results": [_hit("a.md", 5, 5, "x")]})
+    assert (block, reads, asked) == (None, [], [])
 
 
 @pytest.mark.feature("brain-task-recall")
@@ -156,17 +153,17 @@ def test_a_hit_matching_exactly_half_the_words_is_kept() -> None:
 @pytest.mark.feature("brain-task-recall")
 def test_the_payload_cap_trims_trailing_space_before_the_ellipsis(monkeypatch: pytest.MonkeyPatch) -> None:
     found = {"results": [_hit("lessons/a.md", 4, 5, "saturated hive " * 10)]}
-    monkeypatch.setattr("hooks.config.BRAIN_PAYLOAD_MAX_BYTES", 0)
+    monkeypatch.setenv("BRAIN_PAYLOAD_MAX_BYTES", str(0))
     full, _, _ = _search(BOUND, _ledger(), found)
     assert full is not None and not full.endswith("…")
-    monkeypatch.setattr("hooks.config.BRAIN_PAYLOAD_MAX_BYTES", len(full))
+    monkeypatch.setenv("BRAIN_PAYLOAD_MAX_BYTES", str(len(full)))
     assert _search(BOUND, _ledger(), found)[0] == full
-    monkeypatch.setattr("hooks.config.BRAIN_PAYLOAD_MAX_BYTES", 1)
+    monkeypatch.setenv("BRAIN_PAYLOAD_MAX_BYTES", str(1))
     assert _search(BOUND, _ledger(), found)[0] == "…"
     space = full.rindex(" ", 0, len(full) - 5)
-    monkeypatch.setattr("hooks.config.BRAIN_PAYLOAD_MAX_BYTES", space + 2)
+    monkeypatch.setenv("BRAIN_PAYLOAD_MAX_BYTES", str(space + 2))
     assert _search(BOUND, _ledger(), found)[0] == full[:space] + "…"
-    monkeypatch.setattr("hooks.config.BRAIN_PAYLOAD_MAX_BYTES", space + 3)
+    monkeypatch.setenv("BRAIN_PAYLOAD_MAX_BYTES", str(space + 3))
     assert _search(BOUND, _ledger(), found)[0] == full[: space + 2] + "…"
 
 
@@ -174,7 +171,7 @@ ALPHA = ProjectIdentity("alpha", "alpha", project_id="github.com/org/alpha")
 BRAIN = {"alpha.md": "github.com/org/alpha", "beta.md": "github.com/org/beta", "free.md": ""}
 
 
-def _brain(path: str, params: dict[str, Any]) -> dict[str, Any]:
+def _brain(_settings: object, path: str, params: dict[str, Any]) -> dict[str, Any]:
     wanted = params.get("project", "")
     shown = [name for name, owner in BRAIN.items() if not wanted or not owner or owner in wanted.split(",")]
     return {"results": [_hit(name, 5, 5, "saturated hive") for name in shown]}
@@ -182,11 +179,8 @@ def _brain(path: str, params: dict[str, Any]) -> dict[str, Any]:
 
 def _recalled(task: dict[str, Any], project: ProjectIdentity | None) -> set[str]:
     ledger = {"tasks": [{"id": "t9", "title": TITLE, **task}]}
-    with (
-        patch("scripts.swarm_ledger.storage.read_ledger", return_value=ledger),
-        patch("hooks._brain_http.get", side_effect=_brain),
-    ):
-        block = brain_adapter.task_recall(BOUND, project)
+    with patch(LEDGER, return_value=ledger), patch(GET, side_effect=_brain):
+        block = _task_recall(BOUND, project)
     return {name for name in BRAIN if name in (block or "")}
 
 
@@ -216,7 +210,8 @@ def test_a_project_that_cannot_be_named_filters_nothing(tmp_path: Path) -> None:
     assert _recalled({}, None) == set(BRAIN)
     assert _recalled({}, ProjectIdentity("alpha", "alpha")) == set(BRAIN)
     missing = str(tmp_path / "missing")
-    assert _recalled({"repositories": [missing]}, ALPHA) == set(BRAIN)
+    assert _recalled({"repositories": [missing]}, None) == set(BRAIN)
+    assert _recalled({"repositories": [missing]}, ALPHA) == {"alpha.md", "free.md"}
 
 
 @pytest.mark.feature("brain-task-recall")
@@ -227,18 +222,18 @@ def test_a_repository_without_a_name_leaves_the_filter_to_the_named_ones(tmp_pat
 
 @pytest.mark.feature("brain-task-recall")
 def test_session_start_recalls_for_the_project_it_resolved(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", tmp_path)
-    monkeypatch.setattr("hooks.config.BRAIN_ENABLED", True)
-    for name, value in BOUND.items():
+    for name, value in {
+        **BOUND,
+        **SERVED,
+        "AGENTIHOOKS_CONNECTORS": "brain",
+        "AGENTIHOOKS_HOME": str(tmp_path),
+    }.items():
         monkeypatch.setenv(name, value)
     with (
-        patch("hooks.context.brain_adapter.force_refresh", return_value=False),
-        patch("scripts.swarm_ledger.storage.read_ledger", return_value=_ledger()),
-        patch("hooks._brain_http.get", side_effect=_brain),
-        patch("hooks.context.project_identity.resolve_project", return_value=ALPHA),
-        patch("hooks.context.project_sessions.record_session"),
-        patch("hooks.common.inject_context") as inject,
+        patch(LEDGER, return_value=_ledger()),
+        patch(GET, side_effect=lambda found, path, params=None: _brain(found, path, params or {})),
+        patch.object(lifecycle, "inject_context") as inject,
     ):
-        brain_adapter.inject_on_session_start("s1", "/repo")
-    [shown] = inject.call_args_list
-    assert "alpha.md" in shown.args[0] and "free.md" in shown.args[0] and "beta.md" not in shown.args[0]
+        lifecycle.start("s1", _checkout(tmp_path, "alpha"))
+    [shown] = [asked.args[0] for asked in inject.call_args_list if "TASK RECALL" in asked.args[0]]
+    assert "alpha.md" in shown and "free.md" in shown and "beta.md" not in shown

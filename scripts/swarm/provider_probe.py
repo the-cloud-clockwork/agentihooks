@@ -10,6 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from scripts import owned_launches
+
 MIN_MS = 60_000
 MAX_MS = 600_000
 TIMEOUT_S = 30
@@ -120,17 +122,22 @@ def _arguments(target: Target) -> list[str]:
     return []
 
 
-def _run(args, *, input, cwd, env, timeout):
-    with subprocess.Popen(
-        args,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        cwd=cwd,
-        env=env,
-        text=True,
-        start_new_session=True,
-    ) as child:
+def _run(
+    args: list[str], *, input: str, cwd: str | Path, env: dict[str, str], timeout: float
+) -> subprocess.CompletedProcess[str]:
+    launched = owned_launches.waited(
+        lambda: subprocess.Popen(
+            args,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=cwd,
+            env=env,
+            text=True,
+            start_new_session=True,
+        )
+    )
+    with launched as child, child:
         try:
             stdout, stderr = child.communicate(input, timeout=timeout)
         except subprocess.TimeoutExpired:

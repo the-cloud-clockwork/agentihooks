@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from hooks.context import profile_chain
 from hooks.observability.trace_flush import start_time
+from scripts import owned_exec
 from scripts.codex_session import protocol
 from scripts.codex_session.binding import CONNECTED, EXITED, FAILED, RECORDS, BindingStore, TransportRecord, decode
 from scripts.profiles import binding
@@ -493,21 +494,27 @@ def watch_children(environ: Mapping[str, str], record: TransportRecord) -> threa
     return watch
 
 
-def spawn(spec: Launch, deps: Deps, path: Path) -> subprocess.Popen:
+def spawn(spec: Launch, deps: Deps, path: Path) -> "subprocess.Popen[bytes]":
     from scripts.hive import account_slots
+
+    def start(env: dict[str, str]) -> "subprocess.Popen[bytes]":
+        argv, child_env = owned_exec.command(
+            server_command(deps.codex_bin, path, spec.server_args), kind="codex-app-server", env=env, stdio=False
+        )
+        return deps.popen(
+            list(argv),
+            env=child_env,
+            cwd=spec.cwd,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
 
     try:
         return account_slots.execute(
             "codex",
             spec.agent.account,
             {**spec.environ, account_slots.EXECUTION_ENV: spec.agent.execution_id},
-            lambda env: deps.popen(
-                server_command(deps.codex_bin, path, spec.server_args),
-                env=env,
-                cwd=spec.cwd,
-                stdin=subprocess.DEVNULL,
-                start_new_session=True,
-            ),
+            start,
         )
     except (OSError, account_slots.Unavailable) as exc:
         raise LaunchFailure("spawn", SPAWN_FAILED.format(exc)) from exc

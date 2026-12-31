@@ -1,0 +1,10 @@
+{
+  "id": "intent-lift-hive-session",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-lift-reaches-hive-session",
+  "behaviour": "A swarm CLI intent lift reaches the actual intent session condition on distinct hive homes through shared task records within one minute, preserves the underlying refusal, expires after its interval and lifts no other task, swarm or gate.",
+  "seam": "scripts.swarm.cli.cmd_lift and scripts.gates.entry.main",
+  "tests": [
+    "tests/gates/test_shared_lift.py::test_a_cli_intent_lift_reaches_the_session_condition_on_each_hive"
+  ]
+}

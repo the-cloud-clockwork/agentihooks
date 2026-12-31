@@ -1,0 +1,10 @@
+{
+  "id": "seat-priority-measured-spare-room",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
+  "behaviour": "A worker may use spare measured hive room while one eligible expert waits, while the last measured place remains reserved for that expert even when the configured count cap is much higher.",
+  "seam": "Measured hive headroom supplied to the canonical admission decision",
+  "tests": [
+    "tests/hub/test_expert_room.py::test_a_worker_can_use_spare_measured_room_while_one_expert_waits"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "owned-record-retirement",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-owned-process-collector",
+  "behaviour": "The record of a waited child is removed once its caller reaped it. A ticket nobody claimed and a record of an earlier boot are retired after a day with their reason logged and nothing signalled; an odd time or an unreadable boot keeps them.",
+  "seam": "scripts.owned_exec.Ticket.finish at each waiting caller and hooks.lifecycle.owned.reason",
+  "tests": [
+    "tests/lifecycle/test_owned_retirement.py::test_a_record_without_a_process_on_this_boot_is_retired_after_a_day_and_nothing_is_signalled",
+    "tests/lifecycle/test_owned_retirement.py::test_an_unreadable_boot_retires_no_record",
+    "tests/lifecycle/test_owned_retirement.py::test_a_record_its_caller_removed_during_the_read_is_no_unreadable_record",
+    "tests/lifecycle/test_owned_retirement.py::test_a_waited_child_is_recorded_while_it_runs_and_leaves_no_record_behind",
+    "tests/lifecycle/test_owned_retirement.py::test_a_reaped_kick_leaves_no_record_behind",
+    "tests/lifecycle/test_owned_retirement.py::test_a_child_nobody_reaped_keeps_its_record"
+  ]
+}

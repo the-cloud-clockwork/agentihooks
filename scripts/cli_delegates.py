@@ -38,6 +38,7 @@ DELEGATED_CLIS = {
     "safety-nudge": "scripts.swarm.safety_nudge",
     "quick": "scripts.quick.cli",
     "seat": "scripts.seat_brief",
+    "compaction": "scripts.compaction_cli",
     "progress-data": "scripts.swarm.progress_data",
     "progress-email": "scripts.swarm.progress_email",
     "duty-state": "scripts.swarm.duty_state",

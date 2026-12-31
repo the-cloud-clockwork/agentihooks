@@ -6,7 +6,7 @@ Replays synthetic hook payloads (SessionStart, UserPromptSubmit, Stop) through
 
   1. SessionStart    → the hook's answer names no arc of the feed: the feed is not injected
   2. UserPromptSubmit → brain.delivery spans emitted per message (delivery path)
-  3. Stop            → outbox has marker files (WRITE path)
+  3. Stop            → outbox has marker files (WRITE path), in a session that names the brain connector
   4. --otel-check    → ClickHouse has brain.* spans from this run
 
 Exit 0 on all-pass, 1 on any failure. No agent interaction — pure determinism.
@@ -46,8 +46,8 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 
-def _run_hook(event: str, payload: dict) -> subprocess.CompletedProcess:
-    """Pipe a JSON payload through `python -m hooks` and return the result."""
+def _run_hook(event: str, payload: dict, connectors: str | None = None) -> subprocess.CompletedProcess:
+    """Pipe a JSON payload through `python -m hooks`, in a session with these connectors, and return the result."""
     p = dict(payload)
     p["hook_event_name"] = event
     proc = subprocess.run(
@@ -56,6 +56,7 @@ def _run_hook(event: str, payload: dict) -> subprocess.CompletedProcess:
         capture_output=True,
         text=True,
         cwd=str(REPO),
+        env=os.environ | ({"AGENTIHOOKS_CONNECTORS": connectors} if connectors else {}),
         timeout=30,
     )
     return proc
@@ -131,7 +132,7 @@ def test_marker_write(session_id: str) -> tuple[bool, str]:
         "cwd": str(REPO),
         "last_assistant_message": lesson,
     }
-    proc = _run_hook("Stop", payload)
+    proc = _run_hook("Stop", payload, connectors="brain")
     transcript.unlink(missing_ok=True)
     if proc.returncode not in (0, 2):
         return False, f"hook exit {proc.returncode}: {proc.stderr[:200]}"

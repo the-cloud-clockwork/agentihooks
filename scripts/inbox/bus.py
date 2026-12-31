@@ -20,7 +20,7 @@ from scripts.inbox.store import CLOSED, InboxError, Item
 FEED_BACKEND = "nats"
 FEED_BATCH = 10
 REOPEN_S = 30.0
-OPEN_WAIT_S = 0.25
+OPEN_WAIT_S = 0.75
 
 
 def _identity(*parts: str) -> str:
@@ -226,9 +226,6 @@ def seat_of(store, me: str) -> str:
 
 
 class SeatPublisher:
-    """Open the bus once on a background thread behind one lock; only the sender that starts an open waits for it,
-    at most OPEN_WAIT_S, and every send without an open bus is left to the Redis wake outbox."""
-
     def __init__(self, opener: Callable[[], Bus], covers: Callable[[str], bool] = lambda swarm: True) -> None:
         self._opener = opener
         self._covers = covers
@@ -239,10 +236,12 @@ class SeatPublisher:
 
     def _ready(self) -> Bus | None:
         with self._lock:
-            if self._bus is not None or self._opening is not None or time.monotonic() < self._retry_at:
+            if self._bus is not None or time.monotonic() < self._retry_at:
                 return self._bus
-            opening = self._opening = threading.Event()
-        threading.Thread(target=self._open, args=(opening,), daemon=True).start()
+            if self._opening is None:
+                self._opening = threading.Event()
+                threading.Thread(target=self._open, args=(self._opening,), daemon=True).start()
+            opening = self._opening
         opening.wait(OPEN_WAIT_S)
         with self._lock:
             return self._bus

@@ -2,9 +2,15 @@
   "id": "profile-disclosure-validation",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4",
-  "behaviour": "An unknown disclosure sub key, a value that is not a list of names, an unknown start id or an unknown front door skill refuses the render, naming the profile, key or id and the nearest ids.",
-  "seam": "scripts.profiles.render.render_claude on a chain with a bad disclosure key",
+  "behaviour": "Runtime reading ignores unknown disclosure subkeys with one warning naming profile, key and build; strict doctrine checks reject them. Invalid known values, unknown start ids and unknown front door skills still refuse rendering.",
+  "seam": "disclosure reader, doctrine checker, profile render and init-agent preparation",
   "tests": [
-    "tests/profiles/test_disclosure.py::test_a_bad_disclosure_key_refuses_the_render_naming_it"
+    "tests/profiles/test_disclosure.py::test_a_bad_disclosure_key_refuses_the_render_naming_it",
+    "tests/profiles/test_disclosure_compatibility.py::test_unknown_key_is_ignored_once_per_profile_key_and_build",
+    "tests/profiles/test_disclosure_compatibility.py::test_strict_reader_keeps_a_typo_red",
+    "tests/profiles/test_disclosure_compatibility.py::test_known_bad_value_still_refuses_alongside_unknown_key",
+    "tests/profiles/test_disclosure_compatibility.py::test_render_keeps_starting_with_a_new_bundle_key",
+    "tests/profiles/test_disclosure_compatibility.py::test_doctrine_check_reports_unknown_profile_keys_as_faults",
+    "tests/profiles/test_disclosure_compatibility.py::test_init_agent_prepares_an_isolated_home_with_an_unknown_key"
   ]
 }

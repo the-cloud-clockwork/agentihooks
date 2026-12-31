@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from scripts import owned_exec
 from scripts.swarm.naming import pane_label, repo_name
 from scripts.swarm.pane import ESCAPE, typed_input
 
@@ -68,7 +69,7 @@ KEPT_BASE = "HOME USER LOGNAME PATH SHELL LANG LANGUAGE TZ TERM COLORTERM TMPDIR
 KEPT_DESKTOP = (
     "XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_DATA_DIRS XDG_CONFIG_DIRS "
     "XDG_SESSION_TYPE XDG_CURRENT_DESKTOP DBUS_SESSION_BUS_ADDRESS SSH_AUTH_SOCK DISPLAY WAYLAND_DISPLAY XAUTHORITY "
-    "PULSE_SERVER WSL_DISTRO_NAME WSL_INTEROP WSLENV WSL2_GUI_APPS_ENABLED"
+    "PULSE_SERVER WSL_DISTRO_NAME WSL2_GUI_APPS_ENABLED"
 )
 KEPT_NETWORK = (
     "HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy all_proxy no_proxy "
@@ -76,7 +77,8 @@ KEPT_NETWORK = (
 )
 KEPT_TOOLS = (
     "HERDR_SOCKET_PATH HERDR_CONFIG_PATH AGENTIHOOKS_HOME NPM_CONFIG_PREFIX GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND "
-    "KUBECONFIG GH_CONFIG_DIR WT_MIN_FREE_GB WT_MAX_PER_REPO WT_STALE_DAYS"
+    "KUBECONFIG GH_CONFIG_DIR WT_MIN_FREE_GB WT_MAX_PER_REPO WT_STALE_DAYS "
+    "AGENTIHOOKS_EXPERT_AGENT_CAP AGENTIHOOKS_EXPERT_EFFORT_MAX"
 )
 KEPT_HIVE = (
     "KUBERNETES_SERVICE_HOST KUBERNETES_SERVICE_PORT HIVE_GITHUB_AUTH_MODE GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID "
@@ -94,7 +96,9 @@ def kept_environ(environ: Mapping[str, str], also: frozenset[str] = frozenset())
     starts it. A GitHub token stays out where the hive's App renews it, since the copy of a launch expires within the
     hour."""
     listed = KEPT | also if environ.get("HIVE_GITHUB_AUTH_MODE") == "app" else KEPT | also | GITHUB_TOKENS
-    return {key: value for key, value in environ.items() if key in listed or key.startswith(KEPT_PREFIX)}
+    from hooks.environment import clean
+
+    return clean({key: value for key, value in environ.items() if key in listed or key.startswith(KEPT_PREFIX)})
 
 
 def server_environ(environ: dict[str, str]) -> dict[str, str]:
@@ -111,9 +115,16 @@ def ensure_server(environ: dict[str, str], timeout: float = 10.0) -> bool:
     exe = binary()
     if exe is None:
         raise HerdrError("herdr is not installed")
-    subprocess.Popen(
+    argv, child_env = owned_exec.command(
         [exe, "server"],
+        kind="operator-session",
+        owner_directory=Path(environ.get("HOME") or str(Path.home())),
         env=server_environ(environ),
+        stdio=False,
+    )
+    subprocess.Popen(
+        list(argv),
+        env=child_env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

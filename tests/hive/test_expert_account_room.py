@@ -6,10 +6,22 @@ import pytest
 from scripts.hive import registry
 from scripts.swarm import capacity, expert_lineage, offer_quota
 from scripts.swarm.store import AgentRecord
+from tests.helpers import narrow_ledger
 from tests.hive.test_hive_cap import _expert_waits
 from tests.hive.test_hive_cap import hives as hives
 from tests.swarm.test_events_placement import rig as rig
-from tests.swarm.test_readiness import SLUG, task
+from tests.swarm.test_readiness import SLUG, doc, snapshot, task
+
+
+def _offer(found: Any, tasks: list[dict[str, Any]]) -> None:
+    document = doc(tasks)
+    admitter = found.rig.admitter
+    admitter.ledger = narrow_ledger.DocLedger(document)
+    admitter.source.snapshot = lambda slug: snapshot(
+        document, claimed=[row["id"] for row in tasks if found.rig.store.claimant(slug, row["id"])]
+    )
+    narrow_ledger.viewed(admitter)
+    found.offer(tasks)
 
 
 def _accounts(monkeypatch: pytest.MonkeyPatch, claude: capacity.Account) -> list[capacity.Account]:
@@ -53,7 +65,18 @@ def test_an_expert_without_an_account_keeps_no_room_on_any_hive(
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_an_eligible_expert_keeps_one_hive_until_seated(hives: Callable[..., Any]) -> None:
+def test_the_hub_names_one_hive_with_an_account_for_a_waiting_expert(
+    hives: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = hives(hive_a=48, hive_b=48)
+    _accounts(monkeypatch, capacity.Account("claude", "claude-free", "OPEN", 0, None, 90, 8))
+    lineage = _expert_waits(found)
+
+    assert found.rig.admitter._expert_waiting() == {"hive-a": [(SLUG, lineage)]}
+
+
+@pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
+def test_an_eligible_expert_reserves_no_hive_room_before_or_after_seating(hives: Callable[..., Any]) -> None:
     found = hives(hive_a=48, hive_b=48, root=48)
     lineage = _expert_waits(found)
     found.rig.admitter.count_waiting()
@@ -65,14 +88,14 @@ def test_an_eligible_expert_keeps_one_hive_until_seated(hives: Callable[..., Any
             if registry.slots_kept(registry.show(found.rig.redis, name) or {}, found.wall, registry.EXPERT_ROOM)
         ]
 
-    assert kept() == ["hive-a"]
-    found.offer([task("plain")])
-    assert found.run("hive-a") == ["held"]
+    assert kept() == []
+    _offer(found, [task("plain-a"), task("plain-b")])
+    assert found.run("hive-a") == ["started"]
     assert found.run("hive-b") == ["started"]
     found.wall += expert_lineage.HOLD_MS + 1
     registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
     found.rig.admitter.count_waiting()
-    assert kept() == ["hive-a"]
+    assert kept() == []
     name = found.rig.store.next_name(SLUG, "expert")
     found.rig.store.start_execution(
         SLUG, AgentRecord(name, "expert", lineage, seat=f"{lineage}@{SLUG}", started_at=2, hive="hive-a")
@@ -82,7 +105,7 @@ def test_an_eligible_expert_keeps_one_hive_until_seated(hives: Callable[..., Any
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_account_loss_clears_an_existing_expert_hold(
+def test_account_changes_leave_waiting_expert_worker_room_available(
     hives: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     found = hives(hive_a=2)
@@ -90,7 +113,7 @@ def test_account_loss_clears_an_existing_expert_hold(
     _expert_waits(found)
     found.works("hive-a")
     found.offer([task("plain", requires_harness="codex")])
-    assert found.run("hive-a") == ["held"]
+    assert found.rig.admitter._full("hive-a", 0) == ""
     rows[0] = capacity.Account("claude", "claude-free", "OPEN", 8, None, 90, 8)
     found.rig.admitter.count_waiting()
     found.now += 30_000
@@ -98,40 +121,38 @@ def test_account_loss_clears_an_existing_expert_hold(
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_a_hive_reports_an_expert_room_hold_once_per_change(
+def test_legacy_expert_marks_are_cleared_without_refusing_workers(
     hives: Callable[..., Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    found = hives(hive_a=48)
+    found = hives(hive_a=1)
     _expert_waits(found)
-    found.rig.admitter.count_waiting()
-    assert found.run("hive-a") == ["held"]
-    assert "hive hive-a: the last measured room of the hive is kept for a waiting expert" in capsys.readouterr().err
-    assert found.run("hive-a") == ["held"]
-    assert "kept for a waiting expert" not in capsys.readouterr().err
-    registry.keep_slots(found.rig.redis, "hive-a", 0, found.wall, registry.EXPERT_ROOM)
-    assert found.run("hive-a") == ["empty"]
-    found.rig.admitter.count_waiting()
-    assert found.run("hive-a") == ["held"]
-    assert "hive hive-a: the last measured room of the hive is kept for a waiting expert" in capsys.readouterr().err
+    registry.keep_slots(found.rig.redis, "hive-a", 1, found.wall, registry.EXPERT_ROOM)
+    for _ in range(2):
+        found.rig.admitter.count_waiting()
+        assert found.run("hive-a") == ["empty"]
+        assert "kept for a waiting expert" not in capsys.readouterr().err
+        assert (
+            registry.slots_kept(registry.show(found.rig.redis, "hive-a") or {}, found.wall, registry.EXPERT_ROOM) == 0
+        )
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
 @pytest.mark.parametrize("incompatible", ["stale", "repository"])
-def test_only_a_compatible_hive_keeps_the_waiting_experts_room(hives: Callable[..., Any], incompatible: str) -> None:
+def test_waiting_expert_compatibility_reserves_no_worker_room(hives: Callable[..., Any], incompatible: str) -> None:
     found = hives(hive_a=48, hive_b=48)
     changed = {"heartbeat_at": 0} if incompatible == "stale" else {"repos": ["/another-repo"]}
     registry.beat(found.rig.redis, "hive-a", changed)
     _expert_waits(found)
     found.rig.admitter.count_waiting()
     assert registry.slots_kept(registry.show(found.rig.redis, "hive-a") or {}, found.wall, registry.EXPERT_ROOM) == 0
-    assert registry.slots_kept(registry.show(found.rig.redis, "hive-b") or {}, found.wall, registry.EXPERT_ROOM) == 1
+    assert registry.slots_kept(registry.show(found.rig.redis, "hive-b") or {}, found.wall, registry.EXPERT_ROOM) == 0
     found.offer([task("plain")])
-    assert found.run("hive-b") == ["held"]
+    assert found.run("hive-b") == ["started"]
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
 @pytest.mark.parametrize("login_open", [True, False])
-def test_a_stored_login_experts_room_follows_its_login_and_not_the_pool(
+def test_a_waiting_stored_login_expert_reserves_no_worker_room(
     hives: Callable[..., Any], monkeypatch: pytest.MonkeyPatch, login_open: bool
 ) -> None:
     from tests.hive.test_seat_class_placement import MARK
@@ -151,9 +172,23 @@ def test_a_stored_login_experts_room_follows_its_login_and_not_the_pool(
     )
     _expert_waits(found)
     found.rig.admitter.count_waiting()
-    assert registry.slots_kept(registry.show(found.rig.redis, "hive-a") or {}, found.wall, registry.EXPERT_ROOM) == int(
-        login_open
-    )
+    assert registry.slots_kept(registry.show(found.rig.redis, "hive-a") or {}, found.wall, registry.EXPERT_ROOM) == 0
     assert registry.slots_kept(registry.show(found.rig.redis, "hive-b") or {}, found.wall, registry.EXPERT_ROOM) == 0
     found.offer([task("plain", requires_harness="codex")])
-    assert found.run("hive-a") == (["held"] if login_open else ["started"])
+    assert found.run("hive-a") == ["started"]
+
+
+@pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
+@pytest.mark.parametrize("waiting", [1, 2])
+def test_each_worker_can_use_spare_hive_room_while_experts_wait(hives: Callable[..., Any], waiting: int) -> None:
+    found = hives(hive_a=4)
+    found.rig.store.update(SLUG, max_eng=4)
+    for _ in range(waiting):
+        _expert_waits(found)
+    found.rig.admitter.count_waiting()
+    record = registry.show(found.rig.redis, "hive-a") or {}
+    assert registry.slots_kept(record, found.wall, registry.EXPERT_ROOM) == 0
+    _offer(found, [task(f"plain-{number}") for number in range(4)])
+    for _ in range(4):
+        assert found.run("hive-a") == ["started"]
+    assert found.run("hive-a") == ["held"]

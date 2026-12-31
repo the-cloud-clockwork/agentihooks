@@ -16,7 +16,7 @@ ALWAYS_ON = (
     "`ENFORCEMENT` blocks are operative",
     "condition deny is a hard boundary",
     "root cause is proven with evidence",
-    "Only a master changes conditions (`condition_set`, `condition_clear`).",
+    "Worker lanes (engineer, ci, planner, dispatcher, reviewer) skip conditions (`condition_set`, `condition_clear`).",
     "`QUOTA HANDOFF REQUIRED`",
     "close every item with where its work went",
 )

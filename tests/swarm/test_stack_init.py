@@ -107,10 +107,17 @@ def compose(home, *args):
     ]
 
 
-def adopted(home, *args):
+def adopted(home: Path, *args: str) -> list[str]:
     argv = compose(home, *args)
     at = argv.index("--env-file")
-    return [*argv[:at], "--file", str(stack(home) / "deploy" / "compose" / "adopt.yaml"), *argv[at:]]
+    return [
+        *argv[:at],
+        "--file",
+        str(stack(home) / "deploy" / "compose" / "adopt.yaml"),
+        "--profile",
+        "standalone-ledger",
+        *argv[at:],
+    ]
 
 
 def up(home, timeout):
@@ -220,7 +227,18 @@ def test_compose_hands_every_process_the_reference_and_a_clean_address(tmp_path:
     names = ["compose.yaml", stack_init.HOST, *([stack_init.ADOPTION] if adopted_too else []), stack_init.BUS_LOGIN]
     files = [flag for name in names for flag in ("--file", str(stack_init.BUNDLED / name))]
     rendered = subprocess.run(
-        ["docker", "compose", "--profile", "join", *files, "config", "--format", "json"],
+        [
+            "docker",
+            "compose",
+            "--profile",
+            "join",
+            "--profile",
+            "standalone-ledger",
+            *files,
+            "config",
+            "--format",
+            "json",
+        ],
         env=settings,
         capture_output=True,
         text=True,
@@ -372,7 +390,7 @@ def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_pat
         str(stack_init.BUNDLED / stack_init.ADOPTION),
     )
     rendered = subprocess.run(
-        ["docker", "compose", *files, "config", "--format", "json"],
+        ["docker", "compose", "--profile", "standalone-ledger", *files, "config", "--format", "json"],
         env=settings,
         capture_output=True,
         text=True,

@@ -13,7 +13,10 @@ from scripts.mcp_serving import doctrine
 from scripts.profiles.sidecar import DoctrineError
 
 if TYPE_CHECKING:
-    from fastmcp.prompts import Prompt, PromptResult
+    from fastmcp.prompts import Prompt, PromptArgument, PromptResult
+
+WORDS = tuple(f"word_{position}" for position in range(2, 51))
+CUT = "[more words may have been typed than arrived: the command line holds the whole request]"
 
 
 @dataclass(frozen=True)
@@ -28,7 +31,9 @@ WORKFLOWS = {
     "release_dance": Workflow(
         "Release this repository following its release instructions.", ("ci.4.1",), ("dev-cycle",)
     ),
-    "audit_ci": Workflow("Audit the repository CI against the Delivery manifesto.", ("delivery.0",), ("audit-ci",)),
+    "audit_ci": Workflow(
+        "Audit the repository CI against the Delivery manifesto.", ("DELIVERY-REQUIREMENTS-MANIFESTO#0",), ("audit-ci",)
+    ),
     "handoff": Workflow(
         "Write the handoff of the work in this session.", ("rule/handoffs",), ("handoff",), ("handoff/handoff-v2",)
     ),
@@ -128,13 +133,37 @@ async def compose(name: str, caller: Home, request: str) -> PromptResult:
     return PromptResult(messages=[Message("\n\n".join(parts), role="user")])
 
 
+def words() -> list[PromptArgument]:
+    """Arguments for the words after the first: Claude Code gives each declared argument one word and drops the rest."""
+    from fastmcp.prompts import PromptArgument
+
+    if _session.caller_value(_session.TARGET) not in ("", "claude"):
+        return []
+    return [PromptArgument(name=name, required=False) for name in WORDS]
+
+
+def joined(arguments: dict[str, Any] | None) -> dict[str, Any]:
+    from fastmcp.exceptions import PromptError
+
+    values = dict(arguments or {})
+    rest = [values.pop(name) for name in WORDS if name in values]
+    if not rest:
+        return values
+    parts = [values.get("request", ""), *rest]
+    if not all(isinstance(part, str) for part in parts):
+        raise PromptError("Every word of a request must be a string")
+    if len(rest) == len(WORDS):
+        parts.append(CUT)
+    return {**values, "request": " ".join(filter(None, parts))}
+
+
 def prompts(caller: Home) -> list[Prompt]:
     from fastmcp.exceptions import PromptError
     from fastmcp.prompts import Prompt, PromptArgument
 
     class WorkflowPrompt(Prompt):
         async def render(self, arguments: dict[str, Any] | None = None) -> PromptResult:
-            values = arguments or {}
+            values = joined(arguments)
             if set(values) - {"request"}:
                 raise PromptError("Unexpected workflow arguments; only request is accepted")
             request = values.get("request", "")
@@ -162,7 +191,8 @@ def prompts(caller: Home) -> list[Prompt]:
             arguments=[
                 PromptArgument(
                     name="request", description="What this workflow concerns, at most 4000 characters.", required=False
-                )
+                ),
+                *words(),
             ],
         )
         for name, workflow in WORKFLOWS.items()

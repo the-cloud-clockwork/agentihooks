@@ -18,6 +18,7 @@ from typing import Any, TextIO, cast
 from urllib.parse import urlsplit
 
 from hooks.compat import real_home
+from scripts import owned_launches
 from scripts.scheduler.core import Scheduler
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -276,11 +277,14 @@ def supervise(stop: Event | None = None) -> int:
             if (whole := _whole(loaded, stopped, starter)) is None:
                 return 0
             loaded = whole
-            child = subprocess.Popen(_command("run"), cwd=ROOT)
+            child, launch = owned_launches.started(
+                "scheduler-supervisor", lambda: subprocess.Popen(_command("run"), cwd=ROOT), owner_pid=os.getpid()
+            )
             while child.poll() is None:
                 if _ends(stopped, starter):
                     child.terminate()
                     child.wait()
+                    launch.finish(child)
                     return 0
                 if current := follow.moved(loaded):
                     print(
@@ -292,6 +296,7 @@ def supervise(stop: Event | None = None) -> int:
                     child.wait()
                     loaded = current
                     _identify(loaded)
+            launch.finish(child)
             print(f"the scheduler runner {child.pid} exited with code {child.returncode}", file=sys.stderr)
             if child.returncode == REFUSED:
                 (runtime_dir() / REFUSAL).touch()
@@ -585,14 +590,18 @@ def ensure_running(environ: Mapping[str, str] | None = None) -> bool:
             with store_lock(active):
                 pass
             with (runtime_dir(active) / "scheduler.log").open("ab") as log:
-                subprocess.Popen(
-                    _command("supervise"),
-                    cwd=Path(__file__).resolve().parents[2],
-                    env=_spawn_env(active),
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=log,
-                    start_new_session=True,
+                owned_launches.recorded(
+                    "scheduler-supervisor",
+                    lambda: subprocess.Popen(
+                        _command("supervise"),
+                        cwd=Path(__file__).resolve().parents[2],
+                        env=_spawn_env(active),
+                        stdin=subprocess.DEVNULL,
+                        stdout=log,
+                        stderr=log,
+                        start_new_session=True,
+                    ),
+                    runtime_dir(active),
                 )
         return True
     except AlreadyRunning:

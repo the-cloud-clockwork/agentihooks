@@ -1,0 +1,162 @@
+from __future__ import annotations
+
+import errno
+import json
+import os
+import select
+import stat
+import time
+from pathlib import Path
+from typing import Any
+
+from hooks.lifecycle.liveness import Snapshot
+from hooks.lifecycle.owned_records import POLICIES, atomic, identity, record_path, state_home, valid_identity
+from hooks.lifecycle.owned_unix import internal_sockets
+from scripts.owned_launches import stdio_identity
+
+
+def publish_clients(
+    record_id: str,
+    pid: int,
+    count: int,
+    *,
+    home: Path | None = None,
+    proc: Path = Path("/proc"),
+    now: float | None = None,
+) -> None:
+    home = state_home(home)
+    record = json.loads(record_path(home, record_id).read_text())
+    current = identity(pid, proc)
+    if count < 0 or current is None or current != record.get("identity"):
+        raise ValueError("client publisher does not own the recorded server")
+    atomic(
+        home / "owned-clients" / f"{record_id}.json",
+        {
+            "identity": current,
+            "count": count,
+            "observed_at": time.time() if now is None else now,
+        },
+    )
+
+
+def pipe_clients(pipes: set[str], pid: int, snap: Snapshot, proc: Path) -> bool:
+    for other in snap.table:
+        if other == pid:
+            continue
+        for descriptor in (proc / str(other) / "fd").iterdir():
+            if descriptor.readlink().as_posix() in pipes:
+                return True
+    return False
+
+
+def tcp_clients(sockets: set[str], pid: int, proc: Path, serves: bool = True) -> bool | None:
+    accounted: set[str] = set()
+    connected: set[str] = set()
+    listened: set[str] = set()
+    listens = False
+    for family in ("tcp", "tcp6"):
+        for line in (proc / str(pid) / "net" / family).read_text().splitlines()[1:]:
+            fields = line.split()
+            if len(fields) < 10:
+                return None
+            port = fields[1].rsplit(":", 1)[-1]
+            if fields[3] == "0A":
+                listened.add(port)
+            if fields[9] in sockets:
+                accounted.add(fields[9])
+                if fields[3] == "0A":
+                    listens = True
+                else:
+                    connected.add(port)
+    if connected if serves else connected & listened:
+        return True
+    if listens and not serves:
+        return None
+    return False if accounted == sockets else None
+
+
+def kernel_clients(pid: int, snap: Snapshot, proc: Path, serves: bool = True) -> bool | None:
+    try:
+        links = {item.readlink().as_posix() for item in (proc / str(pid) / "fd").iterdir()}
+        pipes = {link for link in links if link.startswith("pipe:[")}
+        sockets = {link[8:-1] for link in links if link.startswith("socket:[")}
+        if pipes:
+            return True if pipe_clients(pipes, pid, snap, proc) else None
+        connected = tcp_clients(sockets, pid, proc, serves) if sockets else False
+        if connected is not None:
+            return connected
+        internal = internal_sockets(pid, sockets, proc)
+        return tcp_clients(sockets - internal, pid, proc, serves) if internal else None
+    except OSError:
+        return None
+
+
+def pipe_peer(path: Path, expected: str, *, writing: bool) -> bool | None:
+    try:
+        descriptor = os.open(path, (os.O_WRONLY if writing else os.O_RDONLY) | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError as exc:
+        return False if writing and exc.errno == errno.ENXIO else None
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISFIFO(info.st_mode) or f"pipe:[{info.st_ino}]" != expected:
+            return None
+        poller = select.poll()
+        poller.register(descriptor, select.POLLOUT if writing else select.POLLIN)
+        mask = dict(poller.poll(0)).get(descriptor, 0)
+        if mask & select.POLLNVAL or (not writing and mask & select.POLLERR):
+            return None
+        return not bool(mask & (select.POLLERR if writing else select.POLLHUP))
+    finally:
+        os.close(descriptor)
+
+
+def stdio_clients(record: dict[str, Any], proc: Path) -> bool | None:
+    target = record.get("identity")
+    if not valid_identity(target) or not hasattr(select, "poll"):
+        return None
+    pid = target["pid"]
+    expected = stdio_identity(pid, proc)
+    if expected is None or expected != record.get("stdio") or identity(pid, proc) != target:
+        return None
+    try:
+        folder = proc / str(pid) / "fd"
+        peers = [pipe_peer(folder / str(fd), expected[str(fd)], writing=bool(fd)) for fd in (0, 1)]
+        if any(peer is True for peer in peers):
+            return True
+        if any(peer is None for peer in peers):
+            return None
+        links = {item.readlink().as_posix() for item in folder.iterdir()}
+        if any(
+            link.startswith("socket:[") or (link.startswith("pipe:[") and link not in expected.values())
+            for link in links
+        ):
+            return None
+        if identity(pid, proc) != target or stdio_identity(pid, proc) != expected:
+            return None
+        return False
+    except (OSError, KeyError, TypeError):
+        return None
+
+
+def clients(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> bool | None:
+    target = record.get("identity")
+    if not valid_identity(target):
+        return None
+    if record.get("client_mode") == "stdio":
+        return stdio_clients(record, proc)
+    policy = POLICIES[record["kind"]]
+    connected = kernel_clients(target["pid"], snap, proc, policy.server)
+    if connected is not False:
+        return connected
+    if not policy.server or record.get("client_mode") == "stateless-http":
+        return False
+    try:
+        report = json.loads((home / "owned-clients" / f"{record['id']}.json").read_text())
+        if report["identity"] != target or type(report["count"]) is not int or report["count"] < 0:
+            return None
+        if report["count"]:
+            return True
+        age = snap.now - report["observed_at"]
+        return False if 0 <= age <= 10 else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None

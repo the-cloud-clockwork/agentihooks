@@ -1,0 +1,17 @@
+{
+  "id": "one-kept-place-per-waiting-seat",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-one-kept-place-per-waiting-seat",
+  "behaviour": "Each distinct higher rank waiting seat keeps one place. Engineers use remaining room while the last places stay with masters then experts. Front door master seating or definitive refusal clears waits of earlier attempts of that seat without clearing other swarms or master seats.",
+  "seam": "seat_priority.decide and check; master_launch new and resume; masters recover, launch and failed launch",
+  "tests": [
+    "tests/hive/test_place_priority.py::test_each_waiting_expert_keeps_only_one_of_twenty_places",
+    "tests/hive/test_place_priority.py::test_supplied_and_stored_waits_of_one_seat_keep_one_place",
+    "tests/swarm/test_master_wait_cleanup.py::test_seating_the_front_door_clears_earlier_attempts_only",
+    "tests/swarm/test_master_wait_cleanup.py::test_only_a_definitively_refused_master_drops_its_wait",
+    "tests/swarm/test_master_wait_cleanup.py::test_tick_final_refusal_clears_the_failed_attempt",
+    "tests/swarm/test_master_wait_cleanup.py::test_old_cleanup_keeps_the_successor_wait",
+    "tests/swarm/test_master_wait_cleanup.py::test_resume_refusal_clears_only_a_definitively_ended_attempt",
+    "tests/swarm/test_master_wait_cleanup.py::test_the_fresh_check_rejects_reserving_every_free_place"
+  ]
+}

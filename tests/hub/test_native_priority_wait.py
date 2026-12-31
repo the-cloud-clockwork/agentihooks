@@ -166,13 +166,19 @@ def test_a_native_reservation_race_never_replaces_the_account_qualified_actor_wa
         redis: Any, machine: str, member: str | p.Request, limit: int, predecessor: str = "", **kwargs: Any
     ) -> admission.Reservation | None:
         p.remember(redis, f"hive:{machine}", p.Request("other/master", "master"), "late higher request")
+        p.remember(redis, f"hive:{machine}", p.Request("other/master-two", "master"), "second late higher request")
         return original(redis, machine, member, limit, predecessor, **kwargs)
 
     monkeypatch.setattr(admission, "reserve_successor", raced)
     with pytest.raises(RuntimeError, match="hive"):
         native.check(caller.environ, "native-expert", "claude")
+    actor = next(
+        wait for wait in p.waiting(caller.rig.redis, "hive:hive-a") if wait.request.identity == caller.identity.identity
+    )
+    assert actor.request == caller.identity
     monkeypatch.setattr(admission, "reserve_successor", original)
     p.forget(caller.rig.redis, "hive:hive-a", "other/master")
+    p.forget(caller.rig.redis, "hive:hive-a", "other/master-two")
     rows[:] = [capacity.Account("claude", "claude-free", "OPEN", 0, None, 0, 8)]
     assert native.check(caller.environ, "native-expert", "claude")
     assert caller.rig.redis.hgetall(p.key("hive:hive-a")) == {}

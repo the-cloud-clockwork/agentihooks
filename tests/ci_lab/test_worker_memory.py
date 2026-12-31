@@ -41,26 +41,28 @@ def require_complete_lease_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.feature("lab-worker-memory-admission")
-@pytest.mark.parametrize("kind", ["stats", "mutant"])
-def test_five_mutation_units_do_not_fit_an_eight_gib_worker(kind: str) -> None:
+@pytest.mark.parametrize(
+    ("kind", "lent", "fitting", "charge"),
+    [("stats", 7 * GIB, 1, 4 * GIB), ("mutant", 7 * GIB, 1, 4 * GIB), ("mutant", 39 * GIB // 2, 4, 4 * GIB)],
+)
+def test_five_mutation_units_do_not_fit_an_eight_gib_worker(kind: str, lent: int, fitting: int, charge: int) -> None:
     from tests.store_double import StoreDouble
 
     jobs = queue.Queue(StoreDouble())
     units = [Unit(kind=kind, key=str(index), members=("module:fn",)) for index in range(5)]
     jobs.enqueue(units, "head", {})
     lab = leases.Leases(jobs, 120_000, lambda: 0, lambda _: None, 10)
-    grants = lab.lease("pod", 5, frozenset(), 0, free_memory_bytes=7 * GIB, memory_bytes=7 * GIB)
-    assert len(grants) == 2
-    assert sum(grant.memory_bytes for grant in grants) == 6 * GIB
+    grants = lab.lease("pod", 5, frozenset(), 0, free_memory_bytes=lent, memory_bytes=lent)
+    assert [grant.memory_bytes for grant in grants] == [charge] * fitting
     for grant in grants:
         record = jobs.job(grant.job)
         assert record is not None
-        assert record.requirement.memory_bytes == 3 * GIB
-    assert len(jobs.pending()) == 3
+        assert record.requirement.memory_bytes == charge
+    assert len(jobs.pending()) == 5 - fitting
 
 
 @pytest.mark.feature("lab-worker-memory-admission")
-@pytest.mark.parametrize(("kind", "charge", "remaining"), [("mutant", 3, 4), ("test", 1, 6), ("test", 4, 3)])
+@pytest.mark.parametrize(("kind", "charge", "remaining"), [("mutant", 4, 3), ("test", 1, 6), ("test", 4, 3)])
 def test_running_units_keep_their_memory_charge_until_the_executor_ends(
     tmp_path: Path, kind: str, charge: int, remaining: int
 ) -> None:
@@ -128,7 +130,7 @@ def test_http_leases_share_one_memory_budget_across_requests(monkeypatch: pytest
     from tests.store_double import StoreDouble
 
     jobs = queue.Queue(StoreDouble())
-    units = [Unit("mutant", str(index), ()) for index in range(5)]
+    units = [Unit("static", str(index), ()) for index in range(5)]
     jobs.enqueue(units, "head", queue.charged(units))
     lab = leases.Leases(jobs, 120_000, lambda: 100, lambda _: None, 10)
     offers: list[tuple[int, int]] = []
@@ -194,7 +196,7 @@ def test_small_units_can_fill_the_memory_a_heavy_unit_leaves(capacity: int) -> N
     from tests.store_double import StoreDouble
 
     jobs = queue.Queue(StoreDouble())
-    units = [Unit("mutant", "heavy", ()), Unit("test", "small", ()), Unit("mutant", "too-big", ())]
+    units = [Unit("static", "heavy", ()), Unit("test", "small", ()), Unit("static", "too-big", ())]
     jobs.enqueue(units, "head", queue.charged(units))
     lab = leases.Leases(jobs, 120_000, lambda: 100, lambda _: None, 10)
     grants = lab.lease("pod", 5, frozenset(), 0, 4 * GIB, capacity)
@@ -204,7 +206,7 @@ def test_small_units_can_fill_the_memory_a_heavy_unit_leaves(capacity: int) -> N
 
 @pytest.mark.feature("lab-worker-memory-admission")
 @pytest.mark.parametrize(
-    ("kind", "expected"), [("static", 3 * GIB), ("test", GIB), ("stats", 3 * GIB), ("mutant", 3 * GIB)]
+    ("kind", "expected"), [("static", 3 * GIB), ("test", GIB), ("stats", 4 * GIB), ("mutant", 4 * GIB)]
 )
 def test_legacy_jobs_keep_a_positive_kind_charge(kind: str, expected: int) -> None:
     from tests.store_double import StoreDouble
@@ -310,7 +312,7 @@ def test_an_old_held_lease_without_a_charge_still_reserves_memory() -> None:
 
     redis = StoreDouble()
     jobs = queue.Queue(redis)
-    units = [Unit("mutant", str(index), ()) for index in range(4)]
+    units = [Unit("static", str(index), ()) for index in range(4)]
     identities = jobs.enqueue(units, "head", {})
     old = jobs.job(identities[0])
     assert old is not None
@@ -794,7 +796,7 @@ def test_cgroup_scalar_boundaries_and_missing_usage(tmp_path: Path) -> None:
         assert requirements.budget(tmp_path) == 0
     limit.write_text("1")
     assert requirements._read(limit) == 1
-    assert requirements.memory_for("future-kind") == 3 * GIB
+    assert requirements.memory_for("future-kind") == 4 * GIB
 
 
 @pytest.mark.feature("lab-worker-memory-admission")

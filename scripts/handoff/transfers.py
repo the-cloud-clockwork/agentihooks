@@ -16,6 +16,11 @@ TRIES = 5
 LONGEST_PAUSE_S = 0.05
 
 
+PRUNE_AFTER_MS = 7 * 86400 * 1000
+PRUNE_BATCH = 100
+PRUNE_HISTORY = 32
+
+
 def now_ms() -> int:
     return int(time.time() * 1000)
 
@@ -170,7 +175,12 @@ def get(store, slug: str, transfer: str) -> dict:
 
 
 def _change(
-    store: RedisStore, slug: str, transfer: str, change: Callable[[dict[str, Any]], None], seat: str = ""
+    store: RedisStore,
+    slug: str,
+    transfer: str,
+    change: Callable[[dict[str, Any]], None],
+    seat: str = "",
+    watched: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Writes the changed row, trying again on the row read fresh when any transfer of the swarm was written between.
     A row whose successor changed between two tries is another writer's and is refused at once."""
@@ -186,6 +196,12 @@ def _change(
                 pipe.watch(key)
                 if seat:
                     pipe.watch(store.seats.key(seat))
+                if watched:
+                    from scripts.swarm import fencing
+
+                    fencing.watch(store, slug, pipe)
+                for watched_key in watched:
+                    pipe.watch(watched_key)
                 row = get(store, slug, transfer)
                 if attempt and row["successor"] != successor:
                     break
@@ -200,19 +216,50 @@ def _change(
     raise SwarmError("The transfer changed; retry the command")
 
 
+def _attachable(store: RedisStore, slug: str, row: dict[str, Any]) -> bool:
+    if row["continuity"]["state"] == "confirmed":
+        return False
+    if not row["successor"]:
+        return True
+    previous = next(iter(store.execution_registry.newest(slug, [row["successor"]])), None)
+    if previous is None:
+        previous = next(iter(store.agents_named(slug, [row["successor"]])), None)
+    return (
+        previous is not None
+        and previous.state in ("ended", "finished")
+        and store.seats.occupant(row["seat"]).occupant != previous.name
+        and store.claimant(slug, row["task"]) != previous.name
+    )
+
+
 def attach(store: RedisStore, slug: str, agent: AgentRecord, seat: str = "") -> dict[str, Any] | None:
     if seat:
         found = latest_for_seat(store, slug, agent.task, seat)
     else:
-        found = next((row for row in _of_task(store, slug, agent.task) if not row["successor"]), None)
-    if found is None or found["successor"]:
+        found = next((row for row in _of_task(store, slug, agent.task) if _attachable(store, slug, row)), None)
+    if found is None or not _attachable(store, slug, found):
         return None
-    occupancy = store.seats.occupant(agent.seat)
 
     def change(row: dict[str, Any]) -> None:
-        row.update(successor=agent.name, seat=agent.seat, generation=occupancy.generation, attached_at=now_ms())
+        if row["successor"] != found["successor"] or not _attachable(store, slug, row):
+            raise SwarmError("The transfer changed; retry the command")
+        occupancy = store.seats.occupant(agent.seat)
+        row.update(
+            successor=agent.name,
+            seat=agent.seat,
+            generation=occupancy.generation,
+            attached_at=now_ms(),
+            binding={"state": "pending"},
+        )
 
-    return _change(store, slug, found["id"], change)
+    return _change(
+        store,
+        slug,
+        found["id"],
+        change,
+        agent.seat,
+        (store.key(slug, "agents"), store.key(slug, "claim", agent.task), store.seats.key(found["seat"])),
+    )
 
 
 def fresh(store: RedisStore, slug: str, transfer: str, at: int) -> dict[str, Any]:
@@ -351,3 +398,113 @@ def priming(slug: str, transfer: dict[str, Any] | None, *, seated: bool = True) 
         carried = f"\n{transfer['handoff']}"
     own = OWN_WORD if MASTER_TASK.fullmatch(str(transfer.get("seat")).partition("@")[0]) else ""
     return instruction + command + "\n" + CLAIMS + own + carried
+
+
+def _expired(row: dict[str, Any], now: int, agents: set[str], named: set[str], superseded: set[str]) -> bool:
+    binding = row.get("binding", {})
+    stamp = binding.get("at")
+    return (
+        (
+            row["id"] in superseded
+            or (binding.get("state") in ("live", "absent") and isinstance(stamp, int) and now - stamp > PRUNE_AFTER_MS)
+        )
+        and row["id"] not in named
+        and not {row["predecessor"], row["successor"]} & agents
+    )
+
+
+def _pending_superseded(store: RedisStore, rows: list[dict[str, Any]], pipe: Any) -> set[str]:
+    pending = [row for row in rows if row.get("binding", {}).get("state") == "pending" and row.get("seat")]
+    addresses = {row["seat"] for row in pending}
+    if not addresses:
+        return set()
+    pipe.watch(*(store.seats.key(seat) for seat in addresses))
+    seats = store.seats.occupants(addresses)
+    pending = [
+        row
+        for row in pending
+        if seats[row["seat"]].occupant and seats[row["seat"]].occupant != (row.get("successor") or row["predecessor"])
+    ]
+    legacy = {row["seat"] for row in pending if not row.get("generation")}
+    with store.redis.pipeline(transaction=False) as read:
+        for seat in legacy:
+            read.lrange(f"{store.seats.key(seat)}:history", -PRUNE_HISTORY, -1)
+        histories = dict(zip(legacy, read.execute(), strict=True))
+    stamps = {
+        seat: max(
+            (
+                entry["at"]
+                for raw in history
+                if not (entry := json.loads(raw)).get("event")
+                and entry.get("occupant") == seats[seat].occupant
+                and entry.get("generation") == seats[seat].generation
+            ),
+            default=0,
+        )
+        for seat, history in histories.items()
+    }
+    return {
+        row["id"]
+        for row in pending
+        if (
+            seats[row["seat"]].generation > row["generation"]
+            if row.get("generation")
+            else stamps.get(row["seat"], 0) > row["at"]
+        )
+    }
+
+
+def _prune_page(store: RedisStore, slug: str, cursor: int) -> list[dict[str, Any]]:
+    redis: Any = store.redis
+    return _rows(store, slug, redis.zrange(_index(store, slug, "at"), cursor, cursor + PRUNE_BATCH - 1))
+
+
+def _prune_indexes(pipe: Any, store: RedisStore, slug: str, rows: list[dict[str, Any]]) -> None:
+    indexes: dict[str, list[str]] = {}
+    seats: dict[str, int] = {}
+    for row in rows:
+        for part in ("at", f"task:{row.get('task', '')}", f"seat:{row['seat']}"):
+            indexes.setdefault(part, []).append(row["id"])
+        seats[row["seat"]] = seats.get(row["seat"], 0) + 1
+    with store.redis.pipeline(transaction=False) as read:
+        for seat in seats:
+            read.zcard(_index(store, slug, f"seat:{seat}"))
+        totals = read.execute()
+    for part, ids in indexes.items():
+        pipe.zrem(_index(store, slug, part), *ids)
+    empty = [seat for (seat, removed), total in zip(seats.items(), totals, strict=True) if removed == total]
+    if empty:
+        pipe.srem(_index(store, slug, "seats"), *empty)
+    pipe.srem(_index(store, slug, "unbound"), *(row["id"] for row in rows))
+
+
+def prune(store: RedisStore, slug: str, now: int) -> list[str]:
+    from scripts.storage.errors import Changed
+
+    _indexed(store, slug)
+    redis: Any = store.redis
+    key, mark = store.key(slug, "transfers"), _index(store, slug, "prune")
+    with redis.pipeline() as pipe:
+        try:
+            pipe.watch(key, mark, store.key(slug, "restored"))
+            cursor = int(pipe.get(mark) or 0)
+            rows = _prune_page(store, slug, cursor)
+            agents = {agent.name for agent in store.agents(slug)}
+            named = {str(entry.get("transfer", "")) for entry in store.restored(slug)}
+            superseded = _pending_superseded(store, rows, pipe)
+            ended = [row for row in rows if _expired(row, now, agents, named, superseded)]
+            following = cursor + len(rows) - len(ended) if len(rows) == PRUNE_BATCH else 0
+            if not ended and following == cursor:
+                return []
+            pipe.multi()
+            if ended:
+                _prune_indexes(pipe, store, slug, ended)
+                pipe.hdel(key, *(row["id"] for row in ended))
+            if following:
+                pipe.set(mark, following)
+            elif cursor:
+                pipe.delete(mark)
+            pipe.execute()
+        except Changed:
+            return []
+    return [f"removed {len(ended)} handoff transfers"] if ended else []

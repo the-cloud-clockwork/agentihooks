@@ -197,7 +197,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Tick engine
 
 - `scripts/swarm`: `elapsed`, `hash_pages`, `redis_budget`, `refresh_job`, `tenure`, `tick`, `tick_activity`, `tick_heartbeat`, `tick_report`, `tick_stop`
-- `scripts/tick`: `catalogue`, `cpu_worker`, `deadline`, `engine`, `hook_reads`, `metrics`, `new_step`, `pool`, `registry`, `sites`, `step`, `view`
+- `scripts/tick`: `catalogue`, `cpu_worker`, `deadline`, `engine`, `hook_reads`, `metrics`, `new_step`, `pool`, `registry`, `sites`, `step`, `step_profile`, `view`
 - `scripts/tick/adapters`: `calls`, `coordination`, `database_ledger`, `fakes`, `github`, `host`, `inbox`, `ledger`, `llm`, `metrics`, `processes`, `records_redis`, `runtime`, `writer_client`
 - `scripts/tick/ports`: `__init__`, `contracts`, `records`, `source_control`, `tools`
 - `scripts/tick/steps`: `__init__`, `budgets`, `common`, `host`, `live_agents`, `observe`, `report`, `view_wait`
@@ -248,7 +248,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Checked waits
 
-- `scripts/swarm`: `lab_wait`, `long_wait`, `pr_wait`, `run_wait`, `waits`
+- `scripts/swarm`: `install_wait`, `lab_wait`, `long_wait`, `pr_wait`, `run_wait`, `waits`
 
 ### Dispatcher
 
@@ -394,7 +394,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hub admission and lifecycle
 
-- `scripts/hub`: `admission`, `admission_keys`, `admission_seats`, `claims`, `exit_holds`, `exits`, `handoff_ranking`, `hive_loss`, `launch_checks`, `lifecycle`, `master_grants`, `outages`, `preemption`, `readiness`, `release`, `seat_eligibility`
+- `scripts/hub`: `admission`, `admission_keys`, `admission_seats`, `claims`, `exit_holds`, `exits`, `handoff_ranking`, `hive_loss`, `launch_checks`, `lifecycle`, `master_grants`, `outages`, `preemption`, `readiness`, `release`, `seat_eligibility`, `seat_handover`, `seat_recovery`
 
 ### Hub pull request events and waits
 
@@ -404,11 +404,11 @@ An unknown group stays. The proof named here turns its mark to works.
 
 - `scripts/hive`: `__init__`, `boot_clock`, `buckets`, `bundle_refresh`, `ceiling`, `config`, `config_inventory`, `config_probes`, `config_roles`, `daemon`, `daemon_failures`, `dispatch`, `fold`, `headroom`, `herdr_stats`, `hive_names`, `hive_state`, `linked_profiles`, `master_google`, `master_services`, `member_swarms`, `names`, `otel_presence`, `parts`, `pod_identity`, `presence`, `process_table`, `purge`, `quota_refresh`, `registry`, `repo_maintenance`, `reports`, `repositories`, `sweep`
 - `scripts/swarm`: `hive_ledger`
-- `scripts/swarm_v2/herdr`: `hive_lifecycle`
+- `scripts/swarm_v2/herdr`: `hive_agents`, `hive_lifecycle`, `hive_session`, `hive_view`
 
 ### Hive launches and execution events
 
-- `scripts/hive`: `account_priority`, `account_slots`, `admission`, `drain_repeat`, `execution_events`, `execution_stop`, `handoff_order`, `lane_places`, `lanes`, `launch`, `launch_logs`, `launch_steps`, `native_priority_wait`, `orders`, `placement`, `placement_waits`, `pod_owner`, `pod_room`, `resume_order`, `spoke`, `starts`, `stop_names`
+- `scripts/hive`: `account_priority`, `account_slots`, `admission`, `drain_repeat`, `execution_events`, `execution_stop`, `handoff_order`, `lane_places`, `lanes`, `launch`, `launch_logs`, `launch_steps`, `native_priority_wait`, `orders`, `placement`, `placement_waits`, `pod_owner`, `pod_room`, `resume_order`, `spoke`, `starts`, `stop_names`, `work_state`
 - `scripts/hub`: `starts`
 
 ### Hive join checks
@@ -418,7 +418,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive command line and credentials
 
-- `scripts/hive`: `account_push`, `agent_hives`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `code_names`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `own_bus`, `root_bus`, `scope`, `server`, `server_removal`, `setup`
+- `scripts/hive`: `account_push`, `agent_hives`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `code_names`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `own_bus`, `owned_machines`, `root_bus`, `scope`, `server`, `server_removal`, `setup`
 
 ### Hive create and remove
 
@@ -445,7 +445,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Ledger storage
 
-- `scripts/swarm_ledger`: `lock_timing`, `storage`
+- `scripts/swarm_ledger`: `lock_timing`, `prompt_read`, `storage`
 - `scripts/swarm_ledger/repository`: `__init__`, `alert_write`, `artifact_files`, `bin_storage`, `entry`, `events`, `folder`, `fragments`, `gate_read`, `heap`, `hierarchy`, `host_entries`, `legacy`, `live_rows`, `media_files`, `mutation`, `outbox`, `postgres`, `read_probe`, `refresh`, `rows`, `seeds`, `sqlite`, `stamp_retention`, `task_write`, `tracked`, `writer_copy`
 - `scripts/swarm_v2`: `ledger_writer`
 

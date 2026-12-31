@@ -1,5 +1,6 @@
 import pytest
 
+from scripts import owned_launches
 from scripts.feature_checks import slow_server_start
 from scripts.swarm import fresh_proof
 
@@ -13,6 +14,8 @@ BEFORE_THE_REPAIR = {
 def test_the_registered_check_passes_on_the_installed_start() -> None:
     assert fresh_proof.CHECKS["slow-server-start-waited"] is slow_server_start.waited
     assert slow_server_start.waited() is True
+    recorded = owned_launches.read_records(owned_launches.state_home())
+    assert {record["kind"] for record in recorded} == {"tool-server"}
 
 
 @pytest.mark.feature("mcp-http-daemon-lifecycle")

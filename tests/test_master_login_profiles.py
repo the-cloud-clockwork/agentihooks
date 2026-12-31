@@ -49,14 +49,8 @@ def test_discovers_signed_in_profiles_on_each_system(
         folder = tmp_path / "Library" / "Application Support" / "Google" / "Chrome"
         monkeypatch.setattr(profiles, "MAC_CHROME", executable)
     elif system.startswith("wsl"):
-        users = tmp_path / "Users"
-        monkeypatch.setattr(profiles, "WINDOWS_USERS", users)
-        monkeypatch.setattr(profiles, "WINDOWS_CHROME", (executable,))
-        if system == "wsl":
-            environ["WSL_DISTRO_NAME"] = "Synthetic"
-        else:
-            monkeypatch.setattr(profiles.platform, "release", lambda: "6.6.1-microsoft-standard-WSL2")
-        folder = users / "invented" / "AppData" / "Local" / "Google" / "Chrome" / "User Data"
+        environ["WSL_DISTRO_NAME"] = "Synthetic"
+        folder = tmp_path / ".config" / "google-chrome"
     else:
         folder = tmp_path / ".config" / "google-chrome"
     local_state(
@@ -69,6 +63,47 @@ def test_discovers_signed_in_profiles_on_each_system(
         ("Profile 6", "three@example.com"),
     ]
     assert all(row.user_data == folder for row in found)
+
+
+@pytest.mark.feature("login-machine-chosen")
+@pytest.mark.parametrize("system", ["linux", "darwin"])
+@pytest.mark.parametrize("named", ["{home}/own-chrome", "{home}/own-chrome/", "~/own-chrome"])
+def test_the_folder_a_machine_names_is_the_only_one_read(
+    system: str, named: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profiles = module()
+    monkeypatch.setattr(profiles.sys, "platform", system)
+    executable = tmp_path / "chrome"
+    executable.touch()
+    monkeypatch.setattr(profiles.shutil, "which", lambda command, **kwargs: str(executable))
+    monkeypatch.setattr(profiles, "MAC_CHROME", executable)
+    local_state(tmp_path / ".config" / "google-chrome", {"Default": "other@example.com"})
+    local_state(tmp_path / "own-chrome", {"Default": "one@example.com"})
+    environ = {
+        "HOME": str(tmp_path),
+        "PATH": "/fake",
+        "AGENTIHOOKS_LOGIN_CHROME_FOLDER": named.format(home=tmp_path),
+    }
+    assert [(row.email, row.user_data) for row in profiles.discover(environ)] == [
+        ("one@example.com", tmp_path / "own-chrome")
+    ]
+
+
+@pytest.mark.feature("login-machine-chosen")
+@pytest.mark.parametrize("named", ["", "  "])
+def test_an_empty_folder_name_keeps_the_folder_of_the_system(machine: dict[str, str], named: str) -> None:
+    profiles = module()
+    folder = Path(machine["XDG_CONFIG_HOME"]) / "google-chrome"
+    assert profiles._locations({**machine, "AGENTIHOOKS_LOGIN_CHROME_FOLDER": named}) == [
+        (folder, "/fake/google-chrome")
+    ]
+
+
+@pytest.mark.feature("login-machine-chosen")
+def test_a_named_folder_on_a_windows_drive_is_never_read_on_linux(machine: dict[str, str]) -> None:
+    profiles = module()
+    drive = str(Path("/mnt") / "c" / "chrome")
+    assert profiles._locations({**machine, "AGENTIHOOKS_LOGIN_CHROME_FOLDER": drive}) == []
 
 
 @pytest.mark.feature("login-slot-chrome-profile")
@@ -94,7 +129,7 @@ def test_saved_slot_opens_only_its_exact_chrome_profile(
 
 
 @pytest.mark.feature("login-slot-chrome-profile")
-def test_windows_chrome_receives_its_native_path_and_exact_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_linux_chrome_receives_its_local_path_and_exact_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     profiles = module()
     run = Mock()
     monkeypatch.setattr(profiles.subprocess, "Popen", run)
@@ -102,13 +137,13 @@ def test_windows_chrome_receives_its_native_path_and_exact_profile(monkeypatch: 
         "invented@example.test",
         "Profile 6",
         "Six",
-        Path("/mnt/c/Users/Fake Person/AppData/Local/Google/Chrome/User Data"),
-        "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe",
+        Path("/home/synthetic/.config/google-chrome"),
+        "/usr/bin/google-chrome",
     )
     profiles.open_url(selected, "https://example.com/", {})
     assert run.call_args.args[0] == [
-        "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe",
-        r"--user-data-dir=C:\Users\Fake Person\AppData\Local\Google\Chrome\User Data",
+        "/usr/bin/google-chrome",
+        "--user-data-dir=/home/synthetic/.config/google-chrome",
         "--profile-directory=Profile 6",
         "https://example.com/",
     ]

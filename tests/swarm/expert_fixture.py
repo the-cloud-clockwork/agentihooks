@@ -26,6 +26,8 @@ def store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> RedisStore:
     monkeypatch.setattr("hooks.context.broadcast.session_name", lambda pid: "")
     for name in ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AGENTIHOOKS_EXPERT_AGENT_CAP", "100")
+    monkeypatch.setenv("AGENTIHOOKS_EXPERT_EFFORT_MAX", "xhigh")
     found = RedisStore(StoreDouble())
     found.create(SwarmConfig("sw", "/repo", state="running", max_eng=1, max_ci=0))
     found.create(SwarmConfig("other", "/repo", 1, 0))

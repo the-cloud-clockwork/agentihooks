@@ -274,7 +274,12 @@ def test_a_helper_goes_on_after_a_pass_that_failed(monkeypatch: pytest.MonkeyPat
 @pytest.fixture
 def started(monkeypatch: pytest.MonkeyPatch, running) -> list[tuple[list[str], dict[str, Any]]]:
     calls: list[tuple[list[str], dict[str, Any]]] = []
-    monkeypatch.setattr(agent_count.subprocess, "Popen", lambda argv, **options: calls.append((argv, options)))
+
+    def start(argv: list[str], **options: Any) -> SimpleNamespace:
+        calls.append((argv, options))
+        return SimpleNamespace(pid=os.getpid())
+
+    monkeypatch.setattr(agent_count.subprocess, "Popen", start)
     monkeypatch.setenv("AGENTIHOOKS_OTLP_ENDPOINT", "http://collector:4318")
     running["s1"] = {}
     return calls
@@ -301,8 +306,9 @@ def test_a_helper_holds_the_list_from_its_first_moment_until_it_ends(running, mo
     helpers: list[subprocess.Popen[Any]] = []
     start = subprocess.Popen
 
-    def started_for_real(argv: Any, **options: Any) -> None:
+    def started_for_real(argv: Any, **options: Any) -> Any:
         helpers.append(start(argv, **options))
+        return helpers[-1]
 
     running["s1"] = {}
     monkeypatch.setenv("AGENTIHOOKS_OTLP_ENDPOINT", "http://collector:4318")

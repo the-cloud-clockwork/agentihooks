@@ -4,7 +4,9 @@ the operator, which never end by themselves: the swarm's max agents at hub admis
 its refusal, as the wait for its lock and as the claim it undoes when its lock lapsed; the lane cap there, one of the four holds on a claim he kept on 14 December
 2026; and the refusal to close a landing no fresh session showed,
 by his reply of 14 December 2026 accepting "Count a fix as done only when a session started after it shows the new
-behaviour"; it refuses only landings that change more than text or tests. It grows for such an order alone.
+behaviour"; it refuses only landings that change more than text or tests; and the stop of a quick swarm master that
+runs no Session Root Cron, refused once for each stop, by his order of 31 December 2026: "we will have a session hook
+that will check this on session start and ping the agent and also on agent stop". It grows for such an order alone.
 
 Holds are discovered, never listed by hand: the reasons the claim hold chain calls, every swarm gate by name, and what
 the entry functions of the claim, stop, push and close paths refuse. A new hold is its own function, named as its
@@ -55,6 +57,7 @@ PLANTED = "        or change_class.reason(task, doc)\n        or planted(task)\n
 STANDING_ORDERS = {
     "claim": frozenset({"swarm.busy", "swarm.full", "places.refusal", "_claim"}),
     "close": frozenset({"_require_shown"}),
+    "stop": frozenset({"quick_root_cron.stop"}),
 }
 PATHS_PREDATE_RULE = {
     "claim": STANDING_ORDERS["claim"]
@@ -74,7 +77,8 @@ PATHS_PREDATE_RULE = {
             "_account_hold",
         }
     ),
-    "stop": frozenset(
+    "stop": STANDING_ORDERS["stop"]
+    | frozenset(
         {"conditions.stop_block", "master_question.stop", "on_stop", "_swarm_ledger", "stop_reasons"},
     ),
     "push": frozenset(
@@ -386,7 +390,7 @@ def test_every_registered_hold_asks_whether_it_was_retired_before_it_holds() -> 
 @pytest.mark.feature("seat-priority-standing-order")
 def test_direct_class_order_survives_generic_hold_retirement(rig: SimpleNamespace) -> None:
     store = rig.store
-    store.redis.hset(store.key(SLUG, "config"), "max_agents", "2")
+    store.redis.hset(store.key(SLUG, "config"), "max_agents", "1")
     seat_priority.remember(
         store.redis, f"swarm:{SLUG}", seat_priority.Request("expert", "expert"), "expert awaiting a place"
     )
@@ -400,7 +404,9 @@ def test_direct_class_order_survives_generic_hold_retirement(rig: SimpleNamespac
     ready.set_result({})
     held = rig.admitter._swarm_priority(SLUG, seat_priority.Request("worker", "eng"), ready, "t1")
 
-    assert "waiting expert" in held
+    assert held == ""
+    store.redis.hset(store.key(SLUG, "config"), "max_agents", "2")
+    assert rig.admitter._swarm_priority(SLUG, seat_priority.Request("worker", "eng"), ready, "t1") == ""
 
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")

@@ -14,14 +14,12 @@ from hooks.lifecycle.worktrees import _held, discover, needs_rescue, registered,
 
 GB = 1 << 30
 FRESH = 60
-EXTRA_FILESYSTEMS = ("/mnt/c",)
 
 
 def free_gb(path: Path) -> int:
     while not path.is_dir():
         path = path.parent
-    targets = [path, *(Path(extra) for extra in EXTRA_FILESYSTEMS if Path(extra).is_dir())]
-    return min(shutil.disk_usage(target).free for target in targets) // GB
+    return shutil.disk_usage(path).free // GB
 
 
 def _candidates(root: Root, snap: Snapshot) -> list[tuple[float, Path, Path, Finding]]:

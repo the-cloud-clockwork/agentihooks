@@ -1,4 +1,5 @@
-"""Only a master session and its sub agents change conditions; every other session is refused and still reads them."""
+"""A swarm engineer, ci, planner, dispatcher or reviewer does not change conditions; every other session does, in a
+swarm or outside one, and every session still reads them."""
 
 import json
 import time
@@ -25,13 +26,20 @@ Tools = dict[str, Callable[..., str]]
 
 SID = "sid-masters-only"
 PAST = "past the conditions gate"
-SEAT_NAMES = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK", "AGENTIHOOKS_PROFILE", "AGENTIHOOKS_AGENT_NAME")
+SEAT_NAMES = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK", "AGENTIHOOKS_SWARM_LANE", "AGENTIHOOKS_AGENT_NAME")
+NO_SWARM = ("", "", "")
 REFUSED = {
-    "engineer": ("demo", "t12", "engineer"),
-    "planner": ("demo", "t9", "planner"),
-    "slave": ("demo", "slave", "master"),
-    "master profile without the seat": ("", "", "master"),
-    "no profile": ("", "", ""),
+    "engineer": ("demo", "t12", "eng"),
+    "ci": ("demo", "t7", "ci"),
+    "planner": ("demo", "t9", "plan"),
+    "dispatcher": ("demo", "t4", "dispatch"),
+    "reviewer": ("demo", "t5", "review"),
+}
+ALLOWED = {
+    "slave": ("demo", "t1", "slave"),
+    "expert": ("demo", "t2", "expert"),
+    "an unrecognised lane": ("demo", "t3", "qa"),
+    "no swarm binding": NO_SWARM,
 }
 MASTERS = {"front door": ("demo", "master", "master"), "backend": ("demo", "master-2", "master")}
 FOLDERS = (
@@ -70,8 +78,8 @@ SHELL_READS = (
 )
 
 
-def _sit(monkeypatch: pytest.MonkeyPatch, swarm: str, task: str, profile: str) -> None:
-    for name, value in zip(SEAT_NAMES, (swarm, task, profile, f"{task}@{swarm}" if swarm else "")):
+def _sit(monkeypatch: pytest.MonkeyPatch, swarm: str, task: str, lane: str) -> None:
+    for name, value in zip(SEAT_NAMES, (swarm, task, lane, f"{lane}@{swarm}" if swarm else "")):
         if value:
             monkeypatch.setenv(name, value)
         else:
@@ -116,14 +124,22 @@ def _writes(root: Path) -> list[tuple[str, dict[str, Any]]]:
 
 @pytest.mark.parametrize("seat", REFUSED)
 @pytest.mark.feature("conditions-only-masters-set")
-def test_a_session_without_the_master_seat_is_refused_every_way(
-    seat: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_swarm_worker_lane_is_refused_every_way(seat: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _sit(monkeypatch, *REFUSED[seat])
-    refusal = conditions.MASTER_ONLY.format(slug=REFUSED[seat][0] or "<slug>")
+    refusal = conditions.MASTER_ONLY.format(slug=REFUSED[seat][0])
     worktree = tmp_path / "dev" / "worktrees" / "repo" / "feature"
     verdicts = {json.dumps(call): _verdict(*call, worktree) for call in _writes(worktree)}
     assert {call: said for call, said in verdicts.items() if said != refusal} == {}
+
+
+@pytest.mark.parametrize("seat", ALLOWED)
+@pytest.mark.feature("conditions-only-masters-set")
+def test_a_slave_expert_unrecognised_lane_or_unbound_session_passes_every_way(
+    seat: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sit(monkeypatch, *ALLOWED[seat])
+    verdicts = {json.dumps(call): _verdict(*call, tmp_path) for call in _writes(tmp_path)}
+    assert {call: said for call, said in verdicts.items() if said != PAST} == {}
 
 
 @pytest.mark.parametrize("place", [".claude", ".agentihooks", "profiles/package"])
@@ -222,7 +238,7 @@ def test_a_write_beside_condition_folders_stays_open(
     assert _verdict(tool, tool_input, tmp_path) == PAST
 
 
-@pytest.mark.parametrize("seat", ["engineer", "no profile"])
+@pytest.mark.parametrize("seat", ["engineer", "ci"])
 @pytest.mark.feature("conditions-only-masters-set")
 def test_the_words_set_a_condition_open_nothing(seat: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _sit(monkeypatch, *REFUSED[seat])
@@ -235,7 +251,7 @@ def test_the_words_set_a_condition_open_nothing(seat: str, tmp_path: Path, monke
     legacy_page.store(tmp_path, "demo", {"tasks": [{"id": "t12", "comments": comments}], "_meta": {"members": members}})
     prompt = {"hook_event_name": "UserPromptSubmit", "session_id": SID, "cwd": str(tmp_path), "prompt": words}
     hm.on_user_prompt_submit(prompt)
-    refusal = conditions.MASTER_ONLY.format(slug=REFUSED[seat][0] or "<slug>")
+    refusal = conditions.MASTER_ONLY.format(slug=REFUSED[seat][0])
     assert _verdict("mcp__agentihooks__condition_set", {"step": "pre"}, tmp_path) == refusal
     assert _verdict("Write", {"file_path": f"{tmp_path}/.claude/conditions/pre-bash-x.sh"}, tmp_path) == refusal
     assert _verdict("Bash", {"command": "touch .claude/conditions/pre-bash-x.sh"}, tmp_path) == refusal
@@ -247,7 +263,7 @@ def test_the_words_set_a_condition_open_nothing(seat: str, tmp_path: Path, monke
 def test_a_master_and_its_sub_agent_write_conditions_with_no_operator_words(
     seat: str, agent: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _sit(monkeypatch, *MASTERS.get(seat, ("", "", "")))
+    _sit(monkeypatch, *MASTERS.get(seat, NO_SWARM))
     if seat not in MASTERS:
         master_coding.record_seat(SID, "demo", "master@demo")
     verdicts = {json.dumps(call): _verdict(*call, tmp_path, **agent) for call in _writes(tmp_path)}
@@ -259,7 +275,7 @@ def test_a_master_and_its_sub_agent_write_conditions_with_no_operator_words(
 def test_a_master_creates_changes_and_removes_a_condition_through_the_tools(
     seat: str, bundle: Path, tools: Tools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _sit(monkeypatch, *MASTERS.get(seat, ("", "", "")))
+    _sit(monkeypatch, *MASTERS.get(seat, NO_SWARM))
     if seat not in MASTERS:
         master_coding.record_seat(SID, "demo", "master@demo")
         monkeypatch.setattr("hooks.context.broadcast.live_session_ids", lambda pid: [SID])
@@ -275,28 +291,40 @@ def test_a_master_creates_changes_and_removes_a_condition_through_the_tools(
 
 @pytest.mark.parametrize("seat", REFUSED)
 @pytest.mark.feature("conditions-only-masters-set")
-def test_the_tools_refuse_a_caller_without_the_master_seat(
-    seat: str, bundle: Path, tools: Tools, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_tools_refuse_a_worker_lane(seat: str, bundle: Path, tools: Tools, monkeypatch: pytest.MonkeyPatch) -> None:
     kept = bundle / ".claude" / "conditions" / "pre-webfetch-kept.sh"
     kept.parent.mkdir(parents=True)
     kept.write_text("exit 0\n")
     _sit(monkeypatch, *REFUSED[seat])
     monkeypatch.setattr("hooks.context.broadcast.live_session_ids", lambda pid: [SID])
-    refused = {"success": False, "error": conditions.MASTER_ONLY.format(slug=REFUSED[seat][0] or "<slug>")}
+    refused = {"success": False, "error": conditions.MASTER_ONLY.format(slug=REFUSED[seat][0])}
     made = tools["condition_set"](step="pre", matcher="webfetch", name="note", script="exit 0")
     assert json.loads(made) == refused
     assert json.loads(tools["condition_clear"](kept.name)) == refused
     assert [path.name for path in kept.parent.iterdir()] == [kept.name]
 
 
+@pytest.mark.parametrize("seat", ALLOWED)
 @pytest.mark.feature("conditions-only-masters-set")
-def test_a_network_server_refuses_because_it_cannot_tell_who_calls(
+def test_the_tools_allow_a_slave_expert_unrecognised_lane_or_unbound_session(
+    seat: str, bundle: Path, tools: Tools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sit(monkeypatch, *ALLOWED[seat])
+    monkeypatch.setattr("hooks.context.broadcast.live_session_ids", lambda pid: [SID])
+    asked = {"step": "pre", "matcher": "webfetch", "name": "note"}
+    created = json.loads(tools["condition_set"](**asked, script="exit 0"))
+    assert created["success"] is True
+    path = bundle / ".claude" / "conditions" / "pre-webfetch-note.sh"
+    assert json.loads(tools["condition_clear"](path.name, cwd=str(tmp_path)))["success"] is True
+
+
+@pytest.mark.feature("conditions-only-masters-set")
+def test_an_unidentifiable_caller_passes_because_write_guard_already_filtered_it(
     bundle: Path, tools: Tools, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
-    made = tools["condition_set"](step="pre", matcher="webfetch", name="note", script="exit 0")
-    assert json.loads(made)["error"] == conditions.MASTER_ONLY.format(slug="demo")
+    made = json.loads(tools["condition_set"](step="pre", matcher="webfetch", name="note", script="exit 0"))
+    assert made["success"] is True, made
 
 
 @pytest.mark.parametrize(("seat", "refused"), [("master", False), ("eng-1", True)])
@@ -304,7 +332,7 @@ def test_a_network_server_refuses_because_it_cannot_tell_who_calls(
 def test_a_quick_swarm_master_sets_conditions_and_its_members_do_not(
     seat: str, refused: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _sit(monkeypatch, *REFUSED["no profile"])
+    _sit(monkeypatch, *NO_SWARM)
     monkeypatch.setenv("AGENTIHOOKS_QUICK_SWARM", "quick-demo")
     held = registry.Seat(1, seat, "p1", "claude", f"quick-demo-{seat}", SID)
     found = member.Member(tmp_path, registry.Swarm("quick-demo", str(tmp_path), (held,)), held)
@@ -338,3 +366,33 @@ def test_a_network_server_knows_a_quick_swarm_master_by_the_process_that_calls(
     else:
         with pytest.raises(conditions.ConditionError):
             conditions.require_master()
+
+
+@pytest.mark.feature("conditions-only-masters-set")
+def test_a_network_server_allows_a_verified_real_swarm_lane_that_is_not_a_worker(
+    bundle: Path, tools: Tools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.mcp import _peer
+
+    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
+    launched = {"AGENTIHOOKS_SWARM": "rig", "AGENTIHOOKS_SWARM_LANE": "slave", "AGENTIHOOKS_SWARM_TASK": "t1"}
+    monkeypatch.setattr(_peer, "caller_pid", lambda: 4242)
+    monkeypatch.setattr(_peer, "environment", lambda pid, names: {k: launched[k] for k in names if k in launched})
+    monkeypatch.setattr("hooks.context.broadcast.live_session_ids", lambda pid: [])
+    conditions.require_master()
+
+
+@pytest.mark.feature("conditions-only-masters-set")
+def test_a_network_server_refuses_a_verified_real_swarm_worker_lane_by_its_real_slug(
+    bundle: Path, tools: Tools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.mcp import _peer
+
+    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
+    launched = {"AGENTIHOOKS_SWARM": "rig", "AGENTIHOOKS_SWARM_LANE": "eng", "AGENTIHOOKS_SWARM_TASK": "t1"}
+    monkeypatch.setattr(_peer, "caller_pid", lambda: 4242)
+    monkeypatch.setattr(_peer, "environment", lambda pid, names: {k: launched[k] for k in names if k in launched})
+    monkeypatch.setattr("hooks.context.broadcast.live_session_ids", lambda pid: [])
+    with pytest.raises(conditions.ConditionError) as raised:
+        conditions.require_master()
+    assert str(raised.value) == conditions.MASTER_ONLY.format(slug="rig")

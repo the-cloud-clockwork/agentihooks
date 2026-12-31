@@ -146,8 +146,7 @@ appended, copied rule files, linked skills with their repair, and the whole text
 | A Copilot home installed before its chain declared the key | `agentihooks init --target copilot` |
 
 The inline layout stays until every shipped profile declares the key and the installed homes of all three harnesses are
-certified. On 27 December 2026 no shipped profile declares it, and only Claude Code and Codex homes are certified. The
-brain has its own [old path](connectors.md#homes-still-on-the-adapter).
+certified. On 27 December 2026 no shipped profile declares it, and only Claude Code and Codex homes are certified.
 
 ## Refreshing running sessions
 

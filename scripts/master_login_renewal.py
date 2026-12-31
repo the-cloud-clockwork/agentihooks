@@ -211,11 +211,6 @@ def last_try(number: int) -> Try | None:
     return found if found and found["account"] == login.login_account(number) else None
 
 
-def proven() -> bool:
-    """Whether the last try of some slot on this machine signed it in again."""
-    return any(found["result"] == SIGNED_IN for found in _tries().values())
-
-
 def tried(number: int) -> str:
     """The last try of slot ``number`` in words."""
     found = last_try(number)

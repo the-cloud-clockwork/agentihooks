@@ -193,7 +193,6 @@ def test_windows_playback_is_stopped_with_taskkill(monkeypatch: pytest.MonkeyPat
     """On Windows the running ffplay is ended with taskkill, the only stop that exists there."""
     run = Mock()
     monkeypatch.setattr(voice_output.subprocess, "run", run)
-    monkeypatch.setattr(voice_output, "_is_wsl2", lambda: False)
     monkeypatch.setattr(sys, "platform", "win32")
 
     voice_output._kill_existing_playback()

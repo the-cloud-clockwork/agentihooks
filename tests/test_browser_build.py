@@ -66,7 +66,7 @@ def lacks(named: dict[str, str], lacking: list[str]) -> str:
 def test_the_build_is_judged_and_installed_only_in_the_environment_that_lacks_it(
     named: dict[str, str], lacking: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert browser.spec()["command"] == named[COMMAND]
+    assert browser.server_python() == named[COMMAND]
     assert deps_preflight.main(["browser", "--check"]) == bool(lacking)
     assert capsys.readouterr().out == lacks(named, lacking)
     assert deps_preflight.main(["browser"]) == 0
@@ -117,5 +117,5 @@ def test_the_fresh_session_check_plays_the_two_environments(monkeypatch: pytest.
     check = fresh_proof.CHECKS["browser-build-environment"]
     assert check is browser_build.judged
     assert check()
-    monkeypatch.setattr(browser, "spec", lambda: {"command": "python3"})
+    monkeypatch.setattr(browser, "server_python", lambda: "python3")
     assert not check()

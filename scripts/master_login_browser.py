@@ -27,7 +27,6 @@ from scripts.headless.request import SEALED, Request
 from scripts.master_login_chain import BUDGET
 from scripts.swarm_v2.resource_sampling import stop_group
 
-WINDOWS = "/mnt/c/Windows/System32"
 TABS, CLICK = "browser_tabs", "browser_click"
 TOOLS = (TABS, "browser_snapshot", "browser_find", CLICK)
 AUTHORIZED, AUTHORIZE, CAPTCHA, SIGN_IN = "authorized", "authorize", "captcha", "sign_in"
@@ -117,7 +116,7 @@ class Browser:
         return re.findall(r"\$\{(\w+)\}", " ".join((*self.args, *(value for _, value in self.env))))
 
     def config(self, snapshots: str) -> str:
-        args = [*self.args, "--output-dir", _seen_from(self.command, snapshots)]
+        args = [*self.args, "--output-dir", snapshots]
         return json.dumps({"mcpServers": {self.name: {"command": self.command, "args": args, "env": dict(self.env)}}})
 
 
@@ -126,13 +125,6 @@ class Seen:
     worked: frozenset[str]
     page: str
     account: str
-
-
-def _seen_from(command: str, folder: str) -> str:
-    if not command.endswith(".exe"):
-        return folder
-    found = subprocess.run(["wslpath", "-w", folder], capture_output=True, text=True, check=True, timeout=10)
-    return found.stdout.strip()
 
 
 def _name(account: str) -> str:
@@ -177,8 +169,11 @@ def _browser(account: str, environ: Mapping[str, str] | None = None) -> Browser 
 
 
 def _found(command: str, environ: Mapping[str, str]) -> str | None:
-    """Where ``command`` is: on the path, or in the Windows folder, which no service of this machine has on its path."""
-    return shutil.which(command, path=environ.get("PATH", "")) or shutil.which(command, path=WINDOWS)
+    from hooks.environment import clean, windows_drive
+
+    if sys.platform == "linux" and (command.lower().endswith(".exe") or windows_drive(command)):
+        return None
+    return shutil.which(command, path=clean(environ).get("PATH", ""))
 
 
 def _command(browser: Browser, snapshots: str, environ: Mapping[str, str]) -> list[str]:

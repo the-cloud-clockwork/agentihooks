@@ -746,6 +746,31 @@ def test_only_hive_pods_take_the_fixed_host_entries() -> None:
         assert objects == plain
 
 
+def test_only_hive_pods_ask_dotted_names_whole_first() -> None:
+    hives = tuple(
+        f"workers.hives[{index}].{setting}"
+        for index, name in enumerate(("inherits", "other"))
+        for setting in (f"name={name}", f"credentialSecret.name={name}", "credentialSecret.key=credential")
+    )
+    for members in ("1", "2"):
+        objects = render(*NODE, *hives, f"workers.members={members}")
+        taken = {}
+        for item in objects:
+            if item["kind"] not in ("Deployment", "StatefulSet", "Job"):
+                continue
+            pod = item["spec"]["template"]["spec"]
+            name = item["metadata"]["name"]
+            if item["kind"] in ("Deployment", "StatefulSet") and "-worker-hive" in name:
+                taken[name.removeprefix("proof-agentihooks-swarm-")] = pod["dnsConfig"]
+                assert pod.get("dnsPolicy", "ClusterFirst") == "ClusterFirst"
+            else:
+                assert "dnsConfig" not in pod
+        assert taken == {
+            name: {"options": [{"name": "ndots", "value": "1"}]}
+            for name in ("worker-hive", "worker-hive-inherits", "worker-hive-other")
+        }
+
+
 if __name__ == "__main__":
     test_every_roll_acquires_before_sync_and_releases_after_serving()
     test_hives_in_one_release_have_distinct_sync_waves()
@@ -776,4 +801,5 @@ if __name__ == "__main__":
     test_the_move_to_two_members_keeps_the_deployment_untouched_until_pod_one_serves()
     test_the_hooks_watch_exactly_the_workers_a_release_of_mixed_hives_renders()
     test_only_hive_pods_take_the_fixed_host_entries()
+    test_only_hive_pods_ask_dotted_names_whole_first()
     print("Shared rollout hooks, sequential hive waves, readiness and bounded drain: passed")

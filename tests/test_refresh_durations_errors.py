@@ -30,6 +30,35 @@ def test_refresh_records_every_collected_test_with_a_measured_default(tmp_path, 
         assert refreshed == {**measured, "t.py::new": 5.5}
 
 
+@pytest.mark.feature("duration-newest-test-sample")
+def test_a_refresh_keeps_the_newest_sample_of_each_test_beyond_five_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    samples = tmp_path / "samples"
+    collected = ["t.py::oldest_only", "t.py::repeated"]
+    versions = ("3.12", "3.13")
+    monkeypatch.setattr(refresh_durations, "VERSIONS", versions)
+    for index, version in enumerate(versions):
+        offset = index * 100
+        for run in range(7, 13):
+            durations = {f"t.py::repeated@group{run}": float(run + offset)}
+            if run == 7:
+                durations.update({"t.py::oldest_only": float(2 + offset), "t.py::removed": 999.0})
+            _shard(samples, str(run), version, 1, durations)
+    monkeypatch.setattr(refresh_durations, "_ROOT", tmp_path)
+    monkeypatch.setattr(refresh_durations, "collected_tests", lambda root: collected)
+    refresh_durations.main(["--samples", str(samples), "--ci-run", "12", "--ci", "5"])
+    for index, version in enumerate(versions):
+        assert json.loads((tmp_path / f".test_durations-{version}").read_text()) == {
+            "t.py::oldest_only": float(2 + index * 100),
+            "t.py::repeated": float(12 + index * 100),
+        }
+    assert json.loads((tmp_path / ".test_durations").read_text()) == {
+        "t.py::oldest_only": 52.0,
+        "t.py::repeated": 62.0,
+    }
+
+
 def test_a_refresh_leaves_out_names_shaped_like_a_credential_measured_or_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

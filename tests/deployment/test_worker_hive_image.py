@@ -1156,7 +1156,7 @@ def test_a_failed_build_stops_the_start_so_no_cluster_is_created_after_the_clean
     assert stopped(tmp_path / "state/start")
 
 
-def test_kind_proof_ends_the_drain_hold_once_the_hive_reads_draining():
+def test_kind_proof_ends_the_drain_hold_once_the_hive_reads_draining() -> None:
     text = PROOF.read_text()
     assert "sleep 45" not in text
     lines = text.splitlines()
@@ -1171,7 +1171,7 @@ def test_kind_proof_ends_the_drain_hold_once_the_hive_reads_draining():
     assert '== "$started" ]]' in window[0]
     assert '== "pod/$pod" ]]' in window[1]
     assert window[2] == "done"
-    assert "        if registry.show(store.redis, os.environ['HIVE'])['draining'] == 'yes':" in lines
+    assert "        if registry.show(store.redis, os.environ['HIVE']).get('draining') == 'yes':" in lines
 
 
 def test_kind_proof_sets_up_nats_and_tls_while_the_cluster_starts_and_posts_the_order_before_registration() -> None:
