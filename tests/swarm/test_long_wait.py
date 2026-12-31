@@ -349,6 +349,7 @@ def test_an_install_releases_the_task_parked_on_it(
         held.run()
         start += 10 * MINUTE
     waits.declare_wait(held.store.redis, "sw", ME, start + 720 * MINUTE, "", start, INSTALL)
+    held.run(start)
     asked = start + 61 * MINUTE
     held.run(asked)
     [waiting] = held.waiting()
