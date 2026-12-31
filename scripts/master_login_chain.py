@@ -132,7 +132,7 @@ def _request(store: Any, environ: Mapping[str, str], target: Path, output: Path)
         "never sign in, sign out or switch accounts. Stop on a login form or CAPTCHA. "
         f"Open {link} and reply exactly success, captcha or failure. "
         "If shown a manual authorization code, click the page Copy button immediately before replying success; "
-        "the matching native login will privately consume and clear the Windows clipboard. Do not snapshot the code. "
+        "the matching native login will privately consume the Linux clipboard. Do not snapshot the code. "
         "Never send authorization codes or credentials."
     )
     sender = environ["AGENTIHOOKS_AGENT_NAME"]

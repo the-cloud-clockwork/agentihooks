@@ -286,7 +286,7 @@ def test_native_service_child_inherits_a_clean_environment(monkeypatch: pytest.M
 @pytest.mark.feature("plain-linux-runtime")
 def test_shared_helper_import_is_independent_and_has_no_side_effects() -> None:
     code = (
-        "import json,os,sys; before=os.environ['PATH']; import agentihooks_environment; "
+        "import json,os,sys; before=os.environ['PATH']; import profiles.environment; "
         "print(json.dumps([os.environ['PATH']==before, 'scripts' in sys.modules, 'hooks' in sys.modules]))"
     )
     done = subprocess.run(
@@ -301,23 +301,28 @@ def test_shared_helper_import_is_independent_and_has_no_side_effects() -> None:
 
 
 @pytest.mark.feature("plain-linux-runtime")
-@pytest.mark.parametrize("helper", ["absent", "broken"])
-def test_sparse_policy_import_handles_only_the_absent_helper(tmp_path: Path, helper: str) -> None:
+@pytest.mark.parametrize("helper", ["absent", "empty", "broken"])
+def test_sparse_policy_startup_never_imports_the_shared_helper(tmp_path: Path, helper: str) -> None:
     root = Path(__file__).resolve().parents[1]
     package = tmp_path / "scripts"
     package.mkdir()
     for name in ("__init__.py", "gh_config.py"):
         (package / name).write_bytes((root / "scripts" / name).read_bytes())
-    if helper == "broken":
-        (tmp_path / "agentihooks_environment.py").write_text(
-            'raise ModuleNotFoundError("synthetic dependency", name="synthetic_dependency")\n'
-        )
-    code = f"import sys; sys.path.insert(0, {str(tmp_path)!r}); import scripts; print('started')"
+    if helper != "absent":
+        profiles = tmp_path / "profiles"
+        profiles.mkdir()
+        (profiles / "__init__.py").write_text("")
+        if helper == "broken":
+            (profiles / "environment.py").write_text('raise RuntimeError("helper must not load")\n')
+    code = (
+        f"import os,sys; sys.path.insert(0, {str(tmp_path)!r}); import scripts; "
+        "assert 'profiles' not in sys.modules; assert os.environ['PATH']=='/usr/bin:/bin'; print('started')"
+    )
     done = subprocess.run(
         [sys.executable, "-I", "-S", "-c", code],
         env={
             "GITHUB_ACTIONS": "true",
-            "PATH": "/usr/bin:/bin",
+            "PATH": "/usr/bin:/mnt/c/Windows:/bin",
             "HOME": str(tmp_path),
             "GH_CONFIG_DIR": str(tmp_path / "gh"),
         },
@@ -325,9 +330,5 @@ def test_sparse_policy_import_handles_only_the_absent_helper(tmp_path: Path, hel
         text=True,
         timeout=10,
     )
-    if helper == "absent":
-        assert done.returncode == 0, done.stderr
-        assert done.stdout.strip() == "started"
-    else:
-        assert done.returncode != 0
-        assert "synthetic dependency" in done.stderr
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "started"

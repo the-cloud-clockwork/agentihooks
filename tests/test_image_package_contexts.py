@@ -1,4 +1,8 @@
+import json
+import os
 import shlex
+import subprocess
+import sys
 import tomllib
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -59,3 +63,48 @@ def test_image_context_check_refuses_an_unavailable_declared_module(tmp_path: Pa
     source = "missing_helper.py" if failure == "ignored" else "README.md"
     (tmp_path / "Dockerfile").write_text(f"FROM python:3.12\nCOPY {source} /app/\n")
     assert _unavailable_sources(tmp_path, "Dockerfile") == [Path("missing_helper.py")]
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_startup_works_with_only_the_existing_editable_package_roots(tmp_path: Path) -> None:
+    for package in ("hooks", "scripts", "profiles"):
+        (tmp_path / package).symlink_to(ROOT / package, target_is_directory=True)
+    code = (
+        f"import os,runpy,sys; sys.path.insert(0, {str(tmp_path)!r}); import scripts; "
+        f"helper=runpy.run_path({str(tmp_path / 'hooks/environment.py')!r}); "
+        "assert helper['clean'](os.environ)['PATH']=='/usr/bin:/bin'; "
+        "assert os.environ['PATH']=='/usr/bin:/bin'"
+    )
+    done = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", code],
+        cwd=tmp_path,
+        env={
+            "GITHUB_ACTIONS": "true",
+            "HOME": str(tmp_path),
+            "GH_CONFIG_DIR": str(tmp_path / "gh"),
+            "PATH": "/usr/bin:/mnt/c/Windows:/bin",
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.feature("plain-linux-runtime")
+@pytest.mark.parametrize(
+    "path", ["/mnt/c:/bin", "/mnt/Z/a:/mnt/data/bin", "/mnt/ç/bin:/usr/bin", "/mnt//c/./a::/bin", "/mnt/cc:/mnt/a-b"]
+)
+def test_script_startup_matches_the_pure_path_helper(path: str) -> None:
+    from profiles.environment import clean_environment
+
+    code = "import json,os,scripts; print(json.dumps(os.environ['PATH']))"
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "GITHUB_ACTIONS": "true", "PATH": path},
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    )
+    assert json.loads(done.stdout) == clean_environment({"PATH": path})["PATH"]

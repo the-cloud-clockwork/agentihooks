@@ -26,7 +26,6 @@ jobs:
           fetch-depth: 1
           sparse-checkout: |
             /.github/workflows/
-            /agentihooks_environment.py
             /scripts/__init__.py
             /scripts/gh_config.py
             /scripts/ci_branch_lanes.py

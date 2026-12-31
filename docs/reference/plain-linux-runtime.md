@@ -35,3 +35,5 @@ launcher and verifies its actual child path and omitted interoperation variables
 The repository bridge regression covers hooks, scripts and packaged profiles;
 its native Windows exceptions are named explicitly. Operator bundle skills are
 outside this change and retain their existing behavior.
+
+The shared PATH helpers ship in the existing `profiles` Python package. Hooks and runtime callers use that module without requiring a repository root on the import path. Script package startup keeps the small filter inline so protected sparse checkouts need no extra file; regression tests require the same PATH results. All four package image contexts are checked against declared Python modules and package sources.

@@ -102,7 +102,7 @@ def _image_third_party_imports(root: Path, entry_points: list[str]) -> set[str]:
                 names = [base] + [f"{base}.{alias.name}" for alias in node.names]
             for name in names:
                 top = name.split(".")[0]
-                if top in {"scripts", "hooks"}:
+                if top in {"scripts", "hooks", "profiles"}:
                     pending.append(name)
                 elif top not in sys.stdlib_module_names and top != "__future__":
                     third_party.add(top)

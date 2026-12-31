@@ -2421,7 +2421,7 @@ def _planner_third_party() -> set[str]:
         path = next((p for p in (base.with_suffix(".py"), base / "__init__.py") if p.is_file()), None)
         for dep in _planner_imports(path) if path else ():
             parts = dep.split(".")
-            if parts[0] in ("scripts", "tests"):
+            if parts[0] in ("scripts", "tests", "profiles"):
                 queue += [".".join(parts[:i]) for i in range(1, len(parts) + 1)]
             elif parts[0] not in sys.stdlib_module_names:
                 third.add(parts[0])

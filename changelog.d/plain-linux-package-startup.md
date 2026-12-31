@@ -1,0 +1,1 @@
+Fixed Linux PATH startup in packaged images and existing editable installations by shipping the pure helper inside the existing profiles package. Image contexts now reject missing declared Python sources, and the terminal skill retains password entry in an opened pane.

@@ -73,6 +73,7 @@ herdr `workspace_id`, `tab_id`, `pane_id`. Report them.
 
 When it exits non-zero with `host=native`, run the terminal availability check.
 Use herdr on a headless host, or install a Linux terminal with a working display.
+Install a missing system dependency in a pane you open; the operator only types the password there.
 Complete when Step 2 reports the opened host and directory.
 
 ```bash

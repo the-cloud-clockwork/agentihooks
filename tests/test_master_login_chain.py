@@ -1,6 +1,7 @@
 import io
 import json
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
@@ -57,8 +58,8 @@ def test_a_pending_browser_never_ends_the_chain():
 @pytest.mark.parametrize("origin", ["https://claude.ai/oauth/authorize", "https://claude.com/cai/oauth/authorize"])
 @pytest.mark.parametrize("authorizer", ["", "browser-master@proof"])
 def test_browser_authorization_reports_through_master_inbox_and_ends_native_login(
-    tmp_path, monkeypatch, outcome, origin, authorizer
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str, origin: str, authorizer: str
+) -> None:
     from scripts.inbox import store
     from scripts.swarm import operator_email
 
@@ -120,7 +121,7 @@ def test_browser_authorization_reports_through_master_inbox_and_ends_native_logi
     )
     monkeypatch.setattr(store, "new_item_id", lambda: "stable-request")
     monkeypatch.setattr(
-        native.shutil, "which", lambda name: {"claude": "/native/claude", "powershell.exe": "/powershell"}.get(name)
+        native.shutil, "which", lambda name: {"claude": "/native/claude", "wl-paste": "/wl-paste"}.get(name)
     )
     capture = Mock(return_value=SimpleNamespace(stdout="code#proof", returncode=0))
     monkeypatch.setattr(native.subprocess, "run", capture)
@@ -134,7 +135,7 @@ def test_browser_authorization_reports_through_master_inbox_and_ends_native_logi
         "never sign in, sign out or switch accounts. Stop on a login form or CAPTCHA. "
         f"Open {origin}?state=proof and reply exactly success, captcha or failure. "
         "If shown a manual authorization code, click the page Copy button immediately before replying success; "
-        "the matching native login will privately consume and clear the Windows clipboard. Do not snapshot the code. "
+        "the matching native login will privately consume the Linux clipboard. Do not snapshot the code. "
         "Never send authorization codes or credentials."
     )
     assert ("close", "answer", "engineer@proof", "done", "browser outcome consumed") in events

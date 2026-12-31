@@ -115,9 +115,6 @@ agentihooks-pr-body = "scripts.pr_body:main"
 requires = ["setuptools>=80", "setuptools-scm>=9.2"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-py-modules = ["agentihooks_environment"]
-
 [tool.setuptools_scm]
 
 [tool.setuptools.packages.find]

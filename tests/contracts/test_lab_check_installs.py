@@ -15,7 +15,7 @@ import yaml
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/lab-check.yml"
-LOCAL = frozenset({"scripts", "hooks", "tests"})
+LOCAL = frozenset({"scripts", "hooks", "tests", "profiles"})
 
 
 def _normal(name: str) -> str:
