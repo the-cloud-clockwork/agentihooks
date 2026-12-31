@@ -20,8 +20,8 @@ Mode = Literal["legacy", "auto"]
 Ask = Callable[[], Awaitable[tuple[set[str], list[str]]]]
 ROOT = Path(__file__).resolve().parents[2]
 HOST = "127.0.0.1"
-SECONDS = 90
-MODE_SECONDS = 40
+SECONDS = 60
+TOLD_SECONDS = 45
 REQUESTS = 5
 SETTLE = 0.2
 CHANGED = {
@@ -37,8 +37,9 @@ def _free_port() -> int:
         return int(found.getsockname()[1])
 
 
-async def _client(url: str, home: str, mode: Mode) -> None:
-    """One client process: asks many times for each line it reads and answers what it listed and which notices it got."""
+@asynccontextmanager
+async def _asking(url: str, home: str, mode: Mode) -> AsyncGenerator[Ask]:
+    """A client of this process that asks many times at once and says what it listed and which notices it got."""
     from fastmcp import Client
     from fastmcp.client.transports import StreamableHttpTransport
 
@@ -52,12 +53,22 @@ async def _client(url: str, home: str, mode: Mode) -> None:
 
     transport = StreamableHttpTransport(url, headers={header("CLAUDE_CONFIG_DIR"): home})
     async with Client(transport, mode=mode, message_handler=hear, cache=False) as client:
-        while await asyncio.to_thread(sys.stdin.readline):
+
+        async def ask() -> tuple[set[str], list[str]]:
             listed: set[str] = set()
             for _ in range(REQUESTS):
                 listed = {str(resource.uri) for resource in await client.list_resources()}
             await asyncio.sleep(SETTLE)
-            print(json.dumps({"listed": sorted(listed), "heard": sorted(heard)}), flush=True)
+            return listed, sorted(heard)
+
+        yield ask
+
+
+async def _client(url: str, home: str, mode: Mode) -> None:
+    async with _asking(url, home, mode) as ask:
+        while await asyncio.to_thread(sys.stdin.readline):
+            listed, heard = await ask()
+            print(json.dumps({"listed": sorted(listed), "heard": heard}), flush=True)
 
 
 @asynccontextmanager
@@ -98,7 +109,7 @@ async def _served(server: "FastMCP[Any]") -> AsyncGenerator[str]:
             await serving
 
 
-async def _told(root: Path, mode: Mode) -> bool:
+async def _told(root: Path) -> bool:
     from fastmcp.server.providers import Provider
 
     from hooks.context import profile_chain
@@ -139,20 +150,19 @@ async def _told(root: Path, mode: Mode) -> bool:
         server = build_server(["doctrine", "disclosure"])
         server.add_provider(Observed())
         async with (
-            asyncio.timeout(MODE_SECONDS),
+            asyncio.timeout(TOLD_SECONDS),
             _served(server) as url,
-            _opened(url, home, mode) as one,
-            _opened(url, home, mode) as two,
+            _opened(url, home, "legacy") as older,
+            _opened(url, home, "auto") as newer,
         ):
-            for ask in (one, two):
-                listed, heard = await ask()
+            for listed, heard in await asyncio.gather(older(), newer()):
                 if "doctrine://rule/one" not in listed or "doctrine://rule/new" in listed or heard:
                     return False
             await lifespan.changes(server).watching.wait()
             sidecar.write_text(first + "  rule/new:\n    text: NEW\n")
             await invalidated.wait()
-            async with _opened(url, home, mode) as later:
-                answers = [await ask() for ask in (one, two, one, two, later)]
+            async with _asking(url, str(home), "legacy") as later:
+                answers = [await ask() for ask in (older, newer, older, newer, later)]
             return (
                 all("doctrine://rule/new" in listed for listed, _ in answers)
                 and [heard for _, heard in answers] == [sorted(CHANGED)] * 4 + [[]]
@@ -166,7 +176,7 @@ def probe(root: Path) -> bool:
     allowed = env_fallback_allowed()
     set_env_fallback_allowed(False)
     try:
-        return asyncio.run(_told(root / "legacy", "legacy")) and asyncio.run(_told(root / "modern", "auto"))
+        return asyncio.run(_told(root))
     except TimeoutError:
         return False
     finally:
