@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
+from scripts.ci_lab.reconciliation import FRESH_MS
+from scripts.ci_lab.store import PREFIX
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.waiting_heads import WAITING
 
@@ -29,19 +31,22 @@ def _whole(grade: Mapping[str, Any]) -> bool:
     return grade["class"] == "promotion" and grade["lane"] == "dev" and not grade.get("error") and bool(ends)
 
 
-def hold(engine: Scheduler, request: GradeRequest, now_ms: int) -> list[str]:
-    """Hold the head of a gate request for a whole grade on the dev lane, in place of the head an earlier gate run
-    named, and return the line that tells so; none for another request, a head with no base yet or one that has its
-    whole grade. The waiting push of the same head leaves the hash, since its other base would open a second grade."""
-    if not request.gate or not request.base or any(_whole(grade) for grade in engine.grades_of(request.head)):
+def _pushed(repo: str, head: str) -> str:
+    return f"{PREFIX}dev-push:{repo}|{head}"
+
+
+def hold(engine: Scheduler, request: GradeRequest, lane: str, now_ms: int) -> list[str]:
+    """Remember a push to dev for a day. Hold the push of the head a gate request names again for a whole grade, in
+    place of the head an earlier gate run named, and return the line that tells so; none for a head the lab saw no push
+    of or one that has its whole grade. The push keeps its own base, so one head never opens two whole grades."""
+    if lane == "dev" and request.tier == Priority.PROMOTION:
+        engine.client.set(_pushed(request.repo, request.head), json.dumps(asdict(request)), px=FRESH_MS)
         return []
-    named = replace(request, tier=Priority.PROMOTION, gate=False, asked_ms=0, named_base="")
-    held = {"request": asdict(named), "lane": "dev", "ref": "", "since": now_ms}
+    push = engine.client.get(_pushed(request.repo, request.head)) if request.gate else None
+    if push is None or any(_whole(grade) for grade in engine.grades_of(request.head)):
+        return []
+    held = {"request": json.loads(push), "lane": "dev", "ref": "", "since": now_ms}
     engine.client.hset(WAITING, field(request.repo), json.dumps(held))
-    push = f"{request.repo}|dev|{int(Priority.PROMOTION)}"
-    raw = engine.client.hget(WAITING, push)
-    if raw is not None and json.loads(raw)["request"]["head"] == request.head:
-        engine.client.hdel(WAITING, push)
     return [f"received {request.head} on dev, named by a gate run"]
 
 

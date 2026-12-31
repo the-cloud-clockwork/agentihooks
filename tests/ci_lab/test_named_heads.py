@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from typing import Any
 from unittest.mock import Mock
 
@@ -6,17 +7,21 @@ import pytest
 
 from scripts.ci_lab import named_heads
 from scripts.ci_lab.intake import GradeRequest
+from scripts.ci_lab.reconciliation import FRESH_MS
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.waiting_heads import WAITING
 
 REPO = "https://github.com/acme/widgets"
-HEAD, BASE = "a" * 40, "b" * 40
+HEAD, BASE, BEFORE = "a" * 40, "b" * 40, "c" * 40
+PUSH = GradeRequest(REPO, HEAD, BEFORE, Priority.PROMOTION, "app", False)
 GATE = GradeRequest(REPO, HEAD, BASE, Priority.PULL_REQUEST, "app", False, gate=True, asked_ms=5, named_base=BASE)
+LANE = f"gate/{HEAD}"
 WHOLE: dict[str, Any] = {"class": "promotion", "lane": "dev", "conclusion": "failure", "superseded": True}
 
 
-def _engine(*grades: dict[str, Any]) -> Mock:
-    return Mock(grades_of=Mock(return_value=[*grades]), client=Mock(hget=Mock(return_value=None)))
+def _engine(*grades: dict[str, Any], push: GradeRequest | None = PUSH) -> Mock:
+    raw = None if push is None else json.dumps(vars(push))
+    return Mock(grades_of=Mock(return_value=[*grades]), client=Mock(get=Mock(return_value=raw)))
 
 
 @pytest.mark.feature("lab-gate-head-whole-grade-first")
@@ -32,41 +37,41 @@ def _engine(*grades: dict[str, Any]) -> Mock:
 )
 def test_a_gate_head_without_a_whole_grade_is_held_for_one(grades: list[dict[str, Any]]) -> None:
     engine = _engine(*grades)
-    assert named_heads.hold(engine, GATE, 9) == [f"received {HEAD} on dev, named by a gate run"]
+    assert named_heads.hold(engine, GATE, LANE, 9) == [f"received {HEAD} on dev, named by a gate run"]
     [call] = engine.client.hset.call_args_list
     hash_name, name, raw = call.args
     held = json.loads(raw)
     assert (hash_name, name) == (WAITING, named_heads.field(REPO))
     assert (held["lane"], held["ref"], held["since"]) == ("dev", "", 9)
     asked = held["request"]
-    assert (asked["head"], asked["base"], asked["tier"], asked["gate"]) == (HEAD, BASE, Priority.PROMOTION, False)
-    engine.client.hdel.assert_not_called()
+    assert (asked["head"], asked["base"], asked["tier"], asked["gate"]) == (HEAD, BEFORE, Priority.PROMOTION, False)
 
 
 @pytest.mark.feature("lab-gate-head-whole-grade-first")
-@pytest.mark.parametrize(("head", "left"), [(HEAD, 1), ("c" * 40, 0)], ids=["same-head", "newer-head"])
-def test_only_the_waiting_push_of_the_named_head_leaves(head: str, left: int) -> None:
+def test_a_push_to_dev_is_remembered_and_a_push_to_another_lane_is_not() -> None:
     engine = _engine()
-    engine.client.hget.return_value = json.dumps({"request": {"head": head}})
-    named_heads.hold(engine, GATE, 9)
-    assert engine.client.hdel.call_count == left
+    assert named_heads.hold(engine, PUSH, "dev", 9) == []
+    assert named_heads.hold(engine, PUSH, "main", 9) == []
+    [call] = engine.client.set.call_args_list
+    assert json.loads(call.args[1])["base"] == BEFORE
+    assert call.kwargs == {"px": FRESH_MS}
+    engine.client.hset.assert_not_called()
 
 
 @pytest.mark.feature("lab-gate-head-whole-grade-first")
 @pytest.mark.parametrize(
-    ("changes", "grades"),
+    ("gate", "push", "grades"),
     [
-        ({"gate": False}, []),
-        ({"base": ""}, []),
-        ({}, [WHOLE]),
-        ({}, [{**WHOLE, "conclusion": None, "superseded": False}]),
+        (False, PUSH, []),
+        (True, None, []),
+        (True, PUSH, [WHOLE]),
+        (True, PUSH, [{**WHOLE, "conclusion": None, "superseded": False}]),
     ],
-    ids=["no-gate-request", "base-unread", "whole-grade-ended", "whole-grade-runs"],
+    ids=["no-gate-request", "no-push-seen", "whole-grade-ended", "whole-grade-runs"],
 )
-def test_no_other_head_is_held(changes: dict[str, Any], grades: list[dict[str, Any]]) -> None:
-    engine = _engine(*grades)
-    request = GradeRequest(**{**vars(GATE), **changes})
-    assert named_heads.hold(engine, request, 9) == []
+def test_no_other_head_is_held(gate: bool, push: GradeRequest | None, grades: list[dict[str, Any]]) -> None:
+    engine = _engine(*grades, push=push)
+    assert named_heads.hold(engine, replace(GATE, gate=gate), LANE, 9) == []
     engine.client.hset.assert_not_called()
 
 

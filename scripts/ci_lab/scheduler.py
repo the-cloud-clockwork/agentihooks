@@ -1146,7 +1146,7 @@ class Scheduler:
                 actions.append(f"ignored {request.head}: a push that named no branch asks for no grade")
                 continue
             actions.append(self._hold(request, head.lane, DEV_REF if request.gate else head.ref, now_ms, limit))
-            actions.extend(named_heads.hold(self, request, now_ms))
+            actions.extend(named_heads.hold(self, request, head.lane, now_ms))
             head_order.taken(self.client, head.event, head.lane)
         self.ports.inbox.confirm()
         self._reconciled(reconciled, now_ms)
