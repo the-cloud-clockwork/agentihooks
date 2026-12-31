@@ -129,7 +129,7 @@ def _owned_run(command: list[str], env: dict[str, str]) -> subprocess.CompletedP
         return subprocess.CompletedProcess(command, code if stopped else 1, output.read(), errors.read())
 
 
-def run(module: str, *, cleanup: Callable[[Path, str], None] | None = None) -> bool:
+def run(module: str, *, cleanup: Callable[[Path, str], None] | None = None, owned: bool = False) -> bool:
     with TemporaryDirectory() as folder:
         env = {
             "HOME": folder,
@@ -143,7 +143,7 @@ def run(module: str, *, cleanup: Callable[[Path, str], None] | None = None) -> b
         reason = "proof runner ended"
         try:
             command = [str(tool_deps.command_python() or sys.executable), "-m", module, str(Path(folder, "profile"))]
-            if cleanup is None:
+            if cleanup is None and not owned:
                 done = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, timeout=SECONDS)
             else:
                 done = _owned_run(command, env)

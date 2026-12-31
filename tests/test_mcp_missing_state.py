@@ -76,11 +76,10 @@ def test_unknown_kernel_connection_rows_keep_the_server(table: str, monkeypatch:
 
 
 @pytest.mark.feature("mcp-missing-state")
-def test_the_registered_check_uses_the_owned_outer_runner(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_registered_check_uses_the_owned_outer_runner() -> None:
     from scripts.swarm import fresh_proof
 
     assert fresh_proof.CHECKS["mcp-missing-state"] is mcp_missing_state.read
-    with patch.object(mcp_missing_state, "_owned_run") as run:
-        run.return_value.returncode = 0
+    with patch.object(mcp_missing_state, "run", return_value=True) as run:
         assert mcp_missing_state.read()
-    assert "GH_CONFIG_DIR" in run.call_args.args[1]
+    run.assert_called_once_with(mcp_missing_state.__name__, owned=True)

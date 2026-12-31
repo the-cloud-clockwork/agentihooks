@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from scripts import tool_deps
-from scripts.feature_checks.mcp_template_resources import _owned_run, home
+from scripts.feature_checks.mcp_template_resources import home, run
 
 ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP = """
@@ -38,7 +38,7 @@ def serving(
     with TemporaryDirectory() if root is None else nullcontext(str(root)) as folder, socket.socket() as reservation:
         root = Path(folder)
         state = root / "state"
-        state.mkdir()
+        state.mkdir(parents=True)
         profile = home(root / "profile", "package:engineer")
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
@@ -103,20 +103,7 @@ def unmarked() -> bool:
 
 
 def read() -> bool:
-    with TemporaryDirectory() as folder:
-        env = {
-            "HOME": folder,
-            "PATH": os.defpath,
-            "GH_CONFIG_DIR": os.environ.get("GH_CONFIG_DIR", str(Path.home() / ".config" / "gh")),
-        }
-        command = [str(tool_deps.command_python() or sys.executable), "-m", __name__, folder]
-        try:
-            done = _owned_run(command, env)
-        except subprocess.TimeoutExpired:
-            return False
-        if done.returncode:
-            print(done.stderr.decode(errors="replace"), file=sys.stderr)
-        return done.returncode == 0
+    return run(__name__, owned=True)
 
 
 if __name__ == "__main__":
