@@ -57,3 +57,33 @@ def test_slow_saved_copies_hold_only_the_running_and_latest_writer_entries(
     warnings.warn("WRITER_COPY_MEMORY " + json.dumps(report, sort_keys=True), stacklevel=1)
     assert live <= 2, report
     assert retained < 3 * 1024 * 1024, report
+
+
+@pytest.mark.feature("ledger-writer-start-memory")
+def test_saved_copy_coalescing_preserves_purge_order_and_other_ledgers(tmp_path: Path) -> None:
+    copies = host_entries.Copies(tmp_path, "ordered-copy-replay")
+    begun, release = threading.Event(), threading.Event()
+
+    def blocked() -> None:
+        begun.set()
+        assert release.wait(10.0)
+
+    def entry(generation: int) -> Entry:
+        fragments = document({"_meta": {"rev": generation}, "chat": []})
+        return Entry(generation, None, fragments.value, fragments)
+
+    with host_entries.saved_behind(copies):
+        try:
+            copies.run(blocked)
+            assert begun.wait(10.0)
+            copies.run(copies.keep, "writer", entry(1), True)
+            copies.purge("writer")
+            copies.run(copies.keep, "writer", entry(3), True)
+            copies.run(copies.keep, "other", entry(20), True)
+            copies.run(copies.keep, "other", entry(19), False)
+        finally:
+            release.set()
+    writer = copies.adopt("writer", 3)
+    other = copies.adopt("other", 20)
+    assert writer is not None and writer.generation == 3
+    assert other is not None and other.generation == 20

@@ -5,6 +5,7 @@
   "behaviour": "A saved-copy startup replay names the warm writer's retained state, fragments, private writer and view objects, measures Python allocations and resident memory, and preserves every saved ledger's task and chat rows. A slow saved-copy writer retains only its running entry and latest pending entry for one ledger, and eventually saves the latest generation.",
   "seam": "warm_writer.load_saved over the real SQLite repository and saved host entries",
   "tests": [
+    "tests/swarm_ledger/test_writer_copy_memory.py::test_saved_copy_coalescing_preserves_purge_order_and_other_ledgers",
     "tests/swarm_ledger/test_writer_copy_memory.py::test_slow_saved_copies_hold_only_the_running_and_latest_writer_entries",
     "tests/swarm_ledger/test_writer_start_memory.py::test_saved_writer_memory_names_the_retained_roots"
   ]
