@@ -61,6 +61,8 @@
     "tests/context/test_compaction_gate.py::test_a_command_hidden_behind_the_brief_does_not_open_the_gate",
     "tests/context/test_compaction_gate.py::test_a_compaction_whose_snapshot_failed_is_still_recorded_and_its_files_printed",
     "tests/context/test_compaction_gate.py::test_a_named_agent_whose_first_event_is_a_tool_call_keeps_one_pair",
-    "tests/context/test_compaction_handoff_pair.py::test_two_sessions_under_one_agent_name_keep_two_pairs"
+    "tests/context/test_compaction_handoff_pair.py::test_two_sessions_under_one_agent_name_keep_two_pairs",
+    "tests/context/test_compaction_gate.py::test_the_brief_of_the_named_session_opens_its_gate_and_no_other_program_does",
+    "tests/context/test_compaction_gate.py::test_many_compactions_do_not_push_the_instruction_files_out_of_the_brief"
   ]
 }

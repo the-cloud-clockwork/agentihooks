@@ -149,6 +149,37 @@ def test_a_command_hidden_behind_the_brief_does_not_open_the_gate(tmp_path: Path
 
 
 @pytest.mark.feature("compaction-handoff")
+def test_the_brief_of_the_named_session_opens_its_gate_and_no_other_program_does(tmp_path: Path) -> None:
+    compacted(tmp_path)
+    for command in (
+        "./agentihooks compaction brief",
+        "agentihooks compaction brief --session 9f8e7d6c-0000-4000-8000-000000000002",
+        f"agentihooks compaction brief --session {SESSION} --more",
+    ):
+        assert compaction_gate.check("Bash", {"command": command}, SESSION)
+    assert compaction_gate.check("Bash", PUSH, SESSION)
+    named = {"command": f"/home/me/.local/bin/agentihooks compaction brief --session {SESSION}"}
+    assert compaction_gate.check("Bash", named, SESSION) is None
+    assert compaction_gate.check("Bash", PUSH, SESSION) is None
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_many_compactions_do_not_push_the_instruction_files_out_of_the_brief(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock(monkeypatch, "2026-12-31T10:00:00")
+    loaded(tmp_path / "sub" / "CLAUDE.md", "nested_traversal")
+    clock(monkeypatch, "2026-12-31T11:00:00")
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    for _ in range(300):
+        compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+    told = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
+    assert told is not None and "words of sub/CLAUDE.md" in told
+    assert told.count('"trigger": "auto"') == compaction_gate.SHOWN_COMPACTIONS
+    assert '"compactions": 300' in told
+
+
+@pytest.mark.feature("compaction-handoff")
 def test_a_compaction_whose_snapshot_failed_is_still_recorded_and_its_files_printed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
