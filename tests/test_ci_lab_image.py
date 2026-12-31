@@ -167,9 +167,9 @@ def test_the_smoke_runs_the_self_test_and_the_image_checks_with_no_network(tmp_p
 
 
 @pytest.mark.feature("lab-worker-image-holds-bytecode")
-def test_the_last_install_compiles_every_package_a_read_only_worker_could_not() -> None:
+def test_the_whole_environment_is_compiled_after_its_last_install() -> None:
     (install,) = _runs_as("runner")
-    assert "--compile-bytecode" in install.split("uv pip install")[-1]
+    assert "python -m compileall -q -j 0 /opt/agentihooks-venv/lib;" in install.split("uv pip install")[-1]
 
 
 @pytest.mark.feature("lab-worker-image-holds-bytecode")

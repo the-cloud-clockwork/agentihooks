@@ -9,7 +9,7 @@ every line of a check to lab/grades/<run>/checks/<check>.txt, which the summary 
 import json
 import re
 from collections.abc import Sequence
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from hooks.secrets import redact
 from scripts.ci_lab.checks import UnitReport
@@ -146,10 +146,10 @@ def _clean(value: object, before: str = "") -> object:
     """Return a JSON value with each string redacted by itself, and hidden whole when the keys in `before` make it a
     secret."""
     if isinstance(value, dict):
-        named = [(redact(key, mode="strict"), item) for key, item in value.items()]
+        named = [(redact(key, mode="strict"), item) for key, item in cast(dict[str, object], value).items()]
         return {key: _clean(item, f'{before}{{"{key}": ') for key, item in named}
     if isinstance(value, list):
-        return [_clean(item, before) for item in value]
+        return [_clean(item, before) for item in cast(list[object], value)]
     if not isinstance(value, str):
         return value
     own = redact(value, mode="strict")
