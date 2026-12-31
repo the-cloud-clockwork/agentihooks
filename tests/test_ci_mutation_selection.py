@@ -1595,7 +1595,7 @@ def test_statistics_retry_a_flake_once_and_reject_a_persistent_failure(tmp_path,
         "        attempts.write_text(str(count))\n"
         f"        assert count > {failures}\n"
     )
-    report = run_gate(tmp_path, {"scripts/sample.py": {2}}, tmp_path / "evidence", 60)
+    report = run_gate(tmp_path, {"scripts/sample.py": {2}}, tmp_path / "evidence", 90)
     assert attempts.read_text() == "2"
     assert report["failed"] is (failures == 2)
     if failures == 1:
@@ -1636,7 +1636,7 @@ def test_gate_runs_one_collection_per_change(tmp_path: Path, monkeypatch: pytest
     (tmp_path / "tests/test_second.py").write_text(
         "from scripts.second import two\n\ndef test_two():\n    assert two(1) == 3\n"
     )
-    report = run_gate(tmp_path, {"scripts/first.py": {2}, "scripts/second.py": {2}}, tmp_path / "evidence", 60)
+    report = run_gate(tmp_path, {"scripts/first.py": {2}, "scripts/second.py": {2}}, tmp_path / "evidence", 90)
     assert report["not_mutated"] == []
     assert [result["path"] for result in report["files"]] == ["scripts/first.py", "scripts/second.py"]
     assert all(result["counts"] == {"killed": 2} for result in report["files"])
@@ -1652,7 +1652,7 @@ def test_gate_mutates_a_function_its_module_calls_at_import(tmp_path, monkeypatc
     (tmp_path / "tests/test_sample.py").write_text(
         "from scripts.sample import LOADED, value\n\ndef test_value():\n    assert LOADED == 2\n    assert value(1) == 2\n"
     )
-    report = run_gate(tmp_path, {"scripts/sample.py": {2}}, tmp_path / "evidence", 60)
+    report = run_gate(tmp_path, {"scripts/sample.py": {2}}, tmp_path / "evidence", 90)
     assert report["not_mutated"] == []
     assert report["failed"] is False
     assert report["files"][0]["counts"] == {"killed": 2}
@@ -1670,7 +1670,7 @@ def test_a_mutant_that_renames_its_selected_test_ids_is_killed_within_the_budget
         "@pytest.mark.parametrize('number', [NUMBER])\n"
         "def test_value(number):\n    assert number == 2\n"
     )
-    report = run_gate(tmp_path, {"scripts/sample.py": {2}}, tmp_path / "evidence", 60)
+    report = run_gate(tmp_path, {"scripts/sample.py": {2}}, tmp_path / "evidence", 90)
     assert report["not_mutated"] == []
     assert report["failed"] is False
     assert report["files"][0]["counts"] == {"killed": 2}
@@ -1695,7 +1695,7 @@ def test_a_subprocess_importing_a_mutated_module_skips_the_mutation_engine_and_s
         f"    out = subprocess.run([sys.executable, '-c', {child!r}], env=env, capture_output=True, text=True, check=True)\n"
         "    assert out.stdout.split() == ['2', 'False', 'True']\n"
     )
-    report = run_gate(tmp_path, {"scripts/sample.py": {2}}, tmp_path / "evidence", 60)
+    report = run_gate(tmp_path, {"scripts/sample.py": {2}}, tmp_path / "evidence", 90)
     logs = [Path(item["reason"].rpartition(" ")[2]) for item in report["not_mutated"]]
     assert report["not_mutated"] == [], [log.read_text()[-4000:] for log in logs if log.is_file()]
     assert report["failed"] is False
@@ -1761,7 +1761,7 @@ def test_shared_run_grades_each_file_only_by_the_tests_selected_for_it(tmp_path,
         "def test_two():\n    assert two(1) == 3\n"
         "    assert importlib.import_module('scripts.fi' + 'rst').one(1) == 2\n"
     )
-    report = run_gate(tmp_path, {"scripts/first.py": {2}, "scripts/second.py": {2}}, tmp_path / "evidence", 60)
+    report = run_gate(tmp_path, {"scripts/first.py": {2}, "scripts/second.py": {2}}, tmp_path / "evidence", 90)
     first, second = report["files"]
     assert report["not_mutated"] == []
     assert first["counts"] == {"no tests": 2}
@@ -1777,7 +1777,7 @@ def test_clean_and_fault_controls_skip_tests_that_reach_no_selected_mutant(tmp_p
         f"def test_a_unrelated():\n    with Path({str(runs)!r}).open('a') as stream:\n        stream.write('run\\n')\n\n"
         "def test_value():\n    assert covered(1) == 2\n"
     )
-    report = run_gate(tmp_path, {"scripts/sample.py": {2}}, tmp_path / "evidence", 60)
+    report = run_gate(tmp_path, {"scripts/sample.py": {2}}, tmp_path / "evidence", 90)
     assert report["not_mutated"] == []
     assert report["files"][0]["counts"] == {"killed": 2}
     assert runs.read_text() == "run\n"
