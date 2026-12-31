@@ -1,0 +1,12 @@
+{
+  "id": "tests-only-imported-helper-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-close-skips-imported-test-helpers",
+  "behaviour": "A changed Python helper below tests with no test definitions closes through a selected importing test that passed in a green development run. A module holding tests still requires its own execution, and unreadable source, unrelated imports or unexecuted consumers cannot prove a helper.",
+  "seam": "scripts.swarm.fresh_proof.require",
+  "tests": [
+    "tests/swarm/test_imported_helper_proof.py::test_a_changed_helper_closes_when_an_importing_test_passed",
+    "tests/swarm/test_imported_helper_proof.py::test_a_module_holding_tests_still_needs_its_own_run",
+    "tests/swarm/test_imported_helper_proof.py::test_a_helper_needs_readable_source_and_a_selected_passing_importer"
+  ]
+}
