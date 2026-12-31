@@ -6,6 +6,11 @@ import struct
 from pathlib import Path
 
 
+ENDED_STATES = frozenset("ZX")
+KERNEL_THREAD = 0x00200000
+LISTINGS = 8
+
+
 def reply_peer(payload: bytes) -> tuple[int, int] | None:
     if len(payload) < 16:
         raise ValueError("short Unix socket diagnostic")
@@ -71,6 +76,57 @@ def descriptor_links(folder: Path) -> set[str]:
         return {Path(descriptor.path).readlink().as_posix() for descriptor in descriptors}
 
 
+def close_on_exec(server: Path, links: set[str]) -> bool:
+    for descriptor in (server / "fd").iterdir():
+        if descriptor.readlink().as_posix() in links:
+            report = (server / "fdinfo" / descriptor.name).read_text()
+            if not int(report.partition("flags:")[2].split()[0], 8) & os.O_CLOEXEC:
+                return False
+    return True
+
+
+def stat_fields(process: Path) -> list[str]:
+    return (process / "stat").read_text(errors="replace").rsplit(")", 1)[1].split()
+
+
+def users(process: Path) -> set[str]:
+    report = (process / "status").read_text(errors="replace")
+    [line] = [line for line in report.splitlines() if line.startswith("Uid:")]
+    found = line.split()[1:]
+    if len(found) != 4:
+        raise ValueError("incomplete process users")
+    return set(found)
+
+
+def cannot_hold(process: Path, server: Path, links: set[str]) -> bool:
+    try:
+        fields = stat_fields(process)
+        ended = fields[0] in ENDED_STATES and int(fields[17]) <= 1
+        if ended or int(fields[6]) & KERNEL_THREAD:
+            return True
+        older = int(fields[19]) < int(stat_fields(server)[19])
+        return older and not users(process) & users(server) and close_on_exec(server, links)
+    except (OSError, IndexError, ValueError):
+        return not process.exists()
+
+
+def held_elsewhere(server: Path, links: set[str]) -> bool | None:
+    seen = {server.name}
+    for _ in range(LISTINGS):
+        added = [entry for entry in server.parent.iterdir() if entry.name.isdecimal() and entry.name not in seen]
+        if not added:
+            return False
+        for process in added:
+            seen.add(process.name)
+            try:
+                if descriptor_links(process / "fd") & links:
+                    return True
+            except OSError:
+                if not cannot_hold(process, server, links):
+                    return None
+    return None
+
+
 def internal_sockets(pid: int, sockets: set[str], proc: Path) -> set[str] | None:
     peers = peer_inodes()
     if peers is None:
@@ -82,14 +138,12 @@ def internal_sockets(pid: int, sockets: set[str], proc: Path) -> set[str] | None
     }
     if not internal:
         return set()
-    links = {f"socket:[{inode}]" for inode in internal}
+    server = proc / str(pid)
     try:
-        for process in proc.iterdir():
-            if not process.name.isdecimal() or process.name == str(pid):
-                continue
-            if descriptor_links(process / "fd") & links:
-                return set()
-        current = {link[8:-1] for link in descriptor_links(proc / str(pid) / "fd") if link.startswith("socket:[")}
+        held = held_elsewhere(server, {f"socket:[{inode}]" for inode in internal})
+        if held is not False:
+            return set() if held else None
+        current = {link[8:-1] for link in descriptor_links(server / "fd") if link.startswith("socket:[")}
         return internal if current == sockets else None
     except OSError:
         return None
