@@ -25,7 +25,11 @@ def holds() -> bool:
     def kept(**fields: object) -> str:
         urgent = {"id": "urgent", "title": "urgent", "phase": "p", "state": "open", "lane": "eng", **fields}
         urgent["ordered"] = {"at": now_ms}
-        doc = {"overview": "", "tasks": [urgent], "phases": [{"id": "p", "title": "p", "depends_on": []}]}
+        doc: dict[str, Any] = {
+            "overview": "",
+            "tasks": [urgent],
+            "phases": [{"id": "p", "title": "p", "depends_on": []}],
+        }
         view = readiness.view_of(store.config(slug), doc, ())
         with patch.object(registry, "hives", return_value=hives):
             ranked = swarm_priority.handoffs(store, view, now_ms, focused=frozenset({"urgent"}))

@@ -176,9 +176,12 @@ def _label(candidate: dict[str, Any]) -> str:
 
 
 def note_refusal(store: Any, slug: str, task: str, hive: str, reason: str, now_ms: int) -> None:
-    """Keeps why the hub refused the task, when that task leads the kept ranking."""
-    ranked = _ranking(store, slug, now_ms)
-    if ranked and ranked[0]["task"] == task:
+    """Keeps why the hub refused the task, when the next free place is kept for that task."""
+    ranked = _ranking(store, slug, now_ms) or []
+    if all(row["task"] != task for row in ranked):
+        return
+    first = _first(store, slug, ranked, now_ms)
+    if first and first["task"] == task:
         row = {"task": task, "hive": hive, "reason": reason, "at": now_ms}
         store.redis.set(store.key(slug, REFUSAL), json.dumps(row), px=REFUSAL_MS)
 

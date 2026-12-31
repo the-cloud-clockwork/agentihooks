@@ -485,11 +485,13 @@ class Admission:
         return {**answer, **session_bands.ceiling_answer(os.environ)}
 
     def _keeper_noted(self, slug: str, request: dict[str, Any], answer: dict[str, Any]) -> dict[str, Any]:
-        """The held answer, its reason kept for the spawn stall finding when the task keeps the next free place."""
+        """The held answer, its reason kept for the spawn stall finding when the task keeps the next free place; an
+        admission still in progress is no refusal."""
         from scripts.swarm import swarm_priority
 
         reason = answer[hive_admission.HELD]
-        swarm_priority.note_refusal(self.store, slug, request["task"], request["hive"], reason, self.clock())
+        if reason not in (hive_admission.ADMITTING, BUSY, SWARM_BUSY):
+            swarm_priority.note_refusal(self.store, slug, request["task"], request["hive"], reason, self.clock())
         return answer
 
     def _admitted(self, slug: str, request: dict[str, Any], started: int, timer: _StepTimer) -> dict[str, Any] | None:

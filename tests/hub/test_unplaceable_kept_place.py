@@ -2,10 +2,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from scripts.hive import admission as hive_admission
 from scripts.hive import registry
+from scripts.hub import admission
 from scripts.swarm import readiness, swarm_priority
 from scripts.swarm.health import spawn_stall
 from tests.hub.test_admission import SLUG, ask, rig, task
+from tests.hub.test_admission_lane_cap import agent
 from tests.hub.test_handoff_ranking import ranker
 
 FEATURE = "unplaceable-task-keeps-no-place"
@@ -99,6 +102,36 @@ def test_a_refusal_of_another_task_is_not_taken_for_that_of_the_kept_one(
     ranker(rig).poll()
     assert rig.admitter.admit(SLUG, ask(task="next")) == KEPT
 
+    assert [swarm_priority.refusal(rig.store, SLUG, name, 0) for name in ("t1", "next")] == ["", ""]
+
+
+@pytest.mark.feature("unplaceable-task-keeps-no-place")
+def test_the_refusal_is_kept_for_the_task_behind_a_leader_whose_lane_is_full(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fleet(rig, monkeypatch)
+    for name in ("a", "b"):
+        agent(rig, "ci", name)
+    ranked = [{"task": name, "lane": lane, "at": 1, "focused": True} for name, lane in (("t2", "ci"), ("t1", "eng"))]
+    swarm_priority.publish(rig.store, SLUG, ranked, 7_000)
+    assert rig.admitter.admit(SLUG, ask(task="next")) == KEPT
+    monkeypatch.setattr(rig.admitter, "_account_hold", lambda *_: "no account has quota")
+
+    rig.admitter.admit(SLUG, ask())
+
+    assert swarm_priority.refusal(rig.store, SLUG, "t1", 0) == "hive-a: no account has quota"
+
+
+@pytest.mark.parametrize("busy", [hive_admission.ADMITTING, admission.BUSY, admission.SWARM_BUSY])
+@pytest.mark.feature("unplaceable-task-keeps-no-place")
+def test_an_admission_in_progress_is_no_refusal(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, busy: str
+) -> None:
+    fleet(rig, monkeypatch)
+    ranker(rig).poll()
+    monkeypatch.setattr(rig.admitter, "_account_hold", lambda *_: busy)
+
+    assert rig.admitter.admit(SLUG, ask()) == {"held": busy}
     assert swarm_priority.refusal(rig.store, SLUG, "t1", 0) == ""
 
 
