@@ -49,7 +49,7 @@ async def _told(root: Path) -> tuple[list[str], bool]:
         os.environ[doctrine.HOMES[0]] = str(home)
         bus.subscribe(partial(_note, heard, home.name))
         watch.LIBRARY.home(home)
-    _write(homes[0], aliases={})
+    _write(homes[0], sidecar={"instructions": "Read the rules."})
     await watch.refresh(server)
     asked = _write(root / "asked", **{THROWAWAY: True})
     watch.LIBRARY.home(asked)

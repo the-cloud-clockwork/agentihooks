@@ -73,6 +73,10 @@ class Changes(Middleware):
         for home in homes:
             self.dirty[home] = self.dirty.get(home, 0) + 1
 
+    def heard(self, client: str, homes: frozenset[Path]) -> None:
+        """Note that a client was told of these homes as they stand now, on the stream it listens to."""
+        self.seen.setdefault(client, {}).update({home: self.dirty.get(home, 0) for home in homes})
+
     async def on_request(
         self,
         context: MiddlewareContext[mt.Request[Any, Any]],
@@ -359,9 +363,10 @@ async def _watch_sources(mcp: FastMCP[Any]) -> None:
                             for layer in (*members.get(home, ()), *current.get(home, ()))
                         )
                     )
-                    await asyncio.to_thread(LIBRARY.refresh)
+                    changed = await asyncio.to_thread(LIBRARY.refresh, affected)
                     invalidate(mcp)
-                    await tell_changed(mcp, affected)
+                    if changed:
+                        await tell_changed(mcp, changed)
                 checked = time.monotonic()
                 members = current
                 if current_roots != roots:

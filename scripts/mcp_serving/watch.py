@@ -7,12 +7,14 @@ import logging
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
+from functools import partial
 from pathlib import Path
 from typing import Any, TypeVar
 
 import mcp.types as mt
 from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
+from mcp.server.context import ServerRequestContext
 from mcp.server.subscriptions import InMemorySubscriptionBus, ListenHandler, ServerEvent
 
 from hooks.mcp._library import LIBRARY, UNREADABLE, caller_home, named_homes
@@ -23,6 +25,8 @@ logger = logging.getLogger(__name__)
 SECONDS = 15.0
 INSTRUCTIONS_LIMIT = 2_000
 CHANGED: ContextVar[frozenset[Path] | None] = ContextVar("the homes a list change is about", default=None)
+Told = Callable[[frozenset[Path]], None]
+LISTENER: ContextVar[Told | None] = ContextVar("notes that the listening client was told of homes", default=None)
 Greeting = TypeVar("Greeting", mt.InitializeResult, mt.DiscoverResult)
 
 
@@ -30,25 +34,48 @@ class HomeBus(InMemorySubscriptionBus):
     """Hands the news of a changed home on to the sessions that name it, and any other news to every listener."""
 
     def subscribe(self, listener: Callable[[ServerEvent], None]) -> Callable[[], None]:
-        homes = named_homes()
+        homes, note = named_homes(), LISTENER.get()
 
         def told(event: ServerEvent) -> None:
             changed = CHANGED.get()
             if changed is None or homes & changed:
                 listener(event)
+                if note and changed:
+                    note(homes & changed)
 
         return super().subscribe(told)
 
 
+class HomeListen(ListenHandler):
+    """Knows which client listens for all three kinds, so that its next request does not tell it the same again."""
+
+    def __init__(self, bus: InMemorySubscriptionBus, heard: Callable[[str, frozenset[Path]], None]) -> None:
+        super().__init__(bus)
+        self._heard = heard
+
+    async def __call__(
+        self, ctx: ServerRequestContext[Any, Any], params: mt.SubscriptionsListenRequestParams
+    ) -> mt.SubscriptionsListenResult:
+        from scripts.mcp_serving.lifespan import calling_client
+
+        asked = params.notifications
+        if asked.tools_list_changed and asked.prompts_list_changed and asked.resources_list_changed:
+            LISTENER.set(partial(self._heard, await calling_client()))
+        return await super().__call__(ctx, params)
+
+
 def tell_by_home(mcp: FastMCP[Any]) -> None:
     """Serve the listening sessions of this server from a bus that knows their homes."""
+    from scripts.mcp_serving.lifespan import changes
     from scripts.mcp_serving.limits import HttpListCache
 
     server = mcp._mcp_server  # pyright: ignore[reportPrivateUsage]
     server.middleware.append(HttpListCache(cache_ttl=30))
     if server.subscriptions is not None:
         server.subscriptions = bus = HomeBus()
-        server.add_request_handler("subscriptions/listen", mt.SubscriptionsListenRequestParams, ListenHandler(bus))
+        server.add_request_handler(
+            "subscriptions/listen", mt.SubscriptionsListenRequestParams, HomeListen(bus, changes(mcp).heard)
+        )
 
 
 async def refresh(mcp: FastMCP[Any]) -> bool:
