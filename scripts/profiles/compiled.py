@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
+from hooks.config import manifesto_name
 from hooks.context import profile_chain, quarantine
-from hooks.doctrine import loader
+from hooks.doctrine import index, loader, slicer
 from hooks.doctrine.layers import Layer
 from hooks.doctrine.schema import Doctrine, RuleEntry, Section
-from scripts.doctrine.compile import MCP_POINTER, Compiled, compile
+from scripts.doctrine.compile import MCP_POINTER, Compiled, compile, fold
 from scripts.profiles import doctrine, sidecar, sources
 from scripts.targets._common import linked_profile_names
 
@@ -34,7 +35,7 @@ class Origin:
 
 
 def _path_rule(path: Path, known: Mapping[str, Section]) -> RuleEntry:
-    """A rule file that names paths, with the digest, tools and roles its doctrine entry gives it."""
+    """A rule file that names paths, with the digest, level, tools and roles its doctrine entry gives it."""
     text = path.read_text()
     body = quarantine.annotate(doctrine.front(text)[1], sources.source(path))
     name = next((name for name in (f"{PREFIX}{path.stem}", path.stem) if name in known), f"{PREFIX}{path.stem}")
@@ -46,7 +47,7 @@ def _path_rule(path: Path, known: Mapping[str, Section]) -> RuleEntry:
         entry.enforcements,
         {},
         name,
-        "trigger",
+        entry.level if isinstance(entry, RuleEntry) else "trigger",
         entry.roles,
         title=entry.title,
         text=body,
@@ -56,15 +57,42 @@ def _path_rule(path: Path, known: Mapping[str, Section]) -> RuleEntry:
     )
 
 
-def origins(layers: Sequence[Layer], rules: Mapping[str, Path]) -> list[Origin]:
-    """Each layer's doctrine with the roles its sections inherit across layers, then the rule files that name paths."""
+def _named(held: Doctrine, whole: Doctrine, excluded: Collection[str]) -> Doctrine:
+    """A doctrine without the manifestos the profile excludes and the sections that stand in one."""
+    if not excluded:
+        return held
+    gone = {
+        name
+        for name, document in whole.documents.items()
+        if document.path is not None
+        and document.path.parent.name == "manifestos"
+        and manifesto_name(document.path.name) in excluded
+    }
+
+    def stays(section: Section) -> bool:
+        stem, numbered, _ = section.id.partition("#")
+        left_out = bool(numbered) and manifesto_name(stem) in excluded
+        return not left_out and index.owner(section.id, whole.documents, section.document) not in gone
+
+    return replace(
+        held,
+        documents={name: document for name, document in held.documents.items() if name not in gone},
+        sections={name: section for name, section in held.sections.items() if stays(section)},
+        rules={name: rule for name, rule in held.rules.items() if stays(rule)},
+    )
+
+
+def origins(layers: Sequence[Layer], rules: Mapping[str, Path], excluded: Collection[str] = ()) -> list[Origin]:
+    """Each layer's doctrine with the roles its sections inherit across layers, then the rule files that name paths.
+    A manifesto whose name is *excluded* is left out with its sections."""
     whole = loader.load(layers)
     found: list[Origin] = []
     for layer in layers:
         own = loader.load([layer])
         merged = replace(own, sections={key: whole.sections[key] for key in own.sections})
-        found.append(Origin(layer.root / sidecar.NAME, merged))
-    known = {**whole.sections, **whole.rules}
+        found.append(Origin(layer.root / sidecar.NAME, _named(merged, whole, excluded)))
+    entries = [*whole.sections.values(), *whole.rules.values()]
+    known = {entry.id: entry for entry in fold(((entry.layer_rank, 0), entry) for entry in entries)}
     files = [_path_rule(path, known) for path in rules.values() if doctrine.path_rule(path.read_text())]
     return [*found, Origin(Path(), Doctrine(rules={rule.id: rule for rule in files}))]
 
@@ -75,7 +103,8 @@ def rows(found: Sequence[Origin]) -> list[sources.Named]:
     for origin in found:
         held = origin.doctrine
         for entry in held.kernel.values():
-            named[entry.id] = sources.Named(entry.id, origin.file, entry.text)
+            file = origin.file if entry.text else entry.path or origin.file
+            named[entry.id] = sources.Named(entry.id, file, slicer.kernel_text(entry))
         for item in (*held.sections.values(), *held.rules.values()):
             named[item.id] = sources.Named(item.id, item.path or origin.file, item.digest or item.title)
     return list(named.values())
@@ -129,7 +158,8 @@ def record(plan: doctrine.Plan, compiled: Compiled) -> doctrine.Plan:
     opening = compiled.instructions_files.get(OPENING, "")
     sidecars = replace(plan.sidecars, instructions=opening) if plan.sidecars else None
     load = {name: doctrine.measure(part) for name, part in parts}
-    return replace(plan, placed=placed, load=load, sidecars=sidecars)
+    aliases = {**{name: [stem] for name, stem in compiled.manifestos.items()}, **plan.aliases}
+    return replace(plan, placed=placed, load=load, sidecars=sidecars, aliases=aliases)
 
 
 def write(home: Path, compiled: Compiled, live: Callable[[str], str]) -> None:

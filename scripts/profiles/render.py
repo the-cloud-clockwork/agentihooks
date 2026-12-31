@@ -247,7 +247,9 @@ def _overlays(dirs: list[tuple[str, Path]]) -> list[str]:
 
 def _origins(bundle: Path | None, dirs: list[tuple[str, Path]]) -> list[compiled.Origin]:
     roots = [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *_roots(bundle, dirs)]
-    return compiled.origins([Layer(str(root), root) for root in roots], _features("rules", _is_doc, bundle, dirs))
+    excluded = [name for name, taken in manifestos.choice(dirs).items() if not taken]
+    layers = [Layer(str(root), root) for root in roots]
+    return compiled.origins(layers, _features("rules", _is_doc, bundle, dirs), excluded)
 
 
 def _disclosed(dirs: list[tuple[str, Path]], on: bool = False) -> doctrine.Disclosure | None:

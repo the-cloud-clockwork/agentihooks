@@ -325,9 +325,21 @@ def _citations(layers: Sequence[Layer], held: Catalogue) -> Iterator[Finding]:
                 yield Finding("citation", f"{layer.name}/CLAUDE.md", f"the profile {layer.name} {fault}")
 
 
+def _floors(doctrine: Doctrine) -> tuple[list[str], list[Finding]]:
+    """The text of each kernel entry, and the entries whose file no longer holds it."""
+    texts: list[str] = []
+    findings: list[Finding] = []
+    for key, entry in doctrine.kernel.items():
+        try:
+            texts.append(slicer.kernel_text(entry))
+        except DoctrineError as exc:
+            findings.append(Finding("heading", key, str(exc)))
+    return texts, findings
+
+
 def _compile(doctrine: Doctrine, held: Catalogue) -> Compiled:
     """What the sidecars alone put into each output, for layers no home was rendered from."""
-    outputs = {"kernel": [entry.text for entry in doctrine.kernel.values()]}
+    outputs = {"kernel": _floors(doctrine)[0]}
     requests: dict[str, str] = {}
     for key, section in _entries(doctrine).items():
         told = section.text or section.digest
@@ -350,6 +362,7 @@ def check(doctrine: Doctrine, layers: Sequence[Layer], compiled: Compiled | None
     front = _front(doctrine, layers)
     return [
         *findings,
+        *_floors(doctrine)[1],
         *_coverage(doctrine, held, layers),
         *_triggers(doctrine, held),
         *_enforcements(doctrine, layers, held),

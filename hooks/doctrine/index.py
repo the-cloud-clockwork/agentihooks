@@ -1,12 +1,20 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+import re
+from collections.abc import Iterable, Mapping, Sequence
 from urllib.parse import quote
 
 from hooks.context.injection_budget import units
-from hooks.doctrine.schema import DoctrineError, Section
+from hooks.doctrine.schema import DoctrineError, Document, Section
 
 LIMIT = 2_500
+DOTTED_RULE = "rule."
+RULE = "rule/"
+MARK = "…"
+NUMBER = re.compile(r"\d+(?:\.\d+)*")
+NUMBERED = re.compile(r"(.+?)\.(\d+(?:\.\d+)*)")
+WHEN = {"trigger": "before its tool or file", "request": "on request", "role": "told below", "always": "told above"}
+GROUPS = {"rule": "Rules", "shared": "Shared directives", "profile": "Profiles", "skill": "Skills"}
 
 
 def address(identifier: str) -> str:
@@ -26,25 +34,77 @@ def served(group: str, document: str) -> tuple[str, str]:
     return f"{prefix}.{number}", f"doctrine://{quote(f'{prefix}/{number}', safe='/')}"
 
 
-def _when(section: Section) -> str:
-    if section.level == "role":
-        return f"role {', '.join(section.roles)}" if section.roles else "role"
-    if section.level == "request":
-        return "on request"
-    conditions = list(section.triggers)
-    conditions.extend(f"path {pattern}" for pattern in section.paths)
-    conditions.extend(f"content {pattern}" for pattern in section.content)
-    return "; ".join(conditions) or "before tool use"
+def canonical(identifier: str) -> str:
+    """The one id of a rule, whether a layer writes it ``rule/x`` or ``rule.x``."""
+    return RULE + identifier.removeprefix(DOTTED_RULE) if identifier.startswith(DOTTED_RULE) else identifier
 
 
-def build(sections: Sequence[Section]) -> str:
-    rows = [
-        f"{item.id} — {' '.join((item.title or item.heading or item.id).split())} — "
-        f"{' '.join(_when(item).split())} → {address(item.id)}"
-        for item in sections
-        if item.level in ("role", "trigger", "request")
+def owner(identifier: str, documents: Iterable[str], declared: str = "") -> str:
+    """The declared document a section id belongs to, the longest name first; "" when none holds it."""
+    named = (name for name in documents if identifier.startswith(f"{name}."))
+    return declared or max(named, key=len, default="")
+
+
+def split(section: Section, documents: Iterable[str] = ()) -> tuple[str, str]:
+    """The document a section stands in and its name there, as the server's address joins them; no name for a
+    document that stands alone."""
+    identifier = canonical(section.id)
+    group, numbered, number = identifier.partition("#")
+    if numbered:
+        return short_name(group), number
+    group, grouped, name = identifier.partition("/")
+    if grouped:
+        return group, name
+    held = owner(identifier, documents, section.document)
+    if held and identifier.startswith(f"{held}."):
+        return held, identifier.removeprefix(f"{held}.")
+    found = NUMBERED.fullmatch(identifier)
+    return (found[1], found[2]) if found else (identifier, "")
+
+
+def conditions(tools: Iterable[str], paths: Iterable[str], content: Iterable[str]) -> str:
+    """The exact tools, paths and content a section is told before."""
+    return "; ".join([*tools, *(f"path {glob}" for glob in paths), *(f"content {pattern}" for pattern in content)])
+
+
+def _title(document: str, section: Section, titles: Mapping[str, str]) -> str:
+    stem, numbered, _ = section.id.partition("#")
+    words = stem.replace("-", " ").split() if numbered else ()
+    named = " ".join(word if len(word) < 3 else word.capitalize() for word in words)
+    return " ".join((titles.get(document) or GROUPS.get(document) or named or document).split())
+
+
+def _place(name: str) -> tuple[bool, tuple[int, ...], str]:
+    numbers = tuple(map(int, name.split("."))) if NUMBER.fullmatch(name) else ()
+    return bool(numbers), numbers, name
+
+
+def _row(document: str, title: str, held: Mapping[str, Section]) -> str:
+    moments = [
+        f"{when}: {' '.join(sorted(names, key=_place))}"
+        for level, when in WHEN.items()
+        if (names := [name for name, section in held.items() if section.level == level])
     ]
-    text = "\n".join(rows)
+    return f"{document} — {title} — {'; '.join(moments)} → {address(document)}/{MARK}"
+
+
+def build(sections: Sequence[Section], documents: Mapping[str, Document] | None = None) -> str:
+    """One row for each document: its id, title, the moment each of its sections is told and the address, where a
+    section's name takes the place of the mark."""
+    declared = documents or {}
+    titles = {name: document.title for name, document in declared.items()}
+    rows: dict[str, dict[str, Section]] = {}
+    for item in sections:
+        document, name = split(item, declared)
+        rows.setdefault(document, {})[name] = item
+    lines: list[str] = []
+    for document, held in rows.items():
+        if alone := held.pop("", None):
+            title = " ".join((alone.title or alone.heading or document).split())
+            lines.append(f"{document} — {title} — {WHEN[alone.level]} → {address(document)}")
+        if held:
+            lines.append(_row(document, _title(document, next(iter(held.values())), titles), held))
+    text = "\n".join(lines)
     if (actual := units(text)) > LIMIT:
         raise DoctrineError(f"index budget exceeded: {actual} > {LIMIT}; curate titles and conditions")
     return text
