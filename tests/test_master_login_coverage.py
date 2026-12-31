@@ -3,6 +3,7 @@ import os
 import socket
 import time
 from collections.abc import Iterator, Mapping
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -128,6 +129,7 @@ def test_a_failed_automatic_renewal_keeps_only_its_safe_reason(
 
     monkeypatch.setattr(login_clock_holders, "snapshot", lambda: login_clock_holders.Snapshot({}, {}, ()))
     monkeypatch.setattr(login_clock_state, "_shared", lambda number, change=None: None)
+    monkeypatch.setattr(login_clock_state, "alone", nullcontext)
     slot()
     (login.root(1) / login.OWNER).unlink()
     monkeypatch.setattr(master_login_browser, "held", lambda account, environ: True)

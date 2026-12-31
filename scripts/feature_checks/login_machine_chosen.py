@@ -28,8 +28,8 @@ def _machine(root: Path) -> dict[str, str]:
     cache = {"Default": {"user_name": EMAIL, "name": "Probe"}}
     (chrome / "Local State").write_text(json.dumps({"profile": {"info_cache": cache}}))
     (profile / ".claude").mkdir(parents=True)
-    servers = {"mcpServers": {SERVER: {"command": COMMAND, "args": []}}}
-    (profile / ".claude" / ".mcp.json").write_text(json.dumps(servers))
+    entry: dict[str, object] = {"command": COMMAND, "args": []}
+    (profile / ".claude" / ".mcp.json").write_text(json.dumps({"mcpServers": {SERVER: entry}}))
     (profile / "login-browsers.json").write_text(json.dumps({EMAIL: SERVER}))
     programs.mkdir()
     for name in ("google-chrome", COMMAND):
