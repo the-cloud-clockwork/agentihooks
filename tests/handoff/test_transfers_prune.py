@@ -120,6 +120,35 @@ def test_rank_pages_bound_reads_and_deletions_and_finish_the_sweep(
 
 
 @pytest.mark.feature("swarm-handoff-transfer-prune")
+def test_default_prune_batch_fits_record_limit_with_distinct_task_and_seat_indexes(store: RedisStore) -> None:
+    ended = {f"ended-{index:04}" for index in range(503)}
+    for index, name in enumerate(sorted(ended)):
+        put(store, name, task=f"task-{index}", at=index + 1)
+    put(store, "pending", "pending", at=0)
+    put(store, "recent", stamp=NOW, at=0)
+    put(store, "predecessor", predecessor="current", at=0)
+    put(store, "successor", successor="current", at=0)
+    put(store, "restored", at=0)
+    store.put_agent("sw", AgentRecord("current", "eng", "task", seat="current@sw"))
+    store.put_restored("sw", [{"transfer": "restored"}])
+    retained = {"pending", "recent", "predecessor", "successor", "restored"}
+    for _ in range((len(ended) + len(retained)) // transfers.PRUNE_BATCH + 2):
+        before = ids(store)
+        actions = transfers.prune(store, "sw", NOW)
+        after = ids(store)
+        removed = before - after
+        assert retained <= after
+        assert removed <= ended
+        assert len(removed) <= transfers.PRUNE_BATCH
+        assert actions == ([f"removed {len(removed)} handoff transfers"] if removed else [])
+        if after == retained:
+            break
+    assert ids(store) == retained
+    assert set(store.redis.zrange(transfers._index(store, "sw", "at"), 0, -1)) == retained
+    assert store.redis.smembers(transfers._index(store, "sw", "seats")) == {f"{name}@sw" for name in retained}
+
+
+@pytest.mark.feature("swarm-handoff-transfer-prune")
 def test_prune_cleans_indexes_and_keeps_indexed_readers_consistent(store: RedisStore) -> None:
     put(store, "ended", "absent", successor="gone", seat="shared@sw", at=1)
     put(store, "kept", "pending", seat="shared@sw", at=2)

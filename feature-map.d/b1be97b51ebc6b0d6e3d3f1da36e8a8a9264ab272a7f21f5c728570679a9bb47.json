@@ -9,6 +9,7 @@
     "tests/handoff/test_transfers_prune.py::test_rank_pages_bound_reads_and_deletions_and_finish_the_sweep",
     "tests/handoff/test_transfers_prune.py::test_prune_cleans_indexes_and_keeps_indexed_readers_consistent",
     "tests/handoff/test_transfers_prune.py::test_a_concurrent_transfer_change_defers_the_prune",
-    "tests/handoff/test_transfers_prune.py::test_wrapper_observes_then_prunes_and_returns_the_removal"
+    "tests/handoff/test_transfers_prune.py::test_wrapper_observes_then_prunes_and_returns_the_removal",
+    "tests/handoff/test_transfers_prune.py::test_default_prune_batch_fits_record_limit_with_distinct_task_and_seat_indexes"
   ]
 }
