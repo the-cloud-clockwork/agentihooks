@@ -11,6 +11,7 @@
     "tests/test_deps_preflight.py::test_required_missing_system_result_is_cached_but_ensure_still_fails",
     "tests/test_deps_preflight.py::test_dependency_check_records_the_observed_failure_without_child_output",
     "tests/test_deps_preflight.py::test_hive_dependency_cache_fresh_check_uses_only_isolated_state",
+    "tests/test_deps_preflight.py::test_hive_dependency_cache_fresh_check_rejects_repeated_full_checks",
     "tests/test_deps_cache_journal.py::test_full_run_records_why_a_saved_result_was_not_reused",
     "tests/test_deps_cache_journal.py::test_fresh_results_record_reuse_without_running_checks",
     "tests/test_deps_cache_journal.py::test_exit_one_can_satisfy_an_absent_dependency",

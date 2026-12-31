@@ -862,3 +862,12 @@ def test_hive_dependency_cache_fresh_check_uses_only_isolated_state() -> None:
     from scripts.feature_checks import hive_deps_check_reuse
 
     assert hive_deps_check_reuse.holds()
+
+
+@pytest.mark.feature("hive-deps-check-reuse")
+def test_hive_dependency_cache_fresh_check_rejects_repeated_full_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import hive_deps_check_reuse
+
+    monkeypatch.setattr(deps_preflight, "stamp_fresh", lambda *paths: False)
+
+    assert not hive_deps_check_reuse.holds()
