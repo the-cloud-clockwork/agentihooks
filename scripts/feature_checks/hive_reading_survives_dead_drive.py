@@ -4,24 +4,24 @@ import io
 import json
 import os
 import shutil
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 from scripts.hive import admission, headroom
 
 
 @contextmanager
-def windows_reads() -> Iterator[list[str]]:
+def windows_reads() -> Generator[list[str]]:
     attempted: list[str] = []
 
     def guarded(original: Callable[..., Any]) -> Callable[..., Any]:
         def call(path: Any, *args: Any, **kwargs: Any) -> Any:
             if isinstance(path, (str, bytes, os.PathLike)):
-                name = os.fsdecode(path)
+                name = os.fsdecode(cast(str | bytes | os.PathLike[str] | os.PathLike[bytes], path))
                 if name == "/mnt/c" or name.startswith("/mnt/c/"):
                     attempted.append(name)
                     raise OSError(errno.EIO, "Windows access forbidden", name)
@@ -31,7 +31,7 @@ def windows_reads() -> Iterator[list[str]]:
 
     with ExitStack() as stack:
         for owner, names in (
-            (os, ("stat", "lstat", "statvfs", "open", "scandir")),
+            (os, ("stat", "lstat", "statvfs", "open", "scandir", "access", "listdir", "readlink")),
             (builtins, ("open",)),
             (io, ("open",)),
             (shutil, ("disk_usage",)),

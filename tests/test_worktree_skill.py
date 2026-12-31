@@ -815,17 +815,30 @@ class Limits(WtBase):
 
 
 class TestLinuxDisk(WtBase):
+    def _disk_guard(self) -> Path:
+        root = Path(self.tmp)
+        attempts = root / "windows-attempts"
+        shell_env = root / "guard.bash"
+        shell_env.write_text(
+            "deny_windows() {\n"
+            '  local name value current="$1"\n'
+            '  case "${current}" in *"/mnt/c"*) printf "%s\\n" "${current}" >> "${WINDOWS_ATTEMPTS}"; exit 91;; esac\n'
+            "  while IFS= read -r name; do\n"
+            '    value="${!name-}"\n'
+            '    case "${value}" in /mnt/c|/mnt/c/*) printf "%s\\n" "${value}" >> "${WINDOWS_ATTEMPTS}"; exit 91;; esac\n'
+            "  done < <(compgen -v)\n"
+            "}\n"
+            "set -T\n"
+            "trap 'deny_windows \"$BASH_COMMAND\"' DEBUG\n"
+        )
+        self.env.update({"BASH_ENV": str(shell_env), "WINDOWS_ATTEMPTS": str(attempts)})
+        return attempts
+
     @pytest.mark.feature("hive-reading-survives-dead-drive")
     def test_new_never_accesses_windows_and_keeps_the_linux_disk_floor(self) -> None:
         root = Path(self.tmp)
-        attempts = root / "windows-attempts"
+        attempts = self._disk_guard()
         probes = root / "disk-probes"
-        shell_env = root / "guard.bash"
-        shell_env.write_text(
-            "set -T\n"
-            'trap \'case "${target:-}" in /mnt/c|/mnt/c/*) printf "%s\\n" "$target" >> "$WINDOWS_ATTEMPTS"; exit 91;; esac; '
-            'case "${probe:-}" in /mnt/c|/mnt/c/*) printf "%s\\n" "$probe" >> "$WINDOWS_ATTEMPTS"; exit 91;; esac\' DEBUG\n'
-        )
         df = self.bin / "df"
         df.unlink()
         df.write_text(
@@ -834,14 +847,7 @@ class TestLinuxDisk(WtBase):
             "printf 'Filesystem 1024-blocks Used Available Capacity Mounted\\nlinux 999999999 0 %s 0 /\\n' \"$LINUX_FREE_KB\"\n"
         )
         df.chmod(0o755)
-        self.env.update(
-            {
-                "BASH_ENV": str(shell_env),
-                "WINDOWS_ATTEMPTS": str(attempts),
-                "DISK_PROBES": str(probes),
-                "WT_MIN_FREE_GB": "50",
-            }
-        )
+        self.env.update({"DISK_PROBES": str(probes), "WT_MIN_FREE_GB": "50"})
         for name, free, admitted in (("ample", 100, True), ("scarce", 1, False)):
             with self.subTest(free=free):
                 self.env["LINUX_FREE_KB"] = str(free * 1048576)
@@ -852,6 +858,29 @@ class TestLinuxDisk(WtBase):
                     self.assertIn("below the 50 GB floor", result.stderr)
                     self.assertFalse((self.worktree_root / "primary" / name).exists())
         self.assertNotIn("/mnt/c", probes.read_text())
+
+    @pytest.mark.feature("hive-reading-survives-dead-drive")
+    def test_windows_detector_rejects_literal_and_renamed_variable_probes(self) -> None:
+        attempts = self._disk_guard()
+        for index, plant in enumerate(
+            (
+                "[[ -d /mnt/c/Windows ]] || true",
+                'local renamed="/mnt/c"; [[ -d "${renamed}/Windows" ]] || true',
+            )
+        ):
+            with self.subTest(plant=plant):
+                script = Path(self.tmp) / f"plant-{index}.sh"
+                script.write_text(WT.read_text().replace("free_gb() {\n", f"free_gb() {{\n  {plant}\n", 1))
+                result = subprocess.run(
+                    [BASH, str(script), "new", f"plant-{index}", "--repo", str(self.primary)],
+                    cwd=self.primary,
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertTrue(attempts.exists(), result.stderr)
+                self.assertIn("/mnt/c", attempts.read_text())
+                self.assertFalse((self.worktree_root / "primary" / f"plant-{index}").exists())
 
 
 class Eviction(WtBase):
