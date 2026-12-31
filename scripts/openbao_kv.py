@@ -27,6 +27,11 @@ class OpenBaoError(RuntimeError):
     def conflict(self) -> bool:
         return self.status == 400 and "check-and-set" in self.message
 
+    @property
+    def version_gone(self) -> bool:
+        """The version list names a version the store holds no data of, as after a power cut."""
+        return self.status == 500 and "could not find version data" in self.message
+
 
 @dataclass(frozen=True)
 class OpenBao:
@@ -139,6 +144,36 @@ def create(bao: OpenBao, path: str, entries: Mapping[str, str]) -> bool:
             return False
         raise
     return True
+
+
+def surviving(bao: OpenBao, path: str) -> tuple[dict[str, str], int]:
+    """The data of the newest version before the current one that the store still holds, empty without one, and the
+    number of the current version. Only for a record whose older version may stand in for a newer one: never a login."""
+    reply = cast(dict[str, dict[str, object]], _call(bao, path, area="metadata"))
+    found = reply.get("data") or {}
+    current = int(cast(int, found.get("current_version") or 0))
+    for number in sorted(map(int, cast(dict[str, object], found.get("versions") or {})), reverse=True):
+        if number >= current:
+            continue
+        try:
+            data, version = read(bao, f"{path}?version={number}")
+        except OpenBaoError as exc:
+            if not exc.version_gone:
+                raise
+            continue
+        if version:
+            return data, current
+    return {}, current
+
+
+def revive(bao: OpenBao, path: str) -> None:
+    """Write the surviving version of a record as its newest one, unless another writer was first."""
+    data, current = surviving(bao, path)
+    try:
+        _call(bao, path, {"options": {"cas": current}, "data": data})
+    except OpenBaoError as exc:
+        if not exc.conflict:
+            raise
 
 
 def delete(bao: OpenBao, path: str) -> None:

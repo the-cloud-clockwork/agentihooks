@@ -350,7 +350,9 @@ login; `--master --list --slot N` prints all rows of slot N, also when the slot 
 
 A machine writes its rows to `history.json` beside the slot at the event. The keeper of a hive carries new rows into
 `secret/agentihooks/master-claude-login-history-N` at its next pass, within about a minute, and the list reads that
-record together with the rows of its own machine. With no OpenBao, or while it does not answer, the list shows this
+record together with the rows of its own machine. When the store lost the newest version of that record, after a power
+cut for example, the list reads the version before it and the next pass writes it again with every row the machine
+keeps. With no OpenBao, or while it does not answer, the list shows this
 machine only. Claude Code refreshes a login inside a session as well; that row appears when the machine next stores
 the login, so with no OpenBao there is no `refresh` row. `--remove N` keeps the history.
 
