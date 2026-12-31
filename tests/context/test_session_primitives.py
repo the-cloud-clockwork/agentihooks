@@ -57,8 +57,7 @@ def _homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK", "AGENTIHOOKS_QUICK_SEAT"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr("hooks.context.session_crons.jobs", lambda now=None: {})
-    monkeypatch.setattr("scripts.scheduler.Scheduler", lambda: object())
-    monkeypatch.setattr("scripts.scheduler.commands.entries", lambda _scheduler, _kind: [])
+    monkeypatch.setattr("scripts.scheduler.Scheduler", lambda: Held([]))
     monkeypatch.setattr("scripts.inbox.cli.identity", lambda _environ=None: SESSION)
     monkeypatch.setattr("hooks.context.inbox_delivery.connect", lambda _environ: Mail([]))
 
@@ -88,7 +87,16 @@ def called(tmp_path: Path, name: str, given: dict[str, Any], answer: object = No
     compaction_handoff.tool(event(tmp_path, tool_name=name, tool_input=given, tool_response=answer))
 
 
-def view(owner: str, kind: str = "cron", **more: Any) -> dict[str, Any]:
+class Held:
+    def __init__(self, entries: list[dict[str, Any]]) -> None:
+        self.entries, self.read = entries, 0
+
+    def records(self) -> list[dict[str, Any]]:
+        self.read += 1
+        return self.entries
+
+
+def entry(owner: str, kind: str = "cron", **more: Any) -> dict[str, Any]:
     return {
         "id": f"{kind}-{owner}",
         "kind": kind,
@@ -96,7 +104,10 @@ def view(owner: str, kind: str = "cron", **more: Any) -> dict[str, Any]:
         "owner": owner,
         "payload": "check the deploy",
         "due": 1798740000.0,
-        "targets": [{"kind": "inbox", "address": owner}],
+        "slots": [{"kind": "inbox", "address": owner, "id": "s1", "signal": None}],
+        "expression": "0 9 * * *",
+        "timezone": "UTC",
+        "delay": 600,
         **more,
     }
 
@@ -108,12 +119,17 @@ def test_the_snapshot_holds_the_session_crons_and_the_schedules_the_session_owns
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "antoncore-main")
     job = {"cron": "7 * * * *", "prompt": "hourly session check", "recurring": True, "at": time.time()}
     monkeypatch.setattr("hooks.context.session_crons.jobs", lambda now=None: {"45bc747a": job})
-    entries = {
-        "cron": [view(SESSION, expression="0 9 * * *", timezone="UTC"), view("another-session")],
-        "timer": [view("antoncore-main", "timer")],
-        "stopwatch": [view(SESSION, "stopwatch", limit=600)],
-    }
-    monkeypatch.setattr("scripts.scheduler.commands.entries", lambda _scheduler, kind: entries.get(kind, []))
+    held = Held(
+        [
+            entry(SESSION),
+            entry("another-session"),
+            entry("antoncore-main", "timer"),
+            entry(SESSION, "stopwatch"),
+            entry(SESSION, "timer", id="fired", state="done"),
+            entry(SESSION, "interval", id="internal"),
+        ]
+    )
+    monkeypatch.setattr("scripts.scheduler.Scheduler", lambda: held)
 
     schedules = written(tmp_path)["schedules"]
 
@@ -126,16 +142,14 @@ def test_the_snapshot_holds_the_session_crons_and_the_schedules_the_session_owns
     assert schedules[0]["cron"] == "7 * * * *" and schedules[0]["prompt"] == "hourly session check"
     assert schedules[1]["expression"] == "0 9 * * *" and schedules[1]["timezone"] == "UTC"
     assert schedules[1]["payload"] == "check the deploy" and schedules[1]["due"] == "2026-12-31T18:00:00+00:00"
+    assert schedules[3]["limit"] == 600 and held.read == 1
 
 
 @pytest.mark.feature("compaction-handoff")
 def test_a_workflow_schedule_is_named_as_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     target = {"kind": "workflow", "name": "nightly-report", "case": "", "project": "antoncore"}
-    scheduled = view(SESSION, expression="0 3 * * *", timezone="UTC", payload="workflow nightly-report")
-    scheduled["targets"] = [target]
-    monkeypatch.setattr(
-        "scripts.scheduler.commands.entries", lambda _scheduler, kind: [scheduled] if kind == "cron" else []
-    )
+    scheduled = entry(SESSION, expression="0 3 * * *", payload="workflow nightly-report", slots=[target])
+    monkeypatch.setattr("scripts.scheduler.Scheduler", lambda: Held([scheduled]))
 
     (row,) = written(tmp_path)["schedules"]
 
@@ -508,7 +522,7 @@ def test_the_hook_handlers_hand_tool_calls_untyped_prompts_and_the_end_to_the_pa
                     part.value for part in ast.walk(node.args[0]) if isinstance(part, ast.Constant)
                 )
 
-    assert "tool" in steps["on_post_tool_use"]
+    assert "tool" in steps["_scheduled_prompt"]
     assert "end" in steps["on_session_end"]
     assert {"order", "notice"} <= steps["_prompt_steps"]
 

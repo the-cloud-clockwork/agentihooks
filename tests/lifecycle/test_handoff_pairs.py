@@ -6,8 +6,11 @@ import pytest
 from hooks.lifecycle.handoff_pairs import sweep_pairs
 
 from hooks.lifecycle import run
+from hooks.lifecycle.lease import add_holder
 from hooks.lifecycle.liveness import Snapshot
-from hooks.lifecycle.model import Root
+from hooks.lifecycle.model import Holder, Root
+
+from .conftest import process
 
 pytestmark = pytest.mark.unit
 
@@ -63,6 +66,21 @@ def test_the_sweep_never_takes_the_pair_of_a_live_session(tmp_path: Path) -> Non
 
     assert sweep_pairs(snap(live=(SESSION,)), tmp_path / "state", roots(tmp_path), act=True) == []
     assert pair.is_dir() and state(tmp_path) == [True, True, True]
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_sweep_never_takes_the_pair_of_a_session_whose_process_holds_the_lease(tmp_path: Path) -> None:
+    pair = laid(tmp_path, age_days=30)
+    add_holder(pair.parent, "scratch", Holder(SESSION, 4242, 100, "boot-1"), time.time() - 30 * DAY)
+    add_holder(pair.parent, "scratch", Holder("9f9f9f9f-0000-4000-8000-000000000002", 4343, 100, "boot-1"), 0.0)
+    table = {4242: process(4242), 4343: process(4343)}
+    running = Snapshot("boot-1", 99999.0, time.time(), table, (), {})
+    ended = Snapshot("boot-1", 99999.0, time.time(), {4343: process(4343)}, (), {})
+
+    assert sweep_pairs(running, tmp_path / "state", roots(tmp_path), act=True) == []
+    assert pair.is_dir() and state(tmp_path) == [True, True, True]
+    assert len(sweep_pairs(ended, tmp_path / "state", roots(tmp_path), act=True)) == 1
+    assert not pair.exists()
 
 
 @pytest.mark.feature("compaction-handoff")
