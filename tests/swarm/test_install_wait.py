@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
@@ -174,3 +176,37 @@ def test_receipt_for_a_replaced_wait_never_resolves_the_replacement(monkeypatch:
     install_wait.publish(receipt(), [Path("/repo")])
     assert end(store) == []
     assert idle.wait(store.redis, "sw", NAME)["on"]["kind"] == "task"
+
+
+@pytest.mark.feature("install-ends-task-wait")
+def test_wait_command_registers_its_exact_declared_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import cli, install_wait
+
+    store, ledger = rig(monkeypatch)
+    monkeypatch.setattr(cli, "_me", lambda store, args: store.agents("sw")[0])
+    monkeypatch.setattr(cli, "now_ms", lambda: 1798678799000)
+    monkeypatch.setattr(install_wait, "contains", lambda repo, commit, revision: True)
+    args = SimpleNamespace(slug="sw", final=False, inbox=False, on=[["install", TARGET]], minutes=None, reason="")
+    cli.cmd_wait(store, args)
+    assert end(store) == []
+    install_wait.publish(receipt(), [Path("/repo")])
+    assert len(end(store)) == 1
+    assert ledger.comment_beside.call_count == 1
+
+
+@pytest.mark.feature("install-ends-task-wait")
+def test_commit_matching_uses_real_git_ancestry_without_fetching(tmp_path: Path) -> None:
+    from scripts.swarm import install_wait
+    from tests.lifecycle.test_reinstall import _commit, _origin_and_clone
+
+    _, clone = _origin_and_clone(tmp_path)
+    original = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=clone, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    _commit(clone, "second.txt", "second\n")
+    installed = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=clone, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    assert install_wait.contains(clone, original, installed)
+    assert not install_wait.contains(clone, installed, original)
+    assert not install_wait.contains(clone, "f" * 40, installed)
