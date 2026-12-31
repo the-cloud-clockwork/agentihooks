@@ -23,15 +23,18 @@ def ended() -> bool:
     did not measure, and leaves the task waiting for another commit as it was."""
     from hooks import config
     from hooks.lifecycle import reinstall
-    from scripts.inbox.store import InboxStore
+    from scripts.inbox.store import InboxStore, now_ms
     from scripts.swarm import fresh_proof, idle, naming, waits
-    from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, now_ms
+    from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
     store: Any = RedisStore(fresh_proof.memory_client())
     met, unmet = (naming.build("engineer", "999999", number) for number in (1, 2))
     tasks: dict[str, dict[str, Any]] = {
         name: {"id": name, "state": "claimed", "claimed_by": name, "claim_generation": 1} for name in (met, unmet)
     }
+
+    def read(_slug: str, task: str) -> dict[str, Any]:
+        return tasks[task]
 
     def write(_slug: str, task: str, fields: dict[str, Any], **_guards: Any) -> dict[str, Any]:
         tasks[task].update(fields)
@@ -43,14 +46,14 @@ def ended() -> bool:
     def end() -> None:
         waits.end_pass(store, SLUG, tasks, InboxStore(store.redis), Mock(), now_ms(), Mock())
 
-    ledger = Mock(**cast(Any, {"task.side_effect": lambda _slug, task: tasks[task], "update_task.side_effect": write}))
+    ledger = Mock(**cast(Any, {"task.side_effect": read, "update_task.side_effect": write}))
     with TemporaryDirectory() as folder:
         checkout = Path(folder, "checkout")
         commit = _checkout(checkout)
         store.create(SwarmConfig(SLUG, REPO, 2, 0))
         for name, target in ((met, commit), (unmet, ABSENT)):
             at = now_ms()
-            store.put_agent(SLUG, AgentRecord(name, "eng", name, seat=f"{name}-seat"))
+            store.put_agent(SLUG, AgentRecord(name, "eng", name))
             wait = waits.on("install", f"{REPO}/commit/{target}", task=name)
             waits.declare_wait(store.redis, SLUG, name, at + 3_600_000, "", at, on=wait)
         end()
@@ -67,7 +70,7 @@ def ended() -> bool:
             reinstall.run_sweep(sys.executable, checkout, [checkout], "")
         end()
         written = tasks[met].get("proof", {}).get("output", "")
-        receipt = json.loads(written.removeprefix(TITLE)) if written.startswith(TITLE) else {}
+        receipt: dict[str, Any] = json.loads(written.removeprefix(TITLE)) if written.startswith(TITLE) else {}
         return (
             waiting
             and not held(met)
