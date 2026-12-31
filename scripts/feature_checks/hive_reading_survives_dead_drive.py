@@ -41,7 +41,7 @@ def reading(failure: str) -> dict[str, Any] | None:
         sessions = {"claude": [""] * 8, "codex": [""] * 6}
         store = MagicMock()
         with (
-            patch.dict(os.environ, {"WORKTREE_ROOT": str(home), "WT_MIN_FREE_GB": "50"}),
+            patch.dict(os.environ, {"WORKTREE_ROOT": str(home), "WT_MIN_FREE_GB": "50", "AGENTIHOOKS_HIVE_AGENT_CPU": "1"}),
             patch.object(headroom, "WINDOWS", windows),
             patch.object(Path, "stat", stat),
             patch.object(headroom.shutil, "disk_usage", disk_usage),
@@ -71,7 +71,7 @@ def holds() -> bool:
             or measured.get("sessions") != {"claude": [""] * 8, "codex": [""] * 6}
             or measured.get("disk_free_gb") != 100
             or not measured["optional_disk_named"]
-            or admission.front_door_room(measured).count <= 0
+            or admission.front_door_room(measured).room <= 0
         ):
             return False
         if admission.front_door_room({**measured, "load5": 1000, "used_cpus": 1000}).reason != admission.CPU:
