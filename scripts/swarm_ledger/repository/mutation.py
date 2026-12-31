@@ -61,7 +61,11 @@ def run(
         else:
             rejected.append(op["id"])
         doc.setdefault("alerts", [])
-        alerting: list[str] = [text for text in ctx.refused[start:] if not ledger_alerts.settling_refusal(text)]
+        alerting: list[str] = [
+            text
+            for text in ctx.refused[start:]
+            if not ledger_alerts.settling_refusal(text) and not ledger_alerts.awaits_build(text)
+        ]
         for text in alerting:
             warning = (ledger_alerts.SYNC, text, ledger_alerts.writer(op, ctx), ledger_alerts.item(op))
             raised.append(warning)

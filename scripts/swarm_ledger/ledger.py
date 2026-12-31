@@ -1433,7 +1433,9 @@ def main() -> None:
     if text := refusal(args.name, Who.from_env()):
         sys.exit(f"agentihooks ledger: {text}")
     args.name = writer_client.resolved(args.name) if args.name else args.name
-    if not args.slug or not (args.name or args.command in ("url", "show", "tree", "hierarchy", "get", "tasks")):
+    local = args.command == "fresh-checks" and not args.served
+    reads = args.command in ("url", "show", "tree", "hierarchy", "get", "tasks")
+    if not local and not (args.slug and (args.name or reads)):
         sys.exit("--slug and --as are required")
     handler = vars(args).get("handler") or globals()[f"cmd_{args.command.replace('-', '_')}"]
     handler(args)
