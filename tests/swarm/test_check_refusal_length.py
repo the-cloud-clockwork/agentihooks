@@ -98,7 +98,7 @@ def test_the_session_check_fails_when_the_list_or_the_alert_returns(monkeypatch:
 
     assert short_check_refusal.holds()
     with monkeypatch.context() as broken:
-        broken.setattr(fresh_proof, "_choice", lambda task: ", ".join(sorted(fresh_proof.CHECKS)))
+        broken.setattr(fresh_proof, "_naming_hint", lambda task: ", ".join(sorted(fresh_proof.CHECKS)))
         assert not short_check_refusal.holds()
     with monkeypatch.context() as broken:
         broken.setattr(ledger_alerts, "awaits_build", lambda text: False)

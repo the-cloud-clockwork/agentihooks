@@ -1109,11 +1109,11 @@ def unmarked(task: dict[str, Any]) -> str:
         return ""
     return (
         f"tasks/{task['id']} is not marked as a fix, but its landing changed {path}, which an agent or the operator "
-        f"sees{why}, so it {NAMELESS}: send the front door master {url} to {_choice(task)}"
+        f"sees{why}, so it {NAMELESS}: send the front door master {url} to {_naming_hint(task)}"
     )
 
 
-def _choice(task: dict[str, Any]) -> str:
+def _naming_hint(task: dict[str, Any]) -> str:
     """How to name a check for the task: the command that lists them all and the few whose names share most words with
     its id and title."""
     words = {word for word in WORD_RE.findall(f"{task['id']} {task.get('title') or ''}".lower()) if len(word) > 3}
@@ -1324,7 +1324,7 @@ def require(
         return f"tasks/{task['id']} {UNANSWERED.format(check=check)}"
     if check not in names:
         held = f" for {shown.path} ({shown.why})" if shown else ""
-        return f"a fix {NAMELESS}{held}: {f'{check} {UNBUILT}' if check else _choice(task)}"
+        return f"a fix {NAMELESS}{held}: {f'{check} {UNBUILT}' if check else _naming_hint(task)}"
     entry = {"slug": slug, "task": task["id"], "check": check, "pr_url": task.get("pr_url", "")}
     waits = f"tasks/{task['id']} {WAITS.format(check=check)}"
     try:
