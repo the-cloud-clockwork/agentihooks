@@ -49,10 +49,8 @@ def dependency(held: dict, task: dict, rows: dict, github: Callable) -> bool:
 
 
 def on(kind: str, target: str, task: str = "") -> dict[str, Any]:
-    if kind not in KINDS:
-        raise SwarmError(f"wait on one of: {', '.join(KINDS)}")
-    if kind == "install" and not task:
-        raise SwarmError("an install wait needs its own task")
+    if kind not in KINDS or (kind == "install" and not task):
+        raise SwarmError(f"wait on one of: {', '.join(KINDS)}; install requires its own task")
     return {"kind": kind, "target": target, **({"task": task} if kind in {"intent", "install"} else {})}
 
 
