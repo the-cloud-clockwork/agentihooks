@@ -117,5 +117,5 @@ def test_the_fresh_session_check_plays_the_two_environments(monkeypatch: pytest.
     check = fresh_proof.CHECKS["browser-build-environment"]
     assert check is browser_build.judged
     assert check()
-    monkeypatch.setattr(browser, "spec", lambda: {"command": "python3"})
+    monkeypatch.setattr(browser, "server_python", lambda: "python3")
     assert not check()
