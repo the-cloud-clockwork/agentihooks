@@ -99,14 +99,28 @@ def claim(payload: dict, roots: list[Root] | None = None, home: Path | None = No
 
 
 def free_gb() -> float:
-    paths = [Path.home()] + ([Path("/mnt/c")] if Path("/mnt/c/Windows").is_dir() else [])
-    sizes = []
-    for path in paths:
-        try:
-            sizes.append(shutil.disk_usage(path).free)
-        except OSError:
-            continue
-    return min(sizes) / GB if sizes else float("inf")
+    sizes = [shutil.disk_usage(Path.home()).free]
+    windows = Path("/mnt/c")
+    try:
+        if (windows / "Windows").is_dir():
+            sizes.append(shutil.disk_usage(windows).free)
+    except OSError:
+        unreadable_disk(windows)
+    return min(sizes) / GB
+
+
+def unreadable_disk(path: Path) -> None:
+    import sys
+
+    stamp = _home() / f"gc-unreadable-disk-{str(path).replace('/', '_')}"
+    try:
+        if stamp.exists() and time.time() - stamp.stat().st_mtime < WARN_EVERY:
+            return
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.touch()
+    except OSError:
+        return
+    print(f"WARNING: unreadable optional disk {path}; measuring the remaining disks.", file=sys.stderr)
 
 
 def kick(force: bool = False, home: Path | None = None) -> None:

@@ -41,7 +41,9 @@ def reading(failure: str) -> dict[str, Any] | None:
         sessions = {"claude": [""] * 8, "codex": [""] * 6}
         store = MagicMock()
         with (
-            patch.dict(os.environ, {"WORKTREE_ROOT": str(home), "WT_MIN_FREE_GB": "50", "AGENTIHOOKS_HIVE_AGENT_CPU": "1"}),
+            patch.dict(
+                os.environ, {"WORKTREE_ROOT": str(home), "WT_MIN_FREE_GB": "50", "AGENTIHOOKS_HIVE_AGENT_CPU": "1"}
+            ),
             patch.object(headroom, "WINDOWS", windows),
             patch.object(Path, "stat", stat),
             patch.object(headroom.shutil, "disk_usage", disk_usage),

@@ -41,7 +41,10 @@ def measure(now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | 
         available_mb, swap_used_mb, swap_total_mb = host_budget._memory_mb(proc)
         total_mb = _total_mb(proc)
         pod = {**_pod(CGROUP, now_ms, previous), **_reservation()}
-        disk_free_gb = _free_gb(Path(os.environ.get("WORKTREE_ROOT") or Path.home() / "dev" / "worktrees"))
+        unreadable_disks: list[str] = []
+        disk_free_gb = _free_gb(
+            Path(os.environ.get("WORKTREE_ROOT") or Path.home() / "dev" / "worktrees"), unreadable_disks
+        )
         disk_floor_gb = int(os.environ.get("WT_MIN_FREE_GB") or "50")
     except (OSError, ValueError, IndexError, KeyError, StopIteration):
         return None
@@ -60,6 +63,7 @@ def measure(now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | 
         "swap_total_mb": swap_total_mb,
         **pod,
         "disk_free_gb": disk_free_gb,
+        **({"unreadable_disks": unreadable_disks} if unreadable_disks else {}),
         "disk_floor_gb": disk_floor_gb,
         "agents": {harness: len(pids) for harness, pids in processes.items()},
         "sessions": _sessions(processes, proc),
@@ -121,10 +125,17 @@ def _smoothed(usage: dict[str, Any], now_ms: int, previous: dict[str, Any] | Non
 
 
 # The same folders wt.sh new measures before it refuses a worktree below WT_MIN_FREE_GB.
-def _free_gb(root: Path) -> int:
+def _free_gb(root: Path, unreadable: list[str] | None = None) -> int:
     while not root.is_dir():
         root = root.parent
-    return min(shutil.disk_usage(target).free for target in (root, WINDOWS) if target.is_dir()) // 2**30
+    sizes = [shutil.disk_usage(root).free]
+    try:
+        if WINDOWS.is_dir():
+            sizes.append(shutil.disk_usage(WINDOWS).free)
+    except OSError:
+        if unreadable is not None:
+            unreadable.append(str(WINDOWS))
+    return min(sizes) // 2**30
 
 
 def _reservation() -> dict[str, float]:
