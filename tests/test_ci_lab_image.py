@@ -2,7 +2,10 @@
 
 import json
 import os
+import py_compile
+import shlex
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -161,6 +164,28 @@ def test_the_smoke_runs_the_self_test_and_the_image_checks_with_no_network(tmp_p
     assert 'if [[ "$(cat /opt/agentihooks-venv/lockfile.sha256)" != "$LOCK_DIGEST" ]]; then\n' in checks
     assert "if [[ -e /etc/sudoers || -e /etc/sudoers.d ]]; then\n" in checks
     assert "/opt/agentihooks-venv/bin/python -m scripts.ci_lab_smoke pytest xdist nats yaml boto3\n" in checks
+
+
+@pytest.mark.feature("lab-worker-image-holds-bytecode")
+def test_the_last_install_compiles_every_package_a_read_only_worker_could_not() -> None:
+    (install,) = _runs_as("runner")
+    assert "--compile-bytecode" in install.split("uv pip install")[-1]
+
+
+@pytest.mark.feature("lab-worker-image-holds-bytecode")
+@pytest.mark.parametrize(("compiled", "code"), [(True, 0), (False, 1)])
+def test_the_image_checks_refuse_packages_without_bytecode(tmp_path: Path, compiled: bool, code: int) -> None:
+    (line,) = [line for line in SMOKE.read_text().splitlines() if "without bytecode" in line]
+    command = shlex.split(line)[1:3]
+    package = tmp_path / "planted"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    if compiled:
+        py_compile.compile(str(package / "__init__.py"))
+    env = {**os.environ, "PYTHONPATH": str(tmp_path)}
+    env.pop("PYTHONPYCACHEPREFIX", None)
+    result = subprocess.run([sys.executable, *command, "planted"], env=env, capture_output=True, text=True, check=False)
+    assert result.returncode == code, result.stderr
 
 
 def test_the_image_checks_refuse_an_image_that_still_has_sudo(tmp_path: Path) -> None:
