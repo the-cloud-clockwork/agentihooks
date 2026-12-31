@@ -14,6 +14,7 @@ import sys
 import termios
 import tty
 from collections.abc import Callable, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -419,6 +420,7 @@ def renewing(
     from scripts import master_login_profile_cli as profile_cli
     from scripts import master_login_profiles as profiles
     from scripts import master_login_renewal as renewal
+    from scripts.routing import login_clock_state
 
     number = login.slot() if number is None else number
     if number not in login.numbers():
@@ -431,7 +433,8 @@ def renewing(
             selected = profile_cli.choose(number, environ, console, chrome_profile)
             if selected is not None:
                 given["AGENTIHOOKS_CHROME_PROFILE"] = selected.directory
-        print(renewal.renew(number, given, renewal.by_hand if attended else renewal.by_browser))
+        with nullcontext() if attended else login_clock_state.alone():
+            print(renewal.renew(number, given, renewal.by_hand if attended else renewal.by_browser))
     except (login.LoginRefused, profiles.ProfileRefused, openbao_kv.OpenBaoError) as exc:
         _fail(UNCHANGED.format(number=number, reason=exc))
         if renewal.needs_person(number):

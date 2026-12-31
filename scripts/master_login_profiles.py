@@ -21,6 +21,7 @@ from scripts import aicode_tokens
 MAC_CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 SLOT = "AGENTIHOOKS_BROWSER_SLOT"
 BROWSER_SERVER = "AGENTIHOOKS_LOGIN_BROWSER_SERVER"
+CHROME_FOLDER = "AGENTIHOOKS_LOGIN_CHROME_FOLDER"
 MAP = "login-slot-browsers.json"
 
 
@@ -62,12 +63,15 @@ class Profile:
 
 
 def _locations(environ: Mapping[str, str]) -> list[tuple[Path, str]]:
-    from hooks.environment import clean
+    from hooks.environment import clean, windows_drive
 
     environ = clean(environ)
     home = Path(environ.get("HOME", str(Path.home())))
+    named = environ.get(CHROME_FOLDER, "").strip()
+    own = home / named.removeprefix("~/") if named else None
     if sys.platform == "darwin":
-        return [(home / "Library/Application Support/Google/Chrome", str(MAC_CHROME))] if MAC_CHROME.is_file() else []
+        folder = own or home / "Library/Application Support/Google/Chrome"
+        return [(folder, str(MAC_CHROME))] if MAC_CHROME.is_file() else []
     executable = next(
         (
             found
@@ -76,8 +80,10 @@ def _locations(environ: Mapping[str, str]) -> list[tuple[Path, str]]:
         ),
         "",
     )
-    folder = Path(environ.get("XDG_CONFIG_HOME", str(home / ".config"))) / "google-chrome"
-    return [(folder, executable)] if executable else []
+    folder = own or Path(environ.get("XDG_CONFIG_HOME", str(home / ".config"))) / "google-chrome"
+    if not executable or (sys.platform == "linux" and windows_drive(str(folder))):
+        return []
+    return [(folder, executable)]
 
 
 def discover(environ: Mapping[str, str]) -> tuple[Profile, ...]:

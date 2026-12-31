@@ -6,7 +6,7 @@ import io
 import json
 import os
 from collections.abc import Callable, Mapping
-from contextlib import redirect_stderr
+from contextlib import nullcontext, redirect_stderr
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import gmtime, strftime
@@ -110,6 +110,7 @@ def started() -> bool:
             patch.object(master_login_renewal, "time", time),
             patch.object(login_clock, "time", time),
             patch.object(login_clock.state, "blocked", return_value=False),
+            patch.object(login_clock.state, "alone", nullcontext),
             patch.object(login_clock.state, "begin", return_value=None),
             patch.object(login_clock.state, "completed", return_value=None),
             patch.object(login_clock.state, "proven", return_value=False),

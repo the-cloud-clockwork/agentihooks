@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from itertools import count
 from pathlib import Path
 from typing import cast
@@ -188,38 +189,43 @@ def _settled(environ: Mapping[str, str]) -> int | None:
     return None
 
 
+def _sign_in() -> int:
+    number = _settled(os.environ)
+    if number is None:
+        return 0
+    observed = holders.snapshot()
+    if number in observed.protected or state.blocked(number) or number in held_back(time.time(), observed):
+        return 0
+    state.begin(number, observed.readers.get(number, ()), time.time())
+    try:
+        print(renewal.renew(number, os.environ, renewal.by_browser))
+        state.completed(number, time.time())
+    except (login.LoginRefused, openbao_kv.OpenBaoError) as exc:
+        why = "automatic renewal refused" if isinstance(exc, login.LoginRefused) else "automatic renewal store failure"
+        master_login_history.record(login.root(number), "renewal-failed", why)
+        print(UNCHANGED.format(number=number, reason=exc), file=sys.stderr)
+        if renewal.needs_person(number):
+            login_notices.check()
+        return 1
+    except Exception:
+        master_login_history.record(login.root(number), "renewal-failed", "automatic renewal interrupted")
+        raise
+    return 0
+
+
 def main() -> int:
-    """Sign one due slot in again, unless a process of the clock already does."""
-    with (Path(login.hooks_config.AGENTIHOOKS_HOME) / LOCK).open("a") as lock:
+    """Sign one due slot in again, unless a process of the clock or another machine already does."""
+    with (Path(login.hooks_config.AGENTIHOOKS_HOME) / LOCK).open("a") as lock, ExitStack() as shared:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return 0
-        number = _settled(os.environ)
-        if number is None:
-            return 0
-        observed = holders.snapshot()
-        if number in observed.protected or state.blocked(number) or number in held_back(time.time(), observed):
-            return 0
-        state.begin(number, observed.readers.get(number, ()), time.time())
         try:
-            print(renewal.renew(number, os.environ, renewal.by_browser))
-            state.completed(number, time.time())
-        except (login.LoginRefused, openbao_kv.OpenBaoError) as exc:
-            why = (
-                "automatic renewal refused"
-                if isinstance(exc, login.LoginRefused)
-                else "automatic renewal store failure"
-            )
-            master_login_history.record(login.root(number), "renewal-failed", why)
-            print(UNCHANGED.format(number=number, reason=exc), file=sys.stderr)
-            if renewal.needs_person(number):
-                login_notices.check()
-            return 1
-        except Exception:
-            master_login_history.record(login.root(number), "renewal-failed", "automatic renewal interrupted")
-            raise
-    return 0
+            shared.enter_context(state.alone())
+        except login.LoginRefused as exc:
+            print(f"[agenti] the login clock signs nothing in: {exc}", file=sys.stderr)
+            return 0
+        return _sign_in()
 
 
 def command(args: list[str]) -> int:

@@ -3,7 +3,7 @@ import json
 import os
 import tempfile
 from collections.abc import Callable, Generator, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import TypedDict, cast
@@ -12,8 +12,13 @@ from uuid import uuid4
 from scripts import master_claude_login as login
 from scripts import master_login_history
 from scripts.hive import hive_state
+from scripts.scheduler import lease
 from scripts.swarm import naming
 from scripts.swarm import store as swarm_store
+
+RENEWAL = "login-renewal"
+ELSEWHERE = "another machine or process signs a login in; one renewal runs at a time"
+NO_RECORDS = "the shared records that allow one renewal at a time do not answer: {error}"
 
 
 class Attempt(TypedDict):
@@ -37,6 +42,20 @@ def _shared(number: int, change: Callable[[Attempt | None], Attempt] | None = No
     store = hive_state.records(swarm_store.connect(os.environ).redis, "login-clock")
     key = f"login-clock-attempt-{account}"
     return cast(Attempt | None, hive_state.read(store, key) if change is None else hive_state.amend(store, key, change))
+
+
+@contextmanager
+def alone() -> Generator[None]:
+    """Hold the one renewal all machines share; refused while another process holds it or the records do not answer."""
+    with ExitStack() as held:
+        try:
+            store = hive_state.records(swarm_store.connect(os.environ).redis, "login-clock")
+            held.enter_context(lease.dispatch_lock(store, RENEWAL))
+        except lease.Busy:
+            raise login.LoginRefused(ELSEWHERE) from None
+        except Exception as exc:
+            raise login.LoginRefused(NO_RECORDS.format(error=type(exc).__name__)) from exc
+        yield
 
 
 @contextmanager
