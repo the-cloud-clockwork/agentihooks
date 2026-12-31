@@ -562,7 +562,6 @@ def build_persona(
     ``.codex/AGENTS.md`` instead, still contributes its persona through it.
     """
     from hooks.context.profile_chain import inherited, takes_package_features
-    from hooks.doctrine.loader import own_files
     from scripts.doctrine.compile import Compiled
     from scripts.profiles.compiled import start_text
 
@@ -587,10 +586,10 @@ def build_persona(
 
     for pname, pdir in profile_dirs:
         src = _persona_source(pdir, native)
-        files = [*([src] if src is not None else []), *own_files(pdir)]
-        content = "\n\n".join(filter(None, (file.read_text().strip() for file in files)))
-        if content:
-            parts.append(f"<!-- profile: {pname} -->\n{content}")
+        if src is not None:
+            content = src.read_text().strip()
+            if content:
+                parts.append(f"<!-- profile: {pname} -->\n{content}")
 
     if pending_rules:
         rule_parts = [f"<!-- rule: {name} ({label}) -->\n{text.strip()}" for label, name, text in pending_rules]

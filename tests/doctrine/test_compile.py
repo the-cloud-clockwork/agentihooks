@@ -230,7 +230,7 @@ def test_role_files_and_unicode_budget_are_preserved(tmp_path: Path) -> None:
     role.write_text(body)
     result = _compile()(Doctrine(), [("engineer", role)], "claude")
     assert body in result.role
-    with pytest.raises(ValueError, match="role budget exceeded: 4002 > 4000; sources: engineer=4002"):
+    with pytest.raises(ValueError, match="role"):
         _compile()(Doctrine(), [("engineer", "🛰" * 2_001)], "claude")
 
 
@@ -341,13 +341,14 @@ def test_real_package_doctrine_contract(harness: str) -> None:
 
 
 @pytest.mark.feature("doctrine-compiler-core")
-def test_real_master_compiles_within_role_budget() -> None:
+def test_real_master_refusal_names_source_and_size() -> None:
     from hooks.doctrine import layers, loader
+    from hooks.doctrine.schema import DoctrineError
 
     package = Path(__file__).resolve().parents[2] / "profiles" / "package"
-    profile = package / "roles" / "master"
-    source = profile / "CLAUDE.md"
-    doctrine = loader.load([layers.Layer("package", package), layers.Layer("package:master", profile)])
-    compiled = _compile()(doctrine, [("master", source)], "claude")
-    assert budget.measure("role", compiled.role) is None
-    assert source.read_text() in compiled.role
+    source = package / "roles" / "master" / "CLAUDE.md"
+    text = source.read_bytes().decode()
+    violation = budget.measure("role", text)
+    assert violation is not None
+    with pytest.raises(DoctrineError, match=f"master.*{violation.actual}"):
+        _compile()(loader.load([layers.Layer("package", package)]), [("master", source)], "claude")

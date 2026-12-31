@@ -405,8 +405,7 @@ def test_a_small_delivery_is_queued_without_a_swarm(count: int, monkeypatch: pyt
 
 @pytest.mark.feature("delivery-queue-admission")
 def test_the_installed_planner_names_the_file_cap_and_never_splits() -> None:
-    folder = Path("profiles/package/roles/planner")
-    planner = "".join((folder / name).read_text() for name in ("CLAUDE.md", "role-sections.md"))
+    planner = Path("profiles/package/roles/planner/CLAUDE.md").read_text()
     for term in ("AGENTIHOOKS_CODEREVIEW_FILELIMIT", "sibling"):
         assert term in planner
     assert "MIN_FILES" not in planner

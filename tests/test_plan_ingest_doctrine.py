@@ -20,7 +20,7 @@ def test_the_toolbelt_rule_bars_automatic_creation() -> None:
 
 @pytest.mark.parametrize(
     "path",
-    [TOOLBELT, PACKAGE / "skills" / "init-swarm" / "SKILL.md", PACKAGE / "roles" / "master" / "role-sections.md"],
+    [TOOLBELT, PACKAGE / "skills" / "init-swarm" / "SKILL.md", PACKAGE / "roles" / "master" / "CLAUDE.md"],
 )
 def test_the_doctrine_names_plan_ingest(path: Path) -> None:
     assert "agentihooks plan ingest" in path.read_text(encoding="utf-8")
