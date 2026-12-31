@@ -113,9 +113,9 @@ def fingerprint(record: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tuple[bool, str]:
+def reaped(record: dict[str, Any]) -> bool:
     policy = POLICIES.get(record.get("kind", ""))
-    if (
+    return (
         not record.get("error")
         and policy is not None
         and policy.resource == "process"
@@ -123,7 +123,12 @@ def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tu
         and type(record.get("reaped_pid")) is int
         and record["reaped_pid"] > 0
         and isinstance(record.get("outcome"), str)
-    ):
+    )
+
+
+def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tuple[bool, str]:
+    policy = POLICIES.get(record.get("kind", ""))
+    if reaped(record):
         return False, "resource gone"
     if record.get("error") or not valid_identity(record.get("identity")):
         return False, "unproven launch identity"
@@ -267,9 +272,7 @@ def plan_record(record: dict[str, Any], snap: Snapshot, home: Path, act: bool, p
 
 def retire_record(record: dict[str, Any], home: Path, proc: Path, audit_id: str) -> None:
     try:
-        if observation(record["identity"], proc) == "gone" or (
-            record.get("phase") == "reaped" and record["identity"] is None
-        ):
+        if observation(record["identity"], proc) == "gone" or (reaped(record) and record["identity"] is None):
             record_path(home, record["id"]).unlink(missing_ok=True)
             (home / "owned-clients" / f"{record['id']}.json").unlink(missing_ok=True)
     except OSError as exc:
