@@ -170,9 +170,9 @@ def test_doctor_whose_swarm_is_gone_reads_not_running(store):
     assert status.doctor_report(store, "sw")["state"] == "not running"
 
 
-def test_compact_limit_is_the_swarm_setting_else_the_environment_else_six_hundred(monkeypatch):
+def test_compact_limit_is_the_swarm_setting_else_the_environment_else_five_hundred(monkeypatch):
     monkeypatch.delenv("AGENTIHOOKS_COMPACT_LIMIT", raising=False)
-    assert status.compact_limit(SwarmConfig("sw", "/r", 1, 1)) == 600
+    assert status.compact_limit(SwarmConfig("sw", "/r", 1, 1)) == 500
     monkeypatch.setenv("AGENTIHOOKS_COMPACT_LIMIT", "450")
     assert status.compact_limit(SwarmConfig("sw", "/r", 1, 1)) == 450
     assert status.compact_limit(SwarmConfig("sw", "/r", 1, 1, compact_limit=300)) == 300

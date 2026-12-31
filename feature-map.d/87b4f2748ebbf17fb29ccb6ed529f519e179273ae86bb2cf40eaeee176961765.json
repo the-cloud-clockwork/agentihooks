@@ -1,0 +1,22 @@
+{
+  "id": "default-handover-limit",
+  "origin": "operator",
+  "operator_words": "Also I want to lower the handoff threshold to 500k tokens (Currenlty is 600) all the agents",
+  "ordered_at": "2026-12-31",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-handover-limit-500-default",
+  "behaviour": "With no setting, a swarm or quick swarm session is asked to hand over at 500 thousand tokens and stopped at 550, and a new swarm shows 500. A limit set in the environment, in the env file or on the swarm wins. The number stands once in the hook configuration.",
+  "seam": "hooks.config DEFAULT_COMPACT_LIMIT and COMPACT_LIMIT, context_recycle directive and gate, scripts.swarm.status.compact_limit",
+  "semgrep_rule": "feature-default-handover-limit",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.default_handover_limit"
+  ],
+  "tests": [
+    "tests/context/test_default_handover_limit.py::test_a_session_with_no_setting_is_asked_at_500_and_stopped_at_550",
+    "tests/context/test_default_handover_limit.py::test_the_check_fails_on_another_limit",
+    "tests/context/test_default_handover_limit.py::test_a_new_swarm_shows_500_and_a_swarm_with_its_own_value_keeps_it",
+    "tests/context/test_default_handover_limit.py::test_a_value_he_set_himself_wins",
+    "tests/context/test_default_handover_limit.py::test_the_shipped_list_and_the_texts_name_the_one_default"
+  ]
+}
