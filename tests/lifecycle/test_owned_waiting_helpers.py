@@ -54,22 +54,51 @@ def test_waiting_helpers_reserve_the_exact_caller_before_spawn_and_preserve_proc
         "refresh": ("/usr/bin/agentihooks", "codex", "refresh"),
         "dependency": ("/usr/bin/agentihooks", "deps", "ensure", "--quiet"),
     }
+    native_gate = name == "condition" and os.name == "posix"
+    claimed = Mock(wraps=owned_launches.claim_process)
+    monkeypatch.setattr(owned_launches, "claim_process", claimed)
+    events: list[str] = []
+
+    def release(value: str) -> None:
+        [record] = owned_launches.read_records(registry)
+        claimed.assert_called_once_with(
+            record["id"], process.pid, home=registry, exec_digest=owned_exec.command_digest(targets[name], False)
+        )
+        assert record["phase"] == "running"
+        assert value == "ready\n"
+        events.append("release")
+
+    process.stdin.write.side_effect = release
+    process.stdin.flush.side_effect = lambda: events.append("flush")
 
     def spawn(argv: Sequence[str], **kwargs: Any) -> Mock:
         [record] = owned_launches.read_records(registry)
         assert record["kind"] == "bounded-child" and record["identity"] is None
         assert record["owner"] == owned_launches.identity(os.getpid(), Path("/proc"))
-        assert tuple(argv[:5]) == (sys.executable, "-m", "scripts.owned_exec", "--no-stdio", "--")
-        assert tuple(argv[5:]) == targets[name]
-        assert kwargs["env"]["AGENTIHOOKS_OWNED_HOME"] == str(registry)
-        assert kwargs["env"]["AGENTIHOOKS_OWNED_LAUNCH"] == record["id"]
+        if native_gate:
+            assert tuple(argv[:2]) == ("/bin/sh", "-c")
+            assert argv[3] == "--" and tuple(argv[4:]) == targets[name]
+            assert record["exec_digest"] == owned_exec.command_digest(targets[name], False)
+            assert "AGENTIHOOKS_OWNED_HOME" not in kwargs["env"]
+            assert "AGENTIHOOKS_OWNED_LAUNCH" not in kwargs["env"]
+            assert kwargs["env"]["AGENTIHOOKS_OWNED_REGISTRY_HOME"] == str(registry)
+            claimed.assert_not_called()
+            assert events == []
+        else:
+            assert tuple(argv[:5]) == (sys.executable, "-m", "scripts.owned_exec", "--no-stdio", "--")
+            assert tuple(argv[5:]) == targets[name]
+            assert kwargs["env"]["AGENTIHOOKS_OWNED_HOME"] == str(registry)
+            assert kwargs["env"]["AGENTIHOOKS_OWNED_LAUNCH"] == record["id"]
         target = owned_exec.target_environment(kwargs["env"])
         assert target["OWNED_HELPER_SENTINEL"] == "keep"
         assert kwargs["start_new_session"] is True
         stream = subprocess.PIPE if name in {"condition", "finder"} else subprocess.DEVNULL
         assert all(kwargs[key] == stream for key in ("stdin", "stdout", "stderr"))
         if name == "condition":
-            assert target == {"OWNED_HELPER_SENTINEL": "keep", "PYTHONPATH": "prior"}
+            expected = {"OWNED_HELPER_SENTINEL": "keep", "PYTHONPATH": "prior"}
+            if native_gate:
+                expected["AGENTIHOOKS_OWNED_REGISTRY_HOME"] = str(registry)
+            assert target == expected
             assert kwargs["cwd"] == str(tmp_path)
             assert kwargs["text"] is True and kwargs["errors"] == "replace"
         elif name == "finder":
@@ -78,6 +107,11 @@ def test_waiting_helpers_reserve_the_exact_caller_before_spawn_and_preserve_proc
 
     monkeypatch.setattr(subprocess, "Popen", spawn)
     result = invoke(name, tmp_path, monkeypatch)
+    if native_gate:
+        assert events == ["release", "flush"]
+    else:
+        assert events == []
+        claimed.assert_not_called()
     if name in {"refresh", "dependency"}:
         assert result is True
         timeout = 1.0 if name == "refresh" else deps_kick.WAIT_SECONDS
