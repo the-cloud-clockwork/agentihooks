@@ -22,8 +22,8 @@ from scripts.events.subjects import stream_name, subject
 from scripts.hive import presence
 from scripts.inbox.store import CLOSED, ROW_BATCH
 from scripts.inbox.store import PREFIX as INBOX
+from scripts.swarm import naming
 from scripts.swarm.keyspace import ROOT
-from scripts.swarm.naming import parse
 from scripts.swarm.store import PREFIX
 
 Record = dict[str, Any]
@@ -520,7 +520,7 @@ def inbox_work(redis: Any, sources: Record) -> list[Record]:
         swarm = next(
             (name for name in sources["swarms"] if address.endswith("@" + name) or address in members[name]), ""
         )
-        if not swarm and (agent := parse(address)):
+        if not swarm and (agent := cast(Any, naming).parse(address)):
             swarm = codes.get(agent.code, "")
         swarm = swarm or found.get(raw["id"], {}).get("swarm", "")
         if not swarm and not sources["all_swarms"]:
