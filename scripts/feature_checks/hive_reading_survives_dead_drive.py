@@ -63,6 +63,7 @@ def reading(failure: str) -> dict[str, Any] | None:
         return measured
 
 
+@patch.dict(os.environ, {"AGENTIHOOKS_HIVE_AGENT_CPU": "1"})
 def holds() -> bool:
     for failure in ("stat", "usage"):
         measured = reading(failure)

@@ -9,7 +9,8 @@ from scripts.hive import headroom
 
 
 @pytest.mark.feature("hive-reading-survives-dead-drive")
-def test_fresh_check_publishes_all_other_figures_and_keeps_resource_refusals() -> None:
+def test_fresh_check_publishes_all_other_figures_and_keeps_resource_refusals(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_AGENT_CPU", "1000")
     assert check()
 
 
