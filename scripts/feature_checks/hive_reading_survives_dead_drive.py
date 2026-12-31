@@ -22,7 +22,8 @@ def windows_reads() -> Generator[list[str]]:
         def call(path: Any, *args: Any, **kwargs: Any) -> Any:
             if isinstance(path, (str, bytes, os.PathLike)):
                 name = os.fsdecode(cast(str | bytes | os.PathLike[str] | os.PathLike[bytes], path))
-                if name == "/mnt/c" or name.startswith("/mnt/c/"):
+                parts = Path(name).parts
+                if len(parts) >= 3 and parts[:2] == ("/", "mnt") and len(parts[2]) == 1 and parts[2].isalpha():
                     attempted.append(name)
                     raise OSError(errno.EIO, "Windows access forbidden", name)
             return original(path, *args, **kwargs)

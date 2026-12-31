@@ -880,7 +880,7 @@ class TestLinuxDisk(WtBase):
                     text=True,
                 )
                 self.assertTrue(attempts.exists(), result.stderr)
-                self.assertIn("/mnt/c", attempts.read_text()[len(before):])
+                self.assertIn("/mnt/c", attempts.read_text()[len(before) :])
 
 
 class Eviction(WtBase):
