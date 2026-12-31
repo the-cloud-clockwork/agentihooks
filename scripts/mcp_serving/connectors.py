@@ -7,8 +7,9 @@ its home names. For any other caller the connector is not even asked, so a proxy
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, Callable, Sequence
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
@@ -25,7 +26,6 @@ from scripts.mcp_serving.visibility import Tagged, names_connector
 if TYPE_CHECKING:
     from fastmcp.prompts import Prompt
     from fastmcp.resources import Resource, ResourceTemplate
-    from fastmcp.server.providers.proxy import ProxyProvider
     from fastmcp.tools import Tool
     from fastmcp.utilities.versions import VersionSpec
 
@@ -113,14 +113,19 @@ def namespace(name: str) -> str:
     return name.replace("-", "_")
 
 
-def _proxy(target: Any) -> ProxyProvider:
-    """A proxy that sends only what the connector configured: the caller's own headers never reach the other server."""
-    from fastmcp.server.providers.proxy import ProxyClient, ProxyProvider
+@dataclass(frozen=True)
+class ProxySpec:
+    target: Any
+    mode: str = "auto"
 
-    def client() -> ProxyClient[Any]:
-        return ProxyClient[Any](target, forward_incoming_headers=False, mode="auto")
 
-    return ProxyProvider(client)
+def _proxy(target: Any) -> Provider:
+    from fastmcp.server import create_proxy
+    from fastmcp.server.providers.proxy import ProxyClient
+
+    spec = target if isinstance(target, ProxySpec) else ProxySpec(target)
+    client = ProxyClient[Any](spec.target, forward_incoming_headers=False, mode=spec.mode)
+    return FastMCPProvider(create_proxy(client, mode=spec.mode))
 
 
 def _offered(connector: Connector) -> Provider | Callable[[], Provider] | None:
@@ -143,18 +148,30 @@ def _offered(connector: Connector) -> Provider | Callable[[], Provider] | None:
     return None
 
 
-def mount(mcp: FastMCP[Any]) -> list[str]:
-    """Mount what every installed connector offers; the names of those that did."""
-    mounted: list[str] = []
-    for name in discovery.installed():
+def connector_providers(connectors: Mapping[str, Connector]) -> list[tuple[Provider, str]]:
+    providers: list[tuple[Provider, str]] = []
+    for name, connector in connectors.items():
         try:
-            offered = _offered(discovery.load(name))
+            offered = _offered(connector)
         except (ConnectorError, TypeError, ValueError) as exc:
             log("connector not mounted", {"connector": name, "reason": str(exc)})
             continue
         if offered is not None:
             served = CallerConnector(name, offered)
             served.add_transform(Tagged(CONNECTOR + name))
-            mcp.add_provider(served, namespace=namespace(name))
+            providers.append((served, namespace(name)))
+    return providers
+
+
+def mount(mcp: FastMCP[Any]) -> list[str]:
+    mounted: list[str] = []
+    for name in discovery.installed():
+        try:
+            connector = discovery.load(name)
+        except ConnectorError as exc:
+            log("connector not mounted", {"connector": name, "reason": str(exc)})
+            continue
+        for provider, prefix in connector_providers({name: connector}):
+            mcp.add_provider(provider, namespace=prefix)
             mounted.append(name)
     return mounted

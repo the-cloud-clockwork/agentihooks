@@ -17,12 +17,10 @@ import json
 import os
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from hooks import hook_manager
-from hooks.connectors.contract import Block, Event
-from hooks.context import brain_adapter, project_cache
+from hooks.connectors import brain
 from scripts.swarm import metrics_fleet
 from scripts.swarm_ledger.server_supervisor import reap, subreap
 
@@ -39,19 +37,13 @@ def tell(event, **fields):
 
 
 def kept():
-    if not project_cache.feed_file().is_file():
+    if not brain.feed_file().is_file():
         return [], False
-    entries = json.loads(project_cache.feed_file().read_text())["entries"]
+    entries = json.loads(brain.feed_file().read_text())["answer"]
     return [entry["content"] for entry in entries], metrics_fleet.feed_at_ms() > LONG_AGO * 1000
 
 
-def start(event: Event) -> list[Block]:
-    brain_adapter.inject_on_session_start(event.session, event.cwd)
-    return []
-
-
 with (
-    patch("hooks.connectors.discovery.load", return_value=SimpleNamespace(every=0, start=start)),
     patch("scripts.swarm.store.shared_client", return_value=None),
     patch("hooks.lifecycle.deps_kick.kick"),
     patch("hooks.lifecycle.guard.kick"),
@@ -62,8 +54,8 @@ with (
     arcs.write_text("first")
     tell("SessionStart", source="startup")
     seen["start"] = kept()
-    if project_cache.feed_file().is_file():
-        os.utime(project_cache.feed_file(), (LONG_AGO, LONG_AGO))
+    if brain.feed_file().is_file():
+        os.utime(brain.feed_file(), (LONG_AGO, LONG_AGO))
     arcs.write_text("second")
     for number in range(40):
         tell("PreToolUse", **call, tool_use_id=f"call-{number}")
@@ -92,7 +84,7 @@ def seen(home: Path) -> dict[str, list[object]]:
         "PATH": os.environ.get("PATH", os.defpath),
         "HOME": str(home),
         "AGENTIHOOKS_TARGET": "claude",
-        "AGENTIHOOKS_CONNECTORS": "feed-proof",
+        "AGENTIHOOKS_CONNECTORS": "brain",
         "BRAIN_ENABLED": "true",
         "SEEN": str(found),
     }

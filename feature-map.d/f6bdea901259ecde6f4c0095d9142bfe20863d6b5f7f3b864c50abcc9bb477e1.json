@@ -7,6 +7,7 @@
   "tests": [
     "tests/deployment/test_brain_package.py::test_the_lock_names_one_commit_of_the_brain_by_its_checksum",
     "tests/deployment/test_brain_package.py::test_every_image_installs_the_brain_from_the_lock",
-    "tests/deployment/test_brain_package.py::test_the_test_environment_runs_the_brain_the_lock_names"
+    "tests/deployment/test_brain_package.py::test_the_test_environment_runs_the_brain_the_lock_names",
+    "tests/deployment/test_brain_package.py::test_the_installed_brain_tells_its_settings_and_sends_its_bearer"
   ]
 }

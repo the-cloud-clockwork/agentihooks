@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -358,27 +359,15 @@ def hook_env(home, monkeypatch):
         monkeypatch.delenv(key, raising=False)
     for key, value in home.environ(AGENTIBRAIN_HOME=str(home.root / ".agentibrain")).items():
         monkeypatch.setenv(key, value)
-    monkeypatch.setattr(config, "_BRAIN_FILE_OWNED", set())
     monkeypatch.setattr(config, "_FILE_OWNED_KEYS", set())
-    for name in (
-        "BRAIN_ENABLED",
-        "BRAIN_SOURCE_TYPE",
-        "BRAIN_SOURCE_PATH",
-        "BRAIN_CHANNEL",
-        "BRAIN_URL",
-        "BRAIN_HTTP_TOKEN",
-        "BRAIN_HTTP_TIMEOUT",
-        "BRAIN_WRITER_ENABLED",
-        "_ENV_FINGERPRINT",
-    ):
-        monkeypatch.setattr(config, name, getattr(config, name))
+    monkeypatch.setattr(config, "_ENV_FINGERPRINT", config._ENV_FINGERPRINT)
     return config
 
 
 def test_a_config_reload_routes_the_session_brain(hook_env):
     resolved = hook_env.reload_brain_env(force=True)
     assert (resolved["brain_url"], resolved["brain_enabled"]) == (PERSONAL, True)
-    assert hook_env.BRAIN_HTTP_TOKEN == "fxpersonal1"
+    assert (os.environ["BRAIN_HTTP_TOKEN"], hook_env.BRAIN_HTTP_TOKEN_SET) == ("fxpersonal1", True)
 
 
 def test_a_config_reload_refuses_a_repository_brain_url(hook_env, inputs, monkeypatch):
@@ -386,7 +375,8 @@ def test_a_config_reload_refuses_a_repository_brain_url(hook_env, inputs, monkey
         monkeypatch.setenv(key, value)
     resolved = hook_env.reload_brain_env(force=True)
     assert (resolved["brain_url"], resolved["brain_enabled"], resolved["brain_writer_enabled"]) == ("", False, False)
-    assert hook_env.BRAIN_HTTP_TOKEN == ""
+    assert "BRAIN_HTTP_TOKEN" not in os.environ
+    assert hook_env.BRAIN_HTTP_TOKEN_SET is False
 
 
 def test_config_routes_the_brain_after_the_swarm_guard(hook_env, monkeypatch):

@@ -64,16 +64,6 @@
    }
   },
   "channels": {
-   "brain_refresh": {
-    "properties": {},
-    "required": [],
-    "summary": "Force the brain adapter to re-read its source."
-   },
-   "brain_status": {
-    "properties": {},
-    "required": [],
-    "summary": "Return current brain adapter state: source type, path, entry count, channel."
-   },
    "channel_publish": {
     "properties": {
      "channel": {
@@ -192,6 +182,34 @@
    }
   },
   "connectors": {
+   "brain_refresh": {
+    "properties": {
+     "session_id": {
+      "type": "string",
+      "default": ""
+     },
+     "cwd": {
+      "type": "string",
+      "default": ""
+     }
+    },
+    "required": [],
+    "summary": "Deprecated alias for connector_refresh with the agentibrain connector."
+   },
+   "brain_status": {
+    "properties": {
+     "session_id": {
+      "type": "string",
+      "default": ""
+     },
+     "cwd": {
+      "type": "string",
+      "default": ""
+     }
+    },
+    "required": [],
+    "summary": "Deprecated alias for connector_status with the agentibrain connector."
+   },
    "connector_refresh": {
     "properties": {
      "cwd": {

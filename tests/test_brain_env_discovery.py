@@ -12,6 +12,10 @@ brain client settings `agentibrain install` writes there are adopted.
 
 import importlib
 import os
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -38,6 +42,17 @@ _SCRUB = (
 def _write_env(path, mapping):
     """Build an env file without spelling KEY=VALUE literals in this source."""
     path.write_text("".join(f"{k}={v}\n" for k, v in mapping.items()), encoding="utf-8")
+
+
+def _bearer_sent() -> str | None:
+    """The bearer a request carries: the connector keeps it to itself, so no setting tells it."""
+    from hooks import _brain_http
+
+    answer = MagicMock()
+    answer.__enter__.return_value.read.return_value = b"{}"
+    with patch("agentibrain.connector.source.urlopen", return_value=answer) as opened:
+        assert _brain_http.get("/feed") == {}
+    return opened.call_args.args[0].get_header("Authorization")
 
 
 @pytest.fixture
@@ -67,7 +82,7 @@ def test_the_brain_env_alone_wires_the_adapter(homes):
 
     config = load()
     assert config.BRAIN_URL == "http://127.0.0.1:8103"
-    assert config.BRAIN_HTTP_TOKEN == "t1"
+    assert _bearer_sent() == "Bearer t1"
     # BRAIN_URL resolving is what flips both defaults on.
     assert config.BRAIN_ENABLED is True
     assert config.BRAIN_WRITER_ENABLED is True
@@ -120,6 +135,21 @@ def test_agentihooks_env_cannot_override_brain_owned_settings(homes):
     assert load().BRAIN_URL == "http://from-kernel"
 
 
+@pytest.mark.feature("brain-settings-without-connector")
+def test_a_brain_name_the_brain_does_not_own_still_comes_from_the_agentihooks_env(
+    homes: tuple[Path, Path, Callable[[], ModuleType]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hooks_home, _, load = homes
+    own = {"BRAIN_MCP_URL": "http://mcp", "BRAIN_PROJECT_SCOPE": "off", "BRAIN_HOT_ARCS_TOP_N": "7"}
+    for name in own:
+        monkeypatch.delenv(name, raising=False)
+    _write_env(hooks_home / ".env", {**own, "BRAIN_CHANNEL": "wrong-owner", "BRAIN_HTTP_TOKEN": "t2"})
+
+    load()
+    assert {name: os.environ.get(name) for name in own} == own
+    assert not {"BRAIN_CHANNEL", "BRAIN_HTTP_TOKEN"} & set(os.environ)
+
+
 def test_process_env_still_beats_both(homes, monkeypatch):
     _, brain, load = homes
     _write_env(brain / ".env", {_URL: "http://from-kernel", _TOKEN: "t1"})
@@ -144,8 +174,8 @@ def test_a_rotated_bearer_is_picked_up_on_reload(homes):
     env = brain / ".env"
     _write_env(env, {_URL: "http://127.0.0.1:8103", _TOKEN: "before"})
     config = load()
-    assert config.BRAIN_HTTP_TOKEN == "before"
+    assert _bearer_sent() == "Bearer before"
 
     _write_env(env, {_URL: "http://127.0.0.1:8103", _TOKEN: "after"})
     config.reload_brain_env(force=True)
-    assert config.BRAIN_HTTP_TOKEN == "after"
+    assert _bearer_sent() == "Bearer after"
