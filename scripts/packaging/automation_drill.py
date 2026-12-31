@@ -9,6 +9,20 @@ STAGES = ("recovery", "spare", "no-preference", "headless", "no-preference-headl
 WORKERS = ["worker-one", "worker-two"]
 
 
+def validate_stage(row: dict[str, Any], worker_cap: int) -> None:
+    candidates = {hive["id"]: hive for hive in row.get("candidates", [])}
+    if set(candidates) != {"workstation", "automation", *WORKERS} or any(
+        "master" not in candidates[worker]["excluded"] for worker in WORKERS
+    ):
+        raise EvidenceError("automation: missing registry candidates or worker exclusions")
+    if candidates["automation"].get("cap") != worker_cap:
+        raise EvidenceError("automation: unexpected worker capacity")
+    if row["stage"] in ("headless", "no-preference-headless") and not row.get("fallback"):
+        raise EvidenceError("automation: headless fallback was not exercised")
+    if row.get("selected") != ["automation"] or row.get("workers") != WORKERS:
+        raise EvidenceError(f"automation: {row[\'stage\']} must choose automation once and no worker")
+
+
 def validate(record: dict[str, Any], worker_cap: int = 0) -> dict[str, str]:
     isolation = record.get("isolation", {})
     if isolation != {"workstation": "killed and disconnected", "writable_mounts": [], "shared": ["cluster", "nats"]}:
@@ -19,17 +33,7 @@ def validate(record: dict[str, Any], worker_cap: int = 0) -> dict[str, str]:
     if [row["stage"] for row in stages] != list(STAGES):
         raise EvidenceError("automation: missing or duplicate fallback stage")
     for row in stages:
-        candidates = {hive["id"]: hive for hive in row.get("candidates", [])}
-        if set(candidates) != {"workstation", "automation", *WORKERS} or any(
-            "master" not in candidates[worker]["excluded"] for worker in WORKERS
-        ):
-            raise EvidenceError("automation: missing registry candidates or worker exclusions")
-        if candidates["automation"].get("cap") != worker_cap:
-            raise EvidenceError("automation: unexpected worker capacity")
-        if row["stage"] in ("headless", "no-preference-headless") and not row.get("fallback"):
-            raise EvidenceError("automation: headless fallback was not exercised")
-        if row.get("selected") != ["automation"] or row.get("workers") != WORKERS:
-            raise EvidenceError(f"automation: {row['stage']} must choose automation once and no worker")
+        validate_stage(row, worker_cap)
     unavailable = record.get("unavailable", {})
     if unavailable.get("selected") != [] or not unavailable.get("reason"):
         raise EvidenceError("automation: workers must refuse when automation is unavailable")
