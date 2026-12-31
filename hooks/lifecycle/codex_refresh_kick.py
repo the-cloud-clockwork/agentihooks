@@ -64,6 +64,7 @@ def _start(home: Path, environ: Mapping[str, str]) -> bool:
     with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGKILL)
     process.wait()
+    owned_exec.ticket(environment).finish(process)
     return True
 
 

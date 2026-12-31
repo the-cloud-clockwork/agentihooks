@@ -22,6 +22,11 @@ from hooks.proc import find
 
 __all__ = ["POLICIES", "approve_audit", "publish_clients", "read_records", "record_process", "sweep_owned"]
 
+DAY_SECONDS = 86400
+GONE = "resource gone"
+NEVER_CLAIMED = "launch never claimed"
+EARLIER_BOOT = "started before this boot"
+
 
 def observation(value: Any, proc: Path, *, uptime: float | None = None) -> str:
     owner = cast(dict[str, Any], value) if isinstance(value, dict) else {}
@@ -126,17 +131,24 @@ def reaped(record: dict[str, Any]) -> bool:
     )
 
 
+def day_old(record: dict[str, Any], snap: Snapshot) -> bool:
+    created = record.get("created_at")
+    return type(created) in (int, float) and math.isfinite(created) and snap.now - created > DAY_SECONDS
+
+
 def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tuple[bool, str]:
     policy = POLICIES.get(record.get("kind", ""))
     if reaped(record):
         return False, "resource gone"
     if record.get("error") or not valid_identity(record.get("identity")):
-        return False, "unproven launch identity"
+        unclaimed = record.get("phase") == "pending" and record.get("identity") is None and day_old(record, snap)
+        return False, NEVER_CLAIMED if unclaimed else "unproven launch identity"
     if policy is None or policy.resource != "process":
         return False, "resource adapter unavailable"
     target = record["identity"]
-    if not snap.boot_id or boot_id(proc) != snap.boot_id or target["boot_id"] != snap.boot_id:
-        return False, "boot identity uncertain or changed"
+    known = bool(snap.boot_id) and boot_id(proc) == snap.boot_id
+    if not known or target["boot_id"] != snap.boot_id:
+        return False, EARLIER_BOOT if known and day_old(record, snap) else "boot identity uncertain or changed"
     status = observation(target, proc)
     row = find(target["pid"], proc)
     if row is not None and row.start_time != target["start_time"]:
@@ -272,9 +284,10 @@ def plan_record(record: dict[str, Any], snap: Snapshot, home: Path, act: bool, p
     return row
 
 
-def retire_record(record: dict[str, Any], home: Path, proc: Path, audit_id: str) -> None:
+def retire_record(record: dict[str, Any], why: str, home: Path, proc: Path, audit_id: str) -> None:
     try:
-        if observation(record["identity"], proc) == "gone" or (reaped(record) and record["identity"] is None):
+        ended = observation(record["identity"], proc) == "gone" or (reaped(record) and record["identity"] is None)
+        if ended or why in {NEVER_CLAIMED, EARLIER_BOOT}:
             record_path(home, record["id"]).unlink(missing_ok=True)
             (home / "owned-clients" / f"{record['id']}.json").unlink(missing_ok=True)
     except OSError as exc:
@@ -314,7 +327,7 @@ def sweep_owned(
         "child_cpu_ns": 0,
     }
     pending: list[tuple[dict[str, Any], dict[str, Any]]] = []
-    retired: list[dict[str, Any]] = []
+    retired: list[tuple[dict[str, Any], str]] = []
     for record in read_records(home):
         if scope and (
             not isinstance(record.get("scope"), str)
@@ -326,12 +339,12 @@ def sweep_owned(
         report["records"].append(row)
         if row["action"] in {"term", "kill"}:
             pending.append((record, row))
-        if row["reason"] == "resource gone":
-            retired.append(record)
+        if row["reason"] in {GONE, NEVER_CLAIMED, EARLIER_BOOT}:
+            retired.append((record, row["reason"]))
     report["cpu_ns"] = time.process_time_ns() - started
     audit(home, report)
-    for record in retired:
-        retire_record(record, home, proc, report["audit_id"])
+    for record, why in retired:
+        retire_record(record, why, home, proc, report["audit_id"])
     for record, row in pending:
         act_record(record, row, snap, home, proc)
     current_children = os.times()

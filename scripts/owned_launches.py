@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -10,10 +11,12 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TypedDict, TypeGuard, cast
+from typing import Any, NamedTuple, TypedDict, TypeGuard, TypeVar, cast
 from uuid import uuid4
 
 from scripts.platform_compat import account_home, file_lock
+
+Child = TypeVar("Child", bound="subprocess.Popen[Any]")
 
 
 class ProcessIdentity(TypedDict):
@@ -227,6 +230,8 @@ def read_records(home: Path) -> list[dict[str, Any]]:
             if not isinstance(record_id, str) or path != record_path(home, record_id):
                 raise ValueError("ownership record identity differs from its file")
             records.append(record)
+        except FileNotFoundError:
+            continue
         except (OSError, ValueError, KeyError, TypeError) as exc:
             records.append({"id": path.stem, "error": f"unreadable launch record: {type(exc).__name__}"})
     return records
@@ -340,23 +345,61 @@ def claim_process(
         atomic(path, record)
 
 
-def recorded(kind: str, start: Callable[[], subprocess.Popen[bytes]], owner_directory: Path) -> subprocess.Popen[bytes]:
-    """Start a machine service with its launch record; the service starts though the record cannot be written."""
-    home, record_id, failure = Path(), "", ""
+class Ticket(NamedTuple):
+    record_id: str = ""
+    home: Path = Path()
+
+    def finish(self, child: subprocess.Popen[Any]) -> None:
+        """Remove the launch record of a reaped child; a child that may still run keeps it."""
+        if self.record_id and child.returncode is not None:
+            with contextlib.suppress(OSError, ValueError):
+                record_path(self.home, self.record_id).unlink(missing_ok=True)
+
+
+def _reserve(kind: str, home: Path, owner_directory: Path | None, owner_pid: int | None, seconds: int | None) -> str:
+    if (owner_directory, owner_pid, seconds).count(None) != 2:
+        raise ValueError("launch ticket needs exactly one owner")
+    if seconds is not None:
+        return prepare_job(kind, seconds, home=home)
+    return prepare_process(kind, owner_directory=owner_directory, owner_pid=owner_pid, home=home)
+
+
+def started(
+    kind: str,
+    start: Callable[[], Child],
+    owner_directory: Path | None = None,
+    *,
+    owner_pid: int | None = None,
+    seconds: int | None = None,
+) -> tuple[Child, Ticket]:
+    """Start a child with its launch record, owned by a state folder, a waiting process or a time limit in seconds; the
+    child starts though the record cannot be written."""
+    ticket, failure = Ticket(), ""
     try:
         home = state_home().resolve()
-        record_id = prepare_process(kind, owner_directory=owner_directory, home=home)
+        ticket = Ticket(_reserve(kind, home, owner_directory, owner_pid, seconds), home)
     except (OSError, ValueError) as exc:
         failure = str(exc)
     child = start()
-    if record_id:
+    if ticket.record_id:
         try:
-            claim_process(record_id, child.pid, home=home)
+            claim_process(ticket.record_id, child.pid, home=ticket.home)
         except (OSError, ValueError) as exc:
             failure = str(exc)
     if failure:
         print(f"{kind} started without an ownership record: {failure}", file=sys.stderr)
-    return child
+    return child, ticket
+
+
+def recorded(
+    kind: str,
+    start: Callable[[], Child],
+    owner_directory: Path | None = None,
+    *,
+    owner_pid: int | None = None,
+    seconds: int | None = None,
+) -> Child:
+    return started(kind, start, owner_directory, owner_pid=owner_pid, seconds=seconds)[0]
 
 
 def claim_environment(

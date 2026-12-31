@@ -63,6 +63,8 @@ def _execute(finder: Path, text: str, path: str, tool: str) -> object:
         conditions._kill_group(proc)
         proc.communicate(timeout=1)
         raise
+    finally:
+        owned_exec.ticket(environment).finish(proc)
     if proc.returncode:
         raise ValueError(f"finder exited with status {proc.returncode}")
     return json.loads(stdout)

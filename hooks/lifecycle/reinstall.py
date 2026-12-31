@@ -23,6 +23,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from scripts import owned_launches
 from scripts.swarm import install_wait
 
 if TYPE_CHECKING:
@@ -39,6 +40,7 @@ NOTIFY_ENV = "AGENTIHOOKS_REINSTALL_NOTIFY"
 TARGET_BRANCH = "dev"
 NON_RUNTIME = ("tests/", "docs/", "feature-map.d/", "changelog.d/", ".github/")
 SWEEP_IDENTITY = "agentihooks-reinstall"
+INSTALL_SECONDS = 7200
 STUCK_AFTER = 3
 INIT_KEY = "agentihooks init"
 INIT_FAILED = "Fleet reinstall sweep: agentihooks init failed after a fast-forward; the next sweep retries it."
@@ -499,18 +501,22 @@ def sweep(event: dict[str, str], delivery_id: str, state: "StateStore") -> None:
         return
     target = json.loads(event["payload"])
     try:
-        subprocess.Popen(
-            ["nice", "-n", "10", target["python"], "-m", "scripts.reinstall_cli"],
-            cwd=target["root"],
-            env={
-                **os.environ,
-                NOTIFY_ENV: target.get("notify", ""),
-                "AGENTIHOOKS_HOME": target["home"],
-            },
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
+        owned_launches.recorded(
+            "hook-helper",
+            lambda: subprocess.Popen(
+                ["nice", "-n", "10", target["python"], "-m", "scripts.reinstall_cli"],
+                cwd=target["root"],
+                env={
+                    **os.environ,
+                    NOTIFY_ENV: target.get("notify", ""),
+                    "AGENTIHOOKS_HOME": target["home"],
+                },
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            ),
+            seconds=INSTALL_SECONDS,
         )
     except OSError as error:
         from hooks.common import log  # pyright: ignore[reportUnknownVariableType]

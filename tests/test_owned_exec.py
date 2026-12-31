@@ -249,7 +249,7 @@ def test_piped_launch_claims_before_releasing_input_or_keeps_the_portable_wrappe
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str, failed: bool
 ) -> None:
     events = []
-    process = SimpleNamespace(pid=123, stdin=io.StringIO())
+    process = SimpleNamespace(pid=123, stdin=io.StringIO(), returncode=None)
     process.kill = lambda: events.append("kill")
     process.communicate = lambda: events.append("reap")
 

@@ -70,3 +70,9 @@ Direct missing-state proof servers reserve proof-server tickets owned by the wai
 The scheduler supervisor started without a unit and the Serena router started from its pidfile reserve their tickets through `recorded`, owned by the state folder they serve. Their commands and environments are unchanged and the starting process claims the ticket. They are machine services, so a record that cannot be written is said on standard error and the service starts anyway; without a record the sweep keeps it.
 
 A kind that serves nobody, `server` false in `POLICIES`, holds only outgoing connections. For it a connection counts as a client only on a port that some process listens on, and a listener of its own is uncertain and kept. A server keeps every connection as a client.
+
+A waited child leaves no record. Its caller removes the launch record once the child is reaped, so condition scripts, finders, Codex refresh kicks, dependency kicks and the container log reader leave nothing for the sweep; a child that was not reaped keeps its record. A sweep that meets a record removed during its read skips it.
+
+Two kinds of records have no process on this boot and are retired without a signal, a day after they were written: a ticket nobody claimed, `launch never claimed`, and a record of an earlier boot, `started before this boot`. The reason enters the sweep log first. A record with an unreadable or odd time, and any record while the boot identity is uncertain, is kept.
+
+`recorded` and `started` take one owner of three: a state folder, a waiting process or a time limit in seconds. The timer sweep is limited to one hour, the hourly install to two hours and voice playback to ten minutes. The agent count helper belongs to the folder of its lock, the container log reader to the process that reads it and the scheduler runner to its supervisor, which removes the record when the runner ends. Each of them starts even when its record cannot be written.

@@ -277,11 +277,14 @@ def supervise(stop: Event | None = None) -> int:
             if (whole := _whole(loaded, stopped, starter)) is None:
                 return 0
             loaded = whole
-            child = subprocess.Popen(_command("run"), cwd=ROOT)
+            child, launch = owned_launches.started(
+                "scheduler-supervisor", lambda: subprocess.Popen(_command("run"), cwd=ROOT), owner_pid=os.getpid()
+            )
             while child.poll() is None:
                 if _ends(stopped, starter):
                     child.terminate()
                     child.wait()
+                    launch.finish(child)
                     return 0
                 if current := follow.moved(loaded):
                     print(
@@ -293,6 +296,7 @@ def supervise(stop: Event | None = None) -> int:
                     child.wait()
                     loaded = current
                     _identify(loaded)
+            launch.finish(child)
             print(f"the scheduler runner {child.pid} exited with code {child.returncode}", file=sys.stderr)
             if child.returncode == REFUSED:
                 (runtime_dir() / REFUSAL).touch()

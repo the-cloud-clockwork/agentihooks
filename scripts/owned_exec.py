@@ -47,13 +47,27 @@ def command(
     return (sys.executable, "-m", "scripts.owned_exec", *mode, "--", *argv), child_env
 
 
+def ticket(environment: Mapping[str, str]) -> owned_launches.Ticket:
+    """The ticket `command` put into the environment of its child."""
+    return owned_launches.Ticket(
+        environment.get("AGENTIHOOKS_OWNED_LAUNCH", ""), Path(environment.get("AGENTIHOOKS_OWNED_HOME", ""))
+    )
+
+
 def piped(argv: Sequence[str], *, kind: str, env: Mapping[str, str], cwd: str | None = None) -> subprocess.Popen[str]:
+    return start_piped(argv, kind=kind, env=env, cwd=cwd)[0]
+
+
+def start_piped(
+    argv: Sequence[str], *, kind: str, env: Mapping[str, str], cwd: str | None = None
+) -> tuple[subprocess.Popen[str], owned_launches.Ticket]:
     if not argv:
         raise ValueError("owned command is empty")
     home = owned_launches.state_home().resolve()
     if os.name == "posix":
         binding = command_digest(argv, False)
         record_id = owned_launches.prepare_process(kind, owner_pid=os.getpid(), home=home, exec_digest=binding)
+        launch = owned_launches.Ticket(record_id, home)
         child_env = dict(env)
         child_env.pop("AGENTIHOOKS_OWNED_LAUNCH", None)
         child_env.pop("AGENTIHOOKS_OWNED_HOME", None)
@@ -61,6 +75,7 @@ def piped(argv: Sequence[str], *, kind: str, env: Mapping[str, str], cwd: str | 
         cmd = ("/bin/sh", "-c", 'IFS= read -r ready && [ "$ready" = ready ] && exec "$@"', "--", *argv)
     else:
         cmd, child_env = command(argv, kind=kind, env=env, stdio=False)
+        launch = ticket(child_env)
     process = subprocess.Popen(
         cmd,
         stdin=subprocess.PIPE,
@@ -74,15 +89,16 @@ def piped(argv: Sequence[str], *, kind: str, env: Mapping[str, str], cwd: str | 
     )
     if os.name == "posix":
         try:
-            owned_launches.claim_process(record_id, process.pid, home=home, exec_digest=binding)
+            owned_launches.claim_process(launch.record_id, process.pid, home=home, exec_digest=binding)
             assert process.stdin is not None
             process.stdin.write("ready\n")
             process.stdin.flush()
         except BaseException:
             process.kill()
             process.communicate()
+            launch.finish(process)
             raise
-    return process
+    return process, launch
 
 
 def target_environment(environ: Mapping[str, str]) -> dict[str, str]:

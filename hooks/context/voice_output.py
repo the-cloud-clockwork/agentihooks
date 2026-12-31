@@ -20,11 +20,13 @@ from pathlib import Path
 
 from hooks.common import log
 from hooks.config import AGENTIHOOKS_HOME
+from scripts import owned_launches
 
 _FLAG_DIR = AGENTIHOOKS_HOME / "voice_flags"
 _QUOTA_FLAG = _FLAG_DIR / "quota_exhausted"
 _LAST_SPOKE_FLAG = _FLAG_DIR / "last_spoke_ts"
 _COOLDOWN_SECONDS = 10
+PLAYBACK_SECONDS = 600
 ELEVENLABS_VOICE_ID = "21m00Tcm4TlvDq8ikWAM"
 ELEVENLABS_MODEL = "eleven_flash_v2_5"
 ELEVENLABS_API_BASE = "https://api.elevenlabs.io"
@@ -336,12 +338,13 @@ def _speak_and_play(text: str, voice_service_url: str) -> bool:
         else:
             play_path = _audio_path_for_player(tmp_path)
 
-        subprocess.Popen(
-            [*player_cmd, "-nodisp", "-autoexit", play_path]
-            if "afplay" not in player_cmd[0]
-            else [*player_cmd, play_path],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+        flags = [] if "afplay" in player_cmd[0] else ["-nodisp", "-autoexit"]
+        owned_launches.recorded(
+            "hook-helper",
+            lambda: subprocess.Popen(
+                [*player_cmd, *flags, play_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            ),
+            seconds=PLAYBACK_SECONDS,
         )
         return True
     except FileNotFoundError as e:

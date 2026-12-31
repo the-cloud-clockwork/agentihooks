@@ -544,7 +544,7 @@ def execute(entry: dict, step: str, payload: dict, timeout: float) -> dict:
     if cwd and not os.path.isdir(cwd):
         cwd = None
     try:
-        proc = owned_exec.piped(cmd, kind="bounded-child", env=_env(entry, step, payload), cwd=cwd)
+        proc, launch = owned_exec.start_piped(cmd, kind="bounded-child", env=_env(entry, step, payload), cwd=cwd)
     except (OSError, ValueError) as e:
         return {"error": str(e)}
     try:
@@ -556,6 +556,8 @@ def execute(entry: dict, step: str, payload: dict, timeout: float) -> dict:
         except subprocess.TimeoutExpired:
             pass
         return {"error": f"timed out after {timeout:g}s"}
+    finally:
+        launch.finish(proc)
     return {"returncode": proc.returncode, "stdout": stdout, "stderr": stderr}
 
 

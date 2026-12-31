@@ -6,9 +6,12 @@ across different runtime environments, exposing a consistent interface for agent
 to troubleshoot their own logs.
 """
 
+import os
 import re
 import subprocess
 from typing import List, Optional
+
+from scripts import owned_launches
 
 from ..common import log
 
@@ -225,12 +228,16 @@ class ContainerLogTailer:
         try:
             # Combine stdout and stderr for docker logs (which outputs to stderr)
             # Use STDOUT for stderr to combine streams
-            process = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,  # Redirect stderr to stdout
-                text=True,
-                bufsize=1,
+            process, launch = owned_launches.started(
+                "bounded-child",
+                lambda: subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,  # Redirect stderr to stdout
+                    text=True,
+                    bufsize=1,
+                ),
+                owner_pid=os.getpid(),
             )
 
             # Stream combined output line-by-line
@@ -243,6 +250,7 @@ class ContainerLogTailer:
 
             # Wait for process to complete
             return_code = process.wait()
+            launch.finish(process)
 
             if return_code != 0:
                 log(

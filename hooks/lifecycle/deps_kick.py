@@ -42,4 +42,5 @@ def kick(home: Path | None = None) -> bool:
     with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGKILL)
     process.wait()
+    owned_exec.ticket(environment).finish(process)
     return True
