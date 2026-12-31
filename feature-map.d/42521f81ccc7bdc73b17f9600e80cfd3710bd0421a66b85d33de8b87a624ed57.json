@@ -1,0 +1,18 @@
+{
+  "id": "owned-containers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-owned-process-collector",
+  "behaviour": "A container a drill starts carries the identity of its starter as a label. The sweep keeps one whose starter lives or is unclear, names one whose starter is gone for three days, and stops or removes it only when its kind is switched on; a container start without the label fails the launch inventory.",
+  "seam": "hooks.lifecycle.owned_containers.sweep_containers called by run.sweep, scripts/packaging/owned-label.sh and the launch inventory",
+  "tests": [
+    "tests/lifecycle/test_owned_containers.py::test_a_container_with_a_living_or_unclear_starter_is_kept",
+    "tests/lifecycle/test_owned_containers.py::test_a_container_without_its_starter_is_named_after_three_days_and_kept_while_its_kind_is_off",
+    "tests/lifecycle/test_owned_containers.py::test_a_switched_on_kind_asks_a_running_container_first_and_removes_an_ended_one",
+    "tests/lifecycle/test_owned_containers.py::test_a_container_that_left_and_came_back_starts_its_grace_over",
+    "tests/lifecycle/test_owned_containers.py::test_a_docker_that_does_not_answer_ends_nothing_and_keeps_the_sweep_going",
+    "tests/lifecycle/test_owned_containers.py::test_docker_is_not_asked_where_it_is_missing_or_for_one_folder",
+    "tests/lifecycle/test_owned_containers.py::test_the_existing_sweep_reports_the_containers",
+    "tests/lifecycle/test_owned_containers.py::test_the_label_of_a_drill_names_the_shell_that_runs_it",
+    "tests/lifecycle/test_owned_containers.py::test_a_container_that_can_stay_needs_the_label"
+  ]
+}
