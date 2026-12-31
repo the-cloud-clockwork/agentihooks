@@ -82,6 +82,7 @@ Commands:
 Profile layout (mirrors Claude Code project structure):
     profiles/<name>/
     ├── CLAUDE.md                    # system prompt (→ ~/.claude/CLAUDE.md)
+    ├── profile.yml                  # mandatory otel: {agent_class: engineer}; an overlay declares none
     └── .claude/
         ├── settings.overrides.json  # merged into ~/.claude/settings.json
         ├── .mcp.json                # profile MCP servers

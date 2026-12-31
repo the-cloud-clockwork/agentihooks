@@ -99,8 +99,8 @@ otel:
 Use lowercase words joined by dashes, such as `video-director`. Agentihub
 packages put the same declaration in `command.yml`; imports preserve it.
 An overlay with `kind: overlay` declares no class. Run `agentihooks profile classes CHECKOUT`
-to validate declarations. Missing classes become `unclassified` at runtime and
-never refuse a start; only the check rejects them. See [Agent classes](../reference/agent-classes.md).
+to validate declarations. Without a class an agent counts under its swarm lane,
+else as `unclassified`, and still starts; only the check rejects the profile. See [Agent classes](../reference/agent-classes.md).
 
 ---
 

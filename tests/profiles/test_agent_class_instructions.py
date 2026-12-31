@@ -9,12 +9,16 @@ ROOT = Path(__file__).resolve().parents[2]
 PLACES = ("index.md", "CLAUDE.md", "docs/**/*.md", "profiles/**/*.md")
 MANIFEST = re.compile(r"\b(?:profile|command)\.yml\b")
 DECLARATION = "agent_class:"
-MENTIONS: set[str] = set()
+MENTIONS = {
+    "docs/reference/cli-commands.md",
+    "docs/reference/index.md",
+    "profiles/package/skills/agentihooks-toolbelt/SKILL.md",
+}
 
 
 def pages() -> dict[str, str]:
     found = {path for place in PLACES for path in ROOT.glob(place)}
-    texts = {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8") for path in found}
+    texts = {path.relative_to(ROOT).as_posix(): " ".join(path.read_text(encoding="utf-8").split()) for path in found}
     return {name: text for name, text in texts.items() if MANIFEST.search(text)}
 
 
