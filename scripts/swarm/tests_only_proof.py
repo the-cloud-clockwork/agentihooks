@@ -1,3 +1,5 @@
+import ast
+import base64
 import contextlib
 import io
 import itertools
@@ -15,7 +17,7 @@ from typing import Any
 from urllib.parse import quote
 
 from scripts import ci_test_plan
-from scripts.swarm import ci_only_sources, done_gate, github_reads, merge_queue, store, test_helper_proof
+from scripts.swarm import ci_only_sources, done_gate, github_reads, merge_queue, store
 from scripts.swarm.ci_only_sources import Held
 from scripts.swarm.store import SwarmError
 from scripts.tick.deadline import Deadline
@@ -457,6 +459,66 @@ def scripts_shown(
     return _needs_run(task, sorted(left)) if left else ""
 
 
+class _Sources:
+    def __init__(self, repo: str, sha: str, deadline: Deadline) -> None:
+        self.repo = repo
+        self.sha = sha
+        self.deadline = deadline
+        self.trees: dict[str, ast.Module | None] = {}
+
+    def read(self, path: str) -> ast.Module | None:
+        if path not in self.trees:
+            tree = None
+            try:
+                data = merge_queue.READER.download(
+                    f"repos/{self.repo}/contents/{quote(path)}?ref={quote(self.sha, safe='')}",
+                    deadline=self.deadline.child(10),
+                )
+                answer = json.loads(data)
+                tree = ast.parse(base64.b64decode(answer["content"]).decode())
+            except (OSError, subprocess.SubprocessError, ValueError, UnicodeError, KeyError, TypeError, SyntaxError):
+                pass
+            self.trees[path] = tree
+        return self.trees[path]
+
+    def tests(self, path: str) -> bool | None:
+        if not path.startswith("tests/") or not path.endswith(".py") or PurePosixPath(path).name == "conftest.py":
+            return None
+        tree = self.read(path)
+        if tree is None:
+            return None
+        return any(
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and (node.name.startswith("test_") or node.name == "runTest")
+            or isinstance(node, ast.ClassDef)
+            and node.name.startswith("Test")
+            or isinstance(node, ast.alias)
+            and (node.asname or node.name).startswith(("test_", "Test"))
+            for node in ast.walk(tree)
+        )
+
+    def imported(self, helper: str, executed: set[str]) -> bool:
+        target = PurePosixPath(helper).with_suffix("")
+        module = ".".join(target.parts[:-1] if target.name == "__init__" else target.parts)
+        for path in sorted(executed):
+            if not path.startswith("tests/") or not path.endswith(".py") or path == helper:
+                continue
+            tree = self.read(path)
+            if tree is None:
+                continue
+            package = PurePosixPath(path).parent.parts
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import) and any(alias.name == module for alias in node.names):
+                    return True
+                if not isinstance(node, ast.ImportFrom) or node.level > len(package):
+                    continue
+                prefix = ".".join(package[: len(package) - node.level + 1]) if node.level else ""
+                base = ".".join(part for part in (prefix, node.module) if part)
+                if base == module or any(f"{base}.{alias.name}" == module for alias in node.names):
+                    return True
+        return False
+
+
 def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any]) -> set[str]:
     pending = changed
     deadline = Deadline.after(90)
@@ -469,7 +531,7 @@ def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any])
         for index, run in enumerate(_green_runs(repo, sha, bounded)):
             if index == 4:
                 break
-            sources = test_helper_proof.Sources(repo, run["head_sha"], deadline)
+            sources = _Sources(repo, run["head_sha"], deadline)
             kinds = {path: sources.tests(path) for path in sorted(changed)}
             affected = _affected(repo, changed, run, bounded, deadline, kinds)
             if affected is None:
