@@ -5,6 +5,8 @@
   "behaviour": "A task can wait for an ordinary hourly install containing a named full commit. A successful stable install writes its exact start, end, measured step seconds, missing measurements and revision on the task before the matching checked wait ends. Failed, unrelated, older or unstable installs cannot satisfy it. Replaced waits and slave owned fresh session checks stay unchanged. Measurement or receipt delivery failures do not change install success or hourly cadence.",
   "seam": "Hourly run_sweep completion, install wait registration, task receipt and checked wait resolution",
   "tests": [
+    "tests/swarm_ledger/test_install_wait_proof.py::test_install_receipt_passes_the_real_ledger_writer_and_preserves_existing_proof",
+    "tests/swarm/test_install_wait.py::test_a_later_sweep_retries_the_first_successful_receipt_after_a_delivery_outage",
     "tests/swarm/test_install_wait.py::test_wait_command_registers_its_exact_declared_wait",
     "tests/swarm/test_install_wait.py::test_commit_matching_uses_real_git_ancestry_without_fetching",
     "tests/swarm/test_install_wait.py::test_existing_task_and_time_wait_validation_stays_available",
