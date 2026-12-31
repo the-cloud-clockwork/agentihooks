@@ -1,7 +1,6 @@
 class Admission:
     # ruleid: feature-hub-admission-excluded-lane
-    def _unplaceable(self, row, hive):
-        record = registry.show(self.store.redis, hive) or {}
+    def unplaceable(self, row, hive, record):
         if record.get("draining") == placement.YES:
             return "the hive is draining"
         return ""
@@ -9,8 +8,7 @@ class Admission:
 
 class Fetched:
     # ok: feature-hub-admission-excluded-lane
-    def _unplaceable(self, row, hive):
-        record = registry.show(self.store.redis, hive) or {}
+    def unplaceable(self, row, hive, record):
         if record.get("draining") == placement.YES:
             return "the hive is draining"
         lane = row.get("lane") or ""
@@ -22,7 +20,6 @@ class Fetched:
 
 class Indexed:
     # ok: feature-hub-admission-excluded-lane
-    def _unplaceable(self, row, hive):
-        record = registry.show(self.store.redis, hive) or {}
+    def unplaceable(self, row, hive, record):
         excluded = record["excluded"]
         return "excluded" if row["lane"] in excluded else ""

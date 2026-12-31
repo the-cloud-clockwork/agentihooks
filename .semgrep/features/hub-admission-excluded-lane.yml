@@ -3,23 +3,23 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Hub admission holds an offer whose lane or role the asking hive excludes: _unplaceable, the placement step
-      every spoke admission passes, reads the excluded list of the hive record it fetched.
+      Hub admission holds an offer whose lane or role the asking hive excludes: readiness.unplaceable, the rule
+      every spoke admission and the ranking of kept places ask, reads the excluded list of the hive record.
     patterns:
       - pattern: |
-          def _unplaceable(...):
+          def unplaceable(...):
             ...
       - pattern-not: |
-          def _unplaceable(...):
+          def unplaceable(...):
             ...
             $VAR = <... $RECORD.get("excluded", ...) ...>
             ...
       - pattern-not: |
-          def _unplaceable(...):
+          def unplaceable(...):
             ...
             $VAR = <... $RECORD["excluded"] ...>
             ...
     paths:
       include:
-        - /scripts/hub/admission.py
+        - /scripts/swarm/readiness.py
         - '*.test.py'
