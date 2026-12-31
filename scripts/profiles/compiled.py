@@ -35,7 +35,8 @@ class Origin:
 
 
 def _path_rule(path: Path, known: Mapping[str, Section]) -> RuleEntry:
-    """A rule file that names paths, with the digest, level, tools and roles its doctrine entry gives it."""
+    """A rule file that names paths, with the digest, level, tools and roles its doctrine entry gives it. Its id is the
+    dotted one, so an entry for other roles never replaces the section of the same rule."""
     text = path.read_text()
     body = quarantine.annotate(doctrine.front(text)[1], sources.source(path))
     name = next((name for name in (f"{PREFIX}{path.stem}", path.stem) if name in known), f"{PREFIX}{path.stem}")
@@ -46,7 +47,7 @@ def _path_rule(path: Path, known: Mapping[str, Section]) -> RuleEntry:
         entry.triggers,
         entry.enforcements,
         {},
-        name,
+        name.replace(index.RULE, index.DOTTED_RULE, 1),
         entry.level if isinstance(entry, RuleEntry) else "trigger",
         entry.roles,
         title=entry.title,
@@ -96,11 +97,12 @@ def rows(found: Sequence[Origin]) -> list[sources.Named]:
     named: dict[str, sources.Named] = {}
     for origin in found:
         held = origin.doctrine
+        for item in (*held.sections.values(), *held.rules.values()):
+            name = index.canonical(item.id)
+            named[name] = sources.Named(name, item.path or origin.file, item.digest or item.title)
         for entry in held.kernel.values():
             file = origin.file if entry.text else entry.path or origin.file
             named[entry.id] = sources.Named(entry.id, file, slicer.kernel_text(entry))
-        for item in (*held.sections.values(), *held.rules.values()):
-            named[item.id] = sources.Named(item.id, item.path or origin.file, item.digest or item.title)
     return list(named.values())
 
 
