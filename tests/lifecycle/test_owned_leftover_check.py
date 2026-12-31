@@ -8,14 +8,15 @@ import pytest
 from hooks.lifecycle import owned
 from scripts.swarm import fresh_proof
 
-pytestmark = pytest.mark.feature("owned-leftover-fresh-check")
 CHECK = "owned-leftover-ended"
 
 
+@pytest.mark.feature("owned-leftover-fresh-check")
 def test_the_registered_check_ends_the_leftovers_and_keeps_the_twin() -> None:
     assert fresh_proof.CHECKS[CHECK]()
 
 
+@pytest.mark.feature("owned-leftover-fresh-check")
 def test_the_check_fails_when_no_leftover_is_ended(monkeypatch: pytest.MonkeyPatch) -> None:
     def refused(*_: Any, **__: Any) -> None:
         raise PermissionError
@@ -25,6 +26,7 @@ def test_the_check_fails_when_no_leftover_is_ended(monkeypatch: pytest.MonkeyPat
     assert not fresh_proof.CHECKS[CHECK]()
 
 
+@pytest.mark.feature("owned-leftover-fresh-check")
 def test_the_check_fails_when_the_process_of_a_live_owner_ends(monkeypatch: pytest.MonkeyPatch) -> None:
     original = owned.observation
 
