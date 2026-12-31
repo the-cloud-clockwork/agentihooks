@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import signal
 from dataclasses import replace
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -31,6 +33,7 @@ KINDS = (
     "bounded-child",
 )
 PROCESS_KINDS = tuple(kind for kind in KINDS if kind not in {"herdr-pane", "install-folder", "container"})
+SERVING_KINDS = tuple(kind for kind in PROCESS_KINDS if owned_records.POLICIES[kind].server)
 
 
 def owned() -> ModuleType:
@@ -275,19 +278,93 @@ def test_owner_or_client_reappearance_prevents_force(
     assert send.call_count == 1
 
 
+def read_at(monkeypatch: pytest.MonkeyPatch, now: float) -> None:
+    from hooks.lifecycle import owned_clients
+
+    monkeypatch.setattr(owned_clients, "time", SimpleNamespace(time=lambda: now))
+
+
 @pytest.mark.feature("owned-resource-provenance")
-def test_client_absence_requires_fresh_server_evidence(machine: tuple[Path, Path]) -> None:
+def test_client_absence_requires_fresh_server_evidence(
+    machine: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     proc, home = machine
     record_id = register(machine, "tool-server")
     record = owned().read_records(home)[0]
     from hooks.lifecycle.owned_clients import clients
 
+    read_at(monkeypatch, 1000)
     assert clients(record, snapshot(proc), home, proc) is None
     owned().publish_clients(record_id, 101, 0, home=home, proc=proc, now=999)
     assert owned().clients(record, snapshot(proc), home, proc) is False
+    read_at(monkeypatch, 2000)
     assert owned().clients(record, snapshot(proc, 2000), home, proc) is None
     owned().publish_clients(record_id, 101, 1, home=home, proc=proc, now=1000)
     assert owned().clients(record, snapshot(proc), home, proc) is True
+
+
+@pytest.mark.feature("owned-client-report-newer-than-snapshot")
+@pytest.mark.parametrize(
+    ("count", "told_at", "expected"),
+    [
+        pytest.param(0, 1004, False, id="written after the snapshot"),
+        pytest.param(0, 1005, False, id="written the moment it is read"),
+        pytest.param(0, 995, False, id="ten seconds old"),
+        pytest.param(0, 994.9, None, id="older than ten seconds"),
+        pytest.param(0, 1005.1, None, id="from the future"),
+        pytest.param(1, 1004, True, id="a client"),
+    ],
+)
+def test_the_age_of_a_client_report_is_taken_when_it_is_read(
+    machine: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, count: int, told_at: float, expected: bool | None
+) -> None:
+    proc, home = machine
+    record_id = register(machine, "tool-server")
+    (record,) = owned().read_records(home)
+    owned().publish_clients(record_id, 101, count, home=home, proc=proc, now=told_at)
+    read_at(monkeypatch, 1005)
+    assert owned().clients(record, snapshot(proc, 1000), home, proc) is expected
+
+
+@pytest.mark.feature("owned-client-report-newer-than-snapshot")
+def test_a_report_of_another_process_stays_uncertain(
+    machine: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proc, home = machine
+    record_id = register(machine, "tool-server")
+    (record,) = owned().read_records(home)
+    owned().publish_clients(record_id, 101, 0, home=home, proc=proc, now=1004)
+    path = home / "owned-clients" / f"{record_id}.json"
+    told = json.loads(path.read_text())
+    told["identity"]["start_time"] += 1
+    path.write_text(json.dumps(told))
+    read_at(monkeypatch, 1005)
+    assert owned().clients(record, snapshot(proc, 1000), home, proc) is None
+
+
+@pytest.mark.feature("owned-client-report-newer-than-snapshot")
+@pytest.mark.parametrize("kind", SERVING_KINDS)
+def test_an_ownerless_server_is_ended_although_its_report_is_newer_than_the_snapshot(
+    machine: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    proc, home = machine
+    switch_on(monkeypatch, kind)
+    record_id = register(machine, kind)
+    end_owner(proc)
+    sent = Mock()
+    monkeypatch.setattr(owned().os, "pidfd_open", lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(owned().signal, "pidfd_send_signal", sent)
+
+    def swept(at: float) -> dict[str, Any]:
+        owned().publish_clients(record_id, 101, 0, home=home, proc=proc, now=at + 4)
+        read_at(monkeypatch, at + 5)
+        return owned().sweep_owned(snapshot(proc, at), home, act=True, proc=proc)["records"][0]
+
+    assert swept(100)["reason"] == "owner gone, confirmation grace remains"
+    sent.assert_not_called()
+    row = swept(1000)
+    assert (row["action"], row["reason"]) == ("term", "owner gone and no client")
+    assert [call.args[1] for call in sent.call_args_list] == [signal.SIGTERM]
 
 
 @pytest.mark.feature("owned-resource-baseline")
