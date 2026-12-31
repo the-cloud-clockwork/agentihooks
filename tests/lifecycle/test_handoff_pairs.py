@@ -121,6 +121,9 @@ def test_the_sweep_drops_the_pin_and_the_gate_files_of_a_pair_that_is_gone(tmp_p
 def test_the_sweep_removes_no_folder_that_does_not_carry_the_name_of_the_session(tmp_path: Path) -> None:
     shared = laid(tmp_path, age_days=30, folder="shared-notes")
     (shared / "notes.md").write_text("of another agent")
+    stamp = time.time() - 30 * DAY
+    for aged in (shared / "notes.md", shared):
+        os.utime(aged, (stamp, stamp))
 
     sweep_pairs(snap(), tmp_path / "state", roots(tmp_path), act=True)
 

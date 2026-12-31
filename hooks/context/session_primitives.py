@@ -11,7 +11,8 @@ from hooks.lifecycle import helpers
 ROWS = 20
 TEXT = 300
 KINDS = ("cron", "timer", "stopwatch")
-LISTS = ("schedules", "subagents", "inbox", "tasks", "background")
+KEPT = ("tasks", "background")
+LISTS = ("schedules", "subagents", "inbox", *KEPT)
 TASK_TOOLS = frozenset({"TodoWrite", "update_plan", "TaskCreate", "TaskUpdate"})
 STARTERS = frozenset({"Bash", "Monitor"})
 STOP = "TaskStop"
@@ -78,7 +79,8 @@ def _scheduled(session: str, agent: str) -> list[Row]:
     from scripts.scheduler import commands, core
 
     owners = {session, agent} - {""}
-    records = cast("list[Row]", scheduling.Scheduler().records())
+    scheduler: Any = scheduling.Scheduler()
+    records = cast("list[Row]", scheduler.records())
     views = [
         commands.describe(record)
         for record in records
@@ -121,6 +123,7 @@ def _faults() -> tuple[type[BaseException], ...]:
     from scripts.storage.errors import StoreError
 
     plain = (OSError, RuntimeError, LookupError, ValueError, TypeError, AttributeError, ImportError, StoreError)
+    plain = (*plain, ArithmeticError)
     return (*plain, *state.unavailable(), *state.refused())
 
 
@@ -138,7 +141,7 @@ def gathered(session: str, agent: str) -> Row:
         try:
             found[key] += read()
         except faults as error:
-            gaps[key] = _cut(f"{type(error).__name__}: {error}")
+            gaps[key] = _cut("; ".join(filter(None, [gaps.get(key), f"{type(error).__name__}: {error}"])))
     counts = {
         "schedules": len(found["schedules"]),
         "live_subagents": len(found["subagents"]),
@@ -218,7 +221,7 @@ def record(doc: Row, payload: Mapping[str, Any], at: str) -> bool:
         payload.get("tool_response"),
     )
     if name in TASK_TOOLS:
-        doc["tasks"] = _tasks(_rows(doc.get("tasks")), name, fields, answer)[-ROWS:]
+        doc["tasks"] = _tasks(_rows(doc.get("tasks")), name, fields, answer)
         return True
     kept = _rows(doc.get("background"))
     if name == STOP:
@@ -226,7 +229,7 @@ def record(doc: Row, payload: Mapping[str, Any], at: str) -> bool:
     if name not in STARTERS or not _task(name, answer):
         return False
     row = _started(name, fields, answer, at)
-    doc["background"] = [*(held for held in kept if held.get("id") != row["id"]), row][-ROWS:]
+    doc["background"] = [*(held for held in kept if held.get("id") != row["id"]), row]
     return True
 
 

@@ -53,8 +53,9 @@ prompts and compactions still go to the folder of its first use.
 
 ## What the session holds
 
-The JSON carries what a summary cannot be trusted to keep exact. Each list holds at most 20
-rows and each text at most 300 characters; `numbers` counts the whole lists.
+The JSON carries what a summary cannot be trusted to keep exact. Each text is cut at 300
+characters. The three lists read before a compaction hold at most 20 rows each and `numbers`
+counts them whole; `tasks` and `background` hold every row.
 
 | Key | Holds | Read |
 |---|---|---|
@@ -73,13 +74,21 @@ stays until the session ends: the agent checks it before it counts on it.
 ## When a session ends
 
 A pair that holds nothing, the template untouched, no typed prompt and no JSON, is removed
-with its folder when its session ends. Every other pair stays, so a session that is resumed
-finds its orders and its Markdown again. A session holds the scratch lease of its pair
-folder from its start, so the sweep takes no pair of a live session. The hourly sweep
-removes the pair folder of a session that is not live once nothing in it was written for
-the idle days of its scratch root, 7 by default, together with the files under the
-agentihooks home that name the folder and hold the two gates; where the folder is already
-gone it removes those files alone. Its report lists them under `compaction_handoffs`.
+with its folder when its session ends; a Markdown that cannot be read is left alone. Every
+other pair stays, so a session that is resumed finds its orders and its Markdown again.
+
+A session holds the scratch lease of its pair folder from its start, so no sweep takes the
+pair of a live session. The file under the agentihooks home that names the pair folder of a
+session also keeps the path of its transcript, from the first hook event that carries one.
+While that transcript exists the session can be resumed, and a pair with typed prompts is
+then kept, however long it lay idle: the scratch sweep keeps the folder around it with the
+reason `holds the orders of a session that can be resumed`.
+
+The hourly sweep removes every other pair folder of a session that is not live once nothing
+in it was written for the idle days of its scratch root, 7 by default, together with the
+files under the agentihooks home that name the folder and hold the two gates; where the
+folder is already gone it removes those files alone. It removes a folder only when it
+carries the name of the session. Its report lists them under `compaction_handoffs`.
 
 ## Before the limit
 
@@ -104,7 +113,7 @@ itself. The command prints, within 24 thousand characters:
 |---|---|
 | The Markdown | whole, up to 9 thousand characters, and a line when it still is the empty template |
 | The orders | every prompt the operator typed, word for word, newest kept when they pass 8 thousand characters; the older ones are named with their file |
-| The state | the JSON without its orders and instruction list, with its last five compactions. When the print would pass its size, rows of the longest list are left out and a line says how many of which key and names the file |
+| The state | the JSON without its orders and instruction list, with its last five compactions. When the print would pass its size, rows of the longest list are left out, the oldest of `tasks` and `background` first, and a line says how many of which key and names the file |
 | The instruction files | In Claude Code, the files the harness loaded again after this compaction are only named. A `CLAUDE.md` or `AGENTS.md` it did not load again is printed, a rule bound to paths is named. Codex puts its start context back after a compaction, the `AGENTS.md` chain included, so there nothing is printed |
 
 Reading, the inbox (`agentihooks msg`), a seat handoff and `agentihooks seat brief` pass the

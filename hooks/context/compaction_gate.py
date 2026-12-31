@@ -224,7 +224,9 @@ def _state(state: dict[str, Any], data: Path, room: int) -> list[str]:
         key = max(session_primitives.LISTS, key=lambda name: len(json.dumps(state.get(name) or [])))
         if not state.get(key):
             break
-        state[key], left[key] = state[key][:-1], left.get(key, 0) + 1
+        rows = state[key]
+        state[key] = rows[1:] if key in session_primitives.KEPT else rows[:-1]
+        left[key] = left.get(key, 0) + 1
         text = json.dumps(state, indent=1, ensure_ascii=False)
     out = ", ".join(f"{count} of `{key}`" for key, count in left.items())
     return [text, f"Left out of this print, read them in {data}: {out}."] if left else [text]

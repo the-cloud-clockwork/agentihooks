@@ -1,7 +1,7 @@
 import shutil
 from pathlib import Path
 
-from hooks.context.compaction_handoff import JSON_NAME, MARKDOWN_NAME, ORDERS_NAME, STATE, forget
+from hooks.context.compaction_handoff import JSON_NAME, MARKDOWN_NAME, ORDERS_NAME, STATE, forget, pinned
 from hooks.lifecycle.lease import read_lease
 from hooks.lifecycle.liveness import Snapshot, holder_alive
 from hooks.lifecycle.model import Root
@@ -11,12 +11,21 @@ from scripts.swarm import naming
 IDLE_DAYS = 7.0
 
 
-def _pinned(pin: Path) -> Path | None:
-    try:
-        text = pin.read_text().strip()
-    except OSError:
+def _pinned(pin: Path) -> tuple[Path, str] | None:
+    lines = [line.strip() for line in pinned(pin)]
+    if not lines or not lines[0]:
         return None
-    return Path(text) if text else None
+    return Path(lines[0]), "".join(lines[1:2])
+
+
+def _resumes(folder: Path, transcript: str) -> bool:
+    return bool(transcript) and Path(transcript).is_file() and (folder / ORDERS_NAME).is_file()
+
+
+def resumable(home: Path) -> frozenset[str]:
+    pins = home / STATE[0]
+    found = (_pinned(pin) for pin in (sorted(pins.iterdir()) if pins.is_dir() else []))
+    return frozenset(str(held[0]) for held in found if held and _resumes(*held))
 
 
 def _live(session: str, folder: Path, snap: Snapshot) -> bool:
@@ -54,10 +63,11 @@ def sweep_pairs(
     pins = home / STATE[0]
     records: list[dict[str, object]] = []
     for pin in sorted(pins.iterdir()) if pins.is_dir() else []:
-        folder = _pinned(pin)
-        if folder is None or (scope and not folder.is_relative_to(scope)) or _live(pin.name, folder, snap):
+        held = _pinned(pin)
+        if held is None or (scope and not held[0].is_relative_to(scope)) or _live(pin.name, held[0], snap):
             continue
-        if folder.is_dir() and not _idle(folder, snap, roots):
+        folder = held[0]
+        if folder.is_dir() and (_resumes(*held) or not _idle(folder, snap, roots)):
             continue
         info: dict[str, object] = {"session": pin.name, "path": str(folder), "action": "would remove"}
         if act:

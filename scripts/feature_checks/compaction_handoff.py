@@ -41,7 +41,7 @@ def primitives_held() -> bool:
     from hooks.context import compaction_handoff as pair
     from hooks.context import session_primitives
 
-    session, started = "c0ffee00-0000-4000-8000-00000000c0de", {"command": "sleep 600", "run_in_background": True}
+    session, started = "5e55100e-0000-4000-8000-00000000c0de", {"command": "sleep 600", "run_in_background": True}
     event = {"session_id": session, "cwd": str(SOURCE)}
     pair.start({**event, "source": "startup"})
     found = pair.own_pair(session, str(SOURCE), os.environ)

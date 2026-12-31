@@ -96,16 +96,20 @@ def pair(session_id: str, cwd: str, environ: Mapping[str, str]) -> tuple[Path, P
     return folder / JSON_NAME, folder / MARKDOWN_NAME
 
 
+def pinned(pin: Path) -> list[str]:
+    try:
+        return pin.read_text().splitlines()
+    except OSError:
+        return []
+
+
 def own_pair(session_id: str, cwd: str, environ: Mapping[str, str]) -> tuple[Path, Path] | None:
     if not SESSION.fullmatch(session_id):
         return None
-    pin = Path(config.AGENTIHOOKS_HOME) / "compaction-handoff" / session_id
-    try:
-        pinned = pin.read_text().strip()
-    except OSError:
-        pinned = ""
-    if pinned:
-        return Path(pinned) / JSON_NAME, Path(pinned) / MARKDOWN_NAME
+    pin = Path(config.AGENTIHOOKS_HOME) / STATE[0] / session_id
+    held = pinned(pin)
+    if held and held[0].strip():
+        return Path(held[0].strip()) / JSON_NAME, Path(held[0].strip()) / MARKDOWN_NAME
     found = pair(session_id, cwd, environ)
     if found:
         pin.parent.mkdir(parents=True, exist_ok=True)
@@ -114,10 +118,14 @@ def own_pair(session_id: str, cwd: str, environ: Mapping[str, str]) -> tuple[Pat
 
 
 def _own(payload: Mapping[str, Any]) -> tuple[str, Path, Path] | None:
-    session = str(payload.get("session_id") or "")
+    session, transcript = str(payload.get("session_id") or ""), str(payload.get("transcript_path") or "")
     if not config.COMPACTION_HANDOFF or not session or payload.get("agent_id"):
         return None
     found = own_pair(session, str(payload.get("cwd") or ""), os.environ)
+    pin = Path(config.AGENTIHOOKS_HOME) / STATE[0] / session
+    held = pinned(pin) if found and transcript else []
+    if len(held) == 1:
+        pin.write_text(f"{held[0]}\n{transcript}")
     return (session, *found) if found else None
 
 
@@ -254,18 +262,19 @@ def end(payload: Mapping[str, Any]) -> str:
     with file_lock(_lock(data)):
         try:
             laid = markdown.read_text()
-        except OSError:
+        except FileNotFoundError:
             laid = TEMPLATE
+        except OSError:
+            return ""
         if laid != TEMPLATE or data.exists() or data.with_name(ORDERS_NAME).exists():
             return ""
         markdown.unlink(missing_ok=True)
-    _lock(data).unlink(missing_ok=True)
-    left = {entry.name for entry in folder.iterdir()} if folder.name == naming.session_folder(session) else {""}
-    if left <= {SCRATCH_LEASE}:
-        for name in left:
-            (folder / name).unlink()
-        folder.rmdir()
-    forget(session)
+        left = {entry.name for entry in folder.iterdir()} - {_lock(data).name}
+        if folder.name == naming.session_folder(session) and left <= {SCRATCH_LEASE}:
+            for name in (*left, _lock(data).name):
+                (folder / name).unlink(missing_ok=True)
+            folder.rmdir()
+        forget(session)
     return ""
 
 
