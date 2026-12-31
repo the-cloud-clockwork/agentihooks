@@ -14,7 +14,7 @@ Use async tools, typed described arguments, `Depends`, accurate annotations and 
 
 ## 3. Providers and transforms
 
-`Provider` lists match lookups. Use `SkillsDirectoryProvider`, `Namespace`, `Visibility`. `ResourcesAsTools`/`PromptsAsTools` share authorized records. Search narrows discovery, not authorization. References: agentihooks, agentibrain-kernel `services/mcp`.
+`Provider` lists match lookups. Use `SkillsDirectoryProvider`, `Namespace`, `Visibility`. `ResourcesAsTools`/`PromptsAsTools` share authorized records. Search narrows discovery, not access. References: agentihooks, agentibrain-kernel `services/mcp`.
 
 ## 4. Identity
 
@@ -50,7 +50,7 @@ Use in-memory `Client`, `mode="legacy"` for legacy capabilities, and default neg
 
 ## 13. Connectors
 
-Implement `hooks.connectors.contract` `Connector`; discover `agentihooks.connectors` entry points. Profiles bound delivery; packages own private settings. Mount by namespace, caller visibility. Isolate host calls; elicit by §8. Second example: agentibrain-kernel.
+Implement `hooks.connectors.contract` `Connector`; discover `agentihooks.connectors` entry points. Profiles bound delivery; packages own private settings. Mount by namespace, caller visibility. Isolate host calls; elicit if attended. Second reference: agentibrain-kernel.
 
 ## 14. External references
 

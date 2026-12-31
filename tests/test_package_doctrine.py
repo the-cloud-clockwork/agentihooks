@@ -82,12 +82,11 @@ class TestPackageContent:
         repository = home.rsplit("/", 1)[1]
         assert re.search(rf"\b{re.escape(repository)}\b", body)
         if number == "3":
-            first, second = re.search(r"References: (\S+), (\S+ `[^`]+`)\.", body).groups()  # type: ignore[union-attr]
-            assert first == "agentihooks"
-            folder = second.removeprefix(f"{repository} ").strip("`")
+            cited = re.search(rf"References: agentihooks, {re.escape(repository)} `([^`]+)`\.", body)
+            assert cited
             page = (PACKAGE.parents[1] / "docs" / "reference" / "connectors.md").read_text()
-            told = page[page.index(f"[{repository}]({home}/") :]
-            assert f"`{folder}/app/server.py` is the second server" in told
+            told = page[page.index(f"[{repository}]({home}/") :].partition("\n\n")[0]
+            assert f"`{cited[1]}/app/server.py` is the second server" in told
         else:
             group = importlib.import_module("hooks.connectors.discovery").GROUP
             assert f"`{group}`" in body
