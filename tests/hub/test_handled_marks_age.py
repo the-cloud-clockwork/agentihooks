@@ -169,9 +169,14 @@ def test_pending_poll_discards_only_expired_rows_and_preserves_concurrent_additi
     concurrent = {"subject": row["subject"], "event": event("concurrent", 999_999).to_dict()}
     store.update(pulls.key(url), json.dumps({**json.loads(entry.value), "pending": [row]}).encode(), entry.revision)
     original = hub._snapshot
+    added = False
 
     def snapshot(link: str) -> dict[str, Any] | None:
+        nonlocal added
         seen = original(link)
+        if added:
+            return seen
+        added = True
         current = store.get(pulls.key(link))
         assert current is not None
         value = json.loads(current.value)
@@ -221,7 +226,7 @@ def test_after_physical_mark_expiry_an_old_wake_cannot_run_again(
 ) -> None:
     monkeypatch.setattr(runner, "EVENTS_MAX_AGE_S", 0.2, raising=False)
     with nats_server.running(tmp_path / "jetstream") as url:
-        bus = nats.open_bus(BusConfig(backend="nats", url=url, dedupe_window_ms=50))
+        bus = nats.open_bus(BusConfig(backend="nats", url=url, dedupe_window_ms=100))
         try:
             marks = bus.state("hub-versions")
             leases = bus.state("hub-leases")
