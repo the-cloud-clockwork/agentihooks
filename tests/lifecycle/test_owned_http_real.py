@@ -8,6 +8,7 @@ import sys
 import time
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
@@ -17,7 +18,7 @@ import pytest
 from hooks.lifecycle import owned_unix
 from hooks.lifecycle.liveness import take_snapshot
 from hooks.lifecycle.owned_clients import clients
-from hooks.proc import find, processes
+from hooks.proc import find
 from scripts import owned_launches
 from scripts.profiles import certify
 
@@ -67,14 +68,15 @@ def serving(
 def seen(record: dict[str, Any], registry: Path) -> bool | None:
     """What the server's own processes and those of this test say of its clients. A CI lab worker runs several test
     runs at once under one user, and their hidden processes would answer for this server too."""
-    table = processes()
+    snap = take_snapshot()
     own = {os.getpid()}
-    while found := {pid for pid, process in table.items() if process.ppid in own} - own:
+    while found := {pid for pid, process in snap.table.items() if process.ppid in own} - own:
         own |= found
     with TemporaryDirectory() as folder:
         for pid in own:
             (Path(folder) / str(pid)).symlink_to(Path("/proc") / str(pid))
-        return clients(record, take_snapshot(), registry, Path(folder))
+        table = {pid: process for pid, process in snap.table.items() if pid in own}
+        return clients(record, replace(snap, table=table), registry, Path(folder))
 
 
 def observe(record: dict[str, Any], registry: Path, expected: bool | None) -> bool | None:
