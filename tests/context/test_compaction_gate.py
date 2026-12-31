@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +38,8 @@ def _homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"render": {"chain": ["anton"], "overlays": []}}))
     monkeypatch.setattr(doctrine_triggers, "session_home", lambda: home)
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
-    for name in ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK", "CODEX_SESSION_ID"):
+    names = ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK", "AGENTIHOOKS_QUICK_SEAT")
+    for name in (*names, "CODEX_SESSION_ID"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -263,3 +265,86 @@ def test_the_fresh_session_check_holds_the_gate(monkeypatch: pytest.MonkeyPatch)
     assert feature.gate_held() is True
     monkeypatch.setattr(compaction_gate, "check", lambda *_asked: None)
     assert feature.gate_held() is False
+
+
+def used(percent: float) -> None:
+    context_usage.record_context_usage(SESSION, {"context_window_size": 1_000_000, "used_percentage": percent})
+
+
+def started(tmp_path: Path) -> Path:
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    found = compaction_handoff.pair(SESSION, str(tmp_path / "repo"), {})
+    assert found is not None
+    os.utime(found[1], (1, 1))
+    return found[1]
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_near_the_limit_tool_calls_wait_until_the_markdown_is_written(tmp_path: Path) -> None:
+    markdown = started(tmp_path)
+    used(54.9)
+    assert compaction_gate.check("Bash", PUSH, SESSION) is None
+    used(55.0)
+    refusal = compaction_gate.check("Bash", PUSH, SESSION)
+    assert refusal and refusal.startswith("BLOCKED") and str(markdown) in refusal and "550" in refusal
+    assert compaction_gate.check("Write", {"file_path": str(tmp_path / "other.md")}, SESSION)
+    for tool, asked in (
+        ("Read", {"file_path": str(markdown)}),
+        ("Write", {"file_path": str(markdown)}),
+        ("Edit", {"file_path": str(markdown)}),
+        ("Edit", {"content": f"*** Update File: {markdown}\n+keep the rig alive"}),
+        ("Bash", {"command": "agentihooks msg reply dec749c55bfa 'wait'"}),
+    ):
+        assert compaction_gate.check(tool, asked, SESSION) is None
+    markdown.write_text("## Intent\n\nkeep the rig alive\n")
+    assert compaction_gate.check("Bash", PUSH, SESSION) is None
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_margin_moves_the_edge_and_the_switches_leave_it_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started(tmp_path)
+    used(56.0)
+    monkeypatch.setattr("hooks.config.COMPACTION_MARGIN", 30)
+    assert compaction_gate.check("Bash", PUSH, SESSION) is None
+    used(57.0)
+    assert compaction_gate.check("Bash", PUSH, SESSION)
+    for switch in ("COMPACTION_GATE", "COMPACTION_HANDOFF"):
+        monkeypatch.setattr(f"hooks.config.{switch}", False)
+        assert compaction_gate.check("Bash", PUSH, SESSION) is None
+        monkeypatch.setattr(f"hooks.config.{switch}", True)
+    shipped = json.loads((ROOT / "profiles/_base/env.defaults.json").read_text())
+    assert shipped["AGENTIHOOKS_COMPACTION_MARGIN"] == "50"
+    words = " ".join((ROOT / "docs/reference/compaction-handoff.md").read_text().split())
+    assert "`AGENTIHOOKS_COMPACTION_MARGIN`" in words
+
+
+@pytest.mark.feature("compaction-handoff")
+@pytest.mark.parametrize("name", ["AGENTIHOOKS_SWARM", "AGENTIHOOKS_QUICK_SEAT"])
+def test_a_seat_that_hands_over_is_not_asked_to_prepare(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    started(tmp_path)
+    used(58.0)
+    monkeypatch.setenv(name, "rig")
+    assert compaction_gate.check("Bash", PUSH, SESSION) is None
+    monkeypatch.delenv(name)
+    assert compaction_gate.check("Bash", PUSH, SESSION)
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_preparation_is_asked_once_for_each_approach_to_the_limit(tmp_path: Path) -> None:
+    markdown = started(tmp_path)
+    used(56.0)
+    assert compaction_gate.check("Bash", PUSH, SESSION)
+    markdown.write_text("## Intent\n\nkeep the rig alive\n")
+    compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+    compaction_handoff.start(event(tmp_path, source="compact"))
+    assert compaction_gate.check("Bash", BRIEF, SESSION) is None
+    assert compaction_gate.check("Bash", PUSH, SESSION) is None
+    used(12.0)
+    assert compaction_gate.check("Bash", PUSH, SESSION) is None
+    os.utime(markdown, (1, 1))
+    used(56.0)
+    assert compaction_gate.check("Bash", PUSH, SESSION)
