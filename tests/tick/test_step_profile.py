@@ -11,7 +11,7 @@ import pytest
 
 from scripts.swarm import timing
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("tick-step-profile-own-threads")]
+pytestmark = pytest.mark.unit
 
 STEP = "collect acks"
 
@@ -84,6 +84,7 @@ def _listed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(timing.PROFILE_STEPS_ENV, STEP)
 
 
+@pytest.mark.feature("tick-step-profile-own-threads")
 def test_a_thread_busy_beside_the_step_does_not_appear(capsys: pytest.CaptureFixture[str]) -> None:
     with _busy_thread():
         profile = _profile(capsys, _step)
@@ -91,6 +92,7 @@ def test_a_thread_busy_beside_the_step_does_not_appear(capsys: pytest.CaptureFix
     assert " calls=4 " in _line(profile, "_leaf")
 
 
+@pytest.mark.feature("tick-step-profile-own-threads")
 def test_a_thread_the_step_starts_appears(capsys: pytest.CaptureFixture[str]) -> None:
     def fan_out() -> list[int]:
         with ThreadPoolExecutor(2) as workers:
@@ -103,6 +105,7 @@ def test_a_thread_the_step_starts_appears(capsys: pytest.CaptureFixture[str]) ->
     assert "_beside" not in json.dumps(profile)
 
 
+@pytest.mark.feature("tick-step-profile-own-threads")
 def test_a_slow_function_names_its_callers_with_calls_and_seconds(capsys: pytest.CaptureFixture[str]) -> None:
     profile = _profile(capsys, _step)
     callers = _line(profile, "_leaf").split(" callers: ")[1]
@@ -112,6 +115,7 @@ def test_a_slow_function_names_its_callers_with_calls_and_seconds(capsys: pytest
     assert re.search(r"\(_step\) calls=1 s=0\.0[2-9]", slow.split(" callers: ")[1])
 
 
+@pytest.mark.feature("tick-step-profile-own-threads")
 def test_a_recursive_function_counts_its_seconds_once(capsys: pytest.CaptureFixture[str]) -> None:
     def down(depth: int) -> None:
         if depth:
@@ -127,6 +131,7 @@ def test_a_recursive_function_counts_its_seconds_once(capsys: pytest.CaptureFixt
     assert 0.02 <= float(seconds[1]) <= profile["wall_s"]
 
 
+@pytest.mark.feature("tick-step-profile-own-threads")
 def test_a_step_that_raises_is_still_profiled(capsys: pytest.CaptureFixture[str]) -> None:
     def fail() -> None:
         _leaf(1)
@@ -138,6 +143,7 @@ def test_a_step_that_raises_is_still_profiled(capsys: pytest.CaptureFixture[str]
     assert " calls=1 " in _line(profile, "fail")
 
 
+@pytest.mark.feature("tick-step-profile-own-threads")
 def test_two_listed_steps_profile_at_the_same_time(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -160,6 +166,7 @@ def test_two_listed_steps_profile_at_the_same_time(
     assert "_second_caller" in profiles["two"] and "_beside" not in profiles["two"]
 
 
+@pytest.mark.feature("tick-step-profile-own-threads")
 def test_measuring_ends_at_the_call_limit_and_the_line_says_when(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -171,6 +178,7 @@ def test_measuring_ends_at_the_call_limit_and_the_line_says_when(
     assert " calls=1 " in _line(profile, "_first_caller")
 
 
+@pytest.mark.feature("tick-step-profile-own-threads")
 def test_the_profile_of_a_busy_step_costs_below_a_tenth_of_a_second(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -185,6 +193,7 @@ def test_the_profile_of_a_busy_step_costs_below_a_tenth_of_a_second(
     assert profiled - min(spent() for _ in range(5)) < 0.1
 
 
+@pytest.mark.feature("tick-step-profile-own-threads")
 def test_the_line_stays_short_with_long_names(capsys: pytest.CaptureFixture[str]) -> None:
     space: dict[str, Any] = {}
     names = [f"{'long_name_' * 30}{number}" for number in range(40)]
