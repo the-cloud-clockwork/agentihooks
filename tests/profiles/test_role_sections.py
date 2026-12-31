@@ -30,11 +30,11 @@ sections:
 """
 MANIFESTO_SIDECAR = """version: 1
 documents:
-  anton-core:
+  ci:
     path: manifestos/ANTON-CORE-CI-MANIFESTO.md
 sections:
-  anton-core.2.1:
-    document: anton-core
+  ci.2.1:
+    document: ci
     level: request
     digest: Fix in a worktree.
 """
@@ -126,4 +126,4 @@ def test_a_manifesto_document_adds_no_second_copy(split: dict[str, Path]) -> Non
 
     ids = [row["id"] for row in doctrine.record(_render())["docs"]]
     assert ids.count("ANTON-CORE-CI-MANIFESTO#2.1") == 1
-    assert "anton-core.2.1" not in ids
+    assert "ci.2.1" not in ids
