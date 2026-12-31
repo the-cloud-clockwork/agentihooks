@@ -1,6 +1,7 @@
 import functools
 import os
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -88,10 +89,10 @@ def reads_commit_first(folder: Path) -> bool:
     return read_probe.commit_first(folder)
 
 
-def prompt_reads_shared() -> bool:
+def prompt_reads_shared(probe: Callable[[Path, Callable[[str, dict[str, Any]], None]], bool]) -> bool:
     from scripts.swarm_ledger.repository import read_probe
 
-    return read_probe.prompt_shared()
+    return read_probe.prompt_shared(probe)
 
 
 def build(path: Path | None = None, domain: object | None = None) -> LedgerRepository:
