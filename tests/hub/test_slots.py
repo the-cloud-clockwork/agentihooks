@@ -178,16 +178,19 @@ def test_a_failure_without_a_message_is_named_by_its_type(hub, monkeypatch):
 
 
 @pytest.mark.feature("member-learns-login-holders")
-def test_the_hub_names_the_machines_with_a_record_and_nothing_else_of_the_login_records():
+def test_the_hub_names_the_machines_with_a_record_and_nothing_else_of_the_login_records() -> None:
     from types import SimpleNamespace
+    from typing import Any
 
     from scripts.hive import auth, machine
     from tests.store_double import StoreDouble
 
-    redis, bus = StoreDouble(), open_bus(BusConfig(scoped=True))
+    redis: Any = StoreDouble()
+    bus: Any = open_bus(BusConfig(scoped=True))
+    admitter: Any = SimpleNamespace(store=SimpleNamespace(redis=redis))
     minted = auth.mint(redis, "automation")
     redis.hset(machine.MACHINES, "ssh://old:22", "old")
-    slots.serve(bus, admitter=SimpleNamespace(store=SimpleNamespace(redis=redis)))
+    slots.serve(bus, admitter=admitter)
     try:
         ask = account_slots.asker(bus, "rig", minted["id"])
         assert ask({"op": "owned_machines", "hive": minted["id"]}) == ["automation"]
