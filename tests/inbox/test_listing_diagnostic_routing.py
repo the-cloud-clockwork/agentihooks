@@ -129,5 +129,5 @@ def test_listing_diagnostics_use_service_or_hook_log_without_command_output(
     assert report["phase"] == {"slow": "complete", "status": "status", "timeout": "reply"}[outcome]
     assert report["outcome"] == {"slow": "returned", "status": "status", "timeout": "TimeoutError"}[outcome]
     assert "private" not in json.dumps(report)
-    assert timeouts and set(timeouts) == {30.0}
+    assert timeouts and set(timeouts) == {5.0}
     assert list(connection.messages) == []
