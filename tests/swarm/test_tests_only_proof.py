@@ -609,7 +609,8 @@ def test_the_refusal_names_each_run_and_why_it_did_not_count(
     assert said in refusal
     assert ("run the same command again" in refusal) is (cause == "whole-time")
     spent = {"report-time": 30, "whole-time": 91}.get(cause, 0)
-    assert [record.getMessage() for record in caplog.records] == [f"{refusal} ({spent} seconds)"]
+    lines = [record.getMessage() for record in caplog.records if record.name == tests_only_proof.__name__]
+    assert lines == [f"{refusal} ({spent} seconds)"]
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
