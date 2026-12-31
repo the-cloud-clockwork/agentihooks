@@ -1,6 +1,7 @@
 """Live check that the close of a landing that changed only a job file reads no run older than the landing and is
 answered with its reason in time when GitHub is slow, asked of the installed judge with GitHub answered from memory."""
 
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -23,15 +24,13 @@ def holds() -> bool:
     return CHANGED_JOB in older and reads <= 1 and "run the same command again" in slow and took < STEP_SECONDS
 
 
-def timed(clock: list[float]) -> type[Deadline]:
-    """A deadline that runs on the one value of clock."""
+def timed(clock: list[float]) -> SimpleNamespace:
+    """A maker of deadlines that run on the one value of clock."""
 
-    class Timed(Deadline):
-        @classmethod
-        def after(cls, seconds: float, **_: Any) -> Deadline:
-            return Deadline(clock[0] + seconds, lambda: clock[0])
+    def after(seconds: float) -> Deadline:
+        return Deadline(clock[0] + seconds, lambda: clock[0])
 
-    return Timed
+    return SimpleNamespace(after=after)
 
 
 def searched(compared: str, ended: str) -> tuple[str, int, float]:
