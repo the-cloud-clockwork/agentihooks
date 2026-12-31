@@ -105,9 +105,11 @@ def test_world_move_watches_a_destination_created_during_transfer() -> None:
 
 @pytest.mark.feature("unread-closed-counts")
 def test_fresh_check_detects_closed_pending_pointers() -> None:
-    from scripts.feature_checks.registered import unread_closed_counts
+    from scripts.feature_checks import unread_closed_counts
+    from scripts.feature_checks.registered import unread_closed_counts as registered
 
-    assert unread_closed_counts.check()
+    assert registered.check is unread_closed_counts.pending_only
+    assert registered.check()
     pending = InboxStore.pending_items
 
     def inflated(self: InboxStore, address: str) -> list[Item]:
@@ -115,5 +117,5 @@ def test_fresh_check_detects_closed_pending_pointers() -> None:
         return rows
 
     with patch.object(InboxStore, "pending_items", inflated):
-        assert not unread_closed_counts.check()
+        assert not registered.check()
     assert InboxStore.pending_items is pending
