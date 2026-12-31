@@ -3,12 +3,12 @@ from __future__ import annotations
 import builtins
 import io
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 from scripts.swarm.naming import build
@@ -41,7 +41,7 @@ def _run(job: str, path: Path, home: Path) -> dict[str, Any]:
             stack.enter_context(patch.object(writer, "_drain_outbox", return_value=0))
             publish = stack.enter_context(patch.object(writer, "_publish_to_http", return_value=(2, [])))
             stack.enter_context(patch("hooks.context.project_sessions.marker_scope", return_value=None))
-            writer.write_markers(session, str(path))
+            cast(Any, writer).write_markers(session, str(path))
             return {"markers": publish.call_args.args[0]} if publish.called else {}
         if job == "auto_save":
             from hooks.memory.auto_save import auto_save_session
@@ -115,7 +115,7 @@ def _second_turn(job: str, root: Path) -> bool:
     with path.open("ab") as handle:
         handle.write(appended)
     counts: list[int] = []
-    original = io.open
+    original = cast(Callable[..., Any], io.open)
 
     def counted(file: Any, *args: Any, **kwargs: Any) -> Any:
         handle = original(file, *args, **kwargs)
