@@ -354,7 +354,7 @@ class Versions:
 
     def __init__(self, path: str, *kept: dict[str, str], lost: tuple[int, ...] = (), answer: bytes = LOST) -> None:
         self.path, self.kept, self.lost, self.answer = path, list(kept), set(lost), answer
-        self.raced = False
+        self.race: tuple[str, list[dict[str, str]]] = ("", [])
 
     @property
     def bao(self) -> openbao_kv.OpenBao:
@@ -364,11 +364,11 @@ class Versions:
         area, _, rest = request.full_url.removeprefix(f"{BAO_URL}/v1/secret/").partition("/")
         path, _, asked = rest.partition("?version=")
         assert path == self.path
+        if self.race[0] in (request.get_method(), area):
+            self.kept += self.race[1]
+            self.race = ("", [])
         if request.get_method() == "POST":
             body = json.loads(cast("bytes", request.data))
-            if self.raced:
-                self.raced = False
-                self.kept.append({history.ROWS: "[]"})
             if body["options"]["cas"] != len(self.kept):
                 raise http_error(request.full_url, 400, CAS_CONFLICT)
             self.kept.append(body["data"])
@@ -391,20 +391,24 @@ def _held(*rows: history.Row) -> dict[str, str]:
 
 
 @pytest.mark.feature("master-login-history")
-@pytest.mark.parametrize("raced", [False, True])
+@pytest.mark.parametrize("race", ["", "metadata", "POST"])
 def test_a_history_whose_newest_version_is_gone_takes_the_rows_of_the_one_before_and_of_this_machine(
-    raced: bool, capsys: pytest.CaptureFixture[str]
+    race: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """``race`` names the call before which another machine has already repaired the record and shared a row."""
     other, gone, new = _row(1.0, machine="hive-one"), _row(2.0), _row(3.0)
+    raced = [_row(2.5, machine="hive-one")] if race else []
     record = Versions(history.RECORD.format(number=1), _held())
     for row in (gone, new):
         history.add(login.root(1), row)
         if row is gone:
             history.share(record.bao, login.root(1), 1)
-    record.kept, record.lost, record.raced = [_held(other), _held(other), _held(other, gone)], {2, 3}, raced
+    record.kept, record.lost = [_held(other), _held(other), _held(other, gone)], {2, 3}
     assert history.rows(login.root(1), 1, record.bao) == [other, gone, new]
+    if race:
+        record.race = race, [_held(other), _held(other, *raced)]
     history.share(record.bao, login.root(1), 1)
-    assert record.rows() == ([gone, new] if raced else [other, gone, new])
+    assert record.rows() == [other, gone, *raced, new]
     assert history.rows(login.root(1), 1, record.bao) == record.rows()
     assert capsys.readouterr().err == ""
 

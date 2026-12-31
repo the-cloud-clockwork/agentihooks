@@ -147,14 +147,13 @@ def create(bao: OpenBao, path: str, entries: Mapping[str, str]) -> bool:
 
 
 def surviving(bao: OpenBao, path: str) -> tuple[dict[str, str], int]:
-    """The data of the newest version before the current one that the store still holds, empty without one, and the
-    number of the current version. Only for a record whose older version may stand in for a newer one: never a login."""
+    """The data of the newest version the store still holds, empty without one, and the number of the current version.
+    The current one is asked too: another machine may have written it since. Only for a record whose older version may
+    stand in for a newer one: never a login."""
     reply = cast(dict[str, dict[str, object]], _call(bao, path, area="metadata"))
     found = reply.get("data") or {}
     current = int(cast(int, found.get("current_version") or 0))
     for number in sorted(map(int, cast(dict[str, object], found.get("versions") or {})), reverse=True):
-        if number >= current:
-            continue
         try:
             data, version = read(bao, f"{path}?version={number}")
         except OpenBaoError as exc:
