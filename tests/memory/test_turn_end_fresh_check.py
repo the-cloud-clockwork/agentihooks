@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -19,18 +20,12 @@ def test_fresh_check_rejects_repeated_history_and_missing_outputs(
     check = fresh_proof.CHECKS["turn-end-appended-lines"]
     assert check is turn_end_appended_lines.check
     assert check()
-    if job == "brain_writer":
-        from hooks.context import brain_writer_hook as module
-
-        name, position = "write_markers", 1
-    elif job == "auto_save":
-        from hooks.memory import auto_save as module
-
-        name, position = "auto_save_session", 1
-    else:
-        from hooks import hook_manager as module
-
-        name, position = "notify_on_error", 0
+    module_name, name, position = {
+        "brain_writer": ("hooks.context.brain_writer_hook", "write_markers", 1),
+        "auto_save": ("hooks.memory.auto_save", "auto_save_session", 1),
+        "notify_on_error": ("hooks.hook_manager", "notify_on_error", 0),
+    }[job]
+    module = import_module(module_name)
     original: Callable[..., Any] = getattr(module, name)
 
     def regressed(*args: Any, **kwargs: Any) -> Any:
