@@ -29,10 +29,10 @@ class Server:
         return self
 
     async def unsubscribe(self) -> None:
-        """Nothing is held for a subscription."""
+        return None
 
     async def publish(self, subject: str, data: bytes, reply: str) -> None:
-        """Every request is taken."""
+        return None
 
     async def next_msg(self, timeout: float) -> SimpleNamespace:
         if self.kind == SILENT:
@@ -60,6 +60,7 @@ class Kept(logging.Handler):
 
 def lines(kind: str) -> list[dict[str, Any]]:
     """What a listing with that kind of answer writes, kept here and written to no log."""
+    from scripts.events.nats import Refusals
     from scripts.inbox import records
 
     server, kept, logger = Server(kind), Kept(), logging.getLogger(records.__name__)
@@ -67,7 +68,7 @@ def lines(kind: str) -> list[dict[str, Any]]:
         _config=SimpleNamespace(credentials=None),
         _nc=server,
         _js=SimpleNamespace(_nc=server, _prefix="$JS.API", get_msg=server.get_msg),
-        _refusals=SimpleNamespace(naming=lambda bucket, since: None),
+        _refusals=Refusals(),
     )
     before = logger.propagate
     logger.addHandler(kept)
