@@ -549,7 +549,8 @@ def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
                     writes.settle("config", CONFIG_READS.pop(local_id))
                 # Important operator order. Do not change. Nothing of ours may stop a login renewal while it runs: a key
                 # sent twice makes Claude revoke the whole login.
-                if not (renewing := master_login_recovery.running(*recovery)) and not _launching() and _moved(loaded):
+                renewing = master_login_recovery.running(*recovery)
+                if not renewing and not _launching() and _moved(loaded) and not (_unit_renewed() and _launching()):
                     return
                 now = time.monotonic()
                 if beaten or HEARTBEAT_WRITTEN.get():
@@ -593,6 +594,21 @@ def _moved(loaded: str) -> bool:
         f"the hive {os.getpid()} restarts on the new code: the checkout moved from {loaded} to {current}",
         file=sys.stderr,
     )
+    return True
+
+
+def _unit_renewed() -> bool:
+    """Run the checkout's own hive install where this machine has the unit, and return whether it was run."""
+    if not (Path.home() / ".config" / "systemd" / "user" / UNIT).exists():
+        return False
+    argv = [sys.executable, "-m", "scripts.entry", "hive", "install"]
+    try:
+        done = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, timeout=60)
+        failed = done.stderr.strip()[-300:] or f"exit code {done.returncode}" if done.returncode else ""
+    except (OSError, subprocess.SubprocessError) as exc:
+        failed = str(exc)
+    if failed:
+        print(f"hive unit not renewed: {failed}", file=sys.stderr)
     return True
 
 
