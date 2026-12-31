@@ -10,6 +10,7 @@
     "tests/test_ci_prepush.py::test_ownership_stage_skips_unrelated_changes",
     "tests/test_ci_prepush.py::test_ownership_stage_requires_map_and_validator",
     "tests/test_feature_map.py::test_focused_rule_ownership_cli_reuses_ci_policy_without_scanning_tests",
-    "tests/test_feature_map.py::test_focused_rule_ownership_preserves_ci_exclusion_errors"
+    "tests/test_feature_map.py::test_focused_rule_ownership_preserves_ci_exclusion_errors",
+    "tests/test_prepush_rule_owner_check.py::test_the_registered_check_fails_once_the_stage_is_gone_or_refuses_no_rule_or_every_rule"
   ]
 }
