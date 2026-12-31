@@ -73,7 +73,7 @@ def _with_a_hive(
     return [
         row
         for row in ranked
-        if any(not readiness.unplaceable(view.rows[row["task"]], hive["id"], hive) for hive in hives)
+        if any(not readiness.unplaceable(view.rows[row["task"]], hive["id"], hive, hive["excluded"]) for hive in hives)
     ]
 
 

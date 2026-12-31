@@ -705,7 +705,8 @@ class Admission:
         from scripts.hive import registry
 
         record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
-        return readiness.unplaceable(row, hive, record, pod)
+        excluded = set(record.get("excluded") or [])
+        return readiness.unplaceable(row, hive, record, excluded, pod)
 
     def refusal(self, slug: str, row: dict[str, Any], hive: str) -> str:
         """Why the hive takes no launch of the task whatever seats it has free; empty when only seats can refuse it."""

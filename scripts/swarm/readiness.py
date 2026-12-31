@@ -227,16 +227,17 @@ def placeable(task: Mapping[str, Any], hive: str, capabilities: Callable[[], Ite
     )
 
 
-def unplaceable(task: Mapping[str, Any], hive: str, record: Mapping[str, Any], pod: str = "") -> str:
-    """Why the hive of the record, or its named pod, never takes the task: it drains, its record excludes the task's
-    lane or the role that lane runs, or the task is not placeable there; empty when the hive may take the task."""
+def unplaceable(
+    task: Mapping[str, Any], hive: str, record: Mapping[str, Any], excluded: Iterable[str], pod: str = ""
+) -> str:
+    """Why the hive of the record, or its named pod, never takes the task: it drains, the hive's ``excluded`` names hold
+    the task's lane or the role that lane runs, or the task is not placeable there; empty when it may take the task."""
     from scripts.hive import placement
     from scripts.hive.launch import ROLE_PROFILES
 
     if placement.YES in (record.get("draining"), record.get("members", {}).get(pod, {}).get("draining")):
         return "the hive is draining"
     lane = task.get("lane")
-    excluded: set[str] = set(record.get("excluded") or [])
     roles = [role for role, runs in ROLE_PROFILES.items() if runs == lane]
     if named := [name for name in (lane, *roles) if name in excluded]:
         return f"the hive excludes {named[0]}"
