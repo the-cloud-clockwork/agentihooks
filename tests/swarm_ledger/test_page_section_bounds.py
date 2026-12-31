@@ -8,7 +8,7 @@ from typing import Any, cast
 import pytest
 
 from scripts.swarm_ledger import ledger_closed, ledger_core, ledger_server
-from scripts.swarm_ledger.api import routes, summary, task_list
+from scripts.swarm_ledger.api import resources, routes, summary, task_list
 from tests.swarm_ledger.test_task_list_memory import SLUG, TASKS, Handler, document, services
 
 pytestmark = pytest.mark.unit
@@ -254,6 +254,49 @@ def test_a_generation_read_adopts_only_the_legacy_ledger_it_names(tmp_path: Path
     generation = repository.generation("alpha")
     assert (tmp_path / "beta.json").exists() and not (tmp_path / "alpha.json").exists()
     assert generation == repository.task_rows("alpha")[0]
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+@pytest.mark.parametrize("count", [25, 100])
+def test_a_section_page_serializes_only_a_linear_number_of_bytes(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
+    rows = [
+        {"id": index, "text": 'é漢🙂\\"\n' * 80, "nested": [True, None, {"value": index}]} for index in range(count)
+    ]
+    dumps = json.dumps
+    serialized = 0
+    calls = 0
+
+    def measured(value: object, **kwargs: Any) -> str:
+        nonlocal serialized, calls
+        result = dumps(value, **kwargs)
+        serialized += len(result.encode())
+        calls += 1
+        return result
+
+    with monkeypatch.context() as context:
+        context.setattr(resources.json, "dumps", measured)
+        page = resources.section_page(rows, {"limit": count})
+    size = resources.reply_size(page)
+    assert page == resources.closed_reply(rows, count, 0)
+    assert size <= resources.MAX_REPLY
+    assert serialized <= 4 * size, f"{count} rows: {calls} dumps serialized {serialized} bytes for a {size} byte page"
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+@pytest.mark.parametrize("offset", [0, 9, 10])
+@pytest.mark.parametrize("tail", [False, True])
+def test_a_unicode_section_page_preserves_the_exact_limit_and_cursor(
+    monkeypatch: pytest.MonkeyPatch, offset: int, tail: bool
+) -> None:
+    rows = [{"text": 'é漢🙂\\"\n' * 20, "id": index} for index in range(offset + 2 + (not tail))]
+    expected = resources.closed_reply(rows[offset : offset + 2], len(rows), offset)
+    size = resources.reply_size(expected)
+    monkeypatch.setattr(resources, "MAX_REPLY", size)
+    assert resources.section_page(rows, {"offset": offset, "limit": 2}) == expected
+    monkeypatch.setattr(resources, "MAX_REPLY", size - 1)
+    page = resources.section_page(rows, {"offset": offset, "limit": 2})
+    assert page == resources.closed_reply(rows[offset : offset + 1], len(rows), offset)
+    assert resources.reply_size(page) <= size - 1
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
