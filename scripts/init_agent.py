@@ -33,15 +33,6 @@ from scripts.swarm import brain_binding, effort_range, expert_launch
 from scripts.targets.codex_target import codex_home, restore_hook_order
 
 
-def _is_wsl(environ: dict[str, str]) -> bool:
-    if environ.get("WSL_DISTRO_NAME") or environ.get("WSL_INTEROP"):
-        return True
-    try:
-        return "microsoft" in Path("/proc/version").read_text(encoding="utf-8").lower()
-    except OSError:
-        return False
-
-
 def _resolve_directory(requested: str, environ: dict[str, str]) -> Path:
     home = Path(environ.get("HOME", str(Path.home()))).expanduser()
     base = Path(environ.get("RUN_CLAUDE_BASE_DIR", "")).expanduser() if environ.get("RUN_CLAUDE_BASE_DIR") else None
@@ -266,13 +257,18 @@ def _launch_environ(environ: dict[str, str], name: str, handoff: bool) -> dict[s
     spawned = environ.get(SPAWN) == "1"
     keeps = spawned or handoff or name == environ.get("AGENTIHOOKS_AGENT_NAME")
     dropped = {SPAWN, CLAIM_FENCE} if spawned else {SPAWN} if keeps else {SPAWN, *SWARM_IDENTITY}
-    launch_env = {key: value for key, value in environ.items() if key not in dropped}
+    from hooks.environment import clean
+
+    launch_env = clean({key: value for key, value in environ.items() if key not in dropped})
     files = operator_env.values(environ) if launch_env.get("AGENTIHOOKS_SWARM") else {}
     if gateway := files.get("MCP_KEY_GATEWAY"):
         launch_env["MCP_KEY_GATEWAY"] = gateway
     if not runtime_env.proof_names(launch_env):
         return launch_env
     return proof_own_ledger.chosen({**launch_env, **runtime_env.proof_store(launch_env)}, files)
+
+
+launch_environ = _launch_environ
 
 
 def _own_claim(claim: str, name: str) -> dict[str, str]:
@@ -400,8 +396,8 @@ def model_effort(agent: str, agent_args: list[str], environ: dict[str, str]) -> 
     prefix = f"AGENTIHOOKS_{agent.upper()}"
     model = _flag_value(agent_args, ("--model", "-m")) or environ.get(f"{prefix}_MODEL") or MODEL_DEFAULTS[agent]
     asked = asked_effort(agent, agent_args)
-    if expert_launch.holds(environ.get(effort_range.LANE_ENV, ""), agent, asked):
-        return model, asked
+    if environ.get(effort_range.LANE_ENV, "") == expert_launch.LANE and agent == expert_launch.HARNESS:
+        return model, expert_launch.held(asked or environ.get(f"{prefix}_EFFORT"), environ)
     effort = asked or environ.get(f"{prefix}_EFFORT") or EFFORT_DEFAULT
     return model, effort_range.CEILING if effort == effort_range.REFUSED else effort
 
@@ -607,9 +603,10 @@ def _write_launcher(
         prompt_file.write_text(prompt, encoding="utf-8")
         prompt_file.chmod(0o600)
 
+    from hooks.environment import clean
     from scripts.profile_telemetry import installed_langfuse_env
 
-    environ = {**installed_langfuse_env(spec.agent), **environ}
+    environ = clean({**installed_langfuse_env(spec.agent), **environ})
     langfuse = environ.get("AGENTIHOOKS_LANGFUSE_ENABLED")
     langfuse_export = f"export AGENTIHOOKS_LANGFUSE_ENABLED={shlex.quote(langfuse)}\n" if langfuse is not None else ""
     opening = prompt_file if app_server else None
@@ -648,6 +645,8 @@ def _write_launcher(
         f'echo "$$" > {shlex.quote(str(_started_marker(launcher)))}\n'
         f"{operator_env.source_line(environ)}"
         f"{master_services.source_line(environ)}"
+        f"export PATH={shlex.quote(environ.get('PATH', os.defpath))}\n"
+        "unset WSL_INTEROP WSLENV\n"
         f"{api.export}"
         f"{_access_export()}"
         f"{_predecessor_export(environ)}"
@@ -680,6 +679,9 @@ def _write_launcher(
     if quick:
         _replace_quick_launchers(launcher, safe_name)
     return launcher, prompt_file
+
+
+write_launcher = _write_launcher
 
 
 def _codex_session_choices(session_id: str) -> tuple[str | None, str | None]:
@@ -900,29 +902,6 @@ def _launch_command(
             raise RuntimeError("osascript is unavailable on macOS")
         escaped = str(launcher).replace("\\", "\\\\").replace('"', '\\"')
         return "macos", [osascript, "-e", f'tell application "Terminal" to do script "{escaped}"']
-    if system == "Linux" and _is_wsl(environ):
-        wt = shutil.which("wt.exe")
-        if not wt or not shutil.which("wsl.exe"):
-            raise RuntimeError("WSL interop requires wt.exe and wsl.exe on PATH")
-        if ";" in str(launcher):
-            raise RuntimeError(f"launcher path contains ';', which wt.exe splits on: {launcher}")
-        distro = environ.get("WSL_DISTRO_NAME", "")
-        # wt.exe is a Windows process: the program must be a Windows-resolvable name, never a /mnt/c path.
-        return "wsl", [
-            wt,
-            "-w",
-            "0",
-            "new-tab",
-            "--title",
-            title.replace(";", "_"),
-            "wsl.exe",
-            *(["-d", distro] if distro else []),
-            "--",
-            "bash",
-            # Interactive, so ~/.bashrc exports the AH_CC_TOKEN_* accounts that --route resolves.
-            "-lic",
-            str(launcher),
-        ]
     if system == "Linux":
         if not (environ.get("DISPLAY") or environ.get("WAYLAND_DISPLAY")):
             raise RuntimeError("native Linux has no DISPLAY or WAYLAND_DISPLAY")

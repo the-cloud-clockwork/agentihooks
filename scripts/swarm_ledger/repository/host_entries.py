@@ -8,7 +8,7 @@ from collections.abc import Callable, Generator, Iterable, Mapping
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, cast
 
 from .entry import Entry
 from .fragments import document  # pyright: ignore[reportUnknownVariableType]
@@ -94,13 +94,35 @@ class Copies:
         self.worker: Executor | None = None
         self._writes = threading.Lock()
         self._guard = threading.Lock()
+        self._pending: dict[str, list[tuple[Kept, bool]]] = {}
 
     def run(self, operation: Callable[..., None], *args: object) -> None:
-        """Run a save or drop now, or behind the earlier ones on the worker while this process has one."""
-        if self.worker is None:
+        worker = self.worker
+        if worker is None:
             operation(*args)
-        else:
-            self.worker.submit(operation, *args).add_done_callback(failed)
+            return
+        with self._guard:
+            if operation == self.keep:
+                slug, entry, whole = cast(tuple[str, Kept, bool], args)
+                pending = self._pending.get(slug)
+                if pending is not None:
+                    previous, was_whole = pending[0]
+                    pending[0] = (previous if previous.generation > entry.generation else entry, whole or was_whole)
+                    return
+                pending = [(entry, whole)]
+                self._pending[slug] = pending
+                future = worker.submit(self._save, slug, pending)
+            else:
+                self._pending.clear()
+                future = worker.submit(operation, *args)
+        future.add_done_callback(failed)
+
+    def _save(self, slug: str, pending: list[tuple[Kept, bool]]) -> None:
+        with self._guard:
+            if self._pending.get(slug) is pending:
+                del self._pending[slug]
+            entry, whole = pending.pop()
+        self.keep(slug, entry, whole)
 
     def adopt(self, slug: str, generation: int) -> Entry | None:
         """The copy of the ledger when it is no newer than generation."""

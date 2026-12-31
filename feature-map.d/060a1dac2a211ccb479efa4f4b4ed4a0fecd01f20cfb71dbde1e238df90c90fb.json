@@ -1,0 +1,11 @@
+{
+  "id": "drill-message-keeps-its-swarm",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-drill-copy-keeps-task-change-time",
+  "behaviour": "A drill copy names the swarm of a message by the code in its owner's name when that owner has left the list of running agents, so a message closed after its owner ended reads as settled and one that is gone still reads as lost.",
+  "seam": "scripts.drills.work_sources.inbox_work",
+  "tests": [
+    "tests/drills/test_work_sources_contract.py::test_a_message_keeps_its_swarm_after_its_owner_left",
+    "tests/drills/test_work_sources_contract.py::test_a_scoped_copy_leaves_out_messages_of_another_swarms_agents"
+  ]
+}

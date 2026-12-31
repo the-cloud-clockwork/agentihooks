@@ -680,6 +680,88 @@ def test_a_lane_whose_offers_fit_no_free_account_releases_them_and_the_next_lane
     assert [delivery.event.key for delivery in queues["review"].waiting] == ["r1"]
 
 
+@pytest.mark.feature("kept-lane-spoke-reads-lane-settings")
+@pytest.mark.parametrize("rebuilt", [True, False])
+def test_a_lane_spoke_takes_a_refused_offer_once_its_lane_may_run_an_open_harness(
+    monkeypatch: pytest.MonkeyPatch, hub: SimpleNamespace, rebuilt: bool
+) -> None:
+    from scripts.swarm import offer_quota
+    from scripts.swarm.store import SwarmConfig
+
+    rows = [
+        capacity.Account("claude", "claude-a", "OPEN", 0, None, 97, 3),
+        capacity.Account("codex", "codex-a", "CLOSED", 0, None, 4, 0),
+    ]
+    monkeypatch.setattr(offer_quota, "accounts", lambda *_args, **_kwargs: list(rows))
+    monkeypatch.setattr(spoke.Spoke, "_measure", lambda _self: {"cpus": 32, "load5": 0, "available_mb": 60_000})
+    clock = SimpleNamespace(now=1_000)
+    bus = open_bus(BusConfig(scoped=True), clock=lambda: clock.now)
+    slots.serve(cast(Any, bus), admitter=cast(Any, hub.hub))
+    lane = {"agent": "codex"}
+    store = SimpleNamespace(
+        slugs=lambda: ["rig"],
+        config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events", lanes={"eng": dict(lane)}),
+        agents=lambda _slug: [],
+    )
+    runtime, held = Mock(), dict[tuple[str, str], spoke.Spoke]()
+    runtime.spawn.return_value = Outcome(
+        "spawn", Status.OK, "local", SimpleNamespace(pane_id="p", harness="claude", account="claude-a", launched_at=0)
+    )
+    bus.queue("swarm.rig.ready.eng", QueuePolicy()).offer(offer())
+
+    assert lanes.run_once(store, bus, runtime, "hive-a", ("eng",), 0, held) == ["held"]
+    assert hub.hub.seen == []
+
+    lane["agent"] = "auto"
+    clock.now += 5_000
+    if rebuilt:
+        held.clear()
+    assert lanes.run_once(store, bus, runtime, "hive-a", ("eng",), 0, held) == ["started"]
+    assert hub.hub.seen[0][0] == "admit"
+    bus.close()
+
+
+@pytest.mark.feature("idle-lane-spoke-names-its-reason")
+def test_a_lane_spoke_logs_a_new_reason_for_taking_no_offer_once_with_the_harness_it_may_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    closed = capacity.Account("claude", "claude-a", "CLOSED", 0, None, 4, 0)
+    rows = [closed]
+    queues = {"eng": Circulating(replace(offer(), data={**offer().data, "quota": {"requires_harness": "claude"}}))}
+    store, bus, held = lane_spokes(rows, queues)
+    kept = held["rig", "eng"]
+    told = "hive spoke for swarm rig lane eng, which may run any harness, takes no offer: "
+
+    def lines() -> list[str]:
+        lanes.run_once(store, bus, Mock(), "hive-a", ("eng",), 0, held)
+        return [line.removeprefix(told) for line in capsys.readouterr().err.splitlines()]
+
+    assert [lines(), lines()] == [["no account is open"], []]
+    rows.append(capacity.Account("codex", "codex-a", "OPEN", 0, None, 90, 6))
+    assert [lines(), lines()] == [["no open account for the offer"], []]
+    waiting, queues["eng"].waiting = queues["eng"].waiting, []
+    assert lines() == []
+    queues["eng"].waiting = waiting
+    assert lines() == []
+    kept.config = replace(kept.config, fit=lambda _event: False)
+    assert [lines(), lines()] == [["the offer does not fit this hive now"], []]
+    kept.measure = lambda: None
+    assert [lines(), lines()] == [["no room (missing telemetry: no fresh headroom reading)"], []]
+
+
+@pytest.mark.feature("kept-lane-spoke-reads-lane-settings")
+@pytest.mark.parametrize("renewed", [True, False])
+def test_the_kept_spoke_check_passes_only_while_kept_spokes_read_the_lane_settings(
+    monkeypatch: pytest.MonkeyPatch, renewed: bool
+) -> None:
+    from scripts.feature_checks import kept_spoke_settings
+
+    if not renewed:
+        monkeypatch.setattr(lanes, "replace", lambda config, **_fields: config)
+
+    assert kept_spoke_settings.read_each_pass() is renewed
+
+
 @pytest.mark.feature("root-hive-lane-spokes")
 @pytest.mark.parametrize(
     "deployment",

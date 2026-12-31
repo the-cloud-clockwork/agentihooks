@@ -456,7 +456,7 @@ def test_a_setting_other_than_the_drain_records_nothing_on_a_draining_hive(
 
 @pytest.mark.feature("hive-start-keeps-drain")
 def test_a_second_drain_adds_no_entry_while_the_switch_is_off(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("AGENTIHOOKS_HIVE_POD_IDENTITY", raising=False)
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "false")
     registry.leave(client, HIVE, OLD, registry.Drain(OLD, STOPPING))
 
     _drain(client, REMOVING)
@@ -466,7 +466,7 @@ def test_a_second_drain_adds_no_entry_while_the_switch_is_off(client: Any, monke
 
 @pytest.mark.feature("hive-start-keeps-drain")
 def test_a_started_flag_lifts_no_drain_while_the_switch_is_off(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("AGENTIHOOKS_HIVE_POD_IDENTITY", raising=False)
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "false")
     registry.leave(client, HIVE, OLD, registry.Drain(OLD, STOPPING))
 
     assert _start(client, monkeypatch)["draining"] == "yes"

@@ -4,12 +4,15 @@ import json
 import os
 import time
 from collections.abc import Coroutine
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from threading import get_native_id
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from scripts.hive import registry
 from scripts.inbox import record_waits, store_calls
 from scripts.inbox.records import Records
 from tests.hub.test_admission import SLUG, ask
@@ -122,3 +125,86 @@ def test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_an
             assert report["resume_ms"] == 125
             assert report["waits"]["leader_reply"] == {"wall_ms": 1250, "calls": 1}
         assert "private-" not in line
+
+
+@pytest.mark.feature("hub-claim-request-waits")
+def test_short_requests_report_their_phase_waits_without_counting_copied_workers(
+    rig: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    now, stage, reads = [0.0], ["release"], []
+    durations = {"release": (0.125, 0.25, 0.125), "claim": (0.0625, 0.125, 0.0625)}
+
+    async def get_msg(stream: str, subject: str) -> SimpleNamespace:
+        reads.append(subject)
+        now[0] += durations[stage[0]][1]
+        await asyncio.sleep(0)
+        return SimpleNamespace(data=b"private-record-value", headers=None, seq=7)
+
+    def run(coro: Coroutine[Any, Any, Any]) -> Any:
+        assert getattr(coro, "__qualname__") == "Records._last_all"
+        now[0] += durations[stage[0]][0]
+        try:
+            return asyncio.run(coro)
+        finally:
+            now[0] += durations[stage[0]][2]
+
+    bus = SimpleNamespace(_config=SimpleNamespace(credentials=None), _js=SimpleNamespace(get_msg=get_msg))
+    records = Records(bus, "private-bucket-name", run)
+
+    def read_record() -> None:
+        assert records.get("private-record-name").value == b"private-record-value"
+
+    show, claim = registry.show, rig.store.claim
+
+    def showing(*args: Any, **kwargs: Any) -> Any:
+        monkeypatch.setattr(registry, "show", show)
+        now[0] += 0.25
+        read_record()
+        read_record()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(copy_context().run, read_record).result()
+        return show(*args, **kwargs)
+
+    def claiming(*args: Any, **kwargs: Any) -> Any:
+        monkeypatch.setattr(rig.store, "claim", claim)
+        stage[0] = "claim"
+        now[0] += 0.125
+        read_record()
+        return claim(*args, **kwargs)
+
+    monkeypatch.setattr(time, "perf_counter", lambda: now[0])
+    rig.admitter.clock = lambda: 7000 + round(1000 * now[0])
+    monkeypatch.setattr(registry, "show", showing)
+    monkeypatch.setattr(rig.store, "claim", claiming)
+    admitted = rig.admitter.admit(SLUG, ask())
+    assert admitted is not None
+    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
+    read_record()
+    output = capsys.readouterr()
+    [line] = [line for line in output.out.splitlines() if " in time: finished after " in line]
+    assert "private-" not in line
+    assert len(reads) == 5
+    assert record_waits.CLAIM.get() is None
+    assert record_waits.TOTALS.get() is None
+    assert not [record for record in caplog.records if record.message.startswith("claim-record-request ")]
+    assert " request_waits=" in line
+    phases = json.loads(line.split(" request_waits=", 1)[1])
+    assert phases["release"] == {
+        "wall": [1000, 4],
+        "queue": [250, 4],
+        "coroutine": [500, 4],
+        "resume": [250, 4],
+        "leader_reply": [500, 2],
+        "unclassified_ms": 750,
+    }
+    assert phases["claim"] == {
+        "wall": [250, 4],
+        "queue": [62, 4],
+        "coroutine": [125, 4],
+        "resume": [62, 4],
+        "leader_reply": [125, 1],
+        "unclassified_ms": 125,
+    }

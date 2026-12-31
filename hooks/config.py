@@ -19,6 +19,7 @@ import re
 import sys
 from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import Any
 
 from hooks.context import brain_routes
 from scripts import gh_config, proof_own_ledger
@@ -166,86 +167,19 @@ def _report_multiline_values(from_files: set[str]) -> None:
         os.environ[_MULTILINE_REPORTED] = " ".join([*reported, *sorted(names)])
 
 
-_BRAIN_KEYS_FROM_KERNEL = (
-    "BRAIN_URL",
-    "BRAIN_HTTP_TOKEN",
-    "KB_ROUTER_TOKEN",
-    "BRAIN_ENABLED",
-    "BRAIN_CHANNEL",
-    "BRAIN_HTTP_TIMEOUT",
-    "BRAIN_PAYLOAD_MAX_BYTES",
-    "BRAIN_SOURCE_PATH",
-    "BRAIN_SOURCE_TYPE",
-    "BRAIN_WRITER_ENABLED",
-    "BRAIN_WRITER_MAX_MARKERS",
-    "BRAIN_WRITER_OUTBOX",
-)
-
-_BRAIN_FILE_OWNED: set[str] = set()
-
-
-def _agentibrain_home() -> Path:
-    """The brain's config directory. Mirrors AGENTIHOOKS_HOME's convention."""
-    return Path(os.environ.get("AGENTIBRAIN_HOME", str(Path.home() / ".agentibrain")))
-
-
-def _brain_env_file() -> Path:
-    canonical = _agentibrain_home() / ".env"
-    if canonical.is_file():
-        return canonical
-    legacy = Path(os.environ.get("AGENTIHOOKS_HOME", str(Path.home() / ".agentihooks"))) / "agentibrain.env"
-    try:
-        if legacy.is_file():
-            header = legacy.read_text(encoding="utf-8", errors="ignore")[:256]
-            if "Managed by `agentibrain install`" in header:
-                return legacy
-    except OSError:
-        pass
-    return canonical
-
-
-def _load_brain_env(*, override_file_owned: bool = False) -> None:
-    """Discover how to reach the brain from the brain's own .env.
-
-    The brain is an adapter and owns its configuration, credentials included.
-    Copying those into agentihooks' chain means the same bearer lives in two
-    files and goes stale in one of them on the next rotation. Reading the
-    kernel's file directly keeps one copy, and makes a remote brain a matter of
-    editing that file rather than re-running an installer.
-
-    Lowest precedence by construction: a key the process or an agentihooks
-    .env already set is left alone, so this is a default, not an override.
-
-    Only the connection and client settings in _BRAIN_KEYS_FROM_KERNEL are adopted, never the whole file,
-    which also holds database and provider credentials. Keys it set are tracked in _BRAIN_FILE_OWNED apart
-    from _FILE_OWNED_KEYS, so a reload never lets the brain file beat an agentihooks .env that defines the
-    same key.
-    """
-    env_file = _brain_env_file()
-    if os.environ.get(brain_binding.VARIABLE) or not env_file.is_file():
-        return
-    try:
-        lines = env_file.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return
-    for _raw in lines:
-        _line = _raw.strip()
-        if not _line or _line.startswith("#") or "=" not in _line:
-            continue
-        if _line.startswith("export "):
-            _line = _line[7:].lstrip()
-        _key, _, _val = _line.partition("=")
-        _key, _val = _key.strip(), _val.strip()
-        if _key not in _BRAIN_KEYS_FROM_KERNEL or not _val:
-            continue
-        if len(_val) >= 2 and _val[0] in "\"'" and _val[-1] == _val[0]:
-            _val = _val[1:-1]
-        if _key not in os.environ:
-            os.environ[_key] = _val
-            _FILE_OWNED_KEYS.add(_key)
-            _BRAIN_FILE_OWNED.add(_key)
-        elif override_file_owned and _key in _BRAIN_FILE_OWNED:
-            os.environ[_key] = _val
+NO_BRAIN: dict[str, Any] = {
+    "BRAIN_ENABLED": False,
+    "BRAIN_WRITER_ENABLED": False,
+    "BRAIN_URL": "",
+    "BRAIN_HTTP_TOKEN_SET": False,
+    "BRAIN_HTTP_TIMEOUT": 3.0,
+    "BRAIN_SOURCE_TYPE": "none",
+    "BRAIN_SOURCE_PATH": "",
+    "BRAIN_CHANNEL": "brain",
+    "BRAIN_WRITER_OUTBOX": "",
+    "BRAIN_WRITER_MAX_MARKERS": 5,
+    "BRAIN_PAYLOAD_MAX_BYTES": 1536,
+}
 
 
 def _own_ledger_folder() -> bool:
@@ -278,7 +212,7 @@ def _load_user_env(*, override_file_owned: bool = False) -> None:
 
     _pass_keys: set[str] = set()
 
-    blocked = set(_BRAIN_KEYS_FROM_KERNEL) | {"SWARM_SECRET"}
+    blocked = {"SWARM_SECRET", "KB_ROUTER_TOKEN", "BRAIN_HTTP_TOKEN", *NO_BRAIN}
     if _own_ledger_folder():
         blocked.add("AGENTIHOOKS_SWARM_DATABASE_URL")
         if "AGENTIHOOKS_SWARM_DATABASE_URL" in _FILE_OWNED_KEYS:
@@ -311,18 +245,7 @@ def environ_without_files() -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if name not in _FILE_OWNED_KEYS}
 
 
-def _brain_http_configured() -> bool:
-    """True when BRAIN_URL names a kernel to talk to.
-
-    The brain defaults below key off this. In an HTTP deployment the feed is
-    served by brain-api out of the vault and nothing ever creates a local
-    brain-feed directory, so a default derived only from that directory
-    resolves false on exactly the installs that are correctly configured.
-    """
-    return bool(os.environ.get("BRAIN_URL", "").strip())
-
-
-def _env_files_fingerprint() -> tuple:
+def _env_files_fingerprint() -> tuple[tuple[str, float], ...]:
     """Modification stamps of every .env file the loader reads, sorted.
 
     Cheap enough to call on every status request and it is what makes the
@@ -339,10 +262,6 @@ def _env_files_fingerprint() -> tuple:
     main = _home / ".env"
     try:
         stamps.append((".env", main.stat().st_mtime))
-    except OSError:
-        pass
-    try:
-        stamps.append(("agentibrain/.env", _brain_env_file().stat().st_mtime))
     except OSError:
         pass
     return tuple(sorted(stamps))
@@ -364,71 +283,22 @@ def _route_brain() -> None:
 
 
 _load_user_env()
-_load_brain_env()
 _route_brain()
 _ENV_FINGERPRINT = _env_files_fingerprint()
 gh_config.pin(os.environ)
 gh_config.persist(os.environ)
 
 
-def reload_brain_env(force: bool = False) -> dict:
-    """Re-read the .env files and re-bind the brain module globals.
-
-    Hooks are short-lived processes and always see current config. The
-    agentihooks MCP server is not — it imports this module once and then
-    answers brain_status/brain_refresh from constants frozen at startup, so an
-    edited .env leaves it confidently reporting a source it is no longer
-    supposed to use.
-
-    **No-ops unless the .env files changed on disk.** A reload that fires
-    unconditionally would overwrite whatever a caller set programmatically —
-    including a test that patches these globals, and including a deployment
-    with no .env at all, where every value would collapse to its default. The
-    fingerprint gate means this only ever costs a few stat() calls and only
-    ever fires when there is genuinely something new to read.
-
-    Only keys this loader owns are refreshed; anything the shell or Helm set
-    stays authoritative. Returns the re-resolved brain values.
-    """
-    global BRAIN_ENABLED, BRAIN_SOURCE_TYPE, BRAIN_SOURCE_PATH, BRAIN_CHANNEL
-    global BRAIN_URL, BRAIN_HTTP_TOKEN, BRAIN_HTTP_TIMEOUT
-    global BRAIN_WRITER_ENABLED
+def reload_environment(force: bool = False) -> bool:
     global _ENV_FINGERPRINT
 
     current = _env_files_fingerprint()
     if not force and current == _ENV_FINGERPRINT:
-        return {
-            "brain_enabled": BRAIN_ENABLED,
-            "brain_url": BRAIN_URL,
-            "brain_source_type": BRAIN_SOURCE_TYPE,
-            "brain_source_path": BRAIN_SOURCE_PATH,
-            "reloaded": False,
-        }
-    _ENV_FINGERPRINT = current
-
+        return False
     _load_user_env(override_file_owned=True)
-    _load_brain_env(override_file_owned=True)
     _route_brain()
-
-    _feed_dir = Path(AGENTIHOOKS_HOME) / "brain-feed"
-    _default = "true" if (_brain_http_configured() or (_feed_dir.is_dir() and any(_feed_dir.glob("*.md")))) else "false"
-    BRAIN_ENABLED = _env_bool("BRAIN_ENABLED", _default)
-    BRAIN_SOURCE_TYPE = os.getenv("BRAIN_SOURCE_TYPE", "file")
-    BRAIN_SOURCE_PATH = os.getenv("BRAIN_SOURCE_PATH", str(_feed_dir))
-    BRAIN_CHANNEL = os.getenv("BRAIN_CHANNEL", "brain")
-    BRAIN_URL = os.getenv("BRAIN_URL", "").rstrip("/")
-    BRAIN_HTTP_TOKEN = os.getenv("BRAIN_HTTP_TOKEN", "") or os.getenv("KB_ROUTER_TOKEN", "")
-    BRAIN_HTTP_TIMEOUT = float(os.getenv("BRAIN_HTTP_TIMEOUT", "3"))
-    BRAIN_WRITER_ENABLED = _env_bool("BRAIN_WRITER_ENABLED", "true" if _brain_http_configured() else "false")
-
-    return {
-        "brain_enabled": BRAIN_ENABLED,
-        "brain_url": BRAIN_URL,
-        "brain_source_type": BRAIN_SOURCE_TYPE,
-        "brain_source_path": BRAIN_SOURCE_PATH,
-        "brain_writer_enabled": BRAIN_WRITER_ENABLED,
-        "reloaded": True,
-    }
+    _ENV_FINGERPRINT = current
+    return True
 
 
 AGENTIHOOKS_HOME = Path(os.getenv("AGENTIHOOKS_HOME", str(Path.home() / ".agentihooks")))
@@ -498,16 +368,27 @@ KUBECTL_MUTATION_GUARD_ENABLED = _env_bool("KUBECTL_MUTATION_GUARD_ENABLED", "tr
 
 SERENA_EDIT_GUARD_ENABLED = os.getenv("AGENTIHOOKS_SERENA", "true") != "false"
 
-_brain_feed_dir = Path(AGENTIHOOKS_HOME) / "brain-feed"
-_brain_default = (
-    "true"
-    if (_brain_http_configured() or (_brain_feed_dir.is_dir() and any(_brain_feed_dir.glob("*.md"))))
-    else "false"
-)
-BRAIN_ENABLED = _env_bool("BRAIN_ENABLED", _brain_default)
-BRAIN_SOURCE_TYPE = os.getenv("BRAIN_SOURCE_TYPE", "file")
-BRAIN_SOURCE_PATH = os.getenv("BRAIN_SOURCE_PATH", str(Path(AGENTIHOOKS_HOME) / "brain-feed"))
-BRAIN_CHANNEL = os.getenv("BRAIN_CHANNEL", "brain")
+_BRAIN_COMPAT_WARNED = False
+
+
+def __getattr__(name: str) -> Any:
+    global _BRAIN_COMPAT_WARNED
+
+    if name != "reload_brain_env" and not name.startswith("BRAIN_"):
+        raise AttributeError(name)
+    from hooks.connectors import host
+
+    if name == "reload_brain_env":
+        return host.reload_settings
+    values = host.connector_settings("agentibrain")
+    if name not in values:
+        raise AttributeError(name)
+    if not _BRAIN_COMPAT_WARNED:
+        from hooks.common import log
+
+        _BRAIN_COMPAT_WARNED = True
+        log("BRAIN settings compatibility is deprecated; use the connector settings reader")
+    return values[name]
 
 
 def _parse_channel_list(raw: str) -> tuple[str, ...]:
@@ -521,14 +402,6 @@ def _parse_channel_list(raw: str) -> tuple[str, ...]:
 
 
 BASE_CHANNELS: tuple[str, ...] = _parse_channel_list(os.getenv("AGENTIHOOKS_BASE_CHANNELS", ""))
-
-BRAIN_WRITER_ENABLED = _env_bool("BRAIN_WRITER_ENABLED", "true" if _brain_http_configured() else "false")
-BRAIN_WRITER_OUTBOX = os.getenv("BRAIN_WRITER_OUTBOX", str(Path(AGENTIHOOKS_HOME) / "brain-outbox"))
-BRAIN_WRITER_MAX_MARKERS = int(os.getenv("BRAIN_WRITER_MAX_MARKERS", "5"))
-
-BRAIN_URL = os.getenv("BRAIN_URL", "").rstrip("/")
-BRAIN_HTTP_TOKEN = os.getenv("BRAIN_HTTP_TOKEN", "") or os.getenv("KB_ROUTER_TOKEN", "")
-BRAIN_HTTP_TIMEOUT = float(os.getenv("BRAIN_HTTP_TIMEOUT", "3"))
 
 CLAUDE_USAGE_FILE: str = os.getenv("CLAUDE_USAGE_FILE", "")
 CLAUDE_USAGE_STALE_SEC: int = int(os.getenv("CLAUDE_USAGE_STALE_SEC", "300"))
@@ -549,8 +422,14 @@ CONTEXT_AUDIT_THRESHOLD_PCT: int = int(os.getenv("CONTEXT_AUDIT_THRESHOLD_PCT", 
 
 POST_TOOL_TRACE = _env_bool("POST_TOOL_TRACE", "false")
 
-COMPACT_LIMIT: int = int(os.getenv("AGENTIHOOKS_COMPACT_LIMIT", "600"))
+DEFAULT_COMPACT_LIMIT: int = 500
+COMPACT_LIMIT: int = int(os.getenv("AGENTIHOOKS_COMPACT_LIMIT", str(DEFAULT_COMPACT_LIMIT)))
 HANDOFF_MARGIN: int = int(os.getenv("AGENTIHOOKS_HANDOFF_MARGIN", "50"))
+DEFAULT_AUTO_COMPACT_AT: int = 600
+AUTO_COMPACT_AT: int = int(os.getenv("AGENTIHOOKS_AUTO_COMPACT_AT", str(DEFAULT_AUTO_COMPACT_AT)))
+COMPACTION_HANDOFF = _env_bool("AGENTIHOOKS_COMPACTION_HANDOFF", "true")
+COMPACTION_GATE = _env_bool("AGENTIHOOKS_COMPACTION_GATE", "true")
+COMPACTION_MARGIN: int = int(os.getenv("AGENTIHOOKS_COMPACTION_MARGIN", "50"))
 
 CLAUDE_MD_SANITY_CHECK = _env_bool("AGENTIHOOKS_CLAUDE_MD_SANITY_CHECK", "true")
 CLAUDE_MD_MAXLINES = int(os.getenv("AGENTIHOOKS_CLAUDE_MD_MAXLINES", "200"))
@@ -581,8 +460,6 @@ CONDITIONS_ENABLED = _env_bool("CONDITIONS_ENABLED", "true")
 CONDITIONS_TIMEOUT_SEC: float = float(os.getenv("CONDITIONS_TIMEOUT_SEC", "10"))
 CONDITIONS_MAX_PARALLEL: int = max(1, int(os.getenv("CONDITIONS_MAX_PARALLEL", "8")))
 CONDITIONS_TRUSTED_OWNERS: str = os.getenv("CONDITIONS_TRUSTED_OWNERS", "")
-
-BRAIN_PAYLOAD_MAX_BYTES: int = int(os.getenv("BRAIN_PAYLOAD_MAX_BYTES", "1536"))
 
 VOICE_ENABLED: bool = _env_bool("VOICE_ENABLED", "false")
 VOICE_SERVICE_URL: str = os.getenv("VOICE_SERVICE_URL", "")
@@ -697,11 +574,6 @@ def _resolve_manifesto_paths(
         for path in _merge_layers([package, *bundled])
         if path.stem.casefold() not in skip and _receives(path, role, choice or {})
     ]
-
-
-def _resolve_manifesto_path() -> str:
-    paths = _resolve_manifesto_paths()
-    return paths[0] if paths else ""
 
 
 CI_MANIFESTO_PATHS: list[str] = _resolve_manifesto_paths()

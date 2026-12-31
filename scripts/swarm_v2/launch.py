@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from hooks.context import profile_chain
-from scripts.swarm import launch_endings, live_binding, profile_choice, prompt
+from scripts.swarm import launch_endings, live_binding, profile_choice, prompt, seat_classes
 from scripts.swarm.store import AgentRecord, SwarmError
 from scripts.swarm_ledger import hosted_probe
 from scripts.swarm_v2 import broadcast_bridge, worker_home
@@ -241,6 +241,9 @@ class DistributedLaunch:
         planned_harness = None if self.planned_harness is None else self.planned_harness(task["id"])
         harness: str = task.get("requires_harness") or task.get("harness") or planned_harness or "claude"
         if self.accounts is not None:
+            held = seat_classes.settings(request.config, request.lane, profile)
+            if harness == "claude" and seat_classes.starts_on_slot(held):
+                return Outcome("spawn", Status.UNAVAILABLE, backend, detail=seat_classes.NO_HIVE)
             planned = None if self.planned is None else self.planned(task["id"], harness)
             account = self.accounts(terms.cap, planned, quota_predecessor(task), harness, request.lane)
             if account is None:

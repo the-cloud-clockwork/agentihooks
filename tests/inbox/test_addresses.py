@@ -173,3 +173,86 @@ def test_replaced_master_without_registration_is_still_refused(
     assert cli.main(["send", master, "answer"]) == 1
     assert "unknown inbox address" in capsys.readouterr().err
     assert not inbox.inbox("master@crew")
+
+
+@pytest.fixture
+def hive_inbox(inbox: InboxStore, monkeypatch: pytest.MonkeyPatch) -> InboxStore:
+    from scripts.hive import headroom, hive_state, scope
+    from scripts.inbox import addresses
+
+    store = InboxStore(inbox.redis, world="hive-three")
+    monkeypatch.setattr(cli, "connect", lambda: store)
+    monkeypatch.setattr(scope, "member", lambda: "hive-three")
+    monkeypatch.setattr(addresses, "get_active_sessions", lambda **kwargs: {})
+    monkeypatch.setattr(addresses, "now_ms", lambda: 100_000, raising=False)
+    monkeypatch.setattr(hive_state, "index", lambda client: ["hive-three", "workstation"])
+    store.redis.set(
+        headroom.key("workstation"),
+        json.dumps({"measured_at": 100_000, "sessions": {"codex": ["context-session"], "claude": ["other-session"]}}),
+    )
+    return store
+
+
+@pytest.mark.feature("inbox-addresses")
+@pytest.mark.parametrize("operation", ["send", "reply"])
+@pytest.mark.parametrize("address", ["context-session", "other-session"])
+def test_hive_can_send_and_reply_to_a_fresh_second_host_session_name(
+    hive_inbox: InboxStore, capsys: pytest.CaptureFixture[str], operation: str, address: str
+) -> None:
+    original = hive_inbox.send(address, "engineer@123456-0001", "question") if operation == "reply" else None
+    args = ["reply", original.id, "answer"] if original else ["send", address, "hello"]
+    assert cli.main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["to"] == address
+    answer = hive_inbox.get(result["id"])
+    assert answer.address == address
+    assert answer.sender == "engineer@123456-0001"
+    if original:
+        assert hive_inbox.get(original.id).state == "done"
+
+
+@pytest.mark.feature("inbox-addresses")
+@pytest.mark.parametrize("operation", ["send", "reply"])
+@pytest.mark.parametrize("reading", ["missing", "stale", "unknown"])
+def test_hive_refuses_session_names_without_fresh_second_host_evidence(
+    hive_inbox: InboxStore, capsys: pytest.CaptureFixture[str], operation: str, reading: str
+) -> None:
+    from scripts.hive import headroom
+
+    if reading == "missing":
+        hive_inbox.redis.delete(headroom.key("workstation"))
+    elif reading == "stale":
+        hive_inbox.redis.set(
+            headroom.key("workstation"),
+            json.dumps({"measured_at": 69_999, "sessions": {"codex": ["context-session"]}}),
+        )
+    address = "truly-unknown" if reading == "unknown" else "context-session"
+    original = hive_inbox.send(address, "engineer@123456-0001", "question") if operation == "reply" else None
+    before = sorted(hive_inbox.redis.keys())
+    args = ["reply", original.id, "answer"] if original else ["send", address, "hello"]
+    assert cli.main(args) == 1
+    assert f"unknown inbox address {address}" in capsys.readouterr().err
+    assert sorted(hive_inbox.redis.keys()) == before
+    if original:
+        assert hive_inbox.get(original.id).state == "pending"
+
+
+@pytest.mark.feature("inbox-addresses")
+@pytest.mark.parametrize("address", ["master@crew", "local-session", "nobody"])
+def test_shared_session_lookup_is_skipped_for_known_addresses_and_nonmember_callers(
+    inbox: InboxStore, monkeypatch: pytest.MonkeyPatch, address: str
+) -> None:
+    from scripts.hive import hive_state, scope
+    from scripts.inbox import addresses
+
+    def unexpected_index(client: object) -> list[str]:
+        pytest.fail("address validation read other hosts unnecessarily")
+
+    monkeypatch.setattr(hive_state, "index", unexpected_index)
+    monkeypatch.setattr(scope, "member", lambda: "" if address == "nobody" else "hive-three")
+    monkeypatch.setattr(addresses, "get_active_sessions", lambda **kwargs: {"local-session": {"name": "local"}})
+    if address == "nobody":
+        with pytest.raises(InboxError, match="unknown inbox address nobody"):
+            check_address(inbox, "engineer@123456-0001", address)
+    else:
+        check_address(inbox, "engineer@123456-0001", address)

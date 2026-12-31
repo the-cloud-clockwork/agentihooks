@@ -2,9 +2,10 @@
   "id": "hub-claim-request-waits",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
-  "behaviour": "A record request above one second throughout a hub admission, including before the claim, logs its operation, originating and requesting thread identities, event loop queue, coroutine and return times, and named waits without payload values. Timely and unrelated requests stay silent; results, errors and cancellation are preserved.",
+  "behaviour": "A record request above one second throughout a hub admission, including before the claim, logs its operation, originating and requesting thread identities, event loop queue, coroutine and return times, and named waits without payload values. Admission timing also reports phase sums and sample counts for every serving thread request, including short reads, and phase time outside serial record requests. Copied workers are excluded from phase sums and claim context is restored. Timely and unrelated requests have no individual log; results, errors and cancellation are preserved.",
   "seam": "Admission.admit through Records.get, record_waits.run and the existing runner and message reply boundaries",
   "tests": [
-    "tests/hub/test_claim_request_waits.py::test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_answer"
+    "tests/hub/test_claim_request_waits.py::test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_answer",
+    "tests/hub/test_claim_request_waits.py::test_short_requests_report_their_phase_waits_without_counting_copied_workers"
   ]
 }

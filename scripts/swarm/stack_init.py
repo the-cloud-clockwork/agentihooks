@@ -162,6 +162,10 @@ def compose(home: Path, *args: str) -> list[str]:
     chosen = ((ADOPTION, "SWARM_ADOPT_LEDGER_DIR"), (BUS_LOGIN, BUS_CREDENTIALS))
     names = [HOST, *(overlay for overlay, setting in chosen if values.get(setting))]
     overlays = [flag for name in names for flag in ("--file", str(home / name))]
+    from scripts.swarm_ledger import hosted_probe
+
+    if values.get("SWARM_ADOPT_LEDGER_DIR") and not hosted_probe.address(os.environ):
+        overlays.extend(["--profile", "standalone-ledger"])
     return [
         *(["env", "-u", DATABASE_URL] if own_database(values) else []),
         "docker",
@@ -245,6 +249,11 @@ def start(run: Run, home: Path, timeout: int, out: TextIO) -> list[tuple[str, st
 def init(argv: list[str], environ: Mapping[str, str], run: Run, opener: Callable, out: TextIO, name: str) -> int:
     args = parser().parse_args(argv)
     paint = painter(out, environ)
+    from scripts.swarm_ledger import hosted_probe
+
+    if hosted := hosted_probe.address(environ):
+        print(f"Using hosted ledger: {hosted}/{name}", file=out)
+        return 0
     if problem := docker_problem(run):
         failed(out, paint, *problem)
         return 1

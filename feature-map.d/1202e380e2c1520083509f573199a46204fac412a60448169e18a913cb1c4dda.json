@@ -2,7 +2,7 @@
   "id": "hive-start-keeps-drain",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-07-start-keeps-drain",
-  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, a starting worker hive lifts a hive wide drain only when a stopping pod of the hive or the tick's sweep of quiet hives set it, and keeps one set by a person, a release or hive remove. A drain asked for while a stopping pod already drains the hive records its own reason, and a pod that stops during a set drain leaves that reason in place. Off, the default, every start sets draining=no and a second drain adds no entry. The fresh session check hive-start-keeps-drain plays a start over drained records in both positions of the switch.",
+  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on by default, a starting worker hive lifts a hive wide drain only when a stopping pod of the hive or the tick's sweep of quiet hives set it, and keeps one set by a person, a release or hive remove. A drain asked for while a stopping pod already drains the hive records its own reason, and a pod that stops during a set drain leaves that reason in place. Explicitly switched off, every start sets draining=no and a second drain adds no entry. The fresh session check hive-start-keeps-drain plays a start over drained records in both positions of the switch.",
   "seam": "deploy/worker/start.sh, hive set --started and scripts.hive.registry.update",
   "tests": [
     "tests/hive/test_hive_roll_members.py::test_a_start_after_the_pods_own_stop_opens_the_hive_again",

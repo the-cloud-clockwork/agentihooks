@@ -2,7 +2,7 @@
   "id": "hive-drain-failure-kept",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3073",
-  "behaviour": "An error of any kind that ends agentihooks hive drain is added to logs/hive-drain-failures.log in the home of the hive with its time, the hive, the pod and the full traceback, so it can be read after the pod is gone wherever that home is a kept volume. Environment values, secrets and URL logins are replaced in it. The command still ends with the same error, output and exit code, also when the file cannot be written, the drain mark stays on the hive record, and a clean drain keeps nothing.",
+  "behaviour": "An error of any kind that ends agentihooks hive drain is added to logs/hive-drain-failures.log in the home of the hive with its time, the hive, the pod and the full traceback, so it can be read after the pod is gone wherever that home is a kept volume. Environment values, secrets and URL logins are replaced in it. The command still ends with the same error, output and exit code, also when the file cannot be written, the drain mark stays on the hive record, and a clean drain keeps nothing. The fresh session check hive-drain-error-kept runs a drain of a made up hive to a refusal and reads its kept error after that process ended.",
   "seam": "scripts.hive.cli.main with drain, over the store double and a settle that raises",
   "tests": [
     "tests/hive/test_drain_failures.py::test_a_clean_drain_keeps_nothing",
@@ -16,6 +16,12 @@
     "tests/hive/test_drain_failures.py::test_the_error_behind_the_error_is_kept",
     "tests/hive/test_drain_failures.py::test_the_failing_drain_of_a_live_proof_opens_no_store_and_is_kept",
     "tests/hive/test_drain_failures.py::test_the_failing_drain_of_a_live_proof_writes_no_record_even_where_the_store_answers",
-    "tests/hive/test_drain_failures.py::test_the_kept_text_holds_no_environment_value_and_no_secret"
+    "tests/hive/test_drain_failures.py::test_the_kept_text_holds_no_environment_value_and_no_secret",
+    "tests/hive/test_hive_drain_error_kept.py::test_the_drain_check_fails_on_an_error_of_another_time",
+    "tests/hive/test_hive_drain_error_kept.py::test_the_drain_check_fails_once_nothing_is_kept",
+    "tests/hive/test_hive_drain_error_kept.py::test_the_drain_check_fails_once_the_drain_ends_or_prints_otherwise",
+    "tests/hive/test_hive_drain_error_kept.py::test_the_drain_check_fails_once_the_kept_error_misses_a_part",
+    "tests/hive/test_hive_drain_error_kept.py::test_the_drain_check_hands_its_drain_a_refused_store_and_nothing_of_the_hive_it_runs_on",
+    "tests/hive/test_hive_drain_error_kept.py::test_the_registered_drain_check_passes_on_the_command_as_it_is"
   ]
 }

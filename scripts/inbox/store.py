@@ -1150,13 +1150,20 @@ class InboxStore:
                 continue
         raise Moved(f"message {item_id} changed meanwhile; run the command again")
 
-    def _try_move_world(self, item_id, target, by, reason):
+    def _try_move_world(self, item_id: str, target: "InboxStore", by: str, reason: str) -> Item | None:
+        from scripts.inbox.relay import RELAYED
+
         key, history = self.key("item", item_id), self.key("history", item_id)
+        target_key = target.key("item", item_id)
         with self.redis.pipeline() as pipe:
-            pipe.watch(key, history, self.key("entry", item_id))
+            pipe.watch(key, history, self.key("entry", item_id), target_key)
             item = _item(pipe.hgetall(key), item_id)
             if item.state in CLOSED:
                 return None
+            received = pipe.hgetall(target_key)
+            if received and received.get("reason") != RELAYED and target.prefix != self.prefix:
+                self._finish_move(pipe, item, by, "cancelled", RELAYED)
+                return _item(received, item_id)
             entries = pipe.lrange(history, 0, -1)
             entry = pipe.get(self.key("entry", item_id))
             last = self.last_pending(pipe, item)
@@ -1172,7 +1179,7 @@ class InboxStore:
             pipe.zrem(self.key("delivered"), item_id)
             if last:
                 pipe.srem(self.key("waiting"), item.address)
-            pipe.hset(target.key("item", item_id), mapping=_fields(moved))
+            pipe.hset(target_key, mapping=_fields(moved))
             pipe.rpush(target.key("history", item_id), *entries, _entry("pending", by, reason, moved.updated_at))
             if entry:
                 pipe.set(target.key("entry", item_id), entry)
@@ -1516,7 +1523,7 @@ class InboxStore:
         for address, pending in self._pending_at(sorted(self.redis.smembers(self.key("waiting")))).items():
             for item_id in pending:
                 owners.setdefault(item_id, address)
-        return sorted(self._listed_at(owners), key=_order)
+        return sorted((item for item in self._listed_at(owners) if item.state == "pending"), key=_order)
 
     def _pending_at(self, addresses: list[str]) -> dict[str, list[str]]:
         """The ids pending at each of ``addresses``, read together; only an address that holds mail and was never
@@ -1534,8 +1541,15 @@ class InboxStore:
             for address, indexed, held, ids in zip(addresses, rows, rows, rows)
         }
 
-    def pending_items(self, address):
-        return sorted(self._listed(self._pending_ids(address), address), key=_order)
+    def pending_items(self, address: str) -> list[Item]:
+        return sorted(
+            (
+                item
+                for item in self._listed(self._pending_ids(address), address)
+                if item.state == "pending" and item.address == address
+            ),
+            key=_order,
+        )
 
     def _pending_ids(self, address):
         if self.redis.sismember(self.key("indexed"), address):

@@ -149,16 +149,16 @@ def emit(event, text):
 
 def expanded(command: str) -> str:
     """The command with each $NAME or ${NAME} put in from the command's own assignments or the environment."""
+    from scripts import shell_text
+
     assigned: dict[str, str] = {}
 
     def value(found: re.Match[str]) -> str:
         name = found[1] or found[2]
         return assigned.get(name, os.environ.get(name, ""))
 
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-    setattr(lexer, "whitespace_split", True)
     try:
-        words = list(lexer)
+        words = list(shell_text.lexer(command))
     except ValueError:
         words = []
     for word in words:
@@ -346,8 +346,11 @@ def gate_state(slug: str, name: str) -> dict[str, Any] | None:
     member's unhandled operator events target: never a whole tasks, phases or followups collection.
     """
     from scripts.swarm_ledger import ledger_gate
+    from scripts.swarm_ledger.prompt_read import CURRENT
     from scripts.swarm_ledger.storage import read_flags, read_gate, read_ledger
 
+    if reader := CURRENT.get():
+        return reader.gate(LEDGER_DIR, slug, name)
     state = read_gate(LEDGER_DIR, slug, name)
     if not isinstance(state, dict) or not isinstance(state.get("_meta"), dict):
         return None

@@ -9,6 +9,62 @@ Load this right after `agentihooks seat brief`, on your first launch and on
 every successor's. The first read hook refuses every other tool until the
 brief has been read.
 
+## The first five things of every master
+
+Every master does these first and in this order: on the first launch, as a
+successor after a handoff, after a relaunch and after taking the seat over by
+hand.
+
+1. Run `agentihooks seat brief`, alone.
+2. Load this skill.
+3. Set the Session Root Cron and check it. `agentihooks quick root-cron`
+   prints the exact call and the reminders added to it. Make that call:
+   CronCreate with its expression, recurring true and its prompt word for
+   word. Then run CronList and see it listed. With a harness that has no
+   session cron, Codex for one, run `agentihooks quick root-cron --durable`
+   instead.
+4. Run `agentihooks quick status` and read every seat.
+5. Run `agentihooks quick room` and read what waits for you.
+
+## The Session Root Cron
+
+The operator, 31 December 2026: "AGENTS ALWAYS MUST PUT SESSIONS CRONS EVERY 30
+MINUTES TO REMIND THEM OF THE FOLLOWING: CHECK FOR CREW MEMBERS IDLE OR
+UNRESPONSIVE. MONITORS STALE OR STUCK. EVERY CREW MEMBER THAT IS NOT RESPONSIVE
+FOR LONGER THAN 1H IS REPLACED IN PLACE ON ITS PANE WITH ITS HANDOFF FOR THE
+NEXT AGENT."
+
+It is a session cron, the harness's own timer, so it ends with your session:
+every new master session sets it again. It fires every 30 minutes and reminds
+you of those three checks. Do each one at every firing.
+
+- It is the one recurring session cron a quick swarm master may set. The
+  session cron guard lets exactly this call through and refuses every other
+  recurring session cron, yours and every engineer's.
+- Add what this quick swarm must be reminded of, or what the operator wants
+  kept in front of you: `agentihooks quick root-cron add "<reminder>"`. Take
+  one away with `agentihooks quick root-cron remove <number>`. The reminders
+  are kept in `root-cron.md` in the quick folder and follow every firing, so a
+  successor that sets the cron receives the same ones.
+- Each tool call of the session cron tools is recorded in a file of session
+  crons, kept for your agent process. While that file holds no Session Root
+  Cron you are told to set it: at your session start, with your quick swarm
+  block and at every stop, which is refused once. A master that runs it hears
+  nothing.
+
+What follows each firing also holds what code measured of every crew member:
+its last sign of life and what waits for it. The hour without a response is
+measured by code from the hook events of the member's session, never judged by
+you. A member is unresponsive when something waits for it, a room message it
+has not read, a nudge that never reached it or a turn that never ended, and it
+gave no sign of life for over an hour since. The five minute check replaces it
+in place, once: the pane is kept, its successor starts from the seat's handoff,
+which code writes from the plan when the member left none, and you are told
+through the room. A member nothing waits for is only idle: give it work or
+leave it. A member the operator types to and one inside a tool call are never
+replaced. Do not force a member yourself for silence the measure does not
+show; `agentihooks quick root-cron` prints the measure at any time.
+
 ## How a quick swarm is built
 
 One herdr tab: the master in pane 1, up to four engineers in the panes to its
@@ -99,6 +155,11 @@ its seat brief.
 
 ## Troubleshooting
 
+A ledger expert takes one hard mission. Its effort ceiling defaults to high
+through `AGENTIHOOKS_EXPERT_EFFORT_MAX`, and `AGENTIHOOKS_EXPERT_AGENT_CAP`
+defaults to two lineages per swarm. It ends on accepted proof or its inability
+report to the front door. Read `expert status` before starting one.
+
 `agentihooks quick status` prints every seat's registry row, one JSON line
 per seat: pane, harness, session name, session id and state. A seat is bound
 when its session id is non-empty and its state reads `ready`; `handoff` means
@@ -179,6 +240,8 @@ this, in this order, which is the one the first read hook accepts:
    records this session as the seat's occupant. Until then a seat that reads
    `handoff` ends the session at its next stop.
 4. Load the `quick-swarm-master` skill when the seat is the master.
+5. As the master, set the Session Root Cron: `agentihooks quick root-cron`
+   prints the call. It is one of the first five things of every master.
 
 ## Known limits
 

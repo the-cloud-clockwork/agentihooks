@@ -1,0 +1,10 @@
+{
+  "id": "hive-dotted-names-whole-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-names-asked-whole-first",
+  "behaviour": "Worker hive pods ask dotted outside names whole first with ndots one while retaining ClusterFirst search paths for short service names and fixed message server host entries. Both workload kinds and inherited hives receive the option; unrelated pods do not.",
+  "seam": "Worker hive PodSpec DNS options in the shared swarm chart",
+  "tests": [
+    "tests/test_swarm_chart_hive_dns.py::test_hive_dns_options_keep_cluster_search_and_fixed_host_entries"
+  ]
+}

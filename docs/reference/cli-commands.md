@@ -284,9 +284,9 @@ agentihooks brain status
 agentihooks brain refresh
 ```
 
-Where the profile home names a [brain connector](connectors.md#the-brain), both ask that connector: `status` prints its settings and what it reports, `refresh` publishes its blocks. Everywhere else the brain adapter answers. The home is the one this session runs with, or else the first installed one that holds doctrine.
+Both ask the installed [brain connector](connectors.md#the-brain), whether this home names it or not: `status` prints its settings, what it reports and how many brain routes and cache scopes were refused, `refresh` reads the brain again. The home is the one this session runs with, or else the first installed one that holds doctrine.
 
-A connector that fails during `status` shows its `fault`. One that fails during `refresh` is named on stderr and the command exits 1, with nothing published by the adapter. When the named connector does not load, a warning on stderr says why and the adapter answers, as it does for the sessions of that home.
+A connector that fails or does not load shows its `fault` in `status`. `refresh` names it on stderr and exits 1.
 
 ---
 
@@ -473,6 +473,20 @@ the instruction register environment settings; the vectors live in the swarm sto
 
 ---
 
+## `agentihooks swarm <slug> expert`
+
+`expert start <mission file> [--effort medium|high|xhigh]` names one hard task or
+problem and opens a lineage atomically within `AGENTIHOOKS_EXPERT_AGENT_CAP`
+(default two). `AGENTIHOOKS_EXPERT_EFFORT_MAX` is its default effort and ceiling
+(default high). `max` is refused; stored higher efforts are clamped on launch,
+resume and handover. `expert status` prints cap, places taken and effort limit
+with each value's source; JSON returns `policy` beside the `lineages` list, including when that list is empty.
+
+The occupying expert ends with `expert complete <proof file>` on accepted
+mission proof or `expert cannot --note "<report>"` when it cannot go on. The
+latter sends its report to the front door and frees its place. The lineage
+takes no next mission. See [Expert lineage](expert-lineage.md).
+
 ## `agentihooks swarm <slug> culture`
 
 Read and write a swarm's shared culture text.
@@ -595,7 +609,7 @@ agentihooks init-agent --handoff --dir "$PWD" --name repo-handoff --prompt-file 
 |---|---|
 | `--dir`, `--name`, `--prompt` / `--prompt-file` | Directory, session/tab name, opening prompt |
 | `--dry-run` | Print the launch without opening a terminal |
-| `-- --effort E`, `AGENTIHOOKS_CLAUDE_EFFORT`, `AGENTIHOOKS_CODEX_EFFORT` | The launch effort (default `medium`). Nobody runs at `max`, the expert lane included: any `max` from the harness arguments or the environment launches at `xhigh`, and stderr prints `agentihooks: effort max runs at xhigh; nobody runs at max` |
+| `-- --effort E`, `AGENTIHOOKS_CLAUDE_EFFORT`, `AGENTIHOOKS_CODEX_EFFORT` | The launch effort (default `medium`). Nobody runs at `max`: an ordinary `max` request launches at `xhigh` and prints the refusal. An expert additionally obeys `AGENTIHOOKS_EXPERT_EFFORT_MAX`, high by default. |
 | `--inbox-channel` | Claude: load the AgentiHooks [inbox channel](codex-inbox-transport.md#three-inbox-paths) and answer Claude's development channels warning in herdr. It first registers the `inbox` MCP server in the Claude config, also on `--dry-run`; see [Claude config lock](#claude-config-lock). A Claude launch in herdr loads the channel without the flag, so an inbox item reaches the session while it is idle; the flag asks for it on any other host. When herdr fails and the launch falls back to a native tab, the channel's warning waits there for the operator |
 | `--codex-transport legacy\|app_server`, `--seat` | Select the transport and admitted seat for a managed Codex swarm launch; see [Managed Codex terminals](codex-managed-terminal.md) for configuration and viewer behavior |
 | `--start-timeout` | Seconds to wait for the terminal to start (default 30) |
@@ -756,7 +770,7 @@ agentihooks select-profile engineer --home="$HOME/.agentihooks/profiles/.homes/e
 |---|---|
 | `name` | Profile to select |
 | `--agent claude\|codex\|copilot` | Harness (default `claude`); per-run profiles support `claude` and `codex` |
-| `--model`, `--effort minimal\|low\|medium\|high\|xhigh` | Model and effort; otherwise the profile's `profile.yml` defaults, then the harness defaults; `max` is refused, and a `max` from the profile, the environment or the harness arguments runs at `xhigh`, the harness arguments of an expert launch included |
+| `--model`, `--effort minimal\|low\|medium\|high\|xhigh` | Model and effort; otherwise the profile's `profile.yml` defaults, then the harness defaults. `max` is refused; a stored or inherited ordinary `max` runs at `xhigh`. Experts obey their environment ceiling, high by default. |
 | `--overlay <name>` | Wear this overlay; repeat for up to three |
 | `--bundle-revision <commit>` | Render only from this bundle commit; `<root commit>:<shared commit>:<user commit>` when a shared bundle is linked (`-` for a shared bundle with no commit), `<root commit>:<user commit>` when only a user bundle is |
 | `--home <dir>` | Mount this rendered home instead of rendering; refused unless its binding matches the profile and harness and its persona and sources are unchanged |
@@ -1180,6 +1194,10 @@ agentihooks quick up [--agents 4] [--harness claude|codex|program|list] [--auth 
 agentihooks quick status                  # one JSON line per seat, with its current session and the commands that bring it back
 agentihooks quick send <seat> "<text>"    # post to another seat through the room
 agentihooks quick room                    # the room lines sent to this seat since it last read
+agentihooks quick root-cron               # the exact call of the master's Session Root Cron and the reminders added to it
+agentihooks quick root-cron add "<reminder>"   # add a reminder that follows every firing; kept in the quick folder
+agentihooks quick root-cron remove <number>    # take a reminder away
+agentihooks quick root-cron --durable     # for a master on a harness with no session cron: add it as the durable cron of its seat
 agentihooks quick handoff [<doc>]         # check that the successor can start, accept this seat's Handoff v2; it starts in this pane
 agentihooks quick relaunch <seat> --folder <quick folder>   # start a pending seat's successor
 agentihooks quick relaunch <seat> --folder <quick folder> --force   # start the seat again, the master included, ending an agent that still runs in its pane
@@ -1187,7 +1205,7 @@ agentihooks quick relaunch <seat> --name <name> [--folder <quick folder>]   # en
 agentihooks quick relaunch <seat> --folder <quick folder> --keep-trying   # try again for about 15 minutes, each reason printed in the pane
 agentihooks quick relaunch <seat> --folder <quick folder> --adopt   # seat this live session and its pane as the seat's occupant
 agentihooks quick tick                    # one quick tick round, as the hourly safety nudge round runs it
-agentihooks quick tick --checks           # the masters' time limits and due task completion rounds, as cron runs it every five minutes
+agentihooks quick tick --checks           # the masters' time limits, due task completion rounds and the replacement of a silent crew member, as cron runs it every five minutes
 agentihooks quick review [--folder <quick folder>]   # one task completion round now; posts what is not finished to the master
 agentihooks quick stop [--now]            # remove the room, each seat's place in it and the registry; seat folders stay; refused while the operator talks to the master, unless --now
 ```
@@ -1476,7 +1494,7 @@ A path is actionable only when it is **unused** and **removing it loses nothing*
 - Claude ai login folders (`~/.agentihooks/claude-ai/<name>/`): the folder of an ended session, and a `copy-<time>` set aside beside a live one, is listed under `login_folders` in the JSON report once no live process runs on it or names it and nothing in it changed for ten minutes. `--enforce` removes it on first sight, after its conversations are in the main Claude folder; the newer file wins, and a folder whose conversation is longer than the newer one there is kept and reported as an error. Removals are logged to `~/.agentihooks/gc-login-folders.jsonl`.
 - Launch run folder (`$XDG_RUNTIME_DIR/agentihooks-claude-terminal`): launch scripts, route reports, prompts, start markers and profile reports older than a day are removed, and closing markers whose launcher has exited.
 
-Triggers: an `agentihooks-gc` cron on the agentihooks scheduler (`0 * * * *`) starts `gc --enforce` at the top of every hour; install and upgrade remove the older `agentihooks-gc.timer` systemd unit. Every PreToolUse call that names a path inside a managed worktree or scratch task dir records the session as a lease holder; while gc is removing that path the call is blocked with a retry message. When free space (the smaller of `$HOME` and, on WSL, `/mnt/c`) drops below `AGENTIHOOKS_DISK_WARN_GB`, tool calls get a warning (at most every 10 min) and a sweep starts at once. SessionStart and SessionEnd start a sweep at most every `AGENTIHOOKS_GC_INTERVAL_MIN`, as a detached hook task.
+Triggers: an `agentihooks-gc` cron on the agentihooks scheduler (`0 * * * *`) starts `gc --enforce` at the top of every hour; install and upgrade remove the older `agentihooks-gc.timer` systemd unit. Every PreToolUse call that names a path inside a managed worktree or scratch task dir records the session as a lease holder; while gc is removing that path the call is blocked with a retry message. When free space on the `$HOME` disk drops below `AGENTIHOOKS_DISK_WARN_GB`, tool calls get a warning (at most every 10 min) and a sweep starts at once. SessionStart and SessionEnd start a sweep at most every `AGENTIHOOKS_GC_INTERVAL_MIN`, as a detached hook task.
 
 Roots come from `profiles/_base/lifecycle.json`, overlaid by `lifecycle.json` in the bundle, each active profile and `~/.agentihooks/lifecycle.json`, merged by `id` (`"enabled": false` drops a root). Kinds: `worktrees`, `scratch`, `ttl` (delete idle entries), `archive` (gzip idle files matching `include`), `traces` (delete injection traces of ended sessions).
 
@@ -1621,7 +1639,7 @@ Clean means `git status --porcelain` lists nothing, untracked files included. He
 
 The owner left verdict ignores idle time and confirmation. `wt.sh new` and `agentihooks lease <worktree>` record the calling agent session as a holder when one is found among the parent processes, and every tool call that names a path inside the worktree adds its session. Once each of those sessions has ended, a clean pushed worktree goes at the next `gc --enforce`, usually within the hour. The process, live holder and boot grace checks above still come first, and `--enforce` repeats them against a fresh process snapshot before it removes anything. A worktree nobody leased becomes due once it has been idle 2 h and two sweeps at least 1 h apart have seen it so, and the verdict never applies to unpushed or uncommitted work.
 
-When the repository is at the `WT_MAX_PER_REPO` cap (60) or free space is below `WT_MIN_FREE_GB` (50), `wt.sh new` and `wt.sh tmp` first run `agentihooks gc --make-room <repo> --root <worktree root> --min-free-gb <floor> --max-per-repo <cap>`. It evicts the oldest worktrees under the worktree root not held by the primary checkout, a protected branch, a git operation, a process inside or a live lease holder, and untouched for at least a minute so a worktree another `wt.sh new` just created is never taken: clean pushed ones are removed, unique work is pushed to `wip/` and then removed, and one whose push fails is kept. The cap evicts only that repository's worktrees; the floor evicts from every repository under the root. The cap counts every worktree git lists for the repository, so one created outside the root by hand still counts and is never evicted. `wt.sh` refuses only when nothing safe is left, and prints `worktree eviction failed (exit N)` first when the eviction run itself fails. To free a repository by hand:
+When the repository is at the `WT_MAX_PER_REPO` cap (60) or free space on the worktree filesystem is below `WT_MIN_FREE_GB` (50), `wt.sh new` and `wt.sh tmp` first run `agentihooks gc --make-room <repo> --root <worktree root> --min-free-gb <floor> --max-per-repo <cap>`. It evicts the oldest worktrees under the worktree root not held by the primary checkout, a protected branch, a git operation, a process inside or a live lease holder, and untouched for at least a minute so a worktree another `wt.sh new` just created is never taken: clean pushed ones are removed, unique work is pushed to `wip/` and then removed, and one whose push fails is kept. The cap evicts only that repository's worktrees; the floor evicts from every repository under the root. The cap counts every worktree git lists for the repository, so one created outside the root by hand still counts and is never evicted. `wt.sh` refuses only when nothing safe is left, and prints `worktree eviction failed (exit N)` first when the eviction run itself fails. To free a repository by hand:
 
 ```bash
 agentihooks gc --path ~/dev/worktrees/agentihooks          # report; owner left removals print as due
@@ -1753,7 +1771,7 @@ agentihooks doctrine reload [--profile <name>] [--dry-run] [--clear]
 
 Sessions started AFTER the push never see the marker — they get fresh rules at `SessionStart`, so re-injection would be redundant.
 
-A rendered Claude home lives at `~/.agentihooks/profiles/.homes/<key>/<render>/claude`, and `~/.agentihooks/profiles/.homes/<key>/current` points at the newest render. Each re-render moves `current`; a session started earlier keeps running from its older render folder. When it consumes the marker, the notice names `current`, and a home without doctrine on demand has its rules read from there, so the session receives the merged doctrine.
+A rendered Claude home lives at `~/.agentihooks/profiles/.homes/<key>/<render>/claude`, and `~/.agentihooks/profiles/.homes/<key>/current` points at the newest render. Each re-render moves `current`; a session started earlier keeps running from its older render folder. A swarm launch renders with the swarm's brain, so its newest home has a link of its own beside it, `current@swarm-brain`: a swarm start and an install leave each other's home as it is, a refresh renews each with the brain it was made with, and its sessions are told from that home under the name `<key>@swarm-brain`. On a host that starts only swarm seats, both links point at the same home. When it consumes the marker, the notice names `current`, and a home without doctrine on demand has its rules read from there, so the session receives the merged doctrine.
 
 The render reads the bundle checkout linked with `agentihooks init --bundle <path>` as it stands, so pull the merged commit into that checkout first. In a Doctor swarm, `agentihooks doctor <slug> intervene refresh-rules`, where `<slug>` is the watched ledger or its Doctor ledger, runs this command and logs `The Doctor refreshed the installed rules for every running session.` on both ledgers.
 
@@ -2317,7 +2335,7 @@ agentihooks api --slug SLUG --as NAME fresh-checks --served
 
 It reads the service's `/api/v1/fresh-checks` endpoint through the existing ledger transport and TLS settings.
 A failed or invalid response fails the command; it never substitutes the local registry. Without `--served`,
-`fresh-checks` continues to list the checks registered by the local package.
+`agentihooks ledger fresh-checks` lists the checks registered by the local package and needs neither `--slug` nor `--as`.
 
 ## `agentihooks pod-code`
 

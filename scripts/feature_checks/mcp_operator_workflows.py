@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 SOURCES = {
     "release_dance": ("CI-MANIFESTO#4.1", "skill/dev-cycle"),
-    "audit_ci": ("DELIVERY-MANIFESTO#0", "skill/audit-ci"),
+    "audit_ci": ("DELIVERY-REQUIREMENTS-MANIFESTO#0", "skill/audit-ci"),
     "handoff": ("rule/handoffs", "skill/handoff"),
     "init_swarm": ("skill/init-swarm",),
     "take_master": ("skill/take-master",),
@@ -51,7 +51,15 @@ def prepare(root: Path) -> None:
         )
         sections[source] = {"digest": f"digest of {source}", "triggers": [], "enforcements": [], "assets": {}}
     (root / doctrine.DIR / doctrine.INDEX).write_text(
-        json.dumps({"home": str(root), "aliases": {}, "docs": rows, "sidecar": {"sections": sections}})
+        json.dumps(
+            {
+                "home": str(root),
+                "aliases": {},
+                "docs": rows,
+                "connectors": ["project-rules"],
+                "sidecar": {"sections": sections},
+            }
+        )
     )
 
 
@@ -75,6 +83,14 @@ def content_matches(name: str, text: str, sources: tuple[str, ...]) -> bool:
     return True
 
 
+async def whole_request_arrives(client: Client[Any], name: str) -> bool:
+    line = "current work of this whole session"
+    prompt = next(row for row in await client.list_prompts() if row.name == name)
+    sent = dict(zip([row.name for row in prompt.arguments or []], line.split(), strict=False))
+    result = await client.get_prompt(name, sent)
+    return any(f"Asked for: {line}\n" in getattr(row.content, "text", "") for row in result.messages)
+
+
 async def verify(client: Client[Any], name: str, sources: tuple[str, ...]) -> bool:
     result = await client.get_prompt(name, {"request": "current work"})
     text = "\n".join(getattr(row.content, "text", "") for row in result.messages)
@@ -82,12 +98,15 @@ async def verify(client: Client[Any], name: str, sources: tuple[str, ...]) -> bo
         return False
     if not content_matches(name, text, sources):
         return False
+    if not await whole_request_arrives(client, name):
+        return False
     for uri in re.findall(r"(?m)^(?:skill|template)://\S+", text):
         if not await client.read_resource(uri):
             return False
-    via_tool = await client.call_tool("get_prompt", {"name": name, "arguments": {"request": "current work"}})
-    if "current work" not in str(via_tool.content):
-        return False
+    for tool in ("get_prompt", "prompt_get"):
+        via_tool = await client.call_tool(tool, {"name": name, "arguments": {"request": "current work"}})
+        if not any(content_matches(name, getattr(row, "text", ""), sources) for row in via_tool.content):
+            return False
     for arguments in ({"unknown": "value"}, {"request": "x" * 4001}):
         try:
             await client.get_prompt(name, arguments)
@@ -96,6 +115,28 @@ async def verify(client: Client[Any], name: str, sources: tuple[str, ...]) -> bo
         else:
             return False
     return True
+
+
+def slot_directory(root: Path, repo: Path) -> dict[str, str] | None:
+    from unittest.mock import patch
+
+    from scripts.routing import claude_ai
+
+    slot = root.parent / "slot"
+    with (
+        patch.object(claude_ai.login, "numbers", return_value=[1]),
+        patch.object(claude_ai.login, "home", return_value=slot),
+        patch.object(claude_ai, "_home", return_value=root),
+    ):
+        child = claude_ai.session({"PWD": str(root), "AGENTIHOOKS_CALLER_CWD": str(root)}, slot, root.name)
+    if (
+        child.get("PWD") == str(repo)
+        and child.get("AGENTIHOOKS_CALLER_CWD") == str(repo)
+        and child.get("CLAUDE_CONFIG_DIR") == str(root)
+        and child.get(claude_ai.STORE) == str(slot)
+    ):
+        return child
+    return None
 
 
 async def inspect(root: Path) -> bool:
@@ -112,15 +153,25 @@ async def inspect(root: Path) -> bool:
         "# Repository\nprivate surrounding text\n## Release dance\npublish this repository\n"
         "### Verify\ncheck its version\n## Other\nunrelated trailing text\n"
     )
+    rules = repo / ".claude" / "rules"
+    rules.mkdir(parents=True)
+    (rules / "workflow.md").write_text("Use this repository's workflow.\n")
     set_env_fallback_allowed(False)
-    os.environ["CLAUDE_CONFIG_DIR"] = str(root)
-    os.environ["PWD"] = str(root)
     os.chdir(repo)
+    child = slot_directory(root, repo)
+    if child is None:
+        return False
+    os.environ.update(child)
+    os.environ["PWD"] = str(root)
+    os.chdir(root)
+    headers = caller_headers()
+    if headers.get("x-agentihooks-helper-pwd") != str(root):
+        return False
     connection = cast(
         "AbstractAsyncContextManager[Client[Any]]",
         asgi_client(
-            build_server(["doctrine", "disclosure"]),
-            headers=caller_headers(),
+            build_server(["doctrine", "disclosure", "connectors"]),
+            headers=headers,
             cache=False,
         ),
     )
@@ -130,6 +181,13 @@ async def inspect(root: Path) -> bool:
         for name, sources in SOURCES.items():
             if not await verify(client, name, sources):
                 return False
+        listed = await client.call_tool("project_rules_read")
+        if not any(
+            json.loads(text) == {"success": True, "rules": ["workflow.md"]}
+            for row in listed.content
+            if (text := getattr(row, "text", "")).startswith("{")
+        ):
+            return False
     return True
 
 

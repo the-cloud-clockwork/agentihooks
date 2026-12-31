@@ -28,6 +28,12 @@ from scripts.swarm_v2.runtime.base import NamedRuntime, SpawnRequest, Status
 
 ASKED = "asked"
 TRAILING_MS = 60_000
+IDLE = {
+    "busy": "a claim is held",
+    "uncertain": "a launch is unsettled",
+    ASKED: "the hub has not answered its admit ask",
+    admission.HELD: "the hub holds the offer",
+}
 
 
 class SpawnUnavailable(RuntimeError):
@@ -204,6 +210,9 @@ class Spoke:
         self._left_to: frozenset[str] | None = None
         self._screened = False
         self._offer_room = True
+        self._refused = False
+        self._why = ("", "")
+        self._told = ("", "")
         self.measure = measure or self._measure
         self.clock = clock or presence.now_ms
         source = readiness.Source()
@@ -266,9 +275,29 @@ class Spoke:
     def poll(self, timeout_ms: int = 0) -> str:
         try:
             with presence.Heartbeat(self.bus, self.config.hive, self.clock) as heartbeat:
-                return self._poll(timeout_ms, heartbeat)
+                self._why = ("", "")
+                return self._tell(self._poll(timeout_ms, heartbeat))
         except Exception:
             return self._failed()
+
+    def _tell(self, outcome: str) -> str:
+        """Logs why the spoke took no offer when that differs from the last reason told; an empty queue tells nothing,
+        since an offer handed back is away for some polls."""
+        if outcome == "started":
+            self._told = ("", "")
+        reason, detail = self._why if self._why[0] else (IDLE.get(outcome, ""), "")
+        if not reason:
+            return outcome
+        swarm, lane = self.config.swarm, self.config.lane
+        told = (reason, offer_quota.harness(swarm, lane))
+        if told != self._told:
+            self._told = told
+            print(
+                f"hive spoke for swarm {swarm.slug} lane {lane}, which may run {told[1]}, takes no offer: "
+                f"{reason}{detail}",
+                file=sys.stderr,
+            )
+        return outcome
 
     def _failed(self) -> str:
         exc = sys.exception()
@@ -281,11 +310,14 @@ class Spoke:
         if recovered in ("busy", "uncertain", ASKED):
             return recovered
         heartbeat.check()
-        if self._room(take=True).room < 1:
+        found = self._room(take=True)
+        if found.room < 1:
+            self._why = ("no room", f" ({found.reason}: {found.detail})")
             return recovered or "held"
-        self._screened, self._offer_room = TABLE.serving, True
+        self._screened, self._offer_room, self._refused = TABLE.serving, True, False
         fit = offer_quota.Fit(self.config.swarm, self.config.lane, self._fits, self.config.accounts)
         if not fit.free():
+            self._why = ("no account is open", "")
             return recovered or "held"
         try:
             queue = self.bus.queue(readiness.queue_name(self.config.swarm.slug, self.config.lane), self.config.policy)
@@ -293,6 +325,10 @@ class Spoke:
         except Exception:
             return self._failed()
         if delivery is None:
+            if fit.held:
+                self._why = ("no open account for the offer", "")
+            elif self._refused:
+                self._why = ("the offer does not fit this hive now", "")
             return recovered or ("held" if fit.held else "empty")
         try:
             heartbeat.check()
@@ -514,7 +550,9 @@ class Spoke:
         queue.release(delivery, readiness.UNFIT_NAK_MS)
 
     def _fits(self, event: Envelope) -> bool:
-        return self._allowed(event) and self._room_anew() and self._allowed(event)
+        fits = self._allowed(event) and self._room_anew() and self._allowed(event)
+        self._refused = self._refused or not fits
+        return fits
 
     def _room_anew(self) -> bool:
         """The room for the first offer at hand of a poll that found it on readings the lanes share, judged again on

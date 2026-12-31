@@ -1,0 +1,28 @@
+rules:
+  - id: feature-session-root-cron-pass
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-31, the recurring session cron named Session Root Cron of a quick swarm master passes and every
+      other recurring session cron of any seat stays refused. In the session cron guard a seat passes on one condition
+      only, root_cron.named(...) on the native call and no such cron held yet, beside the session that holds no seat
+      at all. Do not add another way through.
+    patterns:
+      - pattern-inside: |
+          def _seated(...):
+              ...
+      - pattern: |
+          if $COND:
+              return None
+      - pattern-not-inside: |
+          if <... root_cron.named(...) ...>:
+              ...
+      - metavariable-pattern:
+          metavariable: $COND
+          patterns:
+            - pattern-not: <... root_cron.named(...) ...>
+            - pattern-not: $SEAT is None
+    paths:
+      include:
+        - /hooks/context/session_cron_guard.py
+        - session-root-cron-pass.test.py

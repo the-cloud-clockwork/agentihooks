@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
+import sys
 import threading
 from collections.abc import Generator
 from pathlib import Path
@@ -12,6 +14,14 @@ try:
     import fcntl
 except ImportError:  # pragma: no cover
     fcntl = None  # type: ignore[assignment]
+
+
+def account_home() -> Path:
+    if sys.platform == "win32":
+        return Path(os.environ.get("USERPROFILE") or Path.home())
+    import pwd
+
+    return Path(pwd.getpwuid(os.getuid()).pw_dir)
 
 
 @contextlib.contextmanager

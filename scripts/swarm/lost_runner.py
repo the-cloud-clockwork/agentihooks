@@ -13,6 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from scripts import owned_launches
 from scripts.swarm.store import PREFIX
 
 if TYPE_CHECKING:
@@ -48,5 +49,6 @@ def sweep(
         return []
     with open(home() / "lost-runner.log", "a") as log:
         if store.redis.set(key(config.repo), now_ms, nx=True, px=INTERVAL_MS):
-            popen(command(home() / "lost-runner.lock"), cwd=config.repo, stdout=log, stderr=log, start_new_session=True)
+            argv, cwd = command(home() / "lost-runner.lock"), config.repo
+            owned_launches.job(lambda: popen(argv, cwd=cwd, stdout=log, stderr=log, start_new_session=True))
     return []

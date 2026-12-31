@@ -8,6 +8,7 @@
   "tests": [
     "tests/chaos/test_power.py::test_the_swarms_starters_wait_out_that_cut_and_are_at_work_behind_the_open_gate",
     "tests/chaos/test_tasks.py::test_an_agent_at_work_at_the_cut_ended_there_and_its_own_resume_is_the_one_successor",
+    "tests/chaos/test_tasks.py::test_the_tasks_report_proves_its_own_agents_gone_after_the_cut",
     "tests/chaos/test_tasks.py::test_an_agent_that_recorded_no_conversation_is_followed_by_one_fresh_agent",
     "tests/chaos/test_tasks.py::test_a_task_first_launched_after_the_cut_was_never_interrupted_and_is_a_miss",
     "tests/chaos/test_tasks.py::test_a_task_with_no_successor_after_the_cut_is_a_miss",

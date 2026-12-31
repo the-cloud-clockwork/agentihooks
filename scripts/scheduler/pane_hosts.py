@@ -4,10 +4,12 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
+from hooks.secrets import redact
 from scripts.hive import machine, registry
+from scripts.inbox.cli import SWARM
 from scripts.scheduler import pane_probe
 from scripts.scheduler.pane_watch import Watch
 from scripts.swarm_v2.herdr import publications
@@ -26,7 +28,8 @@ def run(argv: list[str], environ: dict[str, str], incoming: str | None = None) -
         env=environ,
     )
     if done.returncode:
-        raise RuntimeError(f"{Path(argv[0]).name} did not complete successfully ({done.returncode})")
+        said = redact(done.stderr.strip(), mode="strict")[-500:]
+        raise RuntimeError(f"{Path(argv[0]).name} did not complete successfully ({done.returncode}): {said}")
     return done.stdout
 
 
@@ -111,7 +114,10 @@ class Hosts:
     def observe(self, machine_id: str) -> list[dict[str, Any]]:
         if machine_id == "local":
             return json.loads(run([sys.executable, "-m", "scripts.scheduler.pane_probe", "probe"], self.environ))
-        return json.loads(self._remote(machine_id, "probe"))
+        rows: object = json.loads(machine.last_line(self._remote(machine_id, "probe")))
+        if not isinstance(rows, list):
+            raise ValueError("the probe answered without a list of panes")
+        return cast(list[dict[str, Any]], rows)
 
     def act(self, machine_id: str, row: dict[str, Any], action: str) -> None:
         if machine_id == "local":
@@ -120,7 +126,10 @@ class Hosts:
             self._remote(machine_id, action, json.dumps(row))
 
     def notify(self, slug: str, reason: str) -> None:
-        run(["agentihooks", "msg", "send", f"master@{slug}", reason], self.environ)
+        run(
+            ["agentihooks", "msg", "send", f"master@{slug}", reason],
+            {**self.environ, "AGENTIHOOKS_AGENT_NAME": SWARM},
+        )
 
     def slugs(self) -> list[str]:
         return publications.connect(self.environ).slugs()

@@ -1032,3 +1032,44 @@ def test_the_reported_wait_is_only_what_the_host_slept(monkeypatch: pytest.Monke
     monkeypatch.setattr(host.lease, "renew", slow_renewal)
     assert host.wait_until_due(None, None, 40.0) == 20.0
     assert passed[0] == 26.0
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_fallback_receives_every_duty_when_dispatch_crosses_a_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events.redis_state import RedisStateStore
+    from scripts.scheduler.core import Scheduler
+    from scripts.scheduler.slots import InboxSlot
+    from tests.store_double import StoreDouble
+
+    host = fixture_host()
+    client = StoreDouble()
+    scheduler = Scheduler(RedisStateStore(client, "scheduler"), machine="vm")
+    config = SimpleNamespace(slug="proof-failover")
+    for duty in host.crons():
+        entry = scheduler.cron(
+            owner="failover-observer",
+            payload=json.dumps({"duty": duty, "path": __file__}),
+            expression="* * * * *",
+            now=0.0,
+        )
+        entry.timeout.connect(InboxSlot(f"master@{config.slug}"))
+        entry.start(now=0.0)
+
+    now = [119.9]
+    monkeypatch.setattr(host, "time", SimpleNamespace(time=lambda: now[0]))
+    deliver = scheduler._deliver
+
+    def cross_minute(entry_id: str, dispatched_at: float, held: lease.Lease) -> None:
+        deliver(entry_id, dispatched_at, held)
+        now[0] = max(now[0], 120.1)
+
+    monkeypatch.setattr(scheduler, "_deliver", cross_minute)
+    first = host.dispatch_scheduler(scheduler)
+    assert first["fired"] == len(host.crons())
+    assert len(host.receive(client, config)) == len(host.crons())
+
+    now[0] = 120.2
+    fallback = host.dispatch_scheduler(scheduler)
+    receipts = host.receive(client, config)
+    assert fallback["fired"] == len(host.crons())
+    assert {receipt["duty"] for receipt in receipts} == set(host.crons())

@@ -10,6 +10,7 @@ import logging
 import re
 import secrets
 import subprocess
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cached_property, partial
 from pathlib import Path
@@ -170,15 +171,19 @@ def repo_name(path: Path | str) -> str:
     return _clean(common.parent.name if common.name == ".git" else Path(path).name) or "repo"
 
 
-def session_base(environ):
+def session_folder(session: str) -> str:
+    found = re.sub(r"[^0-9a-f]", "", session.lower())
+    if len(found) < 8:
+        raise NamingError("no swarm agent name and no session id: names are built from the session that asks")
+    return f"session-{found[:8]}"
+
+
+def session_base(environ: Mapping[str, str], session: str = "") -> str:
     """The plain name of the swarm agent this session is, else session- and the first eight of its session id."""
     agent = parse(environ.get("AGENTIHOOKS_AGENT_NAME"))
     if agent:
         return plain(str(agent))
-    session = re.sub(r"[^0-9a-f]", "", environ.get("CLAUDE_CODE_SESSION_ID", "").lower())
-    if len(session) < 8:
-        raise NamingError("no swarm agent name and no session id: names are built from the session that asks")
-    return f"session-{session[:8]}"
+    return session_folder(session or environ.get("CLAUDE_CODE_SESSION_ID", ""))
 
 
 def _first_free(names, taken):
@@ -201,11 +206,19 @@ def is_worktree(name, environ, tmp=False):
     return re.fullmatch(rf"{base}-tmp-\d+" if tmp else rf"{base}(?:-\d+)?", name) is not None
 
 
-def scratch(environ, cwd):
+def _task_folder(environ: Mapping[str, str]) -> str:
+    swarm, task = environ.get("AGENTIHOOKS_SWARM") or "", environ.get("AGENTIHOOKS_SWARM_TASK") or ""
+    return scratch_folder(swarm, task) if swarm and _clean(task) else ""
+
+
+def scratch(environ: Mapping[str, str], cwd: Path | str, session: str = "") -> str:
     """`<repo>/<swarm>-<task>` for a swarm task, else `<repo>/<session base>`."""
-    swarm, task = environ.get("AGENTIHOOKS_SWARM"), environ.get("AGENTIHOOKS_SWARM_TASK") or ""
-    folder = scratch_folder(swarm, task) if swarm and _clean(task) else session_base(environ)
-    return f"{repo_name(cwd)}/{folder}"
+    return f"{repo_name(cwd)}/{_task_folder(environ) or session_base(environ, session)}"
+
+
+def own_scratch(environ: Mapping[str, str], cwd: Path | str, session: str) -> str:
+    shared, own = scratch(environ, cwd, session), session_folder(session)
+    return shared if shared.endswith(f"/{own}") else f"{shared}/{own}"
 
 
 def scratch_folder(swarm, task):

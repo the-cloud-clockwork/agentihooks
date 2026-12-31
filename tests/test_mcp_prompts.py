@@ -9,7 +9,7 @@ import pytest
 from hooks.context import profile_chain
 from hooks.mcp import _session
 from hooks.mcp._library import LIBRARY, Home
-from tests.mcp_homes import caller, reply, skill, write_home
+from tests.mcp_homes import caller, reply, skill, typed, write_home
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk"), pytest.mark.feature("mcp-operator-workflows")]
 
@@ -20,14 +20,14 @@ def network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(LIBRARY, "_homes", OrderedDict())
     monkeypatch.setattr(LIBRARY, "_changed", set())
     monkeypatch.setattr(LIBRARY, "_left", {})
-    for name in ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_DOCTRINE_SAMPLER"):
+    for name in ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_DOCTRINE_SAMPLER", "AGENTIHOOKS_CALLER_CWD"):
         monkeypatch.delenv(name, raising=False)
 
 
-def workflow_home(root: Path, label: str = "caller") -> Path:
+def workflow_home(root: Path, label: str = "caller", *, connectors: tuple[str, ...] = ()) -> Path:
     docs = {
         "CI-MANIFESTO#4.1": f"## 4.1 Release\n{label} release doctrine.\n",
-        "DELIVERY-MANIFESTO#0": f"## 0 Delivery\n{label} delivery doctrine.\n",
+        "DELIVERY-REQUIREMENTS-MANIFESTO#0": f"## 0 Delivery\n{label} delivery doctrine.\n",
         "rule/handoffs": f"{label} handoffs rule.",
         "CI-MANIFESTO#12": f"## 12 Handoff\n{label} continuity instructions.\n",
         **{
@@ -37,7 +37,28 @@ def workflow_home(root: Path, label: str = "caller") -> Path:
     }
     assets = {key: {} for key in docs}
     assets["skill/handoff"] = {"templates/handoff.md": "# Existing handoff template\n"}
-    return write_home(root, docs, assets=assets)
+    return write_home(root, docs, assets=assets, connectors=connectors)
+
+
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_audit_ci_uses_the_packaged_delivery_manifesto(tmp_path: Path) -> None:
+    from hooks.mcp import build_server
+
+    manifesto = Path(__file__).resolve().parents[1] / "profiles/package/manifestos/DELIVERY-REQUIREMENTS-MANIFESTO.md"
+    source = f"{manifesto.stem}#0"
+    home = write_home(
+        tmp_path / "home",
+        {source: manifesto.read_text(), "skill/audit-ci": skill("audit-ci", "Audit the delivery gates.")},
+        assets={source: {}, "skill/audit-ci": {}},
+    )
+    async with caller(build_server(["doctrine", "disclosure"]), home) as client:
+        assert "audit_ci" in {prompt.name for prompt in await client.list_prompts()}
+        result = await client.get_prompt("audit_ci")
+        via_tool = await reply(client, "get_prompt", name="audit_ci")
+    for text in (prompt_text(result), str(via_tool)):
+        assert f"digest of {source}" in text
+        assert "How to Use This Document" in text
+        assert "skill://audit-ci/SKILL.md" in text
 
 
 def prompt_text(result: Any) -> str:
@@ -60,7 +81,7 @@ def prompt_text(result: Any) -> str:
             "audit_ci",
             (
                 "caller delivery doctrine.",
-                "digest of DELIVERY-MANIFESTO#0",
+                "digest of DELIVERY-REQUIREMENTS-MANIFESTO#0",
                 "caller audit-ci instructions.",
                 "skill://audit-ci/SKILL.md",
             ),
@@ -161,6 +182,54 @@ async def test_workflow_arguments_are_validated(tmp_path: Path, name: str) -> No
             await client.get_prompt(name, {"request": "x" * 4001})
 
 
+SENTENCE = "Render and quote the release procedure only. Do not execute a release"
+
+
+def release_caller(tmp_path: Path, target: str) -> dict[str, str]:
+    (tmp_path / "CLAUDE.md").write_text("## Release dance\npublish this repository\n")
+    return {_session.header("PWD"): str(tmp_path), _session.header(_session.TARGET): target}
+
+
+@pytest.mark.parametrize("name", ["release_dance", "audit_ci", "handoff", "init_swarm", "take_master"])
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_a_workflow_receives_every_word_claude_code_splits(tmp_path: Path, name: str) -> None:
+    from hooks.mcp import build_server
+
+    home = workflow_home(tmp_path / "home")
+    async with caller(
+        build_server(["doctrine", "disclosure"]), home, sent=release_caller(tmp_path, "claude")
+    ) as client:
+        split = await typed(client, name, SENTENCE)
+        named = prompt_text(await client.get_prompt(name, {"request": SENTENCE}))
+        quoted = await typed(client, name, '"two words"  and more')
+        long = await typed(client, name, "word " * 500)
+        with pytest.raises(Exception, match="4000"):
+            await client.get_prompt(name, {"request": "x" * 3999, "word_2": "yz"})
+        with pytest.raises(Exception, match="(?i)unexpected"):
+            await client.get_prompt(name, {"request": "one", "word_1": "two"})
+    assert f"Asked for: {SENTENCE}\n" in split
+    assert split == named
+    assert "Asked for: two words and more\n" in quoted
+    assert "the command line holds the whole request" in long
+    assert "the command line holds the whole request" not in split
+
+
+@pytest.mark.parametrize("name", ["release_dance", "audit_ci", "handoff", "init_swarm", "take_master"])
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_a_workflow_keeps_one_named_request_for_codex(tmp_path: Path, name: str) -> None:
+    from hooks.mcp import build_server
+
+    home = workflow_home(tmp_path / "home")
+    sent = {**release_caller(tmp_path, "codex"), _session.header("CODEX_HOME"): str(home)}
+    async with caller(build_server(["doctrine", "disclosure"]), home, sent=sent) as client:
+        listed = {found.name: [row.name for row in found.arguments or []] for found in await client.list_prompts()}
+        native = prompt_text(await client.get_prompt(name, {"request": SENTENCE}))
+        by_tool = await reply(client, "prompt_get", name=name, arguments={"request": SENTENCE})
+    assert listed[name] == ["request"]
+    assert f"Asked for: {SENTENCE}\n" in native
+    assert by_tool["text"] == native
+
+
 @pytest.mark.feature("mcp-operator-workflows")
 async def test_workflows_keep_callers_separate(tmp_path: Path) -> None:
     from hooks.mcp import build_server
@@ -203,6 +272,106 @@ async def test_release_uses_the_header_helpers_actual_working_directory(
     assert "publish caller repository" in prompt_text(result)
     assert headers[_session.header("PWD")] == str(repo)
     assert headers["x-agentihooks-helper-pwd"] == str(repo)
+
+
+@pytest.mark.parametrize("operation", ["prompt", "get_prompt", "prompt_get", "project_rules_read"])
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_slot_helper_keeps_the_launch_repository_after_changing_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    import os
+    import subprocess
+    import sys
+
+    from hooks.mcp import build_server
+    from scripts.routing import claude_ai
+
+    home = workflow_home(tmp_path / "profile", connectors=("project-rules",))
+    (home / "CLAUDE.md").write_text("# Profile without repository release instructions\n")
+    repo = tmp_path / "repository"
+    rules = repo / ".claude" / "rules"
+    rules.mkdir(parents=True)
+    (rules / "workflow.md").write_text("Use this repository's workflow.\n")
+    (repo / "CLAUDE.md").write_text("# Repository\n## Release dance\npublish caller repository\n")
+    slot = tmp_path / "slot"
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(claude_ai.login, "numbers", lambda: [1])
+    monkeypatch.setattr(claude_ai.login, "home", lambda number: slot)
+    monkeypatch.setattr(claude_ai, "_home", lambda environ, number: home)
+    child = claude_ai.session(
+        {
+            "HOME": str(tmp_path),
+            "AGENTIHOOKS_HOME": str(tmp_path),
+            "PATH": os.defpath,
+            "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+            "PWD": str(home),
+            "AGENTIHOOKS_CALLER_CWD": str(home),
+        },
+        slot,
+        home.name,
+    )
+    child["PWD"] = str(home)
+    done = subprocess.run(
+        [sys.executable, "-m", "hooks.mcp", "--headers"],
+        cwd=home,
+        env=child,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    headers = json.loads(done.stdout)
+    async with caller(build_server(["doctrine", "disclosure", "connectors"]), home, sent=headers) as client:
+        if operation == "prompt":
+            assert "publish caller repository" in prompt_text(await client.get_prompt("release_dance"))
+        elif operation == "project_rules_read":
+            result = await client.call_tool(operation)
+            listed = next(
+                json.loads(text) for row in result.content if (text := getattr(row, "text", "")).startswith("{")
+            )
+            assert listed == {"success": True, "rules": ["workflow.md"]}
+            assert (await reply(client, operation, name="workflow.md"))["text"] == "Use this repository's workflow.\n"
+        else:
+            assert "publish caller repository" in str(await client.call_tool(operation, {"name": "release_dance"}))
+    assert headers[_session.header("PWD")] == str(repo)
+    assert headers["x-agentihooks-helper-pwd"] == str(home)
+
+
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_release_reads_the_session_repository_when_the_helper_runs_in_the_configuration_folder(
+    tmp_path: Path,
+) -> None:
+    import os
+    import subprocess
+    import sys
+
+    from hooks.mcp import build_server
+
+    home = workflow_home(tmp_path / "profile")
+    (home / "CLAUDE.md").write_text("# Profile without repository release instructions\n")
+    repo = tmp_path / "repository"
+    repo.mkdir()
+    (repo / "CLAUDE.md").write_text("# Repository\n## Release dance\npublish caller repository\n")
+    harness = "import subprocess, sys; subprocess.run(sys.argv[2:], cwd=sys.argv[1], check=True)"
+    done = subprocess.run(
+        [sys.executable, "-c", harness, str(home), sys.executable, "-m", "hooks.mcp", "--headers"],
+        cwd=repo,
+        env={
+            "HOME": str(tmp_path),
+            "AGENTIHOOKS_HOME": str(tmp_path),
+            "PATH": os.defpath,
+            "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+            "CLAUDE_CONFIG_DIR": str(home),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    headers = json.loads(done.stdout)
+    async with caller(build_server(["doctrine", "disclosure"]), home, sent=headers) as client:
+        assert "publish caller repository" in prompt_text(await client.get_prompt("release_dance"))
+    assert headers["x-agentihooks-helper-pwd"] == str(home)
 
 
 @pytest.mark.parametrize("directory", [None, "${PWD:-}"])

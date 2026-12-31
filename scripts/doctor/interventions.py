@@ -16,7 +16,7 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm import control_notifications
 from scripts.swarm.ledger_client import LEDGER_DIR
 from scripts.swarm.store import MASTER, OPERATOR, SwarmError
-from scripts.swarm_ledger import server_code
+from scripts.swarm_ledger import ledger_link, server_code
 
 PROC = Path("/proc")
 
@@ -123,7 +123,9 @@ def _changed_since_start(ctx):
     return sorted(str(p.relative_to(ctx.code.parents[1])) for p in changed)
 
 
-def restart_ledger_server(ctx, args):
+def restart_ledger_server(ctx: Context, args: object) -> str:
+    if ledger_link.remote():
+        return "The ledger is hosted; no local server was restarted."
     if ctx.pidfile.exists():
         changed = _changed_since_start(ctx)
         if not changed:

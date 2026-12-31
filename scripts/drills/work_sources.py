@@ -5,12 +5,14 @@ import sys
 import time
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from itertools import batched
-from typing import Any
+from typing import Any, cast
 
 from nats.errors import TimeoutError as BusTimeout
 from nats.js.errors import APIError, NotFoundError
 
+from scripts.drills.work_backups import change_bound, milliseconds
 from scripts.events import nats_batch, nats_names, nats_payload
 from scripts.events.config import SCOPED_STATE_BUCKETS
 from scripts.events.nats_scope import discover_swarms
@@ -20,10 +22,12 @@ from scripts.events.subjects import stream_name, subject
 from scripts.hive import presence
 from scripts.inbox.store import CLOSED, ROW_BATCH
 from scripts.inbox.store import PREFIX as INBOX
+from scripts.swarm import naming
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import PREFIX
 
 Record = dict[str, Any]
+TIMESTAMPS: ContextVar[bool] = ContextVar("drill_timestamps", default=False)
 FIELDS = (
     "task_generation",
     "hive",
@@ -97,11 +101,19 @@ def work(kind: str, swarm: str, key: str, fields: Record) -> Record:
     }
 
 
+def observed(fields: Record, changed: Any) -> Record:
+    return {**fields, "changed_ms": milliseconds(changed)} if TIMESTAMPS.get() else fields
+
+
 def event_summary(raw: Record) -> Record:
-    return {name: raw[name] for name in ("id", "type", "swarm", "key", "version", "author")} | {
-        "cause": raw.get("cause"),
-        "data": {name: raw["data"][name] for name in FIELDS if name in raw["data"]},
-    }
+    return observed(
+        {name: raw[name] for name in ("id", "type", "swarm", "key", "version", "author")}
+        | {
+            "cause": raw.get("cause"),
+            "data": {name: raw["data"][name] for name in FIELDS if name in raw["data"]},
+        },
+        raw.get("changed_ms", raw.get("time")),
+    )
 
 
 async def inventory(js: Any) -> dict[str, Any]:
@@ -220,11 +232,13 @@ async def bucket(js: Any, info: Any, swarm: str, name: str) -> dict[str, Record]
         raise RuntimeError("scoped state migration is incomplete")
     prefix = subject(swarm, "state", name) + "."
     held = await latest(js, info.config.name)
+    stamps: list[int | None] = []
 
     async def chunk(key: str) -> bytes:
         found = held.get(prefix + key) or (await nats_batch.one_by_one(js, info.config.name, [prefix + key]))[0]
         if found is None:
             raise ValueError(f"state page {key!r} is missing")
+        stamps.append(getattr(found, "changed_ms", None))
         return found.data
 
     result: dict[str, Any] = {}
@@ -236,11 +250,16 @@ async def bucket(js: Any, info: Any, swarm: str, name: str) -> dict[str, Record]
             headers = message.headers
             if key.startswith("_chunks.") or headers.get("KV-Operation") in {"DEL", "PURGE"}:
                 continue
+            stamps[:] = [getattr(message, "changed_ms", None)]
             value = await nats_payload.decode(chunk, message.data)
-            result[key] = {
-                "revision": int(headers.get(REVISION, int(metadata.get(REVISION_BASE, 0)) + message.seq)),
-                "value": value,
-            }
+            changed = max(cast(list[int], stamps)) if all(stamp is not None for stamp in stamps) else None
+            result[key] = observed(
+                {
+                    "revision": int(headers.get(REVISION, int(metadata.get(REVISION_BASE, 0)) + message.seq)),
+                    "value": value,
+                },
+                changed,
+            )
     return result
 
 
@@ -298,10 +317,16 @@ async def bus_sources(js: Any, redis: Any, swarms: list[str] | None) -> Record:
                     f"execution events of {swarm}", filtered, js, stream, subject(swarm, "events", "execution") + ".>"
                 )
             )
-            rows = [json.loads(message.data) for message in found]
+            rows = [
+                observed(json.loads(message.data), milliseconds(getattr(message, "time", None))) for message in found
+            ]
             if family == "DEAD":
                 letters = sorted({row["id"] for row in rows if row["type"] == "dead_lettered"})
                 result["dead"][stream] = {**result["streams"][stream], "count": len(letters), "ids": letters}
+                if TIMESTAMPS.get():
+                    result["dead"][stream]["changed_ms"] = {
+                        row["id"]: row.get("changed_ms") for row in rows if row["type"] == "dead_lettered"
+                    }
             else:
                 result["events"].extend(event_summary(row) for row in rows if row["type"].startswith("execution."))
     return result
@@ -312,7 +337,7 @@ def publication_work(sources: Record) -> list[Record]:
     result: list[Record] = []
     for swarm, buckets in sources["buckets"].items():
         for key, entry in buckets["hive-executions"].items():
-            fields: Record = {"state": "sent", "revision": entry["revision"]}
+            fields: Record = observed({"state": "sent", "revision": entry["revision"]}, entry.get("changed_ms"))
             if event := events.get((swarm, key)):
                 fields.update(event["data"], execution=event["key"], generation=event["version"], event=event["id"])
             result.append(work("hive-executions", swarm, key, fields))
@@ -326,16 +351,22 @@ def execution_work(starts: list[Record]) -> list[Record]:
             "execution",
             swarm,
             json.dumps([key, generation]),
-            {**row["data"], "state": "started", "execution": key, "generation": generation},
+            observed(
+                {**row["data"], "state": "started", "execution": key, "generation": generation}, row.get("changed_ms")
+            ),
         )
         for (swarm, key, generation), row in indexed.items()
     ]
 
 
 def settle_exited(records: list[Record], events: list[Record]) -> None:
-    exited = {(row["swarm"], row["key"], row["version"]) for row in events if row["type"] == "execution.exited"}
+    exited = {(row["swarm"], row["key"], row["version"]): row for row in events if row["type"] == "execution.exited"}
     for row in records:
-        if (row["swarm"], row.get("execution"), row.get("generation")) in exited:
+        event = exited.get((row["swarm"], row.get("execution"), row.get("generation")))
+        if event is not None:
+            if TIMESTAMPS.get() and row.get("state") != "settled":
+                row["prior_state"] = row.get("state")
+                row["changed_ms"] = change_bound(row.get("changed_ms"), event.get("changed_ms"))
             row["state"] = "settled"
 
 
@@ -349,6 +380,9 @@ def state_work(sources: Record) -> tuple[list[Record], list[Record], Record]:
             summaries[swarm][name] = {}
             for key, entry in entries.items():
                 fields, start = state_fields(name, entry["value"])
+                fields = observed(fields, entry.get("changed_ms"))
+                if start is not None and TIMESTAMPS.get():
+                    start = observed(start, entry.get("changed_ms"))
                 summaries[swarm][name][key] = {"revision": entry["revision"], **fields}
                 if start:
                     starts[start["id"]] = start
@@ -398,10 +432,22 @@ def state_fields(name: str, value: bytes) -> tuple[Record, Record | None]:
     return fields, start
 
 
+def task_fields(task: Record, claim: Record | None) -> tuple[Record, bool]:
+    state = "done" if task.get("done") else task.get("state", "claimed")
+    fields = {"state": state, "owner": task.get("claimed_by", ""), "generation": task.get("claim_generation", 0)}
+    if claim is None or state == "done":
+        return fields, False
+    if not task or claim["generation"] > fields["generation"]:
+        return {**fields, **claim}, True
+    if claim["owner"] != fields["owner"]:
+        fields["former"] = claim
+    return fields, False
+
+
 def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Record], Record]:
     prefix = f"{PREFIX}:{swarm}:claim:"
     claims: dict[str, Record] = {}
-    held = (key for key in redis.scan_iter(match=prefix + "*") if not key.endswith(":generation"))
+    held = (key for key in redis.scan_iter(match=prefix + "*") if ":" not in key[len(prefix) :])
     for some in batched(held, ROW_BATCH):
         with redis.pipeline(transaction=False) as pipe:
             for key in some:
@@ -415,10 +461,14 @@ def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Recor
     result: list[Any] = []
     for key in sorted(indexed.keys() | claims.keys()):
         task = indexed.get(key, {})
-        state = "done" if task.get("done") else task.get("state", "claimed")
-        fields = {"state": state, "owner": task.get("claimed_by", ""), "generation": task.get("claim_generation", 0)}
-        if state != "done":
-            fields.update(claims.get(key, {}))
+        fields, claimed = task_fields(task, claims.get(key))
+        if TIMESTAMPS.get():
+            changes = (
+                [milliseconds(task.get("changed_ms", task.get("updated_at", task.get("updated_ms"))))] if task else []
+            )
+            if claimed:
+                changes.extend((redis.changed_ms(prefix + key), redis.changed_ms(prefix + key + ":generation")))
+            fields["changed_ms"] = change_bound(*changes)
         result.append(work("task", swarm, key, fields))
     reclaims = {
         name: {
@@ -428,6 +478,10 @@ def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Recor
         }
         for name, raw in redis.hgetall(f"{PREFIX}:{swarm}:reclaims").items()
     }
+    if TIMESTAMPS.get():
+        changed = redis.changed_ms(f"{PREFIX}:{swarm}:reclaims")
+        for reclaim in reclaims.values():
+            reclaim["changed_ms"] = changed
     return result, reclaims
 
 
@@ -439,20 +493,26 @@ def inbox_items(redis: Any, hives: set[str]) -> list[dict[str, str]]:
         with redis.pipeline(transaction=False) as pipe:
             for key in keys[begin : begin + ROW_BATCH]:
                 pipe.hgetall(key)
-            rows.extend(row for row in pipe.execute() if row)
+            for key, row in zip(keys[begin : begin + ROW_BATCH], pipe.execute(), strict=True):
+                if row:
+                    rows.append(observed(row, redis.changed_ms(key)) if TIMESTAMPS.get() else row)
     return rows
 
 
 def inbox_work(redis: Any, sources: Record) -> list[Record]:
     found: dict[str, Record] = {}
     members = {swarm: set(redis.hgetall(f"{PREFIX}:{swarm}:agents")) for swarm in sources["swarms"]}
+    codes = {redis.hget(f"{PREFIX}:{swarm}:config", "code"): swarm for swarm in sources["swarms"]}
     for swarm, buckets in sources["buckets"].items():
         for entry in buckets["inbox"].values():
             raw = json.loads(entry["value"])
             if raw.get("type") != "inbox.sent":
                 continue
             found[raw["id"]] = work(
-                "inbox", swarm, raw["id"], {"state": "pending", "owner": raw["key"], "source": "nats"}
+                "inbox",
+                swarm,
+                raw["id"],
+                observed({"state": "pending", "owner": raw["key"], "source": "nats"}, entry.get("changed_ms")),
             )
     hives = {hive for buckets in sources["buckets"].values() for hive in buckets["hive-presence"]}
     for raw in inbox_items(redis, hives):
@@ -460,9 +520,16 @@ def inbox_work(redis: Any, sources: Record) -> list[Record]:
         swarm = next(
             (name for name in sources["swarms"] if address.endswith("@" + name) or address in members[name]), ""
         )
+        if not swarm and (agent := cast(Any, naming).parse(address)):
+            swarm = codes.get(agent.code, "")
         swarm = swarm or found.get(raw["id"], {}).get("swarm", "")
         if not swarm and not sources["all_swarms"]:
             continue
         state = "settled" if raw["state"] in CLOSED else raw["state"]
-        found[raw["id"]] = work("inbox", swarm, raw["id"], {"state": state, "owner": address, "source": "redis"})
+        found[raw["id"]] = work(
+            "inbox",
+            swarm,
+            raw["id"],
+            observed({"state": state, "owner": address, "source": "redis"}, raw.get("changed_ms")),
+        )
     return sorted(found.values(), key=lambda row: row["id"])

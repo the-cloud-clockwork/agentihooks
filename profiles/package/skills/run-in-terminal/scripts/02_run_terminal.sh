@@ -1,67 +1,45 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Run a command in a new terminal tab/window, cd'd to a directory.
-#
-# Usage: 02_run_terminal.sh [directory] [tab-title] [command]
-#   directory  target dir to cd into. Default: $HOME.
-#   tab-title  Windows Terminal tab title (WSL2 path only — Terminal.app has
-#              no scriptable tab-title API). Default: basename of directory.
-#   command    raw shell command to run after cd. Default: interactive bash.
-#
-# The command is concatenated raw into `bash -lc` by design — chained
-# commands, pipes, and quotes all pass through.
-#
-# Linux/WSL2: uses the wt.exe -> powershell.exe -> wsl.exe -> bash chain from
-# agentihooks session_registry.py to avoid wt.exe semicolon parsing bugs.
-# macOS: launches via `osascript -e 'tell application "Terminal" to do script'`.
-#
-# Requires this OS's terminal-launch mechanism (run 01_check_interop.sh first).
-# Idempotent: opens a new tab/window each invocation (side-effect by design).
 
 DIR="${1:-$HOME}"
 TITLE="${2:-$(basename "$DIR")}"
 CMD="${3:-}"
-
 if [[ ! -d "$DIR" ]]; then
   echo "ERROR: directory does not exist: $DIR" >&2
   exit 1
 fi
-
-# Resolve to absolute path
 DIR="$(cd "$DIR" && pwd)"
-
-# Shell-quote for bash -lc embedding
-shell_quote() { echo "'${1//\'/\'\\\'\'}'"; }
-
-if [[ -n "$CMD" ]]; then
-  INNER_BASH="cd $(shell_quote "$DIR") && $CMD"
-else
-  INNER_BASH="cd $(shell_quote "$DIR") && exec bash"
-fi
+printf -v quoted_dir '%q' "$DIR"
+INNER_BASH="cd $quoted_dir && ${CMD:-exec bash}"
 
 if [[ "$(uname -s)" == "Darwin" ]]; then
-  # AppleScript-quote for `do script "..."` embedding
-  as_quote() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
-  osascript -e "tell application \"Terminal\" to do script \"$(as_quote "$INNER_BASH")\"" >/dev/null
-  echo "Opened Terminal.app at $DIR"
+  escaped="${INNER_BASH//\\/\\\\}"
+  escaped="${escaped//\"/\\\"}"
+  osascript -e "tell application \"Terminal\" to do script \"$escaped\"" >/dev/null
   exit 0
 fi
 
-DISTRO="${WSL_DISTRO_NAME:-}"
-
-# PowerShell-quote for -Command embedding
-ps_quote() { echo "'${1//\'/\'\'}'"; }
-
-WSL_CALL="wsl.exe"
-if [[ -n "$DISTRO" ]]; then
-  WSL_CALL+=" -d $(ps_quote "$DISTRO")"
+if [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+  echo 'A Linux terminal needs DISPLAY or WAYLAND_DISPLAY; use herdr on a headless host.' >&2
+  exit 1
 fi
-WSL_CALL+=" -- bash -lc $(ps_quote "$INNER_BASH")"
-
-PS_CMD="& { $WSL_CALL }"
-
-wt.exe -w 0 new-tab \
-  --title "$TITLE" \
-  powershell.exe -NoExit -NoProfile -Command "$PS_CMD" &
-
-echo "Opened terminal tab '$TITLE' at $DIR"
+if command -v xdg-terminal-exec >/dev/null 2>&1; then
+  exec xdg-terminal-exec "--title=$TITLE" "--dir=$DIR" -- bash -c "$INNER_BASH"
+elif command -v x-terminal-emulator >/dev/null 2>&1; then
+  exec x-terminal-emulator -T "$TITLE" -e bash -c "$INNER_BASH"
+elif command -v gnome-terminal >/dev/null 2>&1; then
+  exec gnome-terminal --title "$TITLE" -- bash -c "$INNER_BASH"
+elif command -v konsole >/dev/null 2>&1; then
+  exec konsole --new-tab -p "tabtitle=$TITLE" -e bash -c "$INNER_BASH"
+elif command -v xfce4-terminal >/dev/null 2>&1; then
+  printf -v terminal_command '%q ' bash -c "$INNER_BASH"
+  exec xfce4-terminal "--title=$TITLE" "--command=$terminal_command"
+elif command -v kitty >/dev/null 2>&1; then
+  exec kitty --title "$TITLE" --directory "$DIR" bash -c "$INNER_BASH"
+elif command -v wezterm >/dev/null 2>&1; then
+  exec wezterm start --cwd "$DIR" -- bash -c "$INNER_BASH"
+elif command -v alacritty >/dev/null 2>&1; then
+  exec alacritty --title "$TITLE" --working-directory "$DIR" -e bash -c "$INNER_BASH"
+fi
+echo 'Install herdr or a Linux terminal, then run the command again.' >&2
+exit 1

@@ -142,7 +142,7 @@ def test_refocus_state_records_this_sessions_delivery_and_compaction_resends(
     from scripts.quick import paths as quick_paths_mod
     from scripts.quick import seeds as quick_seeds_mod
 
-    monkeypatch.setattr(quick_member_mod, "find", lambda environ: SimpleNamespace())
+    monkeypatch.setattr(quick_member_mod, "find", lambda environ: SimpleNamespace(seat=SimpleNamespace(seat="eng-1")))
     monkeypatch.setattr(quick_seeds_mod, "block", lambda found: "BLOCK")
     monkeypatch.setattr(quick_paths_mod, "home", lambda environ: tmp_path)
     state_path = _refocus_state_path(tmp_path, "s1")

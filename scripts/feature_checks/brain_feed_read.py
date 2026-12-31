@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from scripts import owned_launches
+
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 60
 SESSION = """
@@ -20,7 +22,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from hooks import hook_manager
-from hooks.context import project_cache
+from hooks.connectors import brain
 from scripts.swarm import metrics_fleet
 from scripts.swarm_ledger.server_supervisor import reap, subreap
 
@@ -37,9 +39,9 @@ def tell(event, **fields):
 
 
 def kept():
-    if not project_cache.feed_file().is_file():
+    if not brain.feed_file().is_file():
         return [], False
-    entries = json.loads(project_cache.feed_file().read_text())["entries"]
+    entries = json.loads(brain.feed_file().read_text())["answer"]
     return [entry["content"] for entry in entries], metrics_fleet.feed_at_ms() > LONG_AGO * 1000
 
 
@@ -54,8 +56,8 @@ with (
     arcs.write_text("first")
     tell("SessionStart", source="startup")
     seen["start"] = kept()
-    if project_cache.feed_file().is_file():
-        os.utime(project_cache.feed_file(), (LONG_AGO, LONG_AGO))
+    if brain.feed_file().is_file():
+        os.utime(brain.feed_file(), (LONG_AGO, LONG_AGO))
     arcs.write_text("second")
     for number in range(40):
         tell("PreToolUse", **call, tool_use_id=f"call-{number}")
@@ -84,6 +86,8 @@ def seen(home: Path) -> dict[str, list[object]]:
         "PATH": os.environ.get("PATH", os.defpath),
         "HOME": str(home),
         "AGENTIHOOKS_TARGET": "claude",
+        "AGENTIHOOKS_CONNECTORS": "brain",
+        "AGENTIHOOKS_OWNED_REGISTRY_HOME": str(owned_launches.state_home().resolve()),
         "BRAIN_ENABLED": "true",
         "SEEN": str(found),
     }

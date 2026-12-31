@@ -146,11 +146,13 @@ def restore(
     held = {machine.endpoint(target) for target in targets.values()}
     lines: list[str] = []
     for label in sorted((live.keys() & saved.keys()) - targets.keys() - retired.keys()):
+        if machine.pod_hive(label) and names.valid(machine.pod_hive(label) or ""):
+            continue
         entry = saved[label]
         endpoint = machine.endpoint(entry.target)
         if live[label].get("draining") == "yes" or endpoint in held or waiting(entry, now_ms):
             continue
-        if replaced(label, targets, live):
+        if machine.pod_hive(label) != live[label].get("name") and replaced(label, targets, live):
             continue
         held.add(endpoint)
         add = ["herdr", "machine", "add", "--label", label, "--remote-session", machine.REMOTE_SESSION, entry.target]
@@ -161,6 +163,7 @@ def restore(
             saved[label] = replace(entry, failed_at=now_ms)
             lines.append(f"could not restore herdr machine {label}: {failed}")
             continue
+        targets[label] = entry.target
         lines.append(f"restored herdr machine {label} from {entry.target}")
     return lines
 
@@ -189,7 +192,7 @@ def reconcile(
             lines.extend(machine.forget(label, known_hosts, run, False, retired[label]))
             outages.pop(label, None)
         elif entry.get("enabled") is False:
-            if label in live:
+            if label in live and reachable(label, run):
                 lines.extend(machine.switch(entry, True, run, "hive live again"))
         else:
             registered = label in hives or bool(machine.named_member(redis, label) or machine.pod_hive(label))
@@ -197,4 +200,5 @@ def reconcile(
             if why and label not in live:
                 lines.extend(machine.switch(entry, False, run, why))
                 outages.pop(label, None)
-    return [*lines, *restore(live, targets, retired, saved, known_hosts, run, now_ms)]
+    lines.extend(restore(live, targets, retired, saved, known_hosts, run, now_ms))
+    return lines

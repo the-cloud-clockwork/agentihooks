@@ -22,10 +22,10 @@ def _swarm_env(name="sw-eng-1"):
     return {"AGENTIHOOKS_AGENT_NAME": name}
 
 
-def test_default_limit_is_600_thousand():
+def test_default_limit_is_500_thousand():
     import hooks.config as config
 
-    assert config.COMPACT_LIMIT == 600
+    assert config.COMPACT_LIMIT == 500
 
 
 def test_claude_agent_at_the_hard_gate_gets_the_handoff_directive(monkeypatch):

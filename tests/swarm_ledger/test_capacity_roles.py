@@ -14,6 +14,8 @@ ROLES = {
     "plan": ["planner"],
     "review": ["reviewer"],
     "seats": ["dispatcher", "master"],
+    "expert": ["expert"],
+    "slave": ["slave"],
 }
 
 
@@ -46,7 +48,7 @@ def test_a_status_with_agents_of_every_role_renders_one_row_per_role_with_its_li
     tab.get_by_role("tab", name="Swarm", exact=False).click()
     tab.locator("#capacity-roles [data-role]").first.wait_for(state="visible", timeout=1500)
     counts = {"engineer": "2", "frontend": "1", "qa": "3", "documentation": "1", "cicd": "1", "planner": "1"}
-    counts |= {"reviewer": "0", "dispatcher": "1", "master": "1"}
+    counts |= {"reviewer": "0", "dispatcher": "1", "master": "1", "expert": "0", "slave": "0"}
     assert roles(tab) == [[lane, [[role, counts[role]] for role in names]] for lane, names in ROLES.items()]
     assert tab.locator("#cap-eng").input_value() == "3"
     assert tab.locator("#capacity-unavailable").is_hidden()

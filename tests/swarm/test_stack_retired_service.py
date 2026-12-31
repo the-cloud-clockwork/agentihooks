@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from scripts.swarm import stack_init
 
@@ -84,3 +85,38 @@ def test_one_apply_removes_a_retired_service_and_keeps_every_declared_one(
     assert set(after) == set(kept), out.getvalue()
     untouched = ("hive", *(FRONTS if adopted else ()))
     assert {name: after[name] for name in untouched} == {name: before[name] for name in untouched}
+
+
+@pytest.mark.feature("hosted-machines-have-no-local-ledger")
+@pytest.mark.docker
+@pytest.mark.timeout(180)
+def test_hosted_tailnet_start_brings_back_its_message_server_after_retirement(
+    tmp_path: Path, project: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "swarm-stack"
+    assets = home / "deploy/compose"
+    write(home / "compose.yaml", {"nats": SERVICE, "controller": SERVICE})
+    write(home / stack_init.HOST, {})
+    adopted = yaml.load((stack_init.BUNDLED / stack_init.ADOPTION).read_text(), Loader=yaml.BaseLoader)
+    write(
+        home / stack_init.ADOPTION,
+        {name: {"profiles": adopted["services"][name]["profiles"]} for name in ("nats", "controller")},
+    )
+    write(assets / "tailnet.yaml", {"nats-tailnet": SERVICE | {"profiles": ["tailnet"]}})
+    shutil.copyfile(stack_init.BUNDLED / "deploy/compose/start-tailnet.sh", assets / "start-tailnet.sh")
+    (home / ".env").write_text("")
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    for name, answer in (("agentihooks", "hosted"), ("tailscale", "100.64.1.1")):
+        executable = binaries / name
+        executable.write_text(f"#!/usr/bin/env bash\nset -euo pipefail\nprintf '%s\\n' {answer}\n")
+        executable.chmod(0o755)
+    monkeypatch.setenv("PATH", str(binaries), prepend=":")
+    monkeypatch.setenv("SWARM_STACK_HOME", str(home))
+    monkeypatch.setenv("SWARM_COMPOSE_PROJECT", project)
+    assert containers(project) == {}
+    result = subprocess.run(
+        ["bash", str(assets / "start-tailnet.sh")], capture_output=True, text=True, timeout=COMMAND_S
+    )
+    assert result.returncode == 0, result.stderr
+    assert set(containers(project)) == {"nats", "nats-tailnet"}

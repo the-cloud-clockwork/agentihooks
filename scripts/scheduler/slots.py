@@ -106,14 +106,20 @@ class QuickSlot:
 
     def deliver(self, event: dict[str, Any], delivery_id: str, state: "StateStore") -> None:
         """Post the text to the seat's room once and wake its idle pane; a stopped quick swarm gets nothing."""
-        from scripts.quick import registry, room, tick
+        from scripts.quick import registry, room, root_cron, tick
+        from scripts.quick.layout import MASTER
 
         folder = Path(self.folder)
         swarm = registry.load(folder)
         seat = swarm.seat(self.seat) if swarm else None
         if seat is None or not first_delivery(state, event["owner"], delivery_id):
             return
-        room.post(folder, event["owner"], self.seat, event["payload"], int(event["fired_at"]), fired=True)
+        text = event["payload"]
+        if self.seat == MASTER and root_cron.fires(text):
+            root_cron.keep_durable(folder, float(event["fired_at"]))
+            root_cron.keep_fired(folder, float(event["fired_at"]))
+            text = f"{text}\n{root_cron.following(folder, float(event['fired_at']))}"
+        room.post(folder, event["owner"], self.seat, text, int(event["fired_at"]), fired=True)
         environ = {**os.environ, "HERDR_SOCKET_PATH": self.socket} if self.socket else dict(os.environ)
         if tick.tell(folder, seat, tick.LiveHerdr(environ)) == "skipped-unknown":
             _log.warning("herdr does not answer for %s of %s: its line waits in the room", self.seat, self.folder)

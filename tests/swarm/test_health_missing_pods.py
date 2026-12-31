@@ -93,6 +93,10 @@ def test_a_pod_names_how_many_pods_its_hive_wants_only_while_the_switch_is_on(
     monkeypatch.setenv(daemon.MEMBERS_ENV, setting)
     assert daemon.wanted_pods() == wanted
 
+    monkeypatch.delenv(daemon.MEMBERS_ENV)
+    monkeypatch.delenv(pod_identity.SETTING)
+    assert daemon.wanted_pods() == {"members_wanted": 1}
+
     monkeypatch.setenv(pod_identity.SETTING, "false")
     assert daemon.wanted_pods() == {}
 

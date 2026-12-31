@@ -567,8 +567,9 @@ RECON_BLOCK = (
     "before you modify it. A successor reads the recon.md its predecessor left.",
     "- Traced plan: a planner sub agent writes plan.md in your task work folder, one piece per line "
     "(- what | area, area | why); with no sub agent tool, write it yourself. Then run agentihooks swarm sw trace-plan: "
-    "the build gate refuses an edit or commit before a passing verdict and outside the kept areas and your task's "
-    "territory.",
+    "the build gate requires a trace and refuses work outside the kept areas and your task's territory. "
+    "An unchecked result means the classifier did not answer: unchecked is no verdict; edits are allowed and counted; "
+    "run trace-plan again before landing. A refusing verdict stops an edit or commit.",
 )
 WORKTREE_STEPS = ("2. Create your worktree", "2. Prepare your task worktree")
 RED_STEPS = (

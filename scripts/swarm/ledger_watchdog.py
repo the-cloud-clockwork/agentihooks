@@ -160,6 +160,8 @@ def restart(host: Host, pid: int, command: list[str], reason: str) -> str:
 
 
 def relaunch(host: Host, command: list[str], flag: str) -> str:
+    if ledger_link.remote():
+        return ""
     try:
         done = host.run(
             [*command, flag],

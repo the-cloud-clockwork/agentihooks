@@ -1,0 +1,22 @@
+{
+  "id": "handled-marks-age",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-handled-marks-age",
+  "behaviour": "Handled marks expire only after every events stream is bounded to less than half their age. Reconciliation preserves rows, saved positions and settings, rejects incomplete inventory, permits unlimited rollback and prevents expired wake or pending GitHub replay.",
+  "seam": "HubRunner.run_once and delivery, JetStream settings and Pulls.poll",
+  "tests": [
+    "tests/hub/test_handled_marks_age.py::test_complete_inventory_updates_only_marks_age_once_and_none_lifts_it",
+    "tests/hub/test_handled_marks_age.py::test_one_unsafe_events_stream_keeps_the_store_unchanged_and_is_named",
+    "tests/hub/test_handled_marks_age.py::test_incomplete_or_failed_inventory_never_changes_marks",
+    "tests/hub/test_handled_marks_age.py::test_store_settings_failure_is_reported_without_rebuilding_the_store",
+    "tests/hub/test_handled_marks_age.py::test_runner_reconciles_before_detached_work_once",
+    "tests/hub/test_handled_marks_age.py::test_expired_republished_wake_without_a_mark_never_wakes_twice",
+    "tests/hub/test_handled_marks_age.py::test_recent_republished_event_keeps_its_handled_version",
+    "tests/hub/test_handled_marks_age.py::test_a_backend_without_mark_expiry_keeps_its_unlimited_event_age",
+    "tests/hub/test_handled_marks_age.py::test_pending_poll_discards_only_expired_rows_and_preserves_concurrent_additions",
+    "tests/hub/test_handled_marks_age.py::test_real_store_keeps_rows_and_lasting_positions_and_prior_opener_keeps_age",
+    "tests/hub/test_handled_marks_age.py::test_after_physical_mark_expiry_an_old_wake_cannot_run_again",
+    "tests/hub/test_handled_marks_age.py::test_metadata_receipt_uses_one_stream_info_request_and_no_key_walk",
+    "tests/hub/test_handled_marks_age_check.py::test_registered_fresh_check_refuses_no_update_and_a_bypassed_guard"
+  ]
+}

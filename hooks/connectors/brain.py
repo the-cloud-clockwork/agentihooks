@@ -1,10 +1,10 @@
-"""The brain among the connectors: today's adapter in agentihooks answers for it until a connector of that name serves
-a home. What is here goes with that adapter."""
+"""The brain among the connectors: its names, its identity and what the manual brain command asks of it."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -12,6 +12,9 @@ from hooks import config
 from hooks.connectors.settings import settings
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from hooks.connectors.contract import Event
     from hooks.connectors.host import Caller
 
 NAME = "brain"
@@ -45,38 +48,48 @@ def feed_file() -> Path:
     return Path(config.AGENTIHOOKS_HOME) / "brain" / "connector" / f"{name}.json"
 
 
-def left_out(caller: Caller) -> str:
-    """Why the brain connector this home names does not load; empty when it does or the home names none."""
-    if NAME not in settings(caller.home):
-        return ""
-    from hooks.connectors import contract, discovery
+def brain_id() -> str:
+    from hooks._brain_http import brain_http_enabled
+    from hooks.config import BRAIN_SOURCE_PATH, BRAIN_SOURCE_TYPE, BRAIN_URL
+    from scripts.swarm_v2.keyspace import brain_identity
 
     try:
-        discovery.load(NAME)
-    except contract.ConnectorError as exc:
-        return str(exc)
-    return ""
+        if brain_http_enabled():
+            return brain_identity(url=BRAIN_URL)
+    except ValueError:
+        return "invalid"
+    return brain_identity(path=BRAIN_SOURCE_PATH) if BRAIN_SOURCE_TYPE == "file" else "none"
 
 
 def status(caller: Caller) -> dict[str, Any]:
-    if served(caller):
-        from hooks.connectors import host
+    from hooks.connectors import host
+    from hooks.context import brain_routes
+    from hooks.context.project_cache import cache_scope_mismatch_total
 
-        return host.status(caller, NAME)
-    from hooks.context.brain_adapter import get_status  # pyright: ignore[reportUnknownVariableType]
-
-    return get_status()  # pyright: ignore[reportUnknownVariableType]
+    return {
+        **host.status(caller, NAME),
+        brain_routes.FAILURES: brain_routes.failures(os.environ),
+        "cache_scope_mismatch_total": cache_scope_mismatch_total(),
+    }
 
 
 def refresh(caller: Caller) -> bool:
-    """Read the brain again; whether it said anything. ConnectorError names a connector that failed."""
-    if served(caller):
-        from hooks.connectors import contract, host
+    """Read the brain again; whether it said anything. ConnectorError names a connector that failed or is missing."""
+    from hooks.connectors import contract, discovery, host
 
-        said = host.ask(caller, contract.REFRESH, [NAME])
-        if NAME in said.faults:
-            raise contract.ConnectorError(f"connector {NAME!r} failed: {said.faults[NAME]}")
-        return bool(said.texts)
-    from hooks.context.brain_adapter import force_refresh
+    discovery.load(NAME)
+    said = host.ask(caller, contract.REFRESH, [NAME])
+    if NAME in said.faults:
+        raise contract.ConnectorError(f"connector {NAME!r} failed: {said.faults[NAME]}")
+    return bool(said.texts)
 
-    return force_refresh()
+
+def _write(event: Event) -> None:
+    from hooks.context.brain_writer_hook import write_markers  # pyright: ignore[reportUnknownVariableType]
+
+    write_markers(event.session, event.transcript, last_message=event.message)
+
+
+def ending() -> Callable[[Event], None] | None:
+    """What keeps the markers of a turn that ended, None while the writer is off."""
+    return _write if config.BRAIN_WRITER_ENABLED else None

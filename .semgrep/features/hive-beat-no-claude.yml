@@ -1,0 +1,22 @@
+rules:
+  - id: hive-beat-no-claude
+    languages: [python]
+    severity: ERROR
+    message: Heartbeat authentication must return the cached Claude answer before starting another process while login metadata is unchanged.
+    patterns:
+      - pattern-inside: |
+          def claude_signed_in(...):
+            ...
+      - pattern: subprocess.run(...)
+      - pattern-not-inside: |
+          def claude_signed_in(...):
+            ...
+            if _CLAUDE_STATUS is not None:
+              ...
+              if $SAME:
+                return $ANSWER
+            ...
+    paths:
+      include:
+        - /scripts/hive/daemon.py
+        - '*.test.py'

@@ -17,7 +17,7 @@ payload points at, covering both host formats:
 
 import json
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, TextIO
 
 from hooks.memory.records import CODEX_TYPES, TranscriptRecord, is_copilot_type, normalize_entries
 
@@ -55,37 +55,64 @@ def detect_transcript_format(path: str | Path) -> str:
     return "claude"
 
 
-def _load_entries(path: Path) -> list[dict]:
-    """Tolerant load: JSONL (skipping bad lines) or a bare JSON array."""
-    try:
-        content = path.read_text(errors="replace").strip()
-    except OSError:
-        return []
-    if not content:
-        return []
-    if content.startswith("["):
-        try:
-            loaded = json.loads(content)
-            return loaded if isinstance(loaded, list) else []
-        except json.JSONDecodeError:
-            return []
-    entries = []
-    for line in content.split("\n"):
-        line = line.strip()
-        if line:
-            try:
-                entries.append(json.loads(line))
-            except json.JSONDecodeError:
+def _array_entries(handle: TextIO) -> Iterator[object]:
+    decoder = json.JSONDecoder()
+    buffer = ""
+    expected = "["
+    eof = False
+    while True:
+        buffer = buffer.lstrip()
+        if expected:
+            if not buffer and not eof:
+                buffer += handle.read(65536)
+                eof = not buffer
                 continue
-    return entries
+            if buffer.startswith("]") and expected == ",":
+                return
+            if not buffer.startswith(expected):
+                return
+            buffer = buffer[1:].lstrip()
+            expected = ""
+        if buffer.startswith("]"):
+            return
+        try:
+            entry, end = decoder.raw_decode(buffer)
+        except ValueError:
+            if eof:
+                return
+            chunk = handle.read(65536)
+            eof = not chunk
+            buffer += chunk
+            continue
+        yield entry
+        buffer = buffer[end:]
+        expected = ","
+
+
+def _load_entries(path: Path) -> Iterator[object]:
+    try:
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            while char := handle.read(1):
+                if not char.isspace():
+                    break
+            handle.seek(0)
+            if char == "[":
+                yield from _array_entries(handle)
+                return
+            for line in handle:
+                try:
+                    yield json.loads(line)
+                except ValueError:
+                    continue
+    except OSError:
+        return
+
+
+def iter_transcript_entries(path: Path) -> Iterator[object]:
+    yield from _load_entries(path)
 
 
 def iter_transcript_records(path: str | Path) -> Iterator[TranscriptRecord]:
-    """Yield unified records from a Claude, Codex or Copilot transcript."""
     p = Path(path)
-    if not p.exists():
-        return
-    entries = _load_entries(p)
-    if not entries:
-        return
-    yield from normalize_entries(detect_transcript_format(p), entries)
+    if p.exists():
+        yield from normalize_entries(detect_transcript_format(p), _load_entries(p))

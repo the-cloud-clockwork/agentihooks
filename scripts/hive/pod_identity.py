@@ -13,7 +13,7 @@ FIELD = "member"
 
 
 def enabled(environ: Mapping[str, str] = os.environ) -> bool:
-    return environ.get(SETTING, "").strip().lower() in ("true", "1", "yes")
+    return environ.get(SETTING, "true").strip().lower() in ("true", "1", "yes")
 
 
 def name(environ: Mapping[str, str] = os.environ) -> str:

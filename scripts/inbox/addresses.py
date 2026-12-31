@@ -1,6 +1,6 @@
 from hooks.context.broadcast import get_active_sessions
 from scripts.inbox.seats import is_seat, of_swarm
-from scripts.inbox.store import Gone, InboxStore
+from scripts.inbox.store import Gone, InboxStore, now_ms
 
 ENDED = frozenset({"dead", "closed", "superseded", "handed_off"})
 
@@ -13,7 +13,7 @@ def check_address(inbox: InboxStore, sender: str, address: str) -> None:
         return
     sessions = get_active_sessions(cleanup=True)
     live = {name for sid, row in sessions.items() for name in (sid, row.get("name", "")) if name}
-    if resolved in live:
+    if resolved in live or remote_session(inbox, resolved):
         return
     seat = sender if is_seat(sender) else inbox.seats.seat_of(sender)
     slug = seat.split("@", 1)[1] if seat else inbox.names.slug_of(sender)
@@ -26,6 +26,19 @@ def check_address(inbox: InboxStore, sender: str, address: str) -> None:
     else:
         valid.update(live)
     raise Gone(f"unknown inbox address {address}; valid addresses: {', '.join(sorted(valid))}")
+
+
+def remote_session(inbox: InboxStore, address: str) -> bool:
+    from scripts.hive import headroom, hive_state, scope
+
+    if not scope.member():
+        return False
+    at = now_ms()
+    for hive in hive_state.index(inbox.redis):
+        reading = headroom.read(inbox.redis, hive, at)
+        if reading and any(address in names for names in reading.get("sessions", {}).values()):
+            return True
+    return False
 
 
 def dispatcher_status(inbox: InboxStore, address: str) -> dict:

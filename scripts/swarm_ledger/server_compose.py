@@ -5,6 +5,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 from scripts.swarm_ledger import ledger_link, ports
 
@@ -90,6 +91,10 @@ def start(folder: Path, environ: dict = os.environ, run: Run = subprocess.run) -
     pulls every service on the shared swarm image, then brings api and controller up after swarm without waiting on its
     health; their failure is reported on standard error and in the folder's server log and never fails the ledger
     start."""
+    from scripts.swarm_ledger import ledger_link
+
+    if ledger_link.remote(cast(dict[str, str], environ)):
+        return ""
     _compose(["pull"], folder, environ, run, IMAGE_SERVICES)
     if error := _compose(["up", "-d"], folder, environ, run):
         return error

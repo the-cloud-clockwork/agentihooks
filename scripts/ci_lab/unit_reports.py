@@ -9,7 +9,7 @@ every line of a check to lab/grades/<run>/checks/<check>.txt, which the summary 
 import json
 import re
 from collections.abc import Sequence
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from hooks.secrets import redact
 from scripts.ci_lab.checks import UnitReport
@@ -142,8 +142,34 @@ def report(objects: Objects, grade: Graded, check: str, units: Sequence[Final], 
     return UnitReport(counts, tuple(lines), f"{base}/{page}" if base else page)
 
 
+def _clean(value: object, before: str = "") -> object:
+    """Return a JSON value with each string redacted by itself, and hidden whole when the keys in `before` make it a
+    secret."""
+    if isinstance(value, dict):
+        named = [(redact(key, mode="strict"), item) for key, item in cast(dict[str, object], value).items()]
+        return {key: _clean(item, f'{before}{{"{key}": ') for key, item in named}
+    if isinstance(value, list):
+        return [_clean(item, before) for item in cast(list[object], value)]
+    if not isinstance(value, str):
+        return value
+    own = redact(value, mode="strict")
+    shown = f'{before}"{own}"'
+    return own if redact(shown, mode="strict") == shown else "[REDACTED]"
+
+
+def _clean_json(text: str) -> str:
+    """Return a JSON text still JSON once redacted, as it was stored when it holds no secret."""
+    try:
+        stored = json.loads(text)
+    except ValueError:
+        return redact(text, mode="strict")
+    cleaned = _clean(stored)
+    return text if cleaned == stored else json.dumps(cleaned, indent=2)
+
+
 def read(objects: Objects, path: str) -> bytes | None:
     """Return a served object with secret patterns redacted, or None for any other path and for one not stored."""
     if not SERVED.fullmatch(path) or not objects.exists(path):
         return None
-    return redact(objects.read(path).decode(errors="replace"), mode="strict").encode()
+    text = objects.read(path).decode(errors="replace")
+    return (_clean_json(text) if path.endswith(".json") else redact(text, mode="strict")).encode()

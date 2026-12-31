@@ -10,7 +10,7 @@ import re
 import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from scripts.gates import log
 from scripts.gates.base import Call, Decision, Who
@@ -139,7 +139,9 @@ def _patch_targets(call, key):
     return [target.strip() for target in found] or [call.tool_input.get(key)]
 
 
-def plan_areas(folder: Path, who: Who, registered: tuple[str, ...], state: dict) -> tuple[str, str | list[str]]:
+def plan_areas(
+    folder: Path, who: Who, registered: tuple[str, ...], state: dict[str, Any]
+) -> tuple[str, str | list[str]]:
     """(pass, the kept pieces' areas), (unchecked, []) or (fail, the refusal)."""
     trace = f"agentihooks swarm {who.swarm} trace-plan"
     try:

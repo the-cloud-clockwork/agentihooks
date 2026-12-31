@@ -6,7 +6,9 @@ from pathlib import Path
 
 
 def executable_path(environ: Mapping[str, str] | None = None) -> str:
-    source = os.environ if environ is None else environ
+    from profiles.environment import clean_environment
+
+    source = clean_environment(os.environ if environ is None else environ)
     paths = source.get("PATH", os.defpath).split(os.pathsep)
     paths.extend((str(Path.home() / ".local/bin"), str(Path.home() / ".cargo/bin"), "/usr/local/bin"))
     paths.extend(os.defpath.split(os.pathsep))
@@ -17,7 +19,9 @@ def executable_path(environ: Mapping[str, str] | None = None) -> str:
 
 
 def environment() -> dict[str, str]:
-    result = dict(os.environ)
+    from profiles.environment import clean_environment
+
+    result = clean_environment(os.environ)
     result["PATH"] = executable_path(result)
     return result
 

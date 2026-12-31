@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from hooks.lifecycle.guard import _home
+from scripts import owned_exec
 
 STAMP_TTL_SECONDS = 6 * 3600
 WAIT_SECONDS = 1.0
@@ -27,8 +28,10 @@ def kick(home: Path | None = None) -> bool:
     exe = shutil.which("agentihooks")
     if time.time() - ok_at < STAMP_TTL_SECONDS or exe is None:
         return False
+    argv, environment = owned_exec.command([exe, "deps", "ensure", "--quiet"], kind="bounded-child", stdio=False)
     process = subprocess.Popen(  # noqa: S603
-        [exe, "deps", "ensure", "--quiet"],
+        argv,
+        env=environment,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -39,4 +42,5 @@ def kick(home: Path | None = None) -> bool:
     with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGKILL)
     process.wait()
+    owned_exec.ticket(environment).finish(process)
     return True

@@ -1,8 +1,10 @@
 import json
+import os
 from pathlib import Path
 
 import pytest
 
+from hooks.connectors import host
 from hooks.context import brain_routes
 from scripts.swarm import brain_binding
 from tests import sv2_gat01_cases
@@ -319,25 +321,57 @@ def test_a_refused_session_after_a_routed_one_still_invalidates_its_receipt(home
     assert _remembered(refused)["status"] == "refused"
 
 
-@pytest.mark.parametrize("enabled", [True, False])
-def test_session_start_remembers_the_route_before_any_brain_gate(home, monkeypatch, enabled):
+@pytest.mark.feature("brain-route-remembered-at-start")
+@pytest.mark.parametrize("enabled", ["true", "false"])
+def test_every_start_remembers_the_route_whatever_the_brain_says(
+    home: Home, monkeypatch: pytest.MonkeyPatch, enabled: str
+) -> None:
+    from hooks.connectors import lifecycle
+
+    environ = home.environ()
+    brain_routes.apply(environ)
+    for name, value in {**environ, "BRAIN_ENABLED": enabled, "AGENTIHOOKS_CONNECTORS": ""}.items():
+        monkeypatch.setenv(name, value)
+    for session in ("s1", "helper"):
+        lifecycle.start(session, "")
+        assert _remembered(environ, session) == json.loads(environ[brain_routes.RECEIPT])
+
+
+@pytest.mark.feature("brain-route-remembered-at-start")
+def test_a_route_that_cannot_be_kept_costs_no_start(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock
 
-    from hooks import config
-    from hooks.context import brain_adapter
+    from hooks.connectors import lifecycle
 
-    order = []
-    monkeypatch.setattr(config, "BRAIN_ENABLED", enabled)
-    monkeypatch.setattr(brain_routes, "remember", lambda env, session: order.append(("remember", env, session)))
-    monkeypatch.setattr(brain_adapter, "force_refresh", lambda: order.append(("refresh",)) or True)
-    monkeypatch.setattr("hooks.context.project_identity.resolve_project", Mock(return_value=None))
-    monkeypatch.setattr("hooks.context.project_sessions.record_session", Mock())
-    assert brain_adapter.inject_on_session_start("s1", "") is enabled
-    assert order[0] == ("remember", brain_adapter.os.environ, "s1")
-    assert order[1:] == ([("refresh",)] if enabled else [])
-    order.clear()
-    brain_adapter.inject_on_session_start("", "")
-    assert all(step[0] != "remember" for step in order)
+    logged = Mock()
+    monkeypatch.setattr(lifecycle, "log", logged)
+    monkeypatch.setattr(brain_routes, "remember", Mock(side_effect=OSError("full")))
+    lifecycle.start("s1", "")
+    logged.assert_called_once_with("brain route not kept", {"session_id": "s1", "detail": "full"})
+
+
+@pytest.mark.feature("brain-route-remembered-at-start")
+@pytest.mark.parametrize("receipt", ["5", "[]", "{}", '"routed"', '{"status": "routed", "generation": "2"}'])
+def test_a_receipt_of_another_shape_costs_no_start(home: Home, monkeypatch: pytest.MonkeyPatch, receipt: str) -> None:
+    from hooks.connectors import lifecycle
+
+    environ = home.environ()
+    for name, value in {**environ, brain_routes.RECEIPT: receipt, "AGENTIHOOKS_CONNECTORS": ""}.items():
+        monkeypatch.setenv(name, value)
+    lifecycle.start("s1", "")
+    assert not (brain_routes.store(environ) / "sessions" / "s1.json").exists()
+
+
+@pytest.mark.feature("brain-route-remembered-at-start")
+@pytest.mark.parametrize("kept", ["5", "[1]", "{}", '{"status": "routed", "generation": "2"}'])
+def test_a_stored_receipt_of_another_shape_is_treated_as_fresh(home: Home, kept: str) -> None:
+    environ = home.environ()
+    brain_routes.apply(environ)
+    found = brain_routes.store(environ) / "sessions" / "s1.json"
+    found.parent.mkdir(parents=True)
+    found.write_text(kept, encoding="utf-8")
+    assert brain_routes.remember(environ, "s1") == "fresh"
+    assert _remembered(environ) == json.loads(environ[brain_routes.RECEIPT])
 
 
 @pytest.fixture
@@ -358,35 +392,24 @@ def hook_env(home, monkeypatch):
         monkeypatch.delenv(key, raising=False)
     for key, value in home.environ(AGENTIBRAIN_HOME=str(home.root / ".agentibrain")).items():
         monkeypatch.setenv(key, value)
-    monkeypatch.setattr(config, "_BRAIN_FILE_OWNED", set())
     monkeypatch.setattr(config, "_FILE_OWNED_KEYS", set())
-    for name in (
-        "BRAIN_ENABLED",
-        "BRAIN_SOURCE_TYPE",
-        "BRAIN_SOURCE_PATH",
-        "BRAIN_CHANNEL",
-        "BRAIN_URL",
-        "BRAIN_HTTP_TOKEN",
-        "BRAIN_HTTP_TIMEOUT",
-        "BRAIN_WRITER_ENABLED",
-        "_ENV_FINGERPRINT",
-    ):
-        monkeypatch.setattr(config, name, getattr(config, name))
+    monkeypatch.setattr(config, "_ENV_FINGERPRINT", config._ENV_FINGERPRINT)
     return config
 
 
 def test_a_config_reload_routes_the_session_brain(hook_env):
-    resolved = hook_env.reload_brain_env(force=True)
+    resolved = host.reload_settings(force=True)
     assert (resolved["brain_url"], resolved["brain_enabled"]) == (PERSONAL, True)
-    assert hook_env.BRAIN_HTTP_TOKEN == "fxpersonal1"
+    assert (os.environ["BRAIN_HTTP_TOKEN"], hook_env.BRAIN_HTTP_TOKEN_SET) == ("fxpersonal1", True)
 
 
 def test_a_config_reload_refuses_a_repository_brain_url(hook_env, inputs, monkeypatch):
     for key, value in inputs["repository_override"].items():
         monkeypatch.setenv(key, value)
-    resolved = hook_env.reload_brain_env(force=True)
+    resolved = host.reload_settings(force=True)
     assert (resolved["brain_url"], resolved["brain_enabled"], resolved["brain_writer_enabled"]) == ("", False, False)
-    assert hook_env.BRAIN_HTTP_TOKEN == ""
+    assert "BRAIN_HTTP_TOKEN" not in os.environ
+    assert hook_env.BRAIN_HTTP_TOKEN_SET is False
 
 
 def test_config_routes_the_brain_after_the_swarm_guard(hook_env, monkeypatch):
@@ -459,11 +482,12 @@ def test_a_changed_route_at_the_same_generation_still_invalidates(home, inputs):
 
 
 def test_brain_status_reports_the_route_resolution_failures(home, inputs, monkeypatch):
-    from hooks.context import brain_adapter
+    from hooks.connectors import brain, host
 
     brain_routes.apply(home.environ(**inputs["repository_override"]))
     brain_routes.apply(home.environ(**{brain_routes.VARIABLE: "attacker"}))
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(home.agentihooks))
-    monkeypatch.setattr(brain_adapter, "_get_source", lambda: None)
-    monkeypatch.setattr("hooks.config.reload_brain_env", lambda: None)
-    assert brain_adapter.get_status()[brain_routes.FAILURES] == 2
+    monkeypatch.setattr(host, "status", lambda caller, name: {"loaded": True})
+    status = brain.status(host.Caller(None, "", "", "claude"))
+    assert status["loaded"] is True
+    assert status[brain_routes.FAILURES] == 2

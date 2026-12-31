@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from scripts import local_secret, mcp_daemon, tool_deps
+from scripts import local_secret, mcp_daemon, owned_launches, tool_deps
 
 UNIT_NAME = "agentihooks-serena-router.service"
 HOST = "127.0.0.1"
@@ -91,14 +91,18 @@ def _start_systemd(python: str) -> str:
 def _start_pidfile(python: str) -> subprocess.Popen[bytes]:
     _logfile().parent.mkdir(parents=True, exist_ok=True)
     with open(_logfile(), "ab") as log:
-        proc = subprocess.Popen(  # noqa: S603
-            [python, "-m", "hooks.serena_router", "--host", HOST, "--port", str(port()), *_context_args()],
-            cwd=REPO_ROOT,
-            env={**os.environ, "SERENA_USAGE_REPORTING": "false"},
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=log,
-            start_new_session=True,
+        proc = owned_launches.recorded(
+            "serena-server",
+            lambda: subprocess.Popen(  # noqa: S603
+                [python, "-m", "hooks.serena_router", "--host", HOST, "--port", str(port()), *_context_args()],
+                cwd=REPO_ROOT,
+                env={**os.environ, "SERENA_USAGE_REPORTING": "false"},
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+                start_new_session=True,
+            ),
+            mcp_daemon.state_dir(),
         )
     _pidfile().write_text(str(proc.pid))
     return proc

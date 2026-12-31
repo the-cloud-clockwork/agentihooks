@@ -1,0 +1,12 @@
+{
+  "id": "owned-leftover-fresh-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-owned-process-collector",
+  "behaviour": "The fresh session check owned-leftover-ended plants two real leftovers whose owner has ended, one of which ignores the first request, and one process with a live owner. The installed sweep ends both leftovers with the reason in its log and leaves the live one running.",
+  "seam": "the owned-leftover-ended fresh session check over hooks.lifecycle.owned.sweep_owned with real processes and an isolated registry",
+  "tests": [
+    "tests/lifecycle/test_owned_leftover_check.py::test_the_registered_check_ends_the_leftovers_and_keeps_the_twin",
+    "tests/lifecycle/test_owned_leftover_check.py::test_the_check_fails_when_no_leftover_is_ended",
+    "tests/lifecycle/test_owned_leftover_check.py::test_the_check_fails_when_the_process_of_a_live_owner_ends"
+  ]
+}

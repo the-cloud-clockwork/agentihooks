@@ -10,6 +10,7 @@ import pytest
 from nats.js.errors import NotFoundError
 
 from scripts.drills import work_sources
+from scripts.drills.work_compare import compare_snapshots
 from scripts.drills.work_sources import (
     bucket,
     bus_sources,
@@ -31,6 +32,7 @@ from scripts.events.subjects import stream_name, subject
 from scripts.hive import presence
 from scripts.inbox.store import PREFIX as INBOX
 from scripts.swarm.store import PREFIX
+from tests.drills.test_work_compare_contract import saved
 
 
 @pytest.fixture
@@ -466,6 +468,55 @@ def test_message_that_ended_after_the_listing_is_left_out(redis: Any) -> None:
     sources = {"swarms": ["drill"], "all_swarms": False, "buckets": {"drill": {"inbox": {}, "hive-presence": {}}}}
     with patch.object(redis, "scan_iter", return_value=iter([f"{INBOX}:item:ended", held])):
         assert [row["key"] for row in inbox_work(redis, sources)] == ["held"]
+
+
+@pytest.mark.feature("drill-message-keeps-its-swarm")
+@pytest.mark.parametrize("all_swarms", [True, False])
+@pytest.mark.parametrize(("state", "verdict"), [("done", "settled"), ("confirmed", "present"), (None, "lost")])
+def test_a_message_keeps_its_swarm_after_its_owner_left(
+    redis: Any, all_swarms: bool, state: str | None, verdict: str
+) -> None:
+    owner, item = "slave@323133-0467", f"{INBOX}:item:held"
+    redis.hset(f"{PREFIX}:drill:config", "code", "323133")
+    redis.hset(f"{PREFIX}:drill:agents", owner, "registered")
+    redis.hset(item, mapping={"id": "held", "address": owner, "state": "confirmed"})
+    sources = {
+        "swarms": ["drill"],
+        "all_swarms": all_swarms,
+        "buckets": {"drill": {"inbox": {}, "hive-presence": {}}},
+    }
+    before, after = saved(), saved()
+    before["work"] = inbox_work(redis, sources)
+    redis.hdel(f"{PREFIX}:drill:agents", owner)
+    if state is None:
+        redis.delete(item)
+    else:
+        redis.hset(item, "state", state)
+    after["work"] = inbox_work(redis, sources)
+    result = compare_snapshots(before, after)
+    assert {name: rows for name, rows in result.items() if rows} == {verdict: before["work"]}
+
+
+@pytest.mark.feature("drill-message-keeps-its-swarm")
+def test_a_scoped_copy_leaves_out_messages_of_another_swarms_agents(redis: Any) -> None:
+    redis.hset(f"{PREFIX}:drill:config", "code", "323133")
+    redis.hset(f"{INBOX}:item:foreign", mapping={"id": "foreign", "address": "slave@a1b2c3-0001", "state": "pending"})
+    sources = {"swarms": ["drill"], "all_swarms": False, "buckets": {"drill": {"inbox": {}, "hive-presence": {}}}}
+    assert inbox_work(redis, sources) == []
+
+
+@pytest.mark.feature("drill-claim-marks-are-no-tasks")
+def test_a_mark_beside_a_claim_is_no_task(redis: Any) -> None:
+    claim = f"{PREFIX}:drill:claim:old-task"
+    redis.set(claim, "engineer")
+    redis.set(f"{claim}:generation", 3)
+    redis.set(f"{claim}:refunded", 3)
+    redis.set(f"{PREFIX}:drill:claim:returned:refunded", 1)
+    records, _ = redis_tasks(redis, "drill", [{"id": "returned", "state": "open", "claim_generation": 1}])
+    assert [(row["key"], row["owner"], row["generation"]) for row in records] == [
+        ("old-task", "engineer", 3),
+        ("returned", "", 1),
+    ]
 
 
 @pytest.mark.feature("drill-work-ledger")

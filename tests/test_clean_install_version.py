@@ -67,7 +67,7 @@ def test_wheel_contains_every_hidden_profile_file(tmp_path):
 
 def _venv_with(tmp_path, wheel):
     venv = tmp_path / "venv"
-    _run([sys.executable, "-m", "venv", str(venv)])
+    _run([sys.executable, "-m", "venv", "--without-pip", str(venv)])
     python = venv / "bin" / "python"
     site = _run([str(python), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"]).strip()
     Path(site, "suite-deps.pth").write_text(sysconfig.get_path("purelib") + "\n")

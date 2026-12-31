@@ -37,7 +37,7 @@ def test_cancelling_one_intent_frees_every_resource_and_preserves_other_waiters(
 
 @pytest.mark.feature("seat-priority-wait-cleanup")
 def test_an_old_member_cannot_clear_the_successor_of_its_logical_intent(setup: SimpleNamespace) -> None:
-    old = p.Request("old", "expert", owner="intent")
+    old = p.Request("old", "master", owner="intent")
     waiting(setup.store, old)
     waiting(setup.store, replace(old, member="next"))
 

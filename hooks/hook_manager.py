@@ -25,7 +25,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
@@ -175,6 +175,36 @@ ERROR_PATTERNS = [
 ]
 
 
+def _transcript_errors(path: Path) -> tuple[list[str], list[str]]:
+    from hooks.memory.transcript_checkpoint import conversation_checkpoint
+
+    with conversation_checkpoint(path, "error-notification") as checkpoint:
+        state = checkpoint.state
+        found = set(state.get("patterns", []))
+        errors = state.setdefault("errors", [])
+        for line in checkpoint.lines():
+            matching = [pattern for pattern in ERROR_PATTERNS if pattern in line.lower()]
+            found.update(matching)
+            if not matching or len(errors) >= 5:
+                continue
+            try:
+                entry = json.loads(line)
+                msg = entry.get("message", {})
+                if isinstance(msg, dict):
+                    for block in msg.get("content", []):
+                        if block.get("type") == "text":
+                            text = block.get("text", "")
+                            if any(pattern in text.lower() for pattern in ERROR_PATTERNS):
+                                errors.append(text[:500])
+                elif isinstance(msg, str):
+                    errors.append(msg[:500])
+            except json.JSONDecodeError:
+                errors.append(line.rstrip("\n")[:500])
+            del errors[5:]
+        state["patterns"] = [pattern for pattern in ERROR_PATTERNS if pattern in found]
+        return state["patterns"], list(errors)
+
+
 def notify_on_error(transcript_path: str) -> None:
     """
     Check transcript for errors and send email notification if found.
@@ -193,30 +223,9 @@ def notify_on_error(transcript_path: str) -> None:
         if not path.exists():
             return
 
-        content = path.read_text(encoding="utf-8")
-        content_lower = content.lower()
-
-        detected_patterns = [p for p in ERROR_PATTERNS if p in content_lower]
+        detected_patterns, error_lines = _transcript_errors(path)
         if not detected_patterns:
-            return  # No errors found
-
-        error_lines = []
-        for line in content.split("\n"):
-            line_lower = line.lower()
-            if any(p in line_lower for p in ERROR_PATTERNS):
-                try:
-                    entry = json.loads(line)
-                    msg = entry.get("message", {})
-                    if isinstance(msg, dict):
-                        for block in msg.get("content", []):
-                            if block.get("type") == "text":
-                                text = block.get("text", "")
-                                if any(p in text.lower() for p in ERROR_PATTERNS):
-                                    error_lines.append(text[:500])
-                    elif isinstance(msg, str):
-                        error_lines.append(msg[:500])
-                except json.JSONDecodeError:
-                    error_lines.append(line[:500])
+            return
 
         error_context = "\n\n---\n\n".join(error_lines[:5])  # Max 5 errors
         patterns_found = ", ".join(detected_patterns)
@@ -335,6 +344,7 @@ def on_session_start(payload: dict[str, Any]) -> None:
         reset(session_id)
         _inject_refocus(session_id, "compact")
     _close_master_coding(session_id, payload.get("source"))
+    _compaction_handoff("start", payload)
     from hooks.context import keep_going, master_question, rules_refresh
     from hooks.lifecycle.guard import session_event
 
@@ -342,6 +352,7 @@ def on_session_start(payload: dict[str, Any]) -> None:
     operator_mode.reset(payload)
     rules_refresh.started(payload)
     master_question.start(payload)
+    _quick_root_cron_start(payload)
     keep_going.compacted(payload)  # pyright: ignore[reportUnknownArgumentType]
     _run_start_conditions(payload)
     try:
@@ -444,12 +455,6 @@ def on_session_start(payload: dict[str, Any]) -> None:
         log("auto_dev_switch session_start failed", {"error": str(e)})
 
     connectors.start(session_id, payload.get("cwd", ""))
-    try:
-        from hooks.context.brain_adapter import inject_on_session_start
-
-        inject_on_session_start(session_id, payload.get("cwd", ""))
-    except Exception as e:
-        log("brain_adapter session_start failed", {"error": str(e)})
 
     if sys.platform != "win32":
         _register_broadcast_session(payload, session_id)
@@ -469,10 +474,12 @@ def on_session_end(payload: dict[str, Any]) -> None:
     session_id = payload.get("session_id", "")
     transcript_path = payload.get("transcript_path", "")
     _hive_join(payload, "end")
+    from hooks.context import session_crons
     from hooks.context.scheduled_prompts import forget
     from hooks.lifecycle.guard import session_event
 
     forget(payload)
+    session_crons.forget(payload)
 
     session_event()
 
@@ -515,12 +522,6 @@ def on_session_end(payload: dict[str, Any]) -> None:
             pass
 
     connectors.end(session_id)
-    try:
-        from hooks.context.brain_adapter import clear_session_state as _clear_brain
-
-        _clear_brain(session_id)
-    except Exception:
-        pass
 
     try:
         from hooks.context.enforcement import reset_session_delivery
@@ -607,7 +608,11 @@ def on_user_prompt_submit(payload: dict[str, Any]) -> None:
     log("User prompt submitted", {"session_id": session_id})
     budget = PromptBudget(start=_EVENT_STARTED, keep=(BlockAction,))
     with budget.guarded(_prompt_overrun if _EVENT_STARTED is not None else None):
-        _prompt_steps(budget, payload, session_id)
+        from hooks.context.swarm_refocus import pending_read
+        from scripts.swarm_ledger.prompt_read import one_prompt
+
+        with one_prompt(lambda: pending_read(session_id, "prompt")):
+            _prompt_steps(budget, payload, session_id)
 
 
 def _prompt_overrun(budget: PromptBudget) -> None:
@@ -628,8 +633,11 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
 
     his = _keep_typed_time(payload)
     _quick_grace("typed", payload)
+    _quick_root_cron_fired(payload)
     _prompt_secrets(payload)
     typed = bool(_operator_words(payload))
+    if typed:
+        _compaction_handoff("order", payload)
     keep_going.tell(payload, typed)
     master_checkpoints.prompt(payload, typed)
     _order_limits(payload, typed)
@@ -651,7 +659,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("enforcements", _prompt_enforcements, payload, session_id)
     run("rules_refresh", _prompt_rules_refresh, session_id)
     if connectors.active():
-        run("connectors", connectors.prompt, payload, session_id)
+        run("connectors_prompt", connectors.prompt, payload, session_id)
     run("voice", _prompt_voice, payload, session_id, typed)
     run("controls", _prompt_controls, payload, session_id, typed)
     run("refocus", _inject_refocus, session_id, "prompt")
@@ -972,9 +980,9 @@ def _recycle_directive(session_id: str, agent_id: str = "") -> str | None:
 
 
 def _stop_block_for(payload: dict) -> str | None:
-    from hooks.context import conditions, master_question
+    from hooks.context import conditions, master_question, quick_root_cron
 
-    return conditions.stop_block(payload) or master_question.stop(payload) or None
+    return conditions.stop_block(payload) or master_question.stop(payload) or quick_root_cron.stop(payload) or None
 
 
 def _quota_refresh_blocks(session_id: str, agent_id: str = "") -> list[tuple[str, str]]:
@@ -1056,16 +1064,18 @@ def _swarm_heartbeat(
         _quick_grace("answered" if state == "idle" else "worked", payload)
     try:
         from hooks.context.swarm_heartbeat import beat, follow_limit, heard, report
+        from scripts.hive import scope
         from scripts.swarm.safety_nudge import record
 
-        record(os.environ)
-        beat(state, session=session)
-        if prompt is not None:
-            heard(prompt, session=session, typed=typed)
-        if payload is not None and not payload.get("agent_id"):
-            report(payload.get("model", ""))
-        if payload is not None:
-            follow_limit(payload.get("session_id", ""))
+        with scope.one_pass():
+            record(os.environ)
+            beat(state, session=session)
+            if prompt is not None:
+                heard(prompt, session=session, typed=typed)
+            if payload is not None and not payload.get("agent_id"):
+                report(payload.get("model", ""))
+            if payload is not None:
+                follow_limit(payload.get("session_id", ""))
     except Exception as e:
         agent = os.environ.get("AGENTIHOOKS_AGENT_NAME", "")
         log("swarm heartbeat failed", {"agent": agent, "session_id": session, "error": str(e)})
@@ -1081,15 +1091,47 @@ def _keep_typed_time(payload: dict[str, Any]) -> bool:
 
 
 def _quick_grace(moment: str, payload: dict[str, Any]) -> None:
-    """Keep when the operator typed to a quick master, when it last worked and when its turn ended."""
+    """Keep when the operator typed to a quick master, when it last worked and when its turn ended, and each sign of
+    life of a quick swarm member; a returned tool call is a sign of life only."""
     if sys.platform == "win32":
         return
     try:
-        from hooks.context.quick_swarm import grace
+        from hooks.context.quick_swarm import grace, life
 
-        grace(moment, payload)
+        life(moment, payload)
+        if moment != "done":
+            grace(moment, payload)
     except (OSError, RuntimeError, ValueError, LookupError, ImportError) as e:
         log("quick master time not kept", {"moment": moment, "error": str(e)})
+
+
+def _quick_master_told(read: Callable[[dict[str, Any]], str], payload: dict[str, Any]) -> None:
+    """Inject what ``read`` has to tell the master of a quick swarm about its Session Root Cron, if anything."""
+    if sys.platform == "win32":
+        return
+    try:
+        told = read(payload)
+    except (OSError, RuntimeError, ValueError, LookupError) as e:
+        log("quick root cron not told", {"error": str(e)})
+        return
+    if told:
+        from hooks.common import inject_context
+
+        inject_context(told, also_log=False, skip_compression=True, kind="refocus")
+
+
+def _quick_root_cron_start(payload: dict[str, Any]) -> None:
+    """Tell a quick swarm master at its session start to set its Session Root Cron."""
+    from hooks.context import quick_root_cron
+
+    _quick_master_told(quick_root_cron.start, payload)
+
+
+def _quick_root_cron_fired(payload: dict[str, Any]) -> None:
+    """Follow a firing of the Session Root Cron at a quick swarm master with the reminders added to it."""
+    from hooks.context import quick_root_cron
+
+    _quick_master_told(quick_root_cron.fired, payload)
 
 
 def _swarm_outcome(payload: dict) -> None:
@@ -1211,6 +1253,7 @@ def _denied_tool_end(payload: dict[str, Any]) -> None:
 def on_post_tool_use_failure(payload: dict[str, Any]) -> None:
     """Handle PostToolUseFailure: close the stall clock and count the failure in the retry breaker."""
     _swarm_tool_end(payload)
+    _quick_grace("done", payload)
     from hooks.config import RETRY_BREAKER_ENABLED
 
     if RETRY_BREAKER_ENABLED:
@@ -1242,9 +1285,11 @@ def _order_limits(payload: dict, typed: bool) -> None:
 
 
 def _scheduled_prompt(payload: dict[str, Any]) -> None:
+    from hooks.context import session_crons
     from hooks.context.scheduled_prompts import record
 
     record(payload)
+    session_crons.record(payload)
 
 
 def _operator_mode(payload: dict, typed: bool) -> None:
@@ -1353,6 +1398,18 @@ def _inject_refocus(session_id: str, event: str, agent_id: str = "") -> None:
 
     for context in _refocus_blocks(session_id, event, agent_id):
         inject_context(context, also_log=False, skip_compression=True, kind="refocus")
+
+
+def _compaction_handoff(step: str, payload: dict[str, Any]) -> None:
+    try:
+        from hooks.common import inject_context
+        from hooks.context import compaction_handoff as pair
+
+        told = {"start": pair.start, "order": pair.order, "snapshot": pair.snapshot}[step](payload)
+        if told:
+            inject_context(told, also_log=False, skip_compression=True)
+    except Exception as e:
+        log("compaction handoff failed", {"step": step, "error": str(e)})
 
 
 def _wait_nudge_blocks(payload: dict) -> list[str]:
@@ -1567,7 +1624,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
 
     from hooks.context.swarm_gates import pretool as _swarm_gates
 
-    _swarm_block = _swarm_gates(tool_name, tool_input, payload.get("session_id", ""))
+    _swarm_block = _swarm_gates(tool_name, tool_input, payload.get("session_id", ""), payload.get("agent_id", ""))
     if _swarm_block:
         raise BlockAction(_swarm_block)
 
@@ -1985,6 +2042,7 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
     _trace_session_id = payload.get("session_id", "")
     _operator_words(payload)
     _scheduled_prompt(payload)
+    _quick_grace("done", payload)
     _swarm_after_tool(payload)
     _fresh_receipt_retry(payload)
     _conditions = None
@@ -2302,24 +2360,7 @@ def on_stop(payload: dict) -> None:
         },
     )
 
-    try:
-        from hooks.config import BRAIN_WRITER_ENABLED
-
-        if BRAIN_WRITER_ENABLED and (transcript_path or payload.get("last_assistant_message")):
-            from hooks._async import fork_and_call
-            from hooks.context.brain_writer_hook import write_markers
-
-            last_msg = payload.get("last_assistant_message", "")
-            fork_and_call(
-                write_markers,
-                session_id,
-                transcript_path,
-                last_message=last_msg,
-                timeout_sec=60,
-                task_name="brain_writer",
-            )
-    except Exception as e:
-        log("brain_writer_hook dispatch failed", {"error": str(e)})
+    connectors.stop(session_id, payload.get("cwd", ""), transcript_path, payload.get("last_assistant_message", ""))
 
     _request_trace_flush(payload, "stop")
 
@@ -2439,17 +2480,6 @@ def on_stop(payload: dict) -> None:
 
 
 def on_subagent_start(payload: dict[str, Any]) -> None:
-    """Handle SubagentStart event — wire the brain through to subagents.
-
-    Mirrors on_session_start brain logic so dispatched subagents get:
-      - task recall injected via brain_adapter
-      - brain.delivery spans visible in ClickHouse/Langfuse
-
-    This is the fix for the "subagents have no brain" gap (BRAIN-MVP item #21).
-
-    Each subagent session id is recorded in _KNOWN_SUBAGENT_IDS, so a subagent prompt never arms a
-    release, hotfix, push or PR signal for itself.
-    """
     agent_id = payload.get("agent_id") or payload.get("session_id", "")
     agent_type = payload.get("agent_type", "unknown")
     _KNOWN_SUBAGENT_IDS.add(agent_id)
@@ -2472,22 +2502,12 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
     inject_at_start(payload)
     connectors.start(agent_id, payload.get("cwd", ""))
 
-    try:
-        from hooks.config import BRAIN_ENABLED
-
-        if BRAIN_ENABLED:
-            from hooks.context.brain_adapter import inject_on_session_start
-
-            inject_on_session_start(agent_id, payload.get("cwd", ""))
-    except Exception as e:
-        log("brain_adapter subagent_start failed", {"error": str(e)})
-
     if agent_id:
         _register_broadcast_session(payload, agent_id, subagent=True)
 
 
 def on_subagent_stop(payload: dict[str, Any]) -> None:
-    """Handle SubagentStop event — capture brain markers from subagent output."""
+    """Handle SubagentStop event: end the helper's records and hand its turn to the connectors."""
     if not (agent_id := payload.get("agent_id")):
         return
     transcript_path = payload.get("agent_transcript_path") or payload.get("transcript_path", "")
@@ -2500,23 +2520,7 @@ def on_subagent_stop(payload: dict[str, Any]) -> None:
     enforcement.forget_sub_agent(payload)
     broadcast.end_sub_agent(payload)
 
-    try:
-        from hooks.config import BRAIN_WRITER_ENABLED
-
-        if BRAIN_WRITER_ENABLED and (transcript_path or last_msg):
-            from hooks._async import fork_and_call
-            from hooks.context.brain_writer_hook import write_markers
-
-            fork_and_call(
-                write_markers,
-                agent_id,
-                transcript_path,
-                last_message=last_msg,
-                timeout_sec=60,
-                task_name="brain_writer_subagent",
-            )
-    except Exception as e:
-        log("brain_writer subagent_stop dispatch failed", {"error": str(e)})
+    connectors.stop(agent_id, payload.get("cwd", ""), transcript_path, last_msg)
 
     try:
         from hooks.context.branch_guard import clear_branch_signal, clear_pr_signal
@@ -2602,6 +2606,7 @@ def on_pre_compact(payload: dict[str, Any]) -> None:
     """Handle PreCompact event."""
     session_id = payload.get("session_id", "")
     log("Pre compact", {"session_id": session_id})
+    _compaction_handoff("snapshot", payload)
     file_read_cache.clear_session_cache(session_id)
     connectors.compact(session_id, payload.get("cwd", ""))
     try:

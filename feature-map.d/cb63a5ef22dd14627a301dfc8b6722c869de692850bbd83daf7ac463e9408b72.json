@@ -1,0 +1,10 @@
+{
+  "id": "forced-downscale-handoff-frees-seat",
+  "origin": "regression",
+  "behaviour": "Forced downscale asks for handoff, retains recovery, retires the execution and frees its seat after the deadline.",
+  "seam": "scripts.swarm.downscale.start and run",
+  "tests": [
+    "tests/swarm/test_landed_repair_checks.py::test_forced_downscale_handoff_frees_seat_rejects_missing_retirement"
+  ],
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-downscale-forced"
+}

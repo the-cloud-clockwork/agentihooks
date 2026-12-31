@@ -1,5 +1,6 @@
 """Operator priority preemption for swarms on the events engine, which the legacy tick skips."""
 
+import json
 import os
 import sys
 import traceback
@@ -10,9 +11,9 @@ from typing import Any
 
 from scripts.events import factory
 from scripts.events.config import BusConfig
+from scripts.hive import account_slots, placement, registry
 from scripts.hive import admission as hive_admission
-from scripts.hive import placement, registry
-from scripts.hub import admission, admission_seats, lease
+from scripts.hub import admission, admission_seats, lease, seat_recovery
 from scripts.hub.registry import Reactor
 from scripts.swarm import (
     capacity,
@@ -49,6 +50,18 @@ class _Slots:
             self._bucket = self._bus.state("account-slots")
         return self._bucket
 
+    def accounts(self, hives: list[str]) -> list[str]:
+        self()
+        entries = self._bus.state("hive-slot-accounts").get_many([account_slots.key("hive", hive) for hive in hives])
+        return sorted(
+            {
+                account_slots.key(harness, account)
+                for entry in entries
+                if entry is not None
+                for harness, account in json.loads(entry.value).get("accounts", [])
+            }
+        )
+
     def close(self) -> None:
         if self._bus is not None:
             self._bus.close()
@@ -72,6 +85,46 @@ def _crowded(store: Any, slug: str, admitter: admission.Admission) -> Callable[[
         return frozenset(hive["id"] for hive in taking) if all(map(_out_of_room, taking)) else frozenset()
 
     return crowded
+
+
+def _safe(store: RedisStore, slug: str, now: int, holder: AgentRecord) -> bool:
+    from scripts.hive.orders import DONE, CommandOrder, Orders
+
+    if not holder.execution_id:
+        return False
+    hive = holder.hive or readiness.ROOT
+    orders = Orders(store.redis)
+    bucket = now // INTERVAL_MS
+
+    def request(at: int) -> CommandOrder:
+        return CommandOrder(
+            f"work-state:{holder.execution_id}:{holder.generation}:{at}",
+            "work_state",
+            slug,
+            holder.name,
+            holder.execution_id,
+            holder.generation,
+        )
+
+    answer = orders.command(hive, request(bucket))
+    if answer is None:
+        answer = orders.command_ack(hive, request(bucket - 1).id)
+    if answer is None or answer.status != DONE:
+        return False
+    state = answer.work_state
+    if not isinstance(state, dict):
+        return False
+    observed = state.get("observed_at")
+    return (
+        state.get("execution_id") == holder.execution_id
+        and type(state.get("generation")) is int
+        and state["generation"] == holder.generation
+        and type(observed) is int
+        and now - INTERVAL_MS <= observed <= now
+        and state.get("known") is True
+        and state.get("dirty") is False
+        and state.get("unpushed") is False
+    )
 
 
 def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> preempt.Placement:
@@ -135,7 +188,13 @@ def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> pree
             return now
         return min((at for at in written if at >= holder.started_at), default=None)
 
-    return preempt.Placement(probe, eligible, pushed, _crowded(store, config.slug, admitter))
+    return preempt.Placement(
+        probe,
+        eligible,
+        pushed,
+        crowded=_crowded(store, config.slug, admitter),
+        safe=lambda holder: _safe(store, config.slug, now, holder),
+    )
 
 
 class Preemption:
@@ -148,14 +207,15 @@ class Preemption:
     ) -> None:
         self._store, self._ledger, self._clock = store, ledger, clock
         self._source = source
-        self._due = 0
+        self._due = self._notice_due = 0
+        self._slots = _Slots()
 
     def reactor(self) -> Reactor:
         return Reactor("preemption", "swarm.*.preemption.requested", lambda _: None, singleton=True, poll=self.poll)
 
     def poll(self, guard: Callable[[], bool] = lambda: True) -> None:
         now = self._clock()
-        if now < self._due or not guard():
+        if now < min(self._due, self._notice_due) or not guard():
             return
         if self._store is None:
             if BusConfig.from_environ().backend == "memory":
@@ -163,15 +223,31 @@ class Preemption:
             self._store = connect()
         if self._source is None:
             self._source = readiness.Source(self._store, self._ledger or LedgerClient(service=True))
-        for slug in self._source.slugs():
-            if not guard():
-                return
+        slugs = list(self._source.slugs())
+        self._slots = _Slots()
+        try:
             try:
-                self._preempt(slug, now)
+                store = self._store
+                self._notice_due = seat_recovery.run(
+                    store, slugs, now, self._slots, guard, lambda slug, agent: _safe(store, slug, now, agent)
+                )
             except Exception:
-                print(f"hub: preemption swarm={slug} failed", file=sys.stderr)
+                print("hub: empty seat notification failed", file=sys.stderr)
                 traceback.print_exc()
-        self._due = now + INTERVAL_MS
+                self._notice_due = now + seat_recovery.POLL_MS
+            if now < self._due:
+                return
+            for slug in slugs:
+                if not guard():
+                    return
+                try:
+                    self._preempt(slug, now)
+                except Exception:
+                    print(f"hub: preemption swarm={slug} failed", file=sys.stderr)
+                    traceback.print_exc()
+            self._due = now + INTERVAL_MS
+        finally:
+            self._slots.close()
 
     def _preempt(self, slug: str, now: int) -> None:
         from scripts.swarm import tick
@@ -181,17 +257,13 @@ class Preemption:
             return
         doc = self._source.state(slug)
         rows = {task["id"]: task for task in doc["tasks"]}
-        slots = _Slots()
         seats = preempt.Seats(
             rows,
             tick._ended,
             tick._current_owner,
             tick.ready_in_order,
-            _placement(self._store, config, now, slots),
+            _placement(self._store, config, now, self._slots),
             tick.claim_view,
         )
-        try:
-            for action in tick.skip_refused(preempt.run, slug, config, self._store, doc, now, seats):
-                print(f"hub: preemption swarm={slug}: {action}", file=sys.stderr)
-        finally:
-            slots.close()
+        for action in tick.skip_refused(preempt.run, slug, config, self._store, doc, now, seats):
+            print(f"hub: preemption swarm={slug}: {action}", file=sys.stderr)

@@ -436,7 +436,7 @@ def test_a_quiet_pod_is_judged_by_its_hive_while_the_hub_or_the_sibling_has_the_
 
     two_pods(rig, monkeypatch)
     if off == "hub":
-        monkeypatch.delenv(pod_identity.SETTING)
+        monkeypatch.setenv(pod_identity.SETTING, "false")
     else:
         monkeypatch.setattr(pod_identity, "own", dict)
     drive(rig, T0 + 4 * presence.TTL_MS, beating=("hive-a",))

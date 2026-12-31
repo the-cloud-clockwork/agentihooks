@@ -13,7 +13,7 @@ from scripts.scheduler.slots import first_delivery
 
 pytestmark = pytest.mark.unit
 
-SCHEDULED = "[OK] Fleet reinstall sweep scheduled on the agentihooks scheduler (*/5 * * * *)"
+SCHEDULED = "[OK] Fleet reinstall sweep scheduled on the agentihooks scheduler (0 * * * *)"
 ROOT = Path("/opt/agentihooks")
 FIVE = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_PROFILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME")
 GIT = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false"]
@@ -46,18 +46,19 @@ def scheduler(monkeypatch):
 
 
 @pytest.fixture
-def home(tmp_path, monkeypatch):
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     from hooks import config
     from scripts.swarm.store import RedisStore
     from tests.store_double import StoreDouble
 
     monkeypatch.setattr("scripts.swarm.store.connect", lambda: RedisStore(StoreDouble()))
     monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path / "ah-home")
+    monkeypatch.setattr("hooks.lifecycle.reinstall.refresh_packages", lambda python, repos: None)
     return tmp_path / "ah-home"
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")
-def test_install_schedules_one_five_minute_cron_connected_to_the_sweep_slot(scheduler):
+def test_install_schedules_one_hourly_cron_connected_to_the_sweep_slot(scheduler):
     from hooks.lifecycle import reinstall
     from scripts.scheduler import service
 
@@ -410,6 +411,26 @@ def test_run_sweep_never_touches_an_up_to_date_clone(tmp_path, home, monkeypatch
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")
+def test_a_checkout_moved_between_sweeps_by_something_else_is_installed_next(tmp_path, home, monkeypatch):
+    from hooks.lifecycle import reinstall
+
+    origin, clone = _origin_and_clone(tmp_path)
+    init = Mock(return_value=True)
+    monkeypatch.setattr(reinstall, "run_init", init)
+    refresh = Mock(return_value=True)
+    monkeypatch.setattr(reinstall, "refresh_rules", refresh)
+    [outcome] = reinstall.run_sweep("/venv/bin/python", ROOT, [clone], "")
+    assert outcome == reinstall.Outcome(clone, reinstall.Decision.UP_TO_DATE, False)
+    init.assert_not_called()
+    _commit(origin, "a.txt", "2\n")
+    subprocess.run(["git", "-C", str(clone), "fetch", "-q", "origin", "dev"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(clone), "merge", "-q", "--ff-only", "origin/dev"], check=True, capture_output=True)
+    [outcome] = reinstall.run_sweep("/venv/bin/python", ROOT, [clone], "")
+    assert outcome == reinstall.Outcome(clone, reinstall.Decision.UP_TO_DATE, False)
+    init.assert_called_once_with("/venv/bin/python", ROOT)
+
+
+@pytest.mark.feature("fleet-reinstall-sweep")
 def test_run_sweep_notifies_once_for_a_dirty_clone_and_stays_quiet_on_the_same_state(tmp_path, home, monkeypatch):
     from hooks.lifecycle import reinstall
 
@@ -489,7 +510,7 @@ def test_run_init_starts_with_the_five_session_override_variables_unset(
         assert not any(env.get(name) for name in FIVE)
         assert env["AGENTIHOOKS_KEPT_PROBE"] == "kept"
         assert call.kwargs["cwd"] == tmp_path
-    assert init_call.args[0] == ["/venv/bin/python", "-m", "scripts.install", "init"]
+    assert init_call.args[0] == ["/venv/bin/python", "-m", "scripts.install", "init", "--defer-profile-render"]
     assert schedule_call.args[0] == [
         "/venv/bin/python",
         "-m",

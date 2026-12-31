@@ -96,7 +96,7 @@ Every guardrail runs exactly as in a pane session, including:
 - the retry circuit breaker, which hard stops repeated identical failures;
 - branch, production and kubectl mutation guards, enforcements and conditions;
 - the Bash output filter and the context preprocessor;
-- the brain adapter's own session start injection.
+- what the connectors of the home say at a session start.
 
 A block in a worker run ends the tool call the same way it does in a pane: the
 hook exits `2` and the harness reads the block reason.

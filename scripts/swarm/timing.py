@@ -1,7 +1,5 @@
-import cProfile
 import json
 import os
-import pstats
 import resource
 import sys
 import time
@@ -19,11 +17,11 @@ from uuid import uuid4
 from scripts.inbox import store_calls
 from scripts.swarm import tick_stop
 from scripts.tick import metrics as tick_metrics
+from scripts.tick import step_profile
 
 HISTORY_LIMIT = 50000
 ABANDONED = "abandoned"
 PROFILE_STEPS_ENV = "AGENTIHOOKS_TICK_PROFILE_STEPS"
-PROFILE_TOP_N = 25
 PASS: ContextVar[dict[str, Any] | None] = ContextVar("tick_pass", default=None)
 STORE: ContextVar[Any] = ContextVar("tick_store", default=None)
 SWARM: ContextVar[str | None] = ContextVar("tick_swarm", default=None)
@@ -451,7 +449,7 @@ def within(
     """Run ``function`` as a timed step recorded as ``name``, else as the function's own name, whose record carries
     ``budget_s``, its ``lane`` when given, and reads late when it overruns; ``on_end`` is called once as the run
     ends and returns whether the run was already given up at its budget, which makes the record read abandoned.
-    Profiles the run with :mod:`cProfile` when ``name`` is listed in ``AGENTIHOOKS_TICK_PROFILE_STEPS``."""
+    Profiles the run's own threads when ``name`` is listed in ``AGENTIHOOKS_TICK_PROFILE_STEPS``."""
     keep()
     step_name = name or named(function)
     with step(step_name) as record:
@@ -480,38 +478,23 @@ def _profiled_steps() -> frozenset[str]:
 
 
 def _profile_call(step_name: str, function: Callable[..., Any], args: tuple[Any, ...]) -> Any:
-    """Run ``function(*args)`` under :class:`cProfile.Profile` and emit one ``swarm_tick_step_profile`` line naming
-    ``step_name``, the run's wall time and its top functions by cumulative and by own time, then return its
-    result."""
-    profiler = cProfile.Profile()
+    """Run ``function(*args)`` under :class:`scripts.tick.step_profile.StepProfile` and emit one
+    ``swarm_tick_step_profile`` line naming ``step_name``, the run's wall time and its top functions by cumulative
+    and by own time with their callers, then return its result."""
+    profile = step_profile.StepProfile()
     started = time.perf_counter()
     try:
-        profiler.enable()
-        return function(*args)
+        return profile.run(function, *args)
     finally:
-        profiler.disable()
         record: dict[str, Any] = {
             "event": "swarm_tick_step_profile",
             "step": step_name,
             "wall_s": time.perf_counter() - started,
-            "top_cumulative": _top_functions(profiler, "cumulative"),
-            "top_own": _top_functions(profiler, "time"),
+            **profile.record(),
         }
         if (current := PASS.get()) is not None:
             record["pass_id"] = current["pass_id"]
-        emit(sys.stderr, json.dumps(record))
-
-
-def _top_functions(profiler: cProfile.Profile, sort_key: str) -> list[str]:
-    """Return up to ``PROFILE_TOP_N`` compact lines describing ``profiler``'s functions sorted by ``sort_key``."""
-    stats = pstats.Stats(profiler)
-    stats.sort_stats(sort_key)
-    profile = stats.get_stats_profile()
-    lines: list[str] = []
-    for function_name, entry in list(profile.func_profiles.items())[:PROFILE_TOP_N]:
-        where = f"{entry.file_name}:{entry.line_number}({function_name})"
-        lines.append(f"{where} calls={entry.ncalls} own_s={entry.tottime:.4f} cumulative_s={entry.cumtime:.4f}")
-    return lines
+        emit(sys.stderr, step_profile.fitted(record))
 
 
 def timed(function: Callable, *args, **kwargs) -> Any:

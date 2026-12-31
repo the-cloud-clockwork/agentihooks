@@ -1,0 +1,15 @@
+{
+  "id": "dead-pane-watch-reads-past-shell-line",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-pane-watch-reads-past-shell-line",
+  "behaviour": "The pane watch and the pane list of a hive session read a remote machine whose shell prints lines before the answer, an answer without a whole list stays unreachable with no pane touched, a hive's removal never names such a line as a stopped service, and the managed shell block reports its loaded files on standard error only.",
+  "seam": "Hosts.observe and Runtime.panes for a remote machine, remove.stop_services and the shell block _update_bashrc_block writes",
+  "tests": [
+    "tests/codex_session/test_pane_watch_adapters.py::test_remote_answer_is_read_behind_earlier_shell_lines",
+    "tests/codex_session/test_pane_watch_adapters.py::test_remote_answer_without_a_whole_list_stays_unreachable",
+    "tests/test_install.py::TestAgentienvMultilineValues::test_a_non_interactive_shell_reports_the_loaded_files_on_standard_error_only",
+    "tests/hive/test_herdr_hive_sources.py::test_the_pane_list_of_a_hive_is_read_behind_its_shell_line",
+    "tests/hive/test_herdr_hive_sources.py::test_a_pane_list_without_an_answer_is_still_refused",
+    "tests/hive/test_remove.py::test_a_line_the_hive_shell_prints_is_never_a_stopped_service"
+  ]
+}

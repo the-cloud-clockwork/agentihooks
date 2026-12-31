@@ -1,0 +1,10 @@
+{
+  "id": "drill-claim-marks-are-no-tasks",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-drill-copy-keeps-task-change-time",
+  "behaviour": "A drill copy reads only claims as tasks and leaves out every mark written beside a claim, such as the one of a returned start.",
+  "seam": "scripts.drills.work_sources.redis_tasks",
+  "tests": [
+    "tests/drills/test_work_sources_contract.py::test_a_mark_beside_a_claim_is_no_task"
+  ]
+}

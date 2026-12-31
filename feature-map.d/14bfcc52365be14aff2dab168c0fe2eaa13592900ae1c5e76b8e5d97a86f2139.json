@@ -2,7 +2,7 @@
   "id": "workstation-failover-independent-drill",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2984",
-  "behaviour": "Independent host failover requires complete checklist evidence, rejects local payload dependencies stale lease dispatch missing receipts and fixture services offered as live; native login and real merges remain unproven until observed. The required seat duties are the names of the standing seat crons in the one list the crons are made from, and the scheduler row takes its machine and seat from the lease record; a missing duty is a planted fault of the drill too. Every run keeps the log of its message server from its start and one reading a second of the machine's load and pressure beside its evidence, a failed run too. Retained server logs redact recognized secrets after the follower drains; failed sanitation drops the raw log without interrupting cleanup, preserving timing and server errors otherwise. A registered fresh session check plays the installed cleanup with a planted secret and refuses raw, missing or diagnostically empty logs without touching live Docker resources.",
+  "behaviour": "Independent host failover requires complete checklist evidence, rejects local payload dependencies stale lease dispatch missing receipts and fixture services offered as live; native login and real merges remain unproven until observed. The required seat duties are the names of the standing seat crons in the one list the crons are made from, and the scheduler row takes its machine and seat from the lease record; a missing duty is a planted fault of the drill too. Every run keeps the log of its message server from its start and one reading a second of the machine's load and pressure beside its evidence, a failed run too. Retained server logs redact recognized secrets after the follower drains; failed sanitation drops the raw log without interrupting cleanup, preserving timing and server errors otherwise. A registered fresh session check plays the installed cleanup with a planted secret and refuses raw, missing or diagnostically empty logs without touching live Docker resources. Failed cases retain completed dispatch observations and all host step timings beside their original error.",
   "seam": "Independent host drill, production master movement and scheduler lease, failover evidence grader",
   "tests": [
     "tests/integration/test_workstation_failover.py::test_complete_checklist_retains_unproven_live_boundaries",
@@ -45,6 +45,8 @@
     "tests/integration/test_failover_drill.py::test_isolation_is_read_from_the_containers",
     "tests/integration/test_failover_drill.py::test_the_holder_is_awaited_until_it_owns_the_lease",
     "tests/integration/test_failover_drill.py::test_a_holder_without_a_lease_is_refused_at_the_deadline",
+    "tests/integration/test_failover_drill.py::test_slow_looks_do_not_end_the_wait_for_the_holder",
+    "tests/integration/test_failover_drill.py::test_three_looks_are_taken_even_past_the_deadline",
     "tests/integration/test_failover_drill.py::test_each_scenario_takes_its_own_steps_and_keeps_what_it_saw",
     "tests/integration/test_failover_drill.py::test_a_dead_source_and_a_living_holder_are_reported_as_seen",
     "tests/integration/test_failover_drill.py::test_evidence_passes_only_what_the_hosts_answered",
@@ -84,7 +86,10 @@
     "tests/integration/test_failover_drill.py::test_a_signal_during_log_cleanup_keeps_only_redacted_evidence",
     "tests/integration/test_failover_drill.py::test_failed_log_redaction_truncates_if_removal_fails",
     "tests/feature_checks/test_drill_log_checked_before_upload.py::test_the_registered_check_plays_cleanup_without_touching_live_resources",
-    "tests/feature_checks/test_drill_log_checked_before_upload.py::test_the_registered_check_refuses_raw_missing_or_useless_logs"
+    "tests/feature_checks/test_drill_log_checked_before_upload.py::test_the_registered_check_refuses_raw_missing_or_useless_logs",
+    "tests/integration/test_workstation_failover.py::test_fallback_receives_every_duty_when_dispatch_crosses_a_minute",
+    "tests/integration/test_failover_drill.py::test_a_failed_receive_keeps_dispatch_state_and_step_times",
+    "tests/integration/test_failover_drill.py::test_the_suite_retains_failure_diagnostics_in_its_artifact"
   ],
   "semgrep_rule": "feature-workstation-failover-bounded-host"
 }

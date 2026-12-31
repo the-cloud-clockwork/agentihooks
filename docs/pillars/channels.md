@@ -1,10 +1,10 @@
 ---
-title: "Broadcast Channels + Brain Adapter"
+title: "Broadcast Channels + Brain Connector"
 parent: The Four Pillars
 nav_order: 6
 ---
 
-# Broadcast Channels + Brain Adapter
+# Broadcast Channels + Brain Connector
 {: .no_toc }
 
 Channels target the live Claude Code and Codex sessions of this host. Claude settings examples below use its native `env` hierarchy; configure Codex using its [native settings](../reference/CODEX-COMPAT.md).
@@ -117,27 +117,11 @@ A message with no channel reaches every live session on the host. When nobody li
 
 ---
 
-## Brain adapter
+## The brain
 
-The brain adapter reads the brain feed and keeps it on disk, where the fleet panel reads its age. It publishes nothing: no session is given the feed or the memory of its project. Agents read them with the `brain_feed` and `kb_search` tools of the brain.
+The brain publishes to no channel. A home that names the [brain connector](../reference/connectors.md#the-brain) is told the feed and the memory of its project at each start; every agent can read them with the `brain_feed` and `kb_search` tools of the brain.
 
-### Source interface
-
-The adapter uses a pluggable source interface:
-
-```python
-class BrainSource:
-    def fetch(self) -> list[BrainEntry]: ...
-
-class FileBrainSource(BrainSource):
-    """Reads markdown files from a directory."""
-
-# Future:
-class McpBrainSource(BrainSource):
-    """Fetches from an MCP tool or API."""
-```
-
-The foundation ships with `FileBrainSource`. It reads from a configurable directory — point it at your vault via NFS mount, symlink, or direct path. The interface is designed so swapping to an API-backed source later is a one-module change.
+Without `BRAIN_URL` the connector reads a folder of files.
 
 ### Brain file format
 
@@ -164,34 +148,23 @@ severity: info
 | Field | Required | Default | Purpose |
 |-------|----------|---------|---------|
 | `id` | No | filename stem | Dedup key |
-| `title` | No | filename stem | Name of the entry in the feed kept on disk |
+| `title` | No | filename stem | Name of the entry as a session reads it |
 | `priority` | No | 5 | Sort order (higher = first) |
-| `ttl` | No | 3600 | Kept with the entry; no session is sent the feed, so nothing expires by it |
-| `severity` | No | info | Kept with the entry |
-
-### Refresh mechanism
-
-The adapter reads the source again at each `SessionStart` and `SubagentStart`, and on request; no tool call reads it. An unavailable source leaves the kept feed as it is.
+| `ttl` | No | 3600 | How long the kept entry is still told while the brain is away |
+| `severity` | No | info | `critical` marks the entry as an alert |
 
 ### Configuration
 
 ```bash
-# ~/.agentihooks/.env
+# ~/.agentibrain/.env, or the environment
 BRAIN_URL=http://127.0.0.1:8103          # brain-api; setting it defaults the next two on
 BRAIN_HTTP_TOKEN=                        # falls back to KB_ROUTER_TOKEN
 BRAIN_ENABLED=true                       # master switch (default: true with BRAIN_URL, else false)
 BRAIN_WRITER_ENABLED=true                # marker write-back (same default rule)
 BRAIN_SOURCE_TYPE=file                   # filesystem fallback, ignored while BRAIN_URL is set
 BRAIN_SOURCE_PATH=~/.agentihooks/brain-feed # fallback directory to read from
-BRAIN_PAYLOAD_MAX_BYTES=1536            # size limit of the task recall
+BRAIN_PAYLOAD_MAX_BYTES=1536            # size limit of an entry and of the task recall
 ```
-
-### MCP tools
-
-| Tool | Purpose |
-|------|---------|
-| `brain_refresh()` | Read the source again now. An older name for `connector_refresh("brain")` |
-| `brain_status()` | Return source type, entry count, content hash, and warnings. An older name for `connector_status("brain")` |
 
 ---
 
@@ -199,16 +172,16 @@ BRAIN_PAYLOAD_MAX_BYTES=1536            # size limit of the task recall
 
 ```
 brain-api /feed
-    ↓ HttpBrainSource (preferred)
-brain_adapter.py
-    ↓ keeps the feed on disk
+    ↓ brain connector, at the start of a session
+session of a home that names it, and the kept feed on disk
+    ↓
 fleet panel
     shows the age of the feed
 
 Agent asks the brain tools, for its project or the fleet
 ```
 
-The brain-keeper daemon maintains the vault and feed. `FileBrainSource` remains an offline fallback when `BRAIN_URL` is unset.
+The brain-keeper daemon maintains the vault and feed. The connector reads a feed folder when `BRAIN_URL` is unset.
 
 The `"amygdala"` channel carries what somebody publishes to it, and only subscribed sessions get it. The brain's own emergency signal is told to no session; an agent reads it with the brain tools.
 
@@ -237,11 +210,11 @@ A sender reads the channels of each live session from the session list and sends
 
 **Why does no tool call read the brain feed?**
 
-No session is given the feed, so a tool call would wait for a read it does not need. The fleet panel takes the age of the feed from the last start on the machine and marks it stale after an hour without one.
+A session is told the feed at its start, so a tool call would wait for a read it does not need. The fleet panel takes the age of the feed from the last start on the machine and marks it stale after an hour without one.
 
-**Why is the brain adapter disabled by default?**
+**Why is the brain off by default?**
 
-Not every AgentiHooks user has a brain. The adapter defaults on when `BRAIN_URL` resolves or a legacy feed directory contains content; an explicit `BRAIN_ENABLED` value always wins.
+Not every AgentiHooks user has a brain. Without the brain package it is off. With it, the brain defaults on when `BRAIN_URL` resolves or a legacy feed directory contains content; an explicit `BRAIN_ENABLED` value always wins.
 
 ---
 

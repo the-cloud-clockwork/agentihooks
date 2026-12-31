@@ -1,0 +1,14 @@
+{
+  "id": "handled-reader-position-audit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-handled-marks-age",
+  "behaviour": "Hub startup reports lasting and legacy reader position counts and their differences from prefix filtered snapshots without reading handled keys or changing positions; an unavailable audit is named and does not prevent readiness.",
+  "seam": "NatsBus.reader_position_counts and report_ready startup output",
+  "tests": [
+    "tests/hub/test_reader_position_audit.py::test_reader_position_counts_use_prefix_snapshots_and_stop_watchers",
+    "tests/hub/test_reader_position_audit.py::test_reader_position_snapshot_failure_stops_every_opened_watcher",
+    "tests/hub/test_reader_position_audit.py::test_live_reader_position_audit_ignores_marks_and_deletions_without_key_reads",
+    "tests/hub/test_reader_position_audit.py::test_hub_start_reports_both_position_counts_and_differences",
+    "tests/hub/test_reader_position_audit.py::test_failed_position_audit_names_failure_and_keeps_hub_starting"
+  ]
+}

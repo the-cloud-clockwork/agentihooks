@@ -1870,7 +1870,7 @@ def _imports(module):
     return loaded, lazy
 
 
-def test_the_manifest_code_needs_only_yaml_beyond_the_standard_library():
+def test_the_manifest_code_needs_only_yaml_beyond_the_standard_library() -> None:
     pending, seen = ["scripts", "tests", "scripts.ci_test_plan", "scripts.dep_manifest"], set()
     third_party = {"loaded": set(), "lazy": set()}
     while pending:
@@ -1881,7 +1881,7 @@ def test_the_manifest_code_needs_only_yaml_beyond_the_standard_library():
         for kind, names in zip(("loaded", "lazy"), _imports(module), strict=True):
             for name in names:
                 parts = name.split(".")
-                if parts[0] not in {"scripts", "tests", "hooks"}:
+                if parts[0] not in {"scripts", "tests", "hooks", "profiles"}:
                     # Mutation runs read mutmut's trampoline import in the mutated copy.
                     harness = parts[0] == "mutmut" and "MUTANT_UNDER_TEST" in os.environ
                     if parts[0] not in sys.stdlib_module_names and not harness:

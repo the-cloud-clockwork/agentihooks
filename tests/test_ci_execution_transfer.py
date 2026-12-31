@@ -174,8 +174,9 @@ def test_input_key_and_test_env_key_read_their_root_prefix() -> None:
         "{0}.github/test-excludes.txt",
         "{0}.github/test-constraints.txt",
         "{0}.github/test-requirements.lock",
+        "{0}scripts/packaging/brain.lock",
     ]
-    assert inputs.count(", inputs.root)") == 4
+    assert inputs.count(", inputs.root)") == 5
 
 
 @pytest.mark.feature("protected-execution-artifact-cache")

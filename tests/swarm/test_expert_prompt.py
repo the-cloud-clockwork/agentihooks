@@ -47,11 +47,12 @@ LOOP = (
     "\n"
     "If your context nears its limit a hook tells you to write a handoff: use the expert-handoff skill for the expert "
     f"handoff, run {ME} handoff <doc> and stop. The next expert of your lineage continues from it.\n"
-    "Your lineage ends only when every deliverable is delivered, validated on the deployed result, smoke tested and "
+    "Your lineage succeeds when every deliverable is delivered, validated on the deployed result, smoke tested and "
     "regression tested, and held by a Semgrep rule and a feature map entry. Then write the mission proof and run "
     f"{ME} expert complete <proof>. It refuses a proof with a deliverable unproven or anything left open; a refusal "
-    "is open work, not a wording problem. Only an accepted proof ends the lineage, and the swarm then closes this "
-    "session.\n"
+    "is open work, not a wording problem. An accepted proof ends the lineage and closes this session. "
+    f'If you cannot go on, run {ME} expert cannot --note "<report>": it sends your report to the front door '
+    "and ends the lineage. You take no next mission and never rest or wake for another task.\n"
     "Write messages in plain words: no ids, paths, hashes or dashes.\n"
 )
 COMMANDS = (
@@ -67,6 +68,7 @@ COMMANDS = (
     f'{ME} learned "<lesson because reason>"',
     f"{ME} handoff <doc>",
     f"{ME} expert complete <proof>",
+    f'{ME} expert cannot --note "<report>"',
 )
 HANDOFF = (
     "# Expert handoff\n## Mission\n" + MISSION + " Keep an ordered batch built\n## Done\n- D1 Proven, run 4471\n"

@@ -190,6 +190,32 @@ def test_only_unit_reports_logs_and_records_are_served_and_their_secrets_are_red
 
 
 @pytest.mark.feature("lab-check-lists-failed-units")
+def test_a_served_report_stays_json_and_whole_when_a_string_of_it_holds_a_secret(lab: Callable[..., Run]) -> None:
+    item, clean = unit(1), unit(2)
+    run = opened(lab, item, clean)
+    opening = "-----BEGIN " + "PRIVATE KEY-----"
+    plain_key, nested_key = "pass" + "word", "api" + "_key"
+    prose = "sec" + "ret:\nnext line of the log"
+    hidden, value = "[REDACTED]", "x" * 12
+
+    def report(output: str, shown: str) -> dict[str, object]:
+        return {
+            "cases": [{"id": "a", "output": f"wrote\n{output}"}, {"id": "b", "output": prose}],
+            "env": {plain_key: shown, nested_key: {"note": "kept", "value": shown}, "plain": value},
+            "seconds": 1.5,
+        }
+
+    path, untouched = unit_path(item.kind, item.key, "report"), unit_path(clean.kind, clean.key, "report")
+    stored = json.dumps({"cases": [], "seconds": 2}, indent=2)
+    run.lab.objects.write_once(path, json.dumps(report(f"{opening}\nabc", value)).encode())
+    run.lab.objects.write_once(untouched, stored.encode())
+    with served(run):
+        base = run.engine.settings.reports
+        assert json.loads(answered(f"{base}/{path}")) == report("[REDACTED:private_key]", hidden)
+        assert answered(f"{base}/{untouched}") == stored
+
+
+@pytest.mark.feature("lab-check-lists-failed-units")
 @pytest.mark.parametrize(
     ("lab_url", "base"),
     [("http://lab:8800", "http://lab:9108"), ("https://lab.example/", "https://lab.example:9108"), ("", "")],

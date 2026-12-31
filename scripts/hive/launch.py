@@ -105,6 +105,7 @@ def loaded_hives(
     listed = agent_lists.everywhere(store.slugs(), store.agents)
     agents = listed.agents
     seated = {agent.execution_id for agent in agents if agent.lane in (placement.MASTER, SLAVE)}
+    classed = agent_lists.on_logins(store, listed)
     hives, now = registry.hives(store.redis), lease.now_ms(store)
     for hive in hives:
         report, readable = agent_lists.processes(store.redis, hive["id"])
@@ -112,7 +113,7 @@ def loaded_hives(
         executions = counts.get("_executions", {})
         seen = {execution for ids in executions.values() for execution in ids}
         reported = {
-            key: max(0, count - max(counts.get(f"interactive:{key}", 0), len(set(executions.get(key, [])) & seated)))
+            key: max(0, count - agent_lists.seats_apart(counts, key, seated, classed))
             for key, count in counts.items()
             if key != "_executions" and not key.startswith("interactive:")
         }
@@ -228,11 +229,8 @@ def in_few_rounds[T](store: RedisStore, refused: dict[str, str], listed: Callabl
 
 def hosted_profiles(redis: Any, hives: list[dict[str, Any]]) -> dict[str, frozenset[str]]:
     """The profiles each given hive advertises in its configuration snapshot, bundle profiles included."""
-    advertised: dict[str, frozenset[str]] = {}
-    for hive in hives:
-        snapshot: dict[str, list[str]] = hive_config.read(redis, str(hive["id"])) or {}
-        advertised[str(hive["id"])] = frozenset(snapshot.get("profiles", []))
-    return advertised
+    snapshots = hive_config.read_all(redis, [str(hive["id"]) for hive in hives])
+    return {hive_id: frozenset((snapshot or {}).get("profiles", [])) for hive_id, snapshot in snapshots.items()}
 
 
 def hosting(hives: list[dict[str, Any]], profile: str, advertised: dict[str, frozenset[str]]) -> list[dict[str, Any]]:
@@ -563,10 +561,19 @@ class HiveLaunch:
         available: list[dict[str, Any]] = []
         refused: list[str] = []
         for hive in hives:
+            room = hive.get(placement.FIRST_ROOM if placement.first(lane, hive) else "room", 0)
+            if room < 1:
+                available.append(hive)
+                continue
             result = seat_priority.check(
                 self.store.redis,
                 request,
-                seat_priority.Room(f"hive:{hive['id']}", 1, 0, waits=admitter._priority_waits(hive["id"])),
+                seat_priority.Room(
+                    f"hive:{hive['id']}",
+                    room,
+                    0,
+                    waits=admitter._priority_waits(hive["id"]),
+                ),
             )
             if result.allowed:
                 available.append(hive)
@@ -1085,15 +1092,15 @@ class HiveLaunch:
 
         resource = f"hive:{selected.hive}"
         waits = Admission(self.store)._priority_waits(selected.hive)
-        waiting = seat_priority.check(self.store.redis, identity, seat_priority.Room(resource, 1, 0, waits=waits))
-        if not waiting.allowed:
-            return waiting.reason
         from scripts.swarm import local_slots
         from scripts.swarm.commands import hive_id
 
         reading = headroom.read(self.store.redis, selected.hive, lease.now_ms(self.store))
         local = selected.hive == hive_id() and request.lane not in (placement.MASTER, SLAVE)
-        limit = self._hive_limit(request, selected, reading, admission.room(reading, first=selected.first).room)
+        front = request.lane == placement.MASTER and front_door.holds(self.slug, request.task.get("seat", ""))
+        room_for = admission.front_door_room if front else admission.room
+        room = room_for(reading, first=selected.first)
+        limit = self._hive_limit(request, selected, reading, room.room)
         if local:
             running = local_slots.running(self.store, self.slug, request.task["id"])
             bound = local_slots.maximum(self.store, self.slug, running + limit, request.lane)
@@ -1108,7 +1115,8 @@ class HiveLaunch:
         if local:
             local_slots.release(self.store, selected.hive, self.slug, request.name)
         result = seat_priority.check(self.store.redis, identity, seat_priority.Room(resource, limit, held, waits=waits))
-        refused = admission.refusal(admission.room(reading, pending=held, first=selected.first)) or result.reason
+        room = room_for(reading, pending=held, first=selected.first)
+        refused = admission.refusal(room) or result.reason
         return f"no hive for {request.lane} {placement.HAS_ROOM}: {selected.hive} {refused}"
 
     def admit(self, request: SpawnRequest, selected: Selection) -> AgentRecord:

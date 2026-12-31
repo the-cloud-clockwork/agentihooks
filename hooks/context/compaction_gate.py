@@ -1,0 +1,242 @@
+import json
+import os
+from collections.abc import Mapping
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from hooks import config
+from hooks.context import compaction_handoff as handoff
+from hooks.context import context_usage, shell_commands
+from hooks.targets import current_target
+from hooks.targets.capabilities import tells_instruction_loads
+from hooks.targets.normalizer import exec_calls
+
+BUDGET = 24_000
+MARKDOWN_BUDGET = 9_000
+ORDERS_BUDGET = 8_000
+SHOWN_COMPACTIONS = 5
+PASSING_TOOLS = frozenset(
+    {"Read", "Glob", "Grep", "LS", "NotebookRead", "ToolSearch", "FetchInboxMessage", "mcp__inbox__reply"}
+)
+READ_COMMANDS = frozenset({"cat", "head", "tail", "ls", "grep", "wc", "nl"})
+OWN_FILES = frozenset({"CLAUDE.md", "AGENTS.md"})
+REFUSAL = (
+    "BLOCKED: this session was compacted, so what it knew at its start may be gone. Run agentihooks compaction brief "
+    "before any other tool, alone, with no pipe, redirect or chained command: it prints the compaction handoff of "
+    "this session, the orders the operator typed and the instruction files the harness did not load again. A seat "
+    "runs agentihooks seat brief first. Reading, the inbox and a handoff pass."
+)
+PREPARE = (
+    "BLOCKED: this session holds {used} thousand tokens, past {edge} thousand, and compacts at {limit} thousand. "
+    "Before it does, write your compaction handoff {markdown}: the intent, the orders in force, pending work and the "
+    "next step, automations, decisions and the files that matter. Writing that file opens this gate. Reading, the "
+    "inbox and a handoff pass."
+)
+WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit"})
+HANDS_OVER = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_QUICK_SEAT")
+UNTOLD = "This harness does not tell which instruction files it loaded again: read yours again when you need them."
+PUT_BACK = "Codex puts its start context back after a compaction, the AGENTS.md chain included: nothing to read again."
+
+
+def _marker(session: str) -> Path | None:
+    if not handoff.SESSION.fullmatch(session):
+        return None
+    return Path(config.AGENTIHOOKS_HOME) / "compaction-gate" / session
+
+
+def arm(session: str) -> None:
+    marker = _marker(session)
+    if marker and config.COMPACTION_GATE:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("0")
+
+
+def _program(command: str) -> str:
+    if "exec_command" not in command:
+        return command
+    from scripts.gates.first_read import EXEC_PROGRAM
+
+    calls = exec_calls(command) if EXEC_PROGRAM.fullmatch(command) else []
+    return str(calls[0].get("cmd") or "") if len(calls) == 1 else command
+
+
+def _words(command: str) -> list[str]:
+    text = _program(command)
+    if not text or any(mark in text for mark in ("$(", "${", "`", "\n")):
+        return []
+    try:
+        found = shell_commands.commands(text)
+    except ValueError:
+        return []
+    return found[0] if len(found) == 1 else []
+
+
+def _ours(words: list[str]) -> bool:
+    return bool(words) and (
+        words[0] == "agentihooks" or (words[0].startswith("/") and Path(words[0]).name == "agentihooks")
+    )
+
+
+def _is_brief(words: list[str], session: str) -> bool:
+    return _ours(words) and words[1:3] == ["compaction", "brief"] and words[3:] in ([], ["--session", session])
+
+
+def _passes(words: list[str]) -> bool:
+    if not words:
+        return False
+    if words[0] in READ_COMMANDS:
+        return not any(set(word) & {"<", ">"} for word in words)
+    if not _ours(words) or len(words) < 3:
+        return False
+    return words[1:] == ["seat", "brief"] or words[1] == "msg" or (words[1] == "swarm" and words[3:4] == ["handoff"])
+
+
+def _refused(marker: Path) -> int:
+    try:
+        return int(marker.read_text() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def _open(marker: Path, session: str) -> None:
+    refused = _refused(marker)
+    marker.unlink(missing_ok=True)
+    found = handoff.own_pair(session, "", os.environ)
+    if found:
+        handoff.lifted(found[0], session, refused)
+
+
+def _writes(tool_name: str, tool_input: Mapping[str, Any], markdown: Path) -> bool:
+    if tool_name not in WRITE_TOOLS:
+        return False
+    named = str(tool_input.get("file_path") or "")
+    return Path(named) == markdown if named else str(markdown) in str(tool_input.get("content") or "")
+
+
+def _prepare(tool_name: str, tool_input: Mapping[str, Any], words: list[str], session: str) -> str | None:
+    if not config.COMPACTION_HANDOFF or any(os.environ.get(name) for name in HANDS_OVER):
+        return None
+    asked = Path(config.AGENTIHOOKS_HOME) / "compaction-prepare" / session
+    edge, tokens = config.AUTO_COMPACT_AT - config.COMPACTION_MARGIN, context_usage.used_tokens(session) or 0
+    if tokens < edge * 1000:
+        asked.unlink(missing_ok=True)
+        return None
+    found = handoff.own_pair(session, "", os.environ)
+    if not found:
+        return None
+    if not asked.exists():
+        asked.parent.mkdir(parents=True, exist_ok=True)
+        asked.write_text("")
+    markdown = found[1]
+    if markdown.exists() and markdown.stat().st_mtime_ns >= asked.stat().st_mtime_ns:
+        return None
+    if tool_name in PASSING_TOOLS or _passes(words) or _is_brief(words, session):
+        return None
+    if _writes(tool_name, tool_input, markdown):
+        return None
+    return PREPARE.format(used=tokens // 1000, edge=edge, limit=config.AUTO_COMPACT_AT, markdown=markdown)
+
+
+def check(tool_name: str, tool_input: Mapping[str, Any], session_id: str) -> str | None:
+    marker = _marker(session_id)
+    if not marker or not config.COMPACTION_GATE:
+        return None
+    words = _words(str(tool_input.get("command") or "")) if tool_name == "Bash" else []
+    if not marker.exists():
+        return _prepare(tool_name, tool_input, words, session_id)
+    if _is_brief(words, session_id):
+        _open(marker, session_id)
+        return None
+    if tool_name in PASSING_TOOLS or _passes(words):
+        return None
+    marker.write_text(str(_refused(marker) + 1))
+    return REFUSAL
+
+
+def _time(text: object) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _orders(doc: Mapping[str, Any], data: Path) -> list[str]:
+    rows: list[dict[str, Any]] = doc.get("orders") or []
+    kept: list[dict[str, Any]] = []
+    used = 0
+    for row in reversed(rows):
+        used += len(str(row.get("text")))
+        if kept and used > ORDERS_BUDGET:
+            break
+        kept.append(row)
+    left = len(rows) - len(kept)
+    head = f"## Orders the operator typed, word for word, {len(kept)} of {len(rows)}"
+    older = [f"The {left} older ones stand in {data.with_name(handoff.ORDERS_NAME)}."] if left else []
+    return [head, *older, *(f"- {row.get('at')}: {row.get('text')}" for row in reversed(kept))]
+
+
+def _markdown(markdown: Path) -> list[str]:
+    try:
+        text = markdown.read_text()
+    except OSError:
+        return [f"## Your Markdown, {markdown}", "It is missing: write it now from the summary."]
+    lines = [f"## Your Markdown, {markdown}", text[:MARKDOWN_BUDGET].rstrip()]
+    if len(text) > MARKDOWN_BUDGET:
+        lines.append(f"Cut here after {MARKDOWN_BUDGET} characters: read the rest in the file.")
+    if text == handoff.TEMPLATE:
+        lines.append("It still is the empty template: fill it now from the summary and the orders below.")
+    return lines
+
+
+def _instruction_files(session: str, compacted_at: datetime | None, room: int) -> list[str]:
+    lines = ["## Instruction files"]
+    if not tells_instruction_loads():
+        return [*lines, PUT_BACK if current_target() == "codex" else UNTOLD]
+    if not compacted_at:
+        return [*lines, "No compaction yet: what the harness loaded still stands in the context."]
+    again: list[str] = []
+    rest: list[str] = []
+    for row in handoff.instructions(session):
+        path, at = Path(str(row.get("path"))), _time(row.get("at"))
+        if row.get("reason") == "compact" and at and at >= compacted_at:
+            again.append(str(path))
+        elif path.name not in OWN_FILES:
+            rest.append(f"- {path}: bound to paths, the harness loads it again when a file under them is read.")
+        else:
+            try:
+                text = path.read_text()
+            except OSError:
+                text = ""
+            if text and len(text) + len(str(path)) + 8 <= room - sum(len(line) + 1 for line in rest):
+                rest.append(f"### {path}\n{text.rstrip()}")
+            else:
+                rest.append(f"- {path}: {len(text)} characters, not printed here: read it with your read tool.")
+    lines.append(f"Loaded again by the harness, {len(again)}: {', '.join(again) or 'none'}")
+    return [*lines, "Not loaded again:", *rest] if rest else lines
+
+
+def brief(session: str, cwd: str, environ: Mapping[str, str]) -> str | None:
+    found = handoff.own_pair(session, cwd, environ)
+    if not found:
+        return None
+    data, markdown = found
+    doc = handoff.refresh(data)
+    rows: list[dict[str, Any]] = doc.get("compactions") or []
+    last = rows[-1] if rows else {}
+    said = (
+        f"Last compaction: {last.get('at')}, {last.get('trigger')}, {last.get('context_tokens')} tokens before."
+        if last
+        else "No compaction is recorded yet."
+    )
+    state = {key: value for key, value in doc.items() if key not in ("orders", "instructions")}
+    state["compactions"] = rows[-SHOWN_COMPACTIONS:]
+    lines = [
+        f"Compaction handoff of session {session}. {said}",
+        *_markdown(markdown),
+        *_orders(doc, data),
+        f"## State the hooks keep, {data}",
+        json.dumps(state, indent=1, ensure_ascii=False),
+    ]
+    room = BUDGET - sum(len(line) + 1 for line in lines)
+    return "\n".join([*lines, *_instruction_files(session, _time(last.get("at")), room)])[:BUDGET]

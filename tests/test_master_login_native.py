@@ -1,5 +1,6 @@
 import io
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
@@ -8,14 +9,14 @@ import pytest
 from scripts import master_login_native as native
 
 
-def _process(monkeypatch, output):
+def _process(monkeypatch: pytest.MonkeyPatch, output: str) -> tuple[SimpleNamespace, Mock]:
     process = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO(output))
     spawned = Mock(return_value=process)
     monkeypatch.setattr(native.subprocess, "Popen", spawned)
     monkeypatch.setattr(
         native.shutil,
         "which",
-        lambda name: {"claude": "/native/claude", "powershell.exe": "/windows/powershell.exe"}.get(name),
+        lambda name: {"claude": "/native/claude", "wl-paste": "/usr/bin/wl-paste"}.get(name),
     )
     return process, spawned
 
@@ -51,7 +52,11 @@ def test_authorization_url_rejects_non_authorization_output(text):
     assert native.authorization_url(text) is None
 
 
-def test_native_callback_goes_directly_to_stdin_once_without_logs(tmp_path, monkeypatch, capsys):
+def test_native_callback_goes_directly_to_stdin_once_without_logs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     from scripts import master_claude_login as login
 
     existing = set(tmp_path.iterdir())
@@ -80,14 +85,7 @@ def test_native_callback_goes_directly_to_stdin_once_without_logs(tmp_path, monk
     assert options["stderr"] == subprocess.STDOUT and options["text"] is True
     assert options["env"] == {**login.child(env, target), "BROWSER": "true"}
     args, options = capture.call_args
-    assert args[0][:4] == ["/windows/powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]
-    assert (
-        args[0][4].casefold()
-        == (
-            "$ErrorActionPreference = 'Stop'; $value = Get-Clipboard -Raw; Set-Clipboard -Value ''; "
-            "if ($value.Length -le 4096) { [Console]::Out.Write($value) }"
-        ).casefold()
-    )
+    assert args[0] == ["/usr/bin/wl-paste", "--no-newline"]
     assert options == {"capture_output": True, "text": True, "timeout": 15}
     assert process.stdin.closed and process.stdout.closed and not attempt.reader.is_alive()
     assert set(tmp_path.iterdir()) == existing

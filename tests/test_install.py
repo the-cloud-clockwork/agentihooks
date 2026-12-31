@@ -2455,7 +2455,13 @@ class TestAgentienvMultilineValues:
 
     def test_agentienv_is_quiet_without_multiline_values(self, tmp_path):
         r = self._source(tmp_path, "SINGLE_0001=x\n")
-        assert r.stderr == ""
+        assert r.stderr == "[agentienv] loaded 2 env file(s)\n"
+
+    @pytest.mark.feature("dead-pane-watch-reads-past-shell-line")
+    def test_a_non_interactive_shell_reports_the_loaded_files_on_standard_error_only(self, tmp_path):
+        r = self._source(tmp_path, "SINGLE_0001=x\n")
+        assert r.stdout == "good=ok single=x\n"
+        assert r.stderr == "[agentienv] loaded 2 env file(s)\n"
 
     def test_one_init_after_the_shell_prints_the_warning_once(self, tmp_path):
         import os

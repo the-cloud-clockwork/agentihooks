@@ -100,11 +100,17 @@ def test_masters_off_preserves_the_whole_original_render(tmp_path: Path, members
         config["workers"].pop("masters")
     baseline = tmp_path / "chart"
     shutil.copytree(CHART, baseline)
-    shutil.copyfile(BASELINE, baseline / "templates/worker-hive.yaml")
+    archived = BASELINE.read_text()
+    marker = "          env:\n"
+    assert archived.count(marker) == 1
+    archived = archived.replace(marker, marker + '            {{- include "swarm.expertEnv" $root | nindent 12 }}\n', 1)
+    (baseline / "templates/worker-hive.yaml").write_text(archived)
     original, current = render(config, baseline), render(config)
     assert original.returncode == 0, original.stderr
     assert current.returncode == 0, current.stderr
-    assert current.stdout == original.stdout
+    expected_dns = '      dnsConfig:\n        options:\n          - name: ndots\n            value: "1"\n'
+    assert current.stdout.count(expected_dns) == 1
+    assert current.stdout.replace(expected_dns, "", 1) == original.stdout
 
 
 @pytest.mark.parametrize("members", [1, 2])

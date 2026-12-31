@@ -606,6 +606,30 @@ def test_remove_of_a_machine_hive_stops_and_disables_its_services_over_its_ssh_r
     assert not auth.member(store.redis, member)
 
 
+@pytest.mark.feature("dead-pane-watch-reads-past-shell-line")
+@pytest.mark.parametrize(
+    "units, said",
+    [
+        ("", f"{TARGET} has no agentihooks user service to stop"),
+        ("agentihooks-hive.service\n", f"stopped and disabled agentihooks-hive.service on {TARGET}"),
+    ],
+)
+def test_a_line_the_hive_shell_prints_is_never_a_stopped_service(
+    store: Any, tmp_path: Path, units: str, said: str
+) -> None:
+    member, run, bao, plan = _removal(store, tmp_path)
+
+    def machine_hive(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        done = run(argv, **kwargs)
+        if argv[0] == "ssh":
+            return subprocess.CompletedProcess(argv, 0, f"[agentienv] loaded 3 env file(s)\n{units}", "")
+        return done
+
+    done = remove.remove(store, bao, plan, _host(Clock(store, member, 2), machine_hive, tmp_path))
+
+    assert done[1] == f"host: {said}"
+
+
 @pytest.mark.feature("hive-remove-stops-host-services")
 @pytest.mark.parametrize(
     ("answer", "error"),

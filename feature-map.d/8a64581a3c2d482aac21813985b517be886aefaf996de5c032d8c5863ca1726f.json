@@ -1,0 +1,10 @@
+{
+  "id": "idle-lane-spoke-names-its-reason",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-workers-stop-taking-offers",
+  "behaviour": "A lane spoke that takes no offer logs one line when its reason changes, no room, no open account, no open account for the offer, an offer that does not fit the hive, a held claim, an unsettled launch or a hub that holds the offer or has not answered, and names the harness its lane may run. The same reason is not logged again until the spoke started an agent or its lane harness changed, and an empty queue logs nothing.",
+  "seam": "scripts.hive.spoke.Spoke._tell reached from Spoke.poll",
+  "tests": [
+    "tests/hive/test_lanes.py::test_a_lane_spoke_logs_a_new_reason_for_taking_no_offer_once_with_the_harness_it_may_run"
+  ]
+}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from collections.abc import Mapping
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
@@ -78,3 +79,11 @@ async def text_of(client: Client[Any], tool: str, **arguments: Any) -> str:
 
 async def reply(client: Client[Any], tool: str, **arguments: Any) -> dict[str, Any]:
     return json.loads(await text_of(client, tool, **arguments))
+
+
+async def typed(client: Client[Any], name: str, line: str) -> str:
+    """The prompt as Claude Code asks for it: one word or quoted phrase for each argument, the rest dropped."""
+    prompt = next(found for found in await client.list_prompts() if found.name == name)
+    sent = dict(zip([argument.name for argument in prompt.arguments or []], shlex.split(line), strict=False))
+    result = await client.get_prompt(name, sent)
+    return "\n".join(getattr(message.content, "text", "") for message in result.messages)

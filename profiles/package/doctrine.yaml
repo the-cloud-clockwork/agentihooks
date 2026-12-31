@@ -132,6 +132,9 @@ documents:
   dev:
     path: manifestos/DEVELOPMENT-MANIFESTO.md
     title: Development Manifesto
+  delivery:
+    path: manifestos/DELIVERY-REQUIREMENTS-MANIFESTO.md
+    title: Delivery Requirements
   fastmcp:
     path: manifestos/FASTMCP-MANIFESTO.md
     title: FastMCP Manifesto

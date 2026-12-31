@@ -169,15 +169,16 @@ def test_apply_clears_the_runtime_layers_and_files_a_follow_up_for_each_tracked_
     ]
 
 
-def test_a_condition_stays_when_the_sweep_runs_outside_a_master_session(layers, monkeypatch):
+def test_a_condition_stays_when_the_sweep_runs_from_a_worker_lane(layers, monkeypatch):
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "t12")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_LANE", "eng")
     _correct()
 
     report = _apply(layers)
 
     assert layers["runtime_condition"].exists() and layers["loose_condition"].exists()
     outcomes = [outcome for hit, outcome in report["applied"] if hit.layer == "condition"]
-    assert len(outcomes) == 2 and all("only a master sets conditions" in outcome for outcome in outcomes)
+    assert len(outcomes) == 2 and all("does not set conditions" in outcome for outcome in outcomes)
 
 
 def test_git_layers_get_a_pull_request_plan_never_an_edit(layers):

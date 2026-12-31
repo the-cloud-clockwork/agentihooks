@@ -118,16 +118,42 @@ def assert_failed_cleanly(store, server, error_class):
     assert "turn/start" not in server.methods()
 
 
-def test_a_launch_admits_one_server_binds_its_thread_and_opens_once(store, server, clock, root, tmp_path):
+@pytest.mark.feature("owned-resource-provenance")
+def test_a_launch_admits_one_server_binds_its_thread_and_opens_once(
+    store: RedisStore, server: Server, clock: Clock, root: Path, tmp_path: Path
+) -> None:
     started = supervisor.launch(store, launch_spec(store, server, tmp_path), deps(server, clock, root))
     record, agent = started.record, started.agent
     assert started.slot_hive == ""
     path = Path(record.endpoint_ref.removeprefix("unix://"))
     assert path == root / agent.execution_id.removeprefix("exe-")[:16] / "s"
-    assert server.commands == [["codex", "app-server", "--listen", f"unix://{path}"]]
+    assert server.commands == [
+        [
+            sys.executable,
+            "-m",
+            "scripts.owned_exec",
+            "--no-stdio",
+            "--",
+            "codex",
+            "app-server",
+            "--listen",
+            f"unix://{path}",
+        ]
+    ]
+    child_env = server.spawns[0]["env"]
+    assert child_env["CODEX_HOME"] == str(path.parent / "codex")
+    assert child_env["AGENTIHOOKS_SWARM"] == SLUG
+    assert set(child_env) == {
+        "CODEX_HOME",
+        "AGENTIHOOKS_SWARM",
+        "PYTHONPATH",
+        "AGENTIHOOKS_OWNED_LAUNCH",
+        "AGENTIHOOKS_OWNED_HOME",
+        "AGENTIHOOKS_OWNED_PYTHONPATH",
+    }
     assert server.spawns == [
         {
-            "env": {"CODEX_HOME": str(path.parent / "codex"), "AGENTIHOOKS_SWARM": SLUG},
+            "env": child_env,
             "cwd": str(tmp_path),
             "stdin": subprocess.DEVNULL,
             "start_new_session": True,
@@ -560,12 +586,15 @@ def test_a_server_that_came_up_but_never_answered_times_out_and_is_stopped(store
     assert_failed_cleanly(store, server, "startup_timeout")
 
 
-def test_a_server_whose_socket_never_appears_is_never_connected(store, server, clock, root, tmp_path):
+@pytest.mark.feature("owned-resource-provenance")
+def test_a_server_whose_socket_never_appears_is_never_connected(
+    store: RedisStore, server: Server, clock: Clock, root: Path, tmp_path: Path
+) -> None:
     original = server.popen
 
-    def no_socket(command, **kwargs):
+    def no_socket(command: list[str], **kwargs: Any) -> Process:
         process = original(command, **kwargs)
-        Path(command[3].removeprefix("unix://")).unlink()
+        Path(command[command.index("--listen") + 1].removeprefix("unix://")).unlink()
         return process
 
     server.popen = no_socket

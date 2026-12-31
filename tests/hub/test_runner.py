@@ -7,6 +7,7 @@ import urllib.parse
 import uuid
 from collections import Counter
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
@@ -27,6 +28,7 @@ from scripts.tick.adapters import database_ledger
 pytestmark = pytest.mark.unit
 
 SUBJECT = "swarm.s.task.t1"
+scope_seen: ContextVar[str] = ContextVar("scope_seen", default="")
 
 
 class Clock:
@@ -295,6 +297,85 @@ def test_a_singleton_lease_lost_inside_a_batch_hands_the_rest_back(bus, clock):
     bus.events.publish(SUBJECT, event("e2", 2))
     bus.events.publish(SUBJECT, event("e3", 3))
     assert one.run_once(batch=10, timeout_ms=0) == {"timers": ["handled", "standby", "standby"]}
+    assert two.run_once(batch=10, timeout_ms=0) == {"timers": ["handled", "handled"]}
+    assert handler.seen == [("e1", 1), ("e2", 2), ("e3", 3)]
+
+
+@pytest.mark.feature("hub-relays-burst-side-by-side")
+def test_a_batch_served_side_by_side_keeps_the_events_of_one_entity_in_order(bus: Bus, clock: Clock) -> None:
+    together, handler = threading.Barrier(2), Recorder()
+
+    def handle(event: Envelope) -> None:
+        if event.version == 1:
+            together.wait(timeout=10)
+        handler(event)
+
+    reactor = registry.Reactor("timers", "swarm.*.task.>", handle, singleton=True, side_by_side=4)
+    for key in ("t1", "t2"):
+        for version in (1, 2, 3):
+            bus.events.publish(f"swarm.s.task.{key}", event(f"{key}-{version}", version, key))
+    assert hub(bus, [reactor], "a", clock).run_once(batch=10, timeout_ms=0) == {"timers": ["handled"] * 6}
+    for key in ("t1", "t2"):
+        assert [seen for seen in handler.seen if seen[0].startswith(key)] == [(f"{key}-{n}", n) for n in (1, 2, 3)]
+
+
+@pytest.mark.feature("hub-relays-burst-side-by-side")
+def test_a_failed_event_served_side_by_side_is_redelivered_and_the_others_are_handled(bus: Bus, clock: Clock) -> None:
+    handler = Recorder()
+
+    def handle(event: Envelope) -> None:
+        if event.key == "t1":
+            raise RuntimeError("handler failed")
+        handler(event)
+
+    reactor = registry.Reactor("timers", "swarm.*.task.>", handle, singleton=True, retry_ms=(), side_by_side=4)
+    for key in ("t1", "t2", "t3"):
+        bus.events.publish(f"swarm.s.task.{key}", event(key, 1, key))
+    one = hub(bus, [reactor], "a", clock)
+    assert sorted(one.run_once(batch=10, timeout_ms=0)["timers"]) == ["failed", "handled", "handled"]
+    assert sorted(handler.seen) == [("t2", 1), ("t3", 1)]
+    assert one.run_once(batch=10, timeout_ms=0) == {"timers": ["failed"]}
+
+
+@pytest.mark.feature("hub-relays-burst-side-by-side")
+def test_a_refused_credential_ends_no_thread_that_serves_side_by_side(bus: Bus, clock: Clock) -> None:
+    handler = Recorder()
+
+    def handle(event: Envelope) -> None:
+        if event.version < 3:
+            raise SystemExit("credential refused")
+        assert scope_seen.get() == "caller"
+        handler(event)
+
+    reactor = registry.Reactor("timers", "swarm.*.task.>", handle, singleton=True, side_by_side=4)
+    for version in (1, 2, 3):
+        bus.events.publish(SUBJECT, event(f"e{version}", version))
+    token = scope_seen.set("caller")
+    try:
+        assert hub(bus, [reactor], "a", clock).run_once(batch=10, timeout_ms=0) == {
+            "timers": ["failed", "failed", "handled"]
+        }
+    finally:
+        scope_seen.reset(token)
+    assert handler.seen == [("e3", 3)]
+
+
+@pytest.mark.feature("hub-relays-burst-side-by-side")
+def test_a_lease_lost_while_events_are_served_side_by_side_hands_the_rest_back(bus: Bus, clock: Clock) -> None:
+    handler = Recorder()
+
+    def loses(event: Envelope) -> None:
+        handler(event)
+        clock.now += 100
+        assert lease.Lease(bus.state(lease.BUCKET), "reactor.timers", "b", ttl_ms=100, clock=clock).acquire()
+
+    reactor = registry.Reactor("timers", "swarm.*.task.>", loses, singleton=True, side_by_side=4)
+    for version in (1, 2, 3):
+        bus.events.publish(SUBJECT, event(f"e{version}", version))
+    assert hub(bus, [reactor], "a", clock).run_once(batch=10, timeout_ms=0) == {
+        "timers": ["handled", "standby", "standby"]
+    }
+    two = hub(bus, [registry.Reactor("timers", "swarm.*.task.>", handler, singleton=True)], "b", clock)
     assert two.run_once(batch=10, timeout_ms=0) == {"timers": ["handled", "handled"]}
     assert handler.seen == [("e1", 1), ("e2", 2), ("e3", 3)]
 

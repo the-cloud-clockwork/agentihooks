@@ -2,12 +2,17 @@ import contextlib
 import os
 import signal
 import subprocess
+import sys
 import time
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
 from unittest.mock import Mock, call
 
 import pytest
 
 from hooks.lifecycle import codex_refresh_kick as kick
+from scripts.owned_exec import target_environment
 
 FLAG = {"AGENTIHOOKS_AICODE_TOKEN_REFRESH": "true"}
 
@@ -41,14 +46,26 @@ def test_a_fresh_stamp_starts_nothing(tmp_path, spawned):
     assert not spawned
 
 
-def test_a_stale_or_missing_stamp_touches_it_and_starts_one_detached_refresh(tmp_path, spawned):
+def test_a_stale_or_missing_stamp_touches_it_and_starts_one_detached_refresh(
+    tmp_path: Path, spawned: list[tuple[Sequence[str], dict[str, Any]]]
+) -> None:
     stamp = _stamp(tmp_path, 7)
     assert kick.kick(tmp_path, FLAG) is True
     assert time.time() - stamp.stat().st_mtime < 60
     stamp.unlink()
     assert kick.kick(tmp_path, FLAG) is True
     assert stamp.exists()
-    assert [argv for argv, _ in spawned] == [["/usr/bin/agentihooks", "codex", "refresh"]] * 2
+    expected = (
+        sys.executable,
+        "-m",
+        "scripts.owned_exec",
+        "--no-stdio",
+        "--",
+        "/usr/bin/agentihooks",
+        "codex",
+        "refresh",
+    )
+    assert [tuple(argv) for argv, _ in spawned] == [expected] * 2
     assert all(kwargs["start_new_session"] for _, kwargs in spawned)
 
 
@@ -88,19 +105,30 @@ def _aged(home, seconds, monkeypatch):
     os.utime(stamp, (NOW - seconds, NOW - seconds))
 
 
-def test_the_child_is_detached_from_every_stream(tmp_path, spawned):
+def test_the_child_is_detached_from_every_stream(
+    tmp_path: Path, spawned: list[tuple[Sequence[str], dict[str, Any]]]
+) -> None:
     assert kick.kick(tmp_path, FLAG) is True
-    assert spawned == [
-        (
-            ["/usr/bin/agentihooks", "codex", "refresh"],
-            {
-                "stdin": kick.subprocess.DEVNULL,
-                "stdout": kick.subprocess.DEVNULL,
-                "stderr": kick.subprocess.DEVNULL,
-                "start_new_session": True,
-            },
-        )
-    ]
+    [(argv, settings)] = spawned
+    assert tuple(argv) == (
+        sys.executable,
+        "-m",
+        "scripts.owned_exec",
+        "--no-stdio",
+        "--",
+        "/usr/bin/agentihooks",
+        "codex",
+        "refresh",
+    )
+    assert {key: value for key, value in settings.items() if key != "env"} == {
+        "stdin": kick.subprocess.DEVNULL,
+        "stdout": kick.subprocess.DEVNULL,
+        "stderr": kick.subprocess.DEVNULL,
+        "start_new_session": True,
+    }
+    environment = target_environment(settings["env"])
+    assert set(environment) == set(os.environ)
+    assert all(value == os.environ[name] for name, value in environment.items())
 
 
 def test_a_missing_home_folder_is_created(tmp_path, spawned):

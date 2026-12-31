@@ -6,7 +6,7 @@ import io
 import json
 import os
 from collections.abc import Callable, Mapping
-from contextlib import redirect_stderr
+from contextlib import nullcontext, redirect_stderr
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import gmtime, strftime
@@ -19,7 +19,7 @@ HOUR_S = 3600
 DAY_S = 24 * HOUR_S
 NEAR, FAR = 1, 2
 SERVICE_PATH = "/usr/local/bin:/usr/bin:/bin"
-SERVER, COMMAND = "probe-browser", "probe-browser.exe"
+SERVER, COMMAND = "probe-browser", "probe-browser"
 NEEDED, VALUE = "PROBE_BROWSER_TOKEN", "value-of-the-probe"
 
 
@@ -67,8 +67,8 @@ def started() -> bool:
     weeks left; and whether it names what is missing, without a value, once the browser is gone."""
     from hooks.context import profile_chain
     from scripts import master_claude_login as login
-    from scripts import master_login_browser, master_login_profiles, master_login_renewal, openbao_kv
-    from scripts.routing import login_clock, login_schedule
+    from scripts import master_login_profiles, master_login_renewal, openbao_kv
+    from scripts.routing import login_clock, login_clock_holders, login_schedule
 
     clock, signed = [NOW - 60], list[int]()
     ends = {NEAR: NOW + 7 * DAY_S, FAR: NOW + 25 * DAY_S}
@@ -100,16 +100,21 @@ def started() -> bool:
         (home / ".profile").write_text(f"export {NEEDED}={VALUE}\n")
         chrome = _bundle(home / "bundle")
         with (
-            patch.dict(os.environ, {"HOME": folder, "PATH": SERVICE_PATH}, clear=True),
+            patch.dict(os.environ, {"HOME": folder, "PATH": str(windows) + os.pathsep + SERVICE_PATH}, clear=True),
             patch.object(login.hooks_config, "AGENTIHOOKS_HOME", home),
-            patch.object(login_schedule.store, "connect", return_value=SimpleNamespace(slugs=list)),
+            patch.object(login_schedule.store, "connect", return_value=SimpleNamespace(slugs=list, redis=None)),
             patch.object(openbao_kv, "from_env", return_value=store),
             patch.object(profile_chain, "read_state", return_value={"bundle": {"path": str(home / "bundle")}}),
-            patch.object(master_login_browser, "WINDOWS", str(windows)),
             patch.object(master_login_profiles, "_locations", return_value=[(chrome, str(windows / COMMAND))]),
             patch.object(master_login_renewal, "by_browser", sign_in),
             patch.object(master_login_renewal, "time", time),
             patch.object(login_clock, "time", time),
+            patch.object(login_clock.state, "blocked", return_value=False),
+            patch.object(login_clock.state, "alone", nullcontext),
+            patch.object(login_clock.state, "begin", return_value=None),
+            patch.object(login_clock.state, "completed", return_value=None),
+            patch.object(login_clock.state, "proven", return_value=False),
+            patch.object(login_clock_holders, "snapshot", return_value=login_clock_holders.Snapshot({}, {}, ())),
             patch.object(login_clock, "subprocess", SimpleNamespace(Popen=run, DEVNULL=None)),
         ):
             _logins(login.home, ends)

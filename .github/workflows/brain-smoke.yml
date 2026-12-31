@@ -61,6 +61,7 @@ jobs:
         run: |
           uv venv .venv
           uv pip install --python .venv/bin/python --constraint .github/test-requirements.lock -e ".[all]"
+          bash .github/scripts/brain-package.sh .venv/bin/python
 
       - name: Seed brain-feed fixtures
         if: steps.key.outputs.hit != 'true'

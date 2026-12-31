@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from scripts import owned_launches
 from scripts.swarm_ledger.op_context import OpContext
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -148,7 +149,10 @@ def find(doc: dict, adds: list[dict], kind: str = "task") -> list:
     held = {key: doc.get(key, []) for key in ("tasks", "phases", "followups")}
     request = json.dumps({"doc": held, "kind": kind, "items": adds})
     pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
-    with subprocess.Popen(CHILD, **pipes, text=True, cwd=ROOT, start_new_session=True) as child:
+    launched = owned_launches.waited(
+        lambda: subprocess.Popen(CHILD, **pipes, text=True, cwd=ROOT, start_new_session=True)
+    )
+    with launched as child, child:
         try:
             out, err = child.communicate(request, timeout=BUDGET_S)
         except subprocess.TimeoutExpired:

@@ -145,6 +145,24 @@ def _headings(doctrine: Doctrine, held: Catalogue) -> tuple[dict[str, Source], l
     return sources, findings
 
 
+def _coverage(doctrine: Doctrine, held: Catalogue, layers: Sequence[Layer]) -> list[Finding]:
+    if not any(layer.name == "bundle" for layer in layers):
+        return []
+    findings: list[Finding] = []
+    for name, document in doctrine.documents.items():
+        if document.path is None:
+            continue
+        for part in slicer.sections(document.path.read_text()):
+            key = f"{name}.{part.number}"
+            if key not in held.sources:
+                findings.append(
+                    Finding(
+                        "coverage", key, f"{key} has no doctrine section: {part.title}", name in {"dev", "delivery"}
+                    )
+                )
+    return findings
+
+
 def check_glob(pattern: str) -> None:
     """ValueError when a path trigger is no glob of a path inside a repository."""
     parts = pattern.split("/")
@@ -332,6 +350,7 @@ def check(doctrine: Doctrine, layers: Sequence[Layer], compiled: Compiled | None
     front = _front(doctrine, layers)
     return [
         *findings,
+        *_coverage(doctrine, held, layers),
         *_triggers(doctrine, held),
         *_enforcements(doctrine, layers, held),
         *_budgets(doctrine, built, front, held),

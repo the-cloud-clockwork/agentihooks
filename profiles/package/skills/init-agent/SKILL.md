@@ -12,7 +12,7 @@ A quota handoff's `init-agent --handoff` passes while the runtime's quota
 policy has the handoff due.
 
 `agentihooks init-agent` owns host detection, terminal quoting, OAuth
-account routing, and the start check. Never build a `herdr`, `wt.exe`,
+account routing, and the start check. Never build a `herdr`,
 `osascript`, or terminal command by hand.
 
 The session opens in herdr when herdr is installed, otherwise in a

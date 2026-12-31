@@ -1,0 +1,15 @@
+{
+  "id": "brain-package-in-images",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t6-2",
+  "behaviour": "The hive, swarm and CI lab images and every job that runs or collects the test suite, the full gate's shards and type check among them, install the brain package from one lock that names a kernel commit and its checksum, without its dependencies and without the package index, and a cached test environment rolls with that lock.",
+  "seam": "scripts/packaging/brain.lock, read by the image recipes and the test install steps",
+  "tests": [
+    "tests/deployment/test_brain_package.py::test_the_lock_names_one_commit_of_the_brain_by_its_checksum",
+    "tests/deployment/test_brain_package.py::test_every_image_installs_the_brain_from_the_lock",
+    "tests/deployment/test_brain_package.py::test_the_full_gate_installs_the_brain_whichever_way_its_packages_came",
+    "tests/deployment/test_brain_package.py::test_every_job_that_runs_the_suite_installs_the_brain_after_its_own_packages",
+    "tests/deployment/test_brain_package.py::test_the_test_environment_runs_the_brain_the_lock_names",
+    "tests/deployment/test_brain_package.py::test_the_installed_brain_tells_its_settings_and_sends_its_bearer"
+  ]
+}

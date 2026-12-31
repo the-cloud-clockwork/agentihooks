@@ -112,6 +112,37 @@ def test_the_failover_drill_closes_on_the_smoke_job_of_a_gate_red_for_another_jo
 
 
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
+def test_the_launch_inventory_names_another_ci_script_without_starting_it(
+    small: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inventory = json.dumps({f"{HELPER}:main:subprocess.run:1": "bounded-child"})
+    answered(monkeypatch, probe({**small, "scripts/process_launches.json": inventory}), SCRIPT, HELPER)
+    assert (unmarked(), marked()) == ("", "")
+
+
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
+def test_reader_classification_stops_after_a_real_runtime_consumer_is_proven(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import ci_only_sources
+
+    texts = {
+        SCRIPT: "echo proof\n",
+        "runtime.json": json.dumps({"command": SCRIPT}),
+        "unrelated.py": "value = 1\n",
+    }
+    tree = ci_only_sources.Tree(frozenset(texts), texts)
+    seen: list[str] = []
+    original = ci_only_sources.Tree.names
+
+    def names(self: ci_only_sources.Tree, target: str, where: str, text: str) -> bool:
+        seen.append(where)
+        return original(self, target, where, text)
+
+    monkeypatch.setattr(ci_only_sources.Tree, "names", names)
+    assert tree.place(SCRIPT) == ci_only_sources.Held(SCRIPT, "it is also named in runtime.json")
+    assert seen == ["runtime.json"]
+
+
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
 def test_a_script_a_session_check_also_loads_is_refused_by_name_and_it_alone(
     dev: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -154,6 +185,8 @@ def test_a_script_nobody_starts_is_refused_by_name_and_holds_no_other(
         ("deploy/run.sh", 'python "$ROOT/lib/check.py"\n'),
         ("Dockerfile", 'CMD ["python", "/app/ci/lib/check.py"]\n'),
         ("deploy/chart.yaml", "command: [python, -m, ci.lib.check]\n"),
+        ("deploy/process_launches.json", '{"command": ["python", "ci/lib/check.py"]}\n'),
+        ("scripts/process_launches.json.extra", '{"command": ["python", "ci/lib/check.py"]}\n'),
         ("profiles/engineer/skills/probe/SKILL.md", "Run `python ci/lib/check.py`.\n"),
         ("pyproject.toml", '[project.scripts]\napp = "ci.lib.check:main"\n'),
     ],

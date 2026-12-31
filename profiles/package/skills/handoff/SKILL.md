@@ -11,7 +11,7 @@ transfer reason: recycle, quota, succession, takeover, reopen, restore, inbox,
 exit or operator. Follow the transfer command supplied by the runtime directive.
 
 1. **Prepare.** At `AGENTIHOOKS_COMPACT_LIMIT` (thousands of tokens, default
-   600), the runtime injects a preparation deadline twenty five minutes later.
+   500), the runtime injects a preparation deadline twenty five minutes later.
    Write before that deadline or the hard gate, whichever comes first. The hard
    gate sits `AGENTIHOOKS_HANDOFF_MARGIN` (default 50) above the limit and
    remains the backstop. Create the document

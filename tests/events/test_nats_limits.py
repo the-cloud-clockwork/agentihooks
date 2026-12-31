@@ -1,5 +1,6 @@
 import asyncio
 import random
+import time
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
@@ -78,7 +79,7 @@ def test_hub_versions_bucket_is_created_with_one_revision_and_neither_a_byte_cap
 
 
 def _mark(event_id: str, version: int) -> Envelope:
-    return Envelope(event_id, "execution.started", "s", "execution", "e1", version, 0, "a", {})
+    return Envelope(event_id, "execution.started", "s", "execution", "e1", version, int(time.time() * 1000), "a", {})
 
 
 @pytest.mark.feature("hub-versions-store-history")
@@ -105,7 +106,11 @@ def test_a_hub_takes_over_the_versions_bucket_of_a_release_with_another_history_
     try:
         hub = HubRunner(cast(Any, new), reactors, "new", detach=False)
         config = _stream(new, f"KV_{VERSIONS}")
-        assert (config.max_msgs_per_subject, config.max_bytes, config.max_age or 0) == (then, -1, 0)
+        assert (config.max_msgs_per_subject, config.max_bytes, config.max_age or 0) == (
+            then,
+            -1,
+            nats.HANDLED_MARKS_MAX_AGE_S,
+        )
         assert _rows(new) == kept
         position = new.state(VERSIONS).get("reader-position.stream.hub")
         assert position is not None and position.value == b"7"

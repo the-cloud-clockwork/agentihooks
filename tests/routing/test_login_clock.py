@@ -30,6 +30,17 @@ def held(monkeypatch: pytest.MonkeyPatch) -> set[str]:
         environ["FILLED"] = "yes"
         return ["FILLED"]
 
+    from scripts.events import memory
+    from scripts.events.config import BusConfig
+    from scripts.routing import login_clock_holders as holders
+
+    shared = memory.open_bus(BusConfig(backend="memory")).state("clock")
+    monkeypatch.setattr(login_clock.state.hive_state, "records", lambda redis, identity: shared)
+    monkeypatch.setattr(holders.swarm_store, "connect", lambda environ: SimpleNamespace(redis=None, slugs=list))
+    monkeypatch.setattr(holders.registry, "hives", lambda redis: [])
+    monkeypatch.setattr(holders.machine, "owned", lambda redis: set())
+    monkeypatch.setattr(holders.machine, "removed", lambda redis: {})
+    monkeypatch.setattr(holders.terminate_agent, "sessions", lambda: [])
     Path(login.hooks_config.AGENTIHOOKS_HOME).mkdir(parents=True, exist_ok=True)
     accounts = {f"n{number}atexample_com" for number in login.numbers()}
     monkeypatch.setattr(login_clock.time, "time", lambda: NOW)
@@ -163,6 +174,7 @@ def test_a_slot_sessions_read_starts_only_in_the_quiet_hours_once_a_sign_in_succ
 ) -> None:
     at = _at(clock)
     _stored(2, days + (at - NOW) / DAY_S)
+    monkeypatch.setattr(login_clock.state, "proven", lambda: succeeded)
     _tried(1, 24, renewal.SIGNED_IN if succeeded else CAPTCHA)
     _read_by_sessions(monkeypatch, 2)
     assert login_clock.due(at) == due
@@ -223,13 +235,13 @@ def test_a_slot_that_waits_says_so_once_with_its_latest_start_and_lets_a_free_sl
     said = capsys.readouterr().err.splitlines()
     assert len(said) == 1
     assert "slot 1 " in said[0]
-    assert "2026-12-28 02:21 UTC" in said[0]
+    assert "2026-12-26 02:21 UTC" in said[0]
     _stored(2, 6)
     assert login_clock.start()
     assert capsys.readouterr().err == ""
     _stored(1, 6)
     login_clock.start()
-    assert "2026-12-27 02:21 UTC" in capsys.readouterr().err
+    assert "2026-12-26 02:21 UTC" in capsys.readouterr().err
 
 
 @pytest.mark.feature("master-login-renewal-clock")
@@ -300,7 +312,7 @@ def test_the_hourly_check_warns_first_then_starts_the_clock_and_calls_no_login_s
     monkeypatch.setattr(native_login, "answered", asked)
     monkeypatch.setattr(renewal, "renew", asked)
     monkeypatch.setattr(login, "_locked", asked)
-    monkeypatch.setattr(login_schedule.store, "connect", lambda: SimpleNamespace(slugs=lambda: []))
+    monkeypatch.setattr(login_schedule.store, "connect", lambda environ=None: SimpleNamespace(slugs=list, redis=None))
     monkeypatch.setattr(login_expiry, "warn_ahead", lambda slugs: order.append("warned"))
     started.side_effect = lambda *args, **kwargs: order.append("started")
     _stored(2, 1)
@@ -334,6 +346,20 @@ def test_a_second_process_ends_while_one_renews(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(renewal, "renew", renew)
     assert login_clock.main() == 0
     assert (slots, inner) == ([1], [0])
+
+
+@pytest.mark.feature("login-machine-chosen")
+def test_the_clock_starts_nothing_while_another_machine_renews(
+    renewed: list[int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    _stored(1, 1)
+    with login_clock.state.alone():
+        assert login_clock.main() == 0
+    assert renewed == []
+    assert "another machine" in capsys.readouterr().err
+    assert not login_clock.state.blocked(1)
+    assert login_clock.main() == 0
+    assert renewed == [1]
 
 
 @pytest.mark.feature("master-login-renewal-clock")
@@ -396,6 +422,109 @@ def test_a_row_shows_the_sessions_that_read_a_slot_and_until_when_its_renewal_wa
     _stored(1, 7)
     _stored(2, 20)
     _read_by_sessions(monkeypatch, 1, 2)
-    waits = int((_at("02:21") + 3 * DAY_S) * 1000)
+    waits = int((_at("02:21") + DAY_S) * 1000)
     assert login_clock.shown(1, {1: 3, 2: 0}) == {"ends": int((NOW + 7 * DAY_S) * 1000), "sessions": 3, "waits": waits}
     assert login_clock.shown(2, {1: 3, 2: 0}) == {"ends": int((NOW + 20 * DAY_S) * 1000), "sessions": 0}
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_a_free_slot_keeps_its_seven_day_renewal_boundary() -> None:
+    _stored(2, 7)
+    assert login_clock.due(NOW) == [2]
+    _stored(2, 7.01)
+    assert login_clock.due(NOW) == []
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+@pytest.mark.parametrize("kind", ["master", "slave"])
+@pytest.mark.parametrize("days", [7, 1, -1])
+def test_a_protected_holder_blocks_the_clock_even_after_expiry(
+    monkeypatch: pytest.MonkeyPatch, kind: str, days: float
+) -> None:
+    from scripts.swarm import naming
+
+    _stored(2, days)
+    name = naming.build(kind, "323133", 31764)
+    monkeypatch.setattr(login, "holders", lambda folder: {name: 123})
+    assert login_clock.due(_at("02:21")) == []
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_a_hand_sign_in_cannot_unlock_another_occupied_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    _stored(2, 7)
+    _tried(1, 24, renewal.SIGNED_IN)
+    _read_by_sessions(monkeypatch, 2)
+    assert login_clock.due(_at("02:21")) == []
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_slot_one_can_establish_clock_proof_during_a_quiet_hour(monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _at("02:21")
+    _stored(1, 7 + (at - NOW) / DAY_S)
+    _read_by_sessions(monkeypatch, 1)
+    assert login_clock.due(at) == [1]
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_a_stopped_clock_try_stays_blocked_until_master_clearance(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.routing import login_clock_state
+
+    def stopped(number: int, environ: Mapping[str, str], sign_in: renewal.SignIn) -> str:
+        raise login.LoginRefused(CAPTCHA)
+
+    _stored(2, 1)
+    monkeypatch.setattr(renewal, "renew", stopped)
+    assert login_clock.main() == 1
+    assert login_clock.due(NOW + 7 * HOUR_S) == []
+    login_clock_state.clear(2, "master")
+    assert login_clock.due(NOW + 7 * HOUR_S) == [2]
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_a_protected_slot_shows_why_and_when_it_expires(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.routing import login_clock_holders as holders
+
+    _stored(2, 1)
+    observed = holders.Snapshot({2: "master on remote"}, {}, ("swarm",))
+    monkeypatch.setattr(holders, "snapshot", lambda: observed)
+    shown = login_clock.shown(2, {})
+    assert shown["ends"] == int((NOW + DAY_S) * 1000)
+    assert shown["protected"] == "master on remote"
+    assert "waits" not in shown
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_the_front_door_gets_one_move_notice_for_a_protected_expiry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.routing import login_clock_holders as holders
+    from scripts.routing import login_expiry
+
+    _stored(2, 6)
+    observed = holders.Snapshot({2: "master on remote"}, {}, ("swarm",))
+    monkeypatch.setattr(holders, "snapshot", lambda: observed)
+    sent: list[str] = []
+
+    def deliver(slug: str, item: str, ref: str, text: str, what: str) -> bool:
+        sent.append(text)
+        return True
+
+    monkeypatch.setattr(login_expiry, "_deliver", deliver)
+    assert not login_clock.start()
+    assert not login_clock.start()
+    assert len(sent) == 1
+    assert "move" in sent[0].lower()
+    assert "202" in sent[0]
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_the_clock_rechecks_holders_after_sync_before_any_sign_in(
+    monkeypatch: pytest.MonkeyPatch, renewed: list[int]
+) -> None:
+    from scripts.routing import login_clock_holders as holders
+
+    _stored(2, 1)
+    monkeypatch.setattr(login_clock, "_settled", lambda environ: 2)
+    monkeypatch.setattr(holders, "snapshot", lambda: holders.Snapshot({2: "slave on remote"}, {}, ()))
+    assert login_clock.main() == 0
+    assert renewed == []

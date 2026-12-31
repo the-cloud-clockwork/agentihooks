@@ -1,0 +1,23 @@
+{
+  "id": "turn-end-incremental-transcripts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-turn-end-jobs-read-new-lines",
+  "behaviour": "End of turn brain writing, error notification and auto save resume independent conversation positions, preserve cumulative output and stay below 150 MB peak on a 120 MB conversation.",
+  "seam": "hooks.context.brain_writer_hook.write_markers, hooks.hook_manager.notify_on_error, hooks.memory.auto_save.auto_save_session",
+  "tests": [
+    "tests/memory/test_turn_end_fresh_check.py::test_fresh_check_rejects_repeated_history_and_missing_outputs",
+    "tests/memory/test_turn_end_incremental.py::test_existing_outputs",
+    "tests/memory/test_turn_end_incremental.py::test_append_reads_only_new_lines_with_cumulative_output",
+    "tests/memory/test_turn_end_incremental.py::test_replaced_or_truncated_conversation_resets",
+    "tests/memory/test_turn_end_incremental.py::test_markers_cross_records_and_decoder_survives_append",
+    "tests/memory/test_turn_end_incremental.py::test_codex_completion_split_between_reads",
+    "tests/memory/test_turn_end_incremental.py::test_incomplete_line_is_consumed_after_append",
+    "tests/memory/test_turn_end_incremental.py::test_large_conversation_peak_and_output",
+    "tests/memory/test_turn_end_incremental.py::test_probe_peak_excludes_parent_memory",
+    "tests/memory/test_turn_end_incremental.py::test_checkpoint_retains_only_complete_appended_records",
+    "tests/memory/test_turn_end_incremental.py::test_empty_provider_start_is_detected_after_append",
+    "tests/memory/test_turn_end_incremental.py::test_incomplete_array_is_retried_after_completion",
+    "tests/memory/test_turn_end_incremental.py::test_scope_write_failure_is_retried_without_append",
+    "tests/memory/test_turn_end_incremental.py::test_outer_marker_completion_replaces_provisional_inner"
+  ]
+}

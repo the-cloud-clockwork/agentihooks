@@ -321,6 +321,9 @@ class LedgerClient:
         """The ledger's focus records, read without its tasks."""
         return self._resource(slug, "freezes", collection=True)
 
+    def focus_tasks(self, slug: str, target: str) -> list[dict[str, Any]]:
+        return self._resource(slug, f"focus/{target}/tasks", collection=True)
+
     def freezes_covering(self, slug: str, task: str) -> list[dict[str, Any]]:
         """The focus records whose target covers one task, read by a scoped query.
 

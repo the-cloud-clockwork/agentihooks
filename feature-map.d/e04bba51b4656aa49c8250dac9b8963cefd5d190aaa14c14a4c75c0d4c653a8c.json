@@ -1,0 +1,10 @@
+{
+  "id": "condition-helper-claim-before-exec",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/promo-52930709990-1",
+  "behaviour": "Synchronous POSIX condition helpers preserve ownership before target execution and exact input without starting a second Python interpreter; a failed claim reaps the blocked child.",
+  "seam": "The owned piped process launch boundary",
+  "tests": [
+    "tests/test_owned_exec.py::test_piped_launch_claims_before_releasing_input_or_keeps_the_portable_wrapper"
+  ]
+}

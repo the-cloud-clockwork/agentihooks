@@ -1,0 +1,16 @@
+{
+  "id": "check-refusal-names-command",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-check-refusal-names-command",
+  "behaviour": "The refusal that asks for a registered fresh session check names the command that lists the checks and at most five registered names sharing words with the task, never the whole list. A named check the running build lacks gets one line saying the check is not in this build yet, and that refused close raises no ledger alert; the task stays open, and every other refused close still raises one.",
+  "seam": "scripts.swarm.fresh_proof.require and unmarked; scripts.swarm_ledger.repository.mutation.run",
+  "tests": [
+    "tests/swarm/test_check_refusal_length.py::test_the_refusal_names_the_command_and_the_five_closest_checks",
+    "tests/swarm/test_check_refusal_length.py::test_a_task_that_shares_no_word_gets_the_command_alone",
+    "tests/swarm/test_check_refusal_length.py::test_an_unmarked_landing_names_the_command_too",
+    "tests/swarm/test_check_refusal_length.py::test_a_named_check_this_build_lacks_gets_one_plain_line",
+    "tests/swarm/test_check_refusal_length.py::test_only_a_close_that_waits_for_the_next_build_raises_no_alert",
+    "tests/swarm/test_check_refusal_length.py::test_the_named_command_runs_without_a_slug_or_a_name",
+    "tests/swarm/test_check_refusal_length.py::test_the_session_check_fails_when_the_list_or_the_alert_returns"
+  ]
+}

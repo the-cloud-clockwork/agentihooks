@@ -303,7 +303,7 @@ def test_a_claim_line_names_the_store_requests_of_each_step_and_those_made_one_a
         f" primed=0 transfer=0 cpu=0 runqueue=0 process_id={os.getpid()} native_thread_id={get_native_id()}"
     )
     assert re.search(r"\brow=3/2/\d+ ", requests)
-    assert re.search(r" rest=\d+/\d+/\d+$", requests)
+    assert re.search(r" rest=\d+/\d+/\d+ request_waits=\{.+\}$", requests)
 
 
 @pytest.mark.feature("hub-admission-thread-time")

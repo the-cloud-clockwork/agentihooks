@@ -1,0 +1,18 @@
+{
+  "id": "prompt-ledger-one-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prompt-hook-one-ledger-read",
+  "behaviour": "A prompt shares one selective ledger snapshot for its gate and due refocus, observes current state on its next event, and releases the snapshot on refusal or error.",
+  "seam": "on_user_prompt_submit ledger and refocus consumers",
+  "tests": [
+    "tests/swarm_ledger/test_prompt_read.py::test_one_prompt_reads_one_selective_snapshot",
+    "tests/swarm_ledger/test_prompt_read.py::test_the_next_prompt_reads_current_ledger_state",
+    "tests/swarm_ledger/test_prompt_read.py::test_a_failed_prompt_releases_its_snapshot",
+    "tests/swarm_ledger/test_prompt_read.py::test_a_missing_gate_does_not_skip_due_refocus",
+    "tests/swarm_ledger/test_prompt_read.py::test_a_refocus_decode_failure_does_not_skip_operator_orders",
+    "tests/swarm_ledger/test_prompt_read.py::test_a_prompt_without_due_refocus_fetches_no_whole_collections",
+    "tests/swarm_ledger/test_prompt_read.py::test_a_master_prompt_shares_its_due_intent_read",
+    "tests/swarm_ledger/test_prompt_read.py::test_the_fresh_session_probe_checks_installed_prompt_sharing",
+    "tests/swarm_ledger/test_prompt_read.py::test_due_refocus_reuses_the_operator_target_rows"
+  ]
+}

@@ -12,11 +12,22 @@ if [[ ! "$address" =~ ^100\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] \
 fi
 export SWARM_TAILNET_IP="$address"
 export SWARM_TAILNET_ASSETS="$assets"
+ledger_profiles=()
+ledger_mode="$(agentihooks ledger mode)"
+case "$ledger_mode" in
+  standalone) ledger_profiles=(--profile standalone-ledger --profile standalone-ledger-tailnet) ;;
+  hosted) ;;
+  *) echo 'The configured ledger mode could not be resolved.' >&2; exit 1 ;;
+esac
 if [[ "$#" == 0 ]]; then
-  set -- up --detach --no-deps --force-recreate --remove-orphans swarm-tailnet nats-tailnet
+  if [[ "$ledger_mode" == hosted ]]; then
+    set -- up --detach --no-deps --force-recreate --remove-orphans nats nats-tailnet
+  else
+    set -- up --detach --no-deps --force-recreate --remove-orphans swarm-tailnet nats nats-tailnet
+  fi
 fi
 exec docker compose --project-name "${SWARM_COMPOSE_PROJECT:-agentihooks-swarm}" \
   --project-directory "$stack" --env-file "$stack/.env" \
   --file "$stack/compose.yaml" --file "$stack/deploy/compose/host.yaml" \
   --file "$stack/deploy/compose/adopt.yaml" \
-  --file "$assets/tailnet.yaml" --profile tailnet "$@"
+  --file "$assets/tailnet.yaml" --profile tailnet "${ledger_profiles[@]}" "$@"

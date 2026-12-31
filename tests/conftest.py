@@ -12,6 +12,7 @@ import zlib
 from collections.abc import Generator, Iterator, MutableMapping
 from contextlib import contextmanager
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -307,6 +308,16 @@ def monkeypatch(
     return monkeypatch
 
 
+def _forget_brain_answers(config: ModuleType) -> None:
+    """Undoing a patch of a setting the module only answers on request leaves the old answer standing in it, and a
+    connector made for one test remembers the settings it last read there."""
+    from hooks.connectors import discovery
+
+    discovery.load.cache_clear()
+    for name in [name for name in vars(config) if name.startswith("BRAIN_")]:
+        delattr(config, name)
+
+
 @pytest.fixture(autouse=True)
 def _isolate_real_user_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
@@ -379,7 +390,9 @@ def _isolate_real_user_paths(
     # A suite run from a swarm agent's shell inherits its swarm, seat, task and routed account.
     for _inherited in [name for name in os.environ if name.startswith("AGENTIHOOKS_")]:
         monkeypatch.delenv(_inherited)
+    monkeypatch.setenv("AGENTIHOOKS_OWNED_REGISTRY_HOME", str(fake_home / ".agentihooks"))
     monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "none")
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "false")
     # Mutation stats collection runs this suite with its cache set; nested gate runs must not share it.
     monkeypatch.delenv("MUTATION_STATS_CACHE", raising=False)
     monkeypatch.delenv("MUTATION_STATS_ROOT", raising=False)
@@ -432,10 +445,9 @@ def _isolate_real_user_paths(
         "OTEL_LANGFUSE_HOST_HEADER",
         "OTEL_LANGFUSE_PUBLIC_KEY",
         "OTEL_LANGFUSE_SECRET_KEY",
-        "BRAIN_URL",
-        "BRAIN_HTTP_TOKEN",
     ):
         monkeypatch.setattr(bound_config, _bound, "")
+    _forget_brain_answers(bound_config)
 
     # hooks.config binds AGENTIHOOKS_HOME at import, so these would otherwise run
     # the operator's real condition scripts and write the real cache and counters.
@@ -468,7 +480,6 @@ def _isolate_real_user_paths(
     monkeypatch.setattr("hooks.context.voice_output._QUOTA_FLAG", fake_state_dir / "voice_flags" / "quota_exhausted")
     monkeypatch.setattr("hooks.context.voice_output._LAST_SPOKE_FLAG", fake_state_dir / "voice_flags" / "last_spoke_ts")
     monkeypatch.setattr("hooks.observability.agent_trace.CURSOR_DIR", fake_state_dir / "agent_trace")
-    monkeypatch.setattr("hooks.context.brain_adapter._HASH_CACHE_FILE", fake_state_dir / "brain_feed_hash")
     monkeypatch.setattr("hooks.context.profile_chain.state_path", lambda: fake_state_dir / "state.json")
     monkeypatch.setattr("hooks.context.conditions._cache_path", lambda *a: fake_state_dir / "cache" / "conditions.json")
     monkeypatch.setattr("hooks.context.conditions.runtime_dir", lambda: fake_state_dir / "conditions")
@@ -525,8 +536,8 @@ def _isolate_real_user_paths(
     from targets.copilot_target import CopilotAdapter, copilot_home
 
     from hooks import config as hooks_config
-    from hooks.config import _agentibrain_home
     from hooks.context import context_recycle
+    from scripts import owned_launches
     from scripts.claude_config import claude_home, claude_json
     from scripts.herdr_setup import config_path as herdr_config_path
 
@@ -539,8 +550,9 @@ def _isolate_real_user_paths(
         ("copilot_home", copilot_home()),
         ("agents_skills_home", agents_skills_home()),
         ("copilot managed env file", CopilotAdapter._bypass_env_file()),
-        ("brain home", _agentibrain_home()),
+        ("brain home", swarm_v2_isolation.brain_home()),
         ("herdr config", herdr_config_path()),
+        ("ownership registry", owned_launches.state_home()),
         ("kubeconfig", Path(os.environ["KUBECONFIG"])),
     ):
         resolved = Path(value).resolve()

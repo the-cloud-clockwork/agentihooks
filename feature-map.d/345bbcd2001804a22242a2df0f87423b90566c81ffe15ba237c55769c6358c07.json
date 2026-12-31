@@ -1,0 +1,10 @@
+{
+  "id": "feature-map-files-normalized",
+  "origin": "regression",
+  "behaviour": "The feature map files option treats equivalent relative and absolute test paths as one file.",
+  "seam": "scripts.feature_map.main",
+  "tests": [
+    "tests/swarm/test_landed_repair_checks.py::test_feature_map_files_normalized_rejects_predecessor"
+  ],
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-feature-map-path-normalize"
+}

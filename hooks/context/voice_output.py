@@ -20,11 +20,13 @@ from pathlib import Path
 
 from hooks.common import log
 from hooks.config import AGENTIHOOKS_HOME
+from scripts import owned_launches
 
 _FLAG_DIR = AGENTIHOOKS_HOME / "voice_flags"
 _QUOTA_FLAG = _FLAG_DIR / "quota_exhausted"
 _LAST_SPOKE_FLAG = _FLAG_DIR / "last_spoke_ts"
 _COOLDOWN_SECONDS = 10
+PLAYBACK_SECONDS = 600
 ELEVENLABS_VOICE_ID = "21m00Tcm4TlvDq8ikWAM"
 ELEVENLABS_MODEL = "eleven_flash_v2_5"
 ELEVENLABS_API_BASE = "https://api.elevenlabs.io"
@@ -203,19 +205,6 @@ def _summarize(text: str) -> str | None:
         return None
 
 
-_wsl2_cache: bool | None = None
-
-
-def _is_wsl2() -> bool:
-    global _wsl2_cache
-    if _wsl2_cache is None:
-        try:
-            _wsl2_cache = "microsoft" in Path("/proc/version").read_text().lower()
-        except Exception:
-            _wsl2_cache = False
-    return _wsl2_cache
-
-
 def _is_macos() -> bool:
     import platform
 
@@ -223,44 +212,10 @@ def _is_macos() -> bool:
 
 
 def _find_player() -> list[str]:
-    """Find audio player — WSL2 uses Windows ffplay.exe, macOS uses afplay, Linux uses ffplay."""
-    if _is_wsl2():
-        try:
-            result = subprocess.run(
-                [
-                    "bash",
-                    "-c",
-                    "command -v ffplay.exe 2>/dev/null || /mnt/c/Windows/System32/where.exe ffplay 2>/dev/null | head -1",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            path = result.stdout.strip().splitlines()[0] if result.stdout.strip() else ""
-            if path:
-                wsl_path = path if path.startswith("/") else f"/mnt/{path[0].lower()}{path[2:].replace(chr(92), '/')}"
-                return [wsl_path]
-        except Exception:
-            pass
-        for candidate in [
-            "/mnt/c/Tools/ffmpeg-7.0/bin/ffplay.exe",
-            "/mnt/c/ProgramData/chocolatey/bin/ffplay.exe",
-        ]:
-            if Path(candidate).exists():
-                return [candidate]
-    if _is_macos():
-        return ["afplay"]
-    return ["ffplay"]
+    return ["afplay"] if _is_macos() else ["ffplay"]
 
 
 def _audio_path_for_player(path: str) -> str:
-    if _is_wsl2():
-        try:
-            result = subprocess.run(["wslpath", "-w", path], capture_output=True, text=True, timeout=5)
-            if result.returncode == 0 and result.stdout.strip():
-                return result.stdout.strip()
-        except Exception:
-            pass
     return path
 
 
@@ -283,13 +238,7 @@ def _convert_for_macos(ogg_path: str) -> str | None:
 def _kill_existing_playback() -> None:
     """Kill any running ffplay/afplay to prevent overlapping audio."""
     try:
-        if _is_wsl2():
-            subprocess.run(
-                ["taskkill.exe", "/IM", "ffplay.exe", "/F"],
-                capture_output=True,
-                timeout=5,
-            )
-        elif sys.platform == "win32":
+        if sys.platform == "win32":
             subprocess.run(["taskkill", "/IM", "ffplay.exe", "/F"], capture_output=True, timeout=5)
         elif _is_macos():
             subprocess.run(["pkill", "-x", "afplay"], capture_output=True, timeout=5)
@@ -389,12 +338,13 @@ def _speak_and_play(text: str, voice_service_url: str) -> bool:
         else:
             play_path = _audio_path_for_player(tmp_path)
 
-        subprocess.Popen(
-            [*player_cmd, "-nodisp", "-autoexit", play_path]
-            if "afplay" not in player_cmd[0]
-            else [*player_cmd, play_path],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+        flags = [] if "afplay" in player_cmd[0] else ["-nodisp", "-autoexit"]
+        owned_launches.recorded(
+            "hook-helper",
+            lambda: subprocess.Popen(
+                [*player_cmd, *flags, play_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            ),
+            seconds=PLAYBACK_SECONDS,
         )
         return True
     except FileNotFoundError as e:

@@ -12,7 +12,21 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from scripts import herdr_host
-from scripts.quick import grace, guard, handoff, launch, layout, member, paths, recipe, recovery, registry, room, tick
+from scripts.quick import (
+    grace,
+    guard,
+    handoff,
+    launch,
+    layout,
+    member,
+    paths,
+    recipe,
+    recovery,
+    registry,
+    room,
+    root_cron,
+    tick,
+)
 from scripts.quick import names as crew_names
 from scripts.quick.guard import QuickError
 from scripts.swarm import operator_grace, safety_nudge
@@ -97,6 +111,16 @@ def parser() -> argparse.ArgumentParser:
     )
     checked = sub.add_parser("review", help="Run one task completion round now and post what is not finished")
     checked.add_argument("--folder", default="", help="Quick folder; default the one of this session's quick swarm")
+    rooted = sub.add_parser(
+        "root-cron", help="Print the master's Session Root Cron and its reminders, or add and remove a reminder"
+    )
+    rooted.add_argument("action", nargs="?", choices=("add", "remove"), help="Change the reminders")
+    rooted.add_argument("value", nargs="?", default="", help="The reminder to add, or the number of one to remove")
+    rooted.add_argument(
+        "--durable",
+        action="store_true",
+        help="Add it as the durable cron of the master's seat, for a harness with no session cron",
+    )
     stopped = sub.add_parser("stop", help="Stop this session's quick swarm, keeping its seat folders")
     stopped.add_argument("--now", action="store_true", help="Also while the operator still talks to the master")
     return root
@@ -299,6 +323,58 @@ def _review(folder: Path, environ: dict[str, str]) -> int:
     return 0
 
 
+def _durable_runs(found: member.Member) -> bool:
+    """Whether the scheduler already holds the Session Root Cron as an open cron aimed at the master's seat."""
+    from scripts.scheduler import commands
+
+    slot = commands.target_slot("seat", f"{layout.MASTER}@{found.swarm.quick_id}")
+    aimed: dict[str, object] = {"kind": "quick", "folder": str(found.folder), "seat": layout.MASTER}
+    return any(
+        view["payload"] == root_cron.PROMPT and any(aimed.items() <= target.items() for target in view["targets"])
+        for view in commands.entries(commands.seat_home(commands.connect(), slot), "cron")
+    )
+
+
+def _durable(found: member.Member) -> int:
+    """Add the Session Root Cron as the durable cron of the master's seat, once, and keep the time it runs since."""
+    from scripts.inbox.store import InboxError
+    from scripts.scheduler import cli as scheduler
+    from scripts.scheduler import commands
+
+    address = f"{layout.MASTER}@{found.swarm.quick_id}"
+    try:
+        runs = _durable_runs(found)
+    except (commands.CommandError, InboxError) as error:
+        raise QuickError(str(error)) from error
+    if runs:
+        print(f"the {root_cron.NAME} already runs as the durable cron of {address}")
+    elif scheduler.cron(["add", "--expr", root_cron.EXPR, "--tz", "UTC", "--seat", address, root_cron.PROMPT]):
+        return 1
+    root_cron.keep_durable(found.folder, time.time())
+    return 0
+
+
+def _root_cron(args: argparse.Namespace, environ: Mapping[str, str]) -> int:
+    """Print the Session Root Cron call, its last firing and its reminders, after adding or removing one; with
+    --durable add it as the durable cron of the master's seat instead."""
+    found = _member(environ)
+    if args.durable and args.action:
+        raise QuickError("--durable adds the cron and takes no reminder; add the reminder in a second command")
+    if args.durable:
+        return _durable(found)
+    try:
+        if args.action == "add":
+            root_cron.add(found.folder, args.value)
+        elif args.action == "remove":
+            root_cron.remove(found.folder, int(args.value))
+    except ValueError as error:
+        raise QuickError(str(error)) from error
+    print(root_cron.CALL)
+    print(root_cron.last(found.folder))
+    print(root_cron.following(found.folder, time.time()))
+    return 0
+
+
 def _hold(folder: Path, environ: dict[str, str], way_out: str = "") -> None:
     """Refuse to end or replace the live master while the operator talks to it; one that has died is never held."""
     swarm = registry.load(folder)
@@ -342,6 +418,8 @@ def _run(args: argparse.Namespace, environ: dict[str, str]) -> int:
         return _review(Path(args.folder) if args.folder else _member(environ).folder, environ)
     if args.command == "stop":
         return _stop(args.now, environ)
+    if args.command == "root-cron":
+        return _root_cron(args, environ)
     commands = {"status": _status, "room": _room}
     return commands[args.command](environ)
 

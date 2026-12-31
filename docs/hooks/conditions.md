@@ -130,21 +130,27 @@ Where `condition_set` writes (`scope`):
 Files written into the bundle or a repository are ordinary working-tree changes:
 commit them the usual way to keep them.
 
-**The gate.** Only a master changes conditions (`condition_set`, `condition_clear`).
-A master session, the front door or a backend master, and its own sub agents may
-create, change and remove them through the tools, the file tools and the shell, with
-no words from you. Every other session is refused, whatever its profile, and a phrase
-in a prompt, a ledger comment or a relay opens nothing. The refusal names the way
-out: `agentihooks msg send master@<slug>`.
+**The gate.** A swarm engineer, ci, planner, dispatcher or reviewer does not change
+conditions (`condition_set`, `condition_clear`); every other session does, in a
+swarm or outside one, with no words from you: a master, a slave, an expert, a quick
+swarm master and a session with no swarm binding at all. A phrase in a prompt, a
+ledger comment or a relay opens nothing for a refused session either.
 
-A session is a master when its launch bound it to a master seat
-(`AGENTIHOOKS_SWARM` with `AGENTIHOOKS_SWARM_TASK` `master` or `master-<n>`) or it
-took the seat with `agentihooks swarm <slug> take-master`. The master profile alone
-does not make one. For every other session:
+A session's lane comes from its launch (`AGENTIHOOKS_SWARM` with
+`AGENTIHOOKS_SWARM_LANE`): `eng`, `ci`, `plan`, `dispatch` and `review` are refused;
+`master`, `slave` and `expert` pass, and so does a session with no `AGENTIHOOKS_SWARM`
+at all or a lane this gate does not recognise. A quick swarm's own master seat
+(`agentihooks quick up`) passes the same way its non-master seats refuse, unchanged
+from before. The refusal names the way out: `agentihooks msg send master@<slug>`, the
+real slug of the swarm that refused it.
+
+For a refused session:
 
 - `condition_set` / `condition_clear` are denied in PreToolUse and refused by the
   MCP server itself. The server asks which process opened the connection, never a
-  header, and refuses when it finds no master behind it;
+  header, and refuses a worker lane or a quick swarm seat that is not its master
+  read from that process; a caller it cannot identify at all passes there, since
+  PreToolUse already refused a worker lane before the call reached the server;
 - `Write`, `Edit`, `MultiEdit`, `NotebookEdit` and the Serena edit tools on a path in
   a conditions folder are denied: `.claude/conditions/`, `.agentihooks/conditions/`,
   `profiles/package/conditions/` and the runtime folder, in a worktree too;
@@ -153,7 +159,8 @@ does not make one. For every other session:
   `git add/commit/status/diff/log/push`, …) and every redirect target is an ordinary
   file. `agentihooks swarm <slug> publish` of a condition file is denied.
 
-`agentihooks trace sweep --apply` clears a condition only in a master session.
+`agentihooks trace sweep --apply` clears a condition only outside a refused worker
+lane.
 
 `agentihooks trace refusals [--hours N]` lists each guard that refused on this machine, a condition by its file and a
 hook by the function that raised the block, with how often and when last; `--hours 0`, the default, means every row

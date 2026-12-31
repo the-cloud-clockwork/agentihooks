@@ -31,10 +31,6 @@
   "C901": 15,
   "PLR0912": 16
  },
- "hooks/hook_manager.py::notify_on_error": {
-  "C901": 15,
-  "PLR0912": 15
- },
  "hooks/hook_manager.py::on_post_tool_use": {
   "C901": 48,
   "PLR0912": 48
@@ -45,16 +41,15 @@
   "function-lines": 413
  },
  "hooks/hook_manager.py::on_session_end": {
-  "C901": 18,
-  "PLR0912": 17
+  "C901": 17,
+  "PLR0912": 16
  },
  "hooks/hook_manager.py::on_session_start": {
-  "C901": 14,
-  "PLR0912": 13
+  "C901": 13
  },
  "hooks/hook_manager.py::on_stop": {
-  "C901": 23,
-  "PLR0912": 22
+  "C901": 21,
+  "PLR0912": 20
  },
  "hooks/hook_manager.py::parse_transcript_metrics": {
   "C901": 17,

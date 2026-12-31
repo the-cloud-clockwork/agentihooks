@@ -47,6 +47,11 @@ def _asked(config: SwarmConfig, lane: str, task: Mapping[str, Any]) -> tuple[dic
     return chosen, "" if requested == "auto" else requested, task.get("requires_harness") or ""
 
 
+def harness(config: SwarmConfig, lane: str) -> str:
+    """The harness the lane is set to, in words."""
+    return _asked(config, lane, {})[1] or "any harness"
+
+
 def refusal(config: SwarmConfig, lane: str, task: Mapping[str, Any]) -> str:
     """The words for a task no harness is permitted for on its lane."""
     _, requested, required = _asked(config, lane, task)

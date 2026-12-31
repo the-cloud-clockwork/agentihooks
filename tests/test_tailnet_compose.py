@@ -57,7 +57,7 @@ def test_tailnet_start_renders_all_fronts_with_the_current_address(tailnet, addr
 
 
 @pytest.mark.parametrize("address", ["100.96.208.118", "100.101.12.34"])
-def test_tailnet_start_retires_the_workstation_hive_join_front(tailnet, address):
+def test_tailnet_start_retires_the_workstation_hive_join_front(tailnet: tuple[Path, Path], address: str) -> None:
     stack, binary = tailnet
     docker = binary / "docker"
     docker.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
@@ -70,13 +70,14 @@ def test_tailnet_start_retires_the_workstation_hive_join_front(tailnet, address)
         check=True,
     )
     arguments = result.stdout.splitlines()
-    assert arguments[-7:] == [
+    assert arguments[-8:] == [
         "up",
         "--detach",
         "--no-deps",
         "--force-recreate",
         "--remove-orphans",
         "swarm-tailnet",
+        "nats",
         "nats-tailnet",
     ]
     assert arguments[arguments.index("--profile") + 1] == "tailnet"

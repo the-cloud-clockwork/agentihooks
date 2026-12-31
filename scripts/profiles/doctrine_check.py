@@ -244,6 +244,15 @@ def faults(home: Path) -> list[str]:
 def _findings(home: Path | None, layers: Sequence[Layer]) -> list[gate.Finding]:
     """The references of *home* that do not resolve, then what the drift gate finds in its layers."""
     named = [gate.Finding("reference", "", fault) for fault in faults(home)] if home else []
+    profiles = [(layer.name, layer.root) for layer in layers]
+    profiles += [
+        (path.parent.name, path.parent) for layer in layers for path in layer.root.glob("profiles/*/profile.yml")
+    ]
+    for profile in profiles:
+        try:
+            doctrine.declared([profile], strict=True)
+        except DoctrineError as exc:
+            named.append(gate.Finding("disclosure", "", str(exc)))
     said = {found.message for found in named}
     drift = gate.check(load(layers), layers, _compiled(home) if home else None)
     return named + [found for found in drift if found.message not in said]

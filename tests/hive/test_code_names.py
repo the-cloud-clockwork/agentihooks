@@ -195,7 +195,7 @@ def test_a_joined_host_only_brings_its_own_herdr_entries_to_the_stored_codes(
 
 
 @pytest.mark.feature("hive-two-pods-remove-and-rename")
-def test_the_terminals_of_two_pods_keep_their_hives_code_and_their_number(redis: Any, fleet: dict[str, str]) -> None:
+def test_legacy_pod_entries_wait_for_the_separate_hive_session_switch(redis: Any, fleet: dict[str, str]) -> None:
     herdr = Herdr("swarm-hive-003-0", "swarm-hive-003-1", "swarm-hive-004", "swarm-hive-0030")
     herdr.down = True
     with pytest.raises(auth.HiveError, match="herdr is away"):
@@ -205,7 +205,7 @@ def test_the_terminals_of_two_pods_keep_their_hives_code_and_their_number(redis:
     code_names.assign(redis, herdr)
 
     code, labels = shown(redis, fleet["pod"])["name"], herdr.labels()
-    assert (labels["id-swarm-hive-003-0"], labels["id-swarm-hive-003-1"]) == (f"{code}-0", f"{code}-1")
+    assert (labels["id-swarm-hive-003-0"], labels["id-swarm-hive-003-1"]) == ("swarm-hive-003-0", "swarm-hive-003-1")
     assert labels["id-swarm-hive-004"] == shown(redis, fleet["vm"])["name"]
     assert names.valid(labels["id-swarm-hive-0030"]) and labels["id-swarm-hive-0030"] != code
     assert code_names.assign(redis, herdr) == [code_names.DONE]
@@ -227,18 +227,17 @@ def test_a_hive_that_carries_a_pod_like_name_gets_its_own_code(redis: Any, fleet
 
 
 @pytest.mark.feature("hive-two-pods-remove-and-rename")
-def test_the_pod_terminals_of_a_hive_no_store_knows_share_one_code(redis: Any) -> None:
+def test_unknown_legacy_pod_entries_receive_no_invented_code(redis: Any) -> None:
     herdr = Herdr("swarm-hive-009-0", "swarm-hive-009-1")
+    before = herdr.labels()
 
     code_names.assign(redis, herdr)
 
-    first, second = herdr.labels().values()
-    assert names.valid(first.removesuffix("-0"))
-    assert second == f"{first.removesuffix('-0')}-1"
+    assert herdr.labels() == before
 
 
 @pytest.mark.feature("hive-two-pods-remove-and-rename")
-def test_a_joined_host_keeps_the_pod_number_and_leaves_a_hive_named_like_a_pod(
+def test_a_joined_host_preserves_legacy_pod_entries_until_the_switch(
     redis: Any, fleet: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     code_names.assign(redis, Herdr())
@@ -251,7 +250,7 @@ def test_a_joined_host_keeps_the_pod_number_and_leaves_a_hive_named_like_a_pod(
     code_names.assign(redis, herdr)
 
     assert herdr.labels() == {
-        "id-swarm-hive-003-0": f"{shown(redis, fleet['pod'])['name']}-0",
+        "id-swarm-hive-003-0": "swarm-hive-003-0",
         "id-swarm-hive-003-1": "swarm-hive-003-1",
     }
 

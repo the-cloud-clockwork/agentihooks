@@ -77,8 +77,8 @@ def _defaults(name: str) -> dict:
 
 
 def _effort(agent: str, effort: str, lane: str = "") -> str:
-    if expert_launch.holds(lane, agent, effort):
-        return effort
+    if lane == expert_launch.LANE and agent == expert_launch.HARNESS:
+        return expert_launch.held(effort)
     mapped = {("claude", "minimal"): "low", ("codex", "max"): "xhigh", ("claude", "max"): "xhigh"}.get(
         (agent, effort), effort
     )

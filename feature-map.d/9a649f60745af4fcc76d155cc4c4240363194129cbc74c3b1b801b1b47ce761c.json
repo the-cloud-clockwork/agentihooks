@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
   "behaviour": "An empty list of waiting expert lineages produces no expert refusal or room hold, regardless of available hive capacity.",
-  "seam": "Admission._expert_hold",
+  "seam": "Admission._full",
   "tests": [
     "tests/hub/test_expert_hold_empty.py::test_no_waiting_lineage_creates_no_expert_hold_even_when_the_hive_is_full"
   ]

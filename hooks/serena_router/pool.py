@@ -15,7 +15,7 @@ from fastmcp.client.transports import StdioTransport
 from mcp.types import CallToolResult, Tool
 
 from hooks.serena_router.binding import Binding
-from scripts import mcp_client
+from scripts import mcp_client, owned_exec
 
 SESSION_IDLE_SECONDS = 4 * 3600
 MAX_CACHE_BYTES = 128 * 1024 * 1024
@@ -36,13 +36,14 @@ class BackendConfig:
     start_timeout: float = 180.0
 
     def transport(self, root: Path | None) -> StdioTransport:
-        args = list(self.command[1:])
+        args = list(self.command)
         if root is not None:
             args += ["--project", str(root)]
+        argv, env = owned_exec.command(args, kind="serena-server", env={**os.environ, **self.env})
         return StdioTransport(
-            command=self.command[0],
-            args=args,
-            env={**os.environ, **self.env},
+            command=argv[0],
+            args=list(argv[1:]),
+            env=env,
             cwd=str(root) if root is not None else None,
             keep_alive=False,
             log_file=sys.__stderr__,

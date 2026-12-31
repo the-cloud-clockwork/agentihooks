@@ -1,19 +1,25 @@
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
-from threading import Barrier, Lock
+from contextlib import nullcontext, suppress
+from dataclasses import replace
+from threading import Barrier, BrokenBarrierError, Lock
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from scripts.events.envelope import Envelope
-from scripts.hive import scope
+from scripts.events.subjects import subject
+from scripts.hive import auth, scope
+from scripts.hub.inbox_wake import SIDE_BY_SIDE
+from scripts.hub.registry import Registry
+from scripts.hub.runner import HubRunner
 from scripts.inbox import relay
-from scripts.inbox.store import Contended, Gone, InboxError, InboxStore, Item
+from scripts.inbox.store import Contended, Gone, InboxError, InboxStore, Item, Moved
 from scripts.swarm.store_faults import Changed, StoreGone
 from tests.hub.test_inbox_wake import rig as rig
 
 pytestmark = pytest.mark.unit
+MEMBERS = scope.members
 
 
 @pytest.fixture
@@ -140,6 +146,123 @@ def test_hub_relay_uses_the_observed_item_instead_of_reading_pending_stores(
     assert mail.rig.inbox.get(mail.item.id).state == "pending"
 
 
+@pytest.mark.parametrize("how", ["arrival", "outbox"])
+@pytest.mark.feature("hub-relay-reads-members-once")
+def test_the_hub_reads_the_member_records_once_for_all_mail_it_sees_together(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    reads: list[object] = []
+
+    def members(client: object) -> dict[str, dict[str, Any]]:
+        reads.append(client)
+        return {"hive": {}}
+
+    monkeypatch.setattr(scope, "members", MEMBERS)
+    monkeypatch.setattr(auth, "members", members)
+    observe(mail, how)
+    assert mail.rig.inbox.get(mail.item.id).state == "pending"
+    assert mail.source.get(mail.item.id).reason == relay.RELAYED
+    assert len(reads) == 1
+    observe(mail, how)
+    assert len(reads) == 2
+
+
+def wake_of(item: Item) -> Envelope:
+    return Envelope(
+        id=f"wake-{item.id}",
+        type="inbox.wake",
+        swarm="sw",
+        entity="inbox-wake",
+        key=item.id,
+        version=1,
+        time=item.created_at,
+        author=item.sender,
+        data={"address": item.address},
+    )
+
+
+@pytest.mark.feature("hub-relays-burst-side-by-side")
+def test_a_burst_of_hive_mail_is_relayed_side_by_side_and_each_arrives_once(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    items = [mail.item, *(hive_sends(mail, monkeypatch, "sender", "eng-2@sw") for _ in range(7))]
+    together, lock = Barrier(4), Lock()
+    overlapped: list[str] = []
+    forward = relay.relay_item
+
+    def slow(world: InboxStore, item: Item) -> str:
+        with suppress(BrokenBarrierError):
+            together.wait(timeout=30)
+            with lock:
+                overlapped.append(item.id)
+        return forward(world, item)
+
+    monkeypatch.setattr(relay, "relay_item", slow)
+    reactor = replace(mail.rig.reactor.reactor(), poll=None)
+    for item in items:
+        mail.rig.bus.events.publish(subject("sw", "inbox-wake", "requested"), wake_of(item))
+    hub = HubRunner(mail.rig.bus, Registry([reactor]), "a", clock=lambda: mail.rig.clock.now)
+    assert hub.run_once()["inbox-wake"] == ["handled"] * len(items)
+    ids = sorted(item.id for item in items)
+    assert sorted(overlapped) == ids
+    assert sorted(item.id for item in mail.rig.inbox.open_items("eng-2@sw")) == ids
+    assert [len(mail.rig.inbox.history(item_id)) for item_id in ids] == [1] * len(ids)
+
+
+def conflicts(monkeypatch: pytest.MonkeyPatch, lost: int) -> None:
+    reading = InboxStore.last_pending
+    left = lost
+
+    def last_pending(self: InboxStore, pipe: Any, item: Item) -> bool:
+        nonlocal left
+        if self.world == "hive" and left:
+            left -= 1
+            raise Changed("another message of the address left its pending list")
+        return reading(self, pipe, item)
+
+    monkeypatch.setattr(InboxStore, "last_pending", last_pending)
+
+
+@pytest.mark.feature("hub-relays-burst-side-by-side")
+def test_a_wake_outlasts_the_write_conflicts_of_all_wakes_beside_it(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conflicts(monkeypatch, SIDE_BY_SIDE - 1)
+    observe(mail, "arrival")
+    assert mail.source.get(mail.item.id).reason == relay.RELAYED
+    assert len(mail.rig.inbox.history(mail.item.id)) == 1
+
+
+@pytest.mark.feature("hub-relays-burst-side-by-side")
+def test_mail_whose_hive_copy_stayed_open_has_arrived_once_and_the_next_look_ends_the_copy(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as contended:
+        conflicts(contended, 1000)
+        with pytest.raises(Moved):
+            observe(mail, "arrival")
+    assert mail.source.get(mail.item.id).state == "pending"
+    assert [item.id for item in mail.rig.inbox.open_items("eng-2@sw")] == [mail.item.id]
+    observe(mail, "arrival")
+    observe(mail, "outbox")
+    assert mail.source.get(mail.item.id).reason == relay.RELAYED
+    assert [item.id for item in mail.rig.inbox.open_items("eng-2@sw")] == [mail.item.id]
+    assert len(mail.rig.inbox.history(mail.item.id)) == 1
+
+
+@pytest.mark.feature("hub-relays-burst-side-by-side")
+def test_the_hub_says_how_long_a_wake_waited_and_what_it_cost(
+    mail: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mail.rig.clock.now += 1500
+    observe(mail, "arrival")
+    observe(mail, "arrival")
+    lines = [line for line in capsys.readouterr().err.splitlines() if f"item={mail.item.id}" in line]
+    assert len(lines) == 2
+    assert all("waited_ms=1500 took_ms=" in line and "bus_calls=" in line for line in lines)
+    assert [line.rsplit(" ", 1)[1] for line in lines] == ["relayed=yes", "relayed=no"]
+
+
 @pytest.mark.parametrize("how", ["arrival", "outbox", "pass"])
 @pytest.mark.parametrize("address,sender", [("local", "sender"), ("master@sw", "stranger"), ("eng-2@sw", "stranger")])
 @pytest.mark.feature("hub-relays-hive-mail")
@@ -228,8 +351,12 @@ def test_a_message_gone_before_its_withdraw_leaves_the_others_of_the_pass_to_arr
     ids = [mail.item.id, gone.id, last.id]
     assert relay.relay(mail.source.redis) == ids
     assert sorted(item.id for item in mail.rig.inbox.open_items("eng-2@sw")) == sorted(ids)
-    with pytest.raises(Gone):
-        mail.source.get(gone.id)
+    if how == "moved":
+        retained = mail.source.get(gone.id)
+        assert (retained.state, retained.reason) == ("cancelled", relay.RELAYED)
+    else:
+        with pytest.raises(Gone):
+            mail.source.get(gone.id)
     assert [mail.source.get(item_id).reason for item_id in (mail.item.id, last.id)] == [relay.RELAYED] * 2
     assert relay.relay(mail.source.redis) == []
     assert len(mail.rig.inbox.open_items("eng-2@sw")) == 3

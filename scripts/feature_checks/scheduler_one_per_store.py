@@ -41,7 +41,7 @@ def _second_ends(folder: Path) -> bool:
         patch.object(service, "installed", return_value=True),
         patch.object(service, "subprocess", processes),
         patch.object(service, "build", return_value="probe"),
-        patch.dict("os.environ", STORE, clear=True),
+        patch.dict("os.environ", {**STORE, "AGENTIHOOKS_OWNED_REGISTRY_HOME": str(folder / "registry")}, clear=True),
     ):
         with service.store_lock():
             if service.ensure_running(STORE) or spawn.called or not service.ensure_running(OTHER):

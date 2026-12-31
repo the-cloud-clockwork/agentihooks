@@ -104,10 +104,20 @@ class TestCopilot:
 
 class TestConditionGateNames:
     @pytest.mark.parametrize("tool", ["mcp__agentihooks__condition_set", "mcp__hooks-utils__condition_clear"])
-    def test_both_names_are_gated(self, tool):
+    def test_both_names_refuse_a_worker_lane_alike(self, tool, monkeypatch):
         from hooks.context.conditions import MASTER_ONLY, write_guard
 
-        assert write_guard(tool, {}, "sid-rename") == MASTER_ONLY.format(slug="<slug>")
+        monkeypatch.setenv("AGENTIHOOKS_SWARM", "demo")
+        monkeypatch.setenv("AGENTIHOOKS_SWARM_LANE", "eng")
+        assert write_guard(tool, {}, "sid-rename") == MASTER_ONLY.format(slug="demo")
+
+    @pytest.mark.parametrize("tool", ["mcp__agentihooks__condition_set", "mcp__hooks-utils__condition_clear"])
+    def test_both_names_pass_an_unbound_caller_alike(self, tool, monkeypatch):
+        from hooks.context.conditions import write_guard
+
+        monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
+        monkeypatch.delenv("AGENTIHOOKS_SWARM_LANE", raising=False)
+        assert write_guard(tool, {}, "sid-rename") is None
 
 
 class TestCredentialGuardKeepsHeredocs:

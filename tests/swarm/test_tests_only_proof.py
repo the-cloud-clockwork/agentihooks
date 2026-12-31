@@ -439,6 +439,58 @@ def test_a_run_of_the_landed_commit_is_read_before_the_newest_runs(
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("older", [SHA, LATER], ids=["of-the-landed-commit", "of-later-pushes"])
+@pytest.mark.parametrize("newest", ["executed", "executed-after-a-stalled-report", "not-executed", "red"])
+def test_the_newest_green_run_is_read_beside_four_older_ones(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, older: str, newest: str
+) -> None:
+    read, fetch, passed = fresh_proof._read, github_reads.rest, proof["log"]
+    download = merge_queue.GitHubSourceControl.download
+    pushes = [
+        {**proof["run"], "id": number, "head_sha": older, "created_at": f"2026-12-27T0{number - 10}:00:00Z"}
+        for number in (14, 13, 12, 11)
+    ]
+    last = {
+        **proof["run"],
+        "id": 15,
+        "head_sha": LATER,
+        "event": "workflow_dispatch",
+        "conclusion": "failure" if newest == "red" else "success",
+        "created_at": "2026-12-27T09:00:00Z",
+    }
+
+    def listed(path: str) -> Any:
+        if "/actions/workflows/" in path:
+            runs = pushes if "/dev-push.yml/" in path else [last]
+            return {
+                "workflow_runs": [
+                    run for run in runs if f"head_sha={run['head_sha']}" in path or "head_sha=" not in path
+                ]
+            }
+        answer = read(path)
+        if "/actions/runs/15/" in path and "/artifacts?" in path:
+            return {"artifacts": [{**answer["artifacts"][0], "id": 15}]}
+        if "/actions/runs/15/" in path and "/jobs?" in path:
+            return {"jobs": [{**answer["jobs"][0], "id": 15}]}
+        return answer
+
+    def logged(caller: str, args: list[str], **options: Any) -> subprocess.CompletedProcess[Any]:
+        proof["log"] = passed if "/jobs/15/" in args[1] and newest != "not-executed" else ""
+        return fetch(caller, args, **options)
+
+    def fetching(self: Any, path: str, *, deadline: Any) -> bytes:
+        if newest == "executed-after-a-stalled-report" and path.endswith("/artifacts/9/zip"):
+            raise subprocess.TimeoutExpired("report", 30)
+        return download(self, path, deadline=deadline)
+
+    monkeypatch.setattr(fresh_proof, "_read", listed)
+    monkeypatch.setattr(github_reads, "rest", logged)
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", fetching)
+    assert (close() == "") is newest.startswith("executed")
+    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 4
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 @pytest.mark.parametrize("readers", [229, 317])
 def test_plant_closes_on_its_selected_dev_consumers(proof: dict[str, Any], readers: int) -> None:
     support = "tests/ci_lab/plants/lint.hold-the-fastmcp-source-contract.json"
@@ -518,7 +570,9 @@ def test_missing_test_proof_bounds_the_historical_run_search(
 
     monkeypatch.setattr(fresh_proof, "_read", listed)
     answer = close()
-    assert len(proof["downloads"]) <= 4
+    assert len([path for path in proof["downloads"] if "/artifacts/" in path]) <= 4
+    assert len([path for path in proof["downloads"] if "/tarball/" in path]) == 1
+    assert len(proof["downloads"]) <= 5
     assert missing in answer
 
 

@@ -26,11 +26,21 @@ def test_workflow_check_is_registered_and_passes() -> None:
     [
         "p.WORKFLOWS['release_dance'] = replace(p.WORKFLOWS['release_dance'], sections=())",
         "p.WORKFLOWS['audit_ci'] = replace(p.WORKFLOWS['audit_ci'], sections=())",
+        "p.WORKFLOWS['audit_ci'] = replace(p.WORKFLOWS['audit_ci'], sections=('delivery.0',))",
         "p.WORKFLOWS['handoff'] = replace(p.WORKFLOWS['handoff'], skills=())",
         "p.WORKFLOWS['handoff'] = replace(p.WORKFLOWS['handoff'], templates=())",
         "p.WORKFLOWS['init_swarm'] = replace(p.WORKFLOWS['init_swarm'], templates=())",
         "p.WORKFLOWS['take_master'] = replace(p.WORKFLOWS['take_master'], skills=())",
         "p.release_section = lambda: ''",
+        "p.joined = lambda arguments: {'request': (arguments or {}).get('request', '')}",
+        "p.WORDS = ()",
+        "from scripts.routing import claude_ai; original = claude_ai.session; "
+        "claude_ai.session = lambda environ, target, found: {key: value for key, value in "
+        "original(environ, target, found).items() if key != 'AGENTIHOOKS_CALLER_CWD'}",
+        "from pathlib import Path; import hooks.mcp.__main__ as entry; original = entry.caller_headers; "
+        "entry.caller_headers = lambda: {**original(), 'x-agentihooks-pwd': str(Path.cwd())}",
+        "from scripts.routing import claude_ai; original = claude_ai.session; "
+        "claude_ai.session = lambda environ, target, found: {**original(environ, target, found), 'PWD': str(target)}",
         "import os; import hooks.mcp.__main__ as entry; original = entry.caller_headers; "
         "entry.caller_headers = lambda: {**original(), 'x-agentihooks-pwd': os.environ['PWD']}",
     ],

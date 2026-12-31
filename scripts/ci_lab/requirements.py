@@ -5,7 +5,7 @@ from pathlib import Path
 
 GIB = 1024**3
 OVERHEAD = GIB // 2
-MEMORY = {"static": 3 * GIB, "test": GIB, "stats": 3 * GIB, "mutant": 3 * GIB}
+MEMORY = {"static": 3 * GIB, "test": GIB, "stats": 4 * GIB, "mutant": 4 * GIB}
 JOB_MEMORY = {("static", "lint"): GIB, ("static", "semgrep"): 3 * GIB // 2}
 SOLO = frozenset({("static", "type-gate")})
 RUN_LIMIT = 6 * GIB

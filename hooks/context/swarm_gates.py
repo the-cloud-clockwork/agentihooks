@@ -68,10 +68,19 @@ GATES = (
 )
 
 
-def pretool(tool_name: str, tool_input: dict[str, Any], session_id: str) -> str | None:
+def _compaction(tool_name: str, tool_input: dict[str, Any], session_id: str) -> str | None:
+    from hooks.context.compaction_gate import check
+
+    return check(tool_name, tool_input, session_id)
+
+
+MAIN_GATES = (("compaction gate", _compaction),)
+
+
+def pretool(tool_name: str, tool_input: dict[str, Any], session_id: str, agent_id: str = "") -> str | None:
     if sys.platform == "win32":
         return None
-    for label, gate in GATES:
+    for label, gate in (*(() if agent_id else MAIN_GATES), *GATES):
         try:
             block = gate(tool_name, tool_input, session_id)
         except (StoreError, OSError, RuntimeError, ValueError, SystemExit) as e:

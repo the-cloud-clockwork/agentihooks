@@ -14,6 +14,7 @@ from functools import partial
 from itertools import islice
 from typing import Any
 
+from hooks.config import DEFAULT_COMPACT_LIMIT
 from scripts.gates import catalog, lift, modes, progress
 from scripts.gates import log as gate_log
 from scripts.gates import quiet as quiet_gate
@@ -104,7 +105,6 @@ from scripts.swarm_v2 import front_door, telemetry
 from scripts.swarm_v2.reconciliation import accounts as account_reconciliation
 from scripts.swarm_v2.runtime import observe
 
-DEFAULT_COMPACT_LIMIT = 600
 MIN_COMPACT_LIMIT = 100
 UNCLASSIFIED = "unclassified"
 PAUSED_WHILE_SLOW = ("idle with claim", "stale claim")
@@ -353,7 +353,7 @@ def talk_since_outcome(store: RedisStore, slug: str, rows: list[dict[str, Any]])
     return {name: mark.talk if mark.outcome_at else 0 for name, mark in held.items()}
 
 
-def compact_limit(config):
+def compact_limit(config: SwarmConfig) -> int:
     return config.compact_limit or int(os.environ.get("AGENTIHOOKS_COMPACT_LIMIT") or DEFAULT_COMPACT_LIMIT)
 
 
@@ -569,6 +569,7 @@ def status_report(
     handed: int | None = None,
 ) -> dict[str, Any]:
     """The swarm as its page and `swarm status` show it, with every handoff transfer or the newest `handed`."""
+    from hooks.context import agent_class
     from scripts.swarm import capacity, downscale, tick_activity
 
     config = store.config(slug)
@@ -576,6 +577,7 @@ def status_report(
     events, stamps = state.get("_meta", {}).get("events", []), state.get("_meta", {}).get("stamps", {})
     agents = [a.__dict__ for a in store.agents(slug)]
     visible = live_agents(store.agents(slug), runtime or HerdrRuntime())
+    classes = {key: agent_class.of_agent(*key) for key in {(a.lane, a.profile) for a in visible}}
     held = front_door.held_seats(store, slug)
     active = lift.current(slug, now_ms())
     promotion = tick_master.read(store, slug)
@@ -593,6 +595,7 @@ def status_report(
         "agents": [
             {
                 **a.__dict__,
+                "agent_class": classes[a.lane, a.profile],
                 "hive": (hive := agent_hive(a)),
                 "hive_name": hive_named.get(hive, hive_names.UNNAMED) if hive else "",
                 "status": agent_status(a),

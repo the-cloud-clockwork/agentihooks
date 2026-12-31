@@ -1,0 +1,20 @@
+{
+  "id": "tick-step-profile-own-threads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tick-profile-names-callers",
+  "behaviour": "The profile of a listed tick step measures only the step's own thread and the threads it starts, names the callers of its slowest functions with calls and seconds, stops measuring at its call limit and keeps its line below 8000 characters.",
+  "seam": "scripts.swarm.timing.within",
+  "tests": [
+    "tests/tick/test_step_profile.py::test_a_thread_busy_beside_the_step_does_not_appear",
+    "tests/tick/test_step_profile.py::test_a_thread_the_step_starts_appears",
+    "tests/tick/test_step_profile.py::test_a_slow_function_names_its_callers_with_calls_and_seconds",
+    "tests/tick/test_step_profile.py::test_a_recursive_function_counts_its_seconds_once",
+    "tests/tick/test_step_profile.py::test_a_step_that_raises_is_still_profiled",
+    "tests/tick/test_step_profile.py::test_a_profile_function_set_before_the_step_is_set_again_after_a_failing_library_call",
+    "tests/tick/test_step_profile.py::test_a_thread_that_outlives_the_step_counts_until_the_step_ends",
+    "tests/tick/test_step_profile.py::test_two_listed_steps_profile_at_the_same_time",
+    "tests/tick/test_step_profile.py::test_measuring_ends_at_the_call_limit_and_the_line_says_when",
+    "tests/tick/test_step_profile.py::test_the_profile_of_a_busy_step_costs_below_a_tenth_of_a_second",
+    "tests/tick/test_step_profile.py::test_the_line_stays_short_with_long_names"
+  ]
+}

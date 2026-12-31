@@ -2,7 +2,7 @@
   "id": "drill-work-ledger",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/drill-work-ledger",
-  "behaviour": "Read only live work snapshots follow authoritative records without Redis, fail by source name without partial output, compare every earlier work item as present, settled, reclaimed or lost and fail on lost work, duplicate starts or new dead letters without publishing work or changing any state or record. A state bucket of many keys is read through one consumer at a rate the server keeps, by a login that may not confirm what a consumer sends too, claims are read many in one request, and each step says when it starts and how long it took. Named NATS reads retry only NATS timeouts at most three times within the five minute asynchronous capture budget, print retries immediately and time state listing, transfer and decoding separately.",
+  "behaviour": "Read only live work snapshots follow authoritative records without Redis, fail by source name without partial output, compare every earlier work item as present, settled, reclaimed or lost and fail on lost work, duplicate starts or new dead letters without publishing work or changing any state or record. A state bucket of many keys is read through one consumer at a rate the server keeps, by a login that may not confirm what a consumer sends too, claims are read many in one request, and each step says when it starts and how long it took. Named NATS reads retry only NATS timeouts at most three times within the five minute asynchronous capture budget, print retries immediately and time state listing, transfer and decoding separately. Mixed copies read the heavy store sources from a completed hourly records set and only the missing bus sources live, preserve source reading intervals and last change times, exclude every login frame, and report unknown or between-readings evidence as unproven rather than lost or fine.",
   "seam": "scripts.drills.work_ledger.snapshot, compare and main",
   "tests": [
     "tests/drills/test_work_records.py::test_live_capture_reads_nats_records_without_redis",
@@ -106,6 +106,22 @@
     "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_fails_once_a_late_read_is_asked_past_the_third_time",
     "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_fails_once_any_failure_is_asked_again",
     "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_fails_once_a_plain_time_out_is_asked_again",
-    "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_fails_once_a_failure_comes_back_as_an_answer"
+    "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_fails_once_a_failure_comes_back_as_an_answer",
+    "tests/drills/test_work_backups.py::test_offline_records_decode_latest_compressed_and_split_values_without_mutation",
+    "tests/drills/test_work_backups.py::test_records_reader_stops_before_reading_any_login_header_or_body",
+    "tests/drills/test_work_backups.py::test_records_reader_refuses_incomplete_or_login_sources",
+    "tests/drills/test_work_backups.py::test_set_selection_uses_completion_before_and_start_after",
+    "tests/drills/test_work_backups.py::test_between_readings_or_unknown_time_is_never_lost_or_fine",
+    "tests/drills/test_work_backups.py::test_mixed_copy_names_stable_lost_duplicate_and_dead_letter",
+    "tests/drills/test_work_backups.py::test_unknown_start_or_dead_letter_time_is_unproven",
+    "tests/drills/test_work_backups.py::test_mixed_compare_refuses_one_sided_or_invalid_reading_times",
+    "tests/drills/test_work_backups.py::test_unproven_cli_cannot_report_success",
+    "tests/drills/test_work_backups.py::test_mixed_snapshot_reads_heavy_sources_only_from_the_set",
+    "tests/drills/test_work_backups.py::test_batch_reads_keep_broker_change_times_without_additional_requests",
+    "tests/drills/test_work_backups.py::test_after_readings_can_prove_new_faults_and_confirm_an_older_unproven_copy",
+    "tests/drills/test_work_backups.py::test_offered_start_requires_its_own_known_stable_time",
+    "tests/drills/test_work_backups.py::test_claim_provenance_includes_backup_owner_and_generation",
+    "tests/drills/test_work_backups.py::test_exit_normalization_preserves_uncertain_open_work",
+    "tests/drills/test_work_backups.py::test_backup_file_completion_does_not_invent_a_records_cut_clock"
   ]
 }

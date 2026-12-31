@@ -131,9 +131,10 @@ def test_legacy_feed_directory_still_enables_the_reader(brain_env):
 def test_reload_agrees_with_boot(brain_env, monkeypatch):
     _, load = brain_env
     monkeypatch.setenv("BRAIN_URL", "http://127.0.0.1:8103")
-    config = load()
+    load()
+    from hooks.connectors import host
 
-    reloaded = config.reload_brain_env(force=True)
+    reloaded = host.reload_settings(force=True)
     assert reloaded["brain_enabled"] is True
     assert reloaded["brain_writer_enabled"] is True
 
@@ -195,49 +196,92 @@ def test_a_pace_an_older_brain_file_still_names_is_not_handed_on(
     assert "BRAIN_REFRESH_TOOL_CALLS" not in os.environ
 
 
-class _StubSource:
-    def fetch(self):
-        return []
+@pytest.mark.feature("connector-tools")
+def test_brain_compatibility_reads_connector_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from hooks import config
+    from hooks.connectors import host
+
+    settings = Mock(return_value={"BRAIN_ENABLED": True, "BRAIN_CHANNEL": "brain"})
+    monkeypatch.setattr(host, "connector_settings", settings, raising=False)
+    logged = Mock()
+    monkeypatch.setattr(config, "_BRAIN_COMPAT_WARNED", False, raising=False)
+    monkeypatch.setattr("hooks.common.log", logged)
+    assert "BRAIN_ENABLED" not in vars(config)
+    assert config.BRAIN_ENABLED is True
+    assert config.BRAIN_CHANNEL == "brain"
+    assert settings.call_count == 2
+    assert logged.call_count == 1
+    with pytest.raises(AttributeError):
+        getattr(config, "UNKNOWN_BRAIN_SETTING")
 
 
-def _adapter_with_stub_source(monkeypatch):
-    import hooks.context.brain_adapter as adapter
+@pytest.mark.feature("connector-tools")
+def test_the_host_alone_reloads_the_brain_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
 
-    importlib.reload(adapter)
-    monkeypatch.setattr(adapter, "_get_source", lambda: _StubSource())
-    return adapter
+    from hooks import config
+    from hooks.connectors import discovery, host
+
+    files = Mock(return_value=False)
+    reload = Mock(return_value={"reloaded": True})
+    offered = {"agentibrain": SimpleNamespace(every=0, reload_settings=reload)}
+    monkeypatch.setattr(config, "reload_environment", files)
+    monkeypatch.setattr(discovery, "installed", lambda: offered)
+    monkeypatch.setattr(discovery, "load", offered.__getitem__)
+    assert host.reload_settings(force=True)["reloaded"] is True
+    files.assert_called_once_with(force=True)
+    reload.assert_called_once_with(force=True)
+    assert config.reload_brain_env is host.reload_settings
 
 
-def test_status_warns_when_a_source_resolved_but_the_adapter_is_off(brain_env, monkeypatch):
-    """The failure that reads as health: every field correct, nothing injected."""
-    _, load = brain_env
+class _Without:
+    """A connector of a package that is older than the settings reader."""
+
+    every = 0
+
+
+@pytest.mark.feature("brain-settings-without-connector")
+@pytest.mark.parametrize("offered", [{}, {"agentibrain": _Without()}], ids=["not installed", "older"])
+def test_a_brain_no_connector_tells_of_is_off_and_nothing_breaks(
+    offered: dict[str, object], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from unittest.mock import Mock
+
+    from hooks import config
+    from hooks.connectors import brain, discovery, host
+    from hooks.context import project_cache
+
+    logged = Mock()
     monkeypatch.setenv("BRAIN_URL", "http://127.0.0.1:8103")
-    monkeypatch.setenv("BRAIN_HTTP_TOKEN", "t0ken")
-    monkeypatch.setenv("BRAIN_ENABLED", "false")
-    load()
+    monkeypatch.setattr(discovery, "installed", lambda: offered)
+    monkeypatch.setattr(discovery, "load", offered.__getitem__)
+    monkeypatch.setattr(host, "log", logged)
 
-    status = _adapter_with_stub_source(monkeypatch).get_status()
-
-    assert status["enabled"] is False
-    assert any("BRAIN_ENABLED is false" in w for w in status["warnings"])
-
-
-def test_status_warns_when_a_url_carries_no_token(brain_env, monkeypatch):
-    _, load = brain_env
-    monkeypatch.setenv("BRAIN_URL", "http://127.0.0.1:8103")
-    load()
-
-    status = _adapter_with_stub_source(monkeypatch).get_status()
-
-    assert any("401" in w for w in status["warnings"])
+    assert (config.BRAIN_ENABLED, config.BRAIN_WRITER_ENABLED) == (False, False)
+    assert (config.BRAIN_URL, config.BRAIN_SOURCE_TYPE) == ("", "none")
+    assert config.BRAIN_WRITER_OUTBOX == str(config.AGENTIHOOKS_HOME / "brain-outbox")
+    assert brain.brain_id() == project_cache.namespace().brain == "none"
+    assert brain.feed_file().is_relative_to(config.AGENTIHOOKS_HOME)
+    reloaded = host.reload_settings(force=True)
+    assert (reloaded["brain_enabled"], reloaded["brain_writer_enabled"]) == (False, False)
+    logged.assert_not_called()
+    with pytest.raises(AttributeError):
+        getattr(config, "BRAIN_NO_SUCH_SETTING")
 
 
-def test_status_is_quiet_when_correctly_wired(brain_env, monkeypatch):
-    _, load = brain_env
-    monkeypatch.setenv("BRAIN_URL", "http://127.0.0.1:8103")
-    monkeypatch.setenv("BRAIN_HTTP_TOKEN", "t0ken")
-    load()
+@pytest.mark.feature("brain-settings-without-connector")
+def test_what_a_connector_leaves_unsaid_keeps_its_off_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
 
-    status = _adapter_with_stub_source(monkeypatch).get_status()
+    from hooks import config
+    from hooks.connectors import discovery
 
-    assert status["warnings"] == []
+    told = SimpleNamespace(settings=lambda: {"BRAIN_ENABLED": True, "BRAIN_URL": "http://brain"})
+    monkeypatch.setattr(discovery, "installed", lambda: {"agentibrain": told})
+    monkeypatch.setattr(discovery, "load", lambda name: told)
+
+    assert (config.BRAIN_ENABLED, config.BRAIN_URL) == (True, "http://brain")
+    assert (config.BRAIN_WRITER_ENABLED, config.BRAIN_CHANNEL) == (False, "brain")

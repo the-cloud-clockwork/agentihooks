@@ -1,0 +1,15 @@
+{
+  "id": "swarm-handoff-pending-superseded",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-transfers-pending-superseded",
+  "behaviour": "A bounded transfer prune removes pending rows only when their seat has a proven later occupant, retaining current occupant rows and rows protected by active agents or restore decisions while removing all index memberships of deleted rows.",
+  "seam": "scripts.handoff.transfers.prune over production transfer records and seat occupancies",
+  "tests": [
+    "tests/handoff/test_transfers_prune.py::test_pending_attached_transfer_is_pruned_only_after_its_seat_moves",
+    "tests/handoff/test_transfers_prune.py::test_pending_unattached_transfer_requires_proven_later_occupancy",
+    "tests/handoff/test_transfers_prune.py::test_pending_transfer_current_unknown_and_recovery_guards_are_kept",
+    "tests/handoff/test_transfers_prune.py::test_pending_transfer_requires_occupancy_proof_in_a_bounded_history_tail",
+    "tests/handoff/test_transfers_prune.py::test_superseded_pending_prune_cleans_indexes_and_keeps_current_handoff",
+    "tests/handoff/test_transfers_prune.py::test_pending_prune_sweeps_bounded_pages_past_current_rows"
+  ]
+}

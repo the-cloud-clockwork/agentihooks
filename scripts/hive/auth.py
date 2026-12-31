@@ -308,6 +308,7 @@ def writable_keys(member_id: str, master: bool = False) -> tuple[str, ...]:
         f"{own}:*",
         f"{ROOT}:swarm:state:hive-{member_id}:*",
         f"{ROOT}:swarm:state:scheduler-{member_id}:*",
+        "swarm:pane-watch",
         *(f"{ROOT}:{key}" for key in WORKER_KEYS),
         *(f"{ROOT}:{key}" for key in granted),
     )

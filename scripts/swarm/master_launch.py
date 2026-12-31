@@ -26,6 +26,7 @@ from scripts.swarm import (
     seat_heads,
     seat_spawn,
     spawn_counts,
+    swarm_priority,
     take_master,
 )
 from scripts.swarm.execution import relaunched_at
@@ -157,8 +158,9 @@ def _resume(store: RedisStore, slug: str, runtime: Any, at: int, previous: Previ
         profile=previous.agent.profile or _profile(config),
     )
     text = RESUMED.format(slug=slug, name=agent.name, ledger=ledger_source(slug))
-    placed = runtime.resume(config, agent, text)
+    placed = None
     try:
+        placed = runtime.resume(config, agent, text)
         store.seats.occupy(seat, agent.name, at)
         record = replace(
             placed_record(agent, placed),
@@ -175,12 +177,15 @@ def _resume(store: RedisStore, slug: str, runtime: Any, at: int, previous: Previ
     except Exception as exc:
         from scripts.swarm import lease
 
-        runtime.retire(replace(agent, pane_id=placed.pane_id))
+        if placed is not None:
+            runtime.retire(replace(agent, pane_id=placed.pane_id))
         current = seat_spawn.admitted_record(store, slug, agent)
         if not seat_spawn.may_live(store, slug, runtime, current, exc, False, lease.now_ms(store)):
             store.seats.record_exit(agent.name, seat, "its resumed record was refused")
             store.drop_agent(slug, agent.name)
+            swarm_priority.master_settled(store, slug, agent, seated=False)
         raise
+    swarm_priority.master_settled(store, slug, record, seated=True)
     return Launched(record.name, record.pane_id, seat, LAST)
 
 
@@ -243,6 +248,7 @@ def _new(store: RedisStore, slug: str, runtime: Any, at: int, forced: bool) -> L
             raise SwarmError(KEPT.format(name=name, error=exc)) from exc
         transfers.failed(store, slug, record)
         store.drop_agent(slug, name)
+        swarm_priority.master_settled(store, slug, record, seated=False)
         affinity.failed(store, slug, str(exc))
         if pending:
             master_start.save(store, slug, pending)
@@ -255,6 +261,7 @@ def _new(store: RedisStore, slug: str, runtime: Any, at: int, forced: bool) -> L
     reported = runtime.reported(record)
     spawn_counts.completed(store, slug, record, runtime)
     store.put_agent(slug, replace(record, state="working" if reported else "starting"))
+    swarm_priority.master_settled(store, slug, record, seated=True)
     launch_check.begin(store, slug, record, at)
     if reported:
         store.redis.delete(store.key(slug, "master-start"))

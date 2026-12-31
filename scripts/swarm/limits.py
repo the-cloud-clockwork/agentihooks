@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from subprocess import DEVNULL, Popen, run
 
+from scripts import owned_launches
 from scripts.swarm import checkpoints, order_limits
 from scripts.swarm.store import RedisStore, SwarmError
 
@@ -119,7 +120,9 @@ def wake(slug: str, at: datetime, message: str) -> None:
     """A durable timer to the master seat through the scheduler; a timer that cannot start changes nothing else."""
     command = ["agentihooks", "timer", "add", "--at", at.isoformat(timespec="seconds"), "--seat", f"master@{slug}"]
     try:
-        Popen([*command, message], stdin=DEVNULL, stdout=DEVNULL, stderr=DEVNULL, start_new_session=True)
+        owned_launches.job(
+            lambda: Popen([*command, message], stdin=DEVNULL, stdout=DEVNULL, stderr=DEVNULL, start_new_session=True)
+        )
     except OSError:
         return
 

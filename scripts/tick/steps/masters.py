@@ -21,6 +21,7 @@ from scripts.swarm import (
     master_stall,
     master_wake,
     operator_grace,
+    swarm_priority,
     tick_master,
 )
 from scripts.swarm.execution import relaunched_at
@@ -480,8 +481,9 @@ def _recover_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: An
     for agent in agents:
         if agent.name not in live and agent.state != "finished":
             store.drop_agent(slug, agent.name)
-    if occupant != name:
+    if occupant != name or store.seats.left(name, seat):
         store.seats.occupy(seat, name, now_ms)
+    swarm_priority.master_settled(store, slug, adopted, seated=True)
     return [f"adopted live master {name}"]
 
 
@@ -559,6 +561,7 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
     record = tick.placed_record(record, placed)
     reported = runtime.reported(record)
     store.put_agent(slug, replace(record, state="working" if reported else "starting"))
+    swarm_priority.master_settled(store, slug, record, seated=True)
     tick.launch_check.begin(store, slug, record, now_ms)
     if reported:
         store.redis.delete(store.key(slug, "master-start"))
@@ -584,6 +587,7 @@ def _launch_failed(
         store.redis.hdel(store.key(slug, "launch-assignments"), tick.MASTER)
         return [master_launch.KEPT.format(name=record.name, error=exc)]
     store.drop_agent(slug, record.name)
+    swarm_priority.master_settled(store, slug, record, seated=False)
     if no_room:
         tick.transfers.detach(store, slug, record)
         tick.master_start.withdraw(store, slug, pending)
@@ -627,17 +631,22 @@ def _respawn_front(
 ) -> Any:
     """Drop the front door's gone lead masters, then adopt a live one or launch the next. While a stand in holds the
     seat the gone record stays, because its session may still run on the silent home hive."""
-    from scripts.swarm import master_tick_launch
+    from scripts.swarm import master_fallback, master_start, master_tick_launch
 
     if refused := stand_in.refusal(store, slug, now_ms):
         return [refused]
 
-    live, actions = runtime.live_names(), []
+    live = runtime.live_names()
+    actions: list[str] = []
     for agent in store.agents(slug):
         gone = agent.state not in ("finished", "starting") and agent.name not in live
         if agent.lane == tick.MASTER and gone and tick.master_seats.is_lead(slug, agent):
+            beat = master_start.beat_at(store, slug, agent)
+            if beat > 0 and now_ms - beat < master_fallback.minutes(os.environ) * 60_000:
+                return actions
             drop(agent.name)
-            actions.append(f"dropped the gone master {agent.name}")  # pyright: ignore[reportUnknownMemberType]
+            print(f"ended master {agent.name} rule=respawn_front beat_age_ms={now_ms - beat if beat else 'never'}")
+            actions.append(f"dropped the gone master {agent.name}")
     launch: Any = partial(master_tick_launch.start, forced=True) if forced else tick._master
     return actions + (
         tick._recover_master(slug, config, store, runtime, now_ms) or launch(slug, config, store, runtime, now_ms)

@@ -11,7 +11,9 @@ import json
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -36,6 +38,9 @@ ANSWER_SECONDS = 10
 TRIES = 2
 CHILD_SECONDS = 30
 ROOT = Path(__file__).resolve().parents[2]
+_ANSWERS: ContextVar[dict[tuple[str, tuple[tuple[str, str], ...], str], list[str]] | None] = ContextVar(
+    "install_answers", default=None
+)
 
 
 def _names_its_home(shared: Mapping[str, Any]) -> bool:
@@ -95,11 +100,25 @@ def _answer(url: str, headers: dict[str, str], home: Path, bound: str) -> list[s
     return json.loads(child.stdout.splitlines()[-1])
 
 
+@contextmanager
+def install_answers() -> Generator[None, None, None]:
+    """One install: each answer is asked once and shared by its homes; a later install asks again."""
+    if _ANSWERS.get() is not None:
+        yield
+        return
+    token = _ANSWERS.set({})
+    try:
+        yield
+    finally:
+        _ANSWERS.reset(token)
+
+
 def proxied(servers: Mapping[str, dict[str, Any]], environ: Mapping[str, str], state: Path) -> list[str]:
     """The brain tools the shared server lists for a home that names the brain, none where the direct server stays.
 
     A swarm launch bound to a brain gives up its own entry only for a proxy that reaches the same origin. A question
     without an answer is asked once more: the shared server can be busy for about as long as one question may take.
+    Inside ``install_answers`` an answer serves every home that asks the same server with the same headers and brain.
     """
     shared = servers.get(MCP_SERVER_NAME)
     if shared is None or brain_binding.SERVER not in servers or not _names_its_home(shared):
@@ -109,6 +128,11 @@ def proxied(servers: Mapping[str, dict[str, Any]], environ: Mapping[str, str], s
     if unset:
         return []
     binding = cast("Callable[[Mapping[str, str]], dict[str, str] | None]", brain_binding.current)(environ) or {}
+    bound = binding.get("mcp", "")
+    answers = _ANSWERS.get()
+    asked = (str(shared["url"]), tuple(sorted(headers.items())), bound)
+    if answers is not None and asked in answers:
+        return answers[asked]
     state.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="brain-asked-", dir=state) as folder:
         index = Path(folder) / doctrine.DIR / doctrine.INDEX
@@ -116,9 +140,13 @@ def proxied(servers: Mapping[str, dict[str, Any]], environ: Mapping[str, str], s
         index.write_text(json.dumps({"docs": [], "connectors": {NAME: {}}, THROWAWAY: True}))
         for _ in range(TRIES):
             try:
-                return _answer(shared["url"], headers, Path(folder), binding.get("mcp", ""))
+                found = _answer(shared["url"], headers, Path(folder), bound)
             except Exception as exc:
                 log("shared server not asked for the brain", {"fault": type(exc).__name__})
+                continue
+            if answers is not None:
+                answers[asked] = found
+            return found
     return []
 
 

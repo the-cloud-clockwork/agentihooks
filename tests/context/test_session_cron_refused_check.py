@@ -43,6 +43,17 @@ def test_the_check_fails_once_the_guard_misses_a_quick_seat(monkeypatch: pytest.
 
 
 @pytest.mark.feature("session-cron-block")
+@pytest.mark.parametrize("named", [True, False], ids=["every-call-passes", "its-own-cron-refused"])
+def test_the_check_fails_once_the_master_no_longer_passes_with_its_session_root_cron_alone(
+    monkeypatch: pytest.MonkeyPatch, named: bool
+) -> None:
+    from scripts.quick import root_cron
+
+    monkeypatch.setattr(root_cron, "named", lambda fields: named)
+    assert session_cron_refused.refused() is False
+
+
+@pytest.mark.feature("session-cron-block")
 def test_the_check_fails_once_the_named_command_no_longer_reaches_a_quick_seat(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

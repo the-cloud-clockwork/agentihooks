@@ -10,8 +10,8 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import suppress
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,7 +26,7 @@ from hooks.context import profile_chain, quarantine
 from hooks.doctrine.layers import Layer
 from hooks.mcp._library import OWN_HOME
 from hooks.mcp._session import header
-from scripts import local_secret
+from scripts import compaction_limit, local_secret
 from scripts.claude_config import claude_home, claude_json
 from scripts.doctrine.compile import Compiled
 from scripts.instruction_register import operator_rules
@@ -61,6 +61,7 @@ COPILOT_STATE = ("config.json", "settings.json", "agentihooks-hook.sh", "hooks",
 STAMP = ".agentihooks-render.json"
 PLUGINS = ".agentihooks-plugins.json"
 KEY_SEPARATOR = "+"
+LAYERS = (".claude/", ".codex/", ".copilot/", "manifestos/", "profiles/")
 CEILING = 150_000
 START_CEILING = 16_000
 CHANNELS, BRAIN = "AGENTIHOOKS_BASE_CHANNELS", "brain"
@@ -126,12 +127,37 @@ def declared(name: str) -> list[str]:
     return [o for o in dict.fromkeys(found) if _resolve(o) is not None]
 
 
+def _managed() -> bool:
+    return cast(Callable[[Mapping[str, str]], dict[str, object] | None], brain_binding.current)(os.environ) is not None
+
+
+def _seat(key: str) -> str:
+    """The seat this process renders a home for: a swarm launch keeps its homes beside the plain ones."""
+    return key + homes.MANAGED if _managed() else key
+
+
+@contextmanager
+def _as_seated(seat: str) -> Generator[None, None, None]:
+    """Render as the launch of this seat did: with the brain its home was made with, or with none for a plain seat."""
+    home = homes.current(rendered_root(), seat) if seat.endswith(homes.MANAGED) else None
+    bound = homes.bound(home) if home is not None else None
+    if bound == {}:
+        raise ValueError("the brain it was rendered with cannot be read")
+    own = os.environ.pop(brain_binding.VARIABLE, None)
+    try:
+        if bound is not None:
+            os.environ[brain_binding.VARIABLE] = json.dumps(bound, sort_keys=True)
+        yield
+    finally:
+        os.environ.pop(brain_binding.VARIABLE, None)
+        if own is not None:
+            os.environ[brain_binding.VARIABLE] = own
+
+
 def _chain(name: str, overlays: Sequence[str] = ()) -> list[tuple[str, Path]]:
     if _resolve(name) is None:
         raise ValueError(f"Profile '{name}' not found")
-    managed = (
-        cast(Callable[[Mapping[str, str]], dict[str, object] | None], brain_binding.current)(os.environ) is not None
-    )
+    managed = _managed()
     always = [name, *(o for o in declared(name) if managed or o != brain_binding.OVERLAY)]
     worn = profile_chain.worn(_resolve_chain(always), list(overlays), _resolve)
     dirs = [d for d in _resolve_chain([*always, *worn]) if managed or d[0] != brain_binding.OVERLAY]
@@ -181,11 +207,37 @@ def _shared() -> Path | None:
 
 
 def _base_digest() -> str:
+    """What every home is built from beneath its chain: the native base settings and the code that renders."""
     _i = cast("ModuleType", _install_module())
     digest = hashlib.sha256()
     for name in sorted(_i._NATIVE_BASE_NAME.values()):
         digest.update((_i.PROFILES_DIR / "_base" / name).read_bytes())
+    here = Path(__file__).parent
+    for path in sorted([*here.glob("*.py"), *(here.parent / "doctrine").glob("*.py")]):
+        digest.update(f"{path.parent.name}/{path.name}\0".encode() + path.read_bytes())
     return digest.hexdigest()
+
+
+def _documents_only(root: Path | None, old: object, new: object) -> bool:
+    from hooks.lifecycle.reinstall import non_runtime
+
+    if root is None or not (isinstance(old, str) and isinstance(new, str) and old and new):
+        return False
+    listed = subprocess.run(["git", "-C", str(root), "diff", "--name-only", old, new], capture_output=True, text=True)
+    paths = listed.stdout.splitlines()
+    return listed.returncode == 0 and bool(paths) and all(map(non_runtime, paths))
+
+
+def _same_inputs(kept: dict[str, Any] | None, stamp: dict[str, Any]) -> bool:
+    """Whether a home was built from what a render would use now: an equal stamp, or one whose bundles moved since
+    by documents alone. A render pinned to a recorded bundle commit takes only the equal stamp."""
+    if kept == stamp:
+        return True
+    if kept is None or bundle_copy.is_pinned() or kept.keys() != stamp.keys():
+        return False
+    roots = {"bundle_commit": _bundle, "shared_bundle_commit": _shared, "user_bundle_commit": _user}
+    moved = [key for key in kept if kept[key] != stamp[key]]
+    return all(key in roots and _documents_only(roots[key](), kept[key], stamp[key]) for key in moved)
 
 
 def _overlays(dirs: list[tuple[str, Path]]) -> list[str]:
@@ -302,7 +354,7 @@ def _settings(target: str, bundle: Path | None, dirs: list[tuple[str, Path]]) ->
             if target == "claude":
                 layer = _i._resolve_profile_hook_paths(layer, root)
             doc = _i._deep_merge(doc, layer)
-    return doc
+    return compaction_limit.apply(doc, target)
 
 
 def claude_environment(doc: dict[str, Any], dirs: list[tuple[str, Path]]) -> dict[str, Any]:
@@ -652,7 +704,7 @@ def split_key(key: str) -> tuple[str, list[str]]:
 
 
 def profile_dir(name: str, overlays: Sequence[str] = ()) -> Path | None:
-    return homes.current(rendered_root(), home_key(name, overlays))
+    return homes.current(rendered_root(), _seat(home_key(name, overlays)))
 
 
 def owner(home: Path) -> str | None:
@@ -709,7 +761,7 @@ def _claude_fresh(root: Path, stamp: dict[str, Any], required: set[str], master:
     return (
         not (out / doctrine.DIR).is_symlink()
         and (out / doctrine.DIR / doctrine.INDEX).is_file() == (doctrine.KEY in stamp)
-        and _read_json(out / STAMP) == _home_stamp(out, stamp)
+        and _same_inputs(_read_json(out / STAMP), _home_stamp(out, stamp))
         and _deferred_reachable(out)
         and all((out / item).is_symlink() for item in SHARED)
         and (out / LOGIN_CREDENTIALS).is_symlink() is master
@@ -779,7 +831,7 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), 
         _i.save_json(out / STAMP, _home_stamp(out, current))
     bound = current[doctrine.KEY] if doctrine.KEY in current else _skills(bundle, dirs)
     binding.write(out, name, "claude", tuple(skill for skill in bound if skill not in missing), missing)
-    homes.promote(rendered_root(), key, root)
+    homes.promote(rendered_root(), _seat(key), root)
     if not master:
         _drop_login_links(key)
     return out
@@ -926,13 +978,15 @@ def render_codex(
     }
     root = cast(Path, profile_dir(name, overlays))
     out = root / "codex"
+    kept = _read_json(out / STAMP) or {}
     if (
         not force
         and claude_fresh
         and sources.path(root.name, "codex", root.parent).is_file()
         and (out / binding.FILE).is_file()
         and connectors.path(root.name, "codex", root.parent).is_file()
-        and _read_json(out / STAMP) == current
+        and {**kept, "render": stamp} == current
+        and _same_inputs(kept.get("render"), stamp)
         and _target_doctrine_fresh(out, stamp)
         and (out / compiled.TRIGGERS).is_file() is (compiled.KEY in stamp)
         and _commands_fresh(out / "skills", root / "claude" / "commands")
@@ -1021,7 +1075,7 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = (),
         not force
         and claude_fresh
         and _read_json(out / "mcp-config.json") == config
-        and _read_json(out / STAMP) == current
+        and _same_inputs(_read_json(out / STAMP), current)
         and _target_doctrine_fresh(out, current)
     ):
         return None
@@ -1114,14 +1168,20 @@ def render(
     return renderers[target](name, force=force, overlays=overlays, **options)
 
 
+def _rendered_keys(record: str) -> set[str]:
+    root = rendered_root()
+    swarm = root.glob(f"{homes.HOMES}/*/{homes.CURRENT}{homes.MANAGED}/{record}")
+    return {path.parents[1].name for path in root.glob(f"*/{record}")} | {path.parents[2].name for path in swarm}
+
+
 def rendered_profiles(target: str) -> list[str]:
     if target == "claude":
         return sorted(home.parent.name for home in rendered_root().glob("*/claude"))
     if target == "codex":
-        homes = {config.parent.parent.name for config in rendered_root().glob("*/codex/config.toml")}
         legacy = operator_codex_home().glob("*.config.toml")
-        return sorted(homes | {p.name.removesuffix(".config.toml") for p in legacy if _codex_stamp(p)})
-    return sorted(config.parent.parent.name for config in rendered_root().glob(f"*/{target}/mcp-config.json"))
+        named = {p.name.removesuffix(".config.toml") for p in legacy if _codex_stamp(p)}
+        return sorted(_rendered_keys("codex/config.toml") | named)
+    return sorted(_rendered_keys(f"{target}/mcp-config.json"))
 
 
 def _retired() -> Callable[[str], bool]:
@@ -1134,27 +1194,70 @@ def _retired() -> Callable[[str], bool]:
     return shipped.retired(roots, linked)
 
 
+def _uncommitted(root: Path | None) -> bool:
+    """Whether a bundle checkout holds a change no commit names that a home could be built from: a changed tracked
+    file that is no document, or a new file in a layer folder. A folder git cannot read counts as one."""
+    from hooks.lifecycle.reinstall import non_runtime
+
+    if root is None:
+        return False
+    listed = subprocess.run(
+        ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all"], capture_output=True, text=True
+    )
+    return bool(listed.returncode) or any(
+        line[3:].startswith(LAYERS) if line.startswith("??") else not non_runtime(line[3:])
+        for line in listed.stdout.splitlines()
+    )
+
+
+def _held_seats(target: str, key: str) -> list[str]:
+    root = rendered_root()
+    held = [(seat, homes.current(root, seat)) for seat in homes.seats(root, key)]
+    return [seat for seat, home in held if home is not None and (home / target).is_dir()] or [key]
+
+
+def _codex_options(seat: str) -> tuple[bool, bool]:
+    """Whether the launch of a Codex home isolated it and pushed to it, read from the home, so a renewal keeps both."""
+    home = homes.current(rendered_root(), seat)
+    kept = (_read_json(home / "codex" / STAMP) if home is not None else None) or {}
+    return bool(kept.get("isolate")), bool(kept.get("push"))
+
+
 def rerender(target: str, skip: Sequence[str] = ()) -> list[str]:
+    """Build again every rendered home whose inputs changed and name the seats built, each home as the launch of its
+    seat made it; with an uncommitted bundle change every home is built, since no stamp names it."""
     _i = cast("ModuleType", _install_module())
     done: list[str] = []
     gone = _retired()
-    for key in rendered_profiles(target):
-        if key in skip:
-            continue
-        name, overlays = split_key(key)
-        if any(map(gone, (name, *overlays))):
-            if homes.retire(rendered_root(), key):
-                print(f"{_i._GREEN}[OK]{_i._RESET} Retired the {key} profile home: its profile is no longer shipped")
-            else:
-                print(f"{_i._DIM}[--] Profile home {key} kept as it was: in use or not compiled{_i._RESET}")
-            continue
-        try:
-            render(target, name, force=True, overlays=overlays)
-        except ValueError as exc:
-            print(f"{_i._DIM}[--] Profile home {key} kept as it was: {exc}{_i._RESET}")
-            continue
-        print(f"{_i._GREEN}[OK]{_i._RESET} Re-rendered the {key} profile home")
-        done.append(key)
+    try:
+        force = any(map(_uncommitted, (_bundle(), _shared(), _user())))
+    except ValueError:
+        force = True
+    with brain_server.install_answers():
+        for key in rendered_profiles(target):
+            name, overlays = split_key(key)
+            if key not in skip and any(map(gone, (name, *overlays))):
+                if homes.retire(rendered_root(), key):
+                    print(
+                        f"{_i._GREEN}[OK]{_i._RESET} Retired the {key} profile home: its profile is no longer shipped"
+                    )
+                else:
+                    print(f"{_i._DIM}[--] Profile home {key} kept as it was: in use or not compiled{_i._RESET}")
+                continue
+            for seat in _held_seats(target, key):
+                if seat in skip:
+                    continue
+                isolate, push = _codex_options(seat)
+                try:
+                    with _as_seated(seat):
+                        built = render(target, name, force=force, overlays=overlays, isolate=isolate, push=push)
+                except ValueError as exc:
+                    print(f"{_i._DIM}[--] Profile home {seat} kept as it was: {exc}{_i._RESET}")
+                    continue
+                if built is None:
+                    continue
+                print(f"{_i._GREEN}[OK]{_i._RESET} Re-rendered the {seat} profile home")
+                done.append(seat)
     return done
 
 

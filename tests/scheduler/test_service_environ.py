@@ -61,8 +61,9 @@ def _given(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, environ: dict[str, s
     """The variables a caller with these gives the service, which leaves the caller's own as they are."""
     found: list[dict[str, str]] = []
 
-    def spawn(_command: list[str], **kwargs: dict[str, str]) -> None:
+    def spawn(_command: list[str], **kwargs: dict[str, str]) -> SimpleNamespace:
         found.append(kwargs["env"])
+        return SimpleNamespace(pid=os.getpid())
 
     monkeypatch.setattr(service.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(service, "installed", lambda: True)

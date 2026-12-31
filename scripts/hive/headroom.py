@@ -25,7 +25,6 @@ MISSING = "headroom=missing"
 # cgroup v2 mounts the pod's own limits here; on a bare host the root cgroup carries no memory.max or cpu.max.
 CGROUP = Path("/sys/fs/cgroup")
 MIB = 1024 * 1024
-WINDOWS = Path("/mnt/c")
 CPU_REQUEST_ENV = "HIVE_CPU_REQUEST_MILLICPU"
 POD_FIGURES = ("pod_total_mb", "pod_available_mb", "pod_cpus", "pod_load", "pod_cpu_request")
 
@@ -124,7 +123,7 @@ def _smoothed(usage: dict[str, Any], now_ms: int, previous: dict[str, Any] | Non
 def _free_gb(root: Path) -> int:
     while not root.is_dir():
         root = root.parent
-    return min(shutil.disk_usage(target).free for target in (root, WINDOWS) if target.is_dir()) // 2**30
+    return shutil.disk_usage(root).free // 2**30
 
 
 def _reservation() -> dict[str, float]:

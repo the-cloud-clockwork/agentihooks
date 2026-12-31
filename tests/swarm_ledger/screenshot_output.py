@@ -1,6 +1,11 @@
 import os
 from pathlib import Path
 
+import pytest
 
-def directory() -> Path:
-    return Path(os.environ.get("CI_RESULTS") or "test-results")
+from tests.pass_record import SOURCE
+
+
+def directory(config: pytest.Config) -> Path:
+    configured = config.stash.get(SOURCE, "") or os.environ.get("CI_RESULTS")
+    return Path(configured or "test-results")

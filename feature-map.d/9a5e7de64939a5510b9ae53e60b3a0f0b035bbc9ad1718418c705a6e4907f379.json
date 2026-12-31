@@ -1,0 +1,16 @@
+{
+  "id": "owned-script-jobs",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-owned-process-collector",
+  "behaviour": "A detached start of a script is recorded with a time limit or its waiting caller as owner, a job drops the records of ended jobs of its kind, and the launch inventory refuses a detached start without a record.",
+  "seam": "scripts.owned_launches.job and waited, and scripts.process_launch_inventory.check",
+  "tests": [
+    "tests/lifecycle/test_owned_jobs.py::test_a_job_is_recorded_before_it_starts_with_a_time_limit_as_its_owner",
+    "tests/lifecycle/test_owned_jobs.py::test_a_job_drops_the_records_of_ended_jobs_and_keeps_every_other",
+    "tests/lifecycle/test_owned_jobs.py::test_a_job_whose_starter_returns_no_process_keeps_an_unclaimed_ticket",
+    "tests/lifecycle/test_owned_jobs.py::test_a_waited_start_is_owned_by_its_caller_and_leaves_no_record_once_reaped",
+    "tests/lifecycle/test_owned_jobs.py::test_a_waited_start_its_caller_left_running_keeps_its_record",
+    "tests/lifecycle/test_owned_jobs.py::test_a_detached_start_without_a_record_fails_the_inventory",
+    "tests/lifecycle/test_owned_jobs.py::test_a_start_covered_elsewhere_names_how_and_still_exists"
+  ]
+}

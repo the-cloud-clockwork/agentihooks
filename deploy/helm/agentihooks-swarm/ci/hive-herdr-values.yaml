@@ -1,0 +1,32 @@
+hiveOnly: true
+nats:
+  enabled: false
+hub:
+  bus:
+    url: nats://proof-records.hive-proof.svc:4222
+workers:
+  replicas: 1
+  members: 1
+  maxAgents: 1
+  credentialSecret:
+    name: worker-member
+    key: credential
+  ssh:
+    enabled: true
+  herdr:
+    enabled: true
+    hiveCode: hive-p7q9
+    serverSecret:
+      name: herdr-server
+    clientSecret:
+      name: herdr-client
+    service:
+      type: ClusterIP
+      loadBalancerSourceRanges: [192.0.2.0/24]
+    store:
+      secretName: proof-store
+      key: url
+      namespace: hive-proof
+      podLabels:
+        app: proof-records
+      port: 4222

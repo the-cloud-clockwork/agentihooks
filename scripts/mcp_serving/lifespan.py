@@ -25,8 +25,10 @@ from hooks.context import profile_chain
 from hooks.doctrine import gate, loader
 from hooks.doctrine.layers import Layer
 from hooks.doctrine.schema import Doctrine, Section
-from hooks.mcp._library import LIBRARY, Document, Home, etag, file_stamp, named_homes
+from hooks.mcp import _peer
+from hooks.mcp._library import LIBRARY, Document, Home, etag, file_stamp, named_homes, read_skills
 from hooks.mcp._session import caller_value
+from hooks.proc import start_time
 from scripts.profiles import doctrine as store
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
 from scripts.targets._common import install_module
@@ -34,6 +36,7 @@ from scripts.targets._common import install_module
 logger = logging.getLogger(__name__)
 STATES: WeakKeyDictionary[FastMCP[Any], Changes] = WeakKeyDictionary()
 SESSIONS_KEPT = 1024
+GREETINGS = frozenset({"initialize", "server/discover"})
 _MEMBERSHIP_RECHECK_SECONDS = 2.0
 NOTIFICATIONS = (mt.ResourceListChangedNotification, mt.PromptListChangedNotification, mt.ToolListChangedNotification)
 
@@ -50,6 +53,14 @@ class ChainState(Protocol):
     linked_profiles: Callable[[dict[str, Any]], dict[str, Path]]
 
 
+async def calling_client() -> str:
+    """Who sends the current request, the same for each request of one client though the server keeps no session."""
+    pid = await asyncio.to_thread(_peer.caller_pid)
+    if pid:
+        return f"process:{pid}:{start_time(pid)}"
+    return "names:" + "\n".join(caller_value(name) for name in ("AGENTIHOOKS_AGENT_NAME", *store.HOMES, "PWD"))
+
+
 class Changes(Middleware):
     def __init__(self) -> None:
         self.dirty: dict[Path, int] = {}
@@ -62,24 +73,35 @@ class Changes(Middleware):
         for home in homes:
             self.dirty[home] = self.dirty.get(home, 0) + 1
 
+    def _known(self, client: str, first: dict[Path, int]) -> dict[Path, int]:
+        """What the client was told of, first when it is new; the clients asked for longest ago are forgotten."""
+        seen = self.seen.setdefault(client, first)
+        self.seen.move_to_end(client)
+        while len(self.seen) > SESSIONS_KEPT:
+            self.seen.popitem(last=False)
+        return seen
+
+    def heard(self, client: str, homes: frozenset[Path]) -> None:
+        """Note that a client was told of these homes as they stand now, on the stream it listens to."""
+        self._known(client, {}).update({home: self.dirty.get(home, 0) for home in homes})
+
     async def on_request(
         self,
         context: MiddlewareContext[mt.Request[Any, Any]],
         call_next: CallNext[mt.Request[Any, Any], Any],
     ) -> Any:
         ctx = context.fastmcp_context
-        if ctx is not None and ctx.request_context is not None:
-            identity = caller_value("AGENTIHOOKS_AGENT_NAME") if ctx.session.protocol_version >= "2026-07-28" else ""
-            session = f"caller:{identity}" if identity else ctx.session_id
-            seen = self.seen.setdefault(session, {})
-            pending = {home: self.dirty.get(home, 0) for home in named_homes()}
-            if any(generation > seen.get(home, 0) for home, generation in pending.items()):
+        greeting = context.method in GREETINGS
+        homes = named_homes()
+        changed = any(self.dirty.get(home, 0) for home in homes)
+        if ctx is not None and (greeting or (changed and ctx.request_context is not None)):
+            client = await calling_client()
+            current = {home: self.dirty.get(home, 0) for home in homes}
+            seen = self._known(client, dict(current) if greeting else {})
+            if not greeting and any(generation > seen.get(home, 0) for home, generation in current.items()):
+                seen.update(current)
                 for notification in NOTIFICATIONS:
                     await ctx.send_notification(notification())
-                seen.update(pending)
-            self.seen.move_to_end(session)
-            while len(self.seen) > SESSIONS_KEPT:
-                self.seen.popitem(last=False)
         return await call_next(context)
 
 
@@ -153,7 +175,14 @@ def _source_documents(
         group = identifier.partition("#")[0]
         old = documents.get(identifier)
         roles = section.roles if section.roles is not None else old.roles if old else ()
-        documents[identifier] = store.Doc(identifier, group, section.title or store.describe(text), text, roles=roles)
+        documents[identifier] = store.Doc(
+            identifier,
+            group,
+            section.title or store.describe(text),
+            text,
+            skill=old.skill if old else None,
+            roles=roles,
+        )
         sections[identifier] = section
     return documents, sections, {name: list(ids) for name, ids in catalogue.aliases.items()}
 
@@ -222,6 +251,15 @@ def source_home(home: Home) -> Home:
     return replace(
         home,
         documents=documents,
+        skills=dict(
+            read_skills(
+                {
+                    doc.skill.name: doc.skill
+                    for doc in docs.values()
+                    if doc.skill is not None and doc.skill.name in home.skills
+                }
+            )
+        ),
         instructions=index.instructions or home.instructions,
         assets=assets,
         watched=watched,
@@ -239,8 +277,12 @@ def _inputs(change: Change, file: str) -> bool:
         parts[-1] in ("doctrine.yaml", ".claude")
         or "manifestos" in parts
         or "templates" in parts
+        or "rules" in parts
         or "skills" in parts
-        or any(parts[position : position + 2] == (".claude", "skills") for position in range(len(parts) - 1))
+        or any(
+            parts[position] == ".claude" and parts[position + 1] in ("skills", "rules")
+            for position in range(len(parts) - 1)
+        )
     )
 
 
@@ -251,8 +293,8 @@ def _belongs(file: str, layer: Path) -> bool:
     parts = path.relative_to(layer).parts
     return bool(parts) and (
         parts == ("doctrine.yaml",)
-        or parts[0] in ("manifestos", "templates", "skills")
-        or parts[:2] == (".claude", "skills")
+        or parts[0] in ("manifestos", "templates", "skills", "rules")
+        or (len(parts) > 1 and parts[0] == ".claude" and parts[1] in ("skills", "rules"))
         or parts == (".claude",)
     )
 
@@ -263,9 +305,40 @@ def _memberships() -> dict[Path, tuple[Path, ...]]:
 
 def _watch_paths(members: dict[Path, tuple[Path, ...]]) -> tuple[Path, ...]:
     layers = tuple(dict.fromkeys((*source_layers(), *(root for roots in members.values() for root in roots))))
-    return tuple(
-        layer for layer in layers if not any(layer != parent and layer.is_relative_to(parent) for parent in layers)
+    paths = tuple(
+        dict.fromkeys(
+            path
+            for layer in layers
+            for name in (
+                "doctrine.yaml",
+                "manifestos",
+                "templates",
+                "skills",
+                "rules",
+                ".claude/skills",
+                ".claude/rules",
+            )
+            if (path := layer / name).exists()
+        )
     )
+    return tuple(path for path in paths if not any(path != parent and path.is_relative_to(parent) for parent in paths))
+
+
+async def _source_changes(roots: tuple[Path, ...]) -> AsyncGenerator[set[tuple[Change, str]]]:
+    if roots:
+        async for batch in awatch(
+            *roots,
+            watch_filter=_inputs,
+            debounce=100,
+            poll_delay_ms=5000,
+            rust_timeout=2000,
+            yield_on_timeout=True,
+        ):
+            yield batch
+    else:
+        while True:
+            await scheduled_wait(_MEMBERSHIP_RECHECK_SECONDS)
+            yield set()
 
 
 async def _watch_sources(mcp: FastMCP[Any]) -> None:
@@ -277,31 +350,32 @@ async def _watch_sources(mcp: FastMCP[Any]) -> None:
             await asyncio.to_thread(loader.load, _layers())
             members = _memberships()
             roots = _watch_paths(members)
-            if not roots:
-                await scheduled_wait(0.2)
-                continue
             checked = time.monotonic()
-            async for batch in awatch(
-                *roots, watch_filter=_inputs, debounce=100, rust_timeout=200, yield_on_timeout=True
-            ):
+            async for batch in _source_changes(roots):
                 state.watching.set()
+                if not batch and time.monotonic() - checked < _MEMBERSHIP_RECHECK_SECONDS:
+                    continue
+                current = _memberships()
+                current_roots = _watch_paths(current)
+                batch |= {(Change.modified, str(path)) for path in set(roots) ^ set(current_roots)}
                 if batch:
-                    members = _memberships()
                     affected = frozenset(
                         home
-                        for home, layers in members.items()
-                        if any(_belongs(file, layer) for _, file in batch for layer in layers)
+                        for home in members.keys() | current.keys()
+                        if any(
+                            _belongs(file, layer)
+                            for _, file in batch
+                            for layer in (*members.get(home, ()), *current.get(home, ()))
+                        )
                     )
-                    await asyncio.to_thread(LIBRARY.refresh)
+                    changed = await asyncio.to_thread(LIBRARY.refresh, affected)
                     invalidate(mcp)
-                    await tell_changed(mcp, affected)
-                elif time.monotonic() - checked < _MEMBERSHIP_RECHECK_SECONDS:
-                    continue
+                    if changed:
+                        await tell_changed(mcp, changed)
                 checked = time.monotonic()
-                current = _memberships()
-                if _watch_paths(current) != roots:
-                    break
                 members = current
+                if current_roots != roots:
+                    break
         except Exception:
             logger.exception("the reload of the source layers failed")
             await scheduled_wait(1)

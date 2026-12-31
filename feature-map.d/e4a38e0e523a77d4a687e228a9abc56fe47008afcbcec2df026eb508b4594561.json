@@ -1,0 +1,40 @@
+{
+  "id": "quick-silent-member-replaced",
+  "origin": "operator",
+  "operator_words": "EVERY CREW MEMBER THAT IS NOT RESPONSIVE FOR LONGER THAN 1H IS REPLACED IN PLACE ON ITS PANE WITH ITS HANDOFF FOR THE NEXT AGENT",
+  "ordered_at": "2026-12-31",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-session-root-cron",
+  "behaviour": "One hour without a response is measured by code for each crew member of a quick swarm, never by the feeling of the master. Every hook event of a member's session is kept as its sign of life, and a tool call that began stands as open until it returns. A member is unresponsive when something waits for it, a room message it has not read, a nudge that never reached it or a turn that never ended, and it gave no sign of life for over an hour since. The five minute check of the quick tick replaces such a member in place: it keeps the pane, ends the agent, writes a valid handoff from the seat's plan when the member left none since its launch, starts the successor from it and tells the master. It happens once: the successor has an hour of its own. When the successor does not start, the master is told so with the reason and the command that starts it, the seat keeps a stamp, and each later five minute check starts the successor once the seat's pane is a bare shell, also while herdr still lists the ended agent there, until it started or the same failure came twice in a row. A member nothing waits for is idle however long it is quiet, and one the operator types to, one inside a tool call of a working agent, one herdr cannot read and one that never gave a sign of life are never replaced. Each firing of the Session Root Cron is followed by what code measured of every crew member.",
+  "seam": "scripts.quick.silence.keep, measure, handoff, replace, owed, finish and lines; hooks.context.quick_swarm.life through the prompt, tool and stop hooks; scripts.quick.tick.checks, observed as its rows and the forced relaunch; scripts.quick.root_cron.following",
+  "semgrep_rule": "feature-silent-member-replaced",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.silent_member"
+  ],
+  "tests": [
+    "tests/quick/test_silence.py::test_every_hook_event_is_a_sign_of_life_and_a_tool_call_stands_open_until_it_returns",
+    "tests/quick/test_silence.py::test_a_member_nothing_waits_for_is_idle_however_long_it_is_quiet",
+    "tests/quick/test_silence.py::test_a_member_that_never_gave_a_sign_of_life_is_never_called_unresponsive",
+    "tests/quick/test_silence.py::test_a_member_is_unresponsive_one_hour_after_a_room_message_it_never_read",
+    "tests/quick/test_silence.py::test_a_sign_of_life_after_the_message_starts_the_hour_again",
+    "tests/quick/test_silence.py::test_a_nudge_that_was_never_answered_and_a_turn_that_never_ended_wait_too",
+    "tests/quick/test_silence.py::test_a_member_inside_a_tool_call_or_one_the_operator_talks_to_is_never_unresponsive",
+    "tests/quick/test_silence.py::test_a_pane_herdr_cannot_read_or_one_at_a_bare_shell_is_never_called_unresponsive",
+    "tests/quick/test_silence.py::test_the_crew_is_every_ready_agent_seat_but_the_master",
+    "tests/quick/test_silence.py::test_code_writes_a_valid_handoff_for_a_silent_member_and_keeps_one_it_wrote_itself",
+    "tests/quick/test_silence.py::test_a_silent_member_is_replaced_in_place_once_and_the_master_is_told",
+    "tests/quick/test_silence.py::test_a_busy_member_and_one_the_operator_talks_to_are_not_replaced",
+    "tests/quick/test_silence.py::test_the_five_minute_check_replaces_the_silent_member_through_the_forced_relaunch",
+    "tests/quick/test_silence.py::test_a_start_that_raises_owes_the_successor_and_counts_towards_the_end_of_the_tries",
+    "tests/quick/test_silence.py::test_a_replacement_whose_successor_did_not_start_says_so_with_the_command_and_owes_it",
+    "tests/quick/test_silence.py::test_the_five_minute_check_starts_the_successor_a_failed_replacement_owes",
+    "tests/quick/test_silence.py::test_the_check_starts_no_owed_successor_for_a_seat_that_failed_twice_the_same_way",
+    "tests/quick/test_silence.py::test_only_a_pending_crew_seat_with_the_stamp_owes_a_successor",
+    "tests/quick/test_silence.py::test_each_firing_is_followed_by_what_code_measured_of_the_crew",
+    "tests/quick/test_silence.py::test_the_hooks_keep_the_signs_of_life_of_a_quick_member_and_of_nobody_else",
+    "tests/quick/test_silence.py::test_the_registered_check_passes_on_this_build",
+    "tests/quick/test_silence.py::test_the_check_fails_once_the_hour_or_the_protection_of_a_busy_member_is_lost",
+    "tests/quick/test_silence.py::test_a_failure_while_the_time_or_the_sign_of_life_is_kept_is_logged_and_never_reaches_the_hook"
+  ]
+}

@@ -1653,7 +1653,7 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
         install_target=install_target,
     )
     install_global(global_args)
-    _rerender_profile_homes(install_target)
+    init_profiles.render_homes(args, _rerender_profile_homes, install_target)
 
     from scripts import deps_preflight
 
@@ -1739,7 +1739,7 @@ def _update_bashrc_block() -> None:
         f"  set +a\n"
         f"{_AGENTIENV_MULTILINE}"
         f"  if (( _c > 0 )); then\n"
-        f'    echo "[agentienv] loaded $_c env file(s)"\n'
+        f'    echo "[agentienv] loaded $_c env file(s)" >&2\n'
         f"  fi\n"
         f"}}\n"
         f"agentienv\n"
@@ -2346,11 +2346,11 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     _ensure_mcp_daemon(_mcp_transport)
 
     # --- 11. Seed ~/.agentihooks/.env from .env.example (first run only) ---
-    print()
     runtime_env.seed(_seed_user_env_file, _ENV_FILE_DST, rendered)
+    from hooks.lifecycle.ledger_servers import reconcile_install
 
+    reconcile_install(rendered)
     _register_target_global(persisted_profile, settings_profile=settings_profile_name, target=install_target)
-
     # --- 12b. Target-specific ledger reconcile + snapshot ---
     adapter.post_install_reconcile(profile_chain, persisted_profile)
 
@@ -5273,7 +5273,7 @@ examples:
     chan_p.add_argument("-t", "--ttl", default=None, help="TTL: 5m, 30m, 1h, 8h, 24h, or seconds")
 
     # --- Brain subcommand ---
-    brain_p = sub.add_parser("brain", help="Manage the brain adapter (knowledge injection)")
+    brain_p = sub.add_parser("brain", help="Show or refresh the brain connector")
     brain_p.add_argument("action", choices=["status", "refresh"], help="Brain action")
 
     # --- Enforcement subcommand ---

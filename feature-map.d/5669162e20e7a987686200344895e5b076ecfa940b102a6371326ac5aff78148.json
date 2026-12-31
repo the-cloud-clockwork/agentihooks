@@ -1,0 +1,15 @@
+{
+  "id": "brain-connector-reads-the-feed",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t6-2",
+  "behaviour": "The installed brain connector, run by this host, tells a session the feed of its folder with the highest priority first and again only once it changed, reads the feed of an address before the folder, and warns in its status of a brain that is off, has no token, has no folder or does not answer.",
+  "seam": "hooks.connectors.host.ask and status with the installed brain connector",
+  "tests": [
+    "tests/connectors/test_installed_brain.py::test_a_start_tells_the_folder_with_the_highest_priority_first",
+    "tests/connectors/test_installed_brain.py::test_an_empty_folder_is_no_fault_and_a_missing_one_is",
+    "tests/connectors/test_installed_brain.py::test_a_refresh_tells_the_feed_again_only_once_it_changed",
+    "tests/connectors/test_installed_brain.py::test_an_address_wins_over_the_folder_and_every_part_of_its_feed_counts",
+    "tests/connectors/test_installed_brain.py::test_the_status_warns_of_a_brain_that_reaches_no_session",
+    "tests/connectors/test_installed_brain.py::test_an_address_that_does_not_answer_is_named"
+  ]
+}

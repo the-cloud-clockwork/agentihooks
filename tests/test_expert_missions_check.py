@@ -56,9 +56,9 @@ def test_each_running_lineage_whose_mission_is_saved_passes_and_is_listed(capsys
     store.redis.hdel(store.key("old", "expert-missions"), DIGEST)
     assert check.main(store) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"doctor lineage expert-1 runs at xhigh with its mission saved as mission:doctor/{DIGEST}",
-        f"rig lineage expert-1 runs at xhigh with its mission saved as mission:rig/{DIGEST}",
-        f"rig lineage expert-3 runs at xhigh with its mission saved as mission:rig/{DIGEST}",
+        f"doctor lineage expert-1 runs at high with its mission saved as mission:doctor/{DIGEST}",
+        f"rig lineage expert-1 runs at high with its mission saved as mission:rig/{DIGEST}",
+        f"rig lineage expert-3 runs at high with its mission saved as mission:rig/{DIGEST}",
     ]
 
 
@@ -79,7 +79,7 @@ def test_a_running_lineage_whose_saved_mission_is_gone_or_changed_fails_by_name(
     assert capsys.readouterr().out.splitlines() == [
         "FAIL: rig lineage expert-1: the saved mission of lineage expert-1 is missing or does not match "
         f"mission:rig/{DIGEST}",
-        "rig lineage expert-2 runs at xhigh with its mission saved as "
+        "rig lineage expert-2 runs at high with its mission saved as "
         f"mission:rig/{hashlib.sha256(later.encode()).hexdigest()}",
     ]
 
@@ -96,5 +96,5 @@ def test_with_no_store_given_the_check_reads_the_swarm_store(
     monkeypatch.setattr(swarm_store, "RedisStore", lambda redis: found if redis is client else None)
     assert check.main() == 0
     assert capsys.readouterr().out == (
-        f"rig lineage expert-1 runs at xhigh with its mission saved as mission:rig/{DIGEST}\n"
+        f"rig lineage expert-1 runs at high with its mission saved as mission:rig/{DIGEST}\n"
     )

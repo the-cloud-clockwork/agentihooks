@@ -220,14 +220,15 @@ def test_a_call_the_machines_own_verdict_lets_through_opens_no_store(rig: Simple
 
 
 @pytest.mark.feature("intent-ruling-every-machine")
-def test_an_unanswered_check_is_not_shared_and_a_shared_verdict_lapses(rig: SimpleNamespace) -> None:
+def test_an_unanswered_check_is_shared_and_its_verdict_lapses(rig: SimpleNamespace) -> None:
     rig.unruled = {"verdict": "unchecked", "reason": "no answer"}
     assert rig.trace(HIVE) == "unchecked"
-    assert [*rig.client.scan_iter(match="*plan-verdict*")] == []
-    assert rig.trace(HIVE, SCOPE, at=NOW + 10) == "pass"
     [key] = rig.client.scan_iter(match="*plan-verdict*")
+    assert json.loads(rig.client.get(key))["verdict"] == "unchecked"
     assert key.endswith(f"swarm:{SLUG}:plan-verdict:{TASK}")
     assert 0 < rig.client.ttl(key) <= 30 * 24 * 3600
+    assert rig.trace(HIVE, SCOPE, at=NOW + 10) == "pass"
+    assert json.loads(rig.client.get(key))["verdict"] == "pass"
 
 
 @pytest.mark.feature("intent-ruling-every-machine")
@@ -235,3 +236,48 @@ def test_a_caller_that_names_its_home_keeps_to_it(rig: SimpleNamespace, tmp_path
     doc = {**DOC, "tasks": [{"id": TASK, "title": "t1", "description": "Close it.", "comments": []}]}
     assert intent.plan_check(SLUG, doc, TASK, TRACED, "enforce", NOW, home=tmp_path / "own") == REFUSED
     assert rig.opened == 0
+
+
+@pytest.mark.feature("intent-ruling-every-machine")
+@pytest.mark.parametrize("ruling", [SCOPE, COVERED])
+def test_an_unanswered_rejudge_replaces_the_refusal_on_every_machine(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, ruling: dict[str, Any]
+) -> None:
+    assert [rig.trace(WORKSTATION), rig.trace(HIVE)] == ["fail", "fail"]
+    monkeypatch.setattr(intent, "judged", lambda state: {"verdict": "unchecked", "reason": "no answer"})
+    assert rig.trace(HIVE, ruling, at=NOW + 10) == "unchecked"
+    [key] = rig.client.scan_iter(match="*plan-verdict*")
+    assert json.loads(rig.client.get(key))["verdict"] == "unchecked"
+    for where in (HIVE, WORKSTATION):
+        assert rig.done(where)
+        record = Verdicts(SLUG, "intent").read(TASK)
+        assert record is not None and record["verdict"] == "unchecked"
+        assert rig.trace(where, ruling, at=NOW + 20) == "unchecked"
+
+
+@pytest.mark.feature("intent-ruling-every-machine")
+def test_a_fresh_answered_refusal_on_the_ruling_still_reaches_every_machine(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert [rig.trace(WORKSTATION), rig.trace(HIVE)] == ["fail", "fail"]
+    monkeypatch.setattr(intent, "judged", lambda state: {**REFUSED, "reason": "fresh refusal"})
+    assert rig.trace(HIVE, SCOPE, at=NOW + 10) == "fail"
+    assert [rig.done(WORKSTATION), rig.done(HIVE)] == [False, False]
+    for where in (WORKSTATION, HIVE):
+        rig.acting = where
+        record = Verdicts(SLUG, "intent").read(TASK)
+        assert record is not None and record["reason"] == "fresh refusal"
+
+
+@pytest.mark.feature("intent-ruling-every-machine")
+def test_a_fresh_refusal_replaces_unchecked_on_every_machine(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert [rig.trace(WORKSTATION), rig.trace(HIVE)] == ["fail", "fail"]
+    monkeypatch.setattr(intent, "judged", lambda state: {"verdict": "unchecked", "reason": "no answer"})
+    assert rig.trace(HIVE, SCOPE, at=NOW + 10) == "unchecked"
+    assert [rig.done(WORKSTATION), rig.done(HIVE)] == [True, True]
+    monkeypatch.setattr(intent, "judged", lambda state: {**REFUSED, "reason": "fresh refusal"})
+    amended = {**SCOPE, "at": NOW + 30}
+    assert rig.trace(HIVE, amended, at=NOW + 40) == "fail"
+    assert [rig.done(WORKSTATION), rig.done(HIVE)] == [False, False]

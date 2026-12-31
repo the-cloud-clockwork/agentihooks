@@ -148,7 +148,8 @@ def test_the_serena_router_starts_from_the_command(command: Path, monkeypatch: p
 def test_the_inbox_channel_and_the_browser_proxy_run_from_the_command(command: Path) -> None:
     config = json.loads(channel.launch_args()[0].removeprefix("--mcp-config="))
     assert config["mcpServers"]["inbox"]["command"] == str(command)
-    assert browser.spec()["command"] == str(command)
+    assert browser.server_python() == str(command)
+    assert str(command.with_name("agentihooks")) not in browser.spec()["args"]
 
 
 @pytest.mark.feature("mcp-server-python")

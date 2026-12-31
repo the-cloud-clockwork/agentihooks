@@ -24,6 +24,7 @@ from hooks.connectors.settings import Setting, settings
 KIND = "connector"
 KEPT, KEPT_S = "connectors", 7 * 24 * 3600
 REST_S = 300
+STOP_S = 60
 CUT = "\n[cut to the size its profile allows]"
 Text = tuple[str, str]
 
@@ -36,6 +37,16 @@ class Caller:
     session: str
     cwd: str
     target: str
+
+
+@dataclass(frozen=True)
+class HttpRequest:
+    method: str
+    path: str
+    params: Mapping[str, Any] | None = None
+    body: Mapping[str, Any] | None = None
+    extra_headers: Mapping[str, str] | None = None
+    surface_http_errors: bool = False
 
 
 @dataclass
@@ -69,6 +80,67 @@ def _loaded(name: str) -> Connector | None:
 def loads(name: str) -> bool:
     """Whether the connector can run; one that cannot leaves the older path of its text in place."""
     return _loaded(name) is not None
+
+
+def _brain(name: str = "agentibrain") -> Connector | None:
+    return _loaded(name) if name in discovery.installed() else None
+
+
+def _brain_off() -> dict[str, Any]:
+    from hooks import config
+
+    return {**config.NO_BRAIN, "BRAIN_WRITER_OUTBOX": str(Path(config.AGENTIHOOKS_HOME) / "brain-outbox")}
+
+
+def connector_settings(name: str = "agentibrain") -> dict[str, Any]:
+    """The brain's settings from its connector; every one stands for a brain that is off where none can tell them."""
+    connector = _brain(name)
+    read = getattr(connector, "settings", None)
+    if not callable(read):
+        return _brain_off()
+    result = attempt(cast(Callable[[], object], read))
+    if not isinstance(result.answer, Mapping):
+        return _brain_off()
+    return {**_brain_off(), **cast(Mapping[str, Any], result.answer)}
+
+
+def reload_settings(force: bool = False) -> dict[str, Any]:
+    from hooks import config
+
+    changed = config.reload_environment(force=force)
+    connector = _brain()
+    reload = getattr(connector, "reload_settings", None)
+    if callable(reload):
+        result = attempt(lambda: reload(force=force))
+        if isinstance(result.answer, Mapping):
+            changed = changed or bool(cast(Mapping[str, Any], result.answer).get("reloaded"))
+    values = connector_settings()
+    return {
+        "brain_enabled": values.get("BRAIN_ENABLED", False),
+        "brain_url": values.get("BRAIN_URL", ""),
+        "brain_source_type": values.get("BRAIN_SOURCE_TYPE", "none"),
+        "brain_source_path": values.get("BRAIN_SOURCE_PATH", ""),
+        "brain_writer_enabled": values.get("BRAIN_WRITER_ENABLED", False),
+        "reloaded": changed,
+    }
+
+
+def connector_request(asked: HttpRequest) -> dict[str, Any] | None:
+    connector = _brain()
+    request = getattr(connector, "request", None)
+    if not callable(request):
+        return None
+    result = attempt(
+        lambda: request(
+            asked.method,
+            asked.path,
+            params=asked.params,
+            body=asked.body,
+            extra_headers=asked.extra_headers,
+            surface_http_errors=asked.surface_http_errors,
+        )
+    )
+    return dict(cast(Mapping[str, Any], result.answer)) if isinstance(result.answer, Mapping) else None
 
 
 def _ask(name: str, connector: Connector, caller: Caller, method: str, prompt: str = "") -> tuple[object, str]:
@@ -220,6 +292,40 @@ def compact(caller: Caller) -> None:
 
 def forget(caller: Caller) -> None:
     state_file.drop(KEPT, caller.session)
+
+
+def _ending(name: str, named: Mapping[str, Setting]) -> Callable[[Event], object] | None:
+    """What this connector does with the end of a turn. The brain's package offers nothing for it, so the marker writer
+    of agentihooks stands in, once for a home that names the brain twice."""
+    from hooks.connectors import brain
+
+    connector = _loaded(name)
+    if connector is None:
+        return None
+    offered = cast(Callable[[Event], object] | None, getattr(connector, contract.STOP, None))
+    if offered is None and name == discovery.spelled(brain.NAME, named):
+        return brain.ending()
+    return offered
+
+
+def end_turn(name: str, home: Path | None, event: Event) -> None:
+    """The job of one connector at the end of a turn, in an interpreter of its own."""
+    step = _ending(name, settings(home))
+    if step is not None:
+        step(event)
+
+
+def stop(caller: Caller, transcript: str, message: str) -> None:
+    """Hand the end of a turn to each connector of the home that takes it. Each gets a detached job, because reading a
+    conversation and sending it can take far longer than a hook may."""
+    from hooks._async import fork_and_call
+
+    named = settings(caller.home)
+    event = Event(contract.STOP, caller.session, caller.cwd, caller.target, transcript=transcript, message=message)
+    for name in named:
+        if _ending(name, named) is not None:
+            job = f"connector-stop-{name}"
+            fork_and_call(end_turn, name, caller.home, event, timeout_sec=STOP_S, task_name=job)
 
 
 def status(caller: Caller, name: str) -> dict[str, Any]:

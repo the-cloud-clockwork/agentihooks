@@ -540,7 +540,6 @@ def test_codex_cap_uses_the_final_master_bytes(
 @pytest.mark.parametrize(
     ("key", "refusal"),
     [
-        ("disclosure:\n  begin: [shared/security]\n", "profile dc-base: disclosure key begin is unknown"),
         ("disclosure:\n  start: shared/security\n", "profile dc-base: disclosure.start must be a list of names"),
         ("disclosure: null\n", "profile dc-base: disclosure must be a mapping"),
         ("disclosure:\n  skills: false\n", "profile dc-base: disclosure.skills must be a list of names"),

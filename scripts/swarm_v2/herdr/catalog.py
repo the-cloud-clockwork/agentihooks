@@ -4,6 +4,7 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from scripts.hive.machine import check_entry_label
 from scripts.swarm_v2.herdr.endpoints import EndpointRefused
 
 LIST = ("herdr", "machine", "list", "--json")
@@ -61,6 +62,7 @@ class Catalog:
         return parse(self._do(list(LIST), "catalog_unreadable", "herdr machine list failed").stdout)
 
     def add(self, label: str, target: str, session: str) -> str:
+        check_entry_label(label)
         command = ["herdr", "machine", "add", "--label", label, "--remote-session", session, target]
         done = self._do(command, "machine_refused", f"herdr could not save {label}")
         found = SAVED.search(f"{done.stdout}\n{done.stderr}")
@@ -69,6 +71,7 @@ class Catalog:
         return found.group(1)
 
     def rename(self, profile_id: str, label: str) -> None:
+        check_entry_label(label)
         command = ["herdr", "machine", "rename", profile_id, "--label", label]
         self._do(command, "rename_refused", f"herdr could not rename {profile_id}")
 

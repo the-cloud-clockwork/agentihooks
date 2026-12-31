@@ -2,7 +2,7 @@
 
 import re
 
-from scripts.quick import paths, recipe, room
+from scripts.quick import paths, recipe, room, root_cron
 from scripts.quick.layout import MASTER
 from scripts.quick.member import Member
 from scripts.quick.registry import Seat
@@ -13,6 +13,12 @@ SEND = 'agentihooks quick send {to} "<text>"'
 BRIEF = (
     "Run `agentihooks seat brief` before your first command: it prints your seat's culture, handoff, latest recap "
     "whole, then the newest notes from its seat folder within a byte budget, and names the command that reads the notes it left out."
+)
+ROOT_CRON = (
+    f"Set your {root_cron.NAME} now, among your first five actions as master, and check that it is set at every start: "
+    f"{root_cron.CALL} With a harness that has no session cron run `{root_cron.DURABLE}` instead. Add what this quick "
+    'swarm must be reminded of with `agentihooks quick root-cron add "<reminder>"`: the reminders stay in the quick '
+    "folder, so your successor sets the same cron and receives them."
 )
 HANDOFF = (
     "Near your context limit write your Handoff v2 to {handoff}, put any lesson for the seat in {learned}, "
@@ -65,6 +71,7 @@ def _master(found: Member) -> str:
         BRIEF,
         "Load the quick-swarm-master skill right after your seat brief: it covers how this quick swarm is built, "
         "how a seat launches and registers, how messages travel, and how to troubleshoot or force a handoff.",
+        ROOT_CRON,
         "Take work from whatever source the operator names, tickets, issues or pull requests, with the tools you have.",
         "Your engineers, the only agents you contact:",
         *(_engineer_line(found, seat) for seat in engineers),

@@ -10,7 +10,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from scripts import codex_router, profile_telemetry, select_profile
+from scripts import codex_router, owned_exec, profile_telemetry, select_profile
 from scripts.codex_session import supervisor
 from scripts.codex_session.binding import BindingError
 from scripts.profiles import binding
@@ -197,11 +197,17 @@ def main(
     pump = None
     try:
         supervisor.watch_children(spec.environ, record)
+        pump_argv, pump_env = owned_exec.command(
+            [sys.executable, "-P", "-m", "scripts.inbox.codex", spec.slug, record.execution_id],
+            kind="codex-inbox",
+            env=spec.environ,
+            stdio=False,
+        )
         pump = subprocess.Popen(
             # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
-            [sys.executable, "-P", "-m", "scripts.inbox.codex", spec.slug, record.execution_id],
+            list(pump_argv),
             cwd=spec.cwd,
-            env=spec.environ,
+            env=pump_env,
         )
         while pump.poll() is None:
             try:

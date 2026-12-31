@@ -46,11 +46,13 @@ class DoctrineIndex(TypedDict):
 
 
 def home_profile(home: Path) -> str | None:
-    from scripts.profiles.homes import HOMES
+    """The seat a rendered home serves: its profile, or for the home of a swarm launch the swarm seat of it."""
+    from scripts.profiles.homes import HOMES, MANAGED, bound
 
-    parts = home.resolve().parts
+    resolved = home.resolve()
+    parts = resolved.parts
     if HOMES in parts[:-1]:
-        return parts[parts.index(HOMES) + 1]
+        return parts[parts.index(HOMES) + 1] + (MANAGED if bound(resolved.parent) else "")
     return None
 
 
@@ -59,12 +61,13 @@ def profile_home(home: Path) -> str:
 
 
 def current_home(home: Path) -> Path:
-    from scripts.profiles.homes import CURRENT
+    from scripts.profiles.homes import newest
 
     resolved = home.resolve()
-    if home_profile(resolved) is None:
+    seat = home_profile(resolved)
+    if seat is None:
         return home
-    latest = resolved.parent.parent / CURRENT / resolved.name
+    latest = newest(resolved.parents[3], seat) / resolved.name
     return latest if latest.is_dir() else home
 
 
@@ -116,7 +119,9 @@ def doctrine_index(home: Path) -> DoctrineIndex | None:
 def kept_indexes(home: Path) -> list[DoctrineIndex]:
     """The index of the newest home of this home's profile and of each older one still kept for its sessions."""
     latest = current_home(home)
-    older = sorted(latest.resolve().parent.parent.glob("*/claude")) if home_profile(latest) else []
+    seat = home_profile(latest)
+    kept = sorted(latest.resolve().parent.parent.glob("*/claude")) if seat else []
+    older = [path for path in kept if home_profile(path) == seat]
     homes = dict.fromkeys(path.resolve() for path in (latest, *older))
     return [index for path in homes if (index := doctrine_index(path)) is not None]
 

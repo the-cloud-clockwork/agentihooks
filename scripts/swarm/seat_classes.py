@@ -35,6 +35,7 @@ SLAVE_FOLLOWS = "{key} cannot be set: a slave runs on the login of its master, w
 NO_ROOM = "no stored claude ai login has quota left for this seat"
 NO_HIVE = "no hive its class may run on offers this seat a claude ai login with quota left"
 HUB_LOGIN = "master-login"
+LOGIN_ROUTES = (HUB_LOGIN, "interactive")
 
 
 @dataclass(frozen=True)
@@ -90,6 +91,21 @@ def _resolved(rows: Mapping[str, Mapping[str, str]], name: str, base: str) -> Se
 def starts_on_slot(held: Settings) -> bool:
     """Whether a class other than the master's starts on a login slot."""
     return slotted(held.login) and held.name != MASTER
+
+
+def class_on_login(store: Any, slug: str, agent: Any) -> bool:
+    """Whether a running seat of a class other than the master's and the slave's sits on a stored claude ai login: a hub
+    ordered it there, or it started there itself, which the bare login of a class on the pool looks like, so only then
+    its settings are read."""
+    if agent.lane in naming.MASTER_KINDS or agent.harness != "claude" or agent.route_kind not in LOGIN_ROUTES:
+        return False
+    return agent.route_kind == HUB_LOGIN or slotted(settings(store.config(slug), agent.lane, agent.profile).login)
+
+
+def on_login(store: Any, slug: str, agent: Any) -> bool:
+    """Whether a running seat sits on a stored claude ai login, as a master and a slave always do."""
+    seated = agent.lane in naming.MASTER_KINDS or naming.master_lane(agent.name)
+    return seated or class_on_login(store, slug, agent)
 
 
 def tied(held: Settings) -> str:

@@ -186,6 +186,31 @@ def records(monkeypatch: pytest.MonkeyPatch) -> Records:
     return Records(monkeypatch)
 
 
+@pytest.fixture(autouse=True)
+def shared_records(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from scripts.events import memory
+    from scripts.events.config import BusConfig
+    from scripts.routing import login_clock_state as state
+
+    shared = memory.open_bus(BusConfig(backend="memory")).state("clock")
+    monkeypatch.setattr(state.swarm_store, "connect", lambda environ=None: SimpleNamespace(redis=None, slugs=list))
+    monkeypatch.setattr(state.hive_state, "records", lambda redis, identity: shared)
+
+
+@pytest.mark.feature("login-machine-chosen")
+def test_an_unattended_renewal_waits_for_the_one_of_another_machine(
+    slot: Path, native: Native, records: Records, capfd: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.routing import login_clock_state as state
+
+    with state.alone():
+        _unchanged_by(slot, records, capfd, "another machine")
+    assert native.calls() == []
+    assert _renew() == 0
+
+
 def _environ() -> dict[str, str]:
     return {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], f"{login.TOKEN_PREFIX}{ACCOUNT}": "pool-token"}
 

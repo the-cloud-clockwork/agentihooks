@@ -653,6 +653,16 @@ def _standing(root: Path, base: str, merge_base: str, branch: str, own: set[str]
     return {step for step, held in stands.items() if held}
 
 
+def launch_inventory_step(root: Path) -> list[tuple[str, list[str]]]:
+    if not (root / "scripts" / "process_launch_inventory.py").is_file():
+        return []
+    if not hold_expiry.live(_redis(), "launch_inventory_step"):
+        return []
+    return [
+        ("process launch inventory", [sys.executable, "-m", "scripts.process_launch_inventory", "--root", str(root)])
+    ]
+
+
 def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = False) -> list[tuple[str, list[str]]]:
     merge_base = _git(root, "merge-base", base, "HEAD")
     python = sys.executable
@@ -662,6 +672,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     if standing:
         print(f"ci_prepush: left out, green since the last check: {', '.join(sorted(standing))}")
     steps = _lint_steps(root)
+    steps.extend(launch_inventory_step(root))
     steps.extend(_feature_step(root, base))
     if SIZE_STEP not in standing:
         steps.extend(_size_step(root, merge_base, grade, own))

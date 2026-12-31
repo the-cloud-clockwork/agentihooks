@@ -40,7 +40,12 @@ def _beats(bus: Bus, key: str) -> dict[str, object] | None:
 
 
 @pytest.mark.feature("hive-pod-identity")
-def test_a_beat_renews_the_hive_and_its_own_pod(bus: Bus) -> None:
+@pytest.mark.parametrize("switch", [None, "true"])
+def test_a_beat_renews_the_hive_and_its_own_pod(bus: Bus, monkeypatch: pytest.MonkeyPatch, switch: str | None) -> None:
+    if switch is None:
+        monkeypatch.delenv(pod_identity.SETTING)
+    else:
+        monkeypatch.setenv(pod_identity.SETTING, switch)
     presence.beat(bus, "hive-a", 1_000)
     presence.beat(bus, "hive-a", 2_000)
 
@@ -50,7 +55,7 @@ def test_a_beat_renews_the_hive_and_its_own_pod(bus: Bus) -> None:
 
 @pytest.mark.feature("hive-pod-identity")
 def test_a_beat_with_the_switch_off_writes_only_the_hive_as_before(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv(pod_identity.SETTING)
+    monkeypatch.setenv(pod_identity.SETTING, "false")
 
     presence.beat(bus, "hive-a", 1_000)
 

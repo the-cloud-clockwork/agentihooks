@@ -7,6 +7,7 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from scripts import owned_launches
 from scripts.ledger_knowledge import cli, embedders, service
 from scripts.ledger_knowledge.index import HASH
 
@@ -19,14 +20,16 @@ def lock_path(slug: str, environ: Mapping[str, str]) -> Path:
 def spawn(lock: int, slug: str, log: Path, environ: Mapping[str, str]) -> None:
     """Launch the refresh process, handing it the held lock."""
     with log.open("ab") as errors:
-        subprocess.Popen(
-            [sys.executable, "-m", "scripts.ledger_knowledge.warm_job", str(lock), slug],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=errors,
-            start_new_session=True,
-            pass_fds=(lock,),
-            env=dict(environ),
+        owned_launches.job(
+            lambda: subprocess.Popen(
+                [sys.executable, "-m", "scripts.ledger_knowledge.warm_job", str(lock), slug],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=errors,
+                start_new_session=True,
+                pass_fds=(lock,),
+                env=dict(environ),
+            )
         )
 
 

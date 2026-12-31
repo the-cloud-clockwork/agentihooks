@@ -204,6 +204,10 @@ agentihooks swarm init --adopt --no-start
 agentihooks swarm init --adopt
 ```
 
+Adoption of a local ledger applies to standalone installations. A machine configured with
+`AGENTIHOOKS_HOSTED_LEDGER_URL` uses that hosted page and starts no local ledger services; an outage does not
+activate port 8765. Installation retires its obsolete ledger containers while preserving all data and volumes.
+
 `--adopt` records the current ledger folder (`LEDGER_DIR`, default `~/development-ledger`), the user and group ids, the home directory, this agentihooks checkout and the ledger port 8765 (`SWARM_PORT`) in the stack `.env`:
 
 ```bash

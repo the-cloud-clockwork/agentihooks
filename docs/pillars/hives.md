@@ -88,7 +88,9 @@ agentihooks hive install          # user service that runs agentihooks hive run
   running, it reads the git revision of the checkout it loaded its code from;
   when that revision moved, as after a `dev` pull, it prints
   `the hive <pid> restarts on the new code: the checkout moved from <old> to <new>` and exits, so the service starts it
-  again on the new code. Working agent servers and their viewers keep running while the daemon and its helper threads end. A revision it cannot
+  again on the new code. Where the machine has the unit file, it first runs `hive install` on the new code, for sixty
+  seconds at most, so the service starts on the unit that code writes; a failure prints
+  `hive unit not renewed: <reason>` and the restart goes on, and a launch that began meanwhile holds the restart. Working agent servers and their viewers keep running while the daemon and its helper threads end. A revision it cannot
   read, as in an image with no git checkout, keeps it running. A revision it could not read at start and reads later
   restarts it once, since the code it loaded is then unknown. The hive keeps every resume order process it starts, so
   a resume in flight finishes on the old code before the restart. A lane spoke counts as launching from the offer it
@@ -546,7 +548,7 @@ member. When the host's `.env` names `AGENTIHOOKS_BUS_URL` itself, the member sa
 that gets an `openbao:` reference needs its own OpenBao address and token to read it.
 
 A hive sends its pod name in `member` from `hive refresh` and `hive join` only when `AGENTIHOOKS_HIVE_POD_IDENTITY` is
-on. It is off by default. The name is the pod's host name, the one its heartbeats carry. The endpoint ignores it: every
+on, which is the package default when the setting is absent. The name is the pod's host name, the one its heartbeats carry. The endpoint ignores it: every
 pod of a hive gets a login of the one member, a new login ends none of the earlier ones, and `hive revoke` ends them all.
 
 | Limit | Value | Effect |
@@ -1431,6 +1433,7 @@ A reading holds:
 | `cpus`, `load5` | CPU count and the five minute load average from `/proc/loadavg`. |
 | `cpu_ticks`, `used_cpus` | The node's busy and total CPU ticks from `/proc/stat`, and the CPUs used since the previous reading; `used_cpus` needs a previous reading, so the first reading after a start carries only the ticks. A lane spoke of a hive with a pod CPU limit judges the CPUs used over the trailing minute instead, see below. |
 | `available_mb`, `total_mb` | Available and total memory from `/proc/meminfo`. |
+| `disk_free_gb`, `disk_floor_gb` | Free space on the worktree filesystem and the `WT_MIN_FREE_GB` floor. Only the Linux worktree disk is measured, including on WSL. |
 | `pod_total_mb`, `pod_available_mb` | The cgroup v2 `memory.max` limit and that limit minus current use less inactive file pages, only when the limit is set. |
 | `pod_cpus`, `pod_cpu_usec`, `pod_load` | The cgroup v2 `cpu.max` quota and usage; `pod_load` needs a previous reading under 30 seconds old, so the pod CPU limit does not apply to the first reading after a start or a gap. |
 | `agents` | The agent processes running on the machine, counted per harness, such as `{"claude": 6, "codex": 3}`. |
@@ -3198,7 +3201,7 @@ first boot, or says in one sentence that it left none.
 
 #### A hive of two pods
 
-`AGENTIHOOKS_HIVE_POD_IDENTITY`, off by default, lets the hub, the controller and the hives tell the pods of one hive
+`AGENTIHOOKS_HIVE_POD_IDENTITY`, on by default, lets the hub, the controller and the hives tell the pods of one hive
 apart. A pod goes by its host name. With the switch on:
 
 - every ask, launch acknowledgement and `execution.started` of a hive names its pod, and the agent record keeps it;
@@ -6499,8 +6502,8 @@ above. 2 renders:
 - Half of the hive's CPU and memory requests and limits per pod. `ephemeral-storage` stays per pod, and `maxAgents`
   stays the hive's.
 
-Both pods join the hive with one credential, so turn `AGENTIHOOKS_HIVE_POD_IDENTITY` on for the hub, the controller and
-the hive before a hive gets its second pod. The hive endpoint needs no setting: it honours a pod name in any request.
+Both pods join the hive with one credential. The hub, the controller and the hive enable pod identity by default;
+set `AGENTIHOOKS_HIVE_POD_IDENTITY=false` explicitly to retain whole hive behavior. The hive endpoint needs no setting: it honours a pod name in any request.
 
 Per pod sizes, by the values of two hives:
 

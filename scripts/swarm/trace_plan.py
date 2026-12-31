@@ -495,7 +495,7 @@ def run(
         raise
     record, block, named = load(folder), False, recon.named(folder)
     changed = record.get("plan_hash") != plan_hash(pieces, state) or record.get("authorizations", []) != _ids(state)
-    if changed or record.get("recon", "") != _digest(named):
+    if changed or record.get("recon", "") != _digest(named) or record.get("verdict") == UNCHECKED:
         record = trace(pieces, state, record, now_ms, named)
         _log(record, who, mode, home)
         save(folder, record)
@@ -509,13 +509,15 @@ def block_note(record):
     return f"Blocked by the plan trace after {record['failures']} failed plans: {' and '.join(record['reasons'])}"
 
 
-def report(task_id, record, block):
+def report(task_id: str, record: dict[str, Any], block: bool) -> dict[str, Any]:
     if block:
         step = "stop now; the plan failed twice and the task is blocked"
     elif record["verdict"] == FAIL:
         step = f"revise plan.md and run trace-plan again: {' and '.join(record['reasons'])}"
     elif record["verdict"] == UNCHECKED:
-        step = f"{NO_ANSWER}; edits are allowed and counted, run trace-plan again later"
+        step = (
+            f"{NO_ANSWER}; unchecked is no verdict; edits are allowed and counted, run trace-plan again before landing"
+        )
     else:
         step = "edit only inside the kept pieces' areas; each cut piece is a ledger follow up"
     return {

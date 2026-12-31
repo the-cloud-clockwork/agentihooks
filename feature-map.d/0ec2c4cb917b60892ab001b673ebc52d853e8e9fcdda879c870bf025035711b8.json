@@ -1,0 +1,13 @@
+{
+  "id": "brain-route-remembered-at-start",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t6-2",
+  "behaviour": "Every start of a session or a sub agent keeps the brain route it got, whether the brain is on or off and whether its home names a connector, and a route that cannot be kept, or a receipt that is no receipt, costs no start.",
+  "seam": "hooks.connectors.lifecycle.start",
+  "tests": [
+    "tests/test_brain_routes.py::test_every_start_remembers_the_route_whatever_the_brain_says",
+    "tests/test_brain_routes.py::test_a_route_that_cannot_be_kept_costs_no_start",
+    "tests/test_brain_routes.py::test_a_receipt_of_another_shape_costs_no_start",
+    "tests/test_brain_routes.py::test_a_stored_receipt_of_another_shape_is_treated_as_fresh"
+  ]
+}

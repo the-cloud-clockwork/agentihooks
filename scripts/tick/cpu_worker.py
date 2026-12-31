@@ -35,6 +35,7 @@ ENTRYPOINT = (
     "sys.path[:] = json.loads(sys.argv[2]); "
     "from multiprocessing.connection import Connection; "
     "from scripts.tick.cpu_worker import serve; "
+    "sys.argv[0] = 'tick-worker'; "
     "serve(Connection(int(sys.argv[1])), frozenset(sys.argv[3:]))"
 )
 

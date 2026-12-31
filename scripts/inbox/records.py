@@ -7,6 +7,7 @@ is what WATCH, MULTI and EXEC are on Redis.
 
 import asyncio
 import json
+import logging
 import math
 import re
 import secrets
@@ -15,7 +16,7 @@ import zlib
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from itertools import batched
 from typing import Any, Protocol
 
@@ -421,27 +422,65 @@ class Records:
     async def _answer(self, subjects: list[str], **start: int) -> tuple[dict[str, nats_batch.Last], int, int]:
         nc, held = self._bus._nc, dict[str, nats_batch.Last]()
         answers = await nc.subscribe(nc.new_inbox())
+        began, requested_at = time.monotonic(), datetime.now(UTC).isoformat()
+        published_at, last_reply_at = None, None
+        sent, received, status = 0, 0, None
+        phase, outcome = "publish", "returned"
         try:
             most = FEW_BYTES if isinstance(subjects, Few) else ANSWER_BYTES
             asked = json.dumps({"multi_last": subjects, "max_bytes": most, **start}).encode()
             direct = f"{self._api}.DIRECT.GET.{self._stream}"
             nats_payload.validate(nc, direct, asked)
             await nc.publish(direct, asked, reply=answers.subject)
-            sent = 0
+            published_at = datetime.now(UTC).isoformat()
             while True:
+                phase = "reply"
                 with record_waits.part("answer_reply"):
                     message = await answers.next_msg(timeout=COMMIT_S)
+                received += 1
+                last_reply_at = datetime.now(UTC).isoformat()
+                phase = "check"
                 headers: dict[str, str] = message.headers or {}
                 status = headers.get("Status")
                 if status not in (None, END_OF_BATCH):
+                    phase, outcome = "status", "status"
                     return held, -1, 0
                 if int(headers[BEFORE]) != sent:
                     raise BusTimeout
                 if status:
+                    phase = "complete"
                     return held, int(headers.get(UP_TO, -1)), int(headers[LEFT])
                 sent = int(headers[SEQUENCE])
                 held[headers[SUBJECT]] = nats_batch.Last(message.data or b"", headers, sent)
+        except (Exception, asyncio.CancelledError) as error:
+            outcome = type(error).__name__
+            raise
         finally:
+            with suppress(Exception):
+                wall_ms = (time.monotonic() - began) * 1000
+                if status != "404" and (outcome != "returned" or wall_ms > 1000):
+                    report = {
+                        "stream": self._stream,
+                        "reply": answers.subject,
+                        "subjects": len(subjects),
+                        "requested_at": requested_at,
+                        "published_at": published_at,
+                        "last_reply_at": last_reply_at,
+                        "finished_at": datetime.now(UTC).isoformat(),
+                        "wall_ms": wall_ms,
+                        "replies": received,
+                        "last_sequence": sent,
+                        "last_status": status,
+                        "phase": phase,
+                        "outcome": outcome,
+                    }
+                    logger = logging.getLogger(__name__)
+                    if logger.hasHandlers():
+                        logger.warning("record-listing-answer %s", json.dumps(report, separators=(",", ":")))
+                    else:
+                        from hooks.common import log
+
+                        log("record-listing-answer", report)
             await answers.unsubscribe()
 
     def under(self, *parts: str) -> dict[str, Record]:

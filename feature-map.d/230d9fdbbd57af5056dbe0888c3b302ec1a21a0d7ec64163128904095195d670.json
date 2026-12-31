@@ -1,0 +1,10 @@
+{
+  "id": "owned-outgoing-connection",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-owned-process-collector",
+  "behaviour": "For a kind that serves nobody only a connection on a port somebody listens on counts as a client, so a leftover on its own outgoing call can be collected. Such a kind found listening is uncertain and kept, and a server keeps every connection as a client.",
+  "seam": "hooks.lifecycle.owned_clients.tcp_clients over recorded process connections",
+  "tests": [
+    "tests/lifecycle/test_owned_services.py::test_only_a_connection_on_a_listened_port_is_a_client_of_a_kind_that_serves_nobody"
+  ]
+}

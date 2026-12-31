@@ -621,13 +621,14 @@ def _free_revoked(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, a
 def _free_refused_login(
     slug: str, store: Any, ledger: Any, runtime: Any, rows: dict[str, dict[str, Any]], agent: AgentRecord, now_ms: int
 ) -> list[str]:
-    """End a master or slave on a refused master login with a runtime handoff, so its seat starts on the next login. A
+    """End a seat on a refused claude ai login with a runtime handoff, so its seat starts on the next login. A
     master that still answers the operator stays while he talks to it, and its slave with it, since a slave starts on
-    the login of its master."""
+    the login of its master. A seat of another class goes on with its task and gets its claim back."""
     found = tick.revoked_seats.refused_login(store, slug, agent, now_ms)
     if found is None:
         return []
-    lead = agent if agent.lane == tick.MASTER else tick.revoked_seats.refused_master(store, slug, agent, now_ms)
+    slave = agent.lane == SLAVE
+    lead = tick.revoked_seats.refused_master(store, slug, agent, now_ms) if slave else agent
     if lead and operator_grace.keeps(store, slug, lead, True, now_ms):
         return [f"holding {agent.name} in its seat, {lead.name} stays: {operator_grace.TALKING}"]
     text, said = tick.revoked_seats.seated_handoff(slug, agent, found), f"master login slot {found['slot']} was refused"
@@ -639,7 +640,11 @@ def _free_refused_login(
     if not tick.retire_watch.retire_unless_gone(store, runtime, agent, homes, now_ms):
         return [f"could not retire {agent.name}, {said}, retrying next tick"]
     tick.transfers.record(store, slug, agent, tick.revoked_seats.REFUSED, text, now_ms)
-    return [f"retired {agent.name}: {said}" + tick._drop(slug, store, ledger, rows, agent)]
+    dropped = tick._drop(slug, store, ledger, rows, agent, refund=not slave)
+    return [
+        f"retired {agent.name}: {said}"
+        + (dropped if slave else tick._stop_hive(slug, store, agent, "refused", dropped))
+    ]
 
 
 def _watch_agent(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, agent: Any, now_ms: Any) -> list[str]:
@@ -921,8 +926,12 @@ def _session_models_step(tick: Any, get: Get) -> Any:
     return tick.skip_refused(_session_models, get("slug"), get("store"))
 
 
-def _transfers(tick: Any, get: Get) -> Any:
-    return tick.skip_refused(tick.transfers.observe, get("store"), get("slug"), get("runtime").live_names())
+def _transfers(tick: Any, get: Get) -> list[str]:
+    actions: list[str] = (
+        tick.skip_refused(tick.transfers.observe, get("store"), get("slug"), get("runtime").live_names()) or []
+    )
+    actions.extend(tick.skip_refused(tick.transfers.prune, get("store"), get("slug"), tick.transfers.now_ms()) or [])
+    return actions
 
 
 LISTED = budgets.OBSERVED

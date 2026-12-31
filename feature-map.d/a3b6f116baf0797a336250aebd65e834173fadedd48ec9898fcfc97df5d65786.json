@@ -1,0 +1,13 @@
+{
+  "id": "owned-detached-starts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-owned-process-collector",
+  "behaviour": "The timer sweep, the hourly install, voice playback, the agent count helper, the container log reader and the scheduler runner are recorded with their owner before they run, and a start whose record fails still starts and says so.",
+  "seam": "scripts.owned_launches.recorded around each start",
+  "tests": [
+    "tests/lifecycle/test_owned_retirement.py::test_a_detached_start_is_recorded_with_its_owner_before_it_runs",
+    "tests/lifecycle/test_owned_retirement.py::test_the_log_reader_is_recorded_while_it_reads_and_not_after",
+    "tests/lifecycle/test_owned_retirement.py::test_a_scheduler_runner_is_owned_by_its_supervisor_and_leaves_no_record_when_it_ends",
+    "tests/lifecycle/test_owned_retirement.py::test_a_start_needs_exactly_one_owner_and_still_starts"
+  ]
+}

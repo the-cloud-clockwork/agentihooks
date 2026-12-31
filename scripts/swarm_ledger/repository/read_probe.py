@@ -1,7 +1,10 @@
 """What the reads of a ledger store hold open while they assemble their rows, for the live check of those reads."""
 
 import sqlite3
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, cast
 from unittest.mock import patch
 
@@ -55,3 +58,26 @@ def commit_first(folder: Path) -> bool:
             repository.current(SLUG).state["tasks"],
         )
     return read == (TASKS, TITLED, {SLUG: TITLED}, TASKS) and held == [False] * 4
+
+
+def prompt_shared(probe: Callable[[Path, Callable[[str, dict[str, Any]], None]], bool]) -> bool:
+    reads: list[object] = []
+    repository_module = cast(Any, sqlite)
+    read_only = repository_module.read_only
+
+    @contextmanager
+    def counted(directory: object) -> Generator[Any]:
+        reads.append(directory)
+        with read_only(directory) as connection:
+            yield connection
+
+    with TemporaryDirectory() as temporary:
+        folder = Path(temporary)
+        repository = repository_module.SQLiteLedgerRepository(folder / sqlite.DATABASE)
+
+        def write(slug: str, document: dict[str, Any]) -> None:
+            repository.import_document(slug, document, replace=True)
+
+        with patch.object(sqlite, "read_only", counted):
+            passed = probe(folder, write)
+    return passed and len(reads) == 2

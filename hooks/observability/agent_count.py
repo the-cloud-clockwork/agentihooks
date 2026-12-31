@@ -20,6 +20,7 @@ from hooks.context import agent_class, broadcast
 from hooks.observability import otel, presence
 from hooks.observability.signals import safe_name
 from hooks.proc import folder
+from scripts import owned_launches
 
 RUNNING = "agentihooks.agent.running"
 PASS_S = 10
@@ -156,15 +157,20 @@ def ensure() -> None:
             if not broadcast.running_agents():
                 return
             lock_path().write_text(str(time.time()))
-            subprocess.Popen(
-                COMMAND,
-                cwd=str(lock_path().parent),
-                env={**{name: value for name, value in os.environ.items() if name in KEPT}, "PYTHONPATH": str(ROOT)},
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-                pass_fds=(lock.fileno(),),
+            kept = {name: value for name, value in os.environ.items() if name in KEPT}
+            owned_launches.recorded(
+                "hook-helper",
+                lambda: subprocess.Popen(
+                    COMMAND,
+                    cwd=str(lock_path().parent),
+                    env={**kept, "PYTHONPATH": str(ROOT)},
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                    pass_fds=(lock.fileno(),),
+                ),
+                lock_path().parent,
             )
     except FAILURES as error:
         log("running agents helper not started", {"error": str(error)})

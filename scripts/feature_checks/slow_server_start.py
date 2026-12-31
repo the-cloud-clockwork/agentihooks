@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts import tool_deps
+from scripts import owned_launches, tool_deps
 
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 60
@@ -70,6 +70,7 @@ def waited() -> bool:
         own = {
             "AGENTIHOOKS_HOME": str(Path(folder) / "state"),
             "AGENTIHOOKS_MCP_SUPERVISOR": "pidfile",
+            "AGENTIHOOKS_OWNED_REGISTRY_HOME": str(owned_launches.state_home().resolve()),
             "HOME": folder,
             "MCP_HOST": HOST,
             "MCP_PORT": str(_free_port()),

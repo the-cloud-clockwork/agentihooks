@@ -1,0 +1,13 @@
+{
+  "id": "inbox-cold-first-wake",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-passes-hive-mail",
+  "behaviour": "A short sender waits for its first inbox wake when a cold bus takes 350 milliseconds to open. Concurrent senders share the opening and each publishes before returning, for seat and direct mail alike. Repeated publication keeps the original event identity. A hanging open stays bounded and leaves durable mail for the existing fallback.",
+  "seam": "scripts.inbox.bus.SeatPublisher.publish",
+  "tests": [
+    "tests/inbox/test_seat_publish.py::test_a_cold_publisher_sends_each_first_wake_before_the_sender_returns",
+    "tests/inbox/test_seat_publish.py::test_a_hanging_connect_holds_no_publish_and_is_attempted_once",
+    "tests/inbox/test_seat_publish.py::test_a_hanging_open_runs_on_a_daemon_thread_and_frees_the_sender",
+    "tests/inbox/test_seat_publish.py::test_a_failed_publish_keeps_the_redis_send_and_says_so"
+  ]
+}

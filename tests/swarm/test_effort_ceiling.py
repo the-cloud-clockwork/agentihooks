@@ -48,16 +48,17 @@ def test_every_launch_step_holds_max_at_xhigh_or_under_in_every_lane(
 ) -> None:
     environ = {"AGENTIHOOKS_SWARM_LANE": lane, effort_range.VARIABLE: "low:max"}
     asked = ["--effort", "max"]
+    expected = "high" if lane == "expert" else "xhigh"
     picked = expert_launch.pin(lane, ModelPick("fable", "max", source="handoff"), "claude", "max")
     assert runtime._model_args("claude", picked.__dict__, {}, ("low", "max")) == [
         *("--model", "fable"),
-        *("--effort", "xhigh"),
+        *("--effort", expected),
     ]
-    assert effort_range.launch_args("claude", asked, environ) == ["--effort", "xhigh"]
-    assert init_agent.model_effort("claude", asked, environ)[1] == "xhigh"
-    assert select_profile._effort("claude", "max", lane) == "xhigh"
+    assert effort_range.launch_args("claude", asked, environ) == ["--effort", expected]
+    assert init_agent.model_effort("claude", asked, environ)[1] == expected
+    assert select_profile._effort("claude", "max", lane) == expected
     monkeypatch.setattr(binding, "process", lambda: (1, "claude", {"AGENTIHOOKS_RUN_MODEL": "fable"}, "a1"))
-    assert binding.continuation(asked, "claude", environ)[-2:] == ["--effort", "xhigh"]
+    assert binding.continuation(asked, "claude", environ)[-2:] == ["--effort", expected]
 
 
 @pytest.mark.feature("expert-kind-and-launch-pin")
@@ -67,11 +68,12 @@ def test_every_launch_step_keeps_the_effort_an_expert_launch_names(
 ) -> None:
     environ = {"AGENTIHOOKS_SWARM_LANE": "expert", effort_range.VARIABLE: "xhigh:xhigh"}
     asked = ["--effort", effort]
-    assert effort_range.launch_args("claude", asked, environ) == asked
-    assert init_agent.model_effort("claude", asked, environ)[1] == effort
-    assert select_profile._effort("claude", effort, "expert") == effort
+    expected = ["--effort", "high"]
+    assert effort_range.launch_args("claude", asked, environ) == expected
+    assert init_agent.model_effort("claude", asked, environ)[1] == "high"
+    assert select_profile._effort("claude", effort, "expert") == "high"
     monkeypatch.setattr(binding, "process", lambda: (1, "claude", {"AGENTIHOOKS_RUN_MODEL": "fable"}, "a1"))
-    assert binding.continuation(asked, "claude", environ) == ["--model", "fable", *asked]
+    assert binding.continuation(asked, "claude", environ) == ["--model", "fable", *expected]
     assert capsys.readouterr().err == ""
 
 
@@ -82,8 +84,8 @@ def test_an_expert_launch_takes_max_only_from_its_own_effort_flag_on_claude() ->
         effort_range.VARIABLE: "xhigh:xhigh",
         "AGENTIHOOKS_CLAUDE_EFFORT": "max",
     }
-    assert effort_range.launch_args("claude", [], environ) == ["--effort", "xhigh"]
-    assert init_agent.model_effort("claude", [], environ)[1] == "xhigh"
+    assert effort_range.launch_args("claude", [], environ) == ["--effort", "high"]
+    assert init_agent.model_effort("claude", [], environ)[1] == "high"
     codex = ["-c", 'model_reasoning_effort="max"']
     assert init_agent.model_effort("codex", codex, environ)[1] == "xhigh"
     assert select_profile._effort("codex", "max", "expert") == "xhigh"

@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable, Generator
 from pathlib import Path
 
+from scripts import owned_launches
 from scripts.platform_compat import fcntl, reentrant_file_lock
 
 STATE_FILES = frozenset(
@@ -132,13 +133,15 @@ def _start_daemon(state_dir: Path, daemon: dict[str, str] | None) -> None:
     code = "import json, sys; from pathlib import Path; from scripts import reinstall_snapshot as s; "
     code += "s.start_daemon(Path(sys.argv[1]), json.loads(sys.argv[2]))"
     try:
-        subprocess.Popen(
-            [sys.executable, "-c", code, str(state_dir), json.dumps(daemon)],
-            cwd=daemon["cwd"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
+        owned_launches.job(
+            lambda: subprocess.Popen(
+                [sys.executable, "-c", code, str(state_dir), json.dumps(daemon)],
+                cwd=daemon["cwd"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
         )
     except Exception as exc:
         _log(state_dir, {"daemon_start_failed": str(exc)})

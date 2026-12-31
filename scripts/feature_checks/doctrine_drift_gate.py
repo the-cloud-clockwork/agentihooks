@@ -14,13 +14,16 @@ HELD = "shared/security"
 GONE = "shared/gone"
 
 
-def _checked(folder: Path, section: str) -> tuple[int, list[str]]:
-    """The exit code of the command and the sections it faults, once the sidecar of ``folder`` describes ``section``."""
+def _checked(folder: Path, section: str, *, document: bool = False) -> tuple[int, list[str]]:
     bundle, state = folder / "bundle", folder / "state"
     (bundle / ".claude").mkdir(parents=True, exist_ok=True)
     state.mkdir(exist_ok=True)
     (bundle / ".claude" / "CLAUDE.md").write_text("## Security\n\nThe floor.\n")
-    (bundle / "doctrine.yaml").write_text(f"version: 1\nsections:\n  {section}: {{digest: The floor holds.}}\n")
+    (bundle / "ci.md").write_text("## 1. First\n\nOne.\n\n## 2. Second\n\nTwo.\n")
+    extra = f"  {section}: {{}}\n" if document else f"  ci.2: {{}}\n  {section}: {{digest: The floor holds.}}\n"
+    (bundle / "doctrine.yaml").write_text(
+        "version: 1\ndocuments:\n  ci: {path: ci.md}\nsections:\n  ci.1: {}\n" + extra
+    )
     done = subprocess.run(
         [sys.executable, "-m", "scripts.entry", "doctrine", "check", "--bundle", str(bundle), "--json"],
         cwd=ROOT,
@@ -34,6 +37,11 @@ def _checked(folder: Path, section: str) -> tuple[int, list[str]]:
 
 
 def read() -> bool:
-    """Whether the clean folder passes with no fault and the planted fault is the only one that fails it."""
     with TemporaryDirectory() as folder:
-        return _checked(Path(folder), HELD) == (0, []) and _checked(Path(folder), GONE) == (1, [GONE])
+        root = Path(folder)
+        return (
+            _checked(root, HELD) == (0, [])
+            and _checked(root, GONE) == (1, [GONE])
+            and _checked(root, "ci.2", document=True) == (0, [])
+            and _checked(root, "ci.1", document=True) == (1, ["ci.2"])
+        )

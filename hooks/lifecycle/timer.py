@@ -7,12 +7,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hooks.compat import real_home
+from scripts import owned_launches
 
 if TYPE_CHECKING:
     from scripts.events.bus import StateStore
 
 UNIT = "agentihooks-gc"
 CRON = "0 * * * *"
+SWEEP_SECONDS = 3600
 LIVE = ("ready", "active", "pending")
 
 
@@ -116,17 +118,21 @@ def sweep(event: dict, delivery_id: str, state: "StateStore") -> None:
     if not first_delivery(state, UNIT, delivery_id):
         return
     target = json.loads(event["payload"])
-    limit = ["timeout", "3600"] if shutil.which("timeout") else []
+    limit = ["timeout", str(SWEEP_SECONDS)] if shutil.which("timeout") else []
     idle = ["ionice", "-c", "3"] if shutil.which("ionice") else []
     try:
-        subprocess.Popen(
-            [*limit, "nice", "-n", "10", *idle, target["python"], "-m", "scripts.gc_cli", "gc", "--enforce"],
-            cwd=target["root"],
-            env={**os.environ, "AGENTIHOOKS_HOME": target["home"]},
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
+        owned_launches.recorded(
+            "hook-helper",
+            lambda: subprocess.Popen(
+                [*limit, "nice", "-n", "10", *idle, target["python"], "-m", "scripts.gc_cli", "gc", "--enforce"],
+                cwd=target["root"],
+                env={**os.environ, "AGENTIHOOKS_HOME": target["home"]},
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            ),
+            seconds=SWEEP_SECONDS,
         )
     except OSError as error:
         from hooks.common import log

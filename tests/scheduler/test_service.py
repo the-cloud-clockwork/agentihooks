@@ -1305,7 +1305,7 @@ def _stopped_supervisor(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, code: i
     monkeypatch.setattr(service, "installed", lambda: True)
     runner = Mock(pid=101, returncode=code)
     runner.poll.return_value = code
-    spawn = Mock(side_effect=[runner, None, None, None])
+    spawn = Mock(side_effect=[runner] * 4)
     monkeypatch.setattr(
         service,
         "subprocess",

@@ -2,7 +2,7 @@
   "id": "hook-modules-marked",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3048",
-  "behaviour": "Every hook module and every condition script stands once in the hook modules page with the mark works, fails or unknown and its live refusal or the lack of one, a module that only injects text names in its row the order that keeps it or that no order does, and a new module or condition with no row fails a test. The hook modules deleted for only injecting text are gone: a session start, a prompt and twenty tool calls carry no tool memory, dependency banner, seat notes reminder, effort guidance, MCP hygiene line, MCP tool count warning, delivery requirements line, plan ingest line, manifesto start text or emergency signal of the brain, a signal an older install stored included, on the Claude, Codex and Copilot targets. The project banner, which the operator's plan of 19 October keeps, reaches a Codex or Copilot session and its helper once each at their start and Claude never.",
+  "behaviour": "Every hook module and every condition script stands once in the hook modules page with the mark works, fails or unknown and its live refusal or the lack of one, a module that only injects text names in its row the order that keeps it or that no order does, and a new module or condition with no row fails a test. The hook modules deleted for only injecting text are gone: a session start, a prompt and twenty tool calls carry no tool memory, dependency banner, seat notes reminder, effort guidance, MCP hygiene line, MCP tool count warning, delivery requirements line, plan ingest line, manifesto start text or emergency signal of the brain, a signal an older install stored included, on the Claude, Codex and Copilot targets. The project banner, which the operator's plan of 19 October keeps, reaches a Codex or Copilot session and its helper once each at their start and Claude never. The removed-text proof plants a feed publication through the configured connector at the session and helper starts; a missing publication fails its negative control and a publication makes the registered check refuse it on Claude and Codex.",
   "seam": "docs/reference/hook-modules.md read against hooks/context, hooks/filters and the condition folders; hooks.hook_manager.EVENT_HANDLERS for SessionStart, SubagentStart, UserPromptSubmit, PreToolUse and PostToolUse",
   "tests": [
     "tests/test_no_deleted_injections.py::test_a_start_and_twenty_tool_calls_carry_no_text_of_a_deleted_module",
@@ -15,7 +15,7 @@
     "tests/test_removed_hook_text_check.py::test_the_registered_check_passes_on_hooks_without_the_removed_text",
     "tests/test_removed_hook_text_check.py::test_the_registered_check_fails_once_a_session_is_told_a_removed_text",
     "tests/test_removed_hook_text_check.py::test_the_session_reaches_what_made_each_deleted_module_speak",
-    "tests/test_removed_hook_text_check.py::test_the_session_is_told_the_feed_once_the_adapter_publishes_it_again",
+    "tests/test_removed_hook_text_check.py::test_the_session_is_told_the_feed_once_the_connector_publishes_it_again",
     "tests/test_removed_hook_text_check.py::test_the_session_starts_no_cleanup_sweep_of_the_machine",
     "tests/test_removed_hook_text_check.py::test_the_registered_check_fails_once_a_session_is_told_nothing",
     "tests/test_removed_hook_text_check.py::test_the_sessions_are_played_side_by_side",

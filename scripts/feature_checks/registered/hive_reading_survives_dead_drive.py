@@ -1,0 +1,3 @@
+from scripts.feature_checks import hive_reading_survives_dead_drive
+
+check = hive_reading_survives_dead_drive.holds

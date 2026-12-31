@@ -1,0 +1,91 @@
+import argparse
+import json
+import subprocess
+from pathlib import Path
+from typing import Any, cast
+
+REPO = "the-cloud-clockwork/agentihooks-bundle"
+CORE = "the-cloud-clockwork/antoncore"
+MARKER = "HIVE_PROFILE_RECEIPT "
+
+
+def needed(remote: str, landing: bool) -> bool:
+    return landing and remote.lower().rstrip("/").removesuffix(".git").endswith("/agentihooks-bundle")
+
+
+def matches(receipt: dict[str, Any], tree: str, core: str) -> bool:
+    hives = receipt.get("hives")
+    if receipt.get("tree") != tree or receipt.get("antoncore") != core or not isinstance(hives, dict) or not hives:
+        return False
+    return all(
+        isinstance(images, list)
+        and bool(cast(list[object], images))
+        and all(isinstance(image, str) and bool(image) for image in cast(list[object], images))
+        for images in cast(dict[str, object], hives).values()
+    )
+
+
+def command(root: Path, *args: str) -> str:
+    return subprocess.run(args, cwd=root, capture_output=True, text=True, check=True, timeout=30).stdout.strip()
+
+
+def verify(root: Path) -> bool:
+    tree = command(root, "git", "rev-parse", "HEAD^{tree}")
+    branch = command(root, "git", "branch", "--show-current")
+    core = command(root, "gh", "api", f"repos/{CORE}/commits/main", "--jq", ".sha")
+    runs = json.loads(
+        command(
+            root,
+            "gh",
+            "run",
+            "list",
+            "--repo",
+            REPO,
+            "--workflow",
+            "tests.yml",
+            "--branch",
+            branch,
+            "--limit",
+            "10",
+            "--json",
+            "databaseId",
+        )
+    )
+    for run in runs:
+        jobs = json.loads(
+            command(root, "gh", "api", f"repos/{REPO}/actions/runs/{run['databaseId']}/jobs", "--paginate")
+        )
+        for job in jobs.get("jobs", []):
+            if job.get("name") != "hive-profiles" or job.get("conclusion") != "success":
+                continue
+            logs = command(root, "gh", "api", f"repos/{REPO}/actions/jobs/{job['id']}/logs", "--allow-escape-sequences")
+            for line in logs.splitlines():
+                if MARKER not in line:
+                    continue
+                try:
+                    receipt = json.loads(line.split(MARKER, 1)[1])
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(receipt, dict) and matches(cast(dict[str, Any], receipt), tree, core):
+                    names = cast(dict[str, object], receipt["hives"])
+                    print(f"Pinned hive profiles passed: {', '.join(sorted(names))}")
+                    return True
+    print(
+        f"Bundle landing refused: no successful hive-profiles receipt for this tree and current hive pins. Run gh workflow run tests.yml --repo {REPO} --ref {branch}; read the named hive refusal and roll that hive first."
+    )
+    return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", type=Path, default=Path.cwd())
+    args = parser.parse_args(argv)
+    try:
+        return 0 if verify(args.root) else 1
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"Bundle landing refused: cannot verify pinned hive profile compatibility: {exc}")
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

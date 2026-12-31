@@ -36,7 +36,7 @@ def test_a_native_expert_profile_without_a_lineage_gets_only_its_qualified_hive_
     assert _waiting(found) is True
     worker = p.Request("other/worker", "eng", "engineer")
     for resource in ("hive:hive-a", "slots:hive-a"):
-        assert not p.check(found.rig.redis, worker, p.Room(resource, 1, 0), dry_run=True).allowed
+        assert p.check(found.rig.redis, worker, p.Room(resource, 1, 0), dry_run=True).allowed
     assert p.check(found.rig.redis, worker, p.Room("hive:hive-b", 1, 0), dry_run=True).allowed
     assert found.rig.store.agents(SLUG) == []
 

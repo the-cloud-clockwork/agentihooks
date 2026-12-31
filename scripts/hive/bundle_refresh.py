@@ -3,6 +3,8 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from scripts import owned_launches
+
 REFRESH_SECONDS = 600
 PULL_TIMEOUT_SECONDS = 60
 
@@ -23,12 +25,14 @@ def refresh(last: float, now: float, environ: Mapping[str, str]) -> float:
             timeout=PULL_TIMEOUT_SECONDS,
         )
         if _manifest(bundle) != before:
-            subprocess.Popen(
-                [sys.executable, "-P", "-m", "scripts.install", "deps", "ensure", "--quiet"],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
+            owned_launches.job(
+                lambda: subprocess.Popen(
+                    [sys.executable, "-P", "-m", "scripts.install", "deps", "ensure", "--quiet"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
             )
     except (OSError, subprocess.SubprocessError):
         pass

@@ -1,5 +1,46 @@
 # Example values
 
+## Separate hive herdr
+
+`workers.herdr.enabled` defaults to false. Enabling it adds one small Deployment
+beside the hive workers, using their image and placement. It overrides the worker
+entrypoint, starts public-key SSH on port 2222, and runs
+`python -m scripts.swarm_v2.herdr.hive_session --hive CODE`. Its ephemeral HOME
+and `HIVE_HERDR_HOME` are `/home/worker`; no hive home, join credential, account
+environment or service-account token is mounted. Requests are 100m CPU and
+256 MiB memory, independently of the workers. Worker readiness, rolling update
+and disruption budget remain unchanged.
+
+Set `hiveCode` to the full canonical name, such as `hive-8k2g`, and provide two distinct existing Secrets.
+`serverSecret.name` contains `host_key` and `authorized_keys` for the computer.
+Keep `host_key` unchanged across pod replacement. `clientSecret.name` contains
+`worker_key`, `worker_key.pub` and `known_hosts`; this key is unique to this hive.
+The helper receives only the private identity and known hosts, while the worker
+pods receive only its public key beside their existing authorized keys. The
+supervisor uses strict host-key checking and explicit ordinal-to-pod SSH targets.
+
+`store.secretName` and `store.key` reference only the existing records endpoint
+as `AGENTIHOOKS_BUS_URL`, with `AGENTIHOOKS_BUS=nats`. For authenticated NATS,
+`store.credentialsKey` selects a dedicated service credential in the same Secret
+as `AGENTIHOOKS_BUS_CREDENTIALS`; keep account logins and hub signing keys out.
+Use the certified hostname in a `tls://` URL for TLS with system trust.
+Set the store's `namespace`, `podLabels` and single
+`port`; configure `dns.namespace` and `dns.podLabels` if cluster DNS differs from
+the defaults. Egress permits only same-hive worker SSH, that DNS service on
+TCP/UDP 53 and the selected store. Worker ingress admits only this helper's SSH.
+
+The helper Service defaults to `LoadBalancer`. Set its
+`service.loadBalancerSourceRanges` to the computer's source network and any
+provider annotations in `service.annotations`. Its pod ingress admits port 2222;
+the Service restricts external sources because cluster-mode load balancing can
+hide the original client address. `ClusterIP` is available for internal proof
+clusters. Additional `workers.hives` entries supply their own complete `herdr`
+configuration, canonical code and distinct server and client Secrets.
+
+The first live hive-five activation remains held for the front door's word.
+
+## Installation examples
+
 `examples/` holds a values file for each way to install the chart, each rendered and checked by the chart proof:
 
 | File | Installs |

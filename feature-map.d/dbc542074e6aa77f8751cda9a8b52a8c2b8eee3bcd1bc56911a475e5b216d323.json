@@ -2,10 +2,10 @@
   "id": "memory-pack-not-injected",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-task-context-out",
-  "behaviour": "No session and no sub-agent gets the project memory pack: not at its start, not after a compaction, not on a count of tool calls and not after a tool, and one an older version still held reaches no session. The task recall still comes at the start and the session's project is still recorded. Agents read a project's lessons and arcs with the brain search and the brain feed tool.",
-  "seam": "hooks.context.brain_adapter.inject_on_session_start, hooks.hook_manager.on_post_tool_use and scripts.feature_checks.removed_hook_text.silent",
+  "behaviour": "Agentihooks itself gives no session and no sub agent the project memory pack: not at its start, not after a compaction, not on a count of tool calls and not after a tool, and one an older version still held reaches no session. The session's project is still recorded. The memory of a project reaches a session through the brain connector of a home that names it, or by the brain search and the brain feed tool.",
+  "seam": "hooks.connectors.lifecycle.start, hooks.context.broadcast.register_session, hooks.hook_manager.on_post_tool_use and scripts.feature_checks.removed_hook_text.silent",
   "tests": [
-    "tests/context/test_memory_pack_not_injected.py::test_a_start_brings_the_recall_and_records_the_project_and_brings_no_pack",
+    "tests/context/test_memory_pack_not_injected.py::test_a_start_records_the_project_and_brings_no_pack",
     "tests/context/test_memory_pack_not_injected.py::test_a_pack_an_older_version_held_reaches_no_session"
   ]
 }
