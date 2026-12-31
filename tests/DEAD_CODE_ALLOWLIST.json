@@ -4,7 +4,6 @@
  "hooks/config.py": 6,
  "hooks/context/branch_guard.py": 3,
  "hooks/context/broadcast.py": 1,
- "hooks/context/compaction_gate.py": 2,
  "hooks/context/context_recycle.py": 2,
  "hooks/context/master_coding.py": 1,
  "hooks/context/plan_read_guard.py": 3,

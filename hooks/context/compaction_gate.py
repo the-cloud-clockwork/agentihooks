@@ -1,6 +1,5 @@
 import json
 import os
-import shlex
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
@@ -8,7 +7,7 @@ from typing import Any
 
 from hooks import config
 from hooks.context import compaction_handoff as handoff
-from hooks.context import context_usage
+from hooks.context import context_usage, shell_commands
 from hooks.targets import current_target
 from hooks.targets.capabilities import tells_instruction_loads
 from hooks.targets.normalizer import exec_calls
@@ -66,13 +65,10 @@ def _words(command: str) -> list[str]:
     if not text or any(mark in text for mark in ("$(", "${", "`", "\n")):
         return []
     try:
-        lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        lexer.commenters = ""
-        words = list(lexer)
+        found = shell_commands.commands(text)
     except ValueError:
         return []
-    return [] if any(set(word) <= set(lexer.punctuation_chars) for word in words) else words
+    return found[0] if len(found) == 1 else []
 
 
 def _is_brief(words: list[str]) -> bool:
@@ -83,7 +79,7 @@ def _passes(words: list[str]) -> bool:
     if not words:
         return False
     if words[0] in READ_COMMANDS:
-        return True
+        return not any(set(word) & {"<", ">"} for word in words)
     if Path(words[0]).name != "agentihooks" or len(words) < 3:
         return False
     return (
