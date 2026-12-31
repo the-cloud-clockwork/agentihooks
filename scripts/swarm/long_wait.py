@@ -252,16 +252,16 @@ def _hand_over(work: Pass, agent: AgentRecord, wait: dict[str, Any], reason: str
 def _follow(work: Pass, agent: AgentRecord, record: dict[str, Any], wait: dict[str, Any]) -> list[str]:
     """Hold the waiting task for the wait its agent declared last, when it declared another after it was asked."""
     if (_thing(record), record["until"]) != (_thing(wait), wait["until"]):
-        _save(work, agent.task, {**record, **_held(agent, wait)})
+        _save(work, agent.task, {**record, **_kept(agent, wait)})
     return []
 
 
 def _record(agent: AgentRecord, wait: dict[str, Any]) -> dict[str, Any]:
     waiting = f"{agent.task[:47]}-wait-{int(wait['at']) // 1000}"
-    return {"waiting": waiting, "asked": False, **_held(agent, wait)}
+    return {"waiting": waiting, "asked": False, **_kept(agent, wait)}
 
 
-def _held(agent: AgentRecord, wait: dict[str, Any]) -> dict[str, Any]:
+def _kept(agent: AgentRecord, wait: dict[str, Any]) -> dict[str, Any]:
     """What the waiting task is held for: the thing, its end at the latest, and the agent with its whole wait, which
     name the receipt of an install."""
     return {"on": wait.get("on"), "until": wait["until"], "by": agent.name, "held": wait}
