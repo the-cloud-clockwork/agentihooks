@@ -72,6 +72,10 @@ def steers_compaction_summary(target: str | None = None) -> bool:
     return (target or current_target()) == DEFAULT_TARGET
 
 
+def tells_instruction_loads(target: str | None = None) -> bool:
+    return (target or current_target()) == DEFAULT_TARGET
+
+
 def allowed_permission_decisions(target: str | None = None) -> frozenset[str]:
     target = target or current_target()
     return _PERMISSION_DECISIONS.get(target, _PERMISSION_DECISIONS["claude"])

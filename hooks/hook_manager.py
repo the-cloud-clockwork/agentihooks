@@ -1624,7 +1624,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
 
     from hooks.context.swarm_gates import pretool as _swarm_gates
 
-    _swarm_block = _swarm_gates(tool_name, tool_input, payload.get("session_id", ""))
+    _swarm_block = _swarm_gates(tool_name, tool_input, payload.get("session_id", ""), payload.get("agent_id", ""))
     if _swarm_block:
         raise BlockAction(_swarm_block)
 

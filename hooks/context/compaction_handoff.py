@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import secrets
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from scripts.swarm import naming
 JSON_NAME = "compaction-handoff.json"
 MARKDOWN_NAME = "compaction-handoff.md"
 ORDERS_NAME = "compaction-handoff.orders.jsonl"
+SESSION = re.compile(r"[A-Za-z0-9_-]+")
 VERSION = 1
 SUMMARY = (
     "The state of this session is kept in two files, {json} and {markdown}, which the agent reads right after this "
@@ -60,7 +62,7 @@ Paths you will need again, one line each on why.
 | `instructions` | Every instruction file the harness loaded, with the reason of its last load | A file whose reason is not `compact` was not loaded again: read it when you need it |
 | `orders` | Every prompt the operator typed, word for word, with its time | His words outrank the summary |
 | `numbers` | The context size before the compaction, the limit and the count of compactions | Know how often this session compacted |
-| `compactions` | Each compaction with its time, its trigger and the size before it | See when the context was last cut |
+| `compactions` | Each compaction with its time, its trigger, the size before and after it, the calls refused after it and when the brief opened the gate | See when the context was last cut |
 | `files` | Where this pair lies | Update the Markdown there |
 """
 
@@ -78,11 +80,28 @@ def pair(session_id: str, cwd: str, environ: Mapping[str, str]) -> tuple[Path, P
     return folder / JSON_NAME, folder / MARKDOWN_NAME
 
 
+def own_pair(session_id: str, cwd: str, environ: Mapping[str, str]) -> tuple[Path, Path] | None:
+    if not SESSION.fullmatch(session_id):
+        return None
+    pin = Path(config.AGENTIHOOKS_HOME) / "compaction-handoff" / session_id
+    try:
+        pinned = pin.read_text().strip()
+    except OSError:
+        pinned = ""
+    if pinned:
+        return Path(pinned) / JSON_NAME, Path(pinned) / MARKDOWN_NAME
+    found = pair(session_id, cwd, environ)
+    if found:
+        pin.parent.mkdir(parents=True, exist_ok=True)
+        pin.write_text(str(found[0].parent))
+    return found
+
+
 def _own(payload: Mapping[str, Any]) -> tuple[str, Path, Path] | None:
     session = str(payload.get("session_id") or "")
     if not config.COMPACTION_HANDOFF or not session or payload.get("agent_id"):
         return None
-    found = pair(session, str(payload.get("cwd") or ""), os.environ)
+    found = own_pair(session, str(payload.get("cwd") or ""), os.environ)
     return (session, *found) if found else None
 
 
@@ -126,13 +145,35 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def _instructions(session: str) -> list[dict[str, Any]]:
+def instructions(session: str) -> list[dict[str, Any]]:
     last: dict[str, dict[str, Any]] = {}
     for row in injection_trace.trace(session):
         if row.get("layer") == instructions_loaded.LAYER:
             locator: dict[str, Any] = row.get("locator") or {}
-            last[str(locator.get("path"))] = {name: locator.get(name) for name in ("path", "reason", "characters")}
+            held = {name: locator.get(name) for name in ("path", "reason", "characters")}
+            last[str(locator.get("path"))] = {**held, "at": row.get("at")}
     return list(last.values())
+
+
+def refresh(data: Path) -> dict[str, Any]:
+    with file_lock(_lock(data)):
+        doc = _read(data)
+        orders = _orders(data, doc.get("orders", []))
+        if orders != doc.get("orders", []):
+            doc["orders"] = orders
+            _write(data, doc)
+    return doc
+
+
+def lifted(data: Path, session: str, refused: int) -> None:
+    with file_lock(_lock(data)):
+        doc = _read(data)
+        rows: list[dict[str, Any]] = doc.get("compactions") or []
+        if rows:
+            rows[-1].update(
+                refused=refused, gate_lifted_at=_now(), context_tokens_after=context_usage.used_tokens(session)
+            )
+            _write(data, doc)
 
 
 def start(payload: Mapping[str, Any]) -> str:
@@ -140,6 +181,10 @@ def start(payload: Mapping[str, Any]) -> str:
     if own and not own[2].exists():
         own[2].parent.mkdir(parents=True, exist_ok=True)
         own[2].write_text(TEMPLATE)
+    if own and payload.get("source") == "compact":
+        from hooks.context import compaction_gate
+
+        compaction_gate.arm(own[0])
     return ""
 
 
@@ -181,7 +226,7 @@ def snapshot(payload: Mapping[str, Any]) -> str:
                 "chain": profile_chain.rendered_chain(home),
                 "overlays": profile_chain.rendered_overlays(home),
             },
-            instructions=_instructions(session),
+            instructions=instructions(session),
             orders=_orders(data, doc.get("orders", [])),
             numbers={
                 "context_tokens": tokens,

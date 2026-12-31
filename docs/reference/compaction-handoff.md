@@ -47,3 +47,27 @@ JSON before each compaction. The JSON is read and written under a file lock, so 
 processes of one session lose no update.
 
 `AGENTIHOOKS_COMPACTION_HANDOFF` (default true) switches the pair off.
+
+A session keeps the pair it started with: when it moves to another repository, its
+prompts and compactions still go to the folder of its first use.
+
+## After a compaction
+
+A compaction closes a gate on the session: every tool call is refused until the agent has
+run `agentihooks compaction brief`, alone, with no pipe, redirect or chained command. The
+command prints, within 24 thousand characters:
+
+| Part | What |
+|---|---|
+| The Markdown | whole, up to 9 thousand characters, and a line when it still is the empty template |
+| The orders | every prompt the operator typed, word for word, newest kept when they pass 8 thousand characters; the older ones are named with their file |
+| The state | the JSON without its orders and instruction list |
+| The instruction files | In Claude Code, the files the harness loaded again after this compaction are only named. A `CLAUDE.md` or `AGENTS.md` it did not load again is printed, a rule bound to paths is named. Codex puts its start context back after a compaction, the `AGENTS.md` chain included, so there nothing is printed |
+
+Reading, the inbox (`agentihooks msg`), a seat handoff and `agentihooks seat brief` pass the
+closed gate. A seat reads its seat brief first, which its own gate asks for. A sub agent is
+never held. When the gate opens, the last entry of `compactions` in the JSON takes the
+number of calls refused, the time the gate opened and the context size after.
+
+`AGENTIHOOKS_COMPACTION_GATE` (default true) switches the gate off; the command still
+prints the brief.

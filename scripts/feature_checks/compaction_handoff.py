@@ -8,7 +8,10 @@ from tempfile import TemporaryDirectory
 
 SOURCE = Path(__file__).resolve().parents[2]
 BASE = SOURCE / "profiles/_base"
-PROBE = "import sys; from scripts.feature_checks import compaction_handoff as feature; sys.exit(not feature.held())"
+PROBE = (
+    "import sys; from scripts.feature_checks import compaction_handoff as feature; "
+    "sys.exit(not (feature.held() and feature.gate_held()))"
+)
 
 
 def held() -> bool:
@@ -23,6 +26,18 @@ def held() -> bool:
         and claude["idleCompaction"] is False
         and codex["model_auto_compact_token_limit"] == 600_000
     )
+
+
+def gate_held() -> bool:
+    from hooks.context import compaction_gate
+
+    session, push = "c0ffee00-0000-4000-8000-00000000c0de", {"command": "git push origin HEAD"}
+    compaction_gate.arm(session)
+    closed = compaction_gate.check("Bash", push, session)
+    reads = compaction_gate.check("Read", {}, session) is None
+    piped = compaction_gate.check("Bash", {"command": "agentihooks compaction brief | head"}, session)
+    opened = compaction_gate.check("Bash", {"command": "agentihooks compaction brief"}, session) is None
+    return bool(closed and piped) and reads and opened and compaction_gate.check("Bash", push, session) is None
 
 
 def check() -> bool:
