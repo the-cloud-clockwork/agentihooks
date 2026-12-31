@@ -2,13 +2,22 @@ import json
 import os
 import re
 import secrets
+import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
 from hooks import config
-from hooks.context import context_usage, doctrine_triggers, injection_trace, instructions_loaded, profile_chain
+from hooks.context import (
+    context_usage,
+    doctrine_triggers,
+    injection_trace,
+    instructions_loaded,
+    profile_chain,
+    session_primitives,
+)
+from hooks.lifecycle.lease import SCRATCH_LEASE
 from hooks.targets import current_target
 from hooks.targets.capabilities import steers_compaction_summary
 from scripts.platform_compat import file_lock
@@ -17,6 +26,7 @@ from scripts.swarm import naming
 JSON_NAME = "compaction-handoff.json"
 MARKDOWN_NAME = "compaction-handoff.md"
 ORDERS_NAME = "compaction-handoff.orders.jsonl"
+STATE = ("compaction-handoff", "compaction-gate", "compaction-prepare")
 SESSION = re.compile(r"[A-Za-z0-9_-]+")
 VERSION = 1
 SUMMARY = (
@@ -61,9 +71,15 @@ Paths you will need again, one line each on why.
 | `profile` | The profile home, its chain and its overlays | Know which profile and rules you run under |
 | `instructions` | Every instruction file the harness loaded, with the reason of its last load | A file whose reason is not `compact` was not loaded again: read it when you need it |
 | `orders` | Every prompt the operator typed, word for word, with its time | His words outrank the summary |
-| `numbers` | The context size before the compaction, the limit and the count of compactions | Know how often this session compacted |
+| `numbers` | The context size before the compaction, the limit, the count of compactions and the counts of schedules, live sub agents and open inbox items | Know how often this session compacted and how much it holds |
 | `compactions` | Each compaction with its time, its trigger, the size before and after it, the calls refused after it and when the brief opened the gate | See when the context was last cut |
 | `files` | Where this pair lies | Update the Markdown there |
+| `schedules` | The session crons of the harness and the crons, timers, stopwatches and workflow schedules this session owns in the agentihooks scheduler | A session cron ends with its process: set it again when it is gone. What to do when each fires stands in your Markdown |
+| `subagents` | The sub agents that ran when the JSON was written, with their start | Their answers still arrive: wait for them, do not start them again |
+| `inbox` | The open inbox items of this session, with sender, state, time and text | Answer or close each one |
+| `tasks` | The task list as the last task tool call left it, without what is done | Go on with them |
+| `background` | Each background command and monitor this session started and neither stopped nor saw end, with its id, command and output file | One may have ended since: check before you count on it |
+| `gaps` | Each key whose source did not answer when the JSON was written, with the error | A key named here is unknown, not empty: look yourself |
 """
 
 
@@ -175,6 +191,25 @@ def lifted(data: Path, session: str, refused: int) -> None:
         _write(data, doc)
 
 
+def forget(session: str, home: Path | None = None) -> None:
+    for name in STATE:
+        (Path(home or config.AGENTIHOOKS_HOME) / name / session).unlink(missing_ok=True)
+
+
+def _lease(session: str, folder: Path) -> None:
+    from hooks.lifecycle.guard import caller_holder
+    from hooks.lifecycle.lease import add_holder, read_lease
+    from hooks.lifecycle.model import Holder
+
+    root = scratch_root()
+    if not folder.is_relative_to(root):
+        return
+    unit = root.joinpath(*folder.relative_to(root).parts[:2])
+    lease = read_lease(unit, "scratch")
+    if not (lease and any(holder.session_id == session for holder in lease.holders)):
+        add_holder(unit, "scratch", caller_holder(session) or Holder(session, 0, 0, ""), time.time())
+
+
 def start(payload: Mapping[str, Any]) -> str:
     own = _own(payload)
     if own and not own[2].exists():
@@ -184,6 +219,53 @@ def start(payload: Mapping[str, Any]) -> str:
         from hooks.context import compaction_gate
 
         compaction_gate.arm(own[0])
+    if own:
+        _lease(own[0], own[2].parent)
+    return ""
+
+
+def tool(payload: Mapping[str, Any]) -> str:
+    own = _own(payload) if session_primitives.concerns(payload) else None
+    if own:
+        with file_lock(_lock(own[1])):
+            doc = _read(own[1])
+            if session_primitives.record(doc, payload, _now()):
+                _write(own[1], doc)
+    return ""
+
+
+def notice(payload: Mapping[str, Any]) -> str:
+    ended = session_primitives.ended(str(payload.get("prompt") or ""))
+    own = _own(payload) if ended else None
+    if own and own[1].exists():
+        with file_lock(_lock(own[1])):
+            doc = _read(own[1])
+            if session_primitives.drop(doc, ended):
+                _write(own[1], doc)
+    return ""
+
+
+def end(payload: Mapping[str, Any]) -> str:
+    own = _own(payload)
+    if not own:
+        return ""
+    session, data, markdown = own
+    folder = data.parent
+    with file_lock(_lock(data)):
+        try:
+            laid = markdown.read_text()
+        except OSError:
+            laid = TEMPLATE
+        if laid != TEMPLATE or data.exists() or data.with_name(ORDERS_NAME).exists():
+            return ""
+        markdown.unlink(missing_ok=True)
+    _lock(data).unlink(missing_ok=True)
+    left = {entry.name for entry in folder.iterdir()} if folder.name == naming.session_folder(session) else {""}
+    if left <= {SCRATCH_LEASE}:
+        for name in left:
+            (folder / name).unlink()
+        folder.rmdir()
+    forget(session)
     return ""
 
 
@@ -203,6 +285,8 @@ def snapshot(payload: Mapping[str, Any]) -> str:
     session, data, markdown = own
     home, tokens = doctrine_triggers.session_home(), context_usage.used_tokens(session)
     written = datetime.fromtimestamp(markdown.stat().st_mtime, UTC) if markdown.exists() else None
+    held = session_primitives.gathered(session, os.environ.get("AGENTIHOOKS_AGENT_NAME") or "")
+    counts = held.pop("counts")
     with file_lock(_lock(data)):
         doc = _read(data)
         compactions = [
@@ -232,9 +316,13 @@ def snapshot(payload: Mapping[str, Any]) -> str:
                 "compact_at": config.AUTO_COMPACT_AT * 1000,
                 "compactions": len(compactions),
                 "markdown_written_at": written.isoformat(timespec="seconds") if written else None,
+                **counts,
             },
             compactions=compactions,
             files={"json": str(data), "markdown": str(markdown)},
+            tasks=doc.get("tasks", []),
+            background=session_primitives.running(doc.get("background"), _now()),
+            **held,
         )
         _write(data, doc)
     return SUMMARY.format(json=data, markdown=markdown) if steers_compaction_summary() else ""

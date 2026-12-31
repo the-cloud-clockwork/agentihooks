@@ -12,6 +12,7 @@ from hooks.lifecycle.act import ActionError, Journal, apply, finish_pending
 from hooks.lifecycle.codex_homes import sweep_codex_homes
 from hooks.lifecycle.config import load_roots
 from hooks.lifecycle.files import classify_files, classify_traces
+from hooks.lifecycle.handoff_pairs import sweep_pairs
 from hooks.lifecycle.inbox_mail import sweep_mail
 from hooks.lifecycle.lease import read_lease
 from hooks.lifecycle.ledger_servers import sweep_servers
@@ -136,6 +137,7 @@ def sweep(
         report["owned_containers"] = sweep_containers(snap, registry, scope, act)
         report["codex_homes"] = sweep_codex_homes(snap, home, scope, act)
         report["login_folders"] = sweep_login_folders(snap, home, scope, act)
+        report["compaction_handoffs"] = sweep_pairs(snap, home, roots, scope, act)
         report["inbox_mail"] = {} if scope else sweep_mail(act)
         checkouts = [path for path in checkouts if not scope or _within(str(path), scope)]
         report["git_maintenance"] = maintain(checkouts, act)

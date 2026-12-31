@@ -125,6 +125,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/serena_edit_guard.py` | Refuses built-in and shell edits of Python in a worktree | 100 live refusals, last on 24 December | works |
 | `hooks/context/session_cron_guard.py` | Refuses a recurring schedule owned by a session, but for the Session Root Cron of a quick swarm master | Played on 26 December: refused a recurring schedule of a swarm agent, and let a one shot through | works |
 | `hooks/context/session_crons.py` | Support of `quick_root_cron` | Takes the mark of `quick_root_cron` | works |
+| `hooks/context/session_primitives.py` | Support of `compaction_handoff`: reads the schedules, live sub agents and open inbox items of a session and keeps its task list and background commands | Takes the mark of `compaction_handoff`. Proof: the same compaction, and `schedules`, `inbox` and `background` in that JSON | unknown |
 | `hooks/context/shell_commands.py` | Support of `credential_guard` | Takes the mark of `credential_guard` | works |
 | `hooks/context/sidecar_size.py` | Refuses an edit that leaves a digest, the instructions or their opening paragraph of a `doctrine.yaml` over its limit | Played on 26 December: refused a digest of 401 characters, and let one of 400 through | works |
 | `hooks/context/swarm_gates.py` | Runs the swarm session gates in order; the first that answers refuses the call | 18 live refusals, last on 23 December | works |

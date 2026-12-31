@@ -7,7 +7,7 @@ from typing import Any
 
 from hooks import config
 from hooks.context import compaction_handoff as handoff
-from hooks.context import context_usage, shell_commands
+from hooks.context import context_usage, session_primitives, shell_commands
 from hooks.targets import current_target
 from hooks.targets.capabilities import tells_instruction_loads
 from hooks.targets.normalizer import exec_calls
@@ -15,6 +15,7 @@ from hooks.targets.normalizer import exec_calls
 BUDGET = 24_000
 MARKDOWN_BUDGET = 9_000
 ORDERS_BUDGET = 8_000
+INSTRUCTIONS_ROOM = 1_500
 SHOWN_COMPACTIONS = 5
 PASSING_TOOLS = frozenset(
     {"Read", "Glob", "Grep", "LS", "NotebookRead", "ToolSearch", "FetchInboxMessage", "mcp__inbox__reply"}
@@ -216,6 +217,19 @@ def _instruction_files(session: str, compacted_at: datetime | None, room: int) -
     return [*lines, "Not loaded again:", *rest] if rest else lines
 
 
+def _state(state: dict[str, Any], data: Path, room: int) -> list[str]:
+    left: dict[str, int] = {}
+    text = json.dumps(state, indent=1, ensure_ascii=False)
+    while len(text) > room:
+        key = max(session_primitives.LISTS, key=lambda name: len(json.dumps(state.get(name) or [])))
+        if not state.get(key):
+            break
+        state[key], left[key] = state[key][:-1], left.get(key, 0) + 1
+        text = json.dumps(state, indent=1, ensure_ascii=False)
+    out = ", ".join(f"{count} of `{key}`" for key, count in left.items())
+    return [text, f"Left out of this print, read them in {data}: {out}."] if left else [text]
+
+
 def brief(session: str, cwd: str, environ: Mapping[str, str]) -> str | None:
     found = handoff.own_pair(session, cwd, environ)
     if not found:
@@ -236,7 +250,7 @@ def brief(session: str, cwd: str, environ: Mapping[str, str]) -> str | None:
         *_markdown(markdown),
         *_orders(doc, data),
         f"## State the hooks keep, {data}",
-        json.dumps(state, indent=1, ensure_ascii=False),
     ]
+    lines += _state(state, data, BUDGET - INSTRUCTIONS_ROOM - sum(len(line) + 1 for line in lines))
     room = BUDGET - sum(len(line) + 1 for line in lines)
     return "\n".join([*lines, *_instruction_files(session, _time(last.get("at")), room)])[:BUDGET]
