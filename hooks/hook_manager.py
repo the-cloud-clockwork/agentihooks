@@ -1408,7 +1408,7 @@ def _compaction_handoff(step: str, payload: dict[str, Any]) -> None:
         told = {"start": pair.start, "order": pair.order, "snapshot": pair.snapshot}[step](payload)
         if told:
             inject_context(told, also_log=False, skip_compression=True)
-    except Exception as e:
+    except (OSError, ValueError, RuntimeError, LookupError) as e:
         log("compaction handoff failed", {"step": step, "error": str(e)})
 
 
