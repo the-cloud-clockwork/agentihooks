@@ -5,7 +5,9 @@
   "seam": "scripts.handoff.transfers.attach and confirm",
   "tests": [
     "tests/swarm/test_handoff_actual_successor.py::test_attachment_preserves_a_successor_without_proven_release",
-    "tests/swarm/test_handoff_actual_successor.py::test_ended_unconfirmed_successor_rebinds_to_the_working_occupant"
+    "tests/swarm/test_handoff_actual_successor.py::test_ended_unconfirmed_successor_rebinds_to_the_working_occupant",
+    "tests/swarm/test_handoff_actual_successor.py::test_rebinding_preserves_a_concurrent_confirmation_or_owner",
+    "tests/swarm/test_handoff_actual_successor.py::test_fresh_check_rejects_a_missing_attachment"
   ],
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-handoff-binds-actual-successor"
 }
