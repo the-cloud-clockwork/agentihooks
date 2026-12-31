@@ -110,9 +110,15 @@ An `Event` carries the session, its folder, its harness and `state`: JSON values
 and may change. They are saved after the call and removed at the end of the session.
 
 A `Block` is text for the session itself. It goes before the brain in the order in which a full hook drops text; with
-the severity `alert` or `critical` it goes with the alerts. A block names no channel: a connector that builds one with
-a `channel` fails that call and loses its own text. To reach every session that listens to a channel, send with
-`agentihooks channel publish`.
+the severity `alert` or `critical` it goes with the alerts.
+
+A `Block` with a `channel` goes to the inbox of every live session on this host that listens to that channel, and is not
+told to the session that asked. A listener gets the same text once, and the new one when it changes. Each event, `start`,
+`prompt` or `refresh`, keeps its own text for a channel until the same event answers again, in any session of the home: an
+answer without a block for that channel then withdraws it and tells the listeners so. The empty answer of another event
+changes nothing. To withdraw at once, at any event, answer with a block that names the channel and has an empty text: it
+ends what every event of the connector gave for that channel. With nobody listening nothing is sent and the hooks log
+says so. To send one message yourself, use `agentihooks channel publish`.
 
 Each call runs with a deadline of five seconds. A connector that raises, hangs or answers something else loses its own
 text for that event, with the reason in the hooks log. The next event asks it again, except after a hang: then the
