@@ -44,11 +44,13 @@ def serve_thread(ws, messages, thread_id):
         ws.send(json.dumps({"id": message["id"], "result": result}))
 
 
+@pytest.mark.feature("owned-resource-provenance")
 def test_served_execution_runs_a_pump_that_resumes_and_delivers_then_retires(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, records: tuple[Any, str]
 ) -> None:
     from websockets.sync.server import unix_serve
 
+    from scripts import owned_launches
     from scripts.codex_session import serve, supervisor
     from scripts.codex_session.binding import BindingStore, TransportRecord
     from scripts.inbox.store import InboxStore
@@ -76,9 +78,30 @@ def test_served_execution_runs_a_pump_that_resumes_and_delivers_then_retires(
     )
     spec = SimpleNamespace(slug=slug, cwd=str(tmp_path), environ=child_env)
 
-    def spawn(command, **kwargs):
-        assert command == [sys.executable, "-P", "-m", "scripts.inbox.codex", slug, execution]
-        assert kwargs == {"cwd": spec.cwd, "env": child_env}
+    launch_ids: list[tuple[Path, str]] = []
+
+    def spawn(command: list[str], **kwargs: Any) -> "subprocess.Popen[bytes]":
+        assert command == [
+            sys.executable,
+            "-m",
+            "scripts.owned_exec",
+            "--no-stdio",
+            "--",
+            sys.executable,
+            "-P",
+            "-m",
+            "scripts.inbox.codex",
+            slug,
+            execution,
+        ]
+        env = kwargs["env"]
+        assert kwargs == {"cwd": spec.cwd, "env": env}
+        added = {"AGENTIHOOKS_OWNED_LAUNCH", "AGENTIHOOKS_OWNED_HOME", "PYTHONPATH"}
+        assert {key: value for key, value in env.items() if key not in added} == {
+            key: value for key, value in child_env.items() if key != "PYTHONPATH"
+        }
+        assert env["PYTHONPATH"] == os.pathsep.join((str(Path(__file__).resolve().parents[2]), child_env["PYTHONPATH"]))
+        launch_ids.append((Path(env["AGENTIHOOKS_OWNED_HOME"]), env["AGENTIHOOKS_OWNED_LAUNCH"]))
         process = popen(command, **kwargs)
         pumps.append(process)
         return process
@@ -127,6 +150,11 @@ def test_served_execution_runs_a_pump_that_resumes_and_delivers_then_retires(
                 server_thread.join(timeout=5)
         assert len(pumps) == 1
         assert pumps[0].poll() is not None
+        [(launch_home, launch_id)] = launch_ids
+        launch_record = next(value for value in owned_launches.read_records(launch_home) if value["id"] == launch_id)
+        assert launch_record["identity"]["pid"] == pumps[0].pid
+        assert launch_record["identity"]["start_time"] > 0
+        assert "client_mode" not in launch_record and "stdio" not in launch_record
         resume = [message for message in messages if message.get("method") == "thread/resume"]
         assert [message["params"] for message in resume] == [{"threadId": thread_id}]
         [delivery] = [message for message in messages if message.get("method") == "turn/start"]

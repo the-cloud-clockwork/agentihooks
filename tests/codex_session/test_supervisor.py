@@ -585,12 +585,15 @@ def test_a_server_that_came_up_but_never_answered_times_out_and_is_stopped(store
     assert_failed_cleanly(store, server, "startup_timeout")
 
 
-def test_a_server_whose_socket_never_appears_is_never_connected(store, server, clock, root, tmp_path):
+@pytest.mark.feature("owned-resource-provenance")
+def test_a_server_whose_socket_never_appears_is_never_connected(
+    store: RedisStore, server: Server, clock: Clock, root: Path, tmp_path: Path
+) -> None:
     original = server.popen
 
-    def no_socket(command, **kwargs):
+    def no_socket(command: list[str], **kwargs: Any) -> Process:
         process = original(command, **kwargs)
-        Path(command[3].removeprefix("unix://")).unlink()
+        Path(command[command.index("--listen") + 1].removeprefix("unix://")).unlink()
         return process
 
     server.popen = no_socket

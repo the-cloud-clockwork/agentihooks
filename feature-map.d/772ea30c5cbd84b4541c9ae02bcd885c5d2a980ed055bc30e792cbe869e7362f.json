@@ -58,6 +58,8 @@
     "tests/codex_session/test_ownership.py::test_failed_codex_ownership_ticket_creates_no_app_server",
     "tests/codex_session/test_ownership.py::test_codex_inbox_pump_reserves_its_supervisor_owner_before_creation",
     "tests/codex_session/test_ownership.py::test_failed_inbox_ticket_stops_the_server_and_finishes_its_execution",
-    "tests/codex_session/test_supervisor.py::test_a_launch_admits_one_server_binds_its_thread_and_opens_once"
+    "tests/codex_session/test_supervisor.py::test_a_launch_admits_one_server_binds_its_thread_and_opens_once",
+    "tests/codex_session/test_supervisor.py::test_a_server_whose_socket_never_appears_is_never_connected",
+    "tests/codex_session/test_push_process.py::test_served_execution_runs_a_pump_that_resumes_and_delivers_then_retires"
   ]
 }
