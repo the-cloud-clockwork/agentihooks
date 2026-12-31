@@ -25,7 +25,7 @@
   "scripts/codex_session/attach.py:attach:run:1": "codex-attach",
   "scripts/codex_session/attach.py:watched:subprocess.Popen:1": "codex-attach",
   "scripts/codex_session/serve.py:main:subprocess.Popen:1": "codex-inbox",
-  "scripts/codex_session/supervisor.py:spawn:deps.popen:1": "codex-app-server",
+  "scripts/codex_session/supervisor.py:spawn.start:deps.popen:1": "codex-app-server",
   "scripts/codex_sessions.py:thread_ids:subprocess.Popen:1": "bounded-child",
   "scripts/dep_ahead.py:Ahead.start:concurrent.futures.ProcessPoolExecutor:1": "bounded-child",
   "scripts/doctrine/canary.py:_serena:subprocess.Popen:1": "serena-server",
