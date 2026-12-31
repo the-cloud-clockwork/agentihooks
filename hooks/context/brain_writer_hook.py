@@ -176,8 +176,8 @@ def _parse_transcript_for_markers(transcript_path: str, max_markers: int) -> lis
 
 def _destination() -> dict | None:
     from hooks._brain_http import brain_http_enabled
+    from hooks.connectors.brain import brain_id
     from hooks.context import brain_routes
-    from hooks.context.brain_adapter import brain_id
     from scripts.swarm import brain_binding
     from scripts.swarm_v2.keyspace import brain_identity
 
@@ -208,7 +208,7 @@ def _drain_folders(outbox: Path, destination: dict) -> list[Path]:
     Unbound legacy markers and the backlog belong to the personal path only; a swarm brain
     never adopts them. The backlog drains first so append-only vault targets stay chronological.
     """
-    from hooks.context.brain_adapter import brain_id
+    from hooks.connectors.brain import brain_id
 
     if destination["brain"] != brain_id():
         return []
@@ -291,7 +291,7 @@ def _marker_request(marker: dict, session_id: str, cwd: str | None = None) -> tu
 
 def _marker_key(marker: dict, session_id: str, scope: dict, content: str) -> str:
     from hooks.config import AGENTIHOOKS_HOME
-    from hooks.context.brain_adapter import brain_id
+    from hooks.connectors.brain import brain_id
     from scripts.swarm_v2 import keyspace
 
     recorded = marker.get("idempotency_key")

@@ -27,7 +27,7 @@ def _write(path: Path, value: dict) -> None:
 
 def namespace() -> Namespace:
     from hooks.config import AGENTIHOOKS_HOME
-    from hooks.context.brain_adapter import brain_id
+    from hooks.connectors.brain import brain_id
 
     return Namespace(installation(Path(AGENTIHOOKS_HOME)).installation_id, brain_id())
 

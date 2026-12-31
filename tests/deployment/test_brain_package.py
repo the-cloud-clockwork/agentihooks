@@ -6,9 +6,11 @@ import json
 import re
 from importlib.metadata import distribution
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 
+from hooks import _brain_http, config
 from hooks.connectors import discovery
 
 pytestmark = pytest.mark.unit
@@ -44,3 +46,15 @@ def test_the_test_environment_runs_the_brain_the_lock_names() -> None:
     origin = json.loads(distribution("agentibrain").read_text("direct_url.json") or "{}")
     assert origin["url"] == _address()
     assert {"agentibrain", "brain"} <= set(discovery.installed())
+
+
+@pytest.mark.feature("brain-package-in-images")
+def test_the_installed_brain_tells_its_settings_and_sends_its_bearer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BRAIN_URL", "http://127.0.0.1:8103")
+    monkeypatch.setenv("BRAIN_HTTP_TOKEN", "fixture")
+    answer = MagicMock()
+    answer.__enter__.return_value.read.return_value = b'{"ok": true}'
+    with patch("agentibrain.connector.source.urlopen", return_value=answer) as opened:
+        assert _brain_http.post("/marker", {"type": "lesson"}) == {"ok": True}
+    assert (config.BRAIN_ENABLED, config.BRAIN_WRITER_ENABLED, config.BRAIN_HTTP_TOKEN_SET) == (True, True, True)
+    assert opened.call_args.args[0].get_header("Authorization") == "Bearer fixture"

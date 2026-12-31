@@ -158,9 +158,7 @@ async def test_refresh_tools_report_progress_and_context_diagnostics(
     from hooks.mcp import connectors
     from scripts.mcp_serving import watch
 
-    monkeypatch.setattr(connectors, "caller", lambda *_: None)
-    monkeypatch.setattr(connectors.brain, "served", lambda _: False)
-    monkeypatch.setattr(connectors.brain, "refresh", lambda _: True)
+    monkeypatch.setattr(connectors, "connector_refresh", lambda *_: json.dumps({"success": True, "text": "feed"}))
     refreshed: list[Any] = []
 
     async def reload(server: Any) -> bool:
@@ -180,7 +178,7 @@ async def test_refresh_tools_report_progress_and_context_diagnostics(
 
     async with Client(server, mode="legacy", progress_handler=hear, log_handler=log) as client:
         await client.set_logging_level("debug")
-        arguments = {"name": connectors.brain.NAME} if operation == "connector_refresh" else {}
+        arguments = {"name": "agentibrain"} if operation == "connector_refresh" else {}
         answer = await client.call_tool(operation, arguments)
     assert isinstance(answer.content[0], TextContent)
     assert json.loads(answer.content[0].text)["success"] is True

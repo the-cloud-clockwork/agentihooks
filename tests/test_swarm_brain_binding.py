@@ -23,17 +23,6 @@ PERSONAL = "http://localhost:8104"
 REPO_ENDPOINT = "https://repo-endpoint.example.test"
 API_FIXTURE, MCP_FIXTURE, PERSONAL_FIXTURE = "fxa1", "fxm1", "fxp1"
 CREDENTIALS = {"SWARM_BRAIN_API_TOKEN": API_FIXTURE, "SWARM_BRAIN_MCP_KEY": MCP_FIXTURE}
-RELOADED = (
-    "BRAIN_ENABLED",
-    "BRAIN_SOURCE_TYPE",
-    "BRAIN_SOURCE_PATH",
-    "BRAIN_CHANNEL",
-    "BRAIN_URL",
-    "BRAIN_HTTP_TOKEN",
-    "BRAIN_HTTP_TIMEOUT",
-    "BRAIN_WRITER_ENABLED",
-    "_ENV_FINGERPRINT",
-)
 BRAIN_KEYS = (
     "BRAIN_URL",
     "BRAIN_HTTP_TOKEN",
@@ -365,10 +354,8 @@ def hook_env(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTIBRAIN_HOME", str(tmp_path / ".agentibrain"))
     for key, value in CREDENTIALS.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.setattr(config, "_BRAIN_FILE_OWNED", set())
     monkeypatch.setattr(config, "_FILE_OWNED_KEYS", set())
-    for name in RELOADED:
-        monkeypatch.setattr(config, name, getattr(config, name))
+    monkeypatch.setattr(config, "_ENV_FINGERPRINT", config._ENV_FINGERPRINT)
     _personal_files(tmp_path)
     return config
 
@@ -376,20 +363,19 @@ def hook_env(tmp_path, monkeypatch):
 def test_a_managed_session_never_adopts_the_personal_brain_dotenv(hook_env, monkeypatch):
     monkeypatch.setenv(brain_binding.VARIABLE, json.dumps(REFUSED))
 
-    hook_env._load_brain_env()
+    hook_env._guard_swarm_brain()
 
     assert "BRAIN_URL" not in os.environ and "BRAIN_HTTP_TOKEN" not in os.environ
-    hook_env._guard_swarm_brain()
+    assert (hook_env.BRAIN_URL, hook_env.BRAIN_HTTP_TOKEN_SET, hook_env.BRAIN_WRITER_ENABLED) == ("", False, False)
 
     assert (os.environ["BRAIN_ENABLED"], os.environ["BRAIN_WRITER_ENABLED"]) == ("false", "false")
     assert os.environ["BRAIN_SOURCE_TYPE"] == "none"
 
 
 def test_a_personal_session_keeps_its_brain_dotenv(hook_env):
-    hook_env._load_brain_env()
     hook_env._guard_swarm_brain()
 
-    assert os.environ["BRAIN_URL"] == PERSONAL
+    assert (hook_env.BRAIN_URL, hook_env.BRAIN_HTTP_TOKEN_SET, hook_env.BRAIN_WRITER_ENABLED) == (PERSONAL, True, True)
     assert "BRAIN_SOURCE_TYPE" not in os.environ and "BRAIN_ENABLED" not in os.environ
 
 

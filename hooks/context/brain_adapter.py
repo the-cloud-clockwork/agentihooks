@@ -409,7 +409,7 @@ def get_status() -> dict:
     try:
         from hooks.config import (
             BRAIN_ENABLED,
-            BRAIN_HTTP_TOKEN,
+            BRAIN_HTTP_TOKEN_SET,
             BRAIN_SOURCE_PATH,
             BRAIN_SOURCE_TYPE,
             BRAIN_URL,
@@ -434,7 +434,7 @@ def get_status() -> dict:
             f"{type(source).__name__} resolved and readable, but BRAIN_ENABLED is false — "
             "no brain content reaches any session"
         )
-    if BRAIN_URL and not BRAIN_HTTP_TOKEN:
+    if BRAIN_URL and not BRAIN_HTTP_TOKEN_SET:
         warnings.append(
             "BRAIN_URL is set with no BRAIN_HTTP_TOKEN or KB_ROUTER_TOKEN — "
             "every read and every marker POST answers 401"

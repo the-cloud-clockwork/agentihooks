@@ -70,6 +70,10 @@ REJECTIONS: Counter = Counter()
 FIXTURE_ROOT: Path | None = None
 
 
+def brain_home() -> Path:
+    return Path(os.environ.get("AGENTIBRAIN_HOME", str(Path.home() / ".agentibrain")))
+
+
 def refuse(dimension: str, message: str) -> NoReturn:
     REJECTIONS[dimension] += 1
     pytest.fail(message)

@@ -407,8 +407,6 @@ def test_retained_legacy_tools_keep_json_errors(monkeypatch: pytest.MonkeyPatch)
     failure = Mock(side_effect=RuntimeError("legacy failure"))
     for name in (
         "scripts.inbox.channel_send.publish",
-        "hooks.connectors.brain.refresh",
-        "hooks.connectors.brain.status",
         "hooks.context.conditions.require_master",
         "hooks.context.conditions.inventory",
         "hooks.context.enforcement.add_enforcement",
@@ -417,7 +415,12 @@ def test_retained_legacy_tools_keep_json_errors(monkeypatch: pytest.MonkeyPatch)
         "scripts.scheduler.commands.connect",
     ):
         monkeypatch.setattr(name, failure)
-    monkeypatch.setattr("hooks.mcp.connectors.caller", lambda: None)
+    server = build_server(["channels", "connectors", "conditions", "enforcement", "scheduler"])
+    for name in ("connector_refresh", "connector_status"):
+        monkeypatch.setattr(
+            f"hooks.mcp.connectors.{name}",
+            Mock(return_value=json.dumps({"success": False, "error": "legacy failure"})),
+        )
     calls = {
         "channel_publish": {"channel": "probe", "message": "probe"},
         "brain_refresh": {},
@@ -441,7 +444,7 @@ def test_retained_legacy_tools_keep_json_errors(monkeypatch: pytest.MonkeyPatch)
     }
 
     async def answered() -> None:
-        async with Client(build_server(["channels", "conditions", "enforcement", "scheduler"])) as client:
+        async with Client(server) as client:
             advertised = {tool.name: tool for tool in await client.list_tools()}
             for name, arguments in calls.items():
                 assert advertised[name].output_schema is None, name
