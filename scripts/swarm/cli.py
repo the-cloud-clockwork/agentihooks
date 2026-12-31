@@ -2488,15 +2488,7 @@ def cmd_wait(store: RedisStore, args: argparse.Namespace) -> None:
             waits.run_wait.learn_suite(held)
     at = now_ms()
     until = waits.until(held, args.minutes, at)
-    idle.declare_wait(store.redis, args.slug, agent.name, until, args.reason, at, on=held)
-    if held and held["kind"] == "install":
-        waits.install_wait.register(
-            store.redis,
-            args.slug,
-            agent.name,
-            agent.task,
-            {"until": until, "reason": args.reason, "at": at, "on": held},
-        )
+    waits.declare_wait(store.redis, args.slug, agent.name, until, args.reason, at, on=held)
     waits.settle_notices(InboxStore(store.redis), agent, "a new wait")
     print(
         json.dumps(

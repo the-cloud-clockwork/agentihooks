@@ -285,7 +285,7 @@ def _measured_receipt(
             ):
                 revisions[name] = heads[name]
             urls[name] = install_wait.repository_url(repo)
-    except Exception:
+    except (OSError, ValueError, RuntimeError):
         revisions.clear()
     record = measured.record()
     record.update(revisions=revisions, repository_urls=urls)
@@ -327,9 +327,9 @@ def run_sweep(python: str, root: Path, repos: list[Path], notify: str) -> list[O
     receipt = _measured_receipt(measured, repos, heads, outcomes, init)
     log_run(outcomes, init, receipt)
     try:
-        install_wait.publish({**receipt, "init": init}, repos)
-    except Exception:
-        pass
+        install_wait.publish({**receipt, "init": init}, repos, _log_path())
+    except (OSError, ValueError, RuntimeError):
+        print("hourly install receipt unavailable")
     return outcomes
 
 
