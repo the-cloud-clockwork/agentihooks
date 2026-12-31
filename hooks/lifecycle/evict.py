@@ -14,23 +14,12 @@ from hooks.lifecycle.worktrees import _held, discover, needs_rescue, registered,
 
 GB = 1 << 30
 FRESH = 60
-EXTRA_FILESYSTEMS = ("/mnt/c",)
 
 
 def free_gb(path: Path) -> int:
-    from hooks.lifecycle.guard import unreadable_disk
-
     while not path.is_dir():
         path = path.parent
-    sizes = [shutil.disk_usage(path).free]
-    for extra in EXTRA_FILESYSTEMS:
-        target = Path(extra)
-        try:
-            if target.is_dir():
-                sizes.append(shutil.disk_usage(target).free)
-        except OSError:
-            unreadable_disk(target)
-    return min(sizes) // GB
+    return shutil.disk_usage(path).free // GB
 
 
 def _candidates(root: Root, snap: Snapshot) -> list[tuple[float, Path, Path, Finding]]:

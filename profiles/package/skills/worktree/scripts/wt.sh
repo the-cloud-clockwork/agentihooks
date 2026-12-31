@@ -81,15 +81,10 @@ check_name() {
 }
 
 free_gb() {
-  local probe="$1" best="" kb target
+  local probe="$1" kb
   while [[ ! -d "${probe}" ]]; do probe="$(dirname "${probe}")"; done
-  for target in "${probe}" /mnt/c; do
-    [[ -d "${target}" ]] || continue
-    kb="$(df -Pk "${target}" 2>/dev/null | awk 'NR==2{print $4}')" || continue
-    [[ "${kb}" =~ ^[0-9]+$ ]] || continue
-    if [[ -z "${best}" || "${kb}" -lt "${best}" ]]; then best="${kb}"; fi
-  done
-  [[ -n "${best}" ]] && echo $(( best / 1048576 ))
+  kb="$(df -Pk "${probe}" 2>/dev/null | awk 'NR==2{print $4}')" || return 0
+  [[ "${kb}" =~ ^[0-9]+$ ]] && echo $(( kb / 1048576 ))
   return 0
 }
 
