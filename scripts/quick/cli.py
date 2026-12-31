@@ -343,6 +343,7 @@ def _root_cron(args: argparse.Namespace, environ: Mapping[str, str]) -> int:
     except ValueError as error:
         raise QuickError(str(error)) from error
     print(root_cron.CALL)
+    print(root_cron.last(found.folder))
     print(root_cron.lines(found.folder))
     return 0
 

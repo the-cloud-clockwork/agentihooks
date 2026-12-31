@@ -248,7 +248,8 @@ def test_the_command_prints_the_call_and_the_reminders_and_changes_them(
 ) -> None:
     assert cli.main(["root-cron", "add", "watch the deploy"], dict(os.environ)) == 0
     assert cli.main(["root-cron"], dict(os.environ)) == 0
-    shown = f"{root_cron.CALL}\nReminders added to the Session Root Cron:\n1. watch the deploy\n"
+    unfired = "The Session Root Cron has not fired at this master yet."
+    shown = f"{root_cron.CALL}\n{unfired}\nReminders added to the Session Root Cron:\n1. watch the deploy\n"
     assert capsys.readouterr().out == shown * 2
     assert cli.main(["root-cron", "remove", "1"], dict(os.environ)) == 0
     assert "No reminder is added" in capsys.readouterr().out

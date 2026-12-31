@@ -3,6 +3,7 @@ in the quick folder so a successor finds them, and the stamp of the durable seat
 runs it as."""
 
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 
 from scripts.quick import paths
@@ -106,6 +107,14 @@ def keep_fired(folder: Path, now: float) -> None:
 def fired_at(folder: Path) -> float:
     """When the cron last fired at the master; zero before its first firing."""
     return _at(folder, "fired")
+
+
+def last(folder: Path) -> str:
+    """One line on when the cron last fired at the master of this quick swarm."""
+    at = fired_at(folder)
+    if not at:
+        return f"The {NAME} has not fired at this master yet."
+    return f"Last firing of the {NAME}: {datetime.fromtimestamp(at, UTC):%Y-%m-%d %H:%M} UTC."
 
 
 def keep_durable(folder: Path, now: float) -> None:

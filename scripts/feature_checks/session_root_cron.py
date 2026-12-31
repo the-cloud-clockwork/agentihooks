@@ -13,14 +13,18 @@ QUICK = "quick-abc12345"
 JOB = "probe"
 
 
-def _told(stop: bool = False, **environ: str) -> str:
+def _told(environ: dict[str, str], stop: bool) -> str:
     from hooks.context import quick_root_cron
 
     with mock.patch.dict(os.environ, {**dict.fromkeys(OWN, ""), **environ}):
         return quick_root_cron.stop({}) if stop else quick_root_cron.missing({})
 
 
-def _set(**environ: str) -> bool:
+def _asked(environ: dict[str, str]) -> list[str]:
+    return [_told(environ, False), _told(environ, True)]
+
+
+def _set(environ: dict[str, str]) -> bool:
     from hooks.context import session_crons
     from scripts.quick import root_cron
 
@@ -43,9 +47,9 @@ def told() -> bool:
         registry.save(folder, registry.Swarm(QUICK, home, seats))
         paths.register(os.environ, QUICK, folder)
         master, worker = {PANE: "probe:master"}, {PANE: "probe:eng-1"}
-        asked = root_cron.CALL in _told(**master) and root_cron.CALL in _told(stop=True, **master)
-        others = not (_told(**worker) or _told(stop=True, **worker) or _told() or _told(stop=True))
-        return asked and others and _set(**master) and not (_told(**master) or _told(stop=True, **master))
+        asked = all(root_cron.CALL in text for text in _asked(master))
+        others = not any(_asked(worker) + _asked({}))
+        return asked and others and _set(master) and not any(_asked(master))
 
 
 if __name__ == "__main__":

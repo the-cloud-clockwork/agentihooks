@@ -3,6 +3,7 @@ taken by hand and both kinds of quick swarm seat included, lets the master of a 
 Root Cron alone, and leaves a session outside any swarm its own. The calls are only judged, never run."""
 
 import os
+from collections.abc import Mapping
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
@@ -18,7 +19,7 @@ QUICK = "quick-abc12345"
 ADVICE = "agentihooks cron add"
 
 
-def _told(session: str, call: dict[str, object], **environ: str) -> str | None:
+def _told(session: str, call: Mapping[str, object], **environ: str) -> str | None:
     from hooks.context import session_cron_guard
 
     with mock.patch.dict(os.environ, {**dict.fromkeys(OWN, ""), **environ}):
