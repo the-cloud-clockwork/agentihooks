@@ -83,7 +83,10 @@ def test_wrapper_claims_before_exec_and_consumes_only_its_ticket(
     monkeypatch.setattr(owned_launches, "claim_environment", claim)
     monkeypatch.setattr(api.os, "execvpe", execute)
     api.main(["--", "provider", "--stdio"])
-    assert events == [("claim", {"stdio": True}), ("exec", "provider", ["provider", "--stdio"], False, False)]
+    assert events == [
+        ("claim", {"stdio": True, "exec_digest": api.command_digest(["provider", "--stdio"], True)}),
+        ("exec", "provider", ["provider", "--stdio"], False, False),
+    ]
 
 
 @pytest.mark.feature("owned-resource-provenance")
@@ -109,7 +112,10 @@ def test_non_stdio_wrapper_never_claims_stdio_client_authority(tmp_path: Path, m
     )
     monkeypatch.setattr(api.os, "execvpe", lambda program, args, child_env: events.append(args))
     api.main(["--no-stdio", "--", "codex", "app-server"])
-    assert events == [{"stdio": False}, ["codex", "app-server"]]
+    assert events == [
+        {"stdio": False, "exec_digest": api.command_digest(["codex", "app-server"], False)},
+        ["codex", "app-server"],
+    ]
 
 
 @pytest.mark.feature("owned-resource-provenance")

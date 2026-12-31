@@ -1,14 +1,21 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from scripts import owned_launches
 
 PYTHONPATH_STATE = "AGENTIHOOKS_OWNED_PYTHONPATH"
+
+
+def command_digest(argv: Sequence[str], stdio: bool) -> str:
+    payload = json.dumps([list(argv), stdio], separators=(",", ":")).encode()
+    return hashlib.sha256(payload).hexdigest()
 
 
 def command(
@@ -28,6 +35,7 @@ def command(
         owner_directory=owner_directory,
         owner_pid=os.getpid() if owner_directory is None else None,
         home=home,
+        exec_digest=command_digest(argv, stdio),
     )
     child_env = dict(os.environ if env is None else env)
     child_env[PYTHONPATH_STATE] = json.dumps(child_env.get("PYTHONPATH"))
@@ -54,6 +62,22 @@ def target_environment(environ: Mapping[str, str]) -> dict[str, str]:
     return target
 
 
+@dataclass(frozen=True)
+class _ClaimedExecution:
+    argv: tuple[str, ...]
+    environment: dict[str, str]
+
+    @classmethod
+    def claim(cls, argv: Sequence[str], *, stdio: bool) -> _ClaimedExecution:
+        args = tuple(argv)
+        if owned_launches.claim_environment(stdio=stdio, exec_digest=command_digest(args, stdio)) is None:
+            raise ValueError("owned command requires a launch ticket")
+        return cls(args, target_environment(os.environ))
+
+    def replace(self) -> None:
+        os.execvpe(self.argv[0], list(self.argv), self.environment)
+
+
 def main(argv: list[str] | None = None) -> None:
     args = list(sys.argv[1:] if argv is None else argv)
     stdio = args[:1] != ["--no-stdio"]
@@ -61,9 +85,7 @@ def main(argv: list[str] | None = None) -> None:
         args.pop(0)
     if not args or args.pop(0) != "--" or not args:
         raise ValueError("owned command requires -- and a program")
-    if owned_launches.claim_environment(stdio=stdio) is None:
-        raise ValueError("owned command requires a launch ticket")
-    os.execvpe(args[0], args, target_environment(os.environ))
+    _ClaimedExecution.claim(args, stdio=stdio).replace()
 
 
 if __name__ == "__main__":

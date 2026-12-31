@@ -247,6 +247,7 @@ def prepare_process(
     owner_pid: int | None = None,
     home: Path | None = None,
     proc: Path = Path("/proc"),
+    exec_digest: str | None = None,
 ) -> str:
     if (owner_directory is None) == (owner_pid is None):
         raise ValueError("launch ticket needs exactly one owner")
@@ -268,6 +269,7 @@ def prepare_process(
             "scope": str(owner_directory.resolve()) if owner_directory is not None else "",
             "protected": policy.protected,
             "phase": "pending",
+            **({"exec_digest": exec_digest} if exec_digest is not None else {}),
         },
     )
     return record_id
@@ -298,6 +300,7 @@ def claim_process(
     proc: Path = Path("/proc"),
     stateless_http: bool | None = None,
     stdio: bool = False,
+    exec_digest: str | None = None,
 ) -> None:
     if stdio and stateless_http is not None:
         raise ValueError("launch ticket has conflicting client modes")
@@ -312,6 +315,8 @@ def claim_process(
         policy = POLICIES.get(record.get("kind", ""))
         if record.get("id") != record_id or policy is None or policy.resource != "process":
             raise ValueError("invalid launch ticket identity")
+        if exec_digest is not None and record.get("exec_digest") != exec_digest:
+            raise ValueError("launch ticket command binding differs")
         current = identity(pid, proc)
         if record.get("identity") is not None and record["identity"] != current:
             if current is None:
@@ -332,7 +337,11 @@ def claim_process(
 
 
 def claim_environment(
-    *, stateless_http: bool | None = None, stdio: bool = False, proc: Path = Path("/proc")
+    *,
+    stateless_http: bool | None = None,
+    stdio: bool = False,
+    proc: Path = Path("/proc"),
+    exec_digest: str | None = None,
 ) -> tuple[str, Path] | None:
     record_id = os.environ.pop("AGENTIHOOKS_OWNED_LAUNCH", "")
     raw_home = os.environ.pop("AGENTIHOOKS_OWNED_HOME", "")
@@ -341,7 +350,15 @@ def claim_environment(
     home = Path(raw_home)
     if not raw_home or not home.is_absolute():
         raise ValueError("launch ticket needs an absolute durable home")
-    claim_process(record_id, os.getpid(), home=home, proc=proc, stateless_http=stateless_http, stdio=stdio)
+    claim_process(
+        record_id,
+        os.getpid(),
+        home=home,
+        proc=proc,
+        stateless_http=stateless_http,
+        stdio=stdio,
+        exec_digest=exec_digest,
+    )
     os.environ["AGENTIHOOKS_OWNED_REGISTRY_HOME"] = str(home)
     return record_id, home
 
