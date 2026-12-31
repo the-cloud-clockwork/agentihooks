@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -16,6 +17,26 @@ def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(holders.machine, "owned", lambda redis: set())
     monkeypatch.setattr(holders.machine, "removed", lambda redis: {})
     monkeypatch.setattr(holders.terminate_agent, "sessions", lambda: [])
+
+
+def _one_session(monkeypatch: pytest.MonkeyPatch, environ: bytes | None) -> None:
+    from scripts.routing import login_clock_holders as holders
+
+    original = Path.read_bytes
+
+    def read(path: Path) -> bytes:
+        if path != Path("/proc/123/environ"):
+            return original(path)
+        if environ is None:
+            raise PermissionError("unreadable")
+        return environ
+
+    session = SimpleNamespace(target="claude", name="", session_id="", process=SimpleNamespace(pid=123))
+    monkeypatch.setattr(login, "logins", lambda: {2: "used", 3: "free"})
+    monkeypatch.setattr(login, "holders", lambda folder: {})
+    monkeypatch.setattr(login, "readers", lambda: {})
+    monkeypatch.setattr(holders.terminate_agent, "sessions", lambda: [session])
+    monkeypatch.setattr(Path, "read_bytes", read)
 
 
 @pytest.mark.parametrize("kind", ["master", "slave"])
@@ -100,18 +121,37 @@ def test_heartbeat_reader_counts_keep_remote_ordinary_sessions_in_use(monkeypatc
     assert observed.readers == {2: ("",)}
 
 
+@pytest.mark.parametrize("environ", [None, b""])
 @pytest.mark.feature("login-clock-leaves-used-slots")
-def test_an_unreadable_local_session_protects_every_login(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_unreadable_local_session_protects_every_login(
+    monkeypatch: pytest.MonkeyPatch, environ: bytes | None
+) -> None:
     from scripts.routing import login_clock_holders as holders
 
-    monkeypatch.setattr(login, "logins", lambda: {2: "used", 3: "free"})
-    monkeypatch.setattr(login, "holders", lambda folder: {})
-    monkeypatch.setattr(login, "readers", lambda: {})
-    session = SimpleNamespace(target="claude", process=SimpleNamespace(pid=123))
-    monkeypatch.setattr(holders.terminate_agent, "sessions", lambda: [session])
-    monkeypatch.setattr(holders.terminate_agent, "agent_environ", lambda pid, keys: ("", "", ""))
+    _one_session(monkeypatch, environ)
     protected, _ = holders._local(login.logins())
     assert set(protected) == {2, 3}
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_a_readable_session_on_the_plain_home_protects_no_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.routing import login_clock_holders as holders
+
+    _one_session(monkeypatch, b"HOME=/home/someone\0")
+    assert holders._local(login.logins()) == ({}, {})
+
+
+@pytest.mark.parametrize("profile,held", [("engineer", set[int]()), ("master", {2}), ("slave", {2})])
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_a_session_on_the_home_of_a_slot_is_its_reader(
+    monkeypatch: pytest.MonkeyPatch, profile: str, held: set[int]
+) -> None:
+    from scripts.routing import login_clock_holders as holders
+
+    _one_session(monkeypatch, f"CLAUDE_CONFIG_DIR={login.home(2)}\0AGENTIHOOKS_PROFILE={profile}\0".encode())
+    protected, readers = holders._local(login.logins())
+    assert set(protected) == held
+    assert readers == {2: ("",)}
 
 
 @pytest.mark.feature("login-clock-leaves-used-slots")
