@@ -580,7 +580,7 @@ def test_the_library_keeps_the_homes_last_asked_for_and_drops_a_removed_one(tmp_
     whole = index.read_text()
     index.write_text("{")
     assert library.refresh() == frozenset()
-    index.write_text(whole)
+    index.write_text(whole.replace("about rule/one", "changed"))
     assert library.refresh() == {roots[0]}
     assert library.home(roots[0]).reloaded
     os.replace(index, tmp_path / "gone.json")
