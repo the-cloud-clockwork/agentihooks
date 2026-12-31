@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any
 
-from scripts import mcp_daemon, seat_priority, serena_router_daemon, session_bands
+from scripts import mcp_daemon, serena_router_daemon, session_bands
 from scripts.events import nkey
 from scripts.events.bus import calls_within
 from scripts.events.config import BACKEND_ENV, DEFAULT_BACKEND, URL_ENV
@@ -20,7 +20,6 @@ from scripts.hive import (
     account_slots,
     admission,
     execution_stop,
-    headroom,
     lane_places,
     launch_steps,
     nats_grant,
@@ -35,7 +34,7 @@ from scripts.hive import (
 )
 from scripts.hive.spoke import Committed, SlotsLeft, Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
-from scripts.swarm import agent_lists, expert_launch, expert_lineage, lease, readable_swarms, readiness, seat_classes
+from scripts.swarm import agent_lists, expert_launch, expert_lineage, readable_swarms, readiness, seat_classes
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.probe import ROOT
 from scripts.swarm_v2.runtime.base import SpawnRequest
@@ -187,7 +186,6 @@ class HiveCount:
 
     def __init__(self, store: Any, hive: str) -> None:
         self.store, self.hive = store, hive
-        self._held_for_expert = False
         self.renew()
 
     def renew(self) -> None:
@@ -226,41 +224,13 @@ class HiveCount:
     def left(self, measured: dict[str, Any] | None) -> SlotsLeft | None:
         record = self._recorded()
         cap = record.get("max_agents")
-        waits = self._expert_waits()
-        live = self._live(measured) if cap is not None or waits else 0
-        free = self._free(live, cap, bool(waits))
-        detail = "the last measured room of the hive is kept for a waiting expert"
-        held = False
-        if free is None:
-            left = None
-        else:
-            kept = registry.slots_kept(record, registry.wall_ms()) if self.hive == ROOT else 0
-            root_only, other = (self._beside_experts(free - each, waits) for each in (0, kept))
-            held = root_only == 0 and free > 0
-            shown = (
-                f"max agents is {cap} on the hive"
-                if cap is not None and cap < 1
-                else f"{live} of {cap} agents on the hive"
-            )
-            left = SlotsLeft(root_only, other, detail if held else shown)
-        if held and not self._held_for_expert:
-            print(f"hive {self.hive}: {detail}", file=sys.stderr)
-        self._held_for_expert = held
-        return left
-
-    def _free(self, live: int, cap: int | None, waiting: bool) -> int | None:
-        free = None if cap is None else max(0, cap - live)
-        reading = headroom.read(self.store.redis, self.hive, lease.now_ms(self.store)) if waiting else None
-        if reading is not None:
-            room = admission.room(
-                reading,
-                live,
-                admission.pending(self.store.redis, self.hive),
-                cap,
-                first=placement.first(expert_launch.LANE, self._recorded()),
-            ).room
-            free = room if free is None else min(free, room)
-        return free
+        if cap is None:
+            return None
+        live = self._live(measured)
+        kept = registry.slots_kept(record, registry.wall_ms()) if self.hive == ROOT else 0
+        shown = f"max agents is {cap} on the hive" if cap < 1 else f"{live} of {cap} agents on the hive"
+        free = max(0, cap - live)
+        return SlotsLeft(free, max(0, free - kept), shown)
 
     def _recorded(self) -> dict[str, Any]:
         if self._record is None:
@@ -275,16 +245,6 @@ class HiveCount:
         live = sum(_works(agent) and agent.hive in hosts for agent in agents)
         live += agent_lists.unlisted(self.store.redis, self.hive, listed, self._recorded().get("max_agents") or 0)
         return max(live, reports.sessions_among(agents, self.hive, measured)) if self.hive == ROOT else live
-
-    def _expert_waits(self) -> tuple[seat_priority.Wait, ...]:
-        return ()
-
-    def _beside_experts(self, free: int, waits: tuple[seat_priority.Wait, ...]) -> int:
-        result = seat_priority.decide(
-            seat_priority.Request("hive-spoke", "eng"),
-            seat_priority.Room(f"hive:{self.hive}", max(0, free), 0, waits=waits),
-        )
-        return max(0, free) if result.allowed else 0
 
     def _experts(self) -> list[tuple[str, str]]:
         """The running expert lineages of every swarm without a live expert, none on a hive that takes no expert."""

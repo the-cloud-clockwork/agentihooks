@@ -2122,28 +2122,14 @@ def scope_ruling_verdict() -> bool:
 def expert_room_hold() -> bool:
     from scripts.hive import registry
     from scripts.hub.admission import Admission
-    from scripts.swarm import agent_lists, expert_lineage
+    from scripts.swarm import expert_lineage
 
-    held: dict[str, tuple[int, int]] = {}
     now = [1]
-
-    def get(key: str) -> int | None:
-        value, ends = held.get(key, (0, 0))
-        return value if now[0] < ends else None
-
-    def keep(key: str, value: int, nx: bool, px: int) -> None:
-        if get(key) is None:
-            held[key] = (value, value + px)
-
-    def key(slug: str, *parts: str) -> str:
-        return ":".join((slug, *parts))
 
     def run_step(body: Callable[[Any], Any], _keys: object) -> Any:
         return body(redis)
 
     redis = SimpleNamespace(
-        set=keep,
-        get=get,
         hget=Mock(return_value=None),
         hgetall=Mock(return_value={}),
         hset=Mock(),
@@ -2151,18 +2137,16 @@ def expert_room_hold() -> bool:
     )
     redis.run_step = run_step
     agents = SimpleNamespace(agents=Mock(return_value=[]))
-    store = SimpleNamespace(redis=redis, key=key, slugs=lambda: ["probe"], execution_registry=agents)
+    store = SimpleNamespace(redis=redis, slugs=lambda: ["probe"], execution_registry=agents)
     unread = cast(Any, SimpleNamespace())
     admission = cast(Any, Admission(cast(Any, store), unread, unread, lambda: now[0]))
 
     def refusal(lineages: list[Any]) -> str:
-        def waiting(_listed: agent_lists.Listed | None = None) -> dict[str, list[tuple[str, str]]]:
-            return {"probe": [("probe", row.id) for row in expert_lineage.waiting(store, "probe", [])]}
-
+        waiting = {"probe": [("probe", row.id) for row in lineages]}
         with (
             patch.object(registry, "show", return_value={"max_agents": 48, "excluded": []}),
             patch.object(expert_lineage, "running", return_value=lineages),
-            patch.object(Admission, "_expert_waiting", side_effect=waiting),
+            patch.object(Admission, "_expert_waiting", return_value=waiting),
         ):
             return admission._full("probe", 47)
 

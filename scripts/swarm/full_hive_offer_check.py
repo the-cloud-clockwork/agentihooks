@@ -20,9 +20,6 @@ def _opens_the_queue(cap: int, marked_ms_ago: int | None = None, waiting: bool =
     bus.queue.return_value.take.return_value = None
     agent = SimpleNamespace(name="eng-1", lane="eng", state="working", hive="probe", task="")
 
-    def bare_config(_slug: str) -> SimpleNamespace:
-        return SimpleNamespace()
-
     lab = cast(Any, fresh_proof)
     redis = lab._lab_client(lab._LabRecords())
     store = SimpleNamespace(
@@ -30,7 +27,6 @@ def _opens_the_queue(cap: int, marked_ms_ago: int | None = None, waiting: bool =
         key=RedisStore(redis).key,
         slugs=lambda: ["probe"],
         agents=Mock(return_value=[agent]),
-        config=bare_config,
     )
     account = capacity.Account("claude", "probe", "OPEN", 0, None, 90, 3)
     config = SpokeConfig(

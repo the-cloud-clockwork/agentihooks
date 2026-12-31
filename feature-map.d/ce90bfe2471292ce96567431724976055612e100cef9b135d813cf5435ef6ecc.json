@@ -14,6 +14,7 @@
     "tests/hive/test_hive_cap.py::test_a_failed_legacy_expert_mark_clear_does_not_refuse_a_worker",
     "tests/swarm/test_full_hive_offer_check.py::test_the_registered_check_of_the_expert_room_passes_on_the_spoke_as_it_is",
     "tests/swarm/test_full_hive_offer_check.py::test_the_check_of_the_expert_room_fails_once_the_mark_is_ignored_or_never_ages",
+    "tests/hive/test_expert_account_room.py::test_the_hub_names_one_hive_with_an_account_for_a_waiting_expert",
     "tests/hive/test_expert_account_room.py::test_an_expert_without_an_account_keeps_no_room_on_any_hive",
     "tests/hive/test_expert_account_room.py::test_an_eligible_expert_reserves_no_hive_room_before_or_after_seating",
     "tests/hive/test_expert_account_room.py::test_account_changes_leave_waiting_expert_worker_room_available",
