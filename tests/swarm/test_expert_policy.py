@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
+
 from scripts import seat_priority
 from scripts.inbox.store import InboxStore
 from scripts.swarm import effort_range, expert_launch, expert_lineage, expert_seat
