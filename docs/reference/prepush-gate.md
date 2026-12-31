@@ -328,6 +328,7 @@ the tree `HEAD` holds. A check that passes then prints one line unless that proo
 | `unfinished` | A proof of this tree still runs, one of its two static jobs included, and no green one has finished; the line links it. |
 | `earlier` | The branch has a green proof of another tree, as after a rebase on a `dev` that moved; the line links it. |
 
+A check with `--landing` asks for the landing proof instead, and its line reads `landing proof` and `-f proof=landing`.
 The line is no hold: the check never refuses the push for it. It says nothing when GitHub does not answer, when the answer is not there two
 seconds after the last stage, or when the origin is not on GitHub.
 
@@ -337,7 +338,7 @@ starts from, before its rebase, and refuses the push while such a finding stands
 when a change in another file repaired it. A landing goes when GitHub does not answer.
 
 `land` also refuses the push when the Python `dev` gained since the landed code was last proven touches that code and no
-type proof of the rebased tree is green. A gained file touches a landed one when it is the same file, a module the landed
+landing proof of the rebased tree is green. A gained file touches a landed one when it is the same file, a module the landed
 one imports, or a file that imports the landed one. A package initializer that a file only passes through, as in
 `from pkg import module` or `from pkg.module import name`, touches nothing. It does when the file can take a name from it:
 `from pkg import NAME`, `from pkg import *`, `import pkg`, `import pkg.module` without `as`, or a module whose name the
@@ -348,7 +349,7 @@ its own, since no guard lets an agent force its old one:
 helper.py touches caller.py
 Before you land this tree again, prove it:
 git push origin HEAD:refs/heads/BRANCH-1a2b3c4d5e6f
-gh workflow run proofs.yml --ref BRANCH-1a2b3c4d5e6f -f proof=type-gate
+gh workflow run proofs.yml --ref BRANCH-1a2b3c4d5e6f -f proof=landing
 ```
 
 | Case | What `land` does |
@@ -365,7 +366,7 @@ Each warned head adds one row to the gate log of the swarm on the machine the ch
 `~/.agentihooks/swarm/<id>/gates/log.jsonl`:
 
 ```bash
-grep '"gate": "type-proof"' ~/.agentihooks/swarm/<id>/gates/log.jsonl | grep -c '"tool": "landing"'
+grep '"gate": "landing-proof"' ~/.agentihooks/swarm/<id>/gates/log.jsonl | grep -c '"tool": "landing"'
 ```
 
 `tool` is `landing` for `agentihooks swarm <id> land` and `push` for any other push. `reason` holds the first word, the

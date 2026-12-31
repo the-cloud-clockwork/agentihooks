@@ -381,7 +381,7 @@ def _frozen_warnings(root: Path, base: str) -> list[str]:
 
 
 def _type_proof(root: Path, base: str, branch: str, landing: bool) -> type_proof.Asked | None:
-    """Ask GitHub for the type proof of the pushed tree, or nothing when the push changes no Python file or its origin
+    """Ask GitHub for the proof of the pushed tree, or nothing when the push changes no Python file or its origin
     is not on GitHub. It only warns, so it is no step of the plan, whose steps are holds."""
     from scripts.swarm import publish_queue
 
@@ -392,7 +392,8 @@ def _type_proof(root: Path, base: str, branch: str, landing: bool) -> type_proof
     if repository is None:
         return None
     head, tree = _git(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
-    return type_proof.Asked(type_proof.Push(repository, head, tree, branch or _fragment_branch(root, base), landing))
+    push = type_proof.Push(repository, head, tree, branch or _fragment_branch(root, base), landing)
+    return type_proof.Asked(push, proof=type_proof.landing_kind() if landing else "type-gate")
 
 
 def show_warnings(output: str) -> None:

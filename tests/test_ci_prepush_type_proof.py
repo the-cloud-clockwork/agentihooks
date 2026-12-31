@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from scripts import ci_prepush
+from scripts.ci_prepush import type_proof
 from scripts.swarm import merge_queue, run_wait
 from scripts.swarm.store import SwarmError
 from tests.test_ci_prepush import GITHUB, _commit, _git, _Runner, repo
@@ -157,6 +158,7 @@ def test_a_running_proof_is_named_and_a_run_of_another_proof_counts_for_nothing(
 def test_a_landing_whose_branch_was_green_before_its_rebase_is_told_apart(
     push: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.setattr(type_proof, "landing_kind", lambda: "type-gate")
     _github(monkeypatch, [_proof(3, OTHER, "SUCCESS", "eng/two"), _proof(2, OTHER, "SUCCESS")])
 
     assert _warned(push, capfd, landing=True) == [
@@ -166,6 +168,23 @@ def test_a_landing_whose_branch_was_green_before_its_rebase_is_told_apart(
     head = _git(push, "rev-parse", "HEAD")
     assert (row["gate"], row["kind"], row["tool"]) == ("type-proof", "observe", "landing")
     assert row["reason"] == f"earlier head={head} tree={_tree(push)} branch=eng/one {RUNS}/2"
+
+
+@pytest.mark.feature("landing-proof")
+def test_a_landing_is_told_of_its_failed_combined_proof_beside_a_green_type_job(
+    push: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    proof = _proof(1, _tree(push), "SUCCESS")
+    proof["checkSuite"]["landingChecks"] = {"nodes": [{"status": "COMPLETED", "conclusion": "FAILURE"}]}
+    _github(monkeypatch, [proof])
+
+    assert _warned(push, capfd) == []
+    ci_prepush.stamp_path(push).unlink()
+    assert _warned(push, capfd, landing=True) == [
+        f"::warning::red landing proof of tree {_tree(push)[:12]}, {RUNS}/1; run it and land on green: "
+        "gh workflow run proofs.yml --ref eng/one -f proof=landing"
+    ]
+    assert [row["gate"] for row in _logged()] == ["landing-proof"]
 
 
 @pytest.mark.feature("prepush-type-proof-notice")
@@ -218,8 +237,6 @@ def test_github_not_answering_warns_of_nothing_and_holds_nothing(
 def test_a_slow_github_is_waited_for_no_longer_than_two_seconds(
     push: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    from scripts.ci_prepush import type_proof
-
     held = Event()
     monkeypatch.setattr(merge_queue, "graphql", lambda *_, **__: {"resource": None} if held.wait(60) else {})
 
