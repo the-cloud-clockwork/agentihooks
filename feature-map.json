@@ -7868,7 +7868,7 @@
     {
       "id": "inbox-addresses",
       "origin": "inventory",
-      "behaviour": "A message to an unregistered address is refused, names the sender's swarm seats, their holders and its live sessions without a keyspace scan or a read of every minted name, and stores nothing; names, seats, the operator and session ids are accepted.",
+      "behaviour": "A message to an unregistered address is refused, names the sender's swarm seats, their holders and its live sessions without a keyspace scan or a read of every minted name, and stores nothing; names, seats, the operator and session ids are accepted. A hive also accepts exact session names in fresh indexed readings from other hosts, preserving stale and unknown name refusal and existing write permissions.",
       "seam": "The inbox address check",
       "rules": [
         "inbox-refusal-reads-every-name"

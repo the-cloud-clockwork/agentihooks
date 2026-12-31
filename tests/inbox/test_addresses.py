@@ -231,11 +231,11 @@ def test_hive_refuses_session_names_without_fresh_second_host_evidence(
         )
     address = "truly-unknown" if reading == "unknown" else "context-session"
     original = hive_inbox.send(address, "engineer@123456-0001", "question") if operation == "reply" else None
-    before = hive_inbox.list(address)
+    before = sorted(hive_inbox.redis.keys())
     args = ["reply", original.id, "answer"] if original else ["send", address, "hello"]
     assert cli.main(args) == 1
     assert f"unknown inbox address {address}" in capsys.readouterr().err
-    assert hive_inbox.list(address) == before
+    assert sorted(hive_inbox.redis.keys()) == before
     if original:
         assert hive_inbox.get(original.id).state == "pending"
 
