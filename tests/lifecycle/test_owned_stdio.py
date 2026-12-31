@@ -14,11 +14,6 @@ from hooks.lifecycle import owned_clients
 from hooks.lifecycle.liveness import Snapshot
 from scripts import owned_launches
 
-pytestmark = [
-    pytest.mark.feature("owned-resource-provenance"),
-    pytest.mark.skipif(sys.platform != "linux", reason="Linux pipe evidence"),
-]
-
 
 @pytest.mark.parametrize("close_input,close_output", [(False, False), (True, False), (False, True), (True, True)])
 @pytest.mark.parametrize("extra_socket", [False, True])
