@@ -15,6 +15,7 @@ from uuid import uuid4
 from hooks.lifecycle.liveness import Snapshot
 from hooks.lifecycle.owned_clients import clients as clients
 from hooks.lifecycle.owned_clients import publish_clients as publish_clients
+from hooks.lifecycle.owned_folders import FOLDER_GONE, Users, is_folder, plan_folder, remove_folder, unrecorded
 from hooks.lifecycle.owned_records import POLICIES as POLICIES
 from hooks.lifecycle.owned_records import atomic, boot_id, read_records, record_path, valid_identity
 from hooks.lifecycle.owned_records import record_process as record_process
@@ -26,6 +27,7 @@ DAY_SECONDS = 86400
 GONE = "resource gone"
 NEVER_CLAIMED = "launch never claimed"
 EARLIER_BOOT = "started before this boot"
+ENDED = {NEVER_CLAIMED, EARLIER_BOOT, FOLDER_GONE}
 
 
 def observation(value: Any, proc: Path, *, uptime: float | None = None) -> str:
@@ -265,7 +267,9 @@ def stage(record: dict[str, Any], snap: Snapshot, home: Path) -> str:
     return "term"
 
 
-def plan_record(record: dict[str, Any], snap: Snapshot, home: Path, act: bool, proc: Path) -> dict[str, Any]:
+def plan_record(
+    record: dict[str, Any], snap: Snapshot, home: Path, act: bool, proc: Path, users: Users
+) -> dict[str, Any]:
     row: dict[str, Any] = {
         "id": record["id"],
         "fingerprint": fingerprint(record),
@@ -276,6 +280,9 @@ def plan_record(record: dict[str, Any], snap: Snapshot, home: Path, act: bool, p
         "outcome": record.get("outcome", ""),
     }
     try:
+        if is_folder(record):
+            row["action"], row["reason"] = plan_folder(record, users, home, act)
+            return row
         candidate, row["reason"] = reason(record, snap, home, proc)
         update_observation(record, row["reason"], snap, home)
         if candidate:
@@ -289,7 +296,7 @@ def plan_record(record: dict[str, Any], snap: Snapshot, home: Path, act: bool, p
 def retire_record(record: dict[str, Any], why: str, home: Path, proc: Path, audit_id: str) -> None:
     try:
         ended = observation(record["identity"], proc) == "gone" or (reaped(record) and record["identity"] is None)
-        if ended or why in {NEVER_CLAIMED, EARLIER_BOOT}:
+        if ended or why in ENDED:
             record_path(home, record["id"]).unlink(missing_ok=True)
             (home / "owned-clients" / f"{record['id']}.json").unlink(missing_ok=True)
     except OSError as exc:
@@ -298,7 +305,26 @@ def retire_record(record: dict[str, Any], why: str, home: Path, proc: Path, audi
         )
 
 
+def act_folder(record: dict[str, Any], row: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> None:
+    try:
+        why = remove_folder(record, snap, proc)
+    except OSError as exc:
+        why = f"removal failed: {type(exc).__name__}"
+    audit(
+        home,
+        {
+            "id": record["id"],
+            "path": record["identity"]["path"],
+            "action": "kept after refusal" if why else "removed",
+            "reason": why or row["reason"],
+        },
+    )
+
+
 def act_record(record: dict[str, Any], row: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> None:
+    if row["action"] == "remove":
+        act_folder(record, row, snap, home, proc)
+        return
     try:
         send_signal(record, signal.SIGTERM if row["action"] == "term" else signal.SIGKILL, proc, home=home, snap=snap)
         if row["action"] == "term":
@@ -330,18 +356,20 @@ def sweep_owned(
     }
     pending: list[tuple[dict[str, Any], dict[str, Any]]] = []
     retired: list[tuple[dict[str, Any], str]] = []
-    for record in read_records(home):
+    records, users = read_records(home), Users(snap, proc)
+    report["unrecorded_folders"] = unrecorded(home, records)
+    for record in records:
         if scope and (
             not isinstance(record.get("scope"), str)
             or not record["scope"]
             or not Path(record["scope"]).is_relative_to(scope)
         ):
             continue
-        row = plan_record(record, snap, home, act, proc)
+        row = plan_record(record, snap, home, act, proc, users)
         report["records"].append(row)
-        if row["action"] in {"term", "kill"}:
+        if row["action"] in {"term", "kill", "remove"}:
             pending.append((record, row))
-        if row["reason"] in {GONE, NEVER_CLAIMED, EARLIER_BOOT}:
+        if row["reason"] in {GONE, *ENDED}:
             retired.append((record, row["reason"]))
     report["cpu_ns"] = time.process_time_ns() - started
     audit(home, report)

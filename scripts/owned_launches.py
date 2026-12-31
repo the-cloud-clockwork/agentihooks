@@ -249,6 +249,30 @@ def directory_identity(path: Path, proc: Path) -> dict[str, Any] | None:
         return None
 
 
+def record_directory(kind: str, path: Path) -> None:
+    """Record a folder this package made by its device and inode; the folder stays though the record cannot be written."""
+    try:
+        policy = POLICIES.get(kind)
+        if policy is None or policy.resource != "directory":
+            raise ValueError(f"unregistered folder kind: {kind}")
+        info, record_id = path.lstat(), uuid4().hex
+        atomic(
+            record_path(state_home().resolve(), record_id),
+            {
+                "id": record_id,
+                "kind": kind,
+                "identity": {"path": str(path.resolve()), "device": info.st_dev, "inode": info.st_ino},
+                "owner": None,
+                "created_at": time.time(),
+                "scope": str(path.resolve()),
+                "protected": policy.protected,
+                "phase": "made",
+            },
+        )
+    except (OSError, ValueError) as exc:
+        print(f"{kind} made without an ownership record: {exc}", file=sys.stderr)
+
+
 def prepare_process(
     kind: str,
     *,

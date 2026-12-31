@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from hooks.context import profile_chain
+from scripts import owned_launches
 from scripts.profiles import binding
 
 HOMES, CURRENT = ".homes", "current"
@@ -96,7 +97,9 @@ def fresh(root: Path, name: str, stamp: dict[str, Any]) -> Path:
     homes = _homes(root, name)
     homes.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(json.dumps(stamp, sort_keys=True).encode()).hexdigest()[:12]
-    return Path(tempfile.mkdtemp(prefix=f"{digest}-", dir=homes))
+    made = Path(tempfile.mkdtemp(prefix=f"{digest}-", dir=homes))
+    owned_launches.record_directory("install-folder", made)
+    return made
 
 
 def _point(pointer: Path, home: Path) -> None:
@@ -185,6 +188,19 @@ def _pass_over_missing(_function: object, _path: object, error: BaseException) -
 
 def _remove(home: Path) -> None:
     shutil.rmtree(home, onexc=_pass_over_missing)
+
+
+def in_use(home: Path, live: list[Path]) -> str:
+    """Why a rendered home stays, or an empty text."""
+    if any(entry.is_symlink() and entry.resolve() == home.resolve() for entry in home.parent.iterdir()):
+        return "the newest home of its profile"
+    return "in use or just made" if _held(home, live) else ""
+
+
+def discard(home: Path) -> None:
+    """Remove one rendered home; the conversations written into it are kept first."""
+    adopt_rollouts(home.parents[2], home.parent.name)
+    _remove(home)
 
 
 def collect(root: Path, name: str) -> None:
