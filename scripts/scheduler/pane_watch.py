@@ -70,6 +70,11 @@ class Watch:
         self._save()
 
     def _pane(self, machine: str, row: dict[str, Any], at: float) -> None:
+        if row.get("present") and row.get("pane") and not row.get("owned"):
+            self._event(
+                machine, row, at, "dead-pane-unknown", "pane ownership is unknown", "leave unchanged", "unknown"
+            )
+            return
         if not all(row.get(key) for key in ("owned", "present", "terminal", "slug", "agent", "execution")):
             return
         alive, viewer = row.get("agent_alive"), row.get("viewer_alive")

@@ -13,7 +13,7 @@ from scripts import herdr_host, herdr_panes
 from scripts.codex_session import attach, supervisor
 from scripts.codex_session.binding import BindingStore
 from scripts.swarm import live_binding, naming
-from scripts.swarm.store import RedisStore, connect
+from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord, RedisStore, connect
 
 
 def call(argv: list[str], environ: dict[str, str]) -> dict[str, Any]:
@@ -63,7 +63,19 @@ def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[di
     table = process_table()
     rows: list[dict[str, Any]] = []
     for slug in store.slugs():
-        for agent in store.agents(slug):
+        agents = {agent.execution_id: agent for agent in store.agents(slug)}
+        for record in bindings.viewer_records(slug, {pane: row.get("terminal_id", "") for pane, row in panes.items()}):
+            agents.setdefault(
+                record.execution_id,
+                AgentRecord(
+                    record.agent_name,
+                    "",
+                    record.task_id,
+                    execution_id=record.execution_id,
+                    transport=APP_SERVER_TRANSPORT,
+                ),
+            )
+        for agent in agents.values():
             if not agent.execution_id:
                 continue
             owned = {
@@ -72,6 +84,7 @@ def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[di
                 if row.kind == "init-agent"
                 and row.owner_swarm == slug
                 and naming.plain(row.owner_session) == naming.plain(agent.name)
+                and row.pane_id == agent.pane_id
             }
             if live_binding.managed(agent):
                 record = bindings.get(slug, agent.execution_id)
@@ -87,8 +100,6 @@ def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[di
             else:
                 record, alive = None, None
             for pane_id, terminal in owned.items():
-                if pane_id != agent.pane_id:
-                    continue
                 current = panes.get(pane_id)
                 if not terminal or current is None or current.get("terminal_id") != terminal:
                     continue
@@ -118,6 +129,19 @@ def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[di
                         "viewer_alive": viewer,
                     }
                 )
+    known = {row["pane"] for row in rows}
+    rows.extend(
+        {
+            "pane": pane,
+            "terminal": row.get("terminal_id", ""),
+            "present": True,
+            "owned": False,
+            "agent_alive": None,
+            "viewer_alive": None,
+        }
+        for pane, row in panes.items()
+        if pane not in known
+    )
     return rows
 
 

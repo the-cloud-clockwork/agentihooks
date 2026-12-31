@@ -45,6 +45,7 @@ def owned(monkeypatch: pytest.MonkeyPatch, terminal: str = "terminal") -> tuple[
     bindings = Mock()
     bindings.get.return_value = record
     bindings.viewers.return_value = {"pane": "terminal"}
+    bindings.viewer_records.return_value = []
     monkeypatch.setattr(pane_probe, "BindingStore", lambda store: bindings)
     monkeypatch.setattr(pane_probe.herdr_panes, "load", lambda environ: [])
     state: dict[str, Any] = {
@@ -66,15 +67,16 @@ def test_process_probe_matches_terminal_and_actual_server_identity(monkeypatch: 
     state["process_info"]["foreground_processes"] = [{"name": "codex", "pid": 1}]
     assert pane_probe.observe({}, store)[0]["viewer_alive"] is True
     state["panes"][0]["terminal_id"] = "operator-terminal"
-    assert pane_probe.observe({}, store) == []
+    assert pane_probe.observe({}, store)[0]["owned"] is False
 
 
 def test_foreign_server_process_and_missing_pane_are_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
     store, state, record = owned(monkeypatch)
     binding = Mock()
+    binding.viewer_records.return_value = []
     binding.get.return_value = replace(record, host_id="another-machine")
     monkeypatch.setattr(pane_probe, "BindingStore", lambda store: binding)
-    assert pane_probe.observe({}, store) == []
+    assert pane_probe.observe({}, store)[0]["owned"] is False
     binding.get.return_value = record
     binding.viewers.return_value = {"pane": "terminal"}
     state["panes"] = []
