@@ -3,7 +3,6 @@ from unittest.mock import patch
 
 import pytest
 
-from scripts.inbox import wake
 from scripts.inbox.relay import RELAYED
 from scripts.inbox.store import InboxStore, Item
 from tests.inbox.test_unread_notice import READER, SENDER, Pass, hub_pass, tick_pass, working
