@@ -79,7 +79,7 @@ def test_unproven_execution_clock_never_becomes_a_dead_owner(
 
 @pytest.mark.feature("owned-resource-provenance")
 def test_reaped_intermediate_identity_and_reason_are_audited_before_record_retirement(
-    machine: tuple[Path, Path]
+    machine: tuple[Path, Path],
 ) -> None:
     proc, home = machine
     record_id = owned_launches.prepare_job("bounded-child", 60, home=home, proc=proc, parent_pid=102)
