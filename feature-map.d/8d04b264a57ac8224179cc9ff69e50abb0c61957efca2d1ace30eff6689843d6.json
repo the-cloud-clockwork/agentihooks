@@ -1,0 +1,24 @@
+{
+  "id": "command-readers-past-hash",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-command-readers-see-past-hash",
+  "behaviour": "Every gate and report that reads a Bash command sees the command behind a hash sign glued to a word and the line after a comment, a quote sign in the comment included. The words of a comment are no option of the command before it, and a command without the sign reads as before.",
+  "seam": "context_recycle.gate, tool_matcher.command_heads, gates.identity.simple_commands, gh_audit.commands, ledger_hook.expanded and worker_health.hook_failure on a Bash command line",
+  "rules": [
+    "shell-lexer-stops-at-hash"
+  ],
+  "tests": [
+    "tests/test_commands_past_hash.py::test_past_the_context_limit_a_command_behind_the_sign_is_refused",
+    "tests/test_commands_past_hash.py::test_past_the_context_limit_a_read_with_a_sign_stays_allowed",
+    "tests/test_commands_past_hash.py::test_a_condition_meets_every_program_behind_the_sign",
+    "tests/test_commands_past_hash.py::test_the_identity_pin_refuses_another_name_behind_the_sign",
+    "tests/test_commands_past_hash.py::test_the_identity_pin_reads_no_command_out_of_a_comment_or_a_quote",
+    "tests/test_commands_past_hash.py::test_the_words_of_a_comment_are_no_option_of_the_command_before_it",
+    "tests/test_commands_past_hash.py::test_a_command_without_the_sign_reads_as_before",
+    "tests/test_commands_past_hash.py::test_a_github_read_beside_the_sign_is_counted",
+    "tests/test_commands_past_hash.py::test_an_assignment_beside_the_sign_is_put_in",
+    "tests/test_commands_past_hash.py::test_the_hook_check_names_a_missing_program_behind_the_sign",
+    "tests/test_commands_past_hash.py::test_the_registered_check_passes_on_the_readers",
+    "tests/test_commands_past_hash.py::test_the_check_fails_once_a_reader_stops_at_the_sign"
+  ]
+}

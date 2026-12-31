@@ -1,0 +1,28 @@
+rules:
+  - id: shell-lexer-stops-at-hash
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A shlex lexer keeps the hash sign as its comment sign, so it drops the rest of the line at a sign glued to a word
+      while the shell runs the command behind it. Six readers of Bash commands, three of them gates, let a second
+      command pass that way until 31 December 2026. Read the command with scripts.shell_text.lexer, or set commenters
+      to the empty string right after building the lexer.
+    paths:
+      include:
+        - /hooks/
+        - /scripts/
+        - shell-lexer-stops-at-hash.py
+    patterns:
+      - pattern: shlex.shlex(...)
+      - pattern-not-inside: |
+          $LEXER = shlex.shlex(...)
+          ...
+          $LEXER.commenters = ""
+      - pattern-not-inside: |
+          $LEXER = shlex.shlex(...)
+          ...
+          $SPLIT, $WHITESPACE, $LEXER.commenters = $A, $B, ""
+      - pattern-not-inside: |
+          $LEXER = shlex.shlex(...)
+          ...
+          setattr($LEXER, "commenters", "")
