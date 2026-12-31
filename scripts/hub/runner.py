@@ -21,6 +21,7 @@ from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.events.nats import NatsBus
+from scripts.events.nats_legacy import EVENTS_MAX_AGE_S
 from scripts.hive import auth, buckets
 from scripts.hub import exits, lease, master_grants, readers, registry, slots
 from scripts.hub.admission import Admission
@@ -93,6 +94,7 @@ class HubRunner:
     ) -> None:
         """FREE tells whether another hub is free of loops and answers the claims; without it no poll is held back."""
         self._bus = bus
+        self._marks_checked = False
         self._free, self._clock = free, clock
         self._taken_ms: dict[str, int] = {}
         self._reactors = list(reactors)
@@ -122,6 +124,19 @@ class HubRunner:
         self.stopped = threading.Event()
 
     def run_once(self, batch: int = BATCH, timeout_ms: int = FETCH_TIMEOUT_MS) -> dict[str, list[str]]:
+        if not self._marks_checked:
+            self._marks_checked = True
+            reconcile = getattr(self._bus, "reconcile_marks_age", None)
+            if callable(reconcile):
+                try:
+                    reconcile()
+                    status = cast(Callable[[], dict[str, float | int | str]], getattr(self._bus, "marks_age_status"))()
+                    print(
+                        f"hub: handled marks age_s={status['age_s']} messages={status['messages']} oldest={status['oldest']}",
+                        file=sys.stderr,
+                    )
+                except Exception as error:
+                    print(f"hub: handled marks audit failed: {type(error).__name__}: {error}", file=sys.stderr)
         self._start_detached(batch, timeout_ms)
         self._cost.report(self._loops)
         return {**self._round(self._main, batch, timeout_ms), **self._drain()}
@@ -379,6 +394,9 @@ class HubRunner:
 
     def _deliver(self, reactor: Reactor, delivery: Delivery) -> str:
         event = delivery.event
+        if EVENTS_MAX_AGE_S is not None and self._clock() - event.time > EVENTS_MAX_AGE_S * 1000:
+            delivery.ack()
+            return "skipped"
         key = handled_key(reactor, event)
         entry = self._versions.get(key)
         if entry is not None and int(entry.value) >= event.version:
