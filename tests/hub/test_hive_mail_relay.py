@@ -1,13 +1,17 @@
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
-from threading import Barrier, Lock
+from contextlib import nullcontext, suppress
+from dataclasses import replace
+from threading import Barrier, BrokenBarrierError, Lock
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from scripts.events.envelope import Envelope
+from scripts.events.subjects import subject
 from scripts.hive import auth, scope
+from scripts.hub.registry import Registry
+from scripts.hub.runner import HubRunner
 from scripts.inbox import relay
 from scripts.inbox.store import Contended, Gone, InboxError, InboxStore, Item
 from scripts.swarm.store_faults import Changed, StoreGone
@@ -160,6 +164,61 @@ def test_the_hub_reads_the_member_records_once_for_all_mail_it_sees_together(
     assert len(reads) == 1
     observe(mail, how)
     assert len(reads) == 2
+
+
+def wake_of(item: Item) -> Envelope:
+    return Envelope(
+        id=f"wake-{item.id}",
+        type="inbox.wake",
+        swarm="sw",
+        entity="inbox-wake",
+        key=item.id,
+        version=1,
+        time=item.created_at,
+        author=item.sender,
+        data={"address": item.address},
+    )
+
+
+@pytest.mark.feature("hub-relays-burst-side-by-side")
+def test_a_burst_of_hive_mail_is_relayed_side_by_side_and_each_arrives_once(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    items = [mail.item, *(hive_sends(mail, monkeypatch, "sender", "eng-2@sw") for _ in range(7))]
+    together, lock = Barrier(4), Lock()
+    overlapped: list[str] = []
+    forward = relay.relay_item
+
+    def slow(world: InboxStore, item: Item) -> str:
+        with suppress(BrokenBarrierError):
+            together.wait(timeout=2)
+            with lock:
+                overlapped.append(item.id)
+        return forward(world, item)
+
+    monkeypatch.setattr(relay, "relay_item", slow)
+    reactor = replace(mail.rig.reactor.reactor(), poll=None)
+    for item in items:
+        mail.rig.bus.events.publish(subject("sw", "inbox-wake", "requested"), wake_of(item))
+    hub = HubRunner(mail.rig.bus, Registry([reactor]), "a", clock=lambda: mail.rig.clock.now)
+    assert hub.run_once()["inbox-wake"] == ["handled"] * len(items)
+    ids = sorted(item.id for item in items)
+    assert sorted(overlapped) == ids
+    assert sorted(item.id for item in mail.rig.inbox.open_items("eng-2@sw")) == ids
+    assert [len(mail.rig.inbox.history(item_id)) for item_id in ids] == [1] * len(ids)
+
+
+@pytest.mark.feature("hub-relays-burst-side-by-side")
+def test_the_hub_says_how_long_a_wake_waited_and_what_it_cost(
+    mail: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mail.rig.clock.now += 1500
+    observe(mail, "arrival")
+    observe(mail, "arrival")
+    lines = [line for line in capsys.readouterr().err.splitlines() if f"item={mail.item.id}" in line]
+    assert len(lines) == 2
+    assert all("waited_ms=1500 took_ms=" in line and "bus_calls=" in line for line in lines)
+    assert [line.rsplit(" ", 1)[1] for line in lines] == ["relayed=yes", "relayed=no"]
 
 
 @pytest.mark.parametrize("how", ["arrival", "outbox", "pass"])

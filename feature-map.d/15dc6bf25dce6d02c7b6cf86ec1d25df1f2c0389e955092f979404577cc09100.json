@@ -1,0 +1,11 @@
+{
+  "id": "hub-relays-burst-side-by-side",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-passes-hive-mail",
+  "behaviour": "The hub handles the inbox wakes of one batch side by side, so a burst of hive mail does not wait for the messages before it, each message still arrives once, and one log line for each wake names how long it waited, how long it took and how many bus calls it cost.",
+  "seam": "scripts.hub.runner.HubRunner.run_once with the inbox-wake reactor, observed through InboxStore messages and the hub log",
+  "tests": [
+    "tests/hub/test_hive_mail_relay.py::test_a_burst_of_hive_mail_is_relayed_side_by_side_and_each_arrives_once",
+    "tests/hub/test_hive_mail_relay.py::test_the_hub_says_how_long_a_wake_waited_and_what_it_cost"
+  ]
+}
