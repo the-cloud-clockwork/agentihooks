@@ -42,7 +42,7 @@ def test_slow_saved_copies_hold_only_the_running_and_latest_writer_entries(
                     copies.run(copies.keep, "writer", entry, True)
                     if generation == 1:
                         assert begun.wait(10.0)
-                del entry, state, fragments
+                    del entry, state, fragments
                 gc.collect()
                 retained, peak = tracemalloc.get_traced_memory()
                 live = sum(ref() is not None for ref in refs)
