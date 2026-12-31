@@ -727,6 +727,103 @@ def test_a_plain_session_start_confirms_no_row(tmp_path: Path, source: str) -> N
     assert "confirmed_at" not in doc["compactions"][0] and doc["numbers"]["compactions"] == 0
 
 
+PUSH = {"command": "git push origin HEAD"}
+BRIEF = {"command": "agentihooks compaction brief"}
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_gate_writes_on_the_compaction_that_happened_and_never_on_a_prepared_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock(monkeypatch, "2026-12-31T18:05:53")
+    written(tmp_path)
+    clock(monkeypatch, "2026-12-31T18:40:00")
+    compaction_handoff.start(event(tmp_path, source="compact"))
+    clock(monkeypatch, "2026-12-31T18:41:00")
+    written(tmp_path)
+    assert compaction_gate.check("Bash", PUSH, SESSION)
+    assert compaction_gate.check("Bash", BRIEF, SESSION) is None
+
+    doc = kept(tmp_path)
+    first, second = doc["compactions"]
+    assert first["confirmed_at"] and first["refused"] == 1 and first["gate_lifted_at"]
+    assert not {"confirmed_at", "refused", "gate_lifted_at"} & set(second)
+    assert doc["numbers"]["compactions"] == 1
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_gate_closes_though_the_confirmation_cannot_be_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_given: Any) -> None:
+        raise OSError("no space left on device")
+
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    monkeypatch.setattr(compaction_handoff, "_write", full)
+
+    with pytest.raises(OSError):
+        compaction_handoff.start(event(tmp_path, source="compact"))
+
+    assert compaction_gate.check("Bash", PUSH, SESSION)
+
+
+def boundary(**more: Any) -> str:
+    cut = {"trigger": "auto", "preTokens": 600_412, "postTokens": 91_300, "precomputed": True}
+    return json.dumps({"type": "system", "subtype": "compact_boundary", "compactMetadata": cut, **more}) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("recorded", "counted"),
+    [(boundary(), 1), (boundary(isSidechain=True, agentId="a1"), 0), ("", 0)],
+    ids=["its own", "of a sub agent", "none"],
+)
+@pytest.mark.feature("compaction-handoff")
+def test_only_a_compaction_the_record_of_the_session_holds_is_counted(
+    tmp_path: Path, recorded: str, counted: int
+) -> None:
+    record = tmp_path / f"{SESSION}.jsonl"
+    record.write_text(boundary() + json.dumps({"type": "user"}) + "\n")
+    compaction_handoff.snapshot(event(tmp_path, trigger="auto", transcript_path=str(record)))
+    compaction_handoff.start(event(tmp_path, source="compact", transcript_path=str(record)))
+    with record.open("a") as lines:
+        lines.write(recorded)
+    assert compaction_gate.check("Bash", PUSH, SESSION)
+    assert compaction_gate.check("Bash", BRIEF, SESSION) is None
+
+    doc = kept(tmp_path)
+    (row,) = doc["compactions"]
+    assert doc["numbers"]["compactions"] == counted and compaction_handoff.happened(row) is bool(counted)
+    assert row["refused"] == 1 and row["gate_lifted_at"]
+    assert (row.get("pre_tokens"), row.get("post_tokens"), row.get("prepared_ahead")) == (
+        (600_412, 91_300, True) if counted else (None, None, None)
+    )
+    assert row.get("not_in_record") is (None if counted else True)
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_session_without_a_record_keeps_the_compaction_its_start_confirmed(tmp_path: Path) -> None:
+    written(tmp_path)
+    compaction_handoff.start(event(tmp_path, source="compact", transcript_path=str(tmp_path / "gone.jsonl")))
+    assert compaction_gate.check("Bash", PUSH, SESSION)
+    assert compaction_gate.check("Bash", BRIEF, SESSION) is None
+
+    doc = kept(tmp_path)
+    assert doc["numbers"]["compactions"] == 1 and compaction_handoff.happened(doc["compactions"][0])
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_what_the_agent_wrote_inside_the_key_map_section_is_printed_and_keeps_the_pair(tmp_path: Path) -> None:
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    data, markdown = files(tmp_path)
+    markdown.write_text(compaction_handoff.TEMPLATE + "\nNever roll the hive before the backup.\n")
+
+    brief = compaction_gate.brief(SESSION, str(tmp_path / "repo"), {})
+    compaction_handoff.end(event(tmp_path, reason="other"))
+
+    assert brief is not None and "Never roll the hive before the backup." in brief
+    assert "It still is the empty template" not in brief and markdown.exists()
+
+
 @pytest.mark.feature("compaction-handoff")
 def test_an_untouched_markdown_with_an_older_key_map_still_counts_as_empty(tmp_path: Path) -> None:
     compaction_handoff.start(event(tmp_path, source="startup"))

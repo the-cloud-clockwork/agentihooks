@@ -119,6 +119,11 @@
     "tests/context/test_session_primitives.py::test_the_key_map_and_the_docs_say_which_row_is_a_compaction_that_happened",
     "tests/context/test_session_primitives.py::test_the_live_check_holds_that_only_a_confirmed_compaction_counts",
     "tests/context/test_session_primitives.py::test_the_brief_prints_the_key_map_of_this_code_whatever_the_markdown_holds",
-    "tests/context/test_session_primitives.py::test_what_the_agent_wrote_below_the_key_map_is_printed_and_keeps_the_pair"
+    "tests/context/test_session_primitives.py::test_what_the_agent_wrote_below_the_key_map_is_printed_and_keeps_the_pair",
+    "tests/context/test_session_primitives.py::test_the_gate_writes_on_the_compaction_that_happened_and_never_on_a_prepared_row",
+    "tests/context/test_session_primitives.py::test_the_gate_closes_though_the_confirmation_cannot_be_written",
+    "tests/context/test_session_primitives.py::test_only_a_compaction_the_record_of_the_session_holds_is_counted",
+    "tests/context/test_session_primitives.py::test_a_session_without_a_record_keeps_the_compaction_its_start_confirmed",
+    "tests/context/test_session_primitives.py::test_what_the_agent_wrote_inside_the_key_map_section_is_printed_and_keeps_the_pair"
   ]
 }
