@@ -34,8 +34,6 @@ EXPERT = AgentRecord(
     account="third",
     started_at=START,
     seat="expert-20@sw",
-    hive="hive-b",
-    route_kind="master-login",
 )
 CASES = [
     pytest.param(ROW, "master-login", "claude", True, id="hub-ordered-on-a-slot"),
@@ -56,12 +54,11 @@ def alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _seat(store: RedisStore, row: dict[str, str], route: str, harness: str) -> AgentRecord:
+def _seat(store: RedisStore, row: dict[str, str], route: str, harness: str, hive: str = "hive-b") -> AgentRecord:
     if row:
         store.update("sw", classes={"expert": row})
-    agent = replace(EXPERT, route_kind=route, harness=harness)
-    store.put_agent("sw", agent)
-    return agent
+    agent = replace(EXPERT, name=store.next_name("sw", "expert"), route_kind=route, harness=harness, hive=hive)
+    return store.start_execution("sw", agent, "")
 
 
 @pytest.mark.feature("seat-class-last-places")
@@ -107,8 +104,7 @@ def test_a_refused_login_is_read_for_a_class_on_a_login(
 
 @pytest.mark.feature("seat-class-last-places")
 def test_a_class_seat_on_a_refused_login_is_freed_with_the_handoff_of_its_task(store: RedisStore) -> None:
-    agent, runtime = _seat(store, ROW, "interactive", "claude"), FakeRuntime()
-    store.seats.occupy(agent.seat, agent.name, START)
+    agent, runtime = _seat(store, ROW, "interactive", "claude", hive=""), FakeRuntime()
     runtime.live.add(agent.name)
     words = ["go on\n## now"]
     idle.refuse_login(store.redis, "sw", agent.name, idle.RefusedLogin(slot=3, silent=True, words=words, at=NOW))
