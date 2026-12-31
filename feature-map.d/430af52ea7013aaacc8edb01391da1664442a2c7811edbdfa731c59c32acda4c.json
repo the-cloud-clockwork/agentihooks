@@ -1,15 +1,15 @@
 {
   "id": "connector-brain-command",
   "origin": "regression",
-  "ledger_item": "ledger:rig-grade-swarm/tasks/t-brain-command-through-connector",
-  "behaviour": "The brain command asks the brain connector where the home names one and names a connector that fails; the adapter answers only where no brain connector loads.",
-  "seam": "scripts.install._cmd_brain with a profile home",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t6-2",
+  "behaviour": "The brain command asks the installed brain connector, in a home that names it and in one that does not, shows the refused brain routes and the mismatched cache scopes beside it, and ends with an error where the connector fails or is not installed.",
+  "seam": "scripts.brain_cli.run with a profile home",
   "tests": [
-    "tests/connectors/test_brain_command.py::test_a_home_without_a_brain_connector_reads_as_before",
-    "tests/connectors/test_brain_command.py::test_a_refresh_asks_the_connector_and_not_the_adapter",
+    "tests/connectors/test_brain_command.py::test_a_home_that_names_no_brain_still_asks_the_installed_connector",
+    "tests/connectors/test_brain_command.py::test_a_refresh_tells_whether_the_connector_said_anything",
     "tests/connectors/test_brain_command.py::test_the_status_is_the_one_of_the_connector",
-    "tests/connectors/test_brain_command.py::test_a_connector_that_fails_is_named_and_the_adapter_stays_out",
-    "tests/connectors/test_brain_command.py::test_a_connector_that_does_not_load_is_named_before_the_adapter_answers",
+    "tests/connectors/test_brain_command.py::test_a_connector_that_fails_is_named",
+    "tests/connectors/test_brain_command.py::test_a_brain_that_is_not_installed_is_said_and_never_taken_for_an_empty_one",
     "tests/connectors/test_brain_command_check.py::test_the_registered_check_holds_and_fails_on_each_planted_fault"
   ]
 }
