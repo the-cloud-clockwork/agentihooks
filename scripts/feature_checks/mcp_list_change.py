@@ -71,6 +71,11 @@ async def _client(url: str, home: str, mode: Mode) -> None:
             print(json.dumps({"listed": sorted(listed), "heard": heard}), flush=True)
 
 
+def _end(process: subprocess.Popen[str]) -> None:
+    process.kill()
+    process.communicate()
+
+
 @asynccontextmanager
 async def _opened(url: str, home: Path, mode: Mode) -> AsyncGenerator[Ask]:
     command = [sys.executable, "-m", "scripts.feature_checks.mcp_list_change", "--client", url, str(home), mode]
@@ -88,8 +93,7 @@ async def _opened(url: str, home: Path, mode: Mode) -> AsyncGenerator[Ask]:
     try:
         yield ask
     finally:
-        process.kill()
-        process.communicate()
+        await asyncio.to_thread(_end, process)
 
 
 @asynccontextmanager
