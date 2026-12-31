@@ -62,6 +62,12 @@ def worker(folder: Path, target: str, resident: bool) -> None:
         row = measure(session, source, index == 0, False)
         row["stage"] = stage
         rows.append(row)
+    for attempt in range(8):
+        if not rows[-1]["deferred"]:
+            break
+        row = measure(session, source, False, False)
+        row["stage"] = f"drain-{attempt + 1}"
+        rows.append(row)
     (folder / "measurements.json").write_text(json.dumps(rows))
 
 
@@ -76,7 +82,8 @@ def uploads(folder: Path, endpoint: str) -> list[dict[str, Any]]:
                 env = trace_environment(case / "home", target, endpoint)
                 source = case / "transcript.jsonl"
                 transcript(source, target, count)
-                for stage in ("cold", "repeat", "append") if mode == "fresh" else ("cold",):
+                stages = ["cold", "repeat", "append"] if mode == "fresh" else ["cold"]
+                for stage in stages:
                     if stage == "append":
                         add_turn(source, target, 100_000)
                     call = [
@@ -88,7 +95,7 @@ def uploads(folder: Path, endpoint: str) -> list[dict[str, Any]]:
                         str(int(mode == "resident")),
                     ]
                     result = subprocess.run(
-                        call, cwd=ROOT, env=env, text=True, capture_output=True, timeout=45, check=False
+                        call, cwd=ROOT, env=env, text=True, capture_output=True, timeout=90, check=False
                     )
                     assert result.returncode == 0, result.stderr[-2000:]
                     measured = json.loads(
@@ -102,6 +109,10 @@ def uploads(folder: Path, endpoint: str) -> list[dict[str, Any]]:
                             mode=mode,
                             stage=row.get("stage", stage),
                         )
+                    if mode == "fresh" and stage != "cold" and stage != "repeat" and measured[-1]["deferred"]:
+                        drains = sum(value.startswith("drain-") for value in stages)
+                        if drains < 8:
+                            stages.append(f"drain-{drains + 1}")
                     rows.extend(measured)
                     (folder / "uploader.json").write_text(json.dumps(rows, sort_keys=True))
     return rows
