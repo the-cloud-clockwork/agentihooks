@@ -1739,7 +1739,7 @@ def _update_bashrc_block() -> None:
         f"  set +a\n"
         f"{_AGENTIENV_MULTILINE}"
         f"  if (( _c > 0 )); then\n"
-        f'    echo "[agentienv] loaded $_c env file(s)"\n'
+        f'    echo "[agentienv] loaded $_c env file(s)" >&2\n'
         f"  fi\n"
         f"}}\n"
         f"agentienv\n"

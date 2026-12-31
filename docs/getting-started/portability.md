@@ -147,7 +147,7 @@ The `agentienv()` function:
 1. Sources `~/.agentihooks/.env`
 2. Sources all `*.env` files alphabetically from the same directory
 3. Sources `~/.env`
-4. Reports how many files were loaded
+4. Reports on standard error how many files were loaded, so a remote command keeps its standard output to itself
 
 Processes that never ran this shell read the same list: the swarm tick (an
 agentihooks scheduler cron) and `agentihooks init-agent` load these files before rendering a
