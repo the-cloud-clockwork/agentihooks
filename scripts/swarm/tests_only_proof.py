@@ -352,18 +352,26 @@ def _holds(repo: str, sha: str, run: dict[str, Any], read: Callable[[str], Any])
 
 
 def _green_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
-    """The green dev runs of the landed commit itself, then the newest ones of a later dev."""
-    seen: set[int] = set()
-    for scope in (f"head_sha={sha}&", ""):
+    """The green dev runs of the landed commit itself and the newest ones of a later dev, in turn."""
+
+    def listed(scope: str) -> Generator[dict[str, Any]]:
         for workflow, event in (("dev-push.yml", "push"), ("proofs.yml", "workflow_dispatch")):
             query = f"{scope}branch=dev&event={event}&status=success&per_page=20"
             for run in read(f"repos/{repo}/actions/workflows/{workflow}/runs?{query}")["workflow_runs"]:
                 found = run["head_branch"], run["event"], run["status"], run["conclusion"]
-                if run["id"] in seen or found != ("dev", event, "completed", "success"):
-                    continue
-                seen.add(run["id"])
-                if _holds(repo, sha, run, read):
+                if found == ("dev", event, "completed", "success"):
                     yield run
+
+    def newest() -> Generator[dict[str, Any]]:
+        yield from sorted(listed(""), key=lambda run: run["created_at"], reverse=True)
+
+    seen: set[int] = set()
+    for run in itertools.chain.from_iterable(itertools.zip_longest(listed(f"head_sha={sha}&"), newest())):
+        if run is None or run["id"] in seen:
+            continue
+        seen.add(run["id"])
+        if _holds(repo, sha, run, read):
+            yield run
 
 
 def _finished_runs(
