@@ -30,11 +30,12 @@ done
 (cd "$proof" && awk '$2 == "_dist/k3d-linux-amd64" {print $1 "  k3d-linux-amd64"}' checksums.txt | sha256sum -c -)
 chmod 0755 "$k3d"
 test -f "$root/scripts/swarm_v2/herdr/hive_session.py"
-cp -a "$root/scripts" "$root/hooks" "$proof/build/"
+cp -a "$root/scripts" "$root/hooks" "$root/profiles" "$proof/build/"
 cat > "$proof/build/Dockerfile" <<'EOF'
 FROM ghcr.io/the-cloud-clockwork/agentihooks-hive-worker:dev
 COPY scripts /opt/venv/lib/python3.12/site-packages/scripts
 COPY hooks /opt/venv/lib/python3.12/site-packages/hooks
+COPY profiles /opt/venv/lib/python3.12/site-packages/profiles
 EOF
 docker build --pull --tag "$image" "$proof/build"
 docker image inspect --format 'Proof image {{.Id}}' "$image"

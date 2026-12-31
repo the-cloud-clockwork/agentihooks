@@ -108,3 +108,18 @@ def test_script_startup_matches_the_pure_path_helper(path: str) -> None:
         check=True,
     )
     assert json.loads(done.stdout) == clean_environment({"PATH": path})["PATH"]
+
+
+@pytest.mark.feature("plain-linux-runtime")
+def test_herdr_source_overlay_carries_every_shipped_package(tmp_path: Path) -> None:
+    script = (ROOT / "deploy/helm/agentihooks-swarm/ci/hive-herdr-proof.sh").read_text()
+    staging = next(line for line in script.splitlines() if line.startswith("cp -a "))
+    settings = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["setuptools"]
+    for pattern in settings["packages"]["find"]["include"]:
+        package = pattern.rstrip("*")
+        assert f'"$root/{package}"' in staging
+        (tmp_path / package).symlink_to(ROOT / package, target_is_directory=True)
+    (tmp_path / "pyproject.toml").write_bytes((ROOT / "pyproject.toml").read_bytes())
+    (tmp_path / ".dockerignore").write_text("")
+    (tmp_path / "Dockerfile").write_text(script.split("<<'EOF'\n", 1)[1].split("\nEOF", 1)[0])
+    assert _unavailable_sources(tmp_path, "Dockerfile") == []

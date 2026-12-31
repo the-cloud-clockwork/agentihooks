@@ -31,7 +31,8 @@
     "tests/test_image_package_contexts.py::test_every_image_context_carries_all_declared_python_sources",
     "tests/test_image_package_contexts.py::test_image_context_check_refuses_an_unavailable_declared_module",
     "tests/test_image_package_contexts.py::test_startup_works_with_only_the_existing_editable_package_roots",
-    "tests/test_image_package_contexts.py::test_script_startup_matches_the_pure_path_helper"
+    "tests/test_image_package_contexts.py::test_script_startup_matches_the_pure_path_helper",
+    "tests/test_image_package_contexts.py::test_herdr_source_overlay_carries_every_shipped_package"
   ],
   "smoke": [
     "tests/test_plain_linux_runtime.py::test_wsl_uses_the_linux_terminal_builder"
