@@ -133,7 +133,7 @@ def retire_hosted(
     from scripts.swarm.stack_init import project as stack_project
 
     project = stack_project(stack)
-    services = {"swarm", "api", "front", "swarm-tailnet"}
+    services = {"swarm", "api", "front", "swarm-tailnet", "controller", "nats", "redis", "redis-tailnet"}
     removed: list[str] = []
     try:
         result = run(
@@ -151,9 +151,10 @@ def retire_hosted(
             timeout=30,
             check=True,
         )
-        containers = [
-            parts[1] for row in result.stdout.splitlines() if len(parts := row.split()) == 2 and parts[0] in services
-        ]
+        rows = [parts for row in result.stdout.splitlines() if len(parts := row.split()) == 2]
+        if any(parts[0] in {"hive", "nats-tailnet"} for parts in rows):
+            services.discard("nats")
+        containers = [parts[1] for parts in rows if parts[0] in services]
         if containers:
             run(
                 ["docker", "container", "rm", "--force", *containers],
