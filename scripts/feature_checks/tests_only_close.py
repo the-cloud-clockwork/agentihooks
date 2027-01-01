@@ -42,13 +42,13 @@ CONSUMERS: dict[str, Any] = {"units": [], "tests": {f"{TEST}::test_probe": {"uni
 
 
 def reads() -> bool:
-    """Whether tests alone, also behind four older green runs without them, and a source only CI runs, close on a run
-    that executed the tests and on no other run, a workflow closes on a run of the job it changed, and a runtime file,
+    """Whether tests alone and a source only CI runs close on a run that executed the tests and on no other run, four
+    older green runs without the tests beside it or not, a workflow closes on a run of the job it changed, and a runtime file,
     also beside that workflow, or that source once a runtime module computes its name, asks for a registered check."""
     from scripts.swarm import fresh_proof
 
     closed = [refusal(TEST, older=4), refusal(CI_ONLY), refusal(WORKFLOW, ran="success")]
-    unproven = refusal(TEST, log="")
+    unproven = refusal(TEST, log="", older=4)
     waiting = [refusal(WORKFLOW), refusal(WORKFLOW, ran="skipped")]
     held = [refusal(RUNTIME), refusal(CI_ONLY, COMPUTED), refusal(WORKFLOW, ran="success", beside=RUNTIME)]
     unnamed = all(fresh_proof.NAMELESS in refusal for refusal in held)
