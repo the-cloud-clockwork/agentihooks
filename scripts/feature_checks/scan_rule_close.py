@@ -1,0 +1,21 @@
+from unittest.mock import patch
+
+from scripts.feature_checks import tests_only_close
+
+
+def closes() -> bool:
+    from scripts.swarm import done_gate, fresh_proof
+
+    for folder in done_gate.RULES:
+        rule = folder + "close-probe.yml"
+        consumers = {
+            "units": [],
+            "tests": {f"{tests_only_close.TEST}::test_probe": {"units": [], "files": [rule]}},
+        }
+        with patch.object(tests_only_close, "CONSUMERS", consumers):
+            green = tests_only_close.refusal(rule, beside=tests_only_close.TEST)
+            unjudged = tests_only_close.refusal(rule, log="", beside=tests_only_close.TEST)
+            mixed = tests_only_close.refusal(rule, beside=tests_only_close.RUNTIME)
+        if green or not unjudged or fresh_proof.NAMELESS in unjudged or fresh_proof.NAMELESS not in mixed:
+            return False
+    return True
