@@ -92,7 +92,6 @@ def test_the_required_view_graph_charges_graphql_and_runs_the_exact_query(
     seen: list[tuple[list[str], dict[str, object]]] = []
 
     def read(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
-        assert options.pop("env")["GH_TELEMETRY"] == "disabled"
         seen.append((argv, options))
         return subprocess.CompletedProcess(argv, 0, '{"data": {"p0": 1}}', "")
 

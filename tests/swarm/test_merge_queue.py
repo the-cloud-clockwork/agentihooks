@@ -38,7 +38,6 @@ def runner(
     pending = iter(responses)
 
     def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        assert kwargs.pop("env")["GH_TELEMETRY"] == "disabled"
         calls.append((command, kwargs))
         assert command[:2] == ["gh", "api"]
         assert kwargs == {"capture_output": True, "text": True, "timeout": 20}
@@ -595,7 +594,6 @@ def dev_moved(
     test_count = [{"id": 31, "name": "test-count (3.11)", "conclusion": "success"}]
 
     def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        assert kwargs.pop("env")["GH_TELEMETRY"] == "disabled"
         calls.append(command)
         assert kwargs == {"capture_output": True, "text": True, "timeout": 20}
         path, queued = command[2], any(f"query={merge_queue.QUEUE}" in call for call in calls)
@@ -756,7 +754,6 @@ def test_a_rest_read_runs_the_adapter_download_tool_from_the_working_folder() ->
     calls: list[tuple[list[str], dict[str, object]]] = []
 
     def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-        assert kwargs.pop("env")["GH_TELEMETRY"] == "disabled"
         calls.append((command, kwargs))
         return subprocess.CompletedProcess(command, 0, b'{"id": 5}', b"")
 

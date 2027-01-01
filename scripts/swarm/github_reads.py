@@ -31,6 +31,8 @@ CALLER = ContextVar("github_caller", default="swarm.rest")
 RUN_TTL_S = 60
 TERMINAL = "completed"
 TOKENS = ("GH_TOKEN", "GITHUB_TOKEN")
+TELEMETRY = "GH_TELEMETRY"
+os.environ[TELEMETRY] = "disabled"
 
 
 def home() -> Path:
@@ -234,11 +236,13 @@ def location(repo: str) -> dict[str, Any]:
 def _signed(command: list[str], options: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
     """Sign a gh call with the App token this process holds, so a process with the App key starts no token wrapper.
 
-    A call left to the wrapper keeps its command, with detached telemetry disabled in every environment.
+    A call left to the wrapper keeps its command, and its options too where its environment already disables the
+    detached telemetry, as the one of this process does.
     """
-    base = options.get("env")
-    base = {**(os.environ if base is None else base), "GH_TELEMETRY": "disabled"}
-    options = {**options, "env": base}
+    base = os.environ if options.get("env") is None else options["env"]
+    if base.get(TELEMETRY) != "disabled":
+        base = {**base, TELEMETRY: "disabled"}
+        options = {**options, "env": base}
     if os.environ.get("HIVE_GITHUB_AUTH_MODE") != "app" or "GITHUB_APP_PRIVATE_KEY" not in os.environ:
         return command, options
     from scripts import github_app_cli
