@@ -8,7 +8,7 @@ import pytest
 from scripts.feature_checks import timed_out_test_ending
 from tests.feature_checks.test_landed_close_tick_page_tool_checks import holding
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("timed-out-test-ending-check")]
+pytestmark = pytest.mark.unit
 
 PLAYED = (
     "scripts/ci_leg_evidence.py",
@@ -31,6 +31,7 @@ def copied(root: Path, old: str = "", new: str = "") -> Path:
     return root
 
 
+@pytest.mark.feature("timed-out-test-ending-check")
 def test_the_check_holds_here_and_on_a_copy_and_fails_once_the_ending_is_taken_out(tmp_path: Path) -> None:
     holding("timed-out-test-ends-processes", timed_out_test_ending.ended)
     assert timed_out_test_ending.ended(copied(tmp_path / "whole")) is True
