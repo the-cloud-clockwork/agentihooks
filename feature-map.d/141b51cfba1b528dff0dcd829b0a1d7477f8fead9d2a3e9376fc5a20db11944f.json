@@ -1,0 +1,10 @@
+{
+  "id": "promotion-gate-producer-count",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-23",
+  "behaviour": "A registered check reads the checkout's delivery file, promotion workflow and scripts and holds only while exactly one producer posts the required gate on the promotion pull request into main: the CI lab through lab.gate_required, or, on the way back, the promotion script. Two producers and none fail it, as they turn the wiring check red.",
+  "seam": "scripts.feature_checks.promotion_producer.one over a checkout with a delivery file, a promotion workflow and .github scripts, registered as promotion-gate-producer-count",
+  "tests": [
+    "tests/swarm/test_promotion_producer_check.py::test_the_producer_check_holds_with_one_producer_and_fails_with_two_or_none"
+  ]
+}
