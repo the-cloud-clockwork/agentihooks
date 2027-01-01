@@ -59,6 +59,7 @@ def test_the_focus_check_keeps_its_counts_as_one_text_under_its_key(store: Any) 
     assert focus_unclaimed.read(store, SLUG) == {"at": 1002, "tasks": {}}
 
 
+@pytest.mark.feature("health-kept-state-one-helper")
 def test_the_order_check_keeps_its_waits_as_one_text_under_its_key(store: Any) -> None:
     assert stored(store, "order-waiting") is None
     assert order_waiting.read(store, SLUG) == {}

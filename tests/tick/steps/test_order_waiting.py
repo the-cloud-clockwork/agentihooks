@@ -63,6 +63,7 @@ def test_order_waiting() -> None:
     assert (found.reads, found.interval_s) == (hook_domains("doc"), 600)
 
 
+@pytest.mark.feature("swarm-order-waiting-finding")
 def test_an_order_with_open_tasks_and_nothing_in_flight_past_thirty_minutes_is_a_finding(store: Any) -> None:
     tasks = [task("t1"), task("t2", depends_on=["t9"]), task("t9", phase="p2")]
     ledger = ledger_doc(tasks, p1=ORDER)
@@ -78,6 +79,7 @@ def test_an_order_with_open_tasks_and_nothing_in_flight_past_thirty_minutes_is_a
     assert all(one.evidence_identity == (START,) for one in found)
 
 
+@pytest.mark.feature("swarm-order-waiting-finding")
 def test_an_order_whose_open_tasks_are_all_claimable_says_nobody_claimed_one(store: Any) -> None:
     found = watched(store, ledger_doc([task("t1"), task("t2")], p1=ORDER), 45)
     assert [one.subject for one in found] == ["t1", "t2"]
@@ -85,6 +87,8 @@ def test_an_order_whose_open_tasks_are_all_claimable_says_nobody_claimed_one(sto
     assert all(one.evidence == ("claimable",) for one in found)
 
 
+@pytest.mark.feature("swarm-order-waiting-finding")
+@pytest.mark.parametrize("busy", [{"state": "claimed", "claimed_by": "engineer@one"}, {"state": "pr"}])
 def test_work_in_flight_under_an_order_drops_it_and_the_wait_starts_again(store: Any, busy: dict[str, str]) -> None:
     from scripts.swarm.health import order_waiting
 
@@ -115,6 +119,7 @@ def test_an_order_with_no_open_task_a_done_order_and_a_ledger_without_orders_rai
     assert watched(store, ledger_doc([task("t1")]), 90) == []
 
 
+@pytest.mark.feature("swarm-order-waiting-finding")
 def test_each_pass_stores_its_time_and_keeps_the_time_an_order_was_first_seen_waiting(store: Any) -> None:
     from scripts.swarm.health import order_waiting
 
@@ -129,6 +134,7 @@ def test_each_pass_stores_its_time_and_keeps_the_time_an_order_was_first_seen_wa
     assert store.redis.get(store.key(SLUG, "order-waiting")) is not None
 
 
+@pytest.mark.feature("swarm-order-waiting-finding")
 def test_an_ordered_task_and_an_ordered_phase_are_each_one_finding(store: Any) -> None:
     ledger = ledger_doc(
         [task("t1", title="Seats", ordered=ORDER), task("t7", phase="p2", title="Rooms", ordered=ORDER)], p1=ORDER
@@ -139,6 +145,7 @@ def test_an_ordered_task_and_an_ordered_phase_are_each_one_finding(store: Any) -
     assert "Rooms" in found[1].summary
 
 
+@pytest.mark.feature("swarm-order-waiting-finding")
 def test_an_order_with_work_in_flight_or_a_shorter_wait_never_hides_one_that_waited_longer(store: Any) -> None:
     from scripts.swarm.health import order_waiting
 
@@ -154,12 +161,14 @@ def test_an_order_with_work_in_flight_or_a_shorter_wait_never_hides_one_that_wai
     assert [found.subject for found in order_waiting.findings(store, SLUG)] == ["t7"]
 
 
+@pytest.mark.feature("swarm-order-waiting-finding")
 def test_a_view_without_slices_counts_every_task_filed_under_a_slice(store: Any) -> None:
     under = {"slice": "slices/a.first"}
     working = ledger_doc([task("t1", **under, state="pr"), task("t2", **under), task("t3")], p1=ORDER)
     assert [one.subject for one in watched(store, held_view(working), 31)] == ["t2", "t3"]
 
 
+@pytest.mark.feature("swarm-order-waiting-finding")
 def test_the_order_is_read_with_the_doctor_fix_phase_of_its_swarm(store: Any) -> None:
     from scripts.doctor import loop, priming
     from scripts.swarm.store import SwarmConfig
@@ -178,6 +187,7 @@ def test_the_order_is_read_with_the_doctor_fix_phase_of_its_swarm(store: Any) ->
     assert claimable.evidence == ("claimable",)
 
 
+@pytest.mark.feature("swarm-order-waiting-finding")
 def test_the_step_notes_the_orders_of_the_pass_state(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import cli
     from scripts.swarm.health import order_waiting
@@ -194,6 +204,7 @@ def test_the_step_notes_the_orders_of_the_pass_state(store: Any, monkeypatch: py
     assert order_waiting.read(store, SLUG)["tasks"]["t1"]["since"] == START
 
 
+@pytest.mark.feature("swarm-order-waiting-finding")
 def test_the_finding_is_in_the_swarm_status_findings_and_goes_to_the_master_inbox(store: Any) -> None:
     from scripts.swarm import ledger_events, status
     from scripts.swarm.health import order_waiting
