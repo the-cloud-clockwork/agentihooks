@@ -250,6 +250,7 @@ class Disclosed(_Standing):
 
                 refresh_rule_files(self.adapter.home() / "rules", path_only=True)
         skills_cache.release(target, {folder / name for name in wanted})
+        skills_cache.retire_links(folder)
 
 
 @dataclass(frozen=True)
