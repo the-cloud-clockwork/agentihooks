@@ -724,6 +724,9 @@ def test_send_reads_reviewed_files_and_records_a_slow_provider_once(
     )
     with monkeypatch.context() as reader:
         reader.setenv("AGENTIHOOKS_AGENT_NAME", "reader")
+        reader.setenv("CODEX_THREAD_ID", "reader-thread")
+        reader.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+        reader.delenv("CLAUDE_SESSION_ID", raising=False)
         assert (
             email(
                 "review-save",

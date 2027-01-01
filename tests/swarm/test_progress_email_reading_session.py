@@ -131,6 +131,37 @@ def test_a_changed_command_name_does_not_change_the_hook_identity(lab: MailLab) 
     assert "the writer cannot review the mail" in lab.errors(lab.save("writer-thread"))
 
 
+@pytest.mark.feature("progress-email-review-gate")
+@pytest.mark.parametrize("reference", ["", "typed"])
+def test_a_changed_name_without_a_receipt_is_still_the_writing_session(lab: MailLab, reference: str) -> None:
+    lab.monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "invented-reader")
+    assert "the writer cannot review the mail" in lab.errors(lab.save("writer-thread", proof=reference))
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_a_compound_command_cannot_hide_a_changed_writer_name(lab: MailLab) -> None:
+    from hooks.context import progress_email_review
+
+    assert (
+        progress_email_review.pretool(
+            {
+                "tool_name": "Bash",
+                "tool_input": {"command": f"{lab.command()}; echo done"},
+                "session_id": "writer-thread",
+            }
+        )
+        is None
+    )
+    lab.monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "invented-reader")
+    assert "the writer cannot review the mail" in lab.errors(lab.save("writer-thread"))
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_codex_thread_identity_does_not_require_a_target_variable(lab: MailLab) -> None:
+    lab.monkeypatch.delenv("AGENTIHOOKS_TARGET")
+    assert progress_email.reading_session() == "writer-thread"
+
+
 @pytest.mark.parametrize("delay", [120.001, -1.0])
 @pytest.mark.feature("progress-email-review-gate")
 def test_helper_receipt_expires_on_the_store_clock(lab: MailLab, delay: float) -> None:
