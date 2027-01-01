@@ -18,6 +18,7 @@
     "tests/ci_lab/test_expand_tests.py::test_a_parameterized_file_runs_once_instead_of_its_old_split_batches",
     "tests/ci_lab/test_expand_tests.py::test_parameterized_file_units_join_small_files_and_reuse_after_unrelated_document_changes",
     "tests/ci_lab/test_collection_inputs.py::test_named_collection_inputs_follow_folder_contents_and_ignore_unrelated_files",
-    "tests/ci_lab/test_scheduler.py::test_a_merge_group_reuses_the_cases_of_cached_parameter_file_units"
+    "tests/ci_lab/test_parameter_unit_cache.py::test_cached_parameter_units_cover_their_manifest_cases",
+    "tests/ci_lab/test_parameter_unit_cache.py::test_cached_whole_units_without_manifest_cases_keep_their_module_coverage"
   ]
 }
