@@ -242,12 +242,16 @@ export function taskBlockers(task, tasks) {
     return cause?.state === "done" && String(cause.proof?.refuted || "").trim();
   }) : [];
   if (refuted.length) return `Waiting on ${refuted.map(title).join(", and ")}, closed as refuted`;
-  const unfinished = (ids) => (ids || []).filter((id) => (byId.get(id) || {}).state !== "done");
+  const kind = task.kind || "code";
+  const proves = ["ops", "tune"].includes(kind) || (["code", "ci"].includes(kind) && task.contract?.after === "yes");
+  const landed = (dep) => dep.awaiting === "fresh" && ["open", "pr"].includes(dep.state) && !!dep.pr_url && !String(dep.proof?.refuted || "").trim();
+  const finished = (dep) => dep.state === "done" || (landed(dep) && !proves);
+  const unfinished = (ids) => (ids || []).filter((id) => !finished(byId.get(id) || {}));
   const done = (ids) => ids.map((id) => `${title(id)} is done`).join(", and ");
   const parked = unfinished(task.parked_on);
   if (parked.length) return `Parked on ${task.branch ? `branch ${task.branch}` : "its branch"} until ${done(parked)}`;
   const open = unfinished(task.depends_on);
-  const held = open.filter((id) => !(["claimed", "pr"].includes((byId.get(id) || {}).state) && byId.get(id).branch));
+  const held = open.filter((id) => !(["claimed", "pr"].includes((byId.get(id) || {}).state) && !landed(byId.get(id)) && byId.get(id).branch));
   if (held.length) return `Waiting until ${done(held)}`;
   return open.length ? `Ready to start on ${open.map((id) => `branch ${byId.get(id).branch} of ${title(id)}`).join(", and ")}` : "";
 }
