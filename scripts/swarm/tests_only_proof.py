@@ -131,7 +131,7 @@ def _collect(rows: list[dict[str, Any]], sha: str, into: _Files) -> Held | None:
 
 
 def _owns(task: dict[str, Any], message: str) -> bool:
-    return done_gate.names_task({"id": task["id"]}, message)
+    return done_gate.names_task({"id": task["id"]}, message, "")
 
 
 def _history(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]) -> str:

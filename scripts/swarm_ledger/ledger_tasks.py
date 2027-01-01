@@ -572,6 +572,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         "territory": op.get("territory", []),
         "kind": op.get("kind", "code"),
         "done": False,
+        "added_at": ctx.at,
         "comments": [],
     }
     for key in (
