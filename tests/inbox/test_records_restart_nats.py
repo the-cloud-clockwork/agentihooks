@@ -125,20 +125,20 @@ def losing(records: Answering, monkeypatch: pytest.MonkeyPatch, lands: bool) -> 
     return sent
 
 
-@pytest.mark.feature("pass-survives-server-restart")
 def test_a_step_that_landed_before_the_drop_is_told_as_stored_once(
     records: Answering, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    before = records.get("a").revision
+    newest = records.get("b").revision
     sent, bodies = losing(records, monkeypatch, lands=True), list[int]()
 
     def body(step: Step) -> None:
         bodies.append(1)
+        step.put_part("part", b"beside", fresh=True)
         step.put("a", b"2")
 
     records.run(body)
     assert (len(sent), len(bodies)) == (2, 1)
-    assert records.get("a").revision == before + 2
+    assert [records.get(key).revision for key in ("part", "a")] == [newest + 1, newest + 2]
 
 
 @pytest.mark.feature("pass-survives-server-restart")
