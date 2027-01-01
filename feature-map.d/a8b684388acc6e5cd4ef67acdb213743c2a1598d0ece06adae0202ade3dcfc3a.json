@@ -1,0 +1,17 @@
+{
+  "id": "lab-lint-rule-landing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lint-knows-new-rules",
+  "behaviour": "A landing that changes a lint rule or its recorded data asks the lab to grade the exact candidate with the promoted grader. Failed protected lint refuses that transition and names the compatible rule then release then data recovery. Other lab failures do not hold it, stale evidence cannot pass it, and unrelated landings ask nothing.",
+  "seam": "scripts.ci_lab.lint_landing and scripts.swarm.landing.onto_dev",
+  "tests": [
+    "tests/ci_lab/test_lint_landing.py::test_changed_rule_import_and_allowlist_are_detected_but_source_is_unasked",
+    "tests/ci_lab/test_lint_landing.py::test_unrelated_landing_ignores_a_rule_already_on_dev",
+    "tests/ci_lab/test_lint_landing.py::test_only_the_exact_live_protected_lint_verdict_counts",
+    "tests/ci_lab/test_lint_landing.py::test_missing_or_unproven_lint_never_counts_as_green",
+    "tests/ci_lab/test_lint_landing.py::test_only_lint_holds_the_landing_and_conflicting_red_evidence_wins",
+    "tests/ci_lab/test_lint_landing.py::test_incompatible_rule_and_record_are_refused_with_the_split_recovery",
+    "tests/ci_lab/test_lint_landing.py::test_a_rebased_head_cannot_reuse_the_previous_heads_green",
+    "tests/ci_lab/test_lint_landing.py::test_rule_configuration_and_workflow_changes_are_detected"
+  ]
+}
