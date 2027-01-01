@@ -19,6 +19,12 @@ REFUSAL = "place-keeper-refusal"
 REFUSAL_MS = 3_600_000
 
 
+class PlacementAnswer(list[dict[str, Any]]):
+    def __init__(self, ranked: list[dict[str, Any]], unplaceable: list[dict[str, str]]) -> None:
+        super().__init__(ranked)
+        self.unplaceable = unplaceable
+
+
 def handoffs(
     store: Any,
     view: readiness.Snapshot,
@@ -57,28 +63,59 @@ def handoffs(
         if lane_places.read(store, view.slug, row["lane"], agents, now_ms, row["id"]).refusal(row["id"]):
             continue
         result.append({"task": row["id"], "lane": row["lane"], "at": at})
-    result = _with_a_hive(store, view, result, now_ms)
-    return sorted(result, key=lambda row: (not row.get("focused"), row["at"], row["task"]))
+    ranked = sorted(result, key=lambda row: (not row.get("focused"), row["at"], row["task"]))
+    return _with_a_hive(store, view, ranked, now_ms)
 
 
-def _with_a_hive(
-    store: Any, view: readiness.Snapshot, ranked: list[dict[str, Any]], now_ms: int
-) -> list[dict[str, Any]]:
-    """The ranked tasks at least one live hive may take; all of them while no live hive is on record."""
+def _with_a_hive(store: Any, view: readiness.Snapshot, ranked: list[dict[str, Any]], now_ms: int) -> PlacementAnswer:
     from scripts.hive import registry
 
     hives = [hive for hive in registry.hives(store.redis) if registry.live(hive, now_ms)] if ranked else []
     if not hives:
-        return ranked
-    return [
-        row
-        for row in ranked
-        if any(not readiness.unplaceable(view.rows[row["task"]], hive["id"], hive, hive["excluded"]) for hive in hives)
-    ]
+        return PlacementAnswer(ranked, [])
+    kept: list[dict[str, Any]] = []
+    rejected: list[dict[str, str]] = []
+    for row in ranked:
+        task = view.rows[row["task"]]
+        reasons = [readiness.unplaceable(task, hive["id"], hive, hive["excluded"]) for hive in hives]
+        if not all(reasons):
+            kept.append(row)
+        elif row.get("focused") and orders.marked(task) is not None:
+            why = "; ".join(f"{hive['id']}: {reason}" for hive, reason in zip(hives, reasons, strict=True))
+            rejected.append(
+                {
+                    "task": row["task"],
+                    "title": task.get("title") or row["task"],
+                    "reason": f"No live machine may take this ordered task: {why}",
+                }
+            )
+    return PlacementAnswer(kept, rejected)
 
 
 def publish(store: Any, slug: str, waiting: list[dict[str, Any]], now_ms: int) -> None:
-    store.redis.set(store.key(slug, READY), json.dumps({"at": now_ms, "tasks": waiting}), px=FRESH_MS)
+    rejected = waiting.unplaceable if isinstance(waiting, PlacementAnswer) else []
+    store.redis.set(
+        store.key(slug, READY), json.dumps({"at": now_ms, "tasks": waiting, "unplaceable": rejected}), px=FRESH_MS
+    )
+
+
+def placement_status(store: Any, slug: str, now_ms: int) -> dict[str, Any]:
+    raw = store.redis.get(store.key(slug, READY))
+    if not raw:
+        return {"state": "absent", "tasks": []}
+    try:
+        answer = json.loads(raw)
+        if now_ms - answer["at"] > FRESH_MS:
+            return {"state": "old", "tasks": []}
+        rows = answer["unplaceable"]
+        if not isinstance(rows, list) or not all(
+            isinstance(row, dict) and all(isinstance(row.get(key), str) for key in ("task", "title", "reason"))
+            for row in rows
+        ):
+            return {"state": "unreadable", "tasks": []}
+    except (ValueError, KeyError, TypeError):
+        return {"state": "unreadable", "tasks": []}
+    return {"state": "fresh", "tasks": rows}
 
 
 def refresh(store: Any, view: readiness.Snapshot, now_ms: int) -> None:
