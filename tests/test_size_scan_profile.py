@@ -39,9 +39,7 @@ def _parsed(source: str) -> tuple[dict, float, float, int]:
 
 
 @pytest.mark.parametrize("round_number", range(3))
-def test_profile_whole_tree_scan(
-    round_number: int, monkeypatch: pytest.MonkeyPatch, record_property: Callable[[str, object], None]
-) -> None:
+def test_profile_whole_tree_scan(round_number: int, monkeypatch: pytest.MonkeyPatch) -> None:
     report: dict[str, Any] = {"round": round_number}
     reads: Counter[str] = Counter()
     sources: dict[Path, str] = {}
@@ -110,6 +108,8 @@ def test_profile_whole_tree_scan(
         worker_cpu=sum(cpu for _, cpu, _ in workers),
         errors=errors,
     )
-    record_property("size_scan_profile", json.dumps(report))
-    print("SIZE_SCAN_PROFILE " + json.dumps({key: value for key, value in report.items() if key != "reads"}))
+    report["read_counts"] = dict(Counter(reads.values()))
+    report["parse_counts"] = dict(Counter(report.pop("parses")))
+    report.pop("reads")
+    print("SIZE_SCAN_PROFILE " + json.dumps(report))
     assert max(reads.values()) == 1
