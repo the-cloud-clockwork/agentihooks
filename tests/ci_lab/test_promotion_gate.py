@@ -12,7 +12,7 @@ import requests
 
 from scripts.ci_lab import checks, delivery, github_gate, outcomes, release_gate, scheduler, static_exclusions
 from scripts.ci_lab.digests import Toolchain
-from scripts.ci_lab.leases import Leases
+from scripts.ci_lab.leases import Grant, Leases
 from scripts.ci_lab.objects import LocalObjects, upload_path
 from scripts.ci_lab.store import Verdict
 from scripts.ci_lab.units import Unit
@@ -533,11 +533,54 @@ DECIDING = ("lint", "type-gate", "test-count")
 LEFT = ("sonar", "unit")
 GATE_RUN, ANOTHER_RUN = 12, 13
 
+Outcome = Callable[[Grant], tuple[str, str] | None]
+
 
 def _import_order(source: str) -> subprocess.CompletedProcess[str]:
     options = ["check", "--no-cache", "--select", PLANT_TEXT, "--config", "pyproject.toml"]
     command = [sys.executable, "-m", "ruff", *options, "--stdin-filename", EDIT["path"], "-"]
     return subprocess.run(command, cwd=ROOT, input=source, capture_output=True, text=True, check=False)
+
+
+def _plant_file() -> str:
+    source = (ROOT / EDIT["path"]).read_text()
+    assert EDIT["before"] in source, f"{EDIT['path']} no longer holds the lines the lint plant swaps"
+    return source
+
+
+def _promotion(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, source: str, sonar: str = "success", **flags: bool
+) -> tuple[str, str, str, played.API]:
+    gates = [_gate(job, job, (EDIT["path"] if job == "lint" else "src",), ()) for job in DECIDING]
+    monkeypatch.setattr(scheduler, "discover", lambda workflow, registry, reusable: gates)
+    jobs: dict[str, dict[str, object]] = {job: {} for job in ("promote", "semgrep", *DECIDING, *LEFT)}
+    tests = json.dumps({"jobs": {**jobs, "gate-required": {"needs": [*DECIDING, *LEFT]}}})
+    listed = {**LISTED, "authoritative": list(DECIDING)}
+    repo = origin[0]
+    main = _commit(repo, {"delivery.yaml": json.dumps({"lab": listed}), TESTS: tests})
+    left = dict.fromkeys(LEFT, "the gate run holds it")
+    flagged = {**listed, "gate_required": True, "left_to_gate_run": left, **flags}
+    graded = _commit(repo, {"delivery.yaml": json.dumps({"lab": flagged}), EDIT["path"]: source})
+    head = snapshot(repo, graded, main, f"promotion/{graded}")
+    runs = [played.run(head, number=ANOTHER_RUN), played.run(graded, number=GATE_RUN)]
+    return main, graded, head, played.API(runs, [played.job("sonar", sonar), played.job("unit")])
+
+
+def _work(engine: Engine, lab: scheduler.Scheduler, now: int, outcome: Outcome) -> list[Grant]:
+    objects = LocalObjects(engine.root / "objects")
+    manifests = partial(scheduler.stored_manifest, objects)
+    leases = Leases(lab.queue, 1000, lambda: now, lambda _: None, 1, FakeKube(), manifests)
+    grants = leases.lease("worker", 16, frozenset(), 0)
+    for grant in grants:
+        if (ended := outcome(grant)) is not None:
+            objects.write_once(upload_path(grant.job, "report"), b"{}")
+            objects.write_once(upload_path(grant.job, "log"), ended[1].encode())
+            assert leases.complete(grant.job, grant.token, ended[0])
+    return grants
+
+
+def _ended(engine: Engine, head: str) -> dict[str, tuple[str, str | None, checks.Output]]:
+    return {checks.name(post[1], post[5]): post[2:5] for post in engine.poster.posts if post[0] == head}
 
 
 @pytest.mark.feature("lab-gate-of-main-catches-a-planted-fault")
@@ -553,42 +596,26 @@ def _import_order(source: str) -> subprocess.CompletedProcess[str]:
 def test_a_lint_fault_planted_on_a_promotion_head_turns_the_gate_the_lab_posts_red_and_its_lint_check_names_it(
     engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, planted: bool, sonar: str, lint: str, gate: str
 ) -> None:
-    gates = [_gate(job, job, (EDIT["path"] if job == "lint" else "src",), ()) for job in DECIDING]
-    monkeypatch.setattr(scheduler, "discover", lambda workflow, registry, reusable: gates)
-    jobs: dict[str, dict[str, object]] = {job: {} for job in ("promote", "semgrep", *DECIDING, *LEFT)}
-    tests = json.dumps({"jobs": {**jobs, "gate-required": {"needs": [*DECIDING, *LEFT]}}})
-    listed = {**LISTED, "authoritative": list(DECIDING)}
-    repo = origin[0]
-    main = _commit(repo, {"delivery.yaml": json.dumps({"lab": listed}), TESTS: tests})
-    flagged = {**listed, "gate_required": True, "left_to_gate_run": dict.fromkeys(LEFT, "the gate run holds it")}
-    source = (ROOT / EDIT["path"]).read_text()
-    assert EDIT["before"] in source, f"{EDIT['path']} no longer holds the lines the lint plant swaps"
+    source = _plant_file()
     if planted:
         source = source.replace(EDIT["before"], EDIT["after"])
-    graded = _commit(repo, {"delivery.yaml": json.dumps({"lab": flagged}), EDIT["path"]: source})
-    lane = f"promotion/{graded}"
-    head = snapshot(repo, graded, main, lane)
-    runs = [played.run(head, number=ANOTHER_RUN), played.run(graded, number=GATE_RUN)]
-    github = played.API(runs, [played.job("sonar", sonar), played.job("unit")])
+    main, graded, head, github = _promotion(engine, origin, monkeypatch, source, sonar)
     lab, inbox = engine.start()
     lab.ports = replace(lab.ports, gate_results=github_gate.Reader(lambda _repo: github))
-    inbox.pending.append(engine.head(head, main, lane))
+    inbox.pending.append(engine.head(head, main, f"promotion/{graded}"))
     lab.tick(1000)
     assert engine.required() == [GATE]
-    objects = LocalObjects(engine.root / "objects")
-    manifests = partial(scheduler.stored_manifest, objects)
-    leases = Leases(lab.queue, 1000, lambda: 1000, lambda _: None, 1, FakeKube(), manifests)
-    grants = leases.lease("worker", 8, frozenset(), 0)
+
+    def linted(grant: Grant) -> tuple[str, str]:
+        if grant.unit.members[0] != "lint":
+            return outcomes.PASSED, "passed"
+        ran = _import_order(_git(engine.repo, "show", f"{grant.head}:{EDIT['path']}"))
+        return (outcomes.FAILED if ran.returncode else outcomes.PASSED), ran.stdout
+
+    grants = _work(engine, lab, 1000, linted)
     assert sorted(grant.unit.members[0] for grant in grants) == sorted(DECIDING)
-    for grant in grants:
-        graded_file = _git(repo, "show", f"{grant.head}:{EDIT['path']}")
-        linted = _import_order(graded_file) if grant.unit.members[0] == "lint" else None
-        passed = linted is None or linted.returncode == 0
-        objects.write_once(upload_path(grant.job, "report"), b"{}")
-        objects.write_once(upload_path(grant.job, "log"), (linted.stdout if linted else "passed").encode())
-        assert leases.complete(grant.job, grant.token, outcomes.PASSED if passed else outcomes.FAILED)
     lab.tick(1100)
-    ended = {checks.name(post[1], post[5]): post[2:5] for post in engine.poster.posts if post[0] == head}
+    ended = _ended(engine, head)
     assert ended[GATE][:2] == ("completed", gate)
     assert ended["lab/lint"][:2] == ("completed", lint)
     assert ended["lab/type-gate"][:2] == ended["lab/test-count"][:2] == ("completed", "success")
@@ -597,3 +624,87 @@ def test_a_lint_fault_planted_on_a_promotion_head_turns_the_gate_the_lab_posts_r
     assert "\nunit: success\n" in ended[GATE][2].summary
     read = [path for path in github.paths if "/jobs?" in path]
     assert read and all(f"runs/{GATE_RUN}/jobs?" in path for path in read)
+
+
+@pytest.mark.feature("lab-gate-of-main-needs-the-whole-grade")
+@pytest.mark.parametrize(
+    ("flag", "whole", "gate", "told"),
+    [
+        (True, "", ("in_progress", None), "is not there"),
+        (True, "running", ("in_progress", None), "still runs"),
+        (True, outcomes.PASSED, ("completed", "success"), "ended success"),
+        (True, outcomes.FAILED, ("completed", "failure"), "ended failure"),
+        (False, "", ("completed", "success"), ""),
+    ],
+    ids=["no-whole-grade", "a-whole-grade-that-runs", "a-green-whole-grade", "a-red-whole-grade", "no-flag"],
+)
+def test_the_gate_the_lab_posts_for_main_needs_the_labs_whole_grade_of_the_promoted_revision(
+    engine: Engine,
+    origin: Origin,
+    monkeypatch: pytest.MonkeyPatch,
+    flag: bool,
+    whole: str,
+    gate: tuple[str, str | None],
+    told: str,
+) -> None:
+    flags = {"whole_grade_required": True} if flag else {}
+    main, graded, head, github = _promotion(engine, origin, monkeypatch, _plant_file(), **flags)
+    lab, inbox = engine.start()
+    lab.ports = replace(lab.ports, gate_results=github_gate.Reader(lambda _repo: github))
+    if whole:
+        inbox.pending.append(engine.head(graded, main, "dev", ACTOR, "push"))
+        lab.tick(1000)
+    if whole in (outcomes.PASSED, outcomes.FAILED):
+        _work(engine, lab, 1000, lambda grant: (whole if grant.unit.members[0] == "lint" else outcomes.PASSED, "log"))
+        lab.tick(1100)
+    inbox.pending.append(engine.head(head, main, f"promotion/{graded}"))
+    lab.tick(2000)
+    _work(engine, lab, 2000, lambda grant: (outcomes.PASSED, "passed") if grant.head == head else None)
+    lab.tick(2100)
+    ended = _ended(engine, head)
+    assert ended[GATE][:2] == gate
+    assert [ended[f"lab/{job}"][:2] for job in DECIDING] == [("completed", "success")] * len(DECIDING)
+    summary = ended[GATE][2].summary
+    assert "\nsonar: success\n" in summary
+    runs = [grade["run"] for grade in lab.grades_of(graded)]
+    assert len(runs) == bool(whole)
+    if not flag:
+        assert "whole grade" not in summary
+    elif whole:
+        assert f"the lab's whole grade of {graded}, {told}: {runs[0]}." in summary
+    else:
+        assert f"the lab's whole grade of {graded}, {told}:" in summary
+
+
+@pytest.mark.feature("lab-gate-of-main-needs-the-whole-grade")
+def test_of_the_whole_grades_of_a_revision_a_green_one_counts_first_then_one_that_runs_then_a_red_one() -> None:
+    def grade(run: str, status: str, conclusion: str | None = None, **other: object) -> dict[str, object]:
+        posted = {"required": {"status": status, "conclusion": conclusion}}
+        return {"run": run, "class": "promotion", "lane": "dev", "superseded": False, "checks": posted, **other}
+
+    red, running = grade("red", "completed", "failure"), grade("running", "in_progress")
+    green = grade("green", "completed", "success")
+    name = github_gate.WHOLE
+    assert github_gate.whole([red, running, green]) == {name: "success", "_run": "green"}
+    assert github_gate.whole([red, running]) == {name: "pending", "_run": "running"}
+    assert github_gate.whole([red]) == {name: "failure", "_run": "red"}
+    beside = [
+        grade("gate", "completed", "success", **{"class": "pull_request"}),
+        grade("branch", "completed", "success", lane="feature"),
+        grade("replaced", "in_progress", superseded=True),
+        grade("refused", "completed", "success", error="cannot expand"),
+        {"run": "expired", "head": "a" * 40, "expired": True},
+    ]
+    assert github_gate.whole(beside) == {name: "pending"}
+
+
+@pytest.mark.feature("lab-gate-of-main-needs-the-whole-grade")
+@pytest.mark.parametrize("value", [True, False])
+def test_the_lab_block_accepts_a_boolean_whole_grade_flag(tmp_path: Path, value: bool) -> None:
+    assert delivery.lab(tree(tmp_path, block(whole_grade_required=value)))["whole_grade_required"] is value
+
+
+@pytest.mark.feature("lab-gate-of-main-needs-the-whole-grade")
+def test_the_lab_block_refuses_a_whole_grade_flag_that_is_no_boolean(tmp_path: Path) -> None:
+    with pytest.raises(delivery.DeliveryError, match="whole_grade_required"):
+        delivery.lab(tree(tmp_path, block(whole_grade_required="yes")))
