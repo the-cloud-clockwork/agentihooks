@@ -1,0 +1,3 @@
+from scripts.feature_checks import seat_status_changes_nothing
+
+check = seat_status_changes_nothing.read_only

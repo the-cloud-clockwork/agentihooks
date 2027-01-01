@@ -20,6 +20,7 @@ CLIENTS = {
     "scripts/feature_checks/quiet_steady_work.py": "records held in memory for a live check",
     "scripts/feature_checks/refused_login_seats.py": "records held in memory for a live check",
     "scripts/feature_checks/scheduler_dead_history.py": "records held in memory for a live check",
+    "scripts/feature_checks/seat_status_changes_nothing.py": "records held in memory for a live check",
     "scripts/feature_checks/successor_remote_slot.py": "records held in memory for a live check",
     "scripts/feature_checks/swarm_remove_own_records.py": "records held in memory for the removal check",
     "scripts/feature_checks/swarm_without_redis.py": "the live check that the keys are read from NATS",

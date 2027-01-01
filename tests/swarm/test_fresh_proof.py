@@ -109,6 +109,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
     from tests.deployment.test_swarm_chart_backup import backup_render
+    from tests.feature_checks.test_landed_change_checks import with_development_sections
     from tests.feature_checks.test_landed_fix_checks import EXPERTS, with_browser_table, with_send_script
     from tests.scheduler.test_holder_check import dispatched
     from tests.swarm.test_chart_old_volume import ASKS
@@ -156,7 +157,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home = with_browser_rule(
         with_operator_rules(digested_home(tmp_path / "homes", tmp_path / "bundle"), protections=EXPERTS)
     )
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(with_development_sections(home, tmp_path / "bundle")))
     swarm = starvation_store([23] * 5)
     rounds = swarm.redis
     dispatched(swarm, "probe", Holder("vm", "master@probe"))
