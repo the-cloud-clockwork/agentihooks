@@ -85,8 +85,21 @@ def emptied(repository: Any, slug: str) -> None:
     said(repository, slug)
 
 
+def unplaced(rows: dict[str, Any]) -> dict[str, Any]:
+    """The rows without the position of each `_meta` key, which the whole write numbers anew after an import."""
+    meta = task_write.encode(["_meta"])
+    return {
+        **rows,
+        "fields": [[*row[:3], *([] if row[1] == meta else [row[3]]), *row[4:]] for row in rows["fields"]],
+    }
+
+
 def written_by_both(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prepare: Callable[[dict[str, Any]], None], meanwhile: list[Write]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    prepare: Callable[[dict[str, Any]], None],
+    meanwhile: list[Write],
+    compared: Callable[[dict[str, Any]], dict[str, Any]] = dict,
 ) -> Any:
     whole, narrow, left, right, clock = twins(lambda name: store(tmp_path / name), prepare, monkeypatch)
     clock.tick()
@@ -100,7 +113,7 @@ def written_by_both(
 
     interposed(monkeypatch, rival)
     written = narrow.apply_task_update(right, claim_op())
-    assert rows_of(narrow, right) == rows_of(whole, left)
+    assert compared(rows_of(narrow, right)) == compared(rows_of(whole, left))
     assert narrow.get_document(right) == store(tmp_path / "narrow").get_document(right) == whole.get_document(left)
     assert written.state["alerts"] == whole.get_document(left)["alerts"]
     return written
@@ -125,12 +138,23 @@ def test_a_claim_holds_the_lock_for_few_rows_however_many_operations_and_alerts_
 
 @pytest.mark.feature("ledger-claim-reads-before-lock")
 @pytest.mark.parametrize("prepare", [grown, None])
-@pytest.mark.parametrize("meanwhile", [quiet, said, recorded, raised, claimed, emptied])
+@pytest.mark.parametrize("meanwhile", [quiet, said, recorded, raised, claimed])
 def test_a_writer_between_the_read_and_the_lock_loses_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prepare: Any, meanwhile: Write
 ) -> None:
     written = written_by_both(tmp_path, monkeypatch, prepare, [meanwhile])
     assert written.task["claimed_by"] == (RIVAL if meanwhile is claimed else CLAIMANT)
+
+
+@pytest.mark.feature("ledger-claim-reads-before-lock")
+@pytest.mark.parametrize("prepare", [grown, None])
+def test_a_ledger_replaced_between_the_read_and_the_lock_stays_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prepare: Any
+) -> None:
+    written = written_by_both(tmp_path, monkeypatch, prepare, [emptied], unplaced)
+    assert written.task["claimed_by"] == CLAIMANT
+    assert written.state["alerts"] == []
+    assert written.state["_meta"]["api_operations"] == {}
 
 
 @pytest.mark.feature("ledger-claim-reads-before-lock")
