@@ -1202,3 +1202,31 @@ def test_expected_agent_retirement_check_rejects_missing_or_unsafe_retirement(
 
     monkeypatch.setattr(RedisStore, "drop_agent", changed)
     assert not check()
+
+
+@pytest.mark.feature("codex-compiled-limit-check")
+def test_codex_compiled_limit_check_is_registered_and_passes() -> None:
+    assert fresh_proof.CHECKS["codex-compiled-limit"]()
+
+
+@pytest.mark.feature("codex-compiled-limit-check")
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "from scripts.profiles import native; native.switched = lambda dirs: False",
+        "from scripts.targets.codex_target import CodexAdapter; "
+        "original = CodexAdapter.write_instructions; "
+        "CodexAdapter.write_instructions = lambda self, text, chain, **kw: original(self, text, chain)",
+        "from scripts.targets.codex_target import CodexAdapter; "
+        "CodexAdapter._withdraw_limit = lambda self, doc, managed: doc.update(project_doc_max_bytes=65536)",
+        "from scripts.targets import codex_target; original = codex_target.write_persona; "
+        "codex_target.write_persona = lambda dst, text, head, tail, **kw: "
+        "original(dst, text + 'é' * 32768, head, tail)",
+    ],
+    ids=["compiler-off", "writer-compiler-off", "limit-raised", "oversized-start"],
+)
+def test_codex_compiled_limit_check_refuses_removed_behavior(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    from scripts.feature_checks import codex_compiled_limit
+
+    monkeypatch.setattr(codex_compiled_limit, "PLAY", fault + "\n" + codex_compiled_limit.PLAY)
+    assert not fresh_proof.CHECKS["codex-compiled-limit"]()
