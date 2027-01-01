@@ -80,12 +80,11 @@ def _record(measured: dict, unit: str, rule: str, value: int) -> None:
     measured.setdefault(unit, {})[rule] = value
 
 
-def _lengths(tree: Path, defs: dict[Path, dict[int, tuple[str, int]]], measured: dict) -> None:
+def _lengths(tree: Path, defs: dict[Path, dict[int, tuple[str, int]]], measured: dict, lines: dict[Path, int]) -> None:
     for path, units in defs.items():
         rel = path.relative_to(tree).as_posix()
-        lines = len(path.read_text().splitlines())
-        if lines > FILE_LINES:
-            _record(measured, rel, "file-lines", lines)
+        if lines[path] > FILE_LINES:
+            _record(measured, rel, "file-lines", lines[path])
         for name, length in units.values():
             if length > FUNCTION_LINES:
                 _record(measured, f"{rel}::{name}", "function-lines", length)
@@ -119,12 +118,13 @@ def measure(tree: Path, names: Collection[str] | None = None) -> dict[str, dict[
         return {}
     hits = _ruff(list(sources))
     reported = {Path(hit["filename"]) for hit in hits}
-    needed = [path for path, text in sources.items() if path in reported or len(text.splitlines()) > FUNCTION_LINES]
+    lines = {path: len(text.splitlines()) for path, text in sources.items()}
+    needed = [path for path in sources if path in reported or lines[path] > FUNCTION_LINES]
     with ProcessPoolExecutor(max_workers=PARSERS, mp_context=multiprocessing.get_context("spawn")) as pool:
         parsed = dict(zip(needed, pool.map(functions, [sources[path] for path in needed])))
     defs = {path: parsed.get(path, {}) for path in sources}
     measured = {}
-    _lengths(tree, defs, measured)
+    _lengths(tree, defs, measured, lines)
     _ruff_hits(tree, defs, measured, hits)
     return measured
 

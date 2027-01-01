@@ -2,6 +2,7 @@ import ast
 import json
 import resource
 import time
+import warnings
 from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -111,5 +112,5 @@ def test_profile_whole_tree_scan(round_number: int, monkeypatch: pytest.MonkeyPa
     report["read_counts"] = dict(Counter(reads.values()))
     report["parse_counts"] = dict(Counter(report.pop("parses")))
     report.pop("reads")
-    print("SIZE_SCAN_PROFILE " + json.dumps(report))
+    warnings.warn("SIZE_SCAN_PROFILE " + json.dumps(report), stacklevel=1)
     assert max(reads.values()) == 1
