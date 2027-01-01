@@ -1,0 +1,83 @@
+from typing import Any
+
+import pytest
+
+from scripts.swarm_ledger import ledger_tasks
+from scripts.swarm_ledger.api import schemas
+from scripts.swarm_ledger.ledger_core import Context
+from tests.swarm_ledger import test_artifact_lifecycle as lifecycle
+
+pytestmark = pytest.mark.feature("merge-hold-needs-the-seats-word")
+SEAT = "slave@sw"
+SLAVE = "slave@a1b2c3-0002"
+AGENT = "engineer@a1b2c3-0001"
+URL = "https://github.com/o/r/pull/7"
+ADD = {"op": "task_add", "id": "t", "by": "master@a1b2c3-0004", "task": "c", "title": "Work", "lane": "eng"}
+
+
+def release(by: str) -> dict[str, Any]:
+    return {"merge_hold": "", "merge_release": {"seat": SEAT, "by": by, "at": 5_000, "url": URL}}
+
+
+def written(by: str, fields: dict[str, Any], held: str = SEAT) -> tuple[dict[str, Any], list[str]]:
+    task = {"id": "t1", "title": "a", "lane": "eng", "kind": "code", "state": "pr", "claimed_by": AGENT}
+    doc: dict[str, Any] = {"phases": [], "tasks": [{**task, "merge_hold": held}]}
+    op = {"op": "task_update", "id": "u1", "by": by, "item": "tasks/t1", "fields": fields}
+    ledger_tasks.check(op)
+    ctx = Context({"rev": 0, "stamps": {}}, 1)
+    ledger_tasks.apply(doc, op, ctx)
+    return doc["tasks"][0], ctx.refused
+
+
+@pytest.mark.parametrize(
+    ("by", "name"), [(SLAVE, SLAVE), ("master@a1b2c3-0004", "master@a1b2c3-0004"), ("swarm", "operator")]
+)
+def test_a_release_clears_the_hold_and_keeps_who_and_when(by: str, name: str) -> None:
+    task, refused = written(by, release(name))
+    assert refused == []
+    assert (task["merge_hold"], task["merge_release"]) == ("", release(name)["merge_release"])
+
+
+@pytest.mark.parametrize(
+    ("by", "fields"),
+    [
+        (AGENT, {"merge_hold": ""}),
+        (SLAVE, {"merge_hold": ""}),
+        ("master@a1b2c3-0004", {"merge_hold": ""}),
+        (AGENT, {"merge_hold": "eng-1@sw"}),
+        (AGENT, release(AGENT)),
+        (SLAVE, release("slave@a1b2c3-0003")),
+    ],
+)
+def test_no_other_write_clears_or_moves_a_standing_hold(by: str, fields: dict[str, Any]) -> None:
+    task, refused = written(by, fields)
+    assert refused == [
+        f"tasks/t1 is held for the word of {SEAT}: only that seat, a master or the operator clears it with agentihooks swarm SLUG merge release URL"
+    ]
+    assert task["merge_hold"] == SEAT and "merge_release" not in task
+
+
+def test_a_hold_is_set_on_a_task_that_has_none_and_other_fields_still_change() -> None:
+    assert written(AGENT, {"merge_hold": SEAT}, held="")[0]["merge_hold"] == SEAT
+    assert written(AGENT, {"branch": "b"})[1] == []
+
+
+@pytest.mark.parametrize("value", ["slave", "the slave seat", 3])
+def test_a_hold_names_one_seat(value: object) -> None:
+    with pytest.raises(ValueError, match="merge_hold"):
+        ledger_tasks.check({**ADD, "merge_hold": value})
+
+
+@pytest.mark.parametrize("value", ["now", {}, {"seat": SEAT, "by": SLAVE, "at": "now", "url": URL}])
+def test_a_release_names_the_seat_who_when_and_the_pull_request(value: object) -> None:
+    op = {"op": "task_update", "id": "u1", "by": SLAVE, "item": "tasks/t1", "fields": {"merge_release": value}}
+    with pytest.raises(ValueError, match="merge_release"):
+        ledger_tasks.check(op)
+
+
+def test_a_task_is_filed_with_its_hold() -> None:
+    op = {**ADD, "merge_hold": SEAT}
+    assert schemas.mismatched_field(schemas.operation_schema("task_add"), op) is None
+    commands = lifecycle.TestCommands()
+    assert commands.run(["task", "add", "c9", "Fix", "--merge-hold", SEAT])["merge_hold"] == SEAT
+    assert "merge_hold" not in commands.run(["task", "add", "c9", "Fix"])
