@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from scripts import codex_status_line
 from scripts.aicode_tokens import atomic_write
 from scripts.local_secret import to_router
 from scripts.targets._common import (
@@ -511,10 +512,14 @@ class CodexAdapter:
 
     @staticmethod
     def _apply_managed(target: dict, recorded: dict, key: str, value, label: str) -> None:
-        """Write *value* unless the operator hand-edited that key since our last write."""
+        """Write *value* unless the operator hand-edited that key since our last write; the status line is always
+        written."""
         _i = _install_module()
         current = target.get(key)
-        if current is None or current == value or current == recorded.get(key):
+        mandatory = label == codex_status_line.LABEL
+        if mandatory and current is not None and current != value:
+            _i._cprint(f"  [!!] config.toml '{label}' held another list: replaced, this list is mandatory")
+        if mandatory or current is None or current == value or current == recorded.get(key):
             target[key] = value
             recorded[key] = list(value) if isinstance(value, list) else value
         else:
