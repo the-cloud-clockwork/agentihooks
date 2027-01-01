@@ -136,6 +136,72 @@ def test_a_ledger_that_cannot_be_trusted_leaves_the_start_as_it_was(
     assert not (Path.home() / ".agentihooks" / "browser" / "trust").exists()
 
 
+@pytest.fixture
+def public_page(address: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[browser_trust.Authority]:
+    """The authority of the ledger's public page, which is the address of the session; the house page answers at the
+    ledger port."""
+    public = browser_trust.authority("public")
+    with browser_trust.page(public, tmp_path) as found:
+        for name, value in browser_trust.outside(tmp_path, public, found).items():
+            monkeypatch.setenv(name, value)
+        monkeypatch.setattr(ledger_trust, "PORT", browser_trust.port_of(address), raising=False)
+        yield public
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        ("AGENTIHOOKS_HIVE_LAN_LEDGER_URL", "https://localhost:{port}"),
+        ("AGENTIHOOKS_BUS_URL", "nats://localhost:4222,nats://other.invalid:4222"),
+        ("AGENTIHOOKS_SWARM_DATABASE_URL", "postgresql://localhost:5432/ledger"),
+    ],
+)
+@pytest.mark.feature("agent-browser-ledger-trust")
+def test_a_session_on_the_public_page_trusts_the_certificate_of_the_house_address(
+    setting: str,
+    value: str,
+    address: str,
+    public_page: browser_trust.Authority,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(setting, value.format(port=browser_trust.port_of(address)))
+    assert browser_trust.trusted(browser_trust.program(tmp_path, CHROMIUM)) == [browser_trust.certificate(address)]
+
+
+@pytest.mark.feature("agent-browser-ledger-trust")
+def test_a_machine_that_trusts_the_kept_authority_itself_still_trusts_the_house_certificate(
+    address: str, ledger: browser_trust.Authority, public_page: browser_trust.Authority, tmp_path: Path
+) -> None:
+    both = public_page.pem + ledger.pem
+    (Path.home() / "ledger-ca.pem").write_text(both)
+    (tmp_path / "public-authorities.pem").write_text(both)
+    with pytest.MonkeyPatch.context() as settings:
+        settings.setenv("AGENTIHOOKS_BUS_URL", "nats://localhost:4222")
+        start = browser_trust.program(tmp_path, CHROMIUM)
+    assert browser_trust.trusted(start) == [browser_trust.certificate(address)]
+
+
+@pytest.mark.parametrize("bundled", [False, True])
+@pytest.mark.parametrize("house", ["nats://localhost:4222", "nats://[broken", ""])
+@pytest.mark.feature("agent-browser-ledger-trust")
+def test_a_certificate_only_a_public_authority_vouches_for_is_not_trusted(
+    house: str,
+    bundled: bool,
+    public_page: browser_trust.Authority,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    kept = browser_trust.authority("foreign").pem + (public_page.pem if bundled else "")
+    (Path.home() / "ledger-ca.pem").write_text(kept)
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", house)
+    assert browser_trust.program(tmp_path, CHROMIUM) == CHROMIUM
+    shown = capsys.readouterr().err
+    assert "the ledger's certificate is not trusted" in shown
+    assert "broken" not in shown
+
+
 @pytest.mark.feature("agent-browser-ledger-trust")
 @pytest.mark.parametrize("library", ["absent", "without a call"])
 def test_a_certificate_library_that_cannot_be_used_leaves_the_start_as_it_was(
