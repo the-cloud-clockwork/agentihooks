@@ -10,9 +10,10 @@ from scripts.swarm_v2 import backup_jetstream
 from tests.feature_checks.test_landed_close_tick_page_tool_checks import holding
 from tests.feature_checks.test_landed_fix_checks import changed
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("landed-restore-mutation-recorder-checks")]
+pytestmark = pytest.mark.unit
 
 
+@pytest.mark.feature("landed-restore-mutation-recorder-checks")
 @pytest.mark.parametrize(
     ("name", "old", "new"),
     [
@@ -31,12 +32,14 @@ def test_the_restore_check_fails_once_repeated_ids_wait_or_a_window_passes(
     assert check() is False
 
 
+@pytest.mark.feature("landed-restore-mutation-recorder-checks")
 def test_the_mutation_copy_check_fails_once_the_chart_templates_stay_behind(monkeypatch: pytest.MonkeyPatch) -> None:
     check = holding("mutation-copy-holds-chart", mutation_copy_chart.held)
     monkeypatch.setattr(runner, "COPIED", tuple(name for name in runner.COPIED if not name.endswith("/templates")))
     assert check() is False
 
 
+@pytest.mark.feature("landed-restore-mutation-recorder-checks")
 def test_the_recorder_check_fails_once_the_environment_object_is_asked_for_bytes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -47,6 +50,7 @@ def test_the_recorder_check_fails_once_the_environment_object_is_asked_for_bytes
     assert check() is False
 
 
+@pytest.mark.feature("landed-restore-mutation-recorder-checks")
 def test_the_recorder_check_fails_once_the_doctrine_tools_keep_an_earlier_answerer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
