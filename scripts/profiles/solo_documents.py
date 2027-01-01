@@ -11,6 +11,7 @@ from typing import Any, cast
 import tomlkit
 import yaml
 
+from scripts import codex_status_line
 from scripts.profiles.solo_types import Profile, SoloError, installer, pages, place, write
 
 Tree = dict[str, Any]
@@ -119,15 +120,16 @@ def _claude_settings(profile: Profile) -> Tree:
 
 
 def _codex_config(profile: Profile) -> Tree:
-    layer = _layer(profile, ".codex", "config.overrides.toml")
-    layer.pop("_agentihooks", None)
+    base = installer().PROFILES_DIR / "_base" / "config.base.toml"
+    own = _layer(profile, ".codex", "config.overrides.toml")
+    own.pop("_agentihooks", None)
+    layer = codex_status_line.apply(own, _parse(base, base.read_text()), "codex")
     if text := "\n\n".join(part for part in (layer.get(INSTRUCTIONS), _codex_text(profile)) if part):
         layer[INSTRUCTIONS] = text
     native = _layer(profile, ".codex", "mcp.overrides.toml") or _layer(profile, ".claude", ".mcp.json")
     servers: Tree = native.get("mcpServers") or {}
     if not servers:
         return layer
-    installer()
     from scripts.targets.codex_target import codex_mcp_entry
 
     entries = {name: codex_mcp_entry(name, dict(spec))[0] for name, spec in servers.items()}
@@ -165,6 +167,10 @@ def _add(doc: Tree, layer: Tree, path: list[str], rows: list[Row], kept: list[st
         at = [*path, key]
         if at == [INSTRUCTIONS]:
             _add_text(doc, value, rows)
+        elif ".".join(at) == codex_status_line.LABEL:
+            if doc.get(key) != value:
+                rows.append({"at": at, "value": value, **({"before": doc[key]} if key in doc else {})})
+                doc[key] = value
         elif isinstance(value, dict) and value and path not in WHOLE:
             if key not in doc:
                 doc[key] = {}
@@ -205,7 +211,10 @@ def _strip(doc: Tree, rows: Iterable[Row]) -> None:
             if not left:
                 del chain[-1][key]
         elif "value" in row and current == row["value"]:
-            del chain[-1][key]
+            if "before" in row:
+                chain[-1][key] = row["before"]
+            else:
+                del chain[-1][key]
         for depth in range(len(path), 0, -1):
             if not chain[depth]:
                 del chain[depth - 1][path[depth - 1]]
