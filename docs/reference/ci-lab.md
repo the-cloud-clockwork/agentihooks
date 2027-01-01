@@ -3296,8 +3296,9 @@ takes. The passed `Promotion ready` check of the gate run is that green end, rea
 the run names; it needs every gate a promotion needs, which `Gate — Required` does not. A red or cancelled gate passes no
 such check, so its head gives its place away to a later gate run. Green heads are graded first, in the order their gates
 ended, then the head a gate run names, then the newest push, one head of `dev` at a time. From 30 December 2026 to 1
-January 2027 a gate run named a head every 29 minutes and a grade took 24 minutes at the median without its mutation
-results, so the lab cannot grade each named head whole; 14 of the 98 gate runs ended green (issue #18049). The commit needs no ref of its
+January 2027 a gate run named a head every 29 minutes and 14 of 98 gate runs ended green (issue #18049). The first grade
+with every mutation result, that of b45849f161 on 1 January 2027, took 28 minutes, so the lab has no time left over to
+grade each named head whole, while the green ones fit. The commit needs no ref of its
 own, since `dev` still reaches it. The pass prints `received <head> on dev, its gate ended green`.
 
 A gate run often names a head only after a newer push ended its mutation units: on 1 January 2027 three heads lost
