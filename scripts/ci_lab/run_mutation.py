@@ -18,7 +18,21 @@ from ctypes import CDLL, get_errno
 from dataclasses import asdict, dataclass
 from functools import partial
 from gc import freeze
-from os import _exit, chdir, close, environ, fork, getcwd, pipe, setsid, wait, waitpid, waitstatus_to_exitcode
+from os import (
+    _exit,
+    chdir,
+    close,
+    environ,
+    fork,
+    getcwd,
+    getpid,
+    getppid,
+    pipe,
+    setsid,
+    wait,
+    waitpid,
+    waitstatus_to_exitcode,
+)
 from pathlib import Path
 from signal import SIGKILL
 from tempfile import TemporaryDirectory
@@ -148,21 +162,23 @@ class Recorder:
             self.tests.setdefault(function, set()).add(report.nodeid)
 
 
-def lead() -> None:
-    """Give this forked child a session of its own, as a GitHub test worker has, so a test that ends the processes of
-    its session spares the runner's and finds its own. It leaves the group a stopped unit is killed by, so it asks to
-    be killed once the process that forked it ends."""
+def lead(parent: int) -> None:
+    """Give this child forked by parent a session of its own, as a GitHub test worker has, so a test that ends the
+    processes of its session spares the runner's and finds its own. It leaves the group a stopped unit is killed by,
+    so it asks to be killed once parent ends, and ends here when parent is gone already."""
     setsid()
     if CDLL(None, use_errno=True).prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) != 0:
         raise OSError(get_errno(), "prctl refused PR_SET_PDEATHSIG")
+    if getppid() != parent:
+        raise ProcessLookupError(f"the process {parent} that forked this child ended")
 
 
-def leave(work: Callable[[], int]) -> NoReturn:
-    """End this forked child, which leads its own session, with the code work returns, or as crashed when work
-    raises."""
+def leave(work: Callable[[], int], parent: int) -> NoReturn:
+    """End this child forked by parent, which leads its own session, with the code work returns, or as crashed when
+    work raises."""
     code = CRASHED
     try:
-        lead()
+        lead(parent)
         code = work()
     except Exception:
         print_exc()
@@ -213,9 +229,10 @@ class WarmLoop:
 
     def fork(self, session: pytest.Session, items: Mapping[str, pytest.Item], name: str) -> int:
         """Start the child that grades name and return its pid; the child never returns into the session."""
+        parent = getpid()
         pid = fork()
         if not pid:
-            leave(partial(self.child, session, items, name))
+            leave(partial(self.child, session, items, name), parent)
         return pid
 
     def child(self, session: pytest.Session, items: Mapping[str, pytest.Item], name: str) -> int:
@@ -280,6 +297,7 @@ def trace_lanes(trace: Trace, batches: list[list[str]], folder: Path, ended: IO[
     the batch's index. Tell ended the index of each batch that ends, with the exit code of a child that left no
     records, and at last null. After a red batch or a lost child no other starts, and the ones beside it still end."""
     freeze()
+    parent = getpid()
     waiting = list(enumerate(batches))
     running: dict[int, int] = {}
 
@@ -294,7 +312,7 @@ def trace_lanes(trace: Trace, batches: list[list[str]], folder: Path, ended: IO[
             index, paths = waiting.pop(0)
             pid = fork()
             if not pid:
-                leave(partial(answered, index, paths))
+                leave(partial(answered, index, paths), parent)
             running[pid] = index
         pid, status = wait()
         if pid not in running:
@@ -318,9 +336,10 @@ def side_by_side(trace: Trace, batches: list[list[str]]) -> Iterator[tuple[int, 
     with TemporaryDirectory() as name:
         folder = Path(name)
         source, sink = pipe()
+        parent = getpid()
         pid = fork()
         if not pid:
-            leave(partial(trace_lanes, trace, batches, folder, open(sink, "w")))
+            leave(partial(trace_lanes, trace, batches, folder, open(sink, "w")), parent)
         close(sink)
         with open(source) as ended:
             for line in ended:

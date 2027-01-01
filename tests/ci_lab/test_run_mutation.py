@@ -18,6 +18,7 @@ import pytest
 from mutmut import configuration
 from mutmut.mutation.pragma_handling import PragmaParseError
 
+from scripts import ci_test_processes
 from scripts.ci_lab import run_mutation
 from scripts.ci_lab.run_mutation import Recorder, Row, WarmLoop
 from scripts.ci_lab.units import Unit
@@ -25,7 +26,6 @@ from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.runner import run_gate
 from scripts.ci_mutation.selection import LIGHT_BOOTSTRAP, bootstrapped, selected_mutant_names, selected_mutants
 from scripts.ci_mutation.stats_cache import Batches
-from scripts.ci_test_processes import TestProcesses, read_process
 from tests.mutation_self_plant import plant
 from tests.test_ci_mutation_stats import place_flake_ledger, stats_recorder_only
 
@@ -300,7 +300,7 @@ def test_a_forked_child_exits_with_its_grade_and_a_crash_exits_suspicious(
         return graded
 
     monkeypatch.setattr(run_mutation, "fork", lambda: 0)
-    monkeypatch.setattr(run_mutation, "lead", lambda: None)
+    monkeypatch.setattr(run_mutation, "lead", lambda _: None)
     monkeypatch.setattr(run_mutation, "_exit", exit_with)
     monkeypatch.setattr(loop, "child", child)
     with pytest.raises(Exited) as exited:
@@ -530,7 +530,7 @@ def test_a_trace_child_leaves_this_process_as_it_was() -> None:
 
 def own_child_ends() -> bool:
     """Whether the ending of a timed out test, run here, ends the child started after it."""
-    scope = TestProcesses()
+    scope = ci_test_processes.TestProcesses()
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
     try:
         scope.end()
@@ -540,6 +540,26 @@ def own_child_ends() -> bool:
     finally:
         child.kill()
         child.wait()
+
+
+def living(pid: int) -> bool:
+    """Whether this process still runs; one that ended and waits for its new parent to collect it does not."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+
+
+def test_a_forked_child_whose_runner_is_gone_does_no_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run_mutation, "setsid", lambda: None)
+    monkeypatch.setattr(run_mutation, "CDLL", lambda *_, **__: SimpleNamespace(prctl=lambda *_: 0))
+    monkeypatch.setattr(run_mutation, "_exit", exit_with)
+    worked: list[int] = []
+    for parent in (os.getppid() + 1, os.getppid()):
+        with pytest.raises(Exited) as exited:
+            run_mutation.leave(lambda: worked.append(1) or 0, parent)
+        assert exited.value.args == ((0,) if worked else (run_mutation.CRASHED,))
+    assert worked == [1]
 
 
 @pytest.mark.feature("lab-mutation-lanes-lead-their-session")
@@ -572,9 +592,9 @@ def test_a_lane_ends_with_the_group_of_its_runner(tmp_path: Path) -> None:
     os.killpg(runner.pid, signal.SIGKILL)
     runner.wait()
     until = time.monotonic() + 20
-    while (left := read_process(lane)) is not None and time.monotonic() < until:
+    while (left := living(lane)) and time.monotonic() < until:
         time.sleep(0.01)
-    assert left is None
+    assert not left
 
 
 @pytest.mark.feature("lab-stats-batches-side-by-side")
