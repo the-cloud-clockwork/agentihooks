@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from scripts import ci_jobs, gate_attempt
 from scripts.ci_budget import GATE
+from scripts.ci_gate_dispatch import RELEASE
 from scripts.swarm import github_reads
 from scripts.swarm.ci_speed import WORKFLOW
 from scripts.swarm.store import PREFIX
@@ -41,10 +42,11 @@ BESIDE = (
 )
 RED_JOBS = f"repos/{{{{owner}}}}/{{{{repo}}}}/actions/runs/{{run_id}}/jobs?per_page={ci_jobs.PAGE}"
 PROMOTE_JOB = "promote"
-PROMOTED = "its promote job passed"
-RED_JQ = (
-    '.jobs[] | if (.conclusion | IN("success", "skipped", "neutral") | not) then .name '
-    f'elif .conclusion == "success" and (.name | split(" / ")[0]) == "{PROMOTE_JOB}" then "{PROMOTED}" else empty end'
+RED_JQ = '.jobs[] | select(.conclusion | IN("success", "skipped", "neutral") | not) | .name'
+RELEASES = f"repos/{{owner}}/{{repo}}/actions/workflows/{RELEASE}/runs?branch=dev&event=workflow_dispatch&per_page=100"
+RELEASE_JQ = (
+    '.workflow_runs[] | select((.display_title // "") | test("^Release of [0-9a-f]{40} from gate [0-9]+$")) '
+    "| {id, status, conclusion, html_url, run_started_at, head_sha, display_title} | @json"
 )
 READ_ERRORS = (subprocess.SubprocessError, OSError, ValueError, KeyError)
 
@@ -82,16 +84,38 @@ def only_beside(red: Iterable[str]) -> bool:
     return bool(names) and all(map(beside, names))
 
 
+def releasable(red: Iterable[str]) -> bool:
+    """Whether no red job but the gate summary or one beside the release holds the release of the run back."""
+    return all(name == GATE or beside(name) for name in red)
+
+
 def released(red: Iterable[str], promoted: bool) -> bool:
-    """Whether the run released: its promote job passed and only the gate summary or jobs beside the release are red."""
-    return promoted and all(name == GATE or beside(name) for name in red)
+    """Whether the run released: its release passed and only the gate summary or jobs beside the release are red."""
+    return promoted and releasable(red)
+
+
+def release_of(repo_dir: str, gate: int, run: Callable[..., Any] = subprocess.run) -> dict[str, Any] | None:
+    """The newest release run of a gate run, which its title names."""
+    output = github_reads.rest(
+        "swarm.dev_red",
+        ["api", RELEASES, "--jq", RELEASE_JQ],
+        run,
+        **github_reads.location(repo_dir),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    ).stdout
+    found = [json.loads(line) for line in output.splitlines()]
+    own = [release for release in found if str(release.get("display_title")).endswith(f" from gate {gate}")]
+    return max(own, key=lambda release: release["id"], default=None)
 
 
 def passed(repo_dir: str, last: dict[str, Any], run: Callable[..., Any] = subprocess.run) -> bool:
     """Whether a finished dev gate run passed, one whose only red jobs run beside the release included."""
     if last["conclusion"] != "failure":
         return last["conclusion"] == "success"
-    output = github_reads.rest(
+    red = github_reads.rest(
         "swarm.dev_red",
         ["api", RED_JOBS.format(run_id=last["id"]), "--paginate", "--jq", RED_JQ],
         run,
@@ -100,10 +124,11 @@ def passed(repo_dir: str, last: dict[str, Any], run: Callable[..., Any] = subpro
         text=True,
         check=True,
         timeout=60,
-    ).stdout
-    lines = output.splitlines()
-    red = [name for name in lines if name != PROMOTED]
-    return only_beside(red) or released(red, PROMOTED in lines)
+    ).stdout.splitlines()
+    if only_beside(red) or not releasable(red):
+        return only_beside(red)
+    release = release_of(repo_dir, last["id"], run)
+    return released(red, release is not None and release["conclusion"] == "success")
 
 
 def failing_run(repo_dir: str, run: Callable = subprocess.run) -> int | None:

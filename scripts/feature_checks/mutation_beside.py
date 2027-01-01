@@ -13,7 +13,8 @@ def released() -> bool:
     from scripts.swarm import promotion_watch as watch
 
     def judged(*red: str) -> tuple[bool, list[str]]:
-        with patch.object(github_reads, "rest", return_value=SimpleNamespace(stdout="\n".join(red))):
+        answers = [SimpleNamespace(stdout="\n".join(red)), SimpleNamespace(stdout="")]
+        with patch.object(github_reads, "rest", side_effect=answers):
             green = dev_red.passed("/repo", {"id": 900, "conclusion": "failure"})
         return green, cast(Any, watch).failed_jobs([{"name": name, "conclusion": "failure"} for name in red])
 

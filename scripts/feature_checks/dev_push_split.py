@@ -18,7 +18,8 @@ PROVEN = {
     "type-gate-tree",
     "promotion-ready",
 }
-ON_DEV = "!cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && "
+RELEASES_ON = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+ON_DEV = f"!cancelled() && {RELEASES_ON} && "
 
 
 def _events(workflow: dict[Any, Any]) -> set[str]:
@@ -43,7 +44,18 @@ def _gate_promotes(workflows: dict[str, dict[Any, Any]]) -> bool:
         for job, body in workflow["jobs"].items()
         if "/promote.yml" in body.get("uses", "")
     }
-    if callers != {("test.yml", "promote")} or _events(workflows["promote.yml"]) != {"workflow_call"}:
+    starters = {
+        (name, job)
+        for name, workflow in workflows.items()
+        for job, body in workflow["jobs"].items()
+        if any("ci_gate_dispatch start-release" in step.get("run", "") for step in body.get("steps") or [])
+    }
+    if (
+        callers
+        or starters != {("test.yml", "promote")}
+        or _events(workflows["promote.yml"]) != {"workflow_dispatch"}
+        or workflows["promote.yml"]["jobs"]["promote"]["if"] != RELEASES_ON
+    ):
         return False
     promote = workflows["test.yml"]["jobs"]["promote"]
     condition = promote["if"].removeprefix("${{").strip()
