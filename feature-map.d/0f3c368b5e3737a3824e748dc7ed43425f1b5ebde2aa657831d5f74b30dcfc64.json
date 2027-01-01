@@ -1,0 +1,10 @@
+{
+  "id": "dashboard-checker-environment-imports",
+  "origin": "regression",
+  "issue": "https://github.com/the-cloud-clockwork/agentihooks/issues/18016",
+  "behaviour": "The dashboard column checker's isolated environment imports the metrics tables and identity using exactly the packages installed by its workflow step.",
+  "seam": "dashboard preparation command and isolated metrics and identity imports",
+  "tests": [
+    "tests/test_ci_dashboard_environment.py::test_dashboard_environment_imports_metrics_and_identity"
+  ]
+}

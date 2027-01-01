@@ -8,7 +8,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.feature("metrics-load-without-tomlkit")
+@pytest.mark.feature("dashboard-checker-environment-imports")
 def test_dashboard_environment_imports_metrics_and_identity(tmp_path: Path) -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     [prepare] = [
