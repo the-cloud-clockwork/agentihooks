@@ -120,6 +120,22 @@ def test_a_service_listing_child_folders_does_not_name_their_parent_scripts(
         ("scripts/child/probe.py", "FOLDER = ROOT / 'scripts' / 'child'\nfound = list(FOLDER.iterdir())\n", True),
         ("scripts/probe.py", "FOLDER = ROOT / 'scripts' / 'child'\nfound = list(FOLDER.iterdir())\n", False),
         ("scripts/probe.py", "found = run(ROOT / 'scripts' / name)\n", True),
+        (
+            "scripts/probe.py",
+            "found = [run(ROOT / 'scripts' / name) for name in ('child', 'other') for name in configured_names]\n",
+            True,
+        ),
+        (
+            "scripts/probe.py",
+            "found = [[run(ROOT / 'scripts' / name) for name in configured_names] for name in ('child', 'other')]\n",
+            True,
+        ),
+        (
+            "scripts/probe.py",
+            "found = [run(ROOT / 'scripts' / name) for name in ('child', 'other') for name, value in configured_names]\n",
+            True,
+        ),
+        (".github/scripts/probe.py", "found = run(ROOT / name / 'scripts' / file)\n", True),
         (".github/scripts/probe.py", "found = run(ROOT / 'scripts' / name)\n", False),
         (".github/scripts/probe.py", "found = run(ROOT / '.github' / 'scripts' / f'{name}.py')\n", True),
         ("scripts/probe.py", "found = run(ROOT / 'scripts' / f'{name}.py')\n", True),

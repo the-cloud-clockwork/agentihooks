@@ -274,23 +274,30 @@ def _path_choices(node: ast.AST, bound: Mapping[str, tuple[str, ...]]) -> list[t
     return [(None,)]
 
 
+def _literal_names(node: ast.AST) -> tuple[str, ...] | None:
+    if not isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return None
+    values = tuple(
+        value.value for value in node.elts if isinstance(value, ast.Constant) and isinstance(value.value, str)
+    )
+    return values if len(values) == len(node.elts) and len(values) <= 128 else None
+
+
 def _path_bindings(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> dict[str, tuple[str, ...]]:
     bound: dict[str, tuple[str, ...]] = {}
+    seen: set[str] = set()
     while node in parents:
-        node = parents[node]
-        generators = getattr(node, "generators", ())
-        for generator in generators:
-            if not isinstance(generator.target, ast.Name) or not isinstance(
-                generator.iter, (ast.Tuple, ast.List, ast.Set)
-            ):
-                continue
-            values = tuple(
-                value.value
-                for value in generator.iter.elts
-                if isinstance(value, ast.Constant) and isinstance(value.value, str)
-            )
-            if len(values) == len(generator.iter.elts) and len(values) <= 128:
-                bound.setdefault(generator.target.id, values)
+        child, node = node, parents[node]
+        if isinstance(child, ast.comprehension):
+            return {}
+        for generator in reversed(getattr(node, "generators", ())):
+            for name in ast.walk(generator.target):
+                if not isinstance(name, ast.Name) or name.id in seen:
+                    continue
+                seen.add(name.id)
+                values = _literal_names(generator.iter)
+                if isinstance(generator.target, ast.Name) and values is not None:
+                    bound[name.id] = values
     return bound
 
 
@@ -421,10 +428,10 @@ class Tree:
             return True
         if not folders or folders[-1] not in text:
             return False
-        if folders[0] == ".github" and ".github" not in text:
-            return False
         if where.endswith(".py"):
             text = _folder_text(target, text)
+        elif folders[0] == ".github" and ".github" not in text:
+            return False
         last = re.escape(folders[-1])
         for match in re.finditer(rf"\b{last}{COMPUTED}", text):
             start = match.start() + len(folders[-1])
