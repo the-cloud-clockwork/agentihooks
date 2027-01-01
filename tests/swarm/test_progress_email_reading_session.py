@@ -139,6 +139,12 @@ def test_a_changed_name_without_a_receipt_is_still_the_writing_session(lab: Mail
 
 
 @pytest.mark.feature("progress-email-review-gate")
+def test_a_changed_name_without_any_reading_session_is_unproven(lab: MailLab) -> None:
+    lab.monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "invented-reader")
+    assert "the reading session is unproven" in lab.errors(lab.save("", proof="typed"))
+
+
+@pytest.mark.feature("progress-email-review-gate")
 def test_a_compound_command_cannot_hide_a_changed_writer_name(lab: MailLab) -> None:
     from hooks.context import progress_email_review
 
