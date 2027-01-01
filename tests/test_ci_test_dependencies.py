@@ -1194,6 +1194,8 @@ PINNED_TOOL_STEPS = {
         "orjson",
         "packaging",
         "pyyaml",
+        "tree-sitter",
+        "tree-sitter-bash",
     ),
     (".github/workflows/proofs.yml", "mutation-plan", "Install dependencies"): (
         "mutmut",
