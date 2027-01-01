@@ -3,7 +3,7 @@ import io
 import multiprocessing
 from multiprocessing.connection import Connection, wait
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -95,7 +95,7 @@ def _two_machines(tmp_path: Path, second_authority: bool) -> tuple[list[str], li
         while channels:
             ready = wait(channels, timeout=20)
             assert ready, "synthetic renewal machines stopped answering"
-            for channel in ready:
+            for channel in cast(list[Connection], ready):
                 if not store.reply(channel):
                     channels.remove(channel)
                     channel.close()
