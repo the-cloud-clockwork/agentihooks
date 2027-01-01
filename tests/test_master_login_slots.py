@@ -223,9 +223,9 @@ def test_listing_names_protection_and_the_expiry_day(
 
 
 @pytest.mark.feature("master-login-clock-waits-in-use")
-@pytest.mark.parametrize("now", [NOON, QUIET], ids=["noon", "quiet-hour"])
+@pytest.mark.parametrize(("now", "waits"), [(NOON, True), (QUIET, False)], ids=["noon", "quiet-hour"])
 def test_listing_says_in_use_with_the_sessions_and_until_when_the_renewal_waits(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], now: float
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], now: float, waits: bool
 ) -> None:
     monkeypatch.setattr(time, "time", lambda: now)
     for number in (1, 2, 3, 4):
@@ -239,7 +239,7 @@ def test_listing_says_in_use_with_the_sessions_and_until_when_the_renewal_waits(
     lines = capsys.readouterr().out.splitlines()
     states = [line.split(", 5h ")[0].partition("example_com, ")[2] for line in lines]
     assert states == ["in use by 3 sessions", "in use by 1 session", "in use", "free"]
-    assert ", sessions read it, so its renewal waits until 20" in lines[0]
+    assert (", sessions read it, so its renewal waits until 20" in lines[0]) is waits
     assert not any("waits" in line for line in lines[1:])
 
 
