@@ -58,6 +58,7 @@ LAB_INPUTS = (
     ".github/ci-tools/parser.lock",
     "pyproject.toml",
     "scripts/ci_lab/**",
+    "scripts/packaging/brain.lock",
     "scripts/ci_lab_smoke.py",
     "scripts/cli_delegates.py",
 )

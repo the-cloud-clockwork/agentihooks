@@ -221,7 +221,7 @@ def test_a_prepared_environment_installs_the_hash_locked_brain_once(
         "--no-deps",
         "--require-hashes",
         "-r",
-        str(lock),
+        "scripts/packaging/brain.lock",
     ]
     assert len(uv.seen()) == 3
 

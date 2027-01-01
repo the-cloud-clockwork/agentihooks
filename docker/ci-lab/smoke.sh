@@ -38,8 +38,13 @@ brain_cache="$(mktemp -d)"
 brain_env="$(mktemp -d)"
 cp -a /opt/ci-lab/brain-cache/. "$brain_cache/"
 uv venv --python /opt/agentihooks-venv/bin/python "$brain_env"
+brain_tree="$(mktemp -d)"
+mkdir -p "$brain_tree/scripts/packaging"
+cp "$brain_cache/brain.lock" "$brain_tree/scripts/packaging/brain.lock"
+cd "$brain_tree"
 uv pip install --python "$brain_env/bin/python" --offline --cache-dir "$brain_cache" \
-  --no-deps --require-hashes -r "$brain_cache/brain.lock"
+  --no-deps --require-hashes -r scripts/packaging/brain.lock
+cd "$OLDPWD"
 brain_version="$(/opt/agentihooks-venv/bin/python -c 'from importlib.metadata import version; print(version("agentibrain"))')"
 "$brain_env/bin/python" -c 'import json, sys; from importlib.metadata import distribution; package = distribution("agentibrain"); assert package.version == sys.argv[1]; assert json.loads(package.read_text("direct_url.json"))["url"] == sys.argv[2]; print(f"offline brain version: {package.version}")' \
   "$brain_version" "$(awk '{print $3}' "$brain_cache/brain.lock")"
