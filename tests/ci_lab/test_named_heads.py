@@ -132,8 +132,10 @@ def test_only_a_start_from_the_named_field_replaces_a_grade_that_lost_mutation_u
     assert named_heads.again(_engine(), name, "whole", replace_frame) is None
     replace_frame.assert_not_called()
     with patch.object(named_heads.retired_checks, "cancel", return_value=["cannot end unit of whole"]) as cancel:
-        assert named_heads.again(_engine(state=lost), name, "whole", replace_frame) == {"test:one": "job"}
-    cancel.assert_called_once()
+        engine = _engine(state=lost)
+        assert named_heads.again(engine, name, "whole", replace_frame) == {"test:one": "job"}
+    engine.grade.assert_called_once_with("whole")
+    cancel.assert_called_once_with(engine, "whole", "a gate run named the head after its mutation units were dropped")
     replace_frame.assert_called_once_with(lost)
     told = [record.getMessage() for record in caplog.records if record.name == LOGGER_NAME]
     assert told == ["cannot end unit of whole"]
@@ -167,7 +169,10 @@ def _green(repo: str) -> Head:
 
 @pytest.mark.feature("lab-green-gate-head-graded-whole")
 def test_a_green_head_is_held_with_the_reason_its_gate_gave() -> None:
-    assert named_heads.hold_green(_engine(), _green(REPO), 9) == [f"received {HEAD} on dev, its gate ended green"]
+    engine = _engine()
+    assert named_heads.hold_green(engine, _green(REPO), 9) == [f"received {HEAD} on dev, its gate ended green"]
+    assert json.loads(engine.client.hset.call_args.args[2])["since"] == 9
+    assert engine.client.set.call_args.kwargs == {"px": FRESH_MS}
 
 
 @pytest.mark.feature("lab-green-gate-head-graded-whole")

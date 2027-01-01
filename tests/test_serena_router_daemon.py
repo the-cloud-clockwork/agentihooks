@@ -102,6 +102,18 @@ def test_the_registered_check_fails_on_a_unit_that_copies_the_path() -> None:
         assert not search_router_unit_path.own_path()
 
 
+@pytest.mark.parametrize("left_out", [0, 1], ids=["names-mnt", "names-the-dead-folder"])
+@pytest.mark.feature("search-router-unit-own-path")
+def test_the_registered_check_fails_on_a_unit_that_names_one_wrong_folder(left_out: int) -> None:
+    def render(python: str) -> str:
+        folders = os.environ["PATH"].split(os.pathsep)
+        del folders[left_out]
+        return f'Environment="PATH={os.pathsep.join(folders)}"\n'
+
+    with patch.object(daemon, "render_unit", render):
+        assert not search_router_unit_path.own_path()
+
+
 def test_release_reports_failure_when_router_is_down(monkeypatch):
     monkeypatch.setenv("AGENTIHOOKS_SERENA_ROUTER_PORT", "1")
     monkeypatch.setattr(daemon.mcp_daemon, "port_open", lambda *a, **k: False)
