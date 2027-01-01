@@ -13,6 +13,9 @@ CHECK = "codex-pump-outlives-store-silence"
 
 @pytest.mark.feature("codex-store-silence-session-check")
 def test_the_store_silence_check_is_registered_and_passes() -> None:
+    from scripts.feature_checks.registered import codex_pump_outlives_store_silence
+
+    assert fresh_proof.CHECKS[CHECK] is codex_pump_outlives_store_silence.check
     assert fresh_proof.CHECKS[CHECK]() is True
 
 
