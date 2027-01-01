@@ -167,8 +167,13 @@ def test_a_hundred_concurrent_task_list_walks_return_the_stored_pages_within_bud
     repository = SQLiteLedgerRepository(path)
     host: Any = SimpleNamespace(repository=repository)
     statements: list[str] = []
-    opened: list[object] = []
+    opened: list[Path] = []
     connect = sqlite3.connect
+
+    def counted(database: Path, **options: Any) -> sqlite3.Connection:
+        if database == path:
+            opened.append(database)
+        return connect(database, **options)
 
     def request(cursor: str | None, pages: list[dict[str, Any]]) -> None:
         assert repository.exists("walks") and repository.token("walks") is not None
@@ -187,7 +192,7 @@ def test_a_hundred_concurrent_task_list_walks_return_the_stored_pages_within_bud
     expected: list[dict[str, Any]] = []
     walk(expected)
     repository.trace = statements.append
-    monkeypatch.setattr(sqlite3, "connect", lambda *args, **options: opened.append(args) or connect(*args, **options))
+    monkeypatch.setattr(sqlite3, "connect", counted)
     walks: list[list[dict[str, Any]]] = [[] for _ in range(100)]
     walkers = [threading.Thread(target=walk, args=(pages,)) for pages in walks]
     for walker in walkers:
