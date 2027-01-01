@@ -34,7 +34,7 @@ def pod(name: str = POD, phase: str = "Running") -> dict[str, Any]:
                 {"name": "hive", "ports": [{"name": "ssh", "containerPort": 2222}]},
             ]
         },
-        "status": {"phase": phase, "podIP": "10.1.1.2", "hostIP": "10.0.0.2"},
+        "status": {"phase": phase},
     }
 
 
@@ -45,7 +45,7 @@ def machines(home: Path, pods: list[dict[str, Any]], kubectl: str = KUBECTL) -> 
     (home / "pods.json").write_text(json.dumps({"items": pods}))
     backend = pane_hosts.Hosts({"HOME": str(home), "PATH": f"{tools}{os.pathsep}/usr/bin:/bin"})
     backend.catalog = {
-        "pod": {"label": "hive-jr63-0", "target": "ssh://worker@10.0.0.2:2230", "session": "default"},
+        "pod": {"label": "hive-jr63-0", "target": "ssh://worker@node:2230", "session": "default"},
         "computer": {"label": "lab", "target": "ssh://worker@lab"},
     }
     return backend

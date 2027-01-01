@@ -47,7 +47,7 @@ def test_a_machine_outside_the_cluster_is_read_through_ssh_and_asks_no_cluster(t
 def test_a_hive_machine_without_its_running_pod_stays_on_ssh(tmp_path: Path, pods: list[dict[str, Any]]) -> None:
     with pytest.raises(RuntimeError, match="Permission denied"):
         probe.machines(tmp_path, pods).observe("pod")
-    assert "worker@10.0.0.2" in (tmp_path / "ssh").read_text()
+    assert "worker@node" in (tmp_path / "ssh").read_text()
 
 
 @pytest.mark.feature("pane-watch-reads-hive-pods")
