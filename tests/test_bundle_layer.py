@@ -10,6 +10,7 @@ from hooks.context import profile_chain
 from scripts import install
 from scripts.profiles import bundles, render, sources
 from scripts.targets._common import shared_directive
+from tests.skill_copies import copied
 from tests.test_user_bundle_install import _skill, _write, clean_manifesto_env, world  # noqa: F401
 
 PERSONAS = [("codex", "AGENTS.md"), ("copilot", "copilot-instructions.md")]
@@ -104,7 +105,7 @@ def test_a_named_layer_ships_rules_skills_agents_and_commands_and_the_root_dot_c
     claude = layered["home"] / ".claude"
     assert (claude / "rules" / "ship.md").read_text() == "SHIP RULE\n"
     assert not (claude / "rules" / "dev.md").exists()
-    assert (claude / "skills" / "ship-skill").resolve() == layered["layer"] / ".claude" / "skills" / "ship-skill"
+    assert copied(claude / "skills" / "ship-skill", layered["layer"] / ".claude" / "skills" / "ship-skill")
     assert not (claude / "skills" / "dev-skill").exists()
     assert (claude / "agents" / "ship-agent.md").is_symlink()
     assert (claude / "commands" / "ship-cmd.md").is_symlink()

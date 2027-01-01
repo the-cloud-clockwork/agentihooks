@@ -10,6 +10,7 @@ import yaml
 
 import hooks.context.context_recycle as recycle
 from tests import command_lines
+from tests.skill_copies import copied
 from tests.test_package_internal_names import LEAKS
 from tests.test_profile_render import world as world
 
@@ -111,7 +112,7 @@ def test_the_expert_role_renders_alone_with_its_persona_its_rule_and_both_skills
     assert json.loads((out / render.STAMP).read_text())["chain"] == ["expert"]
     assert "mcpServers" not in json.loads((out / "settings.json").read_text())
     for name in SKILLS:
-        assert (out / "skills" / name).resolve() == _skill(name).parent
+        assert copied(out / "skills" / name, _skill(name).parent)
         assert f"{name} skill" in (ROLE / "CLAUDE.md").read_text()
     assert not (ROLE / ".claude" / ".mcp.json").exists() and not (ROLE / ".codex").exists()
 

@@ -199,7 +199,6 @@ def test_a_run_from_another_checkout_leaves_the_wrapper(installed, monkeypatch, 
 def test_deps_ensure_refreshes_the_wrapper_before_its_stamp_check(monkeypatch):
     calls = []
     monkeypatch.setattr(codex_target, "refresh_wrapper", lambda: calls.append("refresh") or True)
-    monkeypatch.setattr("scripts.skill_links.repair", lambda: None)
     assert deps_preflight.ensure(quiet=True) == 0
     assert calls == ["refresh"]
 
@@ -236,6 +235,5 @@ def test_a_failed_refresh_never_stops_deps_ensure(monkeypatch, capsys):
         raise ValueError("Profile 'wr-role' not found")
 
     monkeypatch.setattr(codex_target, "refresh_wrapper", broken)
-    monkeypatch.setattr("scripts.skill_links.repair", lambda: None)
     assert deps_preflight.ensure(quiet=True) == 0
     assert "[agentihooks deps] hook wrapper refresh skipped: Profile 'wr-role' not found\n" in capsys.readouterr().err

@@ -10,6 +10,7 @@ import install  # binds the installer identity conftest patches; also used direc
 import pytest
 
 from scripts.targets.codex_target import CODEX_HOOK_EVENTS, CodexAdapter, codex_home
+from tests.skill_copies import copied
 
 
 @pytest.fixture
@@ -487,7 +488,7 @@ class TestOwnCodexHomeSkills:
         _hand_placed(install.CLAUDE_HOME / "commands" / "deploy-agent.md", text)
         CodexAdapter().install_features("skills", [("skill", tmp_path / "none")], lambda p: (p / "SKILL.md").is_file())
         CodexAdapter().install_features("commands", [("command", tmp_path / "none")], _is_md)
-        assert (home / "skills" / "proxy-analyst").resolve() == skill.resolve()
+        assert copied(home / "skills" / "proxy-analyst", skill)
         assert (home / "skills" / "deploy-agent" / "SKILL.md").read_text() == text
         assert not (agents_skills_home() / "proxy-analyst").exists()
         assert not (agents_skills_home() / "deploy-agent").exists()
@@ -588,8 +589,10 @@ class TestHandPlacedClaudeFiles:
         skill = install.CLAUDE_HOME / "skills" / "proxy-analyst"
         _hand_placed(skill / "SKILL.md", "---\nname: proxy-analyst\ndescription: Reads the proxy.\n---\n")
         adapter.install_features("skills", [("skill", tmp_path / "none")], lambda p: (p / "SKILL.md").is_file())
-        link = agents_skills_home() / "proxy-analyst"
-        assert link.is_symlink() and link.resolve() == skill.resolve()
+        assert copied(agents_skills_home() / "proxy-analyst", skill)
+        shutil.rmtree(skill)
+        adapter.install_features("skills", [("skill", tmp_path / "none")], lambda p: (p / "SKILL.md").is_file())
+        assert not (agents_skills_home() / "proxy-analyst").exists()
 
     def test_a_hand_placed_command_becomes_a_codex_skill(self, adapter, tmp_path):
         from scripts.targets._common import agents_skills_home

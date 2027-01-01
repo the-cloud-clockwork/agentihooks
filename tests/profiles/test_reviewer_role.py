@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from tests.skill_copies import copied
 from tests.test_profile_render import world as world
 
 ROLE = Path(__file__).resolve().parents[2] / "profiles" / "package" / "roles" / "reviewer"
@@ -41,8 +42,7 @@ def test_reviewer_renders_for_claude_and_codex_with_its_skill(world: dict[str, A
     assert claude is not None and codex is not None
 
     assert (ROLE / "CLAUDE.md").read_text().strip() in (claude / "CLAUDE.md").read_text()
-    assert (claude / "skills" / "swarm-reviewer").resolve() == SKILL
-    assert (codex / "skills" / "swarm-reviewer" / "SKILL.md").resolve() == SKILL / "SKILL.md"
+    assert all(copied(home / "skills" / "swarm-reviewer", SKILL) for home in (claude, codex))
     posture = tomllib.loads((codex / "config.toml").read_text())
     assert (posture["approval_policy"], posture["sandbox_mode"]) == ("never", "danger-full-access")
     assert render.stamp("reviewer")["chain"] == ["reviewer"]

@@ -11,6 +11,7 @@ import pytest
 
 from scripts.targets._common import agents_skills_home
 from scripts.targets.copilot_target import COPILOT_HOOK_EVENTS, CopilotAdapter, copilot_home
+from tests.skill_copies import copied
 
 
 @pytest.fixture
@@ -423,7 +424,7 @@ class TestCommandsToSkills:
         (skills_src / "only-cmd" / "SKILL.md").write_text("REAL SKILL")
         adapter.install_features("skills", [("bundle", skills_src)], lambda p: p.is_dir())
 
-        assert translated.is_symlink(), "translated command still shadows the real skill"
+        assert copied(translated, skills_src / "only-cmd"), "translated command still shadows the real skill"
         assert (translated / "SKILL.md").read_text() == "REAL SKILL"
 
     def test_reap_only_touches_manifest_owned_directories(self, adapter, tmp_path):
