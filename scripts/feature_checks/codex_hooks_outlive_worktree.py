@@ -17,7 +17,9 @@ EVENT = {
     "tool_input": {"command": "true"},
     "session_id": "codex-hooks-outlive-worktree",
 }
-WRITE = "import sys; from scripts.targets import codex_target; print(codex_target.wrapper_text({}, sys.executable), end='')"
+WRITE = (
+    "import sys; from scripts.targets import codex_target; print(codex_target.wrapper_text({}, sys.executable), end='')"
+)
 REFRESH = "from scripts.targets import codex_target; print(codex_target.__file__, codex_target.refresh_wrapper())"
 
 
