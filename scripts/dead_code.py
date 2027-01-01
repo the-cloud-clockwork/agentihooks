@@ -1,4 +1,5 @@
 import argparse
+import ast
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -22,9 +23,19 @@ def _graded(tree: Path) -> list[Path]:
     return graded
 
 
+def _runtime_functions(path: Path, code: str) -> set[tuple[Path, str, str, int]]:
+    return {
+        (path, "function", node.name, line)
+        for node in ast.parse(code).body
+        if isinstance(node, ast.FunctionDef) and node.name == "__getattr__"
+        for line in {node.lineno, *(decorator.lineno for decorator in node.decorator_list)}
+    }
+
+
 def hits(tree: Path) -> dict[str, list[str]]:
     tree = tree.resolve()
     scanner = vulture.Vulture()
+    runtime: set[tuple[Path, str, str, int]] = set()
     # Vulture drops test_ functions and Test classes from any path holding /test, which hooks/ and scripts/ never are.
     with patch.object(vulture.core, "_is_test_file", frozenset().__contains__):
         for path in _graded(tree):
@@ -34,6 +45,8 @@ def hits(tree: Path) -> dict[str, list[str]]:
                 raise GradeError(f"vulture cannot read {path}: {exc}") from exc
             # A noqa comment in the graded tree hides nothing. Per line, since the pattern's trailing \s takes newlines.
             scanner.scan("\n".join(NOQA_REGEXP.sub("#", line) for line in code.split("\n")), filename=path)
+            if scanner.exit_code != ExitCode.InvalidInput:
+                runtime.update(_runtime_functions(path, code))
         # Loads vulture's whitelists for the modules the graded files import.
         scanner.scavenge([])
     if scanner.exit_code == ExitCode.InvalidInput:
@@ -42,6 +55,8 @@ def hits(tree: Path) -> dict[str, list[str]]:
     # Vulture's own whitelists carry relative names; every graded file is absolute.
     graded = [item for item in scanner.get_unused_code(min_confidence=MIN_CONFIDENCE) if item.filename.is_absolute()]
     for item in graded:
+        if (item.filename, item.typ, item.name, item.first_lineno) in runtime:
+            continue
         unit = item.filename.relative_to(tree).as_posix()
         found.setdefault(unit, []).append(f"{unit}:{item.first_lineno}: {item.message} ({item.confidence}% confidence)")
     return found
