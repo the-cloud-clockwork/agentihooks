@@ -15,7 +15,7 @@ from tests.swarm.test_ready import release as hand_over
 from tests.swarm.test_ready import released as released
 from tests.swarm.test_ready import tmp_path as tmp_path
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("merge-hold-needs-the-seats-word")]
+pytestmark = pytest.mark.unit
 SEAT = "slave@sw"
 SLAVE = "slave@a1b2c3-0002"
 OTHER_SLAVE = "slave@a1b2c3-0003"
@@ -39,6 +39,7 @@ def drafted_run(merging: SimpleNamespace, now: int = NOW) -> tuple[list[str], li
     return ready.merge_pass(run, merging.rows), changes
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 def test_a_whole_pass_leaves_a_held_green_task_alone_and_names_the_seat(
     merging: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -52,6 +53,7 @@ def test_a_whole_pass_leaves_a_held_green_task_alone_and_names_the_seat(
     assert capsys.readouterr().err.count(held) == 3
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 def test_a_released_task_is_marked_ready_and_queued_by_the_same_pass(merging: SimpleNamespace) -> None:
     merging.rows["t1"].update(merge_hold="", merge_release=RELEASE)
     merging.pulls[URL] = DRAFT
@@ -61,12 +63,14 @@ def test_a_released_task_is_marked_ready_and_queued_by_the_same_pass(merging: Si
     assert merging.queued == [("queue", URL)]
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 def test_a_task_without_the_field_is_queued_as_before(merging: SimpleNamespace) -> None:
     merging.pulls[URL] = GREEN
     actions, changes = drafted_run(merging)
     assert (actions, changes) == ([f"queued {URL} for task t1"], [])
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 def test_a_held_pull_request_marked_ready_goes_back_into_draft(merging: SimpleNamespace) -> None:
     merging.rows["t1"]["merge_hold"] = SEAT
     merging.pulls[URL] = GREEN
@@ -75,6 +79,7 @@ def test_a_held_pull_request_marked_ready_goes_back_into_draft(merging: SimpleNa
     assert merging.queued == []
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 @pytest.mark.parametrize("state", ["claimed", "pr"])
 def test_a_held_pull_request_goes_back_into_draft_before_its_seat_hands_over(
     merging: SimpleNamespace, state: str
@@ -84,6 +89,7 @@ def test_a_held_pull_request_goes_back_into_draft_before_its_seat_hands_over(
     assert drafted_run(merging)[1] == [(URL, True)]
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 def test_a_held_pull_request_inside_the_queue_leaves_it(merging: SimpleNamespace) -> None:
     merging.rows["t1"]["merge_hold"] = SEAT
     merging.pulls[URL] = QUEUED
@@ -97,18 +103,21 @@ def test_a_held_pull_request_inside_the_queue_leaves_it(merging: SimpleNamespace
     assert ready.record(merging.store, "sw", "t1")["on"] == {"kind": "checks", "target": URL, "head": HEAD}
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 def test_a_held_pull_request_with_red_checks_still_reopens(merging: SimpleNamespace) -> None:
     merging.rows["t1"]["merge_hold"] = SEAT
     merging.pulls[URL] = replace(RED, draft=True)
     assert merging.run() == [f"task t1 reopened, {URL} has red checks"]
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 def test_a_held_pull_request_that_merged_anyway_still_closes_its_task(merging: SimpleNamespace) -> None:
     merging.rows["t1"]["merge_hold"] = SEAT
     merging.pulls[URL] = MERGED
     assert merging.run()[0] == f"task t1 done, {URL} merged"
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 def test_a_refused_draft_change_is_told_and_the_hold_stands(merging: SimpleNamespace) -> None:
     def refuse(url: str, wanted: bool) -> None:
         raise SwarmError("GitHub said no")
@@ -128,6 +137,7 @@ def test_a_refused_draft_change_is_told_and_the_hold_stands(merging: SimpleNames
     assert merging.queued == []
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 def test_ready_hands_over_a_held_draft(released: tuple[Any, ...]) -> None:
     store, ledger, shell, doc = released
     ledger.rows["t1"]["merge_hold"] = SEAT
@@ -187,6 +197,7 @@ def swarm(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     return SimpleNamespace(row=row, writes=writes, typed=typed)
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 @pytest.mark.parametrize(
     ("name", "action"), [(AGENT, "queue"), (MASTER, "queue"), (SLAVE, "queue"), (MASTER, "priority")]
 )
@@ -198,6 +209,7 @@ def test_the_queue_commands_refuse_a_held_pull_request_in_one_line(
     assert refusal.startswith(f"swarm: {HELD}") and refusal.count("\n") == 1
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 @pytest.mark.parametrize("name", [AGENT, OTHER_SLAVE])
 def test_a_wrong_seat_releases_nothing(swarm: SimpleNamespace, capsys: pytest.CaptureFixture[str], name: str) -> None:
     assert swarm.typed(name, "release", URL) == 1
@@ -205,6 +217,7 @@ def test_a_wrong_seat_releases_nothing(swarm: SimpleNamespace, capsys: pytest.Ca
     assert swarm.writes == [] and swarm.row["merge_hold"] == SEAT
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 @pytest.mark.parametrize(("name", "by"), [(SLAVE, SLAVE), (MASTER, MASTER), ("operator", "operator")])
 def test_the_seat_a_master_or_the_operator_releases_and_the_task_keeps_who_and_when(
     swarm: SimpleNamespace, capsys: pytest.CaptureFixture[str], name: str, by: str
@@ -215,6 +228,7 @@ def test_the_seat_a_master_or_the_operator_releases_and_the_task_keeps_who_and_w
     assert json.loads(capsys.readouterr().out) == {"released": ["t1"], **release}
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 def test_a_release_of_a_pull_request_nobody_holds_is_refused(
     swarm: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -223,6 +237,7 @@ def test_a_release_of_a_pull_request_nobody_holds_is_refused(
     assert capsys.readouterr().err == f"swarm: no task holds {URL} for the word of a seat\n"
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 @pytest.mark.parametrize(
     ("wanted", "mutation"), [(True, "convertPullRequestToDraft"), (False, "markPullRequestReadyForReview")]
 )
@@ -243,6 +258,7 @@ def test_the_draft_change_asks_github_for_this_pull_request(
     assert mutation in asked[1][0] and asked[1][1] == {"id": "PR_one"}
 
 
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 def test_the_registered_check_passes_and_fails_once_the_pass_ignores_the_hold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
