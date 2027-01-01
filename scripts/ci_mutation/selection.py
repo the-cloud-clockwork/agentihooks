@@ -821,70 +821,79 @@ def run_unit(
         record_memory(mutant_name, peaks)
 
 
+class ForkedChildren(ModuleType):
+    def __init__(
+        self,
+        retry: Callable[[int, int], int | None] | None,
+        memory_limit: int | None,
+        resident_limit: int | None,
+    ) -> None:
+        from scripts.ci_mutation.memory import RESIDENT_BYTES, ResidentWatch
+
+        super().__init__(os.__name__)
+        allowance = RESIDENT_BYTES if resident_limit is None else resident_limit
+        self.watch = ResidentWatch(allowance) if allowance is not None else None
+        self.retry = retry
+        self.memory_limit = memory_limit
+        self.pids: set[int] = set()
+        self.retries: dict[int, int] = {}
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(os, name)
+
+    def fork(self) -> int:
+        pid = os.fork()
+        if pid:
+            self.pids.add(pid)
+            if self.watch is not None:
+                self.watch.add(pid)
+        else:
+            if self.watch is not None:
+                self.watch.close()
+            if self.memory_limit is not None:
+                limit_process(self.memory_limit)
+        return pid
+
+    def wait(self) -> tuple[int, int]:
+        from scripts.ci_mutation.memory import MEMORY_EXIT
+
+        while True:
+            if self.watch is None:
+                pid, status = os.wait()
+            else:
+                self.watch.sample()
+                pid, status = os.waitpid(-1, os.WNOHANG)
+                if not pid:
+                    self.watch.pause()
+                    continue
+                if self.watch.finish(pid):
+                    status = MEMORY_EXIT << 8
+            if pid in self.retries:
+                self.pids.discard(pid)
+                return self.retries.pop(pid), status
+            if pid in self.pids:
+                self.pids.discard(pid)
+                replacement = self.retry(pid, status) if self.retry is not None else None
+                if replacement is None:
+                    return pid, status
+                self.retries[replacement] = pid
+
+    def kill(self, pid: int, sig: int) -> None:
+        targets = dict(zip(self.retries.values(), self.retries, strict=True))
+        target = targets.get(pid, pid)
+        if self.watch is None:
+            os.kill(target, sig)
+        else:
+            self.watch.kill(target, sig)
+
+
 def forked_children(
     retry: Callable[[int, int], int | None] | None = None,
     *,
     memory_limit: int | None = None,
     resident_limit: int | None = None,
 ) -> ModuleType:
-    from scripts.ci_mutation.memory import MEMORY_EXIT, RESIDENT_BYTES, ResidentWatch
-
-    allowance = RESIDENT_BYTES if resident_limit is None else resident_limit
-    watch = ResidentWatch(allowance) if allowance is not None else None
-
-    class ForkedChildren(ModuleType):
-        def __init__(self) -> None:
-            super().__init__(os.__name__)
-            self.pids: set[int] = set()
-            self.retries: dict[int, int] = {}
-
-        def __getattr__(self, name: str) -> object:
-            return getattr(os, name)
-
-        def fork(self) -> int:
-            pid = os.fork()
-            if pid:
-                self.pids.add(pid)
-                if watch is not None:
-                    watch.add(pid)
-            else:
-                if watch is not None:
-                    watch.close()
-                if memory_limit is not None:
-                    limit_process(memory_limit)
-            return pid
-
-        def wait(self) -> tuple[int, int]:
-            while True:
-                if watch is None:
-                    pid, status = os.wait()
-                else:
-                    watch.sample()
-                    pid, status = os.waitpid(-1, os.WNOHANG)
-                    if not pid:
-                        watch.pause()
-                        continue
-                    if watch.finish(pid):
-                        status = MEMORY_EXIT << 8
-                if pid in self.retries:
-                    self.pids.discard(pid)
-                    return self.retries.pop(pid), status
-                if pid in self.pids:
-                    self.pids.discard(pid)
-                    replacement = retry(pid, status) if retry is not None else None
-                    if replacement is None:
-                        return pid, status
-                    self.retries[replacement] = pid
-
-        def kill(self, pid: int, sig: int) -> None:
-            targets = dict(zip(self.retries.values(), self.retries, strict=True))
-            target = targets.get(pid, pid)
-            if watch is None:
-                os.kill(target, sig)
-            else:
-                watch.kill(target, sig)
-
-    return ForkedChildren()
+    return ForkedChildren(retry, memory_limit, resident_limit)
 
 
 def keep_node_ids() -> None:
