@@ -1294,6 +1294,10 @@ Lab-Repair: now
 
 The workflow then moves both tags as soon as the commit's short set is green and its images are
 built. Use it only for a lab that grades wrongly or not at all, since it restarts the scheduler.
+A repair that changes only the worker image needs the line as well. On 1 January 2027 the image that
+carries the GitHub client for the real client test landed without it, and the whole grade of the next
+gate head ended red on that one test, 885 of 886 units passed, while the lab kept the older image
+inside its three hour window; a later commit with the line moved the tags.
 
 ### Configuration
 
