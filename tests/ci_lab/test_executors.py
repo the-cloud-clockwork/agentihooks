@@ -336,7 +336,8 @@ def test_a_brain_lock_change_gives_the_head_another_environment(tmp_path: Path) 
     brain = "scripts/packaging/brain.lock"
     trees = [folder(tmp_path, "bare", {LOCK: "lock\n"})]
     trees += [folder(tmp_path, name, {LOCK: "lock\n", brain: f"{name}\n"}) for name in ("old", "new")]
-    assert len({executors.lockfile_digest(tree) for tree in trees}) == 3
+    assert len({executors.venvs.environment_key(executors.lockfile_digest(tree), tree) for tree in trees}) == 3
+    assert len({executors.lockfile_digest(tree) for tree in trees}) == 1
 
 
 @pytest.mark.feature("lab-worker-executors")
