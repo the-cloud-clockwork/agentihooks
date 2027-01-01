@@ -80,15 +80,15 @@ def refusal(task: dict, url: str | None, github: Callable[[str], Any]) -> str:
 
 def numbered_in(task: dict[str, Any], repository: str) -> bool:
     """Whether an issue number in a commit of the repository can mean the task's issue: the repository is the one of
-    that issue, of the task's branch or of a checkout its branches are recorded for, which is known by name alone."""
+    that issue, of the task's branch or, under the owner of one of them, of a checkout its branches are recorded for."""
     from scripts.swarm.stack import repo_key
 
-    asked = repo_key(repository).lower()
+    owner, _, name = repo_key(repository).lower().rpartition("/")
     links = (str(task.get("issue_url") or "").partition("/issues/")[0], task.get("branch_repo") or "")
+    known = [repo_key(link).lower().rpartition("/") for link in links if link]
     checkouts: dict[str, str] = task.get("repository_branches") or {}
-    return asked in {repo_key(link).lower() for link in links if link} or asked.rpartition("/")[2] in {
-        repo_key(path).rpartition("/")[2].lower() for path in checkouts
-    }
+    names = {repo_key(path).rpartition("/")[2].lower() for path in checkouts}
+    return (owner, "/", name) in known or (name in names and owner in {found[0] for found in known})
 
 
 def names_task(task: dict[str, Any], message: str, repository: str) -> bool:

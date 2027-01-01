@@ -54,7 +54,7 @@ def _cleaned(message: str, worktree: bool = False) -> str:
     git finds carries message, or '' when the park is refused."""
 
     def git(argv: list[str]) -> CompletedProcess[str]:
-        return CompletedProcess(argv, 0, stdout=f"{SHA} {message}" if "log" in argv else "", stderr="")
+        return CompletedProcess(argv, 0, stdout=f"{SHA} 0 {message}" if "log" in argv else "", stderr="")
 
     here, agent = Path("/probe"), AgentRecord(naming.build("engineer", "a1b2c3", 1), "eng", BRANCH)
     left: list[tuple[Path, dict[str, Any], Path]] = [(here, {}, here)] if worktree else []

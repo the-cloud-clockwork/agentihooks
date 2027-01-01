@@ -16,14 +16,11 @@ NUMBERED, NAMED = "Probe (#7)", "Probe; task t-probe"
 TASK: dict[str, Any] = {"id": "t-probe", "issue_url": f"{OWN}/issues/7", "added_at": ADDED_MS}
 
 
-def _searched(site: str, message: str) -> tuple[str, bool]:
-    """The link the search gives while the one commit dev of the site holds carries message, and whether it asked git
-    for no commit older than the task."""
-    asked: list[str] = []
+def _searched(site: str, message: str, at: int = ADDED_MS // 1000) -> str:
+    """The link the search gives while the one commit dev of the site holds carries message and was made at that time."""
 
     def git(argv: list[str]) -> CompletedProcess[str]:
-        asked.extend(argv)
-        said = f"{SHA} {message}" if "log" in argv else site if "get-url" in argv else ""
+        said = f"{SHA} {at} {message}" if "log" in argv else site if "get-url" in argv else ""
         return CompletedProcess(argv, 0, stdout=said, stderr="")
 
     agent = AgentRecord(naming.build("engineer", "a1b2c3", 1), "eng", TASK["id"])
@@ -33,10 +30,9 @@ def _searched(site: str, message: str) -> tuple[str, bool]:
         patch.object(publish, "task_worktrees", return_value=iter(())),
     ):
         try:
-            link = stack.landing_link(dict(TASK), agent, "")
-        except SwarmError:
-            return "", False
-    return link, f"--since-as-filter=@{ADDED_MS // 1000}" in asked
+            return stack.landing_link(dict(TASK), agent, "")
+        except SwarmError as error:
+            return str(error)
 
 
 def _closes(site: str, message: str) -> bool:
@@ -47,8 +43,10 @@ def _closes(site: str, message: str) -> bool:
 
 
 def judged() -> bool:
-    """Whether the search and the close take the number from the own repository alone and the name from any."""
-    found = [_searched(site, text) for site, text in ((OTHER, NUMBERED), (OWN, NUMBERED), (OTHER, NAMED))]
-    closed = [_closes(site, text) for site, text in ((OTHER, NUMBERED), (OWN, NUMBERED), (OTHER, NAMED))]
-    wanted = [("", True), (f"{OWN}/commit/{SHA}", True), (f"{OTHER}/commit/{SHA}", True)]
-    return found == wanted and closed == [False, True, True]
+    """Whether the search and the close take the number from the own repository alone and the name from any, and the
+    search takes no commit older than the task."""
+    cases = ((OTHER, NUMBERED), (OWN, NUMBERED), (OTHER, NAMED))
+    found = [_searched(site, text) for site, text in cases]
+    closed = [_closes(site, text) for site, text in cases]
+    old = _searched(OWN, NUMBERED, ADDED_MS // 1000 - 1)
+    return (found, old, closed) == (["", f"{OWN}/commit/{SHA}", f"{OTHER}/commit/{SHA}"], "", [False, True, True])

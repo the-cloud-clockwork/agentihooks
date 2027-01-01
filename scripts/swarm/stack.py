@@ -366,11 +366,12 @@ def _landing(root: Path, row: dict[str, Any]) -> str:
     git, site = ["git", "-C", str(root)], origin_key(str(root))
     _fetch_origin(git, "dev", "cannot fetch dev")
     names = [row["id"], *([f"#{row['issue_url'].rpartition('/')[2]}"] if row.get("issue_url") else [])]
-    since = [f"--since-as-filter=@{row['added_at'] // 1000}"] if row.get("added_at") else []
-    wanted = [*since, "--fixed-strings", *(f"--grep={name}" for name in names)]
-    log = _out([*git, "log", "-z", "--format=%H %B", *wanted, "origin/dev"], "cannot read the commits of dev")
-    commits = (entry.partition(" ") for entry in log.split("\0"))
-    named = next((sha for sha, _, message in commits if done_gate.names_task(row, message, site)), "")
+    wanted = ["--fixed-strings", *(f"--grep={name}" for name in names)]
+    log = _out([*git, "log", "-z", "--format=%H %ct %B", *wanted, "origin/dev"], "cannot read the commits of dev")
+    commits = (entry.split(" ", 2) for entry in log.split("\0") if entry)
+    added_s = (row.get("added_at") or 0) // 1000
+    young = ((sha, message) for sha, at, message in commits if int(at) >= added_s)
+    named = next((sha for sha, message in young if done_gate.names_task(row, message, site)), "")
     return named if named or not url else _out([*git, "rev-parse", "origin/dev"], "cannot resolve origin/dev")
 
 

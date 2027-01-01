@@ -148,6 +148,13 @@ def test_a_close_takes_a_number_only_from_a_commit_of_the_own_repository(
 
 
 @pytest.mark.feature("landing-of-own-repository")
+def test_a_recorded_checkout_counts_only_under_the_owner_of_the_task() -> None:
+    row = task(repository_branches={f"/elsewhere/{SWARM}": "b"})
+    assert done_gate.numbered_in(row, f"{SITE}/{SWARM}")
+    assert not done_gate.numbered_in(row, f"https://github.com/stranger/{SWARM}")
+
+
+@pytest.mark.feature("landing-of-own-repository")
 def test_a_new_task_keeps_the_time_it_was_added() -> None:
     row = added("p2")
     assert type(row["added_at"]) is int and row["added_at"] > ADDED_MS
