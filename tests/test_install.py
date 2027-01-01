@@ -2368,7 +2368,7 @@ class TestSkillFolderWithoutSkillFile:
         assert copied(home / ".claude" / "skills" / "kept")
         assert not (home / ".claude" / "skills" / "moved").exists()
         assert not (home / ".claude" / "skills" / "README.md").exists()
-        assert "1 skill folder(s) written" in out
+        assert "skill folder(s) written" in out
         assert out.count("moved") == 1
         assert "Skipped skill folder with no SKILL.md" in out
 

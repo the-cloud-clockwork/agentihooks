@@ -74,13 +74,16 @@ def digest(folder: Path) -> str:
 
 
 def copy(source: Path, folder: Path, listed: bool = True) -> None:
-    """Copy a skill whole, its inner links kept; one that is not listed goes without the file harnesses list it by."""
+    """Copy a skill whole, its inner links kept; one that is not listed goes without the file harnesses list it by. The
+    folders of a read only source become writable: one that is not can neither be moved into place nor replaced."""
 
     def skipped(directory: str, names: list[str]) -> set[str]:
         hidden = {CACHE} if listed or Path(directory) != source else {CACHE, SKILL_FILE}
         return hidden.intersection(names)
 
     shutil.copytree(source, folder, symlinks=True, ignore=skipped)
+    for place, _, _ in folder.walk():
+        place.chmod(place.stat().st_mode | 0o700)
 
 
 def resolve(names: Iterable[str], layer_roots: Sequence[Path]) -> dict[str, Path]:
@@ -195,7 +198,7 @@ def _listing(row: Row | None) -> set[str]:
 
 def _row(owner: str, skill: Wanted, row: Row | None) -> Row:
     owners = {owner, *(cast(list[str], row["owners"]) if row else ())}
-    listing = _listing(row) - {owner} | ({owner} if skill.listed else set())
+    listing = _listing(row) - {owner} | ({owner} if skill.listed else set[str]())
     now = datetime.now(timezone.utc).isoformat()
     return {"target": str(skill.source), "owners": sorted(owners), "listed": sorted(listing), "recorded_at": now}
 

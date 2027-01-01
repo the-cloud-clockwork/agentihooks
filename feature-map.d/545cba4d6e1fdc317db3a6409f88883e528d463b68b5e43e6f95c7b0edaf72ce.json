@@ -15,6 +15,7 @@
     "tests/test_skills_cache.py::test_a_stale_copy_is_refreshed_and_a_hand_edited_one_set_aside",
     "tests/test_skills_cache.py::test_an_operator_folder_and_an_operator_link_stay",
     "tests/test_skills_cache.py::test_the_highest_layer_that_ships_a_skill_wins_and_a_dropped_skill_leaves",
+    "tests/test_skills_cache.py::test_a_skill_of_a_read_only_bundle_is_copied_replaced_and_taken_back",
     "tests/test_skills_cache.py::test_a_shared_folder_stays_until_its_last_owner_leaves",
     "tests/test_skills_cache.py::test_a_recorded_link_becomes_a_copy_and_a_broken_one_leaves",
     "tests/test_skills_cache.py::test_a_folder_an_earlier_install_recorded_among_the_links_is_still_ours",

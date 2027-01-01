@@ -151,6 +151,26 @@ def test_the_highest_layer_that_ships_a_skill_wins_and_a_dropped_skill_leaves(tm
 
 
 @pytest.mark.feature("skill-sync-cache")
+def test_a_skill_of_a_read_only_bundle_is_copied_replaced_and_taken_back(layer: Path, skills: Path) -> None:
+    from scripts.profiles import skills_cache
+
+    source = _skill(layer, "deploy")
+    folders = (source / "scripts", source)
+    for text in ("FIRST\n", "SECOND\n"):
+        for folder in folders:
+            folder.chmod(0o755)
+        _skill(layer, "deploy", text)
+        for folder in folders:
+            folder.chmod(0o555)
+        assert skills_cache.sync(["deploy"], [layer], skills, "claude").written == ("deploy",)
+        assert _text(skills / "deploy").endswith(text)
+    for folder in folders:
+        folder.chmod(0o755)
+    assert skills_cache.sync([], [layer], skills, "claude").removed == ("deploy",)
+    assert not (skills / "deploy").exists()
+
+
+@pytest.mark.feature("skill-sync-cache")
 def test_a_shared_folder_stays_until_its_last_owner_leaves(layer: Path, tmp_path: Path) -> None:
     from scripts.profiles import skills_cache
 

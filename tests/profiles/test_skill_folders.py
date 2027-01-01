@@ -179,7 +179,7 @@ def test_a_damaged_skill_copy_renders_an_inline_home_anew(world: dict[str, Any],
         (skill / "SKILL.md").write_text("DAMAGED\n")
 
     again = drawn()
-    assert again is not None and copied(again, world["profiles"] / "rb-kit/.claude/skills/role-skill")
+    assert again is not None and copied(again, world["bundle"] / "profiles/rb-kit/.claude/skills/role-skill")
     assert drawn() is None
 
 
