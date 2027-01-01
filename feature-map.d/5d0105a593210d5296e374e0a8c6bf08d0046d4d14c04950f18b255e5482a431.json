@@ -1,0 +1,21 @@
+{
+  "id": "lab-fresh-head-waits-for-mirror",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-23",
+  "issue": "https://github.com/the-cloud-clockwork/agentihooks/issues/18086",
+  "behaviour": "A lab worker whose node mirror refuses a head as not served waits for the mirror's next refresh, outside the pod's tree lock and while its lease heartbeats, and cuts the tree again, at most twice: a head pushed within the last minute reaches the mirror only with the node cache's next refresh, so it is graded once it arrived. A head the mirror still refuses after two refreshes, and a mirror whose refresh stamp does not move within the wait or has none, ends the unit as unserved, which fails its gate closed as before. Trees with no refresh to wait for refuse at the first fetch.",
+  "seam": "scripts.ci_lab.executors.Trees.shared, owned and hold over a real node mirror and store, scripts.ci_lab.node_refresh.refreshed over a stamp file with a given clock and sleep, and scripts.ci_lab.executors.settings",
+  "tests": [
+    "tests/ci_lab/test_fresh_head_waits.py::test_a_head_the_node_mirror_gets_with_a_later_refresh_is_cut_once_it_arrived",
+    "tests/ci_lab/test_fresh_head_waits.py::test_a_head_the_mirror_still_refuses_after_two_refreshes_is_unserved",
+    "tests/ci_lab/test_fresh_head_waits.py::test_a_mirror_that_was_not_refreshed_within_the_wait_ends_the_unit_unserved",
+    "tests/ci_lab/test_fresh_head_waits.py::test_trees_with_no_refresh_to_wait_for_refuse_a_head_at_the_first_fetch",
+    "tests/ci_lab/test_fresh_head_waits.py::test_the_wait_for_a_refresh_holds_no_tree_lock",
+    "tests/ci_lab/test_fresh_head_waits.py::test_a_private_tree_and_a_base_of_a_fresh_head_wait_for_the_refresh_too",
+    "tests/ci_lab/test_fresh_head_waits.py::test_a_refresh_is_seen_when_the_stamp_of_the_node_cache_moves",
+    "tests/ci_lab/test_fresh_head_waits.py::test_a_stamp_that_does_not_move_is_no_refresh_once_the_wait_is_over",
+    "tests/ci_lab/test_fresh_head_waits.py::test_a_mirror_no_node_cache_stamps_is_not_waited_for",
+    "tests/ci_lab/test_executors.py::test_the_worker_waits_for_the_refresh_of_the_node_mirror_its_contract_names",
+    "tests/swarm/test_lab_fresh_head_check.py::test_the_fresh_head_check_fails_once_the_worker_stops_waiting_or_waits_without_a_refresh"
+  ]
+}
