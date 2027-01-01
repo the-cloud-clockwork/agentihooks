@@ -48,6 +48,8 @@ Both services run from the installed wheel, which ships `hooks`, `scripts` and `
 which imports every module the `scripts.ci_lab` package walk finds, then pytest, xdist, redis,
 nats, yaml and boto3. It also runs `semgrep --version` and `helm version` on a static
 unit's `PATH` with a writable temporary `HOME`, so an image without either tool is never published.
+The image carries the GitHub client at the version and checksum the swarm image's `Dockerfile` pins,
+and the smoke refuses an image whose `gh version` names another one: a unit has no network to fetch it.
 It then starts the worker as the lab chart runs it, as user and group 1001 with
 a read only root filesystem, every capability dropped and no network, on a work root owned by root
 that holds a sealed tree, a locked folder and a file. The smoke fails when the worker does not reach
