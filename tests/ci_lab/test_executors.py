@@ -331,6 +331,14 @@ def test_a_test_excludes_change_gives_the_head_another_venv(tmp_path: Path) -> N
     assert len({executors.lockfile_digest(tree) for tree in trees}) == 3
 
 
+@pytest.mark.feature("lab-env-carries-brain-package")
+def test_a_brain_lock_change_gives_the_head_another_environment(tmp_path: Path) -> None:
+    brain = "scripts/packaging/brain.lock"
+    trees = [folder(tmp_path, "bare", {LOCK: "lock\n"})]
+    trees += [folder(tmp_path, name, {LOCK: "lock\n", brain: f"{name}\n"}) for name in ("old", "new")]
+    assert len({executors.lockfile_digest(tree) for tree in trees}) == 3
+
+
 @pytest.mark.feature("lab-worker-executors")
 @pytest.mark.parametrize(
     ("code", "skipped", "outcome"), [(1, False, FAILED), (None, False, FAILED), (None, True, PASSED)]

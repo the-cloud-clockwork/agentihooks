@@ -188,6 +188,29 @@ def test_a_built_venv_is_reused_for_its_digest_only(tmp_path: Path, uv: Uv) -> N
     assert [_call(seen) for seen in uv.seen()] == [*_built(tree, first), *_built(other_tree, other)]
 
 
+@pytest.mark.feature("lab-env-carries-brain-package")
+def test_a_prepared_environment_installs_the_hash_locked_brain_once(tmp_path: Path, uv: Uv) -> None:
+    tree = _tree(tmp_path)
+    lock = tree / "scripts/packaging/brain.lock"
+    lock.parent.mkdir(parents=True)
+    lock.write_bytes((Path(__file__).resolve().parents[2] / "scripts/packaging/brain.lock").read_bytes())
+    root, baked = tmp_path / "venvs", _baked(tmp_path, None)
+    environment, built = venvs.venv_for(DIGEST, tree, root, _build(), baked)
+    again, rebuilt = venvs.venv_for(DIGEST, tree, root, _build(), baked)
+    assert (environment, built, again, rebuilt) == (environment, True, environment, False)
+    assert uv.seen()[-1]["argv"] == [
+        "pip",
+        "install",
+        "--python",
+        str(environment / "bin/python"),
+        "--no-deps",
+        "--require-hashes",
+        "-r",
+        str(lock),
+    ]
+    assert len(uv.seen()) == 3
+
+
 @pytest.mark.feature("lab-venv-build-sandbox")
 def test_a_failed_build_leaves_no_marker_and_builds_again(tmp_path: Path, uv: Uv) -> None:
     baked, tree, root = _baked(tmp_path, None), _tree(tmp_path), tmp_path / "venvs"

@@ -1,0 +1,12 @@
+{
+  "id": "lab-env-carries-brain-package",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-env-carries-brain-package",
+  "behaviour": "Prepared lab environments install the hash pinned brain archive once, invalidate when its lock changes, and rebuild the lab image when that lock changes.",
+  "seam": "scripts.ci_lab.venvs.venv_for and scripts.ci_lab.executors.lockfile_digest with the lab image push trigger",
+  "tests": [
+    "tests/ci_lab/test_venvs.py::test_a_prepared_environment_installs_the_hash_locked_brain_once",
+    "tests/ci_lab/test_executors.py::test_a_brain_lock_change_gives_the_head_another_environment",
+    "tests/test_ci_lab_image.py::test_a_brain_lock_change_builds_the_lab_image"
+  ]
+}
