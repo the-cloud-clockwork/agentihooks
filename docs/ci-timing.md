@@ -2289,6 +2289,12 @@ The following observations use the Actions jobs API for merge queue runs before 
 Shard 1 no longer sets the run's maximum. The two slowest Python 3.12 shards in the after run took 309 s and 307 s, a 2 s gap. This observation meets the requirement that the Codex shard not exceed the next slowest shard by more than 30 s; it does not guarantee every future run's balance. Other workflow changes also landed between these runs, so the total job reduction cannot all be attributed to this cache. The skipped install directly verifies that this run avoided the download.
 
 For a later regression, retain both run links, the shard timings and the Codex step outcomes. A miss returns to the download fallback described above; seed the matching release on `main` before measuring another consuming run.
+## Old coverage of the unit parts
+
+A unit shard of a gate that reuses tests needs the dev coverage of those tests, one archive of 60 to 120 MB per shard, about 1.5 GB per gate. It used to load before the tests, though only the steps after the tests read it. Over the 19 gates before 1 January 2027, 19:00 UTC that loaded it, the median shard of a gate waited 31 to 183 seconds for it and the last shard to finish 13 to 202 seconds.
+
+The download now starts before the tests and runs beside them, so a shard waits only for what is left when its tests end. Read that wait as the duration of the step `Take this shard's dev coverage`. The bytes, the artifacts and the base every line is graded against are the same. See [Reused coverage on each shard](reference/ci-result-cache.md#reused-coverage-on-each-shard).
+
 ## Unit checkout
 
 Each `unit` shard checks out the graded commit as a partial clone: `ref` set to the run's commit SHA (`github.sha`), `fetch-depth: 0` (full history) and `filter: blob:none` (no file contents from old commits). The initial `git fetch` downloads commits and trees only. `git checkout` then fetches every file blob of the graded tree from the promisor remote in one batch, about 4400 blobs and 45 MB.

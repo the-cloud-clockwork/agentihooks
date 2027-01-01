@@ -353,8 +353,9 @@ Besides `reused`, the planner writes `run` and `commit` to the step output: the 
 On every 3.12 unit shard of a full scope run that reuses at least one test, outside merge groups:
 
 1. **Token.** `Mint the token that reads the dev coverage` mints the CI App token with `actions: read`.
-2. **Download.** `Download this shard's dev coverage` downloads the same shard's `coverage-3.12-<shard>` artifact from the record run into the runner's temporary folder.
-3. **Filter and remap.** `Keep the reused tests' dev coverage` adds the grader as a worktree (`origin/dev` for a pull request, the head for a dispatch) and runs `python -m scripts.reused_coverage` from it, so the filter that moves dev coverage is protected code.
+2. **Start the download.** `Start the download of this shard's dev coverage` asks for the signed address of the same shard's `coverage-3.12-<shard>` artifact from the record run and downloads it in the background while the tests run. No test reads it. The background process gets the signed address and never the token, and checks the archive against its listed digest before it unpacks it.
+3. **Take it.** After the tests, `Take this shard's dev coverage` waits for that download. When it did not arrive whole, the step prints `did not arrive beside the tests` and `Download this shard's dev coverage` downloads the artifact then, with one retry.
+4. **Filter and remap.** `Keep the reused tests' dev coverage` runs after the tests, on a red shard too, so the shard still hands over what its reused tests covered. It adds the grader as a worktree (`origin/dev` for a pull request, the head for a dispatch) and runs `python -m scripts.reused_coverage` from it, so the filter that moves dev coverage is protected code.
 
 `scripts.reused_coverage` writes `reused-coverage/.coverage` and adds page captures to the shard's `js-coverage/`:
 
@@ -442,7 +443,7 @@ The first command prints each 3.12 shard's remap step time; the second prints ho
 ::error::The dev coverage coverage-3.12-9 from <commit> is unusable (database disk image is malformed)
 ```
 
-The artifact name comes from the step's `ARTIFACT` variable, `coverage-<python>-<shard>`; without it the message names the file path. The commit is the record commit from `split`. The step fails, so the shard fails before its tests run. `reused.json` is left as `split` planned it, so the other shards are graded against the same plan.
+The artifact name comes from the step's `ARTIFACT` variable, `coverage-<python>-<shard>`; without it the message names the file path. The commit is the record commit from `split`. The step fails, so the shard fails after its tests ran, and it uploads no manifest part and no executed lines. `reused.json` is left as `split` planned it, so the other shards are graded against the same plan.
 
 **Upload step.** `Check the coverage database` runs on every 3.12 unit shard, on every event, after the tests and before `Upload coverage`. It checks `.coverage` and, when the shard wrote one, `reused-coverage/.coverage`, and prints one line per bad file:
 
