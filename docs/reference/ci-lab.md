@@ -4399,7 +4399,13 @@ worked off [beside a release](mutation-gate.md#beside-the-release) and hold none
 and mutant units leave that check green, units still running do not hold it open, and each mutation
 gate keeps its own check run with its own conclusion. The `required` check names those gates in the
 line `Beside this check, each with a check and a colour of its own`.
-`scripts.ci_lab.github_gate.beside` returns them for a stored grade.
+`scripts.ci_lab.github_gate.beside` returns them for a stored grade, a mutation gate that runs no
+unit and shows a skipped check included. Such a grade that holds mutation units alone shows its
+`required` check green at once, and one that holds no unit shows it green and no other check. A unit
+a mutation gate shares with another gate still decides the check:
+`scripts.ci_lab.github_gate.deciding` keeps every unit of a gate the verdict reads. A check run
+posted completed never moves again, so a grade that closed before a lab image changed this rule
+keeps the conclusion it posted.
 
 #### Measured lines
 

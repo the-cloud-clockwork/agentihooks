@@ -12,5 +12,10 @@ rules:
         - /scripts/ci_lab/scheduler.py
         - lab-required-reads-every-unit.py
     pattern-either:
-      - pattern: _target($STATE, list($STATE.units))
-      - pattern: github_gate.concluded(_needs($STATE), ...)
+      - pattern: _target($STATE, $STATE.units)
+      - pattern: _target($STATE, $STATE.units.keys())
+      - pattern: _target($STATE, $READ($STATE.units))
+      - pattern: _target($STATE, $READ($STATE.units.keys()))
+      - pattern: _target($STATE, [*$STATE.units])
+      - pattern: _target($STATE, [$REF for $REF in $STATE.units])
+      - pattern: github_gate.concluded(...)

@@ -41,12 +41,10 @@ def conclusion(results: Mapping[str, str]) -> str | None:
     return "success" if all(value == "success" for value in read.values()) else "failure"
 
 
-def concluded(
-    needs: Mapping[str, Mapping[str, Any]],
-    event: str,
-    flags: Flags,
-    fold: Callable[[str, Mapping[str, Mapping[str, Any]], Flags], bool],
-) -> str:
+Fold = Callable[[str, Mapping[str, Mapping[str, Any]], Flags], bool]
+
+
+def concluded(needs: Mapping[str, Mapping[str, Any]], event: str, flags: Flags, fold: Fold) -> str:
     if fold(event, needs, flags):
         return "success"
     granted = {
@@ -57,26 +55,19 @@ def concluded(
 
 
 def beside(state: State) -> frozenset[str]:
-    """The gates of a grade that stand beside its required check: the mutation gates of a promotion or backfill grade
-    while its mutation flag is false, which GitHub's Gate — Required neither needs nor reads."""
     if state.tier < Priority.PROMOTION or state.flags.mutation != "false":
         return frozenset()
-    return MUTATION_JOBS & state.gates.keys()
+    return MUTATION_JOBS & (state.gates.keys() | set(state.idle))
 
 
 def deciding(state: State) -> list[str]:
-    """The units whose outcome decides the required check: all but those of the gates beside it."""
-    left = {ref for gate in beside(state) for ref in state.gates[gate]}
-    return [ref for ref in state.units if ref not in left]
+    left = beside(state)
+    held = {ref for gate, refs in state.gates.items() if gate not in left for ref in refs}
+    dropped = {ref for gate in left for ref in state.gates.get(gate, ())}
+    return [ref for ref in state.units if ref in held or ref not in dropped]
 
 
-def verdict(
-    state: State,
-    needs: Mapping[str, Mapping[str, Any]],
-    event: str,
-    fold: Callable[[str, Mapping[str, Mapping[str, Any]], Flags], bool],
-) -> str:
-    """The conclusion of the required check over the needs of the gates that decide it."""
+def verdict(state: State, needs: Mapping[str, Mapping[str, Any]], event: str, fold: Fold) -> str:
     left = beside(state)
     return concluded({gate: record for gate, record in needs.items() if gate not in left}, event, state.flags, fold)
 
