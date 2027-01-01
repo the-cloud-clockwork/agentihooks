@@ -439,7 +439,8 @@ def test_planning_works_with_only_the_declared_planner_dependencies(tmp_path: Pa
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/test_one.py").write_text("def test_one(): pass\n")
     code = (
-        "import json,sys; from pathlib import Path; from tests.coverage_loss import head_legs; "
+        "import json,sys; from pathlib import Path; sys.modules['tests.coverage_ratchet'] = None; "
+        "from tests.coverage_loss import head_legs; "
         "print(json.dumps(head_legs(Path(sys.argv[1]), {'tests/test_one.py::test_one': 1.0})))"
     )
     result = subprocess.run(
