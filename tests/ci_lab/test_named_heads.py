@@ -1,11 +1,13 @@
 import json
 from dataclasses import replace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
 from scripts.ci_lab import named_heads
+from scripts.ci_lab.beside import LOGGER_NAME
+from scripts.ci_lab.grade_state import Slot
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.reconciliation import FRESH_MS
 from scripts.ci_lab.units import Priority
@@ -17,12 +19,26 @@ HEAD, BASE, BEFORE = "a" * 40, "b" * 40, "c" * 40
 PUSH = GradeRequest(REPO, HEAD, BEFORE, Priority.PROMOTION, "app", False)
 GATE = GradeRequest(REPO, HEAD, BASE, Priority.PULL_REQUEST, "app", False, gate=True, asked_ms=5, named_base=BASE)
 LANE = f"gate/{HEAD}"
-WHOLE: dict[str, Any] = {"class": "promotion", "lane": "dev", "conclusion": "failure", "superseded": True}
+WHOLE: dict[str, Any] = {
+    "run": "whole",
+    "class": "promotion",
+    "lane": "dev",
+    "conclusion": "failure",
+    "superseded": True,
+}
 
 
-def _engine(*grades: dict[str, Any], push: GradeRequest | None = PUSH) -> Mock:
+def _units(kind: str = "mutant", outcome: str = "passed") -> Mock:
+    return Mock(repo=REPO, units={"one": Slot(kind, "key", [], outcome=outcome)})
+
+
+def _engine(*grades: dict[str, Any], push: GradeRequest | None = PUSH, state: Mock | None = None) -> Mock:
     raw = None if push is None else json.dumps(vars(push))
-    return Mock(grades_of=Mock(return_value=[*grades]), client=Mock(get=Mock(return_value=raw)))
+    return Mock(
+        grades_of=Mock(return_value=[*grades]),
+        grade=Mock(return_value=state or _units()),
+        client=Mock(get=Mock(return_value=raw)),
+    )
 
 
 @pytest.mark.feature("lab-gate-head-whole-grade-first")
@@ -77,9 +93,53 @@ def test_no_other_head_is_held(gate: bool, push: GradeRequest | None, grades: li
 
 
 @pytest.mark.feature("lab-named-head-keeps-mutation")
+@pytest.mark.parametrize(
+    ("kind", "outcome", "held"),
+    [
+        ("mutant", "dropped", True),
+        ("stats", "dropped", True),
+        ("mutant", "lost", False),
+        ("mutant", "", False),
+        ("test", "dropped", False),
+    ],
+)
+def test_a_gate_head_is_held_again_only_while_its_whole_grade_lost_mutation_units(
+    kind: str, outcome: str, held: bool
+) -> None:
+    engine = _engine(WHOLE, state=_units(kind, outcome))
+    assert bool(named_heads.hold(engine, GATE, LANE, 9)) is held
+    assert engine.client.hset.called is held
+
+
+@pytest.mark.feature("lab-named-head-keeps-mutation")
+def test_a_second_whole_grade_with_every_result_holds_the_head_no_third_time() -> None:
+    engine = _engine(WHOLE, {**WHOLE, "run": "whole-2"})
+    states = {"whole": _units(outcome="dropped"), "whole-2": _units()}
+    engine.grade.side_effect = states.get
+    assert named_heads.hold(engine, GATE, LANE, 9) == []
+
+
+@pytest.mark.feature("lab-named-head-keeps-mutation")
+def test_only_a_start_from_the_named_field_replaces_a_grade_that_lost_mutation_units(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    lost, name = _units(outcome="dropped"), named_heads.field(REPO)
+    replace_frame = Mock(return_value={"test:one": "job"})
+    assert named_heads.again(_engine(state=lost), f"{REPO}|dev|3", "whole", replace_frame) is None
+    assert named_heads.again(_engine(), name, "whole", replace_frame) is None
+    replace_frame.assert_not_called()
+    with patch.object(named_heads.retired_checks, "cancel", return_value=["cannot end unit of whole"]) as cancel:
+        assert named_heads.again(_engine(state=lost), name, "whole", replace_frame) == {"test:one": "job"}
+    cancel.assert_called_once()
+    replace_frame.assert_called_once_with(lost)
+    told = [record.getMessage() for record in caplog.records if record.name == LOGGER_NAME]
+    assert told == ["cannot end unit of whole"]
+
+
+@pytest.mark.feature("lab-named-head-keeps-mutation")
 def test_only_a_gate_run_names_a_head_and_only_in_its_own_repository() -> None:
     client = fake_redis()
-    engine = Mock(grades_of=Mock(return_value=[WHOLE]), client=client)
+    engine = Mock(grades_of=Mock(return_value=[WHOLE]), grade=Mock(return_value=_units()), client=client)
     named_heads.hold(engine, PUSH, "dev", 9)
     named_heads.hold(engine, replace(GATE, gate=False), LANE, 9)
     assert not named_heads.named(client, REPO, HEAD)

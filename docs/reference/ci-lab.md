@@ -3291,6 +3291,12 @@ remembers each push to `dev` for a day and holds the push of the named head, wit
 after it. A later gate run replaces the head an earlier one named, and a head that has its whole grade gets no second
 one. The pass prints `received <head> on dev, named by a gate run`.
 
+A gate run often names a head only after a newer push ended its mutation units: on 1 January 2027 three heads lost
+theirs one to two minutes before their gate run started. Such a grade is not whole, whether it ended or still runs, so
+the head is held again and `named_heads.again` replaces that grade with a new one, `<run>-<milliseconds>`. The new grade
+reads every stored verdict and takes over the unfinished jobs, so only the units without a verdict run, and the checks
+the replaced grade left open end as cancelled.
+
 The lab also ends the work of pull request heads nobody wants graded any more, in three ways.
 
 - A head's lane is the `lane` its envelope names, else its `branch`, else the head itself. A pull

@@ -2,7 +2,7 @@
   "id": "lab-gate-head-whole-grade-first",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-test-grade-fifteen-units",
-  "behaviour": "When the CI lab is free for a head of dev, it grades the head a gate run names whole before a newer push, which keeps its place and is graded after it, so a gate head has a whole lab grade beside GitHub's. A head that already has a whole grade gets no second one, and one head of dev is graded at a time.",
+  "behaviour": "When the CI lab is free for a head of dev, it grades the head a gate run names whole before a newer push, which keeps its place and is graded after it, so a gate head has a whole lab grade beside GitHub's. A head that already has a whole grade gets no second one unless that grade lost mutation units to a newer push, and one head of dev is graded at a time.",
   "seam": "scripts.ci_lab.scheduler.Scheduler through Scheduler.tick over its fakes: the waiting hash and the live grades",
   "tests": [
     "tests/ci_lab/test_scheduler_push_lane.py::test_a_free_lab_grades_the_dev_head_a_gate_run_names_before_a_newer_push",
