@@ -7,7 +7,7 @@ import pytest
 
 from scripts import deps_preflight
 from scripts.feature_checks import browser_build
-from scripts.profiles import browser
+from scripts.profiles import browser, mcp_browser
 from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
@@ -21,6 +21,7 @@ COMMAND, SYSTEM = "command", "system"
 def named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> dict[str, str]:
     """How the messages name the Python of the installed agentihooks command and the system one, whose playwrights
     name different builds."""
+    monkeypatch.setattr(mcp_browser, "missing", lambda: False)
     for name, state in zip((COMMAND, SYSTEM), request.param, strict=True):
         build = tmp_path / "builds" / name / "chrome"
         if state == PRESENT:
