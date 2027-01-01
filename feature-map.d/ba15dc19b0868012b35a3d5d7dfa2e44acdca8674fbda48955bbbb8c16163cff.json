@@ -11,6 +11,7 @@
     "tests/scheduler/test_pane_watch_old_viewers.py::test_any_other_screen_is_named_and_neither_read_nor_closed",
     "tests/scheduler/test_pane_watch_old_viewers.py::test_a_screen_taken_over_before_the_close_stays",
     "tests/scheduler/test_pane_watch_old_viewers.py::test_the_history_is_read_only_for_a_screen_that_carries_a_record",
-    "tests/scheduler/test_pane_watch_old_viewers.py::test_the_registered_check_passes_and_fails_without_the_match"
+    "tests/scheduler/test_pane_watch_old_viewers.py::test_the_registered_check_passes_and_fails_without_the_match",
+    "tests/scheduler/test_pane_watch_old_viewers.py::test_a_live_agent_of_a_later_swarm_keeps_the_screen"
   ]
 }

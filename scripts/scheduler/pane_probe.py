@@ -201,6 +201,7 @@ def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[di
                         "viewer_alive": viewer,
                     }
                 )
+    for slug in store.slugs():
         claimed = {row["pane"] for row in rows}
         unclaimed = {pane: row.get("terminal_id", "") for pane, row in panes.items() if pane not in claimed}
         rows.extend(departed(store, slug, unclaimed, launched, table, environ))

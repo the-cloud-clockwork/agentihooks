@@ -199,6 +199,17 @@ def test_any_other_screen_is_named_and_neither_read_nor_closed(viewed: Machine, 
 
 
 @pytest.mark.feature("dead-pane-watch-forgotten-transport")
+def test_a_live_agent_of_a_later_swarm_keeps_the_screen(viewed: Machine, monkeypatch: pytest.MonkeyPatch) -> None:
+    viewed.left()
+    live = AgentRecord(naming.build("engineer", "d4e5f6", 1), "eng", "task", pane_id="pane", execution_id="other")
+    viewed.launched = [replace(LAUNCH, owner_session=live.name, owner_swarm="zone")]
+    monkeypatch.setattr(viewed.store, "slugs", lambda: ["swarm", "zone"])
+    monkeypatch.setattr(viewed.store, "agents", lambda slug: [live] if slug == "zone" else [])
+    (row,) = pane_probe.observe({}, viewed.store)
+    assert (row["agent"], row["slug"]) == (live.name, "zone")
+
+
+@pytest.mark.feature("dead-pane-watch-forgotten-transport")
 def test_a_screen_taken_over_before_the_close_stays(viewed: Machine) -> None:
     viewed.left()
     expected = pane_probe.observe({}, viewed.store)[0]
