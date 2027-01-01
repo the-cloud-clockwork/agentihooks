@@ -1,4 +1,5 @@
 import ast
+import base64
 import contextlib
 import io
 import itertools
@@ -34,6 +35,7 @@ HTTP_STATUS = re.compile(r"\bHTTP(?:/[\d.]+)? (\d{3})\b")
 MATRIX = re.compile(r" \([^()]*\)(?= / |$)")
 RUNS = 100
 PROOF_S = 90
+ALONE = 8
 COMPLETE_RULE_TEST = "8e880bfefd4bf4c2b5ccc0ebc74df8b937a3eb91a75ae4b39a3ba382b4c7473a"
 CHECKOUT_HEAD = re.compile(r"\[command\][^\n]*git log -1 --format=%H\r?\n[^\n]*?([0-9a-f]{40})(?:\r?\n|$)")
 SEEN = "a session or a service may load it"
@@ -640,10 +642,13 @@ def _scanner_words(call: ast.Call) -> list[str] | None:
 
 
 class _Sources:
-    def __init__(self, repo: str, sha: str, deadline: Deadline) -> None:
+    """The files of a commit, from its source archive, or a changed test file by itself when ``ask`` is given."""
+
+    def __init__(self, repo: str, sha: str, deadline: Deadline, ask: Callable[[str], Any] | None = None) -> None:
         self.repo = repo
         self.sha = sha
         self.deadline = deadline
+        self.ask = ask
         self.trees: dict[str, ast.Module | None] = {}
         self.files: dict[str, bytes] | None = None
         self.unread = ""
@@ -682,10 +687,23 @@ class _Sources:
             self.trees[path] = tree
         return self.trees[path]
 
+    def alone(self, path: str) -> ast.Module | None:
+        """One file without the archive; None when GitHub gave no content for it, as for one above its size limit."""
+        if self.ask is None or self.files is not None:
+            return None
+        try:
+            answer = self.ask(f"repos/{self.repo}/contents/{quote(path)}?ref={quote(self.sha, safe='')}")
+            return ast.parse(base64.b64decode(answer["content"])) if answer["content"] else None
+        except (*UNREADABLE, SyntaxError):
+            return None
+
+    def unread_note(self) -> str:
+        return f", and its source archive was not read, {self.unread}" if self.unread else ""
+
     def tests(self, path: str) -> bool | None:
         if not path.startswith("tests/") or not path.endswith(".py") or PurePosixPath(path).name == "conftest.py":
             return None
-        tree = self.read(path)
+        tree = self.alone(path) or self.read(path)
         if tree is None:
             return None
         return any(
@@ -764,7 +782,6 @@ def _judged(
     if affected is None:
         return None, "no readable record of a full test run tells which tests use the changed files"
     affected = _rule_consumers(affected, sources)
-    unread = f", and its source archive was not read, {sources.unread}" if sources.unread else ""
     missing: set[str] = set()
     executed: set[str] = set()
     try:
@@ -775,8 +792,8 @@ def _judged(
             path for path, consumers in affected.items() if path.startswith(done_gate.RULES) and consumers & missing
         )
     except UNREADABLE as error:
-        return None, f"its test report was not read, {_why(error)}{unread}"
-    return missing, f"it did not execute {', '.join(sorted(missing))}{unread}"
+        return None, f"its test report was not read, {_why(error)}{sources.unread_note()}"
+    return missing, f"it did not execute {', '.join(sorted(missing))}{sources.unread_note()}"
 
 
 def _scan_document(content: bytes) -> dict[Any, Any]:
@@ -987,6 +1004,7 @@ def _missing(
     """The changed files no green dev run shows, and each run that was looked at with why it did not count."""
     if any(path.startswith(done_gate.RULES) for path in changed):
         return _rules_missing(repo, sha, changed, read, deadline)
+    alone = read if len(changed) <= ALONE else None
     pending, looked = changed, list[str]()
     snapshots: dict[str, _Sources] = {}
     seen: set[int] = set()
@@ -997,7 +1015,7 @@ def _missing(
             if run["id"] in seen:
                 continue
             seen.add(run["id"])
-            sources = snapshots.setdefault(run["head_sha"], _Sources(repo, run["head_sha"], deadline))
+            sources = snapshots.setdefault(run["head_sha"], _Sources(repo, run["head_sha"], deadline, alone))
             try:
                 missing, why = _judged(run, changed, sources, read)
             except UNREADABLE as error:
