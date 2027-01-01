@@ -128,6 +128,8 @@ def test_a_writer_between_the_read_and_the_lock_loses_nothing(
 def test_a_close_that_moves_every_stored_alert_between_the_read_and_the_lock_stays(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The ledger keeps 200 closed alerts, so one more drops the oldest and every later one takes a new position."""
+
     def full(document: dict[str, Any]) -> None:
         bulky(document, OPERATIONS)
         for alert in document["alerts"][:200]:
@@ -191,3 +193,21 @@ def test_a_claim_looks_every_row_up_by_its_path_and_never_walks_the_ledger(tmp_p
         plans = [row[3] for sql in reads for row in connection.execute(f"EXPLAIN QUERY PLAN {sql}")]
     assert [plan for plan in plans if "SEARCH" in plan and "path" not in plan] == []
     assert not any(plan.startswith("SCAN") for plan in plans)
+
+
+@pytest.mark.feature("ledger-claim-reads-before-lock")
+def test_named_rows_read_in_several_statements_are_the_rows_read_one_by_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = store(tmp_path)
+    created(repository, SLUG, grown)
+    parts = tuple(["alerts", ["id", f"al-5-{index}", 0]] for index in range(250))
+    with repository.connect() as connection:
+        single: dict[str, Any] = {}
+        for part in parts:
+            single.update(sqlite.partial_rows(connection, SLUG, (part,)))
+        assert sqlite.partial_rows(connection, SLUG, parts) == single
+        paths = sorted(single)
+        whole = task_write.stored_at(connection, SLUG, paths)
+        monkeypatch.setattr(task_write.refresh, "CHUNK", 100)
+        assert task_write.stored_at(connection, SLUG, paths) == whole == single

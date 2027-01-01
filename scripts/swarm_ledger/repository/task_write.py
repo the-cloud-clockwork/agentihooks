@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial as bound
 from typing import Any
 
 from scripts.swarm_ledger import (
@@ -93,14 +94,14 @@ def keys(task_id: str, fields: Doc) -> Parts:
 
 def stored_at(connection: Any, slug: str, paths: list[str]) -> Rows:
     found: Rows = {}
-    if not paths:
-        return found
-    marks = ",".join("?" * len(paths))
-    for table in TABLES:
-        for path, parent, key, position, kind, value in connection.execute(
-            ROWS.format(table=table, marks=marks), (slug, *paths)
-        ):
-            found[path] = (table, parent, key, position, kind, value)
+    for start in range(0, len(paths), refresh.CHUNK):
+        chunk = paths[start : start + refresh.CHUNK]
+        marks = ",".join("?" * len(chunk))
+        for table in TABLES:
+            for path, parent, key, position, kind, value in connection.execute(
+                ROWS.format(table=table, marks=marks), (slug, *chunk)
+            ):
+                found[path] = (table, parent, key, position, kind, value)
     return found
 
 
@@ -177,12 +178,11 @@ def bulk(connection: Any, slug: str) -> Bulk:
     rows = read(connection, slug, BULK)
     state: Doc = assemble(rows)  # pyright: ignore[reportAssignmentType]
     held = (state.get("alerts"), state.get("_meta", {}).get("api_operations"))
-    built = {
-        encode(path): child
-        for parts, value in zip(BULK, held)
-        for child, path, *_ in contained(value, parts, FIELDS)
-        if isinstance(child, (dict, list))
-    }
+    built: Doc = {}
+    for parts, value in zip(BULK, held):
+        for child, path, *_ in contained(value, parts, FIELDS):
+            if rows[encode(path)][4] != "value":
+                built[encode(path)] = child
     above = partial_containers(BULK)
     return Bulk(generation, {path: row for path, row in rows.items() if path not in above}, built)
 
@@ -207,14 +207,13 @@ def caught_up(connection: Any, slug: str, held: Bulk) -> Bulk | None:
     return Bulk(generation, rows, {path: child for path, child in held.built.items() if path not in stale})
 
 
-def opened(connection: Any, slug: str, own: Parts, ahead: Bulk | None) -> tuple[Rows, Callable[[Rows], Doc]]:
+def opened(connection: Any, slug: str, own: Parts, ahead: Bulk | None) -> tuple[Rows, Callable[[Rows], Any]]:
     """The stored rows at own and how to assemble them, the BULK parts taken from what was read ahead of the lock."""
     held = None if ahead is None else caught_up(connection, slug, ahead)
     if held is None:
-        return read(connection, slug, own), lambda rows: assemble(rows)  # pyright: ignore[reportReturnType]
+        return read(connection, slug, own), assemble
     light = tuple(parts for parts in own if parts not in BULK)
-    built = held.built
-    return {**held.rows, **read(connection, slug, light)}, lambda rows: assemble(rows, built)  # pyright: ignore[reportReturnType]
+    return {**held.rows, **read(connection, slug, light)}, bound(assemble, built=held.built)  # pyright: ignore[reportReturnType]
 
 
 def beside(connection: Any, slug: str, rows: Rows, parts: Parts) -> Doc:

@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
@@ -96,10 +96,12 @@ class Held:
 
 def watched(repository: Any) -> list[Held]:
     """The connections the repository opens from now on, each with how many were open beside it."""
-    connect, opened, live = repository.connect, [], []
+    connect = repository.connect
+    opened: list[Held] = []
+    live: list[Held] = []
 
     @contextmanager
-    def counted() -> Iterator[Held]:
+    def counted() -> Generator[Held]:
         with connect() as connection:
             held = Held(connection, len(live))
             opened.append(held)

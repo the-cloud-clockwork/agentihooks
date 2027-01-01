@@ -12,6 +12,7 @@
     "tests/swarm_ledger/test_claim_reads_before_lock.py::test_a_claim_reads_everything_again_when_the_ledger_was_set_back",
     "tests/swarm_ledger/test_claim_reads_before_lock.py::test_a_claim_ends_its_read_before_it_opens_the_connection_it_locks",
     "tests/swarm_ledger/test_claim_reads_before_lock.py::test_a_claim_looks_every_row_up_by_its_path_and_never_walks_the_ledger",
+    "tests/swarm_ledger/test_claim_reads_before_lock.py::test_named_rows_read_in_several_statements_are_the_rows_read_one_by_one",
     "tests/swarm/test_claim_write_rows_check.py::test_the_check_fails_once_a_claim_reads_every_alert_and_operation_under_the_lock"
   ]
 }
