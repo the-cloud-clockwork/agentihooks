@@ -20,8 +20,6 @@ import pytest
 from scripts.swarm import github_reads
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = "service-github-without-detached-helpers"
-pytestmark = pytest.mark.feature(FEATURE)
 
 
 @pytest.fixture(scope="module")
@@ -59,6 +57,7 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return executable
 
 
+@pytest.mark.feature("service-github-without-detached-helpers")
 def test_the_real_image_client_leaves_no_ended_telemetry_helper(client: Path, tmp_path: Path) -> None:
     done = subprocess.run(
         [sys.executable, str(Path(__file__).with_name("gh_telemetry_process.py")), str(client), str(tmp_path)],
@@ -76,6 +75,7 @@ def test_the_real_image_client_leaves_no_ended_telemetry_helper(client: Path, tm
 
 
 @pytest.mark.parametrize("supplied", [False, True])
+@pytest.mark.feature("service-github-without-detached-helpers")
 def test_every_service_call_disables_helpers_without_changing_other_options(
     monkeypatch: pytest.MonkeyPatch, supplied: bool
 ) -> None:
@@ -103,6 +103,7 @@ def test_every_service_call_disables_helpers_without_changing_other_options(
 
 
 @pytest.mark.parametrize("failure", [subprocess.TimeoutExpired(["gh", "version"], 1.25), CancelledError()])
+@pytest.mark.feature("service-github-without-detached-helpers")
 def test_timeouts_and_cancelled_calls_keep_their_exception_and_time_limit(failure: Exception) -> None:
     observed = []
 
@@ -116,6 +117,7 @@ def test_timeouts_and_cancelled_calls_keep_their_exception_and_time_limit(failur
     assert observed == [{"env": {"KEPT_SETTING": "value", "GH_TELEMETRY": "disabled"}, "timeout": 1.25}]
 
 
+@pytest.mark.feature("service-github-without-detached-helpers")
 def test_the_fresh_check_rejects_an_environment_that_still_allows_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks.registered import github_telemetry_disabled
 
