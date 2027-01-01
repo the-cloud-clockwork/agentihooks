@@ -38,7 +38,6 @@ from scripts.targets._common import (
     _atomic_write,
     _command_is_wrapper,
     _install_module,
-    agents_skills_home,
     build_persona,
     clear_managed_mcp,
     copy_skills,
@@ -54,6 +53,7 @@ from scripts.targets._common import (
     strip_persona,
     write_persona,
 )
+from scripts.targets.homes import agents_skills_home, copilot_env_file, copilot_home
 
 _MANAGED_HEADER = "<!-- managed-by: agentihooks — regenerate with: agentihooks init --target copilot -->"
 _MANAGED_FOOTER = "<!-- agentihooks:managed-end -->"
@@ -122,12 +122,6 @@ def oversized_skill_descriptions(skills_dir: Path) -> list[tuple[str, int]]:
         if len(description) > _SKILL_DESCRIPTION_MAX:
             out.append((skill.name, len(description)))
     return out
-
-
-def copilot_home() -> Path:
-    """Resolve COPILOT_HOME (first entry when the env var is a comma list)."""
-    raw = os.environ.get("COPILOT_HOME", "").split(",")[0].strip()
-    return Path(raw).expanduser() if raw else Path.home() / ".copilot"
 
 
 def _split_frontmatter(text: str) -> tuple[dict, str]:
@@ -205,9 +199,7 @@ class CopilotAdapter:
     def _managed_sidecar(home: Path) -> Path:
         return home / ".agentihooks-managed.json"
 
-    @staticmethod
-    def _bypass_env_file() -> Path:
-        return _install_module().AGENTIHOOKS_STATE_DIR / "copilot.env"
+    _bypass_env_file = staticmethod(copilot_env_file)
 
     @staticmethod
     def _resolves(command: str) -> bool:

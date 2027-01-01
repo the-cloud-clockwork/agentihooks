@@ -43,7 +43,6 @@ from scripts.targets._common import (
     _atomic_write,
     _command_is_wrapper,
     _install_module,
-    agents_skills_home,
     build_persona,
     claude_local_entries,
     clear_managed_mcp,
@@ -61,6 +60,7 @@ from scripts.targets._common import (
     write_persona,
 )
 from scripts.targets.codex_hook_trust import trusted_state
+from scripts.targets.homes import agents_skills_home, codex_home
 
 _MANAGED_HEADER = "<!-- managed-by: agentihooks — regenerate with: agentihooks init --target codex -->"
 _MANAGED_FOOTER = "<!-- agentihooks:managed-end -->"
@@ -147,13 +147,6 @@ def _forward_env_references(entry: dict[str, Any]) -> None:
         entry["env"] = literal
     else:
         entry.pop("env", None)
-
-
-def codex_home(environ: Mapping[str, str] | None = None) -> Path:
-    """Resolve CODEX_HOME (first entry when the env var is a comma list)."""
-    env = os.environ if environ is None else environ
-    raw = env.get("CODEX_HOME", "").split(",")[0].strip()
-    return Path(raw).expanduser() if raw else Path(env.get("HOME") or Path.home()) / ".codex"
 
 
 def codex_skills_home(environ: Mapping[str, str] | None = None) -> Path:

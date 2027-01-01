@@ -141,7 +141,7 @@ def pytest_timeout_set_timer(item: pytest.Item, settings: Any) -> bool | None:
     def cancel() -> None:
         timer.cancel()
         timer.join()
-        if vars(item.config).get("_ci_test_processes") is scope:
+        if getattr(item.config, "_ci_test_processes", None) is scope:
             delattr(item.config, "_ci_test_processes")
 
     setattr(item, "cancel_timeout", cancel)
@@ -155,7 +155,7 @@ def pytest_fixture_setup(
 ) -> Generator[None, None, None]:
     from scripts.ci_test_processes import TestProcesses
 
-    scope = vars(request.config).get("_ci_test_processes")
+    scope = getattr(request.config, "_ci_test_processes", None)
     if not isinstance(scope, TestProcesses) or fixturedef.scope == "function":
         yield
         return

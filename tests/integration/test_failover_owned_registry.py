@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from scripts import herdr_host, owned_launches
+from scripts import herdr_host, owned_home, owned_launches
 
 
 def fixture_services() -> ModuleType:
@@ -39,7 +39,7 @@ def test_read_only_failover_fixture_keeps_actual_herdr_launch_records_in_its_wri
     account = container / "home" / "swarm"
     account.mkdir(parents=True)
     (container / "tmp").mkdir()
-    monkeypatch.setattr(owned_launches, "account_home", lambda: account)
+    monkeypatch.setattr(owned_home, "account_home", lambda: account)
     selected = configured.get("AGENTIHOOKS_OWNED_REGISTRY_HOME")
     if selected:
         path = Path(selected)
