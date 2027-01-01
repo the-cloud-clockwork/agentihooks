@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from typing import Any
 
 from hooks.classifier.api import KEY_VAR
 
@@ -12,6 +13,9 @@ MODEL_CONTEXT_TOKENS = {
 }
 TOKENS_PER_SECOND = 7_000
 MAX_TIMEOUT_S = 30.0
+START_LIMIT_S = 2.0
+START_LATE_TTL_S = 10.0
+GATEWAY_ALONE: dict[str, Any] = {"fallbacks": (), "limit_s": START_LIMIT_S}
 
 
 @dataclass(frozen=True)

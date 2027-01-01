@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from hooks.classifier import ClassifierUnavailable, decide, definitions, runner
+from hooks.classifier.settings import GATEWAY_ALONE
 from scripts.swarm import overlays
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_close
@@ -108,8 +109,9 @@ def needs_ci_push(task: dict) -> bool:
 
 def classify(slug: str, task: dict, environ: dict) -> ProfileDecision:
     params = {"id": task.get("id"), "title": task.get("title", "")}
+    asking = {**GATEWAY_ALONE, "rule": f"{CLASSIFIED_LANE} lane default profile {DEFAULT_PROFILES[CLASSIFIED_LANE]}"}
     try:
-        output = runner.run(PURPOSE, state(slug, task), params, decider=decide, environ=environ)
+        output = runner.run(PURPOSE, state(slug, task), params, decider=decide, environ=environ, asking=asking)
     except ClassifierUnavailable as exc:
         return ProfileDecision(
             DEFAULT_PROFILES[CLASSIFIED_LANE],
