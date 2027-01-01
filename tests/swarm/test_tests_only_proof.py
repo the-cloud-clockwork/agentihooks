@@ -488,7 +488,7 @@ def test_the_newest_green_run_is_read_beside_four_older_ones(
     monkeypatch.setattr(github_reads, "rest", logged)
     monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", fetching)
     assert (close() == "") is newest.startswith("executed")
-    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 4
+    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 5
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
