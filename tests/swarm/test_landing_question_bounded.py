@@ -17,7 +17,7 @@ from tests.store_double import StoreDouble
 from tests.swarm.test_ready import MERGED, NOW, URL, merging
 
 _fixtures = merging
-pytestmark = [pytest.mark.unit, pytest.mark.feature("landing-question-bounded")]
+pytestmark = pytest.mark.unit
 BUDGET, COST = 60.0, 8.0
 CHECK = "fresh-receipt-rule"
 LANDED = f"{URL}1"
@@ -75,12 +75,14 @@ def play(merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Play:  # 
     return played
 
 
+@pytest.mark.feature("landing-question-bounded")
 def test_a_merged_row_closes_in_the_first_pass_beside_twenty_slow_landings(play: Play) -> None:
     assert f"task landed done, {LANDED} merged" in play.run()
     assert play.asked == SLOW[:3]
     assert play.now < BUDGET
 
 
+@pytest.mark.feature("landing-question-bounded")
 def test_every_slow_landing_is_judged_once_after_some_passes(play: Play) -> None:
     for _ in range(7):
         play.run()
@@ -91,6 +93,7 @@ def test_every_slow_landing_is_judged_once_after_some_passes(play: Play) -> None
     assert play.asked == SLOW
 
 
+@pytest.mark.feature("landing-question-bounded")
 def test_a_landing_github_never_answers_goes_behind_the_others(play: Play) -> None:
     def silent() -> Any:
         raise SwarmError("GitHub API: timed out")
@@ -101,6 +104,7 @@ def test_a_landing_github_never_answers_goes_behind_the_others(play: Play) -> No
     assert play.asked == [*SLOW, *SLOW[:4]]
 
 
+@pytest.mark.feature("landing-question-bounded")
 def test_a_landing_whose_receipt_passed_closes_first_and_is_never_asked_about(play: Play) -> None:
     last = play.merging.rows[SLOW[-1]]
     receipt = {"passed": True, "check": CHECK, "pr_url": last["pr_url"], "started_ms": 2, "published_ms": 1}
@@ -109,6 +113,7 @@ def test_a_landing_whose_receipt_passed_closes_first_and_is_never_asked_about(pl
     assert play.asked == SLOW[:3]
 
 
+@pytest.mark.feature("landing-question-bounded")
 def test_a_pass_that_spends_its_budget_on_other_rows_keeps_the_landings_for_the_next(play: Play) -> None:
     play.run(0.0)
     assert play.asked == []
@@ -117,6 +122,7 @@ def test_a_pass_that_spends_its_budget_on_other_rows_keeps_the_landings_for_the_
     assert play.asked == SLOW[:2]
 
 
+@pytest.mark.feature("landing-question-bounded")
 def test_the_dependents_of_a_landing_closed_after_its_question_are_told_in_the_next_pass(
     play: Play, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -139,6 +145,7 @@ def test_the_dependents_of_a_landing_closed_after_its_question_are_told_in_the_n
     assert told == ["behind"]
 
 
+@pytest.mark.feature("landing-question-bounded")
 def test_a_landing_asked_last_counts_once_in_the_parts_line(play: Play, capsys: pytest.CaptureFixture[str]) -> None:
     capsys.readouterr()
     play.run()
@@ -146,6 +153,7 @@ def test_a_landing_asked_last_counts_once_in_the_parts_line(play: Play, capsys: 
     assert line["parts"][ready.NAMED]["count"] == 3
 
 
+@pytest.mark.feature("landing-question-bounded")
 def test_the_registered_check_fails_once_landings_are_asked_in_their_turn(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fresh_proof.CHECKS["landing-question-bounded"] is landing_question_bounded.holds
     assert landing_question_bounded.holds()
