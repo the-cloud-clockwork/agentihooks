@@ -1,0 +1,12 @@
+{
+  "id": "pane-watch-finds-user-probe",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-pane-watch-finds-probe",
+  "behaviour": "The screen watch finds its helper on a machine that holds it only in the user's .local/bin folder, and a helper on the machine's own search path still wins.",
+  "seam": "Hosts.observe and Hosts.act through the remote command text, run in a shell with a system only search path",
+  "tests": [
+    "tests/scheduler/test_pane_hosts.py::test_probe_in_the_users_folder_is_found_with_arguments_and_input_whole",
+    "tests/scheduler/test_pane_hosts.py::test_probe_on_the_system_path_wins_over_a_copy_in_the_users_folder",
+    "tests/scheduler/test_pane_hosts.py::test_registered_check_sees_the_probe_in_the_users_folder"
+  ]
+}
