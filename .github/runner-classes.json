@@ -126,6 +126,7 @@
   "test.yml/mutation-start": "light",
   "test.yml/power-cut": "standard",
   "test.yml/power-cut-whole": "standard",
+  "test.yml/promote": "light",
   "test.yml/promotion-ready": "light",
   "test.yml/queue-fail-fast": "light",
   "test.yml/queue-order": "light",

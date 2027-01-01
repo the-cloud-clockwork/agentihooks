@@ -1,6 +1,8 @@
 const { runJobs } = require('./executor_jobs.cjs');
 
 const GATE_EVENT = 'workflow_dispatch';
+const GATE_PATH = '.github/workflows/test.yml';
+const STARTER = 'tcc-main-ci[bot]';
 const GRADE = 'Gate — Required';
 const READY = 'Promotion ready';
 const LAB_APP = 5243008;
@@ -17,18 +19,15 @@ function besideRelease(jobs) {
     ['Mutation in this gate', 'not graded, only in a run of its own']];
 }
 
-async function snapshotGradeComplete(github, context, api, report, triggering = context) {
+async function snapshotGradeComplete(github, context, api, report) {
   const jobs = await runJobs(github, api, context.runId);
-  const selected = context.runId !== triggering.runId;
-  if (selected && !jobs.some(job => job.run_id === context.runId && job.name === READY &&
-      job.status === 'completed' && job.conclusion === 'success')) throw new Error('Selected promotion grade is no longer ready');
-  const current = jobs.filter(job => job.run_id === context.runId && job.name === 'promote / promote' &&
-    (selected || job.status !== 'completed'));
-  report(current.length, jobs);
-  const red = jobs.filter(job => !current.includes(job) && job.status === 'completed' && !settled(job));
+  const passed = name => jobs.some(job => job.run_id === context.runId && job.name === name &&
+    job.status === 'completed' && job.conclusion === 'success');
+  if (!passed(READY)) throw new Error('Selected promotion grade is no longer ready');
+  report(jobs);
+  const red = jobs.filter(job => job.status === 'completed' && !settled(job));
   if (red.length) throw new Error(`Graded run jobs did not pass: ${red.map(job => `${job.name} ${job.conclusion}`).join(', ')}`);
-  return current.length === 1 && jobs.some(job => job.name === GRADE && job.status === 'completed' && job.conclusion === 'success') &&
-    jobs.every(job => job === current[0] || settled(job));
+  return passed(GRADE) && jobs.every(settled);
 }
 
 async function snapshotChecksComplete(github, api, snapshot, number) {
@@ -91,6 +90,23 @@ async function supersededBy(github, api, graded, main) {
 
 const gradedHead = run => /^Tests of ([0-9a-f]{40}) since /.exec(run.display_title || '')?.[1] || run.head_sha;
 
+async function gateOf(github, context, api, repository) {
+  const { head, gate } = context.payload.inputs || {};
+  if (!/^[0-9]+$/.test(gate || '')) throw new Error('The release names no gate run');
+  const run = (await github.rest.actions.getWorkflowRun({ ...api, run_id: Number(gate) })).data;
+  const wrong = [
+    [run.path?.split('@')[0] === GATE_PATH, `is a run of ${run.path}`],
+    [run.event === GATE_EVENT && run.head_branch === 'dev', `ran for ${run.event} on ${run.head_branch}`],
+    [run.head_repository?.full_name === repository, 'ran for another repository'],
+    [run.actor?.login === STARTER, `was started by ${run.actor?.login}`],
+    [gradedHead(run) === head, `graded ${gradedHead(run)}`],
+  ].filter(([holds]) => !holds).map(([, why]) => why);
+  if (wrong.length) throw new Error(`The gate run ${gate} cannot release ${head}: it ${wrong.join(', ')}`);
+  if (!(await runJobs(github, api, run.id)).some(job => job.run_id === run.id && job.name === READY &&
+      job.status === 'completed' && job.conclusion === 'success')) throw new Error(`The gate run ${gate} is not ready to release`);
+  return { ...context, sha: run.head_sha, runId: run.id };
+}
+
 async function refusal(github, api, head, tip) {
   if (!/^[0-9a-f]{40}$/.test(head)) return 'is not a full commit';
   const order = (await github.rest.repos.compareCommits({ ...api, base: head, head: 'dev' })).data.status;
@@ -143,14 +159,13 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
   if (context.eventName !== GATE_EVENT || context.ref !== 'refs/heads/dev' ||
       context.payload.repository.full_name !== repository) return;
   const api = { owner, repo };
-  const sent = context.payload.inputs?.head;
-  if (sent) {
-    const refused = await refusal(github, api, sent, context.sha);
-    if (refused) throw new Error(`The graded head ${sent} ${refused}`);
-    const promoted = await supersededBy(github, api, sent, (await github.rest.repos.getCommit({ ...api, ref: 'main' })).data);
-    if (promoted && promoted !== sent) throw new Error(`The graded head ${sent} is not ahead of the promoted revision ${promoted}`);
-    context = { ...context, sha: sent };
-  }
+  context = await gateOf(github, context, api, repository);
+  const sent = context.payload.inputs.head;
+  const refused = await refusal(github, api, sent, context.sha);
+  if (refused) throw new Error(`The graded head ${sent} ${refused}`);
+  const held = await supersededBy(github, api, sent, (await github.rest.repos.getCommit({ ...api, ref: 'main' })).data);
+  if (held && held !== sent) throw new Error(`The graded head ${sent} is not ahead of the promoted revision ${held}`);
+  context = { ...context, sha: sent };
   const triggering = context;
   const newer = await newerGreenGrade(github, triggering, api);
   if (newer) {
@@ -196,11 +211,11 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
     let runPassed = false;
     let ready = false;
     let previousPoll;
-    const reportPoll = (count, jobs) => {
+    const reportPoll = jobs => {
       beside = besideRelease(jobs);
       const unsettled = jobs.filter(job => job.status !== 'completed')
         .map(job => `${job.name} ${job.status}`).sort();
-      const poll = `Promotion grade poll: current promote jobs=${count}; unsettled jobs=${unsettled.join(', ') || 'none'}`;
+      const poll = `Promotion grade poll: unsettled jobs=${unsettled.join(', ') || 'none'}`;
       if (poll !== previousPoll) {
         core.info(poll);
         previousPoll = poll;
@@ -212,7 +227,7 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
       const latest = (await github.rest.pulls.get({ ...api, pull_number: pull.number })).data;
       if (latest.head.sha !== snapshot) throw new Error('Promotion pull request moved away from the graded head');
       if (latest.mergeable === false) throw new Error('Promotion pull request has merge conflicts');
-      runPassed ||= await snapshotGradeComplete(github, context, api, reportPoll, triggering);
+      runPassed ||= await snapshotGradeComplete(github, context, api, reportPoll);
       const labPassed = await labGradePassed(github, api, snapshot);
       const complete = runPassed && labPassed && await snapshotChecksComplete(github, api, snapshot, pull.number);
       if (complete && latest.mergeable === true && ['clean', 'unstable'].includes(latest.mergeable_state)) {
@@ -260,10 +275,11 @@ module.exports.closeAbandoned = async ({ github, context, core, app, deadline = 
       context.payload.repository.full_name !== repository) return;
   if (!app) throw new Error('The promotion App slug is required to recognise its own pull requests');
   const api = { owner, repo };
-  const sent = context.payload.inputs?.head;
-  if (sent && await refusal(github, api, sent, context.sha)) return;
-  context = { ...context, sha: sent || context.sha };
   const run = `${context.serverUrl}/${repository}/actions/runs/${context.runId}`;
+  context = await gateOf(github, context, api, repository);
+  const sent = context.payload.inputs.head;
+  if (await refusal(github, api, sent, context.sha)) return;
+  context = { ...context, sha: sent };
   const outcomes = [];
   const failures = [];
   const open = await github.paginate(github.rest.pulls.list, { ...api, state: 'open', base: 'main', per_page: 100 });

@@ -12,13 +12,13 @@ from urllib.parse import quote
 import yaml
 
 from scripts import ci_jobs, gate_attempt
-from scripts.ci_gate_dispatch import SHORT_RUN
+from scripts.ci_gate_dispatch import RELEASE, SHORT_RUN
 from scripts.ci_queue_retry import _api, base_name, dependents, job_names, polling_jobs
 
 WORKFLOWS = Path(".github/workflows")
 GATE = "test.yml"
 MUTATION = "Mutation of "
-WATCHED = {GATE: "", "proofs.yml": MUTATION, SHORT_RUN: ""}
+WATCHED = {GATE: "", "proofs.yml": MUTATION, SHORT_RUN: "", RELEASE: ""}
 OPEN = ("in_progress", "queued", "pending", "waiting", "requested")
 RED = ("failure", "timed_out")
 HOSTED_GROUP = "GitHub Actions"
