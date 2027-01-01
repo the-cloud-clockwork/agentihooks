@@ -167,7 +167,7 @@ def assemble(rows: dict, built: dict[str, Any] | None = None) -> object:
     for path, row in rows.items():
         children.setdefault(row[1], []).append((path, row))
 
-    def build(path):
+    def build(path: str) -> Any:
         if path in ready:
             return ready[path]
         row = rows[path]
