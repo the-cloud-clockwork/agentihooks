@@ -150,10 +150,11 @@ def test_a_task_list_read_after_tasks_are_added_removed_or_moved_matches_the_sto
     )
 
 
-@pytest.mark.wall_clock
-def test_a_hundred_concurrent_task_list_walks_return_the_stored_pages_within_budget(tmp_path):
+def test_a_hundred_concurrent_task_list_walks_return_the_stored_pages_within_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
     import threading
-    import warnings
     from types import SimpleNamespace
 
     from scripts.swarm_ledger.api import routes
@@ -164,15 +165,18 @@ def test_a_hundred_concurrent_task_list_walks_return_the_stored_pages_within_bud
         "walks", {"title": "Walks", **ledger(2, *(f"T{n}" for n in range(200)))}
     )
     repository = SQLiteLedgerRepository(path)
-    host = SimpleNamespace(repository=repository)
+    host: Any = SimpleNamespace(repository=repository)
+    statements: list[str] = []
+    opened: list[object] = []
+    connect = sqlite3.connect
 
-    def request(cursor, pages):
+    def request(cursor: str | None, pages: list[dict[str, Any]]) -> None:
         assert repository.exists("walks") and repository.token("walks") is not None
         pages.append(
             routes.ledger_read(host, "walks", "tasks", {"limit": 20, **({"cursor": cursor} if cursor else {})})
         )
 
-    def walk(pages):
+    def walk(pages: list[dict[str, Any]]) -> None:
         cursor = None
         while cursor is not None or not pages:
             served = threading.Thread(target=request, args=(cursor, pages))
@@ -180,24 +184,20 @@ def test_a_hundred_concurrent_task_list_walks_return_the_stored_pages_within_bud
             served.join()
             cursor = pages[-1]["next_cursor"]
 
-    expected = []
+    expected: list[dict[str, Any]] = []
     walk(expected)
-    started = time.monotonic()
-    for _ in range(10):
-        walk([])
-    serial = time.monotonic() - started
-    walks = [[] for _ in range(100)]
+    repository.trace = statements.append
+    monkeypatch.setattr(sqlite3, "connect", lambda *args, **options: opened.append(args) or connect(*args, **options))
+    walks: list[list[dict[str, Any]]] = [[] for _ in range(100)]
     walkers = [threading.Thread(target=walk, args=(pages,)) for pages in walks]
-    started = time.monotonic()
     for walker in walkers:
         walker.start()
     for walker in walkers:
         walker.join()
-    elapsed = time.monotonic() - started
-    report = f"a hundred concurrent task list walks took {elapsed:.2f} s, ten serial walks {serial:.2f} s"
-    warnings.warn(report, stacklevel=1)
     assert len(expected) == 10 and all(pages == expected for pages in walks)
-    assert elapsed < 20 * serial, report
+    assert all(page is stored for pages in walks for page, stored in zip(pages, expected, strict=True))
+    assert len(opened) <= 1000, len(opened)
+    assert len(statements) <= 5 * 1000, len(statements)
 
 
 def test_a_targets_read_returns_only_the_tasks_naming_that_pull_request(tmp_path: Path) -> None:
