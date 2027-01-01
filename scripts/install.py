@@ -2627,12 +2627,20 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
     outright. Such names are left alone and remembered as foreign.
     """
     from scripts.targets._common import drop_if_credentialed, is_shipped, sanitize_env_and_headers
+    from scripts.targets.mcp_platform import declaration, for_host
 
     existing: dict = load_json(_CLAUDE_JSON) if _CLAUDE_JSON.exists() else {}
     existing_servers: dict = existing.get("mcpServers", {})
     ours = set(_load_state().get("managed_mcp_servers", []))
     added, updated, skipped, claimed = [], [], [], []
-    for name, config in servers.items():
+    for name, source in servers.items():
+        config = for_host(source)
+        if config is None:
+            if name in existing_servers and (
+                name in ours or is_shipped(name, existing_servers[name], declaration(source), CLAUDE_HOME)
+            ):
+                existing_servers.pop(name)
+            continue
         if isinstance(config, dict):
             if drop_if_credentialed(name, config, str(_CLAUDE_JSON)):
                 continue
@@ -2646,6 +2654,7 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
             if (
                 name not in ours
                 and not is_shipped(name, existing_servers[name], config, CLAUDE_HOME)
+                and not is_shipped(name, existing_servers[name], declaration(source), CLAUDE_HOME)
                 and not _is_legacy_mcp(name, existing_servers[name])
             ):
                 skipped.append(name)
@@ -3842,7 +3851,9 @@ def _collect_all_managed_mcp_servers() -> dict:
         except (json.JSONDecodeError, OSError):
             pass
 
-    return merged
+    from scripts.targets.mcp_platform import servers_for_host
+
+    return servers_for_host(merged)
 
 
 @_sync_lock()

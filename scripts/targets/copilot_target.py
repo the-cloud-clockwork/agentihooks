@@ -699,7 +699,13 @@ class CopilotAdapter:
         doc = self._load_json(config_path)
         table = doc.get("mcpServers")
         table = dict(table) if isinstance(table, dict) else {}
+        from scripts.targets._common import managed_mcp_names
+        from scripts.targets.mcp_platform import for_host
+
         entries = self.mcp_entries(servers)
+        for name in managed_mcp_names(self.name) & servers.keys():
+            if for_host(servers[name]) is None:
+                table.pop(name, None)
         table.update(entries)
         added = list(entries)
 
@@ -740,7 +746,9 @@ class CopilotAdapter:
         from hooks.secrets import scan as _scan_secrets
 
         table: dict = {}
-        for name, spec in servers.items():
+        from scripts.targets.mcp_platform import servers_for_host
+
+        for name, spec in servers_for_host(servers).items():
             spec = to_router(spec)
             if "enabled_tools" in spec:
                 spec.setdefault("tools", spec["enabled_tools"])

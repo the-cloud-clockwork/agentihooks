@@ -432,6 +432,12 @@ def _carry_oauth(entry: dict[str, Any], spec: dict[str, Any]) -> None:
 
 def codex_mcp_entry(name: str, spec: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     """A declared (Claude-shaped) MCP server as its codex entry, or None and why it cannot mount."""
+    from scripts.targets.mcp_platform import for_host
+
+    selected = for_host(spec)
+    if selected is None:
+        return None, "Windows program unavailable on Linux"
+    spec = selected
     if name == "agentihooks" and (spec.get("type") == "sse" or "hooks.mcp" in spec.get("args", [])):
         spec = {
             key: value
