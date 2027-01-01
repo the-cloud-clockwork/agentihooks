@@ -390,10 +390,18 @@ def test_workspace_runs_the_herdr_pod_check_in_both_copy_stages() -> None:
     import tempfile
     import tomllib
 
-    root = Path(__file__).resolve().parents[1]
-    with tempfile.TemporaryDirectory(dir=root, prefix=".mutation-workspace-") as directory:
-        work = Path(directory)
-        assert work.stat().st_dev == root.stat().st_dev
+    checkout = Path(__file__).resolve().parents[1]
+    with tempfile.TemporaryDirectory(dir=checkout, prefix=".mutation-workspace-") as directory:
+        root, work = Path(directory) / "root", Path(directory) / "work"
+        root.mkdir()
+        work.mkdir()
+        for name in ("hooks", "scripts", "pyproject.toml"):
+            (root / name).symlink_to(checkout / name)
+        chart = Path("deploy/helm/agentihooks-swarm")
+        (root / chart).mkdir(parents=True)
+        for name in ("ci", "templates", "values.yaml"):
+            (root / chart / name).symlink_to(checkout / chart / name)
+        assert work.stat().st_dev == checkout.stat().st_dev
         runner.prepare_workspace(root, work, [], [])
         config = tomllib.loads((work / "pyproject.toml").read_text())["tool"]["mutmut"]
         assert "deploy/helm/agentihooks-swarm/values.yaml" in config["also_copy"]
