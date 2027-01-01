@@ -55,8 +55,8 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     return World(tmp_path)
 
 
-def switch_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(owned.POLICIES, KIND, replace(owned.POLICIES[KIND], ends=True))
+def switch_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(owned.POLICIES, KIND, replace(owned.POLICIES[KIND], ends=False))
 
 
 @pytest.mark.feature("owned-install-folders")
@@ -83,7 +83,10 @@ def test_a_home_is_made_though_its_record_cannot_be_written(
 
 
 @pytest.mark.feature("owned-install-folders")
-def test_an_unused_home_waits_a_day_and_stays_while_its_kind_is_off(world: World) -> None:
+def test_an_unused_home_waits_a_day_and_stays_while_its_kind_is_off(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    switch_off(monkeypatch)
     folder = world.folder()
     assert world.row(0) == ("keep", "unused, confirmation grace remains")
     assert world.row(DAY - 10) == ("keep", "unused, confirmation grace remains")
@@ -92,10 +95,7 @@ def test_an_unused_home_waits_a_day_and_stays_while_its_kind_is_off(world: World
 
 
 @pytest.mark.feature("owned-install-folders")
-def test_a_switched_on_kind_removes_the_home_logs_why_and_keeps_its_conversations(
-    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    switch_on(monkeypatch)
+def test_a_switched_on_kind_removes_the_home_logs_why_and_keeps_its_conversations(world: World, tmp_path: Path) -> None:
     folder = world.folder()
     shared = tmp_path / "shared"
     shared.mkdir()
@@ -126,7 +126,7 @@ def test_a_home_recorded_in_the_machine_registry_is_still_judged_and_retired_the
     owned_launches.record_path(homes.records(world.root), record["id"]).unlink()
     owned_launches.atomic(owned_launches.record_path(world.home, record["id"]), record)
     assert world.row(0) == ("keep", "unused, confirmation grace remains")
-    assert world.row(DAY + 10)[0] == "would remove"
+    assert world.row(DAY + 10, act=False)[0] == "would remove"
     folder.rename(world.home / "moved")
     assert world.row(DAY + 20) == ("keep", "folder gone")
     assert owned.read_records(world.home) == owned.read_records(homes.records(world.root)) == []
@@ -149,7 +149,6 @@ def test_a_home_recorded_in_the_machine_registry_is_still_judged_and_retired_the
 def test_a_home_somebody_may_use_is_kept(
     world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, use: str, why: str
 ) -> None:
-    switch_on(monkeypatch)
     folder = world.folder()
     if use == "newest":
         (folder.parent / homes.CURRENT).symlink_to(folder.name)
@@ -195,7 +194,7 @@ def test_an_older_process_that_cannot_be_read_does_not_hold_a_home(
 
     monkeypatch.setattr(Path, "read_bytes", read)
     world.sweep(0)
-    assert world.row(DAY + 10)[0] == "would remove"
+    assert world.row(DAY + 10, act=False)[0] == "would remove"
 
 
 @pytest.mark.feature("owned-install-folders")
@@ -206,14 +205,13 @@ def test_a_home_used_again_starts_its_day_over(world: World) -> None:
     assert world.row(DAY)[0] == "keep"
     (world.proc / "101").rename(world.proc / "ended")
     assert world.row(DAY + 10) == ("keep", "unused, confirmation grace remains")
-    assert world.row(2 * DAY + 20)[0] == "would remove"
+    assert world.row(2 * DAY + 20, act=False)[0] == "would remove"
 
 
 @pytest.mark.feature("owned-install-folders")
 def test_a_launch_between_the_plan_and_the_removal_keeps_the_home(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    switch_on(monkeypatch)
     folder = world.folder()
     world.row(0)
     audit = owned.audit
@@ -230,8 +228,7 @@ def test_a_launch_between_the_plan_and_the_removal_keeps_the_home(
 
 
 @pytest.mark.feature("owned-install-folders")
-def test_a_home_without_a_record_is_reported_and_never_removed(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    switch_on(monkeypatch)
+def test_a_home_without_a_record_is_reported_and_never_removed(world: World) -> None:
     older = world.root / homes.HOMES / "native-default-claude" / "44136fa355b3-older"
     older.mkdir(parents=True)
     recorded = world.folder()
