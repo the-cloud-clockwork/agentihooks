@@ -2242,7 +2242,7 @@ def landing_tries_again() -> bool:
     rebased: list[Path] = []
 
     def git(root: Path, *args: str) -> str:
-        return {"status": "", "rev-parse": f"head-{len(rebased)}"}.get(args[0], "https://example.com/r")
+        return {"status": "", "diff": "", "rev-parse": f"head-{len(rebased)}"}.get(args[0], "https://example.com/r")
 
     def check(root: Path, python: str, head: str) -> None:
         seen.append(f"check {head}")
