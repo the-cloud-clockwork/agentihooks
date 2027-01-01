@@ -8,6 +8,7 @@ from email.message import Message
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any, cast
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request
@@ -18,7 +19,10 @@ LONG = "x" * 4 * 40_000
 
 
 def _sources(refused: Collection[str], states: tuple[str, ...], models: str = "") -> list[str | None]:
-    from hooks.classifier import ClassifierUnavailable, YesNo, decide
+    from hooks import classifier
+    from hooks.classifier import ClassifierUnavailable, YesNo
+
+    ask = cast(Any, classifier).decide
 
     def answer(request: Request, timeout: float | None = None) -> BytesIO:
         assert isinstance(request.data, bytes)
@@ -26,7 +30,7 @@ def _sources(refused: Collection[str], states: tuple[str, ...], models: str = ""
             raise HTTPError(request.full_url, 403, "refused", Message(), BytesIO(b"{}"))
         return BytesIO(json.dumps({"answers": {"small": {"type": "noul", "noul": 1.0}}}).encode())
 
-    settings = {"URL": "http://gateway.invalid", "LITELLM_KEY": "stand-in", "MODELS": models}
+    settings = {"URL": "https://gateway.invalid", "LITELLM_KEY": "stand-in", "MODELS": models}
     found: list[str | None] = []
     with (
         TemporaryDirectory() as folder,
@@ -37,7 +41,7 @@ def _sources(refused: Collection[str], states: tuple[str, ...], models: str = ""
         for state in states:
             try:
                 question = {"small": YesNo("Is it small?", true="yes", false="no")}
-                found.append(decide(state, question, purpose="probe", fallbacks=()).source)
+                found.append(ask(state, question, purpose="probe", fallbacks=()).source)
             except ClassifierUnavailable:
                 found.append(None)
         found.append("marked" if (Path(folder) / "classifier" / "api-down").exists() else "up")
