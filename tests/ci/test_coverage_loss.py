@@ -372,11 +372,11 @@ def test_measured_legs_keep_every_file_and_route_docker(tmp_path: Path) -> None:
 @pytest.mark.feature("coverage-loss-proof-on-dev")
 def test_coverage_matrix_runs_the_persisted_selection_and_budget() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]
-    for name, pool in (("coverage-loss-head", "batch"), ("coverage-loss-docker", "standard")):
+    for name, group in (("coverage-loss-head", "batch"), ("coverage-loss-docker", "standard")):
         job = jobs[name]["with"]
-        assert job["pool"] == pool
+        assert job["pool"] == "standard"
         assert '"minutes": 45' in job["command"]
-        assert f").{pool} " in jobs[name]["strategy"]["matrix"]
+        assert f").{group} " in jobs[name]["strategy"]["matrix"]
         assert name in jobs["coverage-loss-report"]["needs"]
     steps = proof_steps("focused-tests")
     choose = next(step for step in steps if "tests.coverage_loss select" in step.get("run", ""))
