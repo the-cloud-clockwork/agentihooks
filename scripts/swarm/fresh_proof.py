@@ -75,6 +75,7 @@ class LandingProof:
 
 Landings = dict[tuple[str, str, str], Shown | LandingProof]
 LANDINGS: ContextVar[Landings | None] = ContextVar("fresh_proof_landings", default=None)
+KEPT_ONLY: ContextVar[bool] = ContextVar("fresh_proof_kept_only", default=False)
 GATHERED_S = 300
 ON_DEV: dict[str, tuple[float, bool]] = {}
 GATHERED: dict[tuple[str, tuple[str, str, str]], tuple[float, Shown | LandingProof]] = {}
@@ -1077,9 +1078,30 @@ def _unloaded(redis: Any, url: str) -> bool:
     return bool(reported) and all(found is not None and f"github.com/{repo}" not in found for found in reported)
 
 
+class Unasked(Exception):
+    """Only GitHub can answer, and ``kept_only`` holds the question back. It is no SwarmError, which the judges take
+    for a failed read."""
+
+
+@contextlib.contextmanager
+def kept_only(held: bool = True) -> Generator[None]:
+    """Judge landings inside from kept answers alone when ``held``: a question to GitHub raises Unasked."""
+    token = KEPT_ONLY.set(held)
+    try:
+        yield
+    finally:
+        KEPT_ONLY.reset(token)
+
+
+def _asks() -> None:
+    if KEPT_ONLY.get():
+        raise Unasked
+
+
 def _read(path: str) -> Any:
     from scripts.swarm import github_reads, merge_queue
 
+    _asks()
     with github_reads.calling("swarm.fresh_proof"):
         return merge_queue.rest(path, subprocess.run)
 
@@ -1157,7 +1179,11 @@ def _landed(url: str) -> str | None:
     """The message of a landed commit. One found on dev is kept, since dev only grows."""
     from scripts.swarm import ledger_events, tests_only_proof
 
-    return tests_only_proof.remembered("message", (url,), lambda: ledger_events.landed(url))
+    def ask() -> str | None:
+        _asks()
+        return ledger_events.landed(url)
+
+    return tests_only_proof.remembered("message", (url,), ask)
 
 
 def landed_checks(task: dict[str, Any]) -> tuple[str, ...]:

@@ -118,6 +118,7 @@ UNMERGEABLE = "unmergeable pull requests"
 ADVANCES = "advances"
 DEPENDENTS = "dependents"
 PARTS = (NAMED, UNNAMED, MERGED, UNMERGEABLE, ADVANCES, DEPENDENTS)
+LANDING_SHARE = 1 / 3
 
 
 def awaiting(task):
@@ -325,6 +326,9 @@ class _Parts:
         began = monotonic()
         try:
             yield
+        except fresh_proof.Unasked:
+            self.counts[part] -= 1
+            raise
         finally:
             self.counts[part] += 1
             self.seconds[part] += monotonic() - began
@@ -362,15 +366,43 @@ def _merge_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts) ->
     return actions + _dependents(run, rows, closed, parts)
 
 
+class _Landings:
+    """The landed fixes only GitHub can judge, in the order of their turns, kept in the store between passes."""
+
+    def __init__(self, run: Pass) -> None:
+        self.redis = cast(RedisStore, run.store).redis
+        self.key = cast(RedisStore, run.store).key(run.slug, "merge_landings")
+        raw = self.redis.get(self.key)
+        self.waiting: list[str] = json.loads(raw) if raw else []
+
+    def _save(self) -> None:
+        if self.waiting:
+            self.redis.set(self.key, json.dumps(self.waiting))
+        else:
+            self.redis.delete(self.key)
+
+    def add(self, task_id: str) -> None:
+        if task_id not in self.waiting:
+            self.waiting.append(task_id)
+            self._save()
+
+    def turns(self, share: Deadline) -> Iterator[str]:
+        """Each next landing until the share is spent, its turn given up before it is asked about."""
+        while self.waiting and not share.expired:
+            task_id = self.waiting.pop(0)
+            self._save()
+            yield task_id
+
+
 def _bounded_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts, deadline: Deadline) -> list[str]:
+    share = deadline.remaining * LANDING_SHARE
+    landings = _Landings(run)
     store = cast(RedisStore, run.store)
     key = store.key(run.slug, "merge_remaining")
     raw = store.redis.get(key)
-    state: dict[str, Any] = (
-        json.loads(raw)
-        if raw
-        else {"rows": [task_id for task_id, _ in _turns(run, rows)], "closed": [], "dependents": None}
-    )
+    state: dict[str, Any] = json.loads(raw) if raw else {"rows": None, "closed": [], "dependents": None}
+    if state["rows"] is None:
+        state["rows"] = [task_id for task_id, _ in _turns(run, rows)]
     closed: set[str] = set(state["closed"])
     actions: list[str] = []
     for stage in ("rows", "dependents"):
@@ -387,13 +419,38 @@ def _bounded_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts, 
                 return actions
             try:
                 if stage == "rows":
-                    actions += _merge_row(run, rows, task_id, dict(rows[task_id]), closed, parts)
+                    with fresh_proof.kept_only(rows[task_id].get("awaiting") == fresh_proof.FRESH):
+                        actions += _merge_row(run, rows, task_id, dict(rows[task_id]), closed, parts)
                 else:
                     actions += _dependents(run, {task_id: rows[task_id]}, closed, parts)
+            except fresh_proof.Unasked:
+                landings.add(task_id)
             except LedgerRefused as exc:
                 actions.append(parts.refused(task_id, str(exc)))
         state[stage] = []
     store.redis.delete(key)
+    return actions + _ask_landings(run, rows, parts, landings.turns(deadline.child(share)), closed)
+
+
+def _ask_landings(
+    run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts, turns: Iterator[str], closed: set[str]
+) -> list[str]:
+    """Judge the landings whose turn it is, asking GitHub. The next pass starts a new round that tells the dependents
+    of those closed here."""
+    store = cast(RedisStore, run.store)
+    actions: list[str] = []
+    late: set[str] = set()
+    for task_id in turns:
+        row = rows.get(task_id, {})
+        if row.get("awaiting") != fresh_proof.FRESH or task_id in closed:
+            continue
+        try:
+            actions += _merge_row(run, rows, task_id, dict(row), late, parts)
+        except LedgerRefused as exc:
+            actions.append(parts.refused(task_id, str(exc)))
+        if late:
+            state = {"rows": None, "closed": sorted(late), "dependents": None}
+            store.redis.set(store.key(run.slug, "merge_remaining"), json.dumps(state))
     return actions
 
 
