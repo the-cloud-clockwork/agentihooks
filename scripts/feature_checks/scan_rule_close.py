@@ -8,6 +8,7 @@ def closes() -> bool:
     from scripts.swarm import done_gate, fresh_proof
 
     original = tests_only_close.github
+    original_sources = tests_only_close.sources
 
     def github(path: str, changed: str, runtime: str) -> Any:
         if "/actions/workflows/semgrep.yml/" in path:
@@ -20,9 +21,22 @@ def closes() -> bool:
             "units": [],
             "tests": {f"{tests_only_close.TEST}::test_probe": {"units": [], "files": [rule]}},
         }
+
+        def sources(runtime: str) -> dict[str, str]:
+            found = original_sources(runtime)
+            found.update(
+                {
+                    rule: "rules:\n  - id: close-probe\n    languages: [python]\n    message: probe\n    severity: ERROR\n    pattern: bad()\n",
+                    rule.removesuffix(".yml") + ".py": "# ruleid: close-probe\nbad()\n",
+                    tests_only_close.TEST: f"import subprocess\ndef test_probe():\n    subprocess.run({['semgrep', 'test', '--strict', rule]!r}, check=True)\n",
+                }
+            )
+            return found
+
         with (
             patch.object(tests_only_close, "CONSUMERS", consumers),
             patch.object(tests_only_close, "github", github),
+            patch.object(tests_only_close, "sources", sources),
         ):
             green = tests_only_close.refusal(rule, beside=tests_only_close.TEST)
             unjudged = tests_only_close.refusal(rule, log="", beside=tests_only_close.TEST)
