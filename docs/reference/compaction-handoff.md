@@ -38,6 +38,20 @@ session. At the cut it swaps the summary in and keeps what was said since word f
 session that ends or hands over between the two never compacts: a seat that runs past 520
 thousand before its handover pays for one summary it never uses.
 
+## What Codex shows
+
+Codex names two figures, and only one of them compacts. `Context` is the size of its last
+model call against the window of its model: a session compacts when that call holds the
+limit, 600 thousand tokens, which is about 72 percent of the 828 thousand Codex reports as
+its window, so with a little more than a quarter of the context left. The used or total
+figure adds up every token the session spent since it started, call after call. It only
+grows, never falls after a compaction and passes 600 thousand without one: it says what the
+session cost, not how full it is.
+
+A running Codex session most likely keeps the limit its config file held when it started:
+each turn uses the configuration the session stored at its start, and no try has shown
+otherwise yet. A changed limit reaches it with its next start.
+
 ## What a session really runs with
 
 The statusline of Claude Code records the window
