@@ -15,6 +15,7 @@ from scripts.feature_checks import tests_only_close
 from scripts.feature_checks.close_search_bounded import timed
 from scripts.feature_checks.landing_question_bounded import Store
 from scripts.feature_checks.tests_only_close import RAN, TEST
+from scripts.tick.deadline import Deadline, nearest
 
 BUDGET, READ_S, PAGES, PASSES = 60.0, 1.0, 120, 12
 SLOW, QUICK = "slow", "quick"
@@ -57,14 +58,21 @@ class Play:
         link = f"https://github.com/{fresh_proof.PACKAGE}/commit/{LANDED[name]}"
         self.rows[name] = {"id": name, "state": "open", "awaiting": fresh_proof.FRESH, "pr_url": link}
 
-    def rest(
-        self, caller: str, args: list[str], run: Any, cwd: Any, timeout: float, capture_output: bool
-    ) -> subprocess.CompletedProcess[bytes]:
-        self.clock[0] += min(READ_S, timeout)
-        if timeout < READ_S:
-            raise subprocess.TimeoutExpired(args, timeout)
-        self.asked.append(args[1])
-        return subprocess.CompletedProcess(args, 0, self.answer(args[1]), b"")
+    def spend(self, path: str, limit: Deadline) -> bytes:
+        given = limit.live()
+        self.clock[0] += min(READ_S, given)
+        if given < READ_S:
+            raise subprocess.TimeoutExpired(path, given)
+        self.asked.append(path)
+        return self.answer(path)
+
+    def rest(self, path: str, run: object) -> Any:
+        from scripts.swarm.store import SwarmError
+
+        try:
+            return json.loads(self.spend(path, nearest(timed(self.clock).after(20))))
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise SwarmError(f"GitHub API: {exc}") from exc
 
     def answer(self, path: str) -> bytes:
         from scripts.swarm import fresh_proof
@@ -100,12 +108,14 @@ class Play:
         from scripts.swarm import fresh_proof, github_reads, linked_issues, merge_queue, name_wait, tests_only_proof
         from scripts.swarm import store as stores
 
+        def download(reader: object, path: str, *, deadline: Deadline) -> bytes:
+            return self.spend(path, deadline)
+
         doubles: list[tuple[Any, str, Any]] = [
             (stores, "shared_client", lambda: self.kept),
-            (github_reads, "rest", self.rest),
+            (merge_queue, "rest", self.rest),
+            (merge_queue.GitHubSourceControl, "download", download),
             (github_reads, "job_log", self.job_log),
-            (merge_queue.run_wait, "backing_off", _no),
-            (merge_queue, "Deadline", timed(self.clock)),
             (tests_only_proof, "Deadline", timed(self.clock)),
             (fresh_proof, "_unloaded", _no),
             (linked_issues, "settle", _nothing),
@@ -119,7 +129,6 @@ class Play:
     def run(self) -> float:
         """Run one merge pass and return the seconds it took."""
         from scripts.swarm import naming, ready
-        from scripts.tick.deadline import Deadline
 
         began = self.clock[0]
         run = ready.Pass(self.memory, naming.build("engineer", "abc123", 1), self, _unread, _unread, 0)

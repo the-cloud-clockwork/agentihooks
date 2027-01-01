@@ -2,13 +2,14 @@
 
 import contextlib
 import dataclasses
+import subprocess
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from scripts.feature_checks.close_proof_within_pass import BUDGET, LANDED, PAGES, QUICK, SLOW, Play
-from scripts.swarm import fresh_proof, name_wait, ready, tests_only_proof
+from scripts.swarm import fresh_proof, merge_queue, name_wait, ready, tests_only_proof
 from scripts.swarm.store import SwarmError
 from scripts.tick import deadline as limits
 from scripts.tick.deadline import Deadline
@@ -132,6 +133,23 @@ def test_a_read_of_the_check_names_the_pass_cut_sends_no_message() -> None:
     ):
         assert name_wait.ask(store, "sw", {"id": "t1", "pr_url": "link"}) == []
     assert not store.mock_calls
+
+
+@pytest.mark.feature("close-proof-within-pass")
+@pytest.mark.parametrize(("limit", "given"), [(None, 20), (Deadline(3.5, lambda: 0.0), 4), (Deadline(0, lambda: 1), 0)])
+def test_a_github_read_gets_no_more_time_than_the_limit_in_force(
+    monkeypatch: pytest.MonkeyPatch, limit: Deadline | None, given: int
+) -> None:
+    timeouts: list[int] = []
+
+    def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        timeouts.append(options["timeout"])
+        return subprocess.CompletedProcess(argv, 0, "{}", "")
+
+    monkeypatch.setattr(merge_queue.run_wait, "backing_off", lambda: False)
+    with limits.held_to(limit), contextlib.nullcontext() if given else pytest.raises(SwarmError, match="expired"):
+        merge_queue.rest("repos/o/r", run)
+    assert timeouts == ([given] if given else [])
 
 
 @pytest.mark.feature("close-proof-within-pass")

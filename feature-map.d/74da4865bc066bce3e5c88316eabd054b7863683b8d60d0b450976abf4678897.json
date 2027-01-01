@@ -14,6 +14,7 @@
     "tests/feature_checks/test_close_proof_within_pass.py::test_the_command_by_hand_keeps_its_ninety_seconds_and_goes_on",
     "tests/feature_checks/test_close_proof_within_pass.py::test_the_proof_of_a_merged_pull_request_is_held_to_the_pass_too",
     "tests/feature_checks/test_close_proof_within_pass.py::test_a_read_of_the_check_names_the_pass_cut_sends_no_message",
+    "tests/feature_checks/test_close_proof_within_pass.py::test_a_github_read_gets_no_more_time_than_the_limit_in_force",
     "tests/feature_checks/test_close_proof_within_pass.py::test_the_limit_in_force_ends_with_its_block"
   ]
 }
