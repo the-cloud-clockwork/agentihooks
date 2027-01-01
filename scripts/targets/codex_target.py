@@ -105,9 +105,9 @@ def _forward_env_references(entry: dict[str, Any]) -> None:
     A reference that names the same variable as its key (``{"X": "${X}"}``)
     forwards natively through Codex's own ``env_vars`` — no subprocess
     shell needed on any platform. A reference that renames or composes a
-    value still needs a shell to build it: ``bash -c`` where bash is on
-    ``PATH``, a ``cmd.exe /c`` equivalent otherwise (native Windows has no
-    bash on that path).
+    value still needs a shell to build it: ``bash -c`` where available,
+    ``sh -c`` on Linux without bash, and ``cmd.exe /c`` on native Windows
+    without bash.
     """
     env: dict[str, Any] = entry.get("env") or {}
     refs: dict[str, str] = {k: str(v) for k, v in env.items() if has_env_reference(str(v))}
@@ -129,10 +129,11 @@ def _forward_env_references(entry: dict[str, Any]) -> None:
         env_vars |= referenced
         command = str(entry["command"])
         args: list[str] = [str(a) for a in entry.get("args", [])]
-        if shutil.which("bash"):
+        shell = "bash" if shutil.which("bash") else ("sh" if sys.platform == "linux" else None)
+        if shell:
             assigns = " ".join(f'{k}="{v.replace(chr(34), chr(92) + chr(34))}"' for k, v in renamed.items())
             entry["args"] = ["-c", f'{assigns} exec "$0" "$@"', command, *args]
-            entry["command"] = "bash"
+            entry["command"] = shell
         else:
             assigns = " && ".join(f'set "{k}={v}"' for k, v in renamed.items())
             quoted_args = " ".join(f'"{a}"' for a in args)

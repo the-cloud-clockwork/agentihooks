@@ -1153,14 +1153,22 @@ class TestMcp:
         entry = tomllib.loads((codex_home() / "config.toml").read_text())["mcp_servers"]["loc"]
         assert entry == {"command": "/py", "env_vars": ["GOOGLE_API_KEY"]}
 
-    def test_renamed_reference_uses_cmd_exe_when_bash_is_missing(self, adapter, monkeypatch):
+    @pytest.mark.parametrize("host, shell", [("linux", "sh"), ("win32", "cmd.exe")])
+    def test_renamed_reference_uses_a_host_shell_when_bash_is_missing(
+        self, adapter: CodexAdapter, monkeypatch: pytest.MonkeyPatch, host: str, shell: str
+    ) -> None:
+        import sys
         import tomllib
 
+        monkeypatch.setattr(sys, "platform", host)
         monkeypatch.setattr(shutil, "which", lambda name: None if name == "bash" else f"/usr/bin/{name}")
         adapter.register_mcp({"pw": {"command": "node", "args": ["srv.js"], "env": {"TOKEN": "${SRC_TOKEN}"}}})
         entry = tomllib.loads((codex_home() / "config.toml").read_text())["mcp_servers"]["pw"]
-        assert entry["command"] == "cmd.exe"
-        assert entry["args"] == ["/d", "/s", "/c", 'set "TOKEN=${SRC_TOKEN}" && "node" "srv.js"']
+        assert entry["command"] == shell
+        if host == "win32":
+            assert entry["args"] == ["/d", "/s", "/c", 'set "TOKEN=${SRC_TOKEN}" && "node" "srv.js"']
+        else:
+            assert entry["args"] == ["-c", 'TOKEN="${SRC_TOKEN}" exec "$0" "$@"', "node", "srv.js"]
         assert entry["env_vars"] == ["SRC_TOKEN"]
         assert "env" not in entry
 
