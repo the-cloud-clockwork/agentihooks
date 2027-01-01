@@ -176,7 +176,7 @@ def request(root: Path, head: str, base: str) -> None:
         raise SwarmError("the lab refused the lint compatibility grade request; nothing landed")
 
 
-def check(root: Path, slug: str) -> None:
+def check(root: Path, slug: str) -> str | None:
     try:
         base = promoted(publish.git(root, "log", "-1", "--format=%B", "origin/main"))
     except (SwarmError, ValueError) as exc:
@@ -189,11 +189,17 @@ def check(root: Path, slug: str) -> None:
             return
         head = publish.git(root, "rev-parse", "HEAD")
         repo = stack.repo_key(publish.git(root, "remote", "get-url", "origin"))
-        lab = os.environ.get(contract.LAB_URL) or os.environ.get(checkout.URL_ENV, "")
+        lab = os.environ.get(contract.LAB_URL, "")
         if not lab:
-            raise SwarmError(f"lint compatibility needs {contract.LAB_URL} naming the existing lab")
+            return f"lab grade unknown: {contract.LAB_URL} is unset; no grade address configured"
         url = contract.grade_url(lab, head)
-        conclusion = verdict(publish.lab_grades(url), repo, head, base)
+        try:
+            grades = publish.lab_grades(url)
+        except SwarmError as exc:
+            if not isinstance(exc.__cause__, OSError):
+                raise
+            return f"lab grade unknown at {url}: {exc.__cause__}"
+        conclusion = verdict(grades, repo, head, base)
     except (ValueError, KeyError, SyntaxError) as exc:
         raise SwarmError(f"cannot establish protected lint compatibility: {exc}") from exc
     if conclusion == "failure":
