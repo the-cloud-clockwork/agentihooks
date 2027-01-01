@@ -7,7 +7,7 @@ import shlex
 from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 HELPER_S = 60
 
@@ -46,7 +46,7 @@ def holds() -> bool:
         with (
             patch.dict(os.environ, {"PATH": f"{folder / 'path'}{os.pathsep}{os.environ['PATH']}"}),
             patch.object(measure, "render_scratch", rendered),
-            patch.object(certify, "serving", lambda *_: nullcontext((1, 0))),
+            patch.object(certify, "serving", Mock(return_value=nullcontext((1, 0)))),
         ):
             canary.run(canary.Cell("probe", "claude", "off"), Case("probe", "probe", (), ()), folder / "play")
         helpers = [proc.find(int(pid)) for pid in pids.read_text().split()] if pids.exists() else []
