@@ -520,7 +520,7 @@ def test_each_gate_shard_hands_over_its_part_and_a_green_suite_needs_every_part(
     build = _step("unit", "Build this shard's part of the test dependency manifest")
     upload = _step("unit", "Upload this shard's part of the test dependency manifest")
     gate = "matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch'"
-    ran = "(failure() && steps.tests.outputs.status == '1')"
+    ran = "(failure() && steps.tests.outputs.status == '1' && steps.carry.outcome != 'failure')"
     assert build["if"] == upload["if"] == f"{gate} && (success() || {ran})"
     assert _step("unit", "Run tests")["id"] == "tests"
     assert "continue-on-error" not in build and "continue-on-error" not in upload
