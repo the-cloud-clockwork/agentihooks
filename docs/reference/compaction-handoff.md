@@ -48,9 +48,12 @@ figure adds up every token the session spent since it started, call after call. 
 grows, never falls after a compaction and passes 600 thousand without one: it says what the
 session cost, not how full it is.
 
-A running Codex session most likely keeps the limit its config file held when it started:
-each turn uses the configuration the session stored at its start, and no try has shown
-otherwise yet. A changed limit reaches it with its next start.
+A running Codex session keeps the limit its config file held when it started, within a
+turn. Measured on Codex 0.180.0 on 1 January 2027: a session started with 400 thousand, its
+config file was changed to 20 thousand while it ran, and each of its next three model calls,
+all above 20 thousand tokens, named the limit 400000 in the trace of Codex and made no
+compaction. A later prompt in the same open session was not measured. A changed limit
+reaches a session with its next start.
 
 ## What a session really runs with
 
