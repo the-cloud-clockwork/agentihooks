@@ -9,7 +9,7 @@ from scripts.swarm_ledger import storage
 from scripts.swarm_ledger.repository import sqlite
 from tests.swarm_ledger import gate_crew_cases as cases
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("ledger-hook-member-event-projection")]
+pytestmark = pytest.mark.unit
 HANDLED = [{**cases.EVENTS[0], "rev": 1}]
 
 
@@ -23,6 +23,7 @@ def without_index(folder: Path) -> None:
         connection.execute("DROP INDEX fields_crew")
 
 
+@pytest.mark.feature("ledger-hook-member-event-projection")
 @pytest.mark.parametrize("case", sorted(cases.CREWS))
 def test_every_owner_and_refusal_equals_the_answer_over_the_whole_crew(
     repository: Any, tmp_path: Path, case: str
@@ -49,6 +50,7 @@ def steps(repository: Any, folder: Path, departed: int, monkeypatch: pytest.Monk
     return count[0], list(state["_meta"]["members"])
 
 
+@pytest.mark.feature("ledger-hook-member-event-projection")
 def test_twelve_thousand_departed_members_cost_the_gate_no_more_than_four_hundred(
     repository: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -59,6 +61,7 @@ def test_twelve_thousand_departed_members_cost_the_gate_no_more_than_four_hundre
     assert many <= few + 5
 
 
+@pytest.mark.feature("ledger-hook-member-event-projection")
 def test_a_member_with_nothing_unhandled_reads_no_other_member(repository: Any, tmp_path: Path) -> None:
     crew = cases.large_crew(12)
     crew[cases.ME] = cases.idle(handled_rev=1)
@@ -70,6 +73,7 @@ def test_a_member_with_nothing_unhandled_reads_no_other_member(repository: Any, 
     assert list(state["_meta"]["members"]) == [cases.ME]
 
 
+@pytest.mark.feature("ledger-hook-member-event-projection")
 def test_a_store_without_the_crew_index_still_reads_the_whole_crew(repository: Any, tmp_path: Path) -> None:
     slug, whole = cases.stored(repository, cases.large_crew(12), cases.EVENTS)
     without_index(tmp_path)
