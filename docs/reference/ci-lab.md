@@ -3268,18 +3268,17 @@ restart, so obsolete held work cannot return. Its open check runs end as `cancel
 graded count, and preserves useful cached results.
 
 Right after intake `merged_retirement.overtake` ends the mutation units a newer push to `dev` waits behind. On a busy
-lab the mutation units of one `dev` grade could hold the lane for hours. When a promotion head waits on the `dev` lane and the lane names a live
-grade of another head with no grade ref, the pending `stats` and `mutant` jobs of that grade are dropped and their
-units end `dropped`, so their checks conclude neutral. Its static and test units run to their end, so the
-push gets a verdict and only the newest push that waits is graded after it: on 27 December 2026 a grade had 690 to 1100
-units and the lab ended 6 to 10 of them a minute, 70 to 170 minutes a grade. A grade four hours old
+lab the mutation units of one `dev` grade could hold the lane for hours. When a promotion head waits on the `dev` lane
+and the lane names a live grade of another head with no grade ref, the pending `stats` and `mutant` jobs of that grade
+are dropped and their units end `dropped`, so their checks conclude neutral. Its static and test units run to their
+end, so the push gets a verdict and only the newest push that waits is graded after it: on 27 December 2026 a grade
+had 690 to 1100 units and the lab ended 6 to 10 of them a minute, 70 to 170 minutes a grade. A grade four hours old
 (`merged_retirement.LANE_HELD_MS`) no longer holds the lane: its pending units end `dropped` too, and the kept flake
-rows of a dropped test unit go with them. Pull requests keep every fourth place meanwhile. A head a gate
-run names keeps its mutation units until that age, so its whole grade holds a result for each of them
-(`named_heads.named`). What stays is
-a unit a worker runs and a unit another live grade holds, and the grade closes once those have ended. The pass prints `ended <n> pending
-mutation units of <run>: <head> waits on dev`, or `ended <n> pending units of <run>, live for 240 minutes: <head> waits
-on dev`. A release gate reads its own grade in the pull request class, which
+rows of a dropped test unit go with them. Pull requests keep every fourth place meanwhile. A head a gate run names
+keeps its mutation units until that age, so its whole grade holds a result for each of them (`named_heads.named`).
+What stays is a unit a worker runs and a unit another live grade holds, and the grade closes once those have ended.
+The pass prints `ended <n> pending mutation units of <run>: <head> waits on dev`, or `ended <n> pending units of
+<run>, live for 240 minutes: <head> waits on dev`. A release gate reads its own grade in the pull request class, which
 this never touches. Later heads lose the cached results the dropped units would have stored.
 
 A gate run names a head of `dev` for a whole grade. Its own gate grade is in the pull request class and runs no test
