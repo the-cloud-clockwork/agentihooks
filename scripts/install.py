@@ -1496,9 +1496,9 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
 
     _kept_state: dict = {}
     if getattr(args, "force", False):
-        _kept_state = {**_load_state(), skills_cache.KEY: skills_cache.outside(CLAUDE_HOME)}
+        _kept_state = {**_load_state(), **skills_cache.carried(CLAUDE_HOME)}
         _clean_state_dir()
-        _identity = {k: _kept_state[k] for k in (*_IDENTITY_STATE_KEYS, skills_cache.KEY) if _kept_state.get(k)}
+        _identity = {k: _kept_state[k] for k in (*_IDENTITY_STATE_KEYS, *skills_cache.RECORDS) if _kept_state.get(k)}
         if _identity:
             _save_state(_identity)
     bundle_path = getattr(args, "bundle", None)

@@ -193,13 +193,16 @@ def test_a_recorded_link_becomes_a_copy_and_a_broken_one_leaves(layer: Path, ski
     skills.mkdir(parents=True)
     (skills / "deploy").symlink_to(source)
     (skills / "gone").symlink_to(tmp_path / "gone")
+    dropped = _skill(layer, "dropped")
+    (skills / "dropped").symlink_to(dropped)
+    install._state_record_link(skills / "dropped", dropped, "skills")
     install._state_record_link(skills / "deploy", source, "skills")
     install._state_record_link(skills / "gone", tmp_path / "gone", "skills")
 
     assert skills_cache.verify(skills) == [skills / "gone"]
     skills_cache.sync(["deploy"], [layer], skills, "claude")
 
-    assert _text(skills / "deploy") and not (skills / "gone").is_symlink()
+    assert _text(skills / "deploy") and [path.name for path in skills.iterdir()] == ["deploy"]
     assert install._state_links() == {} and skills_cache.verify(skills) == []
 
 
@@ -302,6 +305,8 @@ def test_a_forced_reinstall_takes_the_claude_copies_and_keeps_the_record_of_the_
     _skill(layer, "deploy")
     shared = tmp_path / "shared"
     skills_cache.sync(["deploy"], [layer], shared, "codex")
+    (shared / "older").symlink_to(layer / "deploy")
+    install._state_record_link(shared / "older", layer / "deploy", "skills")
     (skills / "mine").mkdir()
     listed = reinstall_snapshot.targets(install.CLAUDE_HOME, install.AGENTIHOOKS_STATE_DIR)
     assert skills / "deploy" in listed and skills / "mine" not in listed
@@ -317,6 +322,7 @@ def test_a_forced_reinstall_takes_the_claude_copies_and_keeps_the_record_of_the_
         patched.setattr(install, "_update_bashrc_block", lambda: None)
         install.cmd_init_unified(argparse.Namespace(profile="tiny", force=True))
     assert held == [(False, True, [str(shared / "deploy")])]
+    assert list(install._state_links()) == [str(shared / "older")]
     tiny()
     assert _text(skills / "deploy") and _text(shared / "deploy")
 
