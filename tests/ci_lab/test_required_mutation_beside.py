@@ -12,20 +12,22 @@ pytestmark = pytest.mark.unit
 DEV_TIERS = (Priority.PROMOTION, Priority.BACKFILL)
 PULL_TIERS = (Priority.HOTFIX, Priority.PULL_REQUEST)
 GATES = {"lint": "static", "mutation-stats": "stats", "mutation": "mutant"}
+MUTATION_ONLY = {"mutation-stats": "stats", "mutation": "mutant"}
+SHARED = {"lint": "shared", "mutation": "shared"}
 GREEN = dict.fromkeys(GATES.values(), PASSED)
 UNFLAGGED = Flags()
 
 
-def grade(tier: Priority, outcomes: dict[str, str], flags: Flags = UNFLAGGED) -> State:
-    """A stored grade of one static unit, one statistics unit and one mutant unit with the given outcomes."""
-    frame = list(scheduler._frame_required(tier, "none"))
+def grade(tier: Priority, outcomes: dict[str, str], flags: Flags = UNFLAGGED, gates: dict[str, str] = GATES) -> State:
+    """A stored grade of one unit for each named gate, a unit two gates name held once, with the given outcomes."""
+    frame = [] if tier >= Priority.PROMOTION else [*scheduler.PULL_REQUIRED, *scheduler.PULL_MUTATION]
     state = State("run", "https://github.com/org/repo", "a" * 40, "b" * 40, int(tier), "dev", "t", "g", flags, {}, [])
     state.required = frame
     state.outputs["select"] = {"scope": "none"}
-    state.gates = {**{job: [] for job in frame}, **{gate: [kind] for gate, kind in GATES.items()}}
+    state.gates = {**{job: [] for job in frame}, **{gate: [kind] for gate, kind in gates.items()}}
     state.units = {
         kind: Slot(kind, kind, [kind], job=f"job:{kind}", outcome=outcomes.get(kind, ""), started=True)
-        for kind in GATES.values()
+        for kind in dict.fromkeys(gates.values())
     }
     return state
 
@@ -76,3 +78,62 @@ def test_the_required_check_names_the_gates_that_stand_beside_it() -> None:
     required = grade(Priority.PULL_REQUEST, {}, Flags(mutation="true"))
     assert github_gate.beside(required) == frozenset()
     assert github_gate.beside_line(required) == ""
+
+
+@pytest.mark.parametrize("tier", DEV_TIERS)
+@pytest.mark.feature("lab-required-mutation-beside")
+def test_a_dev_head_graded_by_mutation_units_alone_has_a_green_required_check_while_they_run(tier: Priority) -> None:
+    targets = scheduler._checks(grade(tier, {}, gates=MUTATION_ONLY))
+    assert targets[scheduler.REQUIRED] == ("completed", "success")
+    assert targets["mutation-stats"] == targets["mutation"] == ("in_progress", None)
+
+
+@pytest.mark.parametrize("tier", DEV_TIERS)
+@pytest.mark.feature("lab-required-mutation-beside")
+def test_a_dev_head_that_holds_no_unit_has_a_green_required_check_and_no_other(tier: Priority) -> None:
+    assert scheduler._checks(grade(tier, {}, gates={})) == {scheduler.REQUIRED: ("completed", "success")}
+
+
+@pytest.mark.parametrize("tier", PULL_TIERS)
+@pytest.mark.feature("lab-required-mutation-beside")
+def test_a_pull_request_graded_by_mutation_units_alone_waits_for_them(tier: Priority) -> None:
+    targets = scheduler._checks(grade(tier, {}, Flags(mutation="true"), MUTATION_ONLY))
+    assert targets[scheduler.REQUIRED] == ("in_progress", None)
+
+
+@pytest.mark.parametrize("gates", [GATES, MUTATION_ONLY, {}])
+@pytest.mark.parametrize("tier", DEV_TIERS)
+@pytest.mark.feature("lab-required-mutation-beside")
+def test_every_check_of_a_superseded_dev_grade_reads_cancelled(tier: Priority, gates: dict[str, str]) -> None:
+    state = grade(tier, {"static": PASSED, "stats": FAILED}, gates=gates)
+    state.superseded = True
+    targets = scheduler._checks(state)
+    assert targets.keys() == {scheduler.REQUIRED, *gates}
+    assert set(targets.values()) == {("completed", "cancelled")}
+
+
+@pytest.mark.parametrize("tier", DEV_TIERS)
+@pytest.mark.feature("lab-required-mutation-beside")
+def test_a_unit_a_mutation_gate_shares_with_a_deciding_gate_decides_the_required_check(tier: Priority) -> None:
+    running = grade(tier, {}, gates=SHARED)
+    assert github_gate.deciding(running) == ["shared"]
+    assert scheduler._checks(running)[scheduler.REQUIRED] == ("in_progress", None)
+    assert scheduler._checks(grade(tier, {"shared": FAILED}, gates=SHARED))[scheduler.REQUIRED] == (
+        "completed",
+        "failure",
+    )
+    assert scheduler._checks(grade(tier, {"shared": PASSED}, gates=SHARED))[scheduler.REQUIRED] == (
+        "completed",
+        "success",
+    )
+
+
+@pytest.mark.feature("lab-required-mutation-beside")
+def test_the_required_check_names_a_mutation_gate_that_runs_no_unit_beside_it() -> None:
+    state = grade(Priority.PROMOTION, {}, gates={"lint": "static", "mutation": "mutant"})
+    state.idle = ["mutation-stats"]
+    targets = scheduler._checks(state)
+    assert targets["mutation-stats"] == ("completed", "skipped")
+    assert targets[scheduler.REQUIRED] == ("in_progress", None)
+    assert github_gate.beside(state) == {"mutation", "mutation-stats"}
+    assert "of its own: mutation, mutation-stats." in github_gate.beside_line(state)

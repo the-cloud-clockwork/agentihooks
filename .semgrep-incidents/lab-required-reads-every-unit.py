@@ -40,3 +40,34 @@ def the_deciding_gates_conclude_the_required_check(state: Any) -> str:
 def one_gate_reads_its_own_units(state: Any, gate: str) -> tuple[str, str | None]:
     # ok: lab-required-reads-every-unit
     return _target(state, state.gates[gate])
+
+
+def the_units_themselves_hold_the_required_check(state: Any) -> tuple[str, str | None]:
+    # ruleid: lab-required-reads-every-unit
+    return _target(state, state.units)
+
+
+def the_unit_names_hold_the_required_check(state: Any) -> tuple[str, str | None]:
+    # ruleid: lab-required-reads-every-unit
+    return _target(state, list(state.units.keys()))
+
+
+def the_sorted_units_hold_the_required_check(state: Any) -> tuple[str, str | None]:
+    # ruleid: lab-required-reads-every-unit
+    return _target(state, sorted(state.units))
+
+
+def the_unpacked_units_hold_the_required_check(state: Any) -> tuple[str, str | None]:
+    # ruleid: lab-required-reads-every-unit
+    return _target(state, [*state.units])
+
+
+def each_unit_in_turn_holds_the_required_check(state: Any) -> tuple[str, str | None]:
+    # ruleid: lab-required-reads-every-unit
+    return _target(state, [ref for ref in state.units])
+
+
+def every_gate_read_ahead_decides_the_required_check(state: Any) -> str:
+    needs = _needs(state)
+    # ruleid: lab-required-reads-every-unit
+    return github_gate.concluded(needs, EVENTS[state.tier], state.flags, fold)
