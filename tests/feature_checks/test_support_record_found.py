@@ -4,9 +4,10 @@ from scripts.feature_checks import support_record_found
 from scripts.swarm import fresh_proof, tests_only_proof
 from tests.feature_checks.test_landed_fix_checks import changed
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("support-record-found")]
+pytestmark = pytest.mark.unit
 
 
+@pytest.mark.feature("support-record-found")
 @pytest.mark.parametrize(
     ("old", "new"),
     [("created=*..", "created=.."), ('run["updated_at"] > before', "False")],
