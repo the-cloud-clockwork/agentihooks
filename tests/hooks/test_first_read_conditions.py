@@ -287,7 +287,7 @@ def test_a_variable_line_brief_that_fits_the_budget_takes_one_saved_read(monkeyp
         "Learned notes:",
         "none",
     ]
-    text = "\n".join(lines) + "\n"
+    text = "\n".join(lines)
     monkeypatch.setattr(first_read, "_codex_output_tokens", lambda: 10000)
     saved = _codex_brief(monkeypatch, text=text)
     budget = 10000 * first_read.CODEX_BYTES_PER_TOKEN * 3 // 4
@@ -297,7 +297,7 @@ def test_a_variable_line_brief_that_fits_the_budget_takes_one_saved_read(monkeyp
     assert not first_read.marker_path("one").exists()
     command = f"sed -n '1,{size}p' {saved}"
     assert _decide("Bash", {"command": command}).allowed
-    _shell(command, text)
+    _shell(command, text + "\n")
     assert first_read.marker_path("one").read_text() == "1"
 
 
