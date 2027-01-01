@@ -14,6 +14,7 @@ import pytest
 from hooks.context import tool_matcher
 from hooks.doctrine import budget, index
 from hooks.doctrine.schema import Doctrine, FrontDoor, KernelEntry, parse
+from tests.doctrine.master_world import named
 
 
 def _compile() -> Callable[..., Any]:
@@ -126,16 +127,17 @@ def test_index_covers_all_deferred_ids_with_when_and_uri(tmp_path: Path) -> None
     doctrine = _doctrine(tmp_path)
     assert result.index == index.build([*doctrine.sections.values(), *doctrine.rules.values()])
     rows = result.index.splitlines()
-    for identifier, title, when in (
-        ("ci.2", "Deployment", "role engineer"),
-        ("ci.3", "Cluster", "bash.kubectl"),
-        ("ci.4", "Reference", "on request"),
-        ("python", "python", "bash.python"),
+    for document, title, name, when, uri in (
+        ("ci", "ci", "2", "told below", "doctrine://ci/…"),
+        ("ci", "ci", "3", "before its tool or file", "doctrine://ci/…"),
+        ("ci", "ci", "4", "on request", "doctrine://ci/…"),
+        ("python", "python", "", "before its tool or file", "doctrine://python"),
     ):
-        row = next(row for row in rows if row.startswith(f"{identifier} — "))
+        row = next(row for row in rows if row.startswith(f"{document} — "))
         assert f" — {title} — " in row
-        assert when in row
-        assert row.endswith(f"→ doctrine://{identifier}")
+        assert (f"{when}: {name}" if name else when) in row
+        assert row.endswith(f"→ {uri}")
+        assert named(result.index)[uri.replace("…", name)] == when
     assert "MANIFESTO BODY" not in result.index
 
 
@@ -238,8 +240,8 @@ def test_role_files_and_unicode_budget_are_preserved(tmp_path: Path) -> None:
 def test_role_selection_keeps_only_applicable_digests(tmp_path: Path) -> None:
     result = _compile()(_doctrine(tmp_path), [("master", "Master source")], "claude")
     assert "Deploy through CI." not in result.role
-    assert "ci.2 — " not in result.index
-    assert "ci.4 — " in result.index
+    assert "doctrine://ci/2" not in named(result.index)
+    assert "doctrine://ci/4" in named(result.index)
 
 
 @pytest.mark.feature("doctrine-compiler-core")
@@ -334,7 +336,10 @@ def test_real_package_doctrine_contract(harness: str) -> None:
     assert budget.measure("kernel", compiled.kernel) is None
     assert budget.measure("role", compiled.role) is None
     assert len(compiled.index) <= 2500
-    assert all(f"{identifier} —" in compiled.index for identifier in doctrine.sections)
+    addresses = named(compiled.index)
+    for section in doctrine.sections.values():
+        document, name = index.split(section, doctrine.documents)
+        assert f"doctrine://{document}/{name}" in addresses
     assert "<!-- manifesto:" not in compiled.kernel
     for trigger in compiled.triggers.values():
         assert all(tool_matcher.parse(token) for token in trigger.tools)

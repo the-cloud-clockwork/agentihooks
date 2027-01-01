@@ -1,0 +1,895 @@
+[
+ {
+  "layer": "package",
+  "documents": {
+   "ci": {
+    "title": "CI Manifesto",
+    "path": "manifestos/CI-MANIFESTO.md"
+   },
+   "dev": {
+    "title": "Development Manifesto",
+    "path": "manifestos/DEVELOPMENT-MANIFESTO.md"
+   },
+   "delivery": {
+    "title": "Delivery Requirements",
+    "path": "manifestos/DELIVERY-REQUIREMENTS-MANIFESTO.md"
+   },
+   "fastmcp": {
+    "title": "FastMCP Manifesto",
+    "path": "manifestos/FASTMCP-MANIFESTO.md"
+   }
+  },
+  "sections": {
+   "skill/fastmcp-build": {},
+   "skill/handoff": {},
+   "skill/swarm-ledger": {},
+   "rule/delivery-tiers": {},
+   "fastmcp.0": {
+    "document": "fastmcp",
+    "title": "Scope and protocol eras",
+    "level": "trigger",
+    "triggers": {
+     "paths": [
+      "**/hooks/mcp/**",
+      "**/mcp/**/*.py"
+     ],
+     "tools": [
+      "bash.fastmcp"
+     ],
+     "content": [
+      "^(from|import) fastmcp",
+      "^from mcp\\.server"
+     ]
+    }
+   },
+   "fastmcp.1": {
+    "document": "fastmcp",
+    "title": "Composition root",
+    "level": "request"
+   },
+   "fastmcp.2": {
+    "document": "fastmcp",
+    "title": "Components",
+    "level": "request"
+   },
+   "fastmcp.3": {
+    "document": "fastmcp",
+    "title": "Providers and transforms",
+    "level": "request"
+   },
+   "fastmcp.4": {
+    "document": "fastmcp",
+    "title": "Identity",
+    "level": "request"
+   },
+   "fastmcp.5": {
+    "document": "fastmcp",
+    "title": "Visibility by tag and the version policy",
+    "level": "request"
+   },
+   "fastmcp.7": {
+    "document": "fastmcp",
+    "title": "Notifications and reload",
+    "level": "request"
+   },
+   "fastmcp.8": {
+    "document": "fastmcp",
+    "title": "Elicitation guard pattern and the Elicitation hook",
+    "level": "request"
+   },
+   "fastmcp.9": {
+    "document": "fastmcp",
+    "title": "Sampling",
+    "level": "request"
+   },
+   "fastmcp.10": {
+    "document": "fastmcp",
+    "title": "Middleware, logging, progress, pagination, caching and error masking",
+    "level": "request"
+   },
+   "fastmcp.11": {
+    "document": "fastmcp",
+    "title": "Lazy discovery front and the topology decision rule",
+    "level": "request"
+   },
+   "fastmcp.12": {
+    "document": "fastmcp",
+    "title": "Testing",
+    "level": "request"
+   },
+   "fastmcp.13": {
+    "document": "fastmcp",
+    "title": "Connectors",
+    "level": "request"
+   },
+   "fastmcp.14": {
+    "document": "fastmcp",
+    "title": "External references",
+    "level": "request"
+   },
+   "fastmcp.15": {
+    "document": "fastmcp",
+    "title": "Enforcement mapping",
+    "level": "request"
+   }
+  },
+  "rules": {
+   "rule.worktrees": {
+    "path": "rules/worktrees.md",
+    "level": "trigger",
+    "triggers": {
+     "tools": [
+      "bash.git"
+     ]
+    }
+   },
+   "rule.code-intelligence": {
+    "path": "rules/code-intelligence.md",
+    "level": "trigger",
+    "triggers": {
+     "tools": [
+      "mcp__serena"
+     ]
+    }
+   },
+   "rule.toolbelt.respect-injected-context": {
+    "heading": "Respect injected context",
+    "path": "rules/agentihooks-toolbelt.md",
+    "level": "always"
+   },
+   "rule.toolbelt.use-agentihooks": {
+    "heading": "Use agentihooks",
+    "path": "rules/agentihooks-toolbelt.md",
+    "level": "always"
+   },
+   "rule.toolbelt.cause": {
+    "heading": "Proven cause before a fix",
+    "path": "rules/agentihooks-toolbelt.md",
+    "level": "request"
+   },
+   "rule.toolbelt.knowledge": {
+    "heading": "Durable knowledge",
+    "path": "rules/agentihooks-toolbelt.md",
+    "level": "request"
+   },
+   "rule.toolbelt.quota": {
+    "heading": "Quota and launch",
+    "path": "rules/agentihooks-toolbelt.md",
+    "level": "request"
+   },
+   "rule.toolbelt.session": {
+    "heading": "Session and configuration",
+    "path": "rules/agentihooks-toolbelt.md",
+    "level": "request"
+   },
+   "rule.toolbelt.swarm": {
+    "heading": "Swarm, small ledger or nothing",
+    "path": "rules/agentihooks-toolbelt.md",
+    "level": "request"
+   }
+  }
+ },
+ {
+  "layer": "bundle",
+  "documents": {
+   "shared": {
+    "title": "Shared directives",
+    "path": ".claude/CLAUDE.md"
+   }
+  },
+  "sections": {
+   "shared/response-persona-baseline-communication-style-critical": {
+    "level": "always"
+   },
+   "shared/precedence": {
+    "level": "always"
+   },
+   "shared/code-is-the-source-of-truth-hard-floor": {
+    "level": "always"
+   },
+   "shared/retry-circuit-breaker-critical": {},
+   "shared/dependency-policy-critical": {},
+   "shared/security": {
+    "level": "always"
+   },
+   "shared/iconography-protocol": {},
+   "shared/process-watching-hard-rule": {},
+   "shared/worktree-protocol-hard-rule": {},
+   "shared/working-files-never-tmp-hard-rule": {},
+   "shared/filesystem-search-scope-hard-rule": {},
+   "shared/execute-mode-output-hard-rule": {},
+   "shared/skills-critical": {},
+   "rule/agent-class": {},
+   "rule/code-intelligence": {
+    "triggers": [
+     "mcp__serena"
+    ]
+   },
+   "rule/completion-ownership": {},
+   "rule/credential-files": {},
+   "rule/disk-hygiene": {},
+   "rule/doctor": {},
+   "rule/durability": {},
+   "rule/git-workflow": {},
+   "rule/handoffs": {},
+   "rule/no-screen-prompts": {},
+   "rule/operator-behavior": {},
+   "rule/operator-code-review": {},
+   "rule/operator-protections": {},
+   "rule/operator-rules": {},
+   "rule/python-files": {},
+   "rule/shell-scripts": {},
+   "rule/vision-validation": {},
+   "rule/worktrees": {},
+   "ANTON-CORE-CI-MANIFESTO#preamble": {},
+   "ANTON-CORE-CI-MANIFESTO#2.1": {},
+   "ANTON-CORE-CI-MANIFESTO#2.2": {
+    "triggers": [
+     "bash.argocd+bash.argocd_app.sh"
+    ]
+   },
+   "ANTON-CORE-CI-MANIFESTO#3": {},
+   "ANTON-CORE-CI-MANIFESTO#4": {},
+   "ANTON-CORE-CI-MANIFESTO#8": {},
+   "ANTON-CORE-CI-MANIFESTO#12": {},
+   "ANTON-DEVELOPMENT-ADDENDUM#preamble": {},
+   "ANTON-DEVELOPMENT-ADDENDUM#8": {},
+   "ANTON-DEVELOPMENT-ADDENDUM#9": {},
+   "ANTON-PLATFORM-SETUP#preamble": {},
+   "ANTON-PLATFORM-SETUP#8": {},
+   "ANTON-PLATFORM-SETUP#8.1": {},
+   "ANTON-PLATFORM-SETUP#8.2": {},
+   "ANTON-PLATFORM-SETUP#8.3": {},
+   "ANTON-PLATFORM-SETUP#8.4": {},
+   "ANTON-PLATFORM-SETUP#8.5": {},
+   "ANTON-PLATFORM-SETUP#8.6": {},
+   "ANTON-PLATFORM-SETUP#8.7": {},
+   "ANTON-PLATFORM-SETUP#8.8": {},
+   "ANTON-PLATFORM-SETUP#9": {},
+   "ci.2": {
+    "document": "ci",
+    "title": "Code-Only Changes — Live Patching Forbidden (HARD FLOOR)",
+    "level": "trigger",
+    "roles": [
+     "cicd",
+     "dispatcher",
+     "documentation",
+     "engineer",
+     "expert",
+     "master",
+     "planner",
+     "qa",
+     "reviewer"
+    ],
+    "triggers": {
+     "tools": [
+      "bash.kubectl",
+      "bash.helm",
+      "bash.argocd",
+      "bash.ssh",
+      "bash.scp",
+      "bash.docker"
+     ]
+    }
+   },
+   "ci.2.1": {
+    "document": "ci",
+    "title": "The Troubleshooting Fast Lane (HARD RULE)",
+    "level": "request"
+   },
+   "ci.3": {
+    "document": "ci",
+    "title": "Branch Model — the Integration Branch Integrates, the Release Branch Releases",
+    "level": "role",
+    "roles": [
+     "cicd",
+     "dispatcher",
+     "documentation",
+     "engineer",
+     "expert",
+     "master",
+     "planner",
+     "qa",
+     "reviewer"
+    ]
+   },
+   "ci.3.1": {
+    "document": "ci",
+    "title": "Worktree Doctrine — Every Development Cycle, Every Repo (HARD RULE)",
+    "level": "trigger",
+    "triggers": {
+     "tools": [
+      "bash.git"
+     ]
+    }
+   },
+   "ci.4": {
+    "document": "ci",
+    "title": "PR Discipline",
+    "level": "role",
+    "roles": [
+     "cicd",
+     "dispatcher",
+     "documentation",
+     "engineer",
+     "expert",
+     "master",
+     "planner",
+     "qa",
+     "reviewer"
+    ]
+   },
+   "ci.4.1": {
+    "document": "ci",
+    "title": "Release dance (package repositories)",
+    "level": "trigger",
+    "triggers": {
+     "tools": [
+      "bash.gh"
+     ]
+    }
+   },
+   "ci.5": {
+    "document": "ci",
+    "title": "Non-Negotiables (HARD FLOOR — no signal unlocks)",
+    "level": "role",
+    "roles": [
+     "cicd",
+     "dispatcher",
+     "documentation",
+     "engineer",
+     "expert",
+     "master",
+     "planner",
+     "qa",
+     "reviewer"
+    ]
+   },
+   "ci.7.5": {
+    "document": "ci",
+    "title": "Image Tag Contract — Integration → `:dev`, Release → `<version>` + `:release`",
+    "level": "request"
+   },
+   "ci.8": {
+    "document": "ci",
+    "title": "Signal Vocabulary",
+    "level": "request"
+   },
+   "ci.12": {
+    "document": "ci",
+    "title": "Execute-End-to-End — and What Done Means",
+    "level": "request"
+   },
+   "ci.12.1": {
+    "document": "ci",
+    "title": "Done Means Verified",
+    "level": "request"
+   },
+   "dev.0": {
+    "document": "dev",
+    "title": "Deterministic First — A Small Room for AI (HARD RULE)",
+    "level": "trigger",
+    "triggers": {
+     "tools": [
+      "edit+write"
+     ]
+    }
+   },
+   "dev.1": {
+    "document": "dev",
+    "title": "Design — Single Responsibility First",
+    "level": "request"
+   },
+   "dev.2": {
+    "document": "dev",
+    "title": "Size Limits (HARD RULE)",
+    "level": "trigger",
+    "triggers": {
+     "tools": [
+      "edit+write"
+     ]
+    }
+   },
+   "dev.3": {
+    "document": "dev",
+    "title": "Comments and Types (HARD RULE)",
+    "level": "request"
+   },
+   "dev.4": {
+    "document": "dev",
+    "title": "The Cycle — How a Change Is Made",
+    "level": "request"
+   },
+   "dev.4.1": {
+    "document": "dev",
+    "title": "Where the work happens",
+    "level": "request",
+    "roles": [
+     "master",
+     "engineer"
+    ]
+   },
+   "dev.4.2": {
+    "document": "dev",
+    "title": "Code changes",
+    "level": "role",
+    "roles": [
+     "engineer",
+     "expert",
+     "master",
+     "planner",
+     "qa",
+     "reviewer"
+    ]
+   },
+   "dev.4.3": {
+    "document": "dev",
+    "title": "Which path a change takes",
+    "level": "request"
+   },
+   "dev.4.4": {
+    "document": "dev",
+    "title": "Review — Readers Critique, Authors Fix",
+    "level": "role",
+    "roles": [
+     "engineer",
+     "expert",
+     "master",
+     "planner",
+     "qa",
+     "reviewer"
+    ]
+   },
+   "dev.4.5": {
+    "document": "dev",
+    "title": "Operational, Troubleshooting, Tuning and Research Work",
+    "level": "request"
+   },
+   "dev.5": {
+    "document": "dev",
+    "title": "Changing Structure Safely — Refactors",
+    "level": "request"
+   },
+   "dev.6": {
+    "document": "dev",
+    "title": "Gates",
+    "level": "request"
+   },
+   "dev.6.1": {
+    "document": "dev",
+    "title": "The gates",
+    "level": "role",
+    "roles": [
+     "engineer",
+     "expert",
+     "master",
+     "planner",
+     "qa",
+     "reviewer"
+    ]
+   },
+   "dev.6.2": {
+    "document": "dev",
+    "title": "What makes a gate",
+    "level": "request"
+   },
+   "dev.6.3": {
+    "document": "dev",
+    "title": "Size and complexity by language",
+    "level": "request"
+   },
+   "dev.7": {
+    "document": "dev",
+    "title": "Code Intelligence",
+    "level": "request"
+   },
+   "dev.8": {
+    "document": "dev",
+    "title": "Enforcement Mapping",
+    "level": "request"
+   },
+   "dev.9": {
+    "document": "dev",
+    "title": "Coordination Failures",
+    "level": "request"
+   },
+   "delivery.0": {
+    "document": "delivery",
+    "title": "How to Use This Document",
+    "level": "request"
+   },
+   "delivery.1": {
+    "document": "delivery",
+    "title": "Rules of the Gates (all levels)",
+    "level": "request"
+   },
+   "delivery.1.1": {
+    "document": "delivery",
+    "title": "Merge rules",
+    "level": "request"
+   },
+   "delivery.1.2": {
+    "document": "delivery",
+    "title": "Integrity rules",
+    "level": "request"
+   },
+   "delivery.1.3": {
+    "document": "delivery",
+    "title": "What makes a gate",
+    "level": "request"
+   },
+   "delivery.2": {
+    "document": "delivery",
+    "title": "Control Catalog",
+    "level": "request"
+   },
+   "delivery.2.1": {
+    "document": "delivery",
+    "title": "Governance (G)",
+    "level": "request"
+   },
+   "delivery.2.2": {
+    "document": "delivery",
+    "title": "Build and test (T)",
+    "level": "request"
+   },
+   "delivery.2.3": {
+    "document": "delivery",
+    "title": "Static analysis (S)",
+    "level": "request"
+   },
+   "delivery.2.4": {
+    "document": "delivery",
+    "title": "Meta-gates (M)",
+    "level": "request"
+   },
+   "delivery.2.5": {
+    "document": "delivery",
+    "title": "Delivery (D)",
+    "level": "request"
+   },
+   "delivery.2.6": {
+    "document": "delivery",
+    "title": "Observability (O)",
+    "level": "request"
+   },
+   "delivery.3": {
+    "document": "delivery",
+    "title": "Levels",
+    "level": "request"
+   },
+   "delivery.4": {
+    "document": "delivery",
+    "title": "Thresholds by Level",
+    "level": "request"
+   },
+   "delivery.5": {
+    "document": "delivery",
+    "title": "Process Requirements",
+    "level": "request"
+   },
+   "delivery.5.1": {
+    "document": "delivery",
+    "title": "All levels",
+    "level": "request"
+   },
+   "delivery.5.2": {
+    "document": "delivery",
+    "title": "Level 2 and above",
+    "level": "request"
+   },
+   "delivery.5.3": {
+    "document": "delivery",
+    "title": "Level 3 and above",
+    "level": "request"
+   },
+   "delivery.6": {
+    "document": "delivery",
+    "title": "Evidence and Certification",
+    "level": "request"
+   },
+   "delivery.7": {
+    "document": "delivery",
+    "title": "Repo Declaration — `delivery.yaml`",
+    "level": "request"
+   }
+  },
+  "rules": {
+   "rule.agent-class": {
+    "path": ".claude/rules/agent-class.md",
+    "level": "request"
+   },
+   "rule.code-intelligence": {
+    "path": ".claude/rules/code-intelligence.md",
+    "level": "trigger",
+    "triggers": {
+     "tools": [
+      "mcp__serena"
+     ]
+    }
+   },
+   "rule.completion-ownership": {
+    "path": ".claude/rules/completion-ownership.md",
+    "level": "always"
+   },
+   "rule.credential-files": {
+    "path": ".claude/rules/credential-files.md",
+    "level": "always"
+   },
+   "rule.disk-hygiene": {
+    "path": ".claude/rules/disk-hygiene.md",
+    "level": "request"
+   },
+   "rule.doctor": {
+    "path": ".claude/rules/doctor.md",
+    "level": "request"
+   },
+   "rule.durability": {
+    "path": ".claude/rules/durability.md",
+    "level": "trigger",
+    "roles": [
+     "master"
+    ],
+    "triggers": {
+     "tools": [
+      "mcp__agentibrain"
+     ],
+     "content": [
+      "(?i)handoff|brain_ingest|operator/"
+     ]
+    }
+   },
+   "rule.git-workflow": {
+    "path": ".claude/rules/git-workflow.md",
+    "level": "trigger",
+    "roles": [
+     "cicd",
+     "dispatcher",
+     "documentation",
+     "engineer",
+     "expert",
+     "master",
+     "planner",
+     "qa",
+     "reviewer"
+    ],
+    "triggers": {
+     "paths": [
+      "**/*"
+     ],
+     "tools": [
+      "bash.git"
+     ]
+    }
+   },
+   "rule.handoffs": {
+    "path": ".claude/rules/handoffs.md",
+    "level": "trigger",
+    "roles": [],
+    "triggers": {
+     "tools": [
+      "bash.agentihooks"
+     ],
+     "content": [
+      "(?i)handoff"
+     ]
+    }
+   },
+   "rule.no-screen-prompts": {
+    "path": ".claude/rules/no-screen-prompts.md",
+    "level": "always"
+   },
+   "rule.operator-behavior": {
+    "path": ".claude/rules/operator-behavior.md",
+    "level": "always"
+   },
+   "rule.operator-code-review": {
+    "path": ".claude/rules/operator-code-review.md",
+    "level": "request"
+   },
+   "rule.operator-protections": {
+    "path": ".claude/rules/operator-protections.md",
+    "level": "always"
+   },
+   "rule.operator-rules": {
+    "path": ".claude/rules/operator-rules.md",
+    "level": "trigger",
+    "roles": [],
+    "triggers": {
+     "paths": [
+      "operator-rules.json"
+     ]
+    }
+   },
+   "rule.python-files": {
+    "path": ".claude/rules/python-files.md",
+    "level": "trigger",
+    "roles": [],
+    "triggers": {
+     "paths": [
+      "**/*.py"
+     ]
+    }
+   },
+   "rule.shell-scripts": {
+    "path": ".claude/rules/shell-scripts.md",
+    "level": "trigger",
+    "roles": [],
+    "triggers": {
+     "paths": [
+      "**/*.sh"
+     ]
+    }
+   },
+   "rule.vision-validation": {
+    "path": ".claude/rules/vision-validation.md",
+    "level": "request"
+   },
+   "rule.worktrees": {
+    "path": ".claude/rules/worktrees.md",
+    "level": "trigger",
+    "roles": [
+     "master",
+     "planner",
+     "dispatcher",
+     "qa",
+     "expert",
+     "reviewer"
+    ],
+    "triggers": {
+     "tools": [
+      "bash.git"
+     ]
+    }
+   }
+  },
+  "kernel": [
+   "shared/response-persona-baseline-communication-style-critical",
+   "shared/precedence",
+   "shared/code-is-the-source-of-truth-hard-floor",
+   "shared/retry-circuit-breaker-critical",
+   "shared/dependency-policy-critical",
+   "shared/security",
+   "shared/iconography-protocol",
+   "shared/process-watching-hard-rule",
+   "shared/worktree-protocol-hard-rule",
+   "shared/working-files-never-tmp-hard-rule",
+   "shared/filesystem-search-scope-hard-rule",
+   "shared/execute-mode-output-hard-rule",
+   "shared/skills-critical"
+  ],
+  "globs": {
+   "agent-class": [
+    "**/profile.yml",
+    "**/command.yml"
+   ],
+   "git-workflow": [
+    "**/*"
+   ],
+   "operator-rules": [
+    "operator-rules.json"
+   ],
+   "python-files": [
+    "**/*.py"
+   ],
+   "shell-scripts": [
+    "**/*.sh"
+   ]
+  }
+ },
+ {
+  "layer": "anton-base",
+  "sections": {
+   "profile/anton-base/preamble": {},
+   "profile/anton-base/fleet-topology": {},
+   "profile/anton-base/delegation-full-autonomy-on-dev": {},
+   "profile/anton-base/response-style-hard-rule": {},
+   "rule/anton-ops": {
+    "triggers": [
+     "bash.kubectl"
+    ]
+   },
+   "rule/playwright": {
+    "triggers": [
+     "mcp__playwright-ext-nestorcolt-gmail+mcp__playwright-ext-nestorcolt-tcc+mcp__playwright-ext-tcc-gmail+mcp__playwright-cmd"
+    ]
+   }
+  },
+  "rules": {
+   "rule.anton-ops": {
+    "path": ".claude/rules/anton-ops.md",
+    "level": "role",
+    "roles": [
+     "anton"
+    ],
+    "triggers": {
+     "tools": [
+      "bash.kubectl"
+     ]
+    }
+   },
+   "rule/playwright": {
+    "path": ".claude/rules/playwright.md",
+    "level": "trigger",
+    "triggers": {
+     "tools": [
+      "mcp__playwright-ext-nestorcolt-gmail+mcp__playwright-ext-nestorcolt-tcc+mcp__playwright-ext-tcc-gmail+mcp__playwright-cmd"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "layer": "package:master",
+  "documents": {
+   "role.master": {
+    "title": "Master reference",
+    "path": "role-sections.md",
+    "roles": [
+     "master"
+    ]
+   }
+  },
+  "sections": {
+   "rule/golden-rules": {
+    "path": ".claude/rules/golden-rules.md",
+    "level": "request",
+    "roles": [
+     "master"
+    ]
+   },
+   "role.master.1": {
+    "document": "role.master",
+    "title": "Coordination",
+    "level": "request",
+    "roles": [
+     "master"
+    ]
+   },
+   "role.master.2": {
+    "document": "role.master",
+    "title": "Planning",
+    "level": "request",
+    "roles": [
+     "master"
+    ]
+   },
+   "role.master.3": {
+    "document": "role.master",
+    "title": "Hives",
+    "level": "request",
+    "roles": [
+     "master"
+    ]
+   }
+  }
+ },
+ {
+  "layer": "master",
+  "sections": {
+   "profile/master/preamble": {},
+   "rule/quota-capacity": {},
+   "rule/troubleshooting-mode": {}
+  }
+ },
+ {
+  "layer": "brain",
+  "sections": {
+   "profile/brain/preamble": {},
+   "rule/brain-required-usage": {},
+   "rule/brain-tools": {
+    "triggers": [
+     "mcp__agentibrain"
+    ]
+   },
+   "rule/brain-markers": {},
+   "rule/brain-session-context": {}
+  }
+ },
+ {
+  "layer": "swarm-brain",
+  "sections": {
+   "profile/swarm-brain/preamble": {}
+  }
+ }
+]

@@ -4,7 +4,7 @@ The lifecycle sweep calls `sweep_owned` under its existing lock and shares its p
 
 `record_process` stores independent boot, process and kernel start identities for the launched process and its owner. Missing identity is retained as an uncertain observation. An unknown owner, changed boot or process identity, protected service, live agent or uncertain descendant prevents a signal. Registration never adopts an older process by name.
 
-Server cleanup requires both kernel connection evidence and a fresh server-owned client count. A missing publisher, unreadable descriptor, unknown socket or stale zero count preserves the server. A positive client count protects it until the server updates that count.
+Server cleanup requires both kernel connection evidence and a fresh server-owned client count. The age of a count is taken when it is read, and ten seconds is the most. A missing publisher, unreadable descriptor, unknown socket or stale zero count preserves the server. A positive client count protects it until the server updates that count.
 
 ### Processes that cannot be read
 

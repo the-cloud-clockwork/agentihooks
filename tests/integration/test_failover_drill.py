@@ -1237,7 +1237,14 @@ def test_an_interruption_with_the_wrong_exit_is_refused(docker: Docker, tmp_path
 @pytest.fixture
 def stages(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
     seen: list[tuple[Any, ...]] = []
-    for stage in ("install_cleanup", "start_services", "suite", "cleanup_resources", "cleanup_proof"):
+    for stage in (
+        "install_cleanup",
+        "start_services",
+        "suite",
+        "automation_proof",
+        "cleanup_resources",
+        "cleanup_proof",
+    ):
         monkeypatch.setattr(drill, stage, lambda *args, stage=stage: seen.append((stage, *args)))
     monkeypatch.setenv("SWARM_SMOKE_IMAGE", "image")
     monkeypatch.delenv("FAILOVER_DRILL_NAME", raising=False)
@@ -1259,6 +1266,7 @@ def test_the_command_runs_the_drill_then_its_interruption_proof(
         ("install_cleanup", name),
         ("start_services", name, "image", output),
         ("suite", name, "image", output),
+        ("automation_proof", name, "image", output),
         ("cleanup_resources", name),
         ("cleanup_proof", "image", output),
     ]

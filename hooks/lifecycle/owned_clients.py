@@ -156,7 +156,7 @@ def clients(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> b
             return None
         if report["count"]:
             return True
-        age = snap.now - report["observed_at"]
+        age = time.time() - report["observed_at"]
         return False if 0 <= age <= 10 else None
     except (OSError, ValueError, KeyError, TypeError):
         return None

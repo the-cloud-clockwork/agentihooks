@@ -1,0 +1,12 @@
+{
+  "id": "owned-client-report-newer-than-snapshot",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-sweep-newer-client-report",
+  "behaviour": "The age of a server's client report counts from the moment the sweep reads it. A zero report of at most ten seconds is fresh although it is newer than the sweep's snapshot, so an ownerless server is ended after its grace. An older report, one from the future and one of another process stay uncertain, and a count above zero is a client.",
+  "seam": "hooks.lifecycle.owned_clients.clients over a written client report, read by hooks.lifecycle.owned.sweep_owned",
+  "tests": [
+    "tests/lifecycle/test_owned.py::test_the_age_of_a_client_report_is_taken_when_it_is_read",
+    "tests/lifecycle/test_owned.py::test_a_report_of_another_process_stays_uncertain",
+    "tests/lifecycle/test_owned.py::test_an_ownerless_server_is_ended_although_its_report_is_newer_than_the_snapshot"
+  ]
+}

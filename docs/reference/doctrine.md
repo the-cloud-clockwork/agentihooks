@@ -35,3 +35,26 @@ BLOCKED: digest would be 401 chars > limit 400; see docs/reference/doctrine.md#b
 - An error inside the guard is logged and the write goes through.
 
 To get past a refusal, say it shorter or move the rest into a document read on demand.
+
+## The index
+
+The start text of a compiled home names every section in one row for each document, in at most 2,500 characters:
+
+```text
+ci — CI Manifesto — before its tool or file: 2 3.1 4.1; on request: 2.1 7.5 8; told below: 3 4 5 → doctrine://ci/…
+```
+
+A name takes the place of the `…`, so section 3.1 is `doctrine://ci/3.1`, and `doctrine_read` answers it. The label says
+when a section is told: `before its tool or file`, `on request`, `told below` in the role text or `told above` in the
+kernel. A document that stands alone has its whole address and no names. The title of a section and its exact tools,
+paths and content patterns stand in the `doctrine://index` resource and in the answers of `doctrine_lookup`.
+
+- A rule a layer writes as `rule/x` and as `rule.x` is one rule, `rule/x`. The level, tools, paths and roles come from the
+  entry under `rules`, and both spellings can be read.
+- Sections of a manifesto the profile excludes are not named.
+
+## Kernel entries from a file
+
+An entry under `kernel` holds its `text`, or names a `path` and a `heading` and takes that part of the file word for word.
+With a `path` alone it takes the whole file. A manifesto is refused here, since its text stays on demand. An `always`
+section with the id of a kernel entry does not print its digest again.

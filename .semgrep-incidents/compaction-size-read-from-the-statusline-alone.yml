@@ -1,0 +1,21 @@
+rules:
+  - id: compaction-size-read-from-the-statusline-alone
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Only the Claude Code statusline writes what context_usage.used_tokens reads, so in Codex it answers None.
+      Until 31 December 2026 the compaction handoff read the size of a session there alone: a Codex session was
+      never asked to write its Markdown before its compaction and its rows held no size. Read the size and the
+      limit of a session with size() of the pair module, which reads the Codex session record too.
+    paths:
+      include:
+        - /hooks/context/compaction_handoff.py
+        - /hooks/context/compaction_gate.py
+        - compaction-size-read-from-the-statusline-alone.py
+    patterns:
+      - pattern-either:
+          - pattern: context_usage.used_tokens(...)
+          - pattern: used_tokens(...)
+      - pattern-not-inside: |
+          def size(...):
+              ...

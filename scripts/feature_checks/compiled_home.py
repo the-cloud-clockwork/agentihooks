@@ -20,7 +20,7 @@ START_LIMIT = 16_000
 KERNEL = "Synthetic compiler kernel."
 ROLE = "Synthetic compiler role."
 BODY = "Synthetic manifesto body."
-INDEX = "probe.3 — Trigger proof — bash.python → doctrine://probe.3"
+INDEX = "probe — probe — before its tool or file: 3; told below: 2 → doctrine://probe/…"
 
 
 def rendered(place: Path, on: bool) -> Path:

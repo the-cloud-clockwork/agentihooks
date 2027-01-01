@@ -688,7 +688,7 @@ python -m tests.queue_shards combine --from-output queue-plan.txt --root . --inp
 | Setting | Value | Where it comes from |
 |---|---|---|
 | `MAX_SHARDS` | 40 | The 48 `maxRunners` of the antoncore `anton-oss-queue` scale set, less `split`, `test-count` and `collect`, the other merge group jobs on that pool, with five runners spare for an overlapping group's planning jobs |
-| `STEP_SECONDS` | 720 | The `timeout-minutes` of the `unit` job's `Run tests` step, 20 minutes, read from `.github/workflows/test.yml` at import, less `SLOW_NODE_SECONDS`, 480 s that no plan may use and that stay free for a slow node; see [Step timeout limits](#step-timeout-limits) |
+| `STEP_SECONDS` | 720 | The `timeout-minutes` of the `unit` job's `Run tests` step, 30 minutes, read from `.github/workflows/test.yml` at import, less `SLOW_NODE_SECONDS`, 1080 s that no plan may use and that stay free for a slow node; see [Step timeout limits](#step-timeout-limits) |
 | `TARGET_SECONDS` | 195 | The slowest shard the planner sizes for: 15 s under the 210 s acceptance, because merge group runs [40119907157](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/40119907157) and [40119162144](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/40119162144) after pull request [6707](https://github.com/the-cloud-clockwork/agentihooks/pull/6707) predicted 240 s and 264 s against a slowest `Run tests` step of 239 s and 242 s |
 | Half step timeout | 360 s | The most a plan may predict before `combine` refuses it; also the sizing target when lower than `TARGET_SECONDS` |
 | `SLOWDOWN` | 1.85 | The one margin: factor applied to the predicted slowest shard from median durations, calibrated so the prediction lands within 15 % of the slowest `Run tests` step of ten recorded merge groups |
@@ -866,10 +866,10 @@ The queue shard planner and the shard budget grade shards against the time their
 
 | Reader | Job | Step | Timeout today | Limit it sets |
 |---|---|---|---|---|
-| `tests.queue_shards` (`STEP_SECONDS`) | `unit` | `Run tests` | 20 minutes | 1200 s, of which the planner leaves 480 s free (`SLOW_NODE_SECONDS`) and plans with 720 s; it grows shards toward `TARGET_SECONDS`, 195 s, and a queue plan must predict its slowest shard under half of it, 360 s |
-| `tests.shard_budget`, a unit shard | `unit` | `Run tests` | 20 minutes | 1200 s of elapsed test step time |
+| `tests.queue_shards` (`STEP_SECONDS`) | `unit` | `Run tests` | 30 minutes | 1800 s, of which the planner leaves 1080 s free (`SLOW_NODE_SECONDS`) and plans with 720 s; it grows shards toward `TARGET_SECONDS`, 195 s, and a queue plan must predict its slowest shard under half of it, 360 s |
+| `tests.shard_budget`, a unit shard | `unit` | `Run tests` | 30 minutes | 1800 s of elapsed test step time |
 
-The 20 minutes come from two gates of 28 December 2026 that cut eight legs at 16 minutes on a machine at full load. The longest green leg there took 15.9 minutes. The slowest cut leg had done 82 percent of its tests. Six green legs on that machine needed 95 to 122 s from there to their end, so it would have ended after 1055 to 1082 s; at its own average pace it would have ended after 1171 s, 960 s divided by 0.82. The limit of 1200 s stands 118 s over the measured end and 29 s over the end at its own pace. The other steps of a leg took up to 6.4 minutes. The job has 28 minutes, the limits of the browser install and the test step plus 2, which leaves the other steps 8.
+The 30 minutes come from gate [53037655219](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/53037655219) of 31 December 2026, which cut a leg at 20 minutes with 99 percent of its tests passed while the CI machines were full; its slowest green leg took 19.7 minutes. The limit only guards against a hang: a single test still ends after 60 seconds. The job has 38 minutes, the limits of the browser install and the test step plus 2, which leaves the other steps 8. The same gate cut the own rules scan of `semgrep.yml` at 300 s, so each scan worker has 480 s (`WORKER_SECONDS`), its step 9 minutes and its job 14, which holds the slowest measured setup of 261 s and the step.
 
 ### How a limit is read
 
@@ -881,7 +881,7 @@ The reader expects the plain form the workflow uses today:
   unit:
     steps:
       - name: Run tests
-        timeout-minutes: 20
+        timeout-minutes: 30
 ```
 
 A renamed job or step, a step without `timeout-minutes`, or a timeout written as an expression stops the read with a Python error: `IndexError: list index out of range` when the job or step name is not found, `TypeError: 'NoneType' object is not subscriptable` when the step holds no integer `timeout-minutes` line. For the planner that error happens at import, so the merge group `split` job fails before it plans. Rename the step and its entry in `STEPS` in the same pull request.
@@ -904,7 +904,7 @@ The budget grades each shard on its `elapsed.json` seconds and picks the step fr
 python -m tests.shard_budget $REPORT shard-durations/*/durations.json
 ```
 
-A unit leg that did not pass stops none of the job's checks: they grade the reports that exist, and the closing step `Require every planned shard to pass` ends the job red. On a gate run the step `Wait for every planned shard` names each leg its time limit cut as an error of its own, `unit (3.12, 4) was cut by its time limit: Run tests ran 1207 s of the 1200 s it may take, and its tests had not ended`. GitHub reports such a step as failed, so the check goes by the time the step ran.
+A unit leg that did not pass stops none of the job's checks: they grade the reports that exist, and the closing step `Require every planned shard to pass` ends the job red. On a gate run the step `Wait for every planned shard` names each leg its time limit cut as an error of its own, `unit (3.12, 4) was cut by its time limit: Run tests ran 1807 s of the 1800 s it may take, and its tests had not ended`. GitHub reports such a step as failed, so the check goes by the time the step ran.
 
 | Event | `REPORT` | A shard over its limit |
 |---|---|---|
@@ -917,10 +917,10 @@ A shard folder that holds no `durations.json` fails the step in both modes: `::e
 The first line names the slowest shard and the limit of its own step; one line per shard follows, slowest first:
 
 ```text
-2 shards, slowest 1211.0 s of test time against the 20 minute Run tests deadline of 1200 s
-durations-3.12-1 1211.0 s over budget
+2 shards, slowest 1811.0 s of test time against the 30 minute Run tests deadline of 1800 s
+durations-3.12-1 1811.0 s over budget
 durations-3.12-2 120.0 s
-::error::1 of 2 shards passed the 1200 s budget.
+::error::1 of 2 shards passed the 1800 s budget.
 ```
 
 When shards over budget have different limits, the last line joins them with `or`. `--budget <seconds>` replaces every step limit with one number, and the first line then reads `against a budget of <seconds> s`.
@@ -929,7 +929,7 @@ When shards over budget have different limits, the last line joins them with `or
 
 | Test | Pins |
 |---|---|
-| `test_the_planner_keeps_eight_minutes_of_the_unit_run_tests_step_free` in `tests/test_queue_shards.py` | `STEP_SECONDS` equals the `Run tests` timeout less 480 s |
+| `test_the_planner_keeps_eighteen_minutes_of_the_unit_run_tests_step_free` in `tests/test_queue_shards.py` | `STEP_SECONDS` equals the `Run tests` timeout less 1080 s |
 | `test_the_default_budget_is_the_run_tests_step_deadline` in `tests/test_shard_budget.py` | A unit shard is graded against the `Run tests` timeout |
 | `test_unit_step_records_elapsed_time_and_preserves_pytest_status` in `tests/test_ci_workflow.py` | The unit step writes `elapsed.json` and keeps pytest's exit status |
 
@@ -939,7 +939,7 @@ When shards over budget have different limits, the last line joins them with `or
 |---|---|---|
 | `split` fails with `IndexError: list index out of range` from `step_seconds` | The `unit` job or its `Run tests` step was renamed | Update `STEPS` in `tests/shard_budget.py` with the new name |
 | `TypeError: 'NoneType' object is not subscriptable` from `step_seconds` | The step's `timeout-minutes` was removed or written as an expression | Keep a plain integer `timeout-minutes` on the step |
-| The queue plans more shards than the step timeout needs | An older planner with a fixed timeout; before pull request 5043 it assumed 420 s while the step allowed 720 s | Merge `origin/dev`; the `split` log prints `of 195s` while the timeout is 20 minutes |
+| The queue plans more shards than the step timeout needs | An older planner with a fixed timeout; before pull request 5043 it assumed 420 s while the step allowed 720 s | Merge `origin/dev`; the `split` log prints `of 195s` while the timeout is 30 minutes |
 | `KeyError` from `tests.shard_budget` | An `elapsed.json` names a job other than `unit` | Add the job and its step to `STEPS` |
 
 ### Delivery evidence

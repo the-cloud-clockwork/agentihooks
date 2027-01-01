@@ -19,7 +19,6 @@ NAMED = "registered fresh session check"
 PROVE = "docker/ci-docker/prove"
 ROUNDS, MANY = f"{PROVE}/large-image-rounds.sh", f"{PROVE}/many-files.sh"
 DRILL, STARTER = "scripts/packaging/failover_drill.py", "scripts/packaging/workstation-failover-drill.sh"
-DRILL_CHECK = "scripts/feature_checks/drill_log.py"
 HOST = "tests/integration/workstation_failover/host.py"
 SCRIPT, HELPER, ORPHAN = "ci/proof.sh", "ci/lib/check.py", "ci/orphan.sh"
 STEP = "Prove it"
@@ -102,11 +101,22 @@ def test_the_two_proof_scripts_of_the_image_close_on_the_job_that_ran_them(
     assert marked() == ""
 
 
+def without_python_consumers_for_ci(sources: dict[str, str], target: str) -> dict[str, str]:
+    from scripts.swarm import ci_only_sources
+
+    tree = ci_only_sources.Tree(frozenset(sources), sources)
+    return {
+        name: text
+        for name, text in sources.items()
+        if name == target or not (name.endswith(".py") and tree.names(target, name, text))
+    }
+
+
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
 def test_the_failover_drill_closes_on_the_smoke_job_of_a_gate_red_for_another_job(
     dev: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    landed = {name: text for name, text in dev.items() if name != DRILL_CHECK}
+    landed = without_python_consumers_for_ci(dev, DRILL)
     answered(monkeypatch, smoke(landed), DRILL, HOST)
     assert unmarked() == ""
 

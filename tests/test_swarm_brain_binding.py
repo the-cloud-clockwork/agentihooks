@@ -3,6 +3,7 @@ import os
 import subprocess
 import tomllib
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -345,6 +346,20 @@ def test_the_credential_goes_only_to_the_bound_api_origin(tmp_path):
     assert not brain_binding.audience({**environ, "BRAIN_URL": API})
 
 
+ON_A_HIVE = {**BOUND, "site": "cluster", "api": CLUSTER_API, "mcp": CLUSTER_MCP}
+
+
+@pytest.mark.feature("brain-feed-read-at-start")
+def test_a_session_that_does_not_see_its_cluster_keeps_the_brain_it_was_bound_to_there(tmp_path: Path) -> None:
+    _binding(tmp_path / ".agentihooks")
+    environ = {**_environ(tmp_path), **_managed(ON_A_HIVE)}
+
+    assert brain_binding.audience({**environ, "BRAIN_URL": CLUSTER_API})
+    assert not brain_binding.audience({**environ, "BRAIN_URL": API})
+    assert not brain_binding.audience({**environ, **_managed({**ON_A_HIVE, "site": "lan"}), "BRAIN_URL": CLUSTER_API})
+    assert not brain_binding.audience({**environ, **_managed({**ON_A_HIVE, "site": "moon"}), "BRAIN_URL": CLUSTER_API})
+
+
 @pytest.fixture
 def hook_env(tmp_path, monkeypatch):
     from hooks import config
@@ -397,6 +412,22 @@ def test_a_bound_session_keeps_its_api_and_drops_a_repository_endpoint(hook_env,
 
     assert not {"BRAIN_URL", "BRAIN_HTTP_TOKEN", "KB_ROUTER_TOKEN"} & os.environ.keys()
     assert os.environ["BRAIN_ENABLED"] == "false"
+
+
+@pytest.mark.feature("brain-feed-read-at-start")
+def test_the_hooks_of_a_hive_session_keep_the_address_of_its_brain(
+    hook_env: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _binding(tmp_path / ".agentihooks")
+    monkeypatch.setenv(brain_binding.VARIABLE, json.dumps(ON_A_HIVE))
+    monkeypatch.setenv("BRAIN_URL", CLUSTER_API)
+    monkeypatch.setenv("BRAIN_HTTP_TOKEN", API_FIXTURE)
+    monkeypatch.setenv("BRAIN_ENABLED", "true")
+
+    hook_env._guard_swarm_brain()
+
+    kept = [os.environ.get(name) for name in ("BRAIN_URL", "BRAIN_HTTP_TOKEN", "BRAIN_ENABLED")]
+    assert kept == [CLUSTER_API, API_FIXTURE, "true"]
 
 
 def test_a_reload_reapplies_the_managed_guard(hook_env, monkeypatch):

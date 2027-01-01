@@ -316,7 +316,8 @@ def test_a_codex_home_reaches_the_path_rules_through_the_trigger_rows(
     if on:
         rows = json.loads((out / TRIGGERS).read_text())
         assert rows["rule/python-files"]["paths"] == ["**/*.py"]
-        assert "→ doctrine://rule/python-files\n" in (out / "AGENTS.md").read_text()
+        row = "rule — Rules — before its tool or file: python-files → doctrine://rule/…\n"
+        assert row in (out / "AGENTS.md").read_text()
         assert "PYTHON RULE MARKER" in doctrine.read(out, "doctrine://rule/python-files")
         assert "LAW BODY MARKER" in doctrine.read(out, "doctrine://fleet.2")
         (out / TRIGGERS).unlink()

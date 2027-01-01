@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from hooks import config
 from hooks.context import guards_registry, tool_matcher
-from hooks.doctrine import budget, slicer
+from hooks.doctrine import budget, index, slicer
 from hooks.doctrine.layers import PACKAGE_FEATURES_DIR, Layer
 from hooks.doctrine.schema import Doctrine, DoctrineError, Section
 
@@ -325,10 +325,23 @@ def _citations(layers: Sequence[Layer], held: Catalogue) -> Iterator[Finding]:
                 yield Finding("citation", f"{layer.name}/CLAUDE.md", f"the profile {layer.name} {fault}")
 
 
-def _compile(doctrine: Doctrine, held: Catalogue) -> Compiled:
+def _floors(doctrine: Doctrine) -> tuple[list[str], list[Finding]]:
+    """The text of each kernel entry, and the entries whose file no longer holds it."""
+    texts: list[str] = []
+    findings: list[Finding] = []
+    for key, entry in doctrine.kernel.items():
+        try:
+            texts.append(slicer.kernel_text(entry))
+        except DoctrineError as exc:
+            findings.append(Finding("heading", key, str(exc)))
+    return texts, findings
+
+
+def _compile(doctrine: Doctrine, held: Catalogue, floors: Sequence[str]) -> Compiled:
     """What the sidecars alone put into each output, for layers no home was rendered from."""
-    outputs = {"kernel": [entry.text for entry in doctrine.kernel.values()]}
+    outputs = {"kernel": [*floors]}
     requests: dict[str, str] = {}
+    entries = {index.canonical(key) for key in doctrine.kernel}
     for key, section in _entries(doctrine).items():
         told = section.text or section.digest
         if section.level == "request":
@@ -336,8 +349,10 @@ def _compile(doctrine: Doctrine, held: Catalogue) -> Compiled:
         elif section.level == "role":
             for role in section.roles or ("every",):
                 outputs.setdefault(f"role:{role}", []).append(told)
-        else:
-            outputs.setdefault("kernel" if section.level == "always" else "trigger", []).append(told)
+        elif section.level == "trigger":
+            outputs.setdefault("trigger", []).append(told)
+        elif index.canonical(key) not in entries:
+            outputs["kernel"].append(told)
     return Compiled({name: "\n\n".join(texts) for name, texts in outputs.items()}, requests)
 
 
@@ -346,10 +361,12 @@ def check(doctrine: Doctrine, layers: Sequence[Layer], compiled: Compiled | None
     held = catalogue(layers)
     sources, findings = _headings(doctrine, held)
     held = replace(held, sources=sources)
-    built = _compile(doctrine, held) if compiled is None else compiled
+    floors, faults = _floors(doctrine)
+    built = _compile(doctrine, held, floors) if compiled is None else compiled
     front = _front(doctrine, layers)
     return [
         *findings,
+        *faults,
         *_coverage(doctrine, held, layers),
         *_triggers(doctrine, held),
         *_enforcements(doctrine, layers, held),

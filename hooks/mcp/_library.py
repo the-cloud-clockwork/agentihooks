@@ -46,6 +46,8 @@ class Document:
     digest: str
     triggers: tuple[str, ...]
     roles: tuple[str, ...]
+    paths: tuple[str, ...] = ()
+    content: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -193,6 +195,8 @@ def _load(root: Path, reloaded: str) -> Home:
             section.get("digest", ""),
             tuple(section.get("triggers", ())),
             tuple(section.get("roles", ())),
+            tuple(section.get("paths", ())),
+            tuple(section.get("content", ())),
         )
     names = [key.removeprefix(SKILL) for key in documents if key.startswith(SKILL)]
     folders = {name: doctrine.skill_folder(root, name).resolve() for name in names}

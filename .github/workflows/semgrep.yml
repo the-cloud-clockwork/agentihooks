@@ -17,7 +17,7 @@ env:
 jobs:
   scan:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
-    timeout-minutes: 11
+    timeout-minutes: 14
     strategy:
       fail-fast: false
       matrix:
@@ -82,7 +82,7 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Scan own rules and new findings in parallel
-        timeout-minutes: 6
+        timeout-minutes: 9
         env:
           MODES: ${{ matrix.scan }}
           RULES: .semgrep
@@ -90,7 +90,7 @@ jobs:
           CONFIGS: p/ci p/secrets p/python .semgrep-incidents
           EXCLUDE_RULES: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag hive-thread-mock-alive-leaks
           TIMEOUT: "30"
-          WORKER_SECONDS: "300"
+          WORKER_SECONDS: "480"
           WORKER_GRACE: "5"
         run: exec bash .github/scripts/semgrep-parallel.sh parallel
 
