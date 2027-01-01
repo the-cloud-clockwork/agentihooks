@@ -26,9 +26,9 @@ def ledger() -> browser_trust.Authority:
 def address(ledger: browser_trust.Authority, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     """The house address of a ledger whose authority the install keeps in the home of the machine."""
     with browser_trust.page(ledger, tmp_path) as found:
-        for name, value in browser_trust.house(tmp_path, found).items():
+        for name, value in browser_trust.house(Path.home(), found).items():
             monkeypatch.setenv(name, value)
-        (tmp_path / "ledger-ca.pem").write_text(ledger.pem)
+        (Path.home() / "ledger-ca.pem").write_text(ledger.pem)
         yield found
 
 
@@ -76,7 +76,7 @@ def test_the_browser_opens_the_ledger_page_and_refuses_every_other_certificate(
 def test_without_the_kept_authority_the_browser_refuses_the_ledger_page(
     playwright: "Playwright", address: str, tmp_path: Path
 ) -> None:
-    (tmp_path / "ledger-ca.pem").unlink()
+    (Path.home() / "ledger-ca.pem").unlink()
     assert opened(playwright, tmp_path, address) == [REFUSED]
 
 
@@ -84,7 +84,7 @@ def test_without_the_kept_authority_the_browser_refuses_the_ledger_page(
 def test_the_trust_leaves_the_store_of_the_user_alone_and_is_kept_for_the_next_start(
     address: str, tmp_path: Path
 ) -> None:
-    own = tmp_path / ".pki" / "nssdb"
+    own = Path.home() / ".pki" / "nssdb"
     own.mkdir(parents=True)
     start = browser_trust.program(tmp_path, CHROMIUM)
     written = Path(start).stat().st_mtime_ns
@@ -93,7 +93,7 @@ def test_the_trust_leaves_the_store_of_the_user_alone_and_is_kept_for_the_next_s
     assert Path(start).stat().st_mtime_ns == written
     assert [path.name for path in Path(start).parent.parent.iterdir()] == [Path(start).parent.name]
     assert list(own.iterdir()) == []
-    assert not (tmp_path / ".local" / "share" / "pki").exists()
+    assert not (Path.home() / ".local" / "share" / "pki").exists()
 
 
 @pytest.mark.feature("agent-browser-ledger-trust")
@@ -110,8 +110,8 @@ def test_the_launcher_hands_its_arguments_on_and_moves_only_the_home(
     done = subprocess.run([start, "--headless", "two words"], capture_output=True, text=True, check=True, timeout=10)
     assert done.stdout.splitlines() == [
         str(Path(start).parent),
-        f"{tmp_path}/.cache",
-        f"{tmp_path}/.config",
+        f"{Path.home()}/.cache",
+        f"{Path.home()}/.config",
         "/data of the user",
         "--headless",
         "two words",
@@ -123,7 +123,7 @@ def test_the_launcher_hands_its_arguments_on_and_moves_only_the_home(
 def test_a_ledger_that_cannot_be_trusted_leaves_the_start_as_it_was(
     reason: str, address: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    kept = tmp_path / "ledger-ca.pem"
+    kept = Path.home() / "ledger-ca.pem"
     if reason == "foreign authority":
         kept.write_text(browser_trust.authority("foreign").pem)
     if reason == "no answer":
@@ -133,7 +133,7 @@ def test_a_ledger_that_cannot_be_trusted_leaves_the_start_as_it_was(
     if reason == "broken file":
         kept.write_text("no certificate")
     assert browser_trust.program(tmp_path, CHROMIUM) == CHROMIUM
-    assert not (tmp_path / ".agentihooks" / "browser" / "trust").exists()
+    assert not (Path.home() / ".agentihooks" / "browser" / "trust").exists()
 
 
 @pytest.mark.feature("agent-browser-ledger-trust")
@@ -148,7 +148,7 @@ def test_a_certificate_library_that_cannot_be_used_leaves_the_start_as_it_was(
 
     monkeypatch.setattr("ctypes.CDLL", load)
     assert browser_trust.program(tmp_path, CHROMIUM) == CHROMIUM
-    assert list((tmp_path / ".agentihooks" / "browser" / "trust").iterdir()) == []
+    assert list((Path.home() / ".agentihooks" / "browser" / "trust").iterdir()) == []
 
 
 @pytest.mark.feature("agent-browser-ledger-trust")
