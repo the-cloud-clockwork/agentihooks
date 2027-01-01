@@ -23,13 +23,15 @@ RETRY_SECONDS = 130.0
 RUNNING = struct.Struct("dQ")
 
 
-def record_memory(name: str | None, output: Path) -> None:
+def process_memory() -> dict[str, int]:
     fields = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
-    record = {
-        "name": name,
+    return {
         "virtual_bytes": int(fields["VmPeak"].split()[0]) * 1024,
         "resident_bytes": int(fields["VmHWM"].split()[0]) * 1024,
     }
+
+def record_memory(name: str | None, output: Path) -> None:
+    record = {"name": name, **process_memory()}
     with output.open("a") as stream:
         stream.write(json.dumps(record) + "\n")
 
