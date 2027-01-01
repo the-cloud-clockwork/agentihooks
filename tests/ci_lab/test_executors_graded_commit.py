@@ -178,6 +178,7 @@ def test_mutation_runs_its_trampolines_and_tree_from_the_graded_commit_when_the_
     stats = {"stats": [{"status": 0, "tests": {}, "durations": {}, "cpu": 1.0}]}
     box = Box([(0, stats)], tmp_path)
     monkeypatch.setattr(executors, "Sandbox", box)
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
     monkeypatch.setattr(executors.venvs, "venv_for", lambda *_a, **_kw: (tmp_path / "venv", False))
     grader = tmp_path / "grader"
     trees = FakeWorktrees({graded: mutation_tree, "g1": grader}, fetched=frozenset({graded}), mirror=FakeMirror())

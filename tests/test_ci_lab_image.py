@@ -152,7 +152,9 @@ def test_the_image_carries_every_package_the_dashboard_checker_installs() -> Non
     ignored = (ROOT / "docker/ci-lab/Dockerfile.dockerignore").read_text().splitlines()
     assert {f"!{lock}" for lock in locks} <= set(ignored)
     assert set(locks) <= set(_workflow()[True]["push"]["paths"]) & set(LAB_INPUTS)
-    assert "-m pip install --quiet PyYAML jsonschema" in SMOKE.read_text()
+    [smoked] = [row for row in SMOKE.read_text().splitlines() if "-m pip install" in row]
+    assert smoked.partition("-m pip install")[2] == line.partition(";")[0].partition("-m pip install")[2]
+    assert ("COPY", f"{' '.join(sorted(locks))} /opt/ci-lab/.github/ci-tools/") in _instructions()
 
 
 def test_the_image_runs_the_lab_worker_as_the_runner_user() -> None:

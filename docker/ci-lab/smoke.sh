@@ -41,7 +41,8 @@ printf 'def fee(amount, rate):\n    return amount * rate + 1\n' > "$tree/scripts
 /opt/agentihooks-venv/bin/python -c 'import sys; from pathlib import Path; from scripts.ci_lab import run_mutation; names = run_mutation.trampoline(Path(sys.argv[1]), "scripts/sample.py", {2}); assert len(names) > 1, names' "$tree"
 tools="$(mktemp -d)"
 "${unit[@]}" python -m venv "$tools"
-"${unit[@]}" "$tools/bin/python" -m pip install --quiet PyYAML jsonschema orjson packaging lz4 cryptography tree-sitter tree-sitter-bash
+cd /opt/ci-lab
+"${unit[@]}" "$tools/bin/python" -m pip install --quiet --constraint .github/ci-tools/parser.lock --constraint .github/ci-tools/lint-tools.lock --constraint .github/ci-tools/browser-crypto.lock PyYAML==6.0.3 jsonschema==4.25.1 orjson==3.13.0 packaging==26.3 lz4==4.4.5 cryptography==50.0.2 tree-sitter==0.26.0 tree-sitter-bash==0.25.1
 CHECKS
 
 docker run --rm -i --network none --user 1001:1001 --read-only --cap-drop ALL --security-opt no-new-privileges \

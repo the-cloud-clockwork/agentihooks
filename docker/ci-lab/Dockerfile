@@ -1,6 +1,7 @@
 FROM ghcr.io/the-cloud-clockwork/arc-runner:dev
 
 COPY .github/scripts/base-only-deps.sh /opt/ci-lab/base-only-deps.sh
+COPY .github/ci-tools/browser-crypto.lock .github/ci-tools/lint-tools.lock .github/ci-tools/parser.lock /opt/ci-lab/.github/ci-tools/
 
 USER root
 RUN apt-get update \
