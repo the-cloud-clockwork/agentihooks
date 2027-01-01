@@ -9,6 +9,7 @@
     "tests/ci_lab/test_green_gate_heads.py::test_a_head_whose_gate_ended_red_gives_its_place_to_a_later_gate_run",
     "tests/ci_lab/test_green_gate_heads.py::test_heads_whose_gates_ended_green_are_graded_one_at_a_time_in_the_order_their_gates_ended",
     "tests/ci_lab/test_green_gate_heads.py::test_a_green_head_with_a_whole_grade_and_one_the_lab_saw_no_push_of_ask_for_no_grade",
-    "tests/ci_lab/test_green_gate_heads.py::test_the_green_end_of_a_gate_is_read_in_the_pass_on_the_commit_its_run_names"
+    "tests/ci_lab/test_green_gate_heads.py::test_the_green_end_of_a_gate_is_read_in_the_pass_on_the_commit_its_run_names",
+    "tests/swarm/test_lab_green_gate_check.py::test_the_green_gate_check_fails_once_the_green_end_is_unread_or_its_place_is_shared_or_goes_last"
   ]
 }

@@ -2,6 +2,7 @@
 however many gate runs name other heads meanwhile; a head whose gate ended red still gives its place away."""
 
 from collections.abc import Callable
+from dataclasses import replace
 
 import pytest
 
@@ -18,10 +19,11 @@ HEAD_D, HEAD_E = "f" * 40, "1" * 40
 READY = "Promotion ready"
 
 
-def _ended(run: Run, head: str, conclusion: str = "success") -> None:
-    """Hand the lab the last check of the gate run of a head, which GitHub skips once a gate it needs is red."""
-    checks = [Delivery(completed_check(READY, conclusion, head=head, repo=REPO))]
-    run.lab.inbox.pending.extend(BusInbox(Consumer([*checks])).heads())
+def _ended(run: Run, head: str, conclusion: str = "success", at: int = 5) -> None:
+    """Hand the lab the last check of the gate run of a head, which GitHub skips once a gate it needs is red, twice, as
+    the bus does when a pass ends before it stored what it read."""
+    check = Delivery(replace(completed_check(READY, conclusion, head=head, repo=REPO), time=at))
+    run.lab.inbox.pending.extend(BusInbox(Consumer([check, check])).heads())
 
 
 def _busy(lab: Callable[..., Run]) -> Run:
@@ -80,7 +82,7 @@ def test_heads_whose_gates_ended_green_are_graded_one_at_a_time_in_the_order_the
     run = _busy(lab)
     for at, head in enumerate((HEAD_D, HEAD_B, HEAD_C)):
         _gated(run, head)
-        _ended(run, head)
+        _ended(run, head, at=at)
         run.tick(1100 + at)
     assert _drained(run) == [HEAD_A, HEAD_D, HEAD_B, HEAD_C, HEAD_E]
 

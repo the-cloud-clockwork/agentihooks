@@ -2493,7 +2493,7 @@ request number, and its lane is the head, as for a delivered plant push. A faile
 `cannot list the plant branches of <repo>: <error>`.
 
 The same reconciliation lists the gate runs in progress on `dev` of each served repository, one request
-each, since the completed `lab-authority` check is the only event that names a gate head: one GitHub
+each, since the completed `lab-authority` check is the only event of the start of a gate run: one GitHub
 never sent, the receiver lost, or the scheduler ended because GitHub refused the read of its run would
 leave the gate without a grade. A run that started at least three minutes ago (`ASKED_MS`) and whose
 head the lab holds neither waiting nor graded in the lane `gate/<head>` is taken in with the commit and
@@ -3290,6 +3290,15 @@ remembers each push to `dev` for a day and holds the push of the named head, wit
 `<repo>|dev|3|named`, and the free `dev` lane grades it before the newest push, which keeps its place and is graded
 after it. A later gate run replaces the head an earlier one named, and a head that has its whole grade gets no second
 one. The pass prints `received <head> on dev, named by a gate run`.
+
+A head whose full gate ended green keeps a place of its own, `<repo>|dev|3|green|<time>|<head>`, which no later gate run
+takes. The passed `Promotion ready` check of the gate run is that green end, read in the pass on the commit the title of
+the run names; it needs every gate a promotion needs, which `Gate — Required` does not. A red or cancelled gate passes no
+such check, so its head gives its place away to a later gate run. Green heads are graded first, in the order their gates
+ended, then the head a gate run names, then the newest push, one head of `dev` at a time. From 30 December 2026 to 1
+January 2027 a gate run named a head every 29 minutes and a grade took 24 minutes at the median without its mutation
+results, so the lab cannot grade each named head whole; 14 of the 98 gate runs ended green. The commit needs no ref of its
+own, since `dev` still reaches it. The pass prints `received <head> on dev, its gate ended green`.
 
 A gate run often names a head only after a newer push ended its mutation units: on 1 January 2027 three heads lost
 theirs one to two minutes before their gate run started. Such a grade is not whole, whether it ended or still runs, so

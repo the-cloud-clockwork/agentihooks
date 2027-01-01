@@ -141,7 +141,7 @@ from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commi
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.waiting_heads import WAITING, YIELDING_TIERS, let_go, limit_end, limit_of, unanswered, unhold_notice
-from scripts.ci_lab.webhooks import CLOSED, DEV_REF, HeadEvent
+from scripts.ci_lab.webhooks import CLOSED, DEV_REF, GREEN, HeadEvent
 from scripts.ci_lab.worker_image import IMAGE, keyed, shared
 from scripts.ci_lab.worktrees import START_FETCH_TIMEOUT_S, Lab, Mirror, answered, lab
 from scripts.ci_runner_trust import ACTORS, validate_actors
@@ -820,11 +820,10 @@ repository_slug = _slug
 
 def summary(state: State, objects: Objects | None = None) -> dict[str, Any]:
     """Return a grade as GET /grades/<sha> shows it: what it grades, its class and lane, how many of its units are
-    final, its conclusion once it closed, each check run's last post, and, for a pull request grade that resolved
-    the test merge GitHub built for it or gave up waiting for one, the graded commit or the fallback flag; every
-    other grade carries neither key, as it did before either existed. A grade with a completed check run GitHub
-    answered as invalid carries each such check's conclusion and refusal text. Secrets in an error or a refusal text
-    are redacted."""
+    final, its conclusion once it closed, each check run's last post, and, for a pull request grade that resolved the
+    test merge GitHub built for it or gave up waiting for one, the graded commit or the fallback flag; every other grade
+    carries neither key, as it did before either existed. A grade with a completed check run GitHub answered as invalid
+    carries each such check's conclusion and refusal text. Secrets in an error or a refusal text are redacted."""
     checks = {
         check: {"status": status, "conclusion": conclusion} for check, (status, conclusion) in state.posted.items()
     }
@@ -1133,6 +1132,9 @@ class Scheduler:
                 actions.append(self._close(head.event, head.lane))
                 head_order.taken(self.client, head.event, head.lane)
                 continue
+            if head.event.action == GREEN:
+                actions.extend(named_heads.hold_green(self, head, now_ms))
+                continue
             request = admit(head.event, self.settings.trusted, head.lane, head.asked_ms or now_ms)
             if request is None:
                 actions.append(f"untrusted {head.event.actor} head {head.event.head}")
@@ -1341,8 +1343,8 @@ class Scheduler:
     ) -> tuple[list[GradeRequest], list[tuple[str, str, dict[str, Any], GradeRequest]], list[GradeRequest]]:
         """Return the waiting heads no pause and no rate limit holds by urgency and age: quiet requests, due entries and
         all requests for manifest read-ahead. Hotfix heads and gate heads with a resolved base have no quiet window. A
-        push to dev is only in the third list while a head a gate run names waits or the lab grades an earlier one, whose
-        pending mutation units, and all pending units once it is old, `merged_retirement.overtake` ends."""
+        push to dev is only in the third list while `named_heads` lets another go first or the lab grades an earlier one,
+        whose pending mutation units, and all pending units once it is old, `merged_retirement.overtake` ends."""
         pauses = control.paused(self.client)
         windowed: list[GradeRequest] = []
         ahead: list[GradeRequest] = []
@@ -1572,12 +1574,11 @@ class Scheduler:
 
     @pass_times.step("merge_resolution")
     def _merge_resolution(self, request: GradeRequest, tries: int) -> tuple[GradeRequest, bool]:
-        """Resolve the test merge GitHub built for a pull request or hotfix request that is not a plant: with the
-        merge, the request graded on it and no fallback; with none yet and `tries` under `UNMERGED_TRIES`, raise
-        Unmerged, or let a refused, unanswered or still pending resolution raise its own `merges.MergeRefused`
-        family, for the caller to hold and spend one more try on; at the bound, the request bare with its
-        fallback remembered. A request naming no pull request, or a plant, resolves nothing and starts bare
-        with no fallback."""
+        """Resolve the test merge GitHub built for a pull request or hotfix request that is not a plant: with the merge,
+        the request graded on it and no fallback; with none yet and `tries` under `UNMERGED_TRIES`, raise Unmerged, or
+        let a refused, unanswered or still pending resolution raise its own `merges.MergeRefused` family, for the caller
+        to hold and spend one more try on; at the bound, the request bare with its fallback remembered. A request naming
+        no pull request, or a plant, resolves nothing and starts bare with no fallback."""
         if not (request.pull_number and not request.plant):
             return request, False
         if tries >= UNMERGED_TRIES:
@@ -1925,10 +1926,9 @@ class Scheduler:
 
     @pass_times.step("rerun")
     def _rerun(self, job: Job) -> bool:
-        """Move a finished job back to pending when the retry policy allows its outcome a rerun, a failed test job
-        first storing this run's flake rows in place of any an earlier run kept, so it is runnable again only once they
-        are stored; return whether it moved, a refused move keeping no rows. It runs again in the class
-        _soonest names."""
+        """Move a finished job back to pending when the retry policy allows its outcome a rerun, a failed test job first
+        storing this run's flake rows in place of any an earlier run kept, so it is runnable again only once they are
+        stored; return whether it moved, a refused move keeping no rows. It runs again in the class _soonest names."""
         if decide(UnitResult(job.outcome, job.attempts), self.settings.retries) != "retry":
             return False
         rank = _soonest(job, self._ranks())
