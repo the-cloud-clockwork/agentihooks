@@ -1,0 +1,22 @@
+rules:
+  - id: lab-dev-wait-ignores-the-head-a-gate-waits-for
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A waiting push to dev waits while the grade that holds the dev place grades another head. The head a gate
+      waits for, under the named field or a green one, must not wait for the mutation units of that grade: a
+      promotion under lab.whole_grade_required waits thirty minutes for the whole grade of its head, and on
+      1 January 2027 mutation units held the place 15 and 37 minutes after the required check had ended. Let
+      such a field wait only until the required check of that grade has ended, as _decided reads it.
+    paths:
+      include:
+        - /scripts/ci_lab/named_heads.py
+        - lab-dev-wait-ignores-the-head-a-gate-waits-for.py
+    patterns:
+      - pattern: |
+          def waits(...):
+              ...
+      - pattern-not: |
+          def waits(...):
+              ...
+              return $STATE is None or not _decided($STATE)

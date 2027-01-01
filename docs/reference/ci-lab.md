@@ -3310,6 +3310,18 @@ with every mutation result, that of b45849f161 on 1 January 2027, took 28 minute
 grade each named head whole, while the green ones fit. The commit needs no ref of its
 own, since `dev` still reaches it. The pass prints `received <head> on dev, its gate ended green`.
 
+A head a gate waits for, under the `named` field or a `green` one, does not wait for the mutation units of the grade
+before it. It starts its whole grade as soon as every unit the required check of the grade holding the `dev` place
+folds has ended (`named_heads.waits`), since a promotion under `lab.whole_grade_required` waits only thirty minutes
+for the whole grade of its head: on 1 January 2027 that required check ended after 23 to 25 minutes and the mutation
+units held the place 15 and 37 minutes longer. When the grade before it is one of a head a gate run named, it is not
+replaced and loses no unit (`named_heads.keeps`): the lane names the new grade, and the jobs of the earlier head take
+the lag of `Queue.demote` in the dev push class, so they lease after every other job of that class and each still ends
+with a result. Its pending units end only once it is four hours old, when the pass prints `ended <n> pending units of
+<run>, live for 240 minutes: it gave the dev place away`. While that required check runs the head waits, so the lab
+still runs the unit suite of one head of `dev` at a time, and a push no gate run names waits as before until the
+grade before it is no longer live.
+
 A gate run often names a head only after a newer push ended its mutation units: on 1 January 2027 three heads lost
 theirs one to two minutes before their gate run started. Such a grade is not whole, whether it ended or still runs, so
 the head is held again and `named_heads.again` replaces that grade with a new one, `<run>-<milliseconds>`. The new grade

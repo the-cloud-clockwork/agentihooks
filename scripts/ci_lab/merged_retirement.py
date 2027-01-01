@@ -14,6 +14,7 @@ from scripts.ci_lab.units import Priority
 from scripts.github_app import GitAuthRefused
 
 if TYPE_CHECKING:
+    from scripts.ci_lab.grade_state import State
     from scripts.ci_lab.scheduler import Scheduler
     from scripts.inbox.record_store import Commands
 
@@ -218,11 +219,43 @@ def _dropped(ports: Ports, run: str, head: str, pending: set[str]) -> set[str]:
     return set(rerun_rows.dropped(engine.queue, engine.objects, head, lambda _: engine.queue.retire(own)))
 
 
+def _ended(engine: Scheduler, state: State, dropped: set[str]) -> None:
+    for slot in state.units.values():
+        if slot.job in dropped:
+            slot.outcome = DROPPED
+    engine.save(state)
+
+
+def _beside(ports: Ports, now_ms: int) -> list[str]:
+    """End the pending units of every live dev grade that gave the dev place away once it is `LANE_HELD_MS` old."""
+    from scripts.ci_lab import scheduler as s
+
+    engine = ports.engine
+    actions: list[str] = []
+    for run, origin in sorted(ports.origins().items()):
+        if origin["tier"] != Priority.PROMOTION or origin["ref"]:
+            continue
+        if engine.client.get(f"{s.LANES}{origin['repo']}|{s.DEV}|{int(Priority.PROMOTION)}") == run:
+            continue
+        waiting = engine.queue.members(origin["head"], "pending")
+        state = engine.grade(run) if waiting else None
+        if state is None or state.lane != s.DEV or state.superseded or now_ms - state.started_ms < LANE_HELD_MS:
+            continue
+        dropped = _dropped(ports, run, state.head, set(waiting))
+        if not dropped:
+            continue
+        _ended(engine, state, dropped)
+        aged = f"live for {LANE_HELD_MS // 60_000} minutes"
+        actions.append(f"ended {len(dropped)} pending units of {run}, {aged}: it gave the dev place away")
+    return actions
+
+
 @pass_times.step("overtake")
 def overtake(ports: Ports, now_ms: int) -> list[str]:
     """End the pending stats and mutant units of a live dev grade once a newer push to dev waits, and every pending
     unit once that grade is `LANE_HELD_MS` old, so the grade closes on its other units and the push starts. A unit a
-    worker runs or another live grade holds stays, and a head a gate run names keeps its units until that age."""
+    worker runs or another live grade holds stays, and a head a gate run names keeps its units until that age, also
+    after it gave the dev place to the head a gate waits for."""
     from scripts.ci_lab import scheduler as s
 
     engine = ports.engine
@@ -247,11 +280,8 @@ def overtake(ports: Ports, now_ms: int) -> list[str]:
         dropped = _dropped(ports, run, state.head, pending) if pending else set[str]()
         if not dropped:
             continue
-        for slot in state.units.values():
-            if slot.job in dropped:
-                slot.outcome = DROPPED
-        engine.save(state)
+        _ended(engine, state, dropped)
         ended = f"pending units of {run}, live for {LANE_HELD_MS // 60_000} minutes"
         named = ended if old else f"pending mutation units of {run}"
         actions.append(f"ended {len(dropped)} {named}: {request['head']} waits on dev")
-    return actions
+    return [*actions, *_beside(ports, now_ms)]
