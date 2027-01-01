@@ -27,7 +27,9 @@ def test_status_batches_account_discovery_without_losing_findings() -> None:
 
     alone = []
     redis.server.on_alone = lambda *command: alone.append(command)
-    with patch.object(status.swarm_priority, "placement_status", wraps=status.swarm_priority.placement_status) as placement:
+    with patch.object(
+        status.swarm_priority, "placement_status", wraps=status.swarm_priority.placement_status
+    ) as placement:
         report = status.status_report(store, "sw", {"tasks": []})
     redis.server.on_alone = None
 
