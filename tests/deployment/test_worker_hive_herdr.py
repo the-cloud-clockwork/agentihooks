@@ -135,6 +135,7 @@ def test_herdr_has_one_small_account_free_pod_and_a_stable_ssh_identity() -> Non
         "AGENTIHOOKS_HOME",
         "AGENTIHOOKS_SWARM_STORE",
         "AGENTIHOOKS_BUS",
+        "AGENTIHOOKS_BUS_BIND",
         "AGENTIHOOKS_BUS_URL",
         "HIVE_HERDR_TARGETS",
         "HIVE_HERDR_IDENTITY_FILE",
@@ -187,6 +188,7 @@ def test_herdr_configures_the_records_connector_without_saved_hive_settings() ->
                 else "nats://records:4222"
             )
     bus = store_config(resolved)
+    assert resolved["AGENTIHOOKS_BUS_BIND"] == "1"
     assert bus.backend == "nats"
     assert bus.url == "nats://records:4222"
     assert bus.credentials == "-----BEGIN NATS USER JWT-----\nproof-only\n------END NATS USER JWT------"
