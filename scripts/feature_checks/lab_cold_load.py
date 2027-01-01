@@ -27,7 +27,7 @@ def counted() -> bool:
         requirements = [1 + number % 3 for number in range(offset, WAITING, 2)]
         slots[name] = sum(requirements)
         expected[name] = [scheduler.UNIT_ESTIMATE_S * amount for amount in requirements]
-    engine = scheduler.Scheduler(proof._lab_client(records), None, None, None)
+    engine = scheduler.Scheduler(proof._lab_client(records), *cast(Any, (None, None, None)))
     records.sent = 0
     load = engine.load(1000)
     return records.sent <= 5 * WAITING + 40 and load.pending_slots == slots and load.pending == expected
