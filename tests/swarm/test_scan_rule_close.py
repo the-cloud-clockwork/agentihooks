@@ -118,7 +118,9 @@ def test_rule_renamed_from_runtime_keeps_the_session_requirement(folder: str) ->
 @pytest.mark.parametrize("ending", [".yml", ".py", ".json"])
 @pytest.mark.parametrize("folder", done_gate.RULES)
 @pytest.mark.feature("tests-only-scan-rules")
-def test_each_scan_file_requires_executed_consumer(proof: dict[str, Any], folder: str, ending: str) -> None:
+def test_each_scan_file_requires_executed_consumer(
+    proof: dict[str, Any], folder: str, ending: str, basename: str
+) -> None:
     path = folder + basename + ending
     proof["files"].append({"filename": path})
     proof["manifest"] = (
@@ -127,7 +129,7 @@ def test_each_scan_file_requires_executed_consumer(proof: dict[str, Any], folder
     )
     assert close() == ""
     proof["log"] = ""
-    assert close()
+    assert path in close()
 
 
 @pytest.mark.parametrize("field,value", [("workflow_conclusion", "skipped"), ("log", "")])
