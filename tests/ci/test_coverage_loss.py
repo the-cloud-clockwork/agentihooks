@@ -50,7 +50,6 @@ def fixture_commit(root: Path, path: str, original: str) -> str:
 @pytest.mark.parametrize("repaired", [False, True])
 @pytest.mark.feature("coverage-loss-real-history")
 def test_real_unchanged_losses_use_the_gate_grade(tmp_path: Path, case: dict[str, Any], repaired: bool) -> None:
-    proof = module()
     root = tmp_path / "source"
     root.mkdir()
     fixture_git(root, "init", "--initial-branch=fixture")
@@ -78,15 +77,37 @@ def test_real_unchanged_losses_use_the_gate_grade(tmp_path: Path, case: dict[str
     leg.mkdir(parents=True)
     (leg / "measurement.json").write_text(json.dumps({"head": head, "shard": 1, "shards": 1, "complete": True}))
     (leg / "executed-lines.json").write_text(json.dumps({".coverage": {path: lines}}))
-    baseline_path = tmp_path / "baseline.json"
-    baseline_path.write_text(json.dumps(baseline))
-    args = Namespace(base=base, head=root, base_baseline=baseline_path, head_summaries=folder)
-    text = proof.judge(args, proof.measurements(folder, head, 1), {path})
+    report = tmp_path / "report"
+    report.mkdir()
+    (report / "baseline.json").write_text(json.dumps(baseline))
+    (report / "plan.json").write_text(
+        json.dumps({"base": base, "head": head, "paths": [path], "reason": "", "shards": 1})
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "tests.coverage_loss",
+            "report",
+            "--head",
+            str(root),
+            "--out",
+            str(report),
+            "--summaries",
+            str(folder),
+        ],
+        cwd=ROOT,
+        env={**os.environ, "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md")},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    text = (report / "report.txt").read_text()
+    assert text in result.stdout
     assert "not judged" not in text.lower()
-    if repaired:
-        assert "ran on base" not in text
-    else:
-        assert f"{path}:{case['line']} ran on base {base} and no head test runs it" in text
+    expected = set() if repaired else {f"{path}:{case['line']} ran on base {base} and no head test runs it"}
+    assert {line for line in text.splitlines() if "and no head test runs it" in line} == expected
 
 
 @pytest.mark.feature("coverage-loss-proof-on-dev")

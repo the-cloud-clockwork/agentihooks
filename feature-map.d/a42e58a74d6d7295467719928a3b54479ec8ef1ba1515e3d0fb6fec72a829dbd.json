@@ -2,8 +2,8 @@
   "id": "coverage-loss-real-history",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-round-names-lost-line",
-  "behaviour": "Historical loss and repair regressions use retained measured coverage and the real gate grader, rather than replacing that grader.",
-  "seam": "tests.coverage_loss and the optional coverage proof head measurement",
+  "behaviour": "Historical loss and repair regressions invoke the proof report command with retained measured coverage, asserting exactly the lost lines and its warning only exit status.",
+  "seam": "tests.coverage_loss report command and the optional coverage proof head measurement",
   "semgrep_rule": "coverage-loss-real-history",
   "tests": [
     "tests/ci/test_coverage_loss.py::test_real_unchanged_losses_use_the_gate_grade"
