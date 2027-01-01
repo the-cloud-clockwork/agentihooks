@@ -10,7 +10,10 @@ from scripts.feature_checks.pane_watch_finds_user_probe import executable
 from scripts.scheduler import pane_hosts, pane_watch
 from tests.codex_session.test_dead_pane_watch import Herdr, pane, watch
 
-LOST = "#!/bin/sh\\necho 'the cluster is away' >&2\\nexit 1\\n"
+LOST = """#!/bin/sh
+echo 'the cluster is away' >&2
+exit 1
+"""
 KUBECTL = """#!/bin/sh
 echo "$@" >> "$HOME/kubectl"
 case "$1" in
