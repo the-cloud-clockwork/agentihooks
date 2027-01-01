@@ -316,7 +316,7 @@ def test_a_real_mutation_shard_retains_neighbors_after_greedy_mutants(
 
     assert RESIDENT_BYTES == 1024 * 1024**2
     allocation = (
-        "import time\nblocks=[]\nfor _ in range(1280):\n blocks.append(bytearray(1024**2)); time.sleep(0.002)\n"
+        "import time\nblocks=[]\nfor _ in range(1280):\n blocks.append(bytearray(1024*1024)); time.sleep(0.002)\n"
     )
     for descendant in (False, True):
         root = tmp_path / str(descendant)

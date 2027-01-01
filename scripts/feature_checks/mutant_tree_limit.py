@@ -4,6 +4,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 
 def _probe() -> bool:
@@ -13,12 +14,12 @@ def _probe() -> bool:
     allowance = int(fields["VmRSS"].split()[0]) * 1024 + 16 * 1024**2
     watch = memory.ResidentWatch(allowance)
     waiting: set[int] = set()
-    rows = []
+    rows: list[dict[str, Any]] = []
     for greedy in (False, True):
         pid = os.fork()
         if pid == 0:
             if greedy:
-                blocks = []
+                blocks: list[bytearray] = []
                 for _ in range(64):
                     blocks.append(bytearray(1024**2))
                     time.sleep(0.008)
