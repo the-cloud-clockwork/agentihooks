@@ -65,7 +65,7 @@ def test_a_read_that_raised_is_not_sent_again_within_fifteen_seconds_and_holds_n
 
 
 @pytest.mark.feature("lab-posts-gate-required")
-def test_no_read_of_any_gate_run_asks_github_while_a_rate_limit_it_named_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_gate_run_of_a_repository_is_read_while_a_limit_github_named_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = Clock()
     spent = {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(START + LIMIT_S))}
     refused = Mock(status_code=403, headers=spent, text="")

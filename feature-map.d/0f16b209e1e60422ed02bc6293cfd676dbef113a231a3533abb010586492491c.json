@@ -27,6 +27,6 @@
     "tests/ci_lab/test_delivery.py::test_a_job_left_to_the_gate_run_needs_a_reason_and_a_workflow_that_has_it",
     "tests/ci_lab/test_gate_run_reads.py::test_a_read_of_the_gate_run_that_raised_is_read_again_and_is_never_a_verdict",
     "tests/ci_lab/test_gate_run_pauses.py::test_a_read_that_raised_is_not_sent_again_within_fifteen_seconds_and_holds_no_other_run",
-    "tests/ci_lab/test_gate_run_pauses.py::test_no_read_of_any_gate_run_asks_github_while_a_rate_limit_it_named_runs"
+    "tests/ci_lab/test_gate_run_pauses.py::test_no_gate_run_of_a_repository_is_read_while_a_limit_github_named_runs"
   ]
 }
