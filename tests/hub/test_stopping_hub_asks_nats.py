@@ -95,6 +95,7 @@ def run_until_stopped(
 
 
 @pytest.mark.feature("stopping-hub-answers-its-asks")
+@pytest.mark.wall_clock
 def test_a_stopping_hub_answers_the_ask_it_took_and_leaves_every_new_one_to_the_other_hub(
     monkeypatch: pytest.MonkeyPatch, opened: Callable[[], Any], signer: Any
 ) -> None:
@@ -129,6 +130,7 @@ def test_a_stopping_hub_answers_the_ask_it_took_and_leaves_every_new_one_to_the_
 
 
 @pytest.mark.feature("stopping-hub-answers-its-asks")
+@pytest.mark.wall_clock
 def test_an_ask_that_outlasts_the_bound_ends_with_the_hub(
     monkeypatch: pytest.MonkeyPatch, opened: Callable[[], Any], signer: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -155,6 +157,7 @@ def test_an_ask_that_outlasts_the_bound_ends_with_the_hub(
 
 
 @pytest.mark.feature("hive-asks-again-at-once")
+@pytest.mark.wall_clock
 def test_a_hub_that_ends_between_ask_and_answer_costs_the_hive_one_wait_and_the_other_hub_answers_the_second_ask(
     monkeypatch: pytest.MonkeyPatch, opened: Callable[[], Any], signer: Any
 ) -> None:

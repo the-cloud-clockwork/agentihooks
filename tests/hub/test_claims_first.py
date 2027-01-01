@@ -133,6 +133,7 @@ def test_a_request_that_is_no_claim_holds_no_loop() -> None:
 
 
 @pytest.mark.feature("hub-loops-give-way-to-a-claim")
+@pytest.mark.wall_clock
 def test_a_claim_that_fails_lets_the_loops_go_on() -> None:
     hub = Lone()
 
@@ -193,6 +194,7 @@ def test_the_loops_run_as_long_as_they_gave_way_before_the_next_claim_holds_them
 
 
 @pytest.mark.feature("hub-loops-give-way-to-a-claim")
+@pytest.mark.wall_clock
 def test_a_hub_told_to_stop_ends_the_wait_of_its_loop() -> None:
     hub = Lone()
     hub.between = hub.ask
