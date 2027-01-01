@@ -9724,7 +9724,7 @@
         "tests/test_bundle_layer.py::test_profile_renders_read_features_settings_and_mcp_from_the_layer_once",
         "tests/test_bundle_layer.py::test_manifestos_and_dependencies_come_from_the_layer",
         "tests/test_bundle_layer.py::test_runtime_conditions_enforcements_workflows_and_lifecycle_read_the_layer_once",
-        "tests/test_bundle_layer.py::test_links_into_a_profile_layer_are_managed_and_reaped_when_their_source_goes",
+        "tests/test_bundle_layer.py::test_copies_from_a_profile_layer_are_managed_and_reaped_when_their_source_goes",
         "tests/test_bundle_layer.py::test_bundle_help_names_the_layer_action_and_it_prints_the_resolved_layer",
         "tests/test_conditions.py::TestIndexCache::test_a_bundle_layer_change_invalidates",
         "tests/test_worker_home.py::test_a_bundle_naming_a_layer_renders_the_worker_home_from_it_once"
