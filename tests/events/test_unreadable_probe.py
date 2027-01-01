@@ -25,7 +25,7 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture(scope="module", autouse=True)
 def busy_machine() -> Iterator[None]:
-    burners = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(4)]
+    burners = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(6)]
     try:
         yield
     finally:
@@ -108,7 +108,7 @@ def test_before(turn: int, old: Any, signer: Any, monkeypatch: pytest.MonkeyPatc
         played("before", turn, readings, lambda: single_read(hub))
 
 
-@pytest.mark.parametrize("turn", range(20))
+@pytest.mark.parametrize("turn", range(60))
 def test_silent(turn: int, old: Any, signer: Any, monkeypatch: pytest.MonkeyPatch, readings: list[str]) -> None:
     check = real.test_one_unreadable_swarm_leaves_healthy_events_within_the_round
     played("silent", turn, readings, lambda: check(old, signer, monkeypatch, True))
