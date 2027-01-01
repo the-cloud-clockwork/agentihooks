@@ -106,6 +106,9 @@ def beat(redis: "StoreClient", local_id: str) -> None:
         fields["daemon_write_failures"] = []
     RESTORE[local_id] = registry.settings(registry.beat(redis, local_id, fields, RESTORE.get(local_id)))
     HEARTBEAT_WRITTEN.set(True)
+    from scripts.codex_authority import remember_machine
+
+    remember_machine(RESTORE[local_id])
     if member:
         _rejoin(redis, local_id)
     elif RESTORE[local_id]["name"] == local_id:

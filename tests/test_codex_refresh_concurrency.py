@@ -42,7 +42,8 @@ def _machine(home: Path, authority: bool, channel: Connection, named: bool = Fal
     state.mkdir()
     (state / "state.json").write_text(json.dumps({"codex_renewal_authority": "hive-gq8n"}))
     identity = "hive-gq8n" if not named or home.name == "0" else "hive-j5ba"
-    (state / "installation.json").write_text(json.dumps({"hive_id": identity}))
+    (state / "installation.json").write_text(json.dumps({"created_at": "2026-10-08", "installation_id": "legacy"}))
+    (state / "hive-identity.json").write_text(json.dumps({"name": identity}))
     with (
         patch.object(Path, "home", return_value=home),
         patch.dict(os.environ, {"AGENTIHOOKS_HOME": str(state)}),

@@ -36,7 +36,7 @@ class Grant:
 @pytest.fixture(autouse=True)
 def _installed_authority(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("scripts.codex_authority.configured", lambda: "hive-gq8n")
-    monkeypatch.setattr("scripts.hive.registry.seeded_id", lambda: "hive-gq8n")
+    monkeypatch.setattr("scripts.codex_authority.machine", lambda: "hive-gq8n")
 
 
 def _home(slug):

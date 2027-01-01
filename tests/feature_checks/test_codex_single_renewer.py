@@ -42,10 +42,13 @@ def test_fresh_check_requires_one_installed_identity_and_denies_the_foreign_true
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    monkeypatch.setenv("AGENTIHOOKS_AICODE_TOKEN_REFRESH", "true")
     identity = names.fresh(set())
     (tmp_path / "state.json").write_text(json.dumps({"codex_renewal_authority": identity}))
+    (tmp_path / "hive-identity.json").write_text(json.dumps({"name": identity}))
     assert check()
     monkeypatch.setattr(codex_single_renewer.codex_authority, "permits", lambda *args: True)
+    (tmp_path / "hive-identity.json").write_text(json.dumps({"name": names.fresh({identity})}))
     assert not check()
 
 

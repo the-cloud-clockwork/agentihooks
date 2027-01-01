@@ -1,14 +1,12 @@
-from scripts import codex_authority
+import os
+
+from scripts import aicode_tokens, codex_authority
 from scripts.hive import names
 
 
 def read() -> bool:
     selected = codex_authority.configured()
-    if not selected:
+    own = codex_authority.machine()
+    if not names.valid(selected) or not names.valid(own):
         return False
-    foreign = names.fresh({selected})
-    return (
-        codex_authority.permits("true", selected, selected)
-        and not codex_authority.permits("true", selected, foreign)
-        and not codex_authority.permits("false", selected, selected)
-    )
+    return aicode_tokens.refresh_authority(os.environ) == (own == selected)

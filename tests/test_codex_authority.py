@@ -19,6 +19,7 @@ FIELD = "codex_renewal_authority"
 def _installed(home: Path, authority: Any, identity: str = OWN) -> None:
     home.mkdir(parents=True, exist_ok=True)
     (home / INSTALLATION_FILE).write_text(json.dumps({"hive_id": identity}))
+    (home / "hive-identity.json").write_text(json.dumps({"name": identity}))
     (home / "state.json").write_text(json.dumps({FIELD: authority}))
 
 
@@ -69,6 +70,21 @@ def test_the_foreign_machine_command_and_kick_stop_before_store_or_process_acces
     assert codex_refresh.NOT_AUTHORITY in capsys.readouterr().out
     assert not codex_refresh_kick.kick(tmp_path, {FLAG: "true"})
     assert not (tmp_path / codex_refresh_kick.STAMP).exists()
+
+
+@pytest.mark.feature("codex-single-renewal-authority")
+def test_the_local_machine_snapshot_rejects_an_unnamed_record_and_never_uses_a_seeded_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    authority = importlib.import_module("scripts.codex_authority")
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    _installed(tmp_path, OWN)
+    authority.remember_machine({"name": "root"})
+    assert authority.machine() == ""
+    assert not aicode_tokens.refresh_authority({FLAG: "true"})
+    authority.remember_machine({"name": OWN})
+    assert authority.machine() == OWN
+    assert aicode_tokens.refresh_authority({FLAG: "true"})
 
 
 @pytest.mark.feature("codex-single-renewal-authority")
