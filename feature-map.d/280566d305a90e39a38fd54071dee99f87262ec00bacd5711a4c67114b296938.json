@@ -5,6 +5,7 @@
   "behaviour": "A landing whose visible files are scripts that only GitHub workflows start closes on its commit on dev and a green job, in a dev run that holds the commit, whose green step started each script; the run may be red for another job. Each script is judged alone by who names it in the landed tree: a workflow step, an action or a script placed the same way. A script that a hook, a service, an image, a chart, a profile, the packaging or a session check also names keeps the registered fresh session check, and so does one nobody starts; the refusal names that script and no other. It holds for a marked fix and for a task nobody marked. The verdict on a landed tree is read once and kept in the swarm store.",
   "seam": "scripts.swarm.fresh_proof.unmarked and require over scripts.swarm.ci_only_sources.place and scripts.swarm.tests_only_proof",
   "tests": [
+    "tests/swarm/test_ci_script_close.py::test_an_unrelated_folder_word_does_not_parse_the_source",
     "tests/feature_checks/test_ci_script_fix_closes.py::test_the_check_fails_when_a_child_folder_holds_its_parent",
     "tests/feature_checks/test_ci_script_fix_closes.py::test_the_check_fails_when_a_real_root_listing_is_let_through",
     "tests/swarm/test_ci_script_close.py::test_a_service_listing_child_folders_does_not_name_their_parent_scripts",

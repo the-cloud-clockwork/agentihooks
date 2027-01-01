@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from scripts import ci_test_plan
-from scripts.swarm import fresh_proof, merge_queue, store
+from scripts.swarm import ci_only_sources, fresh_proof, merge_queue, store
 from scripts.swarm.store import SwarmError
 from tests.store_double import StoreDouble
 from tests.swarm import landed_scripts
@@ -90,6 +90,24 @@ def smoke(sources: dict[str, str]) -> GitHub:
 
 def probe(sources: dict[str, str]) -> GitHub:
     return GitHub(sources, "check.yml", "check", STEP)
+
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
+def test_an_unrelated_folder_word_does_not_parse_the_source(
+    small: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = "ci/proof.sh"
+    sources = {**small, "service.py": "LABEL = 'ci'\n"}
+    parsed: list[str] = []
+    original = ci_only_sources.ast.parse
+
+    def measured(source: str, *args: Any, **kwargs: Any) -> Any:
+        parsed.append(source)
+        return original(source, *args, **kwargs)
+
+    monkeypatch.setattr(ci_only_sources.ast, "parse", measured)
+    tree = ci_only_sources.Tree(frozenset(sources), sources)
+    assert not isinstance(tree.place(target), ci_only_sources.Held)
+    assert sources["service.py"] not in parsed
 
 
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
