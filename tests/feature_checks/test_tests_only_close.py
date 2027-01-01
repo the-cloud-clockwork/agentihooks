@@ -1,3 +1,4 @@
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -48,6 +49,17 @@ def test_the_check_fails_when_every_landing_gets_one_answer(answer: str | None) 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_the_check_fails_when_a_run_counts_without_the_changed_tests() -> None:
     with patch.object(tests_only_proof, "_executed", return_value=True):
+        assert fresh_proof.CHECKS[NAME]() is False
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_the_check_fails_when_an_older_green_run_counts_without_the_changed_tests() -> None:
+    executed = tests_only_proof._executed
+
+    def older_counts(repo: str, run: dict[str, Any], *rest: Any) -> bool:
+        return run["head_sha"] == tests_only_close.LANDED or executed(repo, run, *rest)
+
+    with patch.object(tests_only_proof, "_executed", older_counts):
         assert fresh_proof.CHECKS[NAME]() is False
 
 
