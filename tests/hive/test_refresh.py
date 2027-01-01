@@ -1,4 +1,5 @@
 import json
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -305,6 +306,15 @@ def test_a_process_that_names_no_other_member_keeps_what_it_has(
     store._adopt_saved_member(environ)
 
     assert environ == before
+
+
+@pytest.mark.feature("confirm-never-holds-prompt")
+def test_a_local_ledger_never_loads_the_hive_commands_for_its_member(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "scripts.hive.cli", None)
+    monkeypatch.delattr("scripts.hive.cli", raising=False)
+    environ = {"AGENTIHOOKS_DEPLOYMENT": "local", "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL": "kept"}
+    store._adopt_saved_member(environ)
+    assert environ["AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL"] == "kept"
 
 
 @pytest.mark.parametrize(
