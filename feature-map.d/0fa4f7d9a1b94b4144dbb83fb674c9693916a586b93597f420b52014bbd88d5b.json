@@ -1,0 +1,12 @@
+{
+  "id": "lab-mutation-lanes-lead-their-session",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-only-reds-explained",
+  "behaviour": "Each child the CI lab's mutation runner forks, a statistics lane or the grading of one mutant, leads a session of its own, as a GitHub test worker does, so a test in it that ends its own processes finds them and not the runner's. The child still ends when its runner is ended.",
+  "seam": "run_mutation.side_by_side and WarmLoop.fork with real forks, over the real TestProcesses ending and a real child process, and a runner whose process group is killed",
+  "tests": [
+    "tests/ci_lab/test_run_mutation.py::test_a_traced_test_can_end_the_child_it_started",
+    "tests/ci_lab/test_run_mutation.py::test_a_test_that_grades_a_mutant_can_end_the_child_it_started",
+    "tests/ci_lab/test_run_mutation.py::test_a_lane_ends_with_the_group_of_its_runner"
+  ]
+}

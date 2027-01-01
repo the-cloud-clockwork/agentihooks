@@ -3,6 +3,7 @@ import gc
 import json
 import os
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -24,6 +25,7 @@ from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.runner import run_gate
 from scripts.ci_mutation.selection import selected_mutant_names, selected_mutants
 from scripts.ci_mutation.stats_cache import Batches
+from scripts.ci_test_processes import TestProcesses, read_process
 from tests.mutation_self_plant import plant
 from tests.test_ci_mutation_stats import place_flake_ledger, stats_recorder_only
 
@@ -174,6 +176,23 @@ def test_trampoline_keeps_the_wrappers_of_a_decorated_function_on_its_trampoline
     assert names == [f"scripts.sample.{name}" for name in selected_mutant_names(path, source, every)]
     assert {name.rpartition("__mutmut_")[0] for name in names} == {"scripts.sample.x_fee", "scripts.sample.x_tax"}
     assert (tmp_path / path).read_text() == selected_mutants(path, source, every)[0]
+
+
+@pytest.mark.feature("lab-mutated-file-loads-in-a-started-program")
+@pytest.mark.parametrize("head", ["", '"""What it holds."""\n\nfrom __future__ import annotations\n\n'])
+def test_a_mutated_file_loads_in_a_program_started_from_a_folder_without_settings(tmp_path: Path, head: str) -> None:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/sample.py").write_text(head + SAMPLE)
+    lines = len(head.splitlines())
+    assert len(run_mutation.trampoline(tmp_path, "scripts/sample.py", {lines + 1, lines + 2})) > 1
+    started = subprocess.run(
+        [sys.executable, "-c", "from scripts.sample import fee; print(fee(2, 3))"],
+        cwd=tmp_path,
+        env={"PATH": os.defpath},
+        capture_output=True,
+        text=True,
+    )
+    assert (started.returncode, started.stdout) == (0, "7\n"), started.stderr
 
 
 @pytest.mark.parametrize("code, status", [(0, "survived"), (1, "killed"), (3, "suspicious"), (-9, "suspicious")])
@@ -506,6 +525,55 @@ def test_a_trace_child_leaves_this_process_as_it_was() -> None:
     assert answer["frozen"] > frozen == gc.get_freeze_count()
     assert (answer["seen"], seen) == (1, [])
     assert answer["pid"] != os.getpid()
+
+
+def own_child_ends() -> bool:
+    """Whether the ending of a timed out test, run here, ends the child started after it."""
+    scope = TestProcesses()
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    try:
+        scope.end()
+        return child.wait(timeout=5) == -signal.SIGKILL
+    except subprocess.TimeoutExpired:
+        return False
+    finally:
+        child.kill()
+        child.wait()
+
+
+@pytest.mark.feature("lab-mutation-lanes-lead-their-session")
+def test_a_traced_test_can_end_the_child_it_started() -> None:
+    [(_, [record])] = run_mutation.side_by_side(lambda _: [{"status": 0, "ended": own_child_ends()}], [["t"]])
+    assert record["ended"]
+
+
+@pytest.mark.feature("lab-mutation-lanes-lead-their-session")
+def test_a_test_that_grades_a_mutant_can_end_the_child_it_started(monkeypatch: pytest.MonkeyPatch) -> None:
+    loop = WarmLoop(["m"], ["t"], KillMemory(Path("unused")), 1)
+    monkeypatch.setattr(loop, "child", lambda *_: 0 if own_child_ends() else 1)
+    _, status = os.waitpid(loop.fork(as_session(SimpleNamespace()), {}, "m"), 0)
+    assert os.waitstatus_to_exitcode(status) == 0
+
+
+@pytest.mark.feature("lab-mutation-lanes-lead-their-session")
+def test_a_lane_ends_with_the_group_of_its_runner(tmp_path: Path) -> None:
+    mark = tmp_path / "lane"
+    script = (
+        "import os, sys, time\nfrom pathlib import Path\nfrom scripts.ci_lab import run_mutation\n"
+        "def trace(_):\n    Path(sys.argv[1]).write_text(f'{os.getpid()} ')\n    time.sleep(60)\n"
+        "list(run_mutation.side_by_side(trace, [['t']]))\n"
+    )
+    runner = subprocess.Popen([sys.executable, "-c", script, str(mark)], cwd=REPO, start_new_session=True)
+    until = time.monotonic() + 30
+    while not (mark.exists() and mark.read_text().endswith(" ")) and time.monotonic() < until:
+        time.sleep(0.01)
+    lane = int(mark.read_text())
+    os.killpg(runner.pid, signal.SIGKILL)
+    runner.wait()
+    until = time.monotonic() + 10
+    while (left := read_process(lane)) is not None and time.monotonic() < until:
+        time.sleep(0.01)
+    assert left is None
 
 
 @pytest.mark.feature("lab-stats-batches-side-by-side")

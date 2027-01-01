@@ -268,6 +268,8 @@ def test_a_real_mutation_shard_retains_neighbors_after_greedy_mutants(
     )
     report = run_gate(tmp_path, {"scripts/greedy.py": {2}, "scripts/neighbor.py": {2}}, tmp_path / "evidence", 90)
     results = {row["path"]: row for row in report["files"]}
+    inner = "\n".join(log.read_text(errors="replace")[-3000:] for log in (tmp_path / "evidence").rglob("run.log"))
+    assert not report["not_mutated"], f"{report['not_mutated']}\n{inner}"
     assert results["scripts/neighbor.py"]["counts"] == {"killed": 2}, report
     assert results["scripts/greedy.py"]["counts"] == {"memory limit": 2}, report
     assert report["failed"] is True
