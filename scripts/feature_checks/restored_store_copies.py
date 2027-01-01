@@ -40,7 +40,7 @@ class _Server:
         self.counts[stream.name], self.landed, self.unheard = num_replicas, 0, self.late
         peers = [SimpleNamespace(offline=number >= self.up) for number in range(1, num_replicas)]
         return SimpleNamespace(
-            config=SimpleNamespace(num_replicas=num_replicas),
+            config=SimpleNamespace(num_replicas=num_replicas, duplicate_window=stream.duplicate_window),
             state=SimpleNamespace(last_seq=0),
             cluster=SimpleNamespace(replicas=peers) if self.servers > 1 else None,
         )
