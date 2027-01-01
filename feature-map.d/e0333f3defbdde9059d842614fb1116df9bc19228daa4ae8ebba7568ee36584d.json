@@ -1,0 +1,11 @@
+{
+  "id": "lab-closed-grade-keeps-reports",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-closed-grade-keeps-reports",
+  "behaviour": "A retained closed or superseded lab grade keeps its failed and lost unit keys and usable report or record links. Open grade report lookup lists its unit records once without reading report bodies; expiry and retention are unchanged.",
+  "seam": "Scheduler.grades_of, grade_coverage.reports and GET /grades/<head>",
+  "tests": [
+    "tests/ci_lab/test_grade_coverage.py::test_a_retained_closed_grade_keeps_its_failed_or_lost_unit_link",
+    "tests/ci_lab/test_grade_coverage.py::test_an_open_grade_lists_unit_records_once_without_reading_reports"
+  ]
+}
