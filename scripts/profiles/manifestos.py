@@ -35,7 +35,7 @@ def _names(value: Any) -> list[str]:
     return [str(name) for name in (cast(list[Any], value) if isinstance(value, list) else [value] if value else [])]
 
 
-def choice(dirs: list[tuple[str, Path]]) -> dict[str, bool]:
+def choice(dirs: list[tuple[str, Path]], *, disclosed: bool = False) -> dict[str, bool]:
     chosen: dict[str, bool] = {}
     for _, path in dirs:
         picks = cast(Callable[[Path], dict[str, Any]], profile_chain.manifestos)(path)
@@ -43,15 +43,22 @@ def choice(dirs: list[tuple[str, Path]]) -> dict[str, bool]:
             chosen[config.manifesto_name(name)] = True
         for name in _names(picks.get("exclude")):
             chosen[config.manifesto_name(name)] = False
-    return chosen
+    return {name: taken for name, taken in chosen.items() if taken or not disclosed}
 
 
 def paths(
-    bundle: Path | None, dirs: list[tuple[str, Path]], user: Path | None = None, shared: Path | None = None
+    bundle: Path | None,
+    dirs: list[tuple[str, Path]],
+    user: Path | None = None,
+    shared: Path | None = None,
+    *,
+    disclosed: bool = False,
 ) -> list[Path]:
     if not enabled(bundle, dirs, user, shared):
         return []
-    found = config._resolve_manifesto_paths(bundle, profile_chain.role(dirs), choice(dirs), user, shared)
+    found = config._resolve_manifesto_paths(
+        bundle, profile_chain.role(dirs), choice(dirs, disclosed=disclosed), user, shared
+    )
     return [Path(path) for path in found]
 
 
