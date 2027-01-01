@@ -55,6 +55,7 @@ def parts(*statuses: str) -> list[dict[str, str]]:
         ("coverage-loss", "", DEV),
     ],
 )
+@pytest.mark.feature("whole-proofs-wait-for-gate")
 def test_both_kinds_of_whole_proof_start_only_after_the_wait(proof: str, tests: str, ref: str) -> None:
     assert starts(JOB, proof, tests, ref)
     [job] = [name for name in WHOLE if starts(name, proof, tests, ref, "success")]
@@ -64,6 +65,7 @@ def test_both_kinds_of_whole_proof_start_only_after_the_wait(proof: str, tests: 
 
 @pytest.mark.parametrize("proof", ["tests", "tests-docker"])
 @pytest.mark.parametrize("tests", ["tests/test_a.py", "tests/ci", "tests/test_a.py tests/test_b.py"])
+@pytest.mark.feature("whole-proofs-wait-for-gate")
 def test_a_proof_of_named_tests_starts_at_once(proof: str, tests: str) -> None:
     assert not starts(JOB, proof, tests, DEV)
     ready = [name for name in ("tests-one", "tests-plan", "tests-docker") if starts(name, proof, tests, DEV)]
@@ -71,6 +73,7 @@ def test_a_proof_of_named_tests_starts_at_once(proof: str, tests: str) -> None:
     assert "needs" not in jobs()["tests-plan"]
 
 
+@pytest.mark.feature("whole-proofs-wait-for-gate")
 def test_the_wait_takes_no_test_runner_and_ends_before_its_job() -> None:
     spec = jobs()[JOB]
     assert spec["runs-on"] == pool(LIGHT)
@@ -80,12 +83,14 @@ def test_the_wait_takes_no_test_runner_and_ends_before_its_job() -> None:
     assert 30 < int(limit[1]) < spec["timeout-minutes"]
 
 
+@pytest.mark.feature("whole-proofs-wait-for-gate")
 def test_a_docker_refusal_comes_before_the_wait() -> None:
     refusal, wait = jobs()[JOB]["steps"][-2:]
     assert (refusal["if"], refusal["run"]) == ("inputs.proof == 'tests'", "python -m scripts.ci_proof_legs docker")
     assert "ci_gate_wait" in wait["run"]
 
 
+@pytest.mark.feature("whole-proofs-wait-for-gate")
 def test_the_proof_is_held_until_every_test_part_of_the_gate_ended(
     waiter: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -101,6 +106,7 @@ def test_the_proof_is_held_until_every_test_part_of_the_gate_ended(
 
 
 @pytest.mark.parametrize("status", ["completed", "pending"])
+@pytest.mark.feature("whole-proofs-wait-for-gate")
 def test_an_ended_gate_and_one_held_behind_another_hold_no_proof(
     waiter: ModuleType, monkeypatch: pytest.MonkeyPatch, status: str
 ) -> None:
@@ -108,6 +114,7 @@ def test_an_ended_gate_and_one_held_behind_another_hold_no_proof(
     assert waiter.busy("o/r") == []
 
 
+@pytest.mark.feature("whole-proofs-wait-for-gate")
 def test_the_longest_wait_ends_with_a_warning_and_the_proof_starts(
     waiter: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -119,6 +126,7 @@ def test_the_longest_wait_ends_with_a_warning_and_the_proof_starts(
     assert last.startswith("::warning") and "60 minutes" in last and "runs/7" in last
 
 
+@pytest.mark.feature("whole-proofs-wait-for-gate")
 def test_an_unanswered_read_is_asked_again_and_starts_nothing(
     waiter: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
