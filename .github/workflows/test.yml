@@ -1528,6 +1528,7 @@ jobs:
           mkdir -p "$folder"
           listed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RECORD_RUN/artifacts?name=$ARTIFACT&per_page=100" \
             --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | select(. != null) | "\(.id) \(.digest)"')
+          [[ -n "$listed" ]]
           read -r id digest <<< "$listed"
           url=$(curl -fsS --max-time 30 -o /dev/null -w '%{redirect_url}' -H @- \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" <<< "Authorization: Bearer $GH_TOKEN")
