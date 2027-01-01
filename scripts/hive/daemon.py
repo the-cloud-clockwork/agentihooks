@@ -106,6 +106,9 @@ def beat(redis: "StoreClient", local_id: str) -> None:
         fields["daemon_write_failures"] = []
     RESTORE[local_id] = registry.settings(registry.beat(redis, local_id, fields, RESTORE.get(local_id)))
     HEARTBEAT_WRITTEN.set(True)
+    from scripts.codex_authority import remember_machine
+
+    remember_machine(RESTORE[local_id])
     if member:
         _rejoin(redis, local_id)
     elif RESTORE[local_id]["name"] == local_id:
@@ -636,7 +639,7 @@ def unit(binary: str) -> str:
     return (
         "[Unit]\nDescription=agentihooks hive heartbeat\n\n"
         "[Service]\nType=simple\n"
-        f"Environment={json.dumps('PATH=' + dependency_environment.executable_path().replace('%', '%%'))}\n"
+        f"Environment={json.dumps('PATH=' + dependency_environment.service_path(binary).replace('%', '%%'))}\n"
         "EnvironmentFile=-%h/.agentihooks/.env\n"
         "EnvironmentFile=-%h/.agentihooks/hive.env\n"
         "EnvironmentFile=-%h/.agentihooks/root-bus/bus.env\n"

@@ -2540,6 +2540,7 @@ def test_cli_collection_consumers_read_all_pages(
         change=None,
         repairs=None,
         fresh_check=None,
+        merge_hold=None,
         scaffold=False,
         description="",
         phase="",

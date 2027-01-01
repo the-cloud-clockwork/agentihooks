@@ -16,9 +16,9 @@ def test_the_registered_check_proves_the_task_update_api() -> None:
 @pytest.mark.feature("claimed-lane-change-refused")
 def test_the_check_rejects_an_unclassified_lane_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
     op_context_typed.importable()
-    from scripts.swarm_ledger.api import routes
+    from scripts.swarm_ledger.api import errors
 
-    monkeypatch.setattr(routes, "TaskUpdateRefusal", type("Unclassified", (ValueError,), {}))
+    monkeypatch.setattr(errors, "TaskUpdateRefusal", type("Unclassified", (ValueError,), {}))
     assert not fresh_proof.CHECKS[CHECK]()
 
 

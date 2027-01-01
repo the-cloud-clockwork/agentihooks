@@ -12,6 +12,7 @@ import pytest
 
 from scripts import dep_manifest
 from scripts.ci_lab import digests, expand_tests, pass_times, scheduler
+from scripts.ci_lab.batch_record import shard_options
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.objects import LocalObjects, manifest_folder
 from scripts.ci_lab.units import Priority, Unit
@@ -750,6 +751,122 @@ def test_the_lab_units_name_the_tests_the_lab_pytest_run_selects(tmp_path: Path)
     units = expand_tests.units({"units": [], **_manifest(*every)}, tree, {}, {}, TOOLCHAIN)
     assert "tests/test_mixed.py::test_called" in every
     assert {test for unit in units for test in unit.members} == collected(*lab[lab.index("-m") :][:2])
+
+
+@pytest.mark.feature("lab-stale-test-names")
+@pytest.mark.parametrize("recorded", [True, False])
+def test_a_parameter_source_change_runs_every_current_case_of_an_unchanged_module(
+    tmp_path: Path, recorded: bool
+) -> None:
+    path = "tests/test_parameters.py"
+    data = "tests/cases.json"
+    source = (
+        "import json\nfrom pathlib import Path\nimport pytest\n\n"
+        "@pytest.mark.parametrize('value', json.loads(Path(__file__).with_name('cases.json').read_text()))\n"
+        "def test_value(value):\n    assert value > 0\n"
+    )
+    (tmp_path / "tests").mkdir()
+    (tmp_path / path).write_text(source)
+    (tmp_path / data).write_text("[1, 2]")
+    command = [
+        sys.executable,
+        "-m",
+        "pytest",
+        "--collect-only",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "-p",
+        "scripts.ci_lab.batch_record",
+    ]
+    environment = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST_")}
+    environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+
+    def collected(*members: str) -> set[str]:
+        options = [*(expand_tests.module_of(member) for member in members), *shard_options(members)]
+        ran = subprocess.run([*command, *options], cwd=tmp_path, env=environment, capture_output=True, text=True)
+        assert ran.returncode in (0, 5), ran.stdout + ran.stderr
+        return {line for line in ran.stdout.splitlines() if "::" in line}
+
+    former_cases = collected(path)
+    manifest = {"units": [], **_manifest(*former_cases)}
+    for record in manifest["tests"].values():
+        record["files"] = [data] if recorded else []
+    (tmp_path / data).write_text("[1, 2, 3, 4, 5]")
+    tree = {path: source.encode(), data: b"[1, 2, 3, 4, 5]"}
+    former = {path: "same-module", data: "old-data"}
+    blobs = {**former, data: "new-data"}
+
+    found = expand_tests.units(manifest, tree, blobs, dict.fromkeys(former_cases, 90.0), TOOLCHAIN, former)
+
+    current = collected(path)
+    selected = [collected(*unit.members) for unit in found]
+    assert len(found) == 2
+    assert len(current - former_cases) == 3
+    assert set().union(*selected) == current
+    assert sum(map(len, selected)) == len(current)
+    for unit, cases in zip(found, selected, strict=True):
+        assert set(json.loads(unit.manifest)["tests"]) <= cases
+
+
+@pytest.mark.feature("lab-stale-test-names")
+def test_a_parameterized_file_unit_rekeys_on_unrecorded_collection_data() -> None:
+    path = "tests/test_parameters.py"
+    data = "profiles/cases.json"
+    manifest = {"units": [], **_manifest(f"{path}::test_value[1]")}
+    tree = {
+        path: b"from pathlib import Path\nCASES = Path('profiles') / 'cases.json'\ndef test_value():\n    pass\n",
+        data: b"[1]",
+    }
+    former = {path: "same-module", data: "old-data"}
+    old = expand_tests.units(manifest, tree, former, {}, TOOLCHAIN, former)
+
+    current = expand_tests.units(
+        manifest, {**tree, data: b"[1, 2]"}, {**former, data: "new-data"}, {}, TOOLCHAIN, former
+    )
+
+    assert old[0].members == current[0].members == (path,)
+    assert old[0].key != current[0].key
+
+
+@pytest.mark.feature("lab-stale-test-names")
+def test_a_parameterized_file_runs_once_instead_of_its_old_split_batches() -> None:
+    path = "tests/test_parameters.py"
+    tests = [f"{path}::test_value[{value}]" for value in (1, 2)]
+    manifest = {"units": [], **_manifest(*tests)}
+    tree = {path: b"def test_value():\n    pass\n"}
+    durations = dict.fromkeys(tests, 90.0)
+
+    found = expand_tests.units(manifest, tree, {path: "same-module"}, durations, TOOLCHAIN, join=True)
+
+    assert len(found) == len(expand_tests.batches(manifest, durations, expand_tests.BATCH_SECONDS))
+    assert len(found) == 2
+    assert len({unit.key for unit in found}) == 2
+
+
+@pytest.mark.feature("lab-stale-test-names")
+def test_parameterized_file_units_join_small_files_and_reuse_after_unrelated_document_changes() -> None:
+    paths = ("tests/test_first.py", "tests/test_second.py")
+    tests = [f"{path}::test_value[1]" for path in paths]
+    manifest = {"units": [], **_manifest(*tests)}
+    tree = {path: b"def test_value():\n    pass\n" for path in paths}
+    tree["docs/unrelated.md"] = b"old"
+    blobs = dict.fromkeys(tree, "old")
+    durations = dict.fromkeys(tests, 10.0)
+
+    before = expand_tests.units(manifest, tree, blobs, durations, TOOLCHAIN, join=True)
+    after = expand_tests.units(
+        manifest,
+        {**tree, "docs/unrelated.md": b"new"},
+        {**blobs, "docs/unrelated.md": "new"},
+        durations,
+        TOOLCHAIN,
+        join=True,
+    )
+
+    assert [unit.members for unit in before] == [paths]
+    assert [unit.key for unit in before] == [unit.key for unit in after]
 
 
 @pytest.mark.feature("lab-scheduler-test-units")

@@ -159,6 +159,8 @@ def test_the_parser_constraint_pins_the_announced_pyyaml() -> None:
         "markdown-it-py==4.2.0",
         "mdurl==0.1.2",
         "pyyaml==6.0.3",
+        "tree-sitter==0.26.0",
+        "tree-sitter-bash==0.25.1",
     ]
 
 
@@ -1194,6 +1196,8 @@ PINNED_TOOL_STEPS = {
         "orjson",
         "packaging",
         "pyyaml",
+        "tree-sitter",
+        "tree-sitter-bash",
     ),
     (".github/workflows/proofs.yml", "mutation-plan", "Install dependencies"): (
         "mutmut",

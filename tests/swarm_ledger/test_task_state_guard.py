@@ -204,6 +204,7 @@ def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark()
         "pending_comments",
         "pending_release",
         "batching_oversize",
+        "merge_release",
     )
     assert ledger_tasks.UPDATABLE[-11:] == (
         "recovery",

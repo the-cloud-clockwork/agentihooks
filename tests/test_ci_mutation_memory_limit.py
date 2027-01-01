@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from scripts.ci_mutation.killers import KillMemory
-from scripts.ci_mutation.selection import run_stats_with_flake_ledger, run_unit
+from scripts.ci_mutation.selection import run_unit
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
@@ -33,13 +33,22 @@ def test_each_mutant_records_its_own_peak_address_space_and_resident_memory(
 
 @pytest.mark.feature("mutation-process-memory-limit")
 def test_clean_statistics_record_the_same_memory_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.ci_mutation.selection import collect_shard_stats
+    from scripts.ci_mutation.stats import write_part
+
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("MUTANT_UNDER_TEST", "parent")
+    monkeypatch.delenv("MUTATION_STATS_CACHE", raising=False)
     runner = SimpleNamespace(_pytest_add_cli_args=[], run_stats=lambda **kwargs: 0)
-    assert run_stats_with_flake_ledger(runner, ["test"], tmp_path / "stats.json") == 0
-    record = json.loads((tmp_path / "mutation-memory.jsonl").read_text())
-    assert record["name"] == "stats"
-    assert record["virtual_bytes"] >= record["resident_bytes"] > 0
+    engine = SimpleNamespace(mutmut=SimpleNamespace(tests_by_mangled_function_name={}, duration_by_test={}))
+    output = tmp_path / "stats.json"
+    collect_shard_stats(engine, runner, ["test"], output, str(tmp_path / "base"))
+    result = json.loads(output.read_text())
+    assert result["memory"]["virtual_bytes"] >= result["memory"]["resident_bytes"] > 0
+    part = tmp_path / "part.json"
+    write_part(part, "key", (0, 1), [result])
+    assert json.loads(part.read_text())["results"][0]["memory"] == result["memory"]
+    assert not (tmp_path / "mutation-memory.jsonl").exists()
 
 
 @pytest.mark.feature("mutation-process-memory-limit")

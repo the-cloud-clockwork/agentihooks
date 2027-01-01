@@ -192,9 +192,9 @@ def test_a_very_long_command_is_judged_at_once(
 ) -> None:
     _sit(monkeypatch, *REFUSED["engineer"])
     command = part * (50_000 // len(part)) + end
-    started = time.process_time()
+    started = time.thread_time()
     said = conditions.write_guard("Bash", {"command": command}, SID, str(tmp_path))
-    assert time.process_time() - started < 0.5
+    assert time.thread_time() - started < 0.5
     assert said == (conditions.MASTER_ONLY.format(slug="demo") if refused else None)
 
 

@@ -124,6 +124,8 @@ def output_folder() -> Path:
 def parameters(out: Path, executable: str) -> StdioTransport:
     from fastmcp.client.transports import StdioTransport
 
+    from scripts.profiles import ledger_trust
+
     env = {
         key: value
         for key, value in os.environ.items()
@@ -135,7 +137,7 @@ def parameters(out: Path, executable: str) -> StdioTransport:
             "--headless",
             "--isolated",
             "--executable-path",
-            executable,
+            ledger_trust.launcher(executable),
             "--viewport-size",
             "1920x1080",
             "--output-dir",
@@ -211,13 +213,13 @@ class Upstream:
 
     async def run(self) -> None:
         await self.wanted.wait()
-        import anyio
+        import anyio.to_thread
         from playwright.async_api import async_playwright
 
         from scripts import mcp_client
 
         async with async_playwright() as playwright:
-            transport = parameters(self.out, playwright.chromium.executable_path)
+            transport = await anyio.to_thread.run_sync(parameters, self.out, playwright.chromium.executable_path)
         async with mcp_client.connect(transport, roots=[self.out.as_uri()]) as client:
             self.client = client
             self.ready.set()

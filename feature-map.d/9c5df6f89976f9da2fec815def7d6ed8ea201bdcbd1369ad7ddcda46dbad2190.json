@@ -2,7 +2,7 @@
   "id": "quota-order-whole-once",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3185",
-  "behaviour": "A quota order to hand off or stop goes out whole once per decision and then, on every later tool call and prompt, as one line that keeps its first words, its numbers and the account. It goes out whole again after a compaction and when the action, the account or the route to the API slot changes; another subscription account with room, a moved percentage, session count or cache age is no new decision. It counts as told only when the whole text went out: a text the context budget cut, a sub agent's call and a session without an id always get it whole and use nothing up, and a claim never counts for an order another hook process put on record since.",
+  "behaviour": "A quota order to hand off or stop goes to the main conversation whole once per decision and then, on every later tool call and prompt, as one line that keeps its first words, its numbers and the account. It goes out whole again after a compaction and when the action, the account or the route to the API slot changes; another subscription account with room, a moved percentage, session count or cache age is no new decision. It counts as told only when the whole text went out: a text the context budget cut and a session without an id get it whole and use nothing up. A sub agent gets no seat order and uses up none of its parent's delivery state. A claim never counts for an order another hook process put on record since.",
   "seam": "hooks.context.quota_policy.pretool, hooks.context.quota_policy.prompt_context, hooks.context.quota_policy.claim_shown, hooks.context.quota_policy.posttool_context, hooks.hook_manager.on_pre_tool_use, hooks.hook_manager.on_pre_compact",
   "tests": [
     "tests/context/test_quota_policy.py::TestOrderWholeOnce::test_the_order_is_whole_once_and_then_one_line",
@@ -14,7 +14,7 @@
     "tests/context/test_quota_policy.py::TestOrderWholeOnce::test_a_session_without_an_id_always_gets_it_whole",
     "tests/context/test_quota_policy.py::TestOrderWholeOnce::test_a_prompt_and_a_tool_call_share_the_record",
     "tests/context/test_quota_policy.py::TestOrderWholeOnce::test_a_codex_session_gets_it_whole_once_after_a_tool",
-    "tests/context/test_quota_policy.py::TestOrderWholeOnce::test_a_sub_agent_gets_the_whole_order_after_its_parent",
+    "tests/context/test_quota_policy.py::TestOrderWholeOnce::test_a_sub_agent_gets_no_seat_order_after_its_parent",
     "tests/context/test_quota_policy.py::TestOrderWholeOnce::test_a_claim_never_counts_for_an_order_another_process_put_on_record_since"
   ]
 }

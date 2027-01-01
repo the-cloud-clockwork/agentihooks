@@ -1,0 +1,29 @@
+{
+  "id": "lab-lint-rule-landing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lint-knows-new-rules",
+  "behaviour": "A landing that changes a lint rule asks the lab to grade the exact candidate with the promoted grader. Failed protected lint refuses that transition and names the compatible rule then release then data recovery. Other lab failures do not hold it, stale evidence cannot pass it, and unrelated landings including data alone ask nothing.",
+  "seam": "scripts.ci_lab.lint_landing and scripts.swarm.landing.onto_dev",
+  "tests": [
+    "tests/ci_lab/test_lint_landing.py::test_changed_rule_import_and_allowlist_are_detected_but_source_is_unasked",
+    "tests/ci_lab/test_lint_landing.py::test_unrelated_landing_ignores_a_rule_already_on_dev",
+    "tests/ci_lab/test_lint_landing.py::test_only_the_exact_live_protected_lint_verdict_counts",
+    "tests/ci_lab/test_lint_landing.py::test_missing_or_unproven_lint_never_counts_as_green",
+    "tests/ci_lab/test_lint_landing.py::test_only_lint_holds_the_landing_and_conflicting_red_evidence_wins",
+    "tests/ci_lab/test_lint_landing.py::test_incompatible_rule_and_record_are_refused_with_the_split_recovery",
+    "tests/ci_lab/test_lint_landing.py::test_a_rebased_head_cannot_reuse_the_previous_heads_green",
+    "tests/ci_lab/test_lint_landing.py::test_rule_configuration_and_workflow_changes_are_detected",
+    "tests/ci_lab/test_lint_landing.py::test_the_historical_dead_code_rule_refuses_the_pair_but_the_split_ends_green",
+    "tests/swarm/test_landing.py::test_changed_lint_is_checked_after_rebase_before_any_landing_push",
+    "tests/ci_lab/test_lint_landing.py::test_data_only_and_another_workflow_job_leave_the_landing_unasked",
+    "tests/ci_lab/test_lint_landing.py::test_a_green_lint_permits_a_changed_rule_despite_another_failed_check",
+    "tests/ci_lab/test_lint_landing.py::test_missing_evidence_requests_the_exact_promoted_base_without_a_relay",
+    "tests/ci_lab/test_lint_landing.py::test_grade_request_has_a_unique_ref_and_no_branch_push_option",
+    "tests/ci_lab/test_lint_landing.py::test_nonlint_tool_metadata_and_project_version_are_not_rule_changes",
+    "tests/ci_lab/test_lint_landing.py::test_registered_fresh_check_observes_the_landing_refusal_and_unasked_source",
+    "tests/ci_lab/test_lint_landing.py::test_a_nonlint_constraint_change_is_unasked_but_a_lint_pin_change_is_checked",
+    "tests/ci_lab/test_lint_landing.py::test_a_rule_retained_only_by_the_promoted_grader_is_still_checked",
+    "tests/ci_lab/test_lint_landing.py::test_historical_pair_refuses_and_the_released_split_lands_with_real_checker_verdicts",
+    "tests/ci_lab/test_lint_landing.py::test_fresh_check_patches_the_grader_the_landing_actually_calls"
+  ]
+}

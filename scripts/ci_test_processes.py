@@ -1,0 +1,89 @@
+import os
+import signal
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Process:
+    pid: int
+    parent: int
+    group: int
+    session: int
+    started: int
+
+
+def read_process(pid: int) -> Process | None:
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()
+        return Process(pid, int(fields[1]), int(fields[2]), int(fields[3]), int(fields[19]))
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def snapshot() -> dict[int, Process]:
+    return {
+        process.pid: process
+        for path in Path("/proc").iterdir()
+        if path.name.isdecimal() and (process := read_process(int(path.name))) is not None
+    }
+
+
+def descendants(processes: dict[int, Process], roots: set[int]) -> set[int]:
+    found = set(roots)
+    while added := {process.pid for process in processes.values() if process.parent in found} - found:
+        found.update(added)
+    return found - roots
+
+
+class TestProcesses:
+    def __init__(self) -> None:
+        self.worker = os.getpid()
+        self.session = os.getsid(0)
+        self.protected: set[Process] = set()
+        self.protect_shared()
+
+    def protect_shared(self, before: set[Process] | None = None) -> None:
+        previous = {(process.pid, process.started) for process in before or set()}
+        self.protected.update(process for process in self.children() if (process.pid, process.started) not in previous)
+
+    def children(self) -> set[Process]:
+        processes = snapshot()
+        owned = descendants(processes, {self.worker})
+        owned.update(process.pid for process in processes.values() if process.session == self.session)
+        return {processes[pid] for pid in owned - {self.worker}}
+
+    def targets(self, processes: dict[int, Process]) -> set[Process]:
+        protected = {
+            process.pid
+            for process in self.protected
+            if (current := processes.get(process.pid)) is not None and current.started == process.started
+        }
+        protected.update(descendants(processes, protected))
+        owned = descendants(processes, {self.worker})
+        owned.update(process.pid for process in processes.values() if process.session == self.session)
+        owned.difference_update(protected | {self.worker})
+        groups = {process.group for pid in owned if (process := processes[pid]).group == pid}
+        sessions = {process.session for pid in owned if (process := processes[pid]).session == pid}
+        owned.update(
+            process.pid for process in processes.values() if process.group in groups or process.session in sessions
+        )
+        return {processes[pid] for pid in owned - protected}
+
+    def end(self) -> None:
+        for _ in range(3):
+            targets = self.targets(snapshot())
+            if not targets:
+                return
+            for process in targets:
+                try:
+                    descriptor = os.pidfd_open(process.pid)
+                except ProcessLookupError:
+                    continue
+                try:
+                    if read_process(process.pid) == process:
+                        signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                finally:
+                    os.close(descriptor)

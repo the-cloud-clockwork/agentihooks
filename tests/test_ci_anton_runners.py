@@ -99,6 +99,7 @@ MOVED = {
     ("ledger-load.yml", "load"): STANDARD,
     ("proofs.yml", "coverage-loss-plan"): LIGHT,
     ("proofs.yml", "coverage-loss-head"): BATCH,
+    ("proofs.yml", "coverage-loss-docker"): STANDARD,
     ("proofs.yml", "coverage-loss-report"): STANDARD,
     ("proofs.yml", "operations-cpu"): BATCH,
     ("proofs.yml", "operations-receipts"): BATCH,

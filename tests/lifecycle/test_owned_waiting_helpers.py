@@ -74,7 +74,9 @@ def test_waiting_helpers_reserve_the_exact_caller_before_spawn_and_preserve_proc
     def spawn(argv: Sequence[str], **kwargs: Any) -> Mock:
         [record] = owned_launches.read_records(registry)
         assert record["kind"] == "bounded-child" and record["identity"] is None
-        assert record["owner"] == owned_launches.identity(os.getpid(), Path("/proc"))
+        owner = record["owner"]["launcher"] if name == "refresh" else record["owner"]
+        assert owner == owned_launches.identity(os.getpid(), Path("/proc"))
+        assert (record["owner"].get("kind") == "execution") is (name == "refresh")
         if native_gate:
             assert tuple(argv[:2]) == ("/bin/sh", "-c")
             assert argv[3] == "--" and tuple(argv[4:]) == targets[name]
@@ -114,8 +116,8 @@ def test_waiting_helpers_reserve_the_exact_caller_before_spawn_and_preserve_proc
         claimed.assert_not_called()
     if name in {"refresh", "dependency"}:
         assert result is True
-        timeout = 1.0 if name == "refresh" else deps_kick.WAIT_SECONDS
-        assert process.wait.call_args_list == [call(timeout=timeout), call()]
+        waits = [call(timeout=1.0)] if name == "refresh" else [call(timeout=deps_kick.WAIT_SECONDS), call()]
+        assert process.wait.call_args_list == waits
         killed.assert_called_once_with(process.pid, signal.SIGKILL)
     else:
         killed.assert_not_called()
@@ -137,7 +139,8 @@ def test_waiting_helper_ticket_failure_starts_no_child_and_keeps_its_failure_con
 ) -> None:
     from hooks.lifecycle import codex_refresh_kick
 
-    monkeypatch.setattr(owned_launches, "prepare_process", Mock(side_effect=error_type("registry unavailable")))
+    for reserve in ("prepare_process", "prepare_job"):
+        monkeypatch.setattr(owned_launches, reserve, Mock(side_effect=error_type("registry unavailable")))
     process = Mock(pid=99999999, returncode=0)
     process.communicate.return_value = ("[]", "")
     spawn = Mock(return_value=process)
@@ -156,6 +159,24 @@ def test_waiting_helper_ticket_failure_starts_no_child_and_keeps_its_failure_con
             assert result is False
             assert not (tmp_path / codex_refresh_kick.STAMP).exists()
     spawn.assert_not_called()
+
+
+@pytest.mark.feature("codex-renewal-never-cut")
+def test_a_command_with_a_time_limit_is_owned_by_its_deadline_and_bound_to_its_program(tmp_path: Path) -> None:
+    argv = ["program", "argument"]
+    _, environment = owned_exec.command(argv, kind="bounded-child", home=tmp_path, stdio=False, seconds=90)
+    [record] = owned_launches.read_records(tmp_path)
+    assert record["id"] == environment["AGENTIHOOKS_OWNED_LAUNCH"]
+    assert record["exec_digest"] == owned_exec.command_digest(argv, False)
+    assert record["owner"]["kind"] == "execution"
+    uptime = float(Path("/proc/uptime").read_text().split()[0])
+    assert uptime + 60 < record["owner"]["deadline"] <= uptime + 90
+
+
+def test_a_command_with_a_folder_and_a_time_limit_is_refused_without_a_record(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="exactly one owner"):
+        owned_exec.command(["program"], kind="bounded-child", owner_directory=tmp_path, home=tmp_path, seconds=90)
+    assert owned_launches.read_records(tmp_path) == []
 
 
 @pytest.mark.feature("owned-resource-provenance")

@@ -17,6 +17,7 @@ from scripts.aicode_tokens import refresh_authority
 INTERVAL_ENV = "AGENTIHOOKS_AICODE_TOKEN_REFRESH_INTERVAL_H"
 DEFAULT_INTERVAL_H = 6.0
 HOUR_S = 3600
+LIMIT_S = 1800
 STAMP = "codex-refresh.stamp"
 FAILED = "codex refresh kick failed"
 NO_BINARY = "codex refresh kick skipped: agentihooks is not on PATH"
@@ -54,16 +55,19 @@ def _start(home: Path, environ: Mapping[str, str]) -> bool:
     home.mkdir(parents=True, exist_ok=True)
     stamp.touch()
     try:
-        argv, environment = owned_exec.command([exe, "codex", "refresh"], kind="bounded-child", stdio=False)
+        argv, environment = owned_exec.command(
+            [exe, "codex", "refresh"], kind="bounded-child", stdio=False, seconds=LIMIT_S
+        )
         process = subprocess.Popen(argv, env=environment, **DETACHED)
     except (OSError, ValueError):
         stamp.unlink()
         raise
-    with contextlib.suppress(subprocess.TimeoutExpired):
+    try:
         process.wait(timeout=1.0)
+    except subprocess.TimeoutExpired:
+        return True
     with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGKILL)
-    process.wait()
     owned_exec.ticket(environment).finish(process)
     return True
 

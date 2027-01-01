@@ -1,0 +1,11 @@
+{
+  "id": "remote-control-test-server-ready-answers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-flake-remote-control-owning-tick",
+  "behaviour": "The ledger server child of the remote control tests says ready only after it loaded its code and answered a swarm status read, so no request after ready loads code and the first one fits its limit on a slow machine.",
+  "seam": "the boot script of the server child in the remote control process tests, its ready file and its first swarm requests",
+  "tests": [
+    "tests/swarm_ledger/test_remote_control_process.py::test_a_server_that_said_ready_answers_without_loading_code",
+    "tests/swarm_ledger/test_remote_control_process.py::test_tool_free_server_controls_the_swarm_through_its_owning_tick"
+  ]
+}

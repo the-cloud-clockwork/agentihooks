@@ -12,6 +12,7 @@ def build_parser() -> argparse.ArgumentParser:
         landing_stop,
         launch_starts,
         master_drill,
+        merge_release,
         night_watch_drill,
         seat_classes,
         seat_words_smoke,
@@ -137,7 +138,8 @@ def build_parser() -> argparse.ArgumentParser:
     declared.add_argument("--stage")
     declared.add_argument("--prerequisite")
     merge = sub.add_parser("merge")
-    merge.add_argument("action", choices=("queue", "dequeue", "state", "priority"))
+    merge.add_argument("action", choices=("queue", "dequeue", "state", "priority", "release"))
+    merge.set_defaults(handler=merge_release.command)
     merge.add_argument("url")
     merge.add_argument(
         "--lift", action="store_true", help="operator: prioritize immediately despite a running head group"

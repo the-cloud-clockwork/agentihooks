@@ -2,8 +2,8 @@
   "id": "claimed-lane-change-refused",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lane-change-names-refusal",
-  "behaviour": "A registered fresh check proves that a claimed lane change names its rule and holder while real store failures remain storage errors.",
-  "seam": "The installed ledger API and registered fresh session check over a stand in transactional store",
+  "behaviour": "A registered fresh check proves that a claimed lane change names its rule and holder over HTTP and in process while real store failures remain storage errors.",
+  "seam": "routes.handle and database_ledger.answer through the registered fresh session check over a stand in transactional store",
   "tests": [
     "tests/feature_checks/test_claimed_lane_change_refused.py::test_the_registered_check_proves_the_task_update_api",
     "tests/feature_checks/test_claimed_lane_change_refused.py::test_the_check_rejects_an_unclassified_lane_refusal",

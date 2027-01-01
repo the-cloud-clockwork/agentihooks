@@ -17,6 +17,12 @@ from scripts.owned_exec import target_environment
 FLAG = {"AGENTIHOOKS_AICODE_TOKEN_REFRESH": "true"}
 
 
+@pytest.fixture(autouse=True)
+def _installed_authority(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("scripts.codex_authority.configured", lambda: "hive-gq8n")
+    monkeypatch.setattr("scripts.codex_authority.machine", lambda: "hive-gq8n")
+
+
 @pytest.fixture
 def spawned(monkeypatch):
     calls = []
@@ -163,48 +169,57 @@ def test_a_failure_is_logged_with_its_error_and_a_quiet_node_logs_nothing(tmp_pa
     assert logged == [("codex refresh kick failed", {"error": "no fork"})]
 
 
+@pytest.mark.feature("codex-renewal-never-cut")
 @pytest.mark.parametrize("outlives", [False, True], ids=["completed", "timeout"])
 @pytest.mark.parametrize("group_gone", [False, True], ids=["live-group", "exited-group"])
-def test_the_refresh_is_waited_on_then_its_group_is_killed_and_it_is_reaped(
-    tmp_path, monkeypatch, outlives, group_gone
-):
+def test_an_ended_refresh_has_its_group_killed_and_a_running_one_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outlives: bool, group_gone: bool
+) -> None:
     process = Mock(pid=4242)
-    process.wait.side_effect = [subprocess.TimeoutExpired("agentihooks", 1.0) if outlives else 0, -signal.SIGKILL]
+    process.wait.side_effect = [subprocess.TimeoutExpired("agentihooks", 1.0) if outlives else 0]
     killpg = Mock(side_effect=ProcessLookupError if group_gone else None)
     monkeypatch.setattr(kick.shutil, "which", lambda name: "/usr/bin/agentihooks")
     monkeypatch.setattr(kick.subprocess, "Popen", lambda argv, **kwargs: process)
     monkeypatch.setattr(kick.os, "killpg", killpg)
     assert kick.kick(tmp_path, FLAG) is True
-    assert process.wait.call_args_list == [call(timeout=1.0), call()]
-    killpg.assert_called_once_with(4242, signal.SIGKILL)
+    assert process.wait.call_args_list == [call(timeout=1.0)]
+    assert killpg.call_args_list == ([] if outlives else [call(4242, signal.SIGKILL)])
 
 
 @pytest.mark.wall_clock
+@pytest.mark.feature("codex-renewal-never-cut")
 @pytest.mark.parametrize(
-    "script, expected",
-    [("sleep 0.1\nexit 3\n", 3), ("sleep 30 &\nwait\n", -signal.SIGKILL), ("sleep 30 &\nexit 0\n", 0)],
+    "script, expected, survives",
+    [("sleep 0.1\nexit 3\n", 3, False), ("sleep 30 &\nwait\n", None, True), ("sleep 30 &\nexit 0\n", 0, False)],
     ids=["fast", "slow", "leaves-a-child"],
 )
-def test_the_refresh_process_group_finishes_before_the_kick_returns(tmp_path, monkeypatch, script, expected):
+def test_the_kick_returns_in_time_and_only_a_running_refresh_outlives_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str, expected: int | None, survives: bool
+) -> None:
     exe = tmp_path / "agentihooks"
     exe.write_text(f"#!/bin/sh\n{script}")
     exe.chmod(0o755)
-    started = []
+    started: list[subprocess.Popen[Any]] = []
     popen = subprocess.Popen
+
+    def spawn(*args: Any, **settings: Any) -> subprocess.Popen[Any]:
+        started.append(popen(*args, **settings))
+        return started[-1]
+
     monkeypatch.setattr(kick.shutil, "which", lambda name: str(exe))
-    monkeypatch.setattr(kick.subprocess, "Popen", lambda *a, **kw: started.append(popen(*a, **kw)) or started[-1])
+    monkeypatch.setattr(kick.subprocess, "Popen", spawn)
     began = time.monotonic()
     try:
         assert kick.kick(tmp_path, FLAG) is True
         elapsed = time.monotonic() - began
-        returncode = started[0].returncode
+        returncode = started[0].poll()
         deadline = time.monotonic() + 2
         while True:
             rows = subprocess.check_output(["ps", "-eo", "pid=,pgid=,stat="], text=True).splitlines()
             survivors = [
                 row for row in rows if int(row.split()[1]) == started[0].pid and not row.split()[2].startswith("Z")
             ]
-            if not survivors or time.monotonic() >= deadline:
+            if survives or not survivors or time.monotonic() >= deadline:
                 break
             time.sleep(0.05)
     finally:
@@ -214,4 +229,4 @@ def test_the_refresh_process_group_finishes_before_the_kick_returns(tmp_path, mo
             started[0].wait()
     assert elapsed < 5
     assert returncode == expected
-    assert survivors == [], "the refresh process group outlived the session start kick"
+    assert bool(survivors) is survives

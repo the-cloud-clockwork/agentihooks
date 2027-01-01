@@ -573,3 +573,26 @@ def test_a_worktree_an_expert_left_is_refused_to_every_agent_outside_its_lineage
         landed_by(bench, store, monkeypatch, agent)
 
     assert (bench.dev(), bench.checks(), left) == (dev, [], [])
+
+
+@pytest.mark.feature("lab-lint-rule-landing")
+def test_changed_lint_is_checked_after_rebase_before_any_landing_push(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ci_lab import lint_landing
+
+    before = bench.dev()
+    moved = bench.move("new-base.txt")
+    seen: list[str] = []
+
+    def refuse(root: Path, slug: str) -> None:
+        assert git(root, "merge-base", "HEAD", "origin/dev") == moved
+        assert bench.dev() == moved
+        seen.append(git(root, "rev-parse", "HEAD"))
+        raise SwarmError("protected lint refuses changed rule; land the rule, release, then data")
+
+    monkeypatch.setattr(lint_landing, "check", refuse)
+    with pytest.raises(SwarmError, match="protected lint"):
+        bench.land()
+    assert before != moved == bench.dev()
+    assert seen == [git(bench.root, "rev-parse", "HEAD")]

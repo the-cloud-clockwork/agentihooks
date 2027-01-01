@@ -9,6 +9,7 @@ import pytest
 
 from scripts.feature_checks.close_search_bounded import timed
 from scripts.swarm import fresh_proof, github_reads, merge_queue
+from scripts.swarm.store import SwarmError
 
 SHA = "a" * 40
 LATER = "b" * 40
@@ -83,6 +84,12 @@ def close() -> str:
     )
 
 
+def _contents(state: dict[str, Any]) -> dict[str, str]:
+    if state.get("contents"):
+        raise SwarmError(state["contents"])
+    return {"type": "file"}
+
+
 def _read(state: dict[str, Any], path: str) -> Any:
     state["reads"].append(path)
     if path.startswith(f"{ROOT}commits/{SHA}?"):
@@ -95,6 +102,8 @@ def _read(state: dict[str, Any], path: str) -> Any:
         return [{"sha": SHA, "commit": {"message": "task t1"}}, *state["earlier"]]
     if "/git/trees/" in path:
         return {"tree": [], "truncated": False}
+    if "/contents/" in path:
+        return _contents(state)
     if path == f"{ROOT}issues/42":
         return {"created_at": "2026-12-24T00:00:00Z"}
     if "/compare/" in path:
@@ -268,6 +277,68 @@ def test_shared_issue_commits_do_not_require_a_session_receipt(proof: dict[str, 
 def test_renamed_product_file_keeps_the_check(proof: dict[str, Any]) -> None:
     proof["files"][0]["previous_filename"] = "scripts/product.py"
     assert "registered fresh session check" in close()
+
+
+GONE = "tests/swarm/test_measure_once.py"
+
+
+def _took_out(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, first: str = "added", tree: dict[str, Any] | None = None
+) -> None:
+    """The landed commit removed a test an earlier own commit touched first; ``tree`` is what GitHub lists, no answer
+    when None."""
+    proof["files"].append({"filename": GONE, "status": "removed"})
+    proof["earlier"] = [{"sha": OLD, "commit": {"message": "measure, task t1"}}]
+
+    def read(path: str) -> Any:
+        if path.startswith(f"{ROOT}commits/{OLD}?"):
+            return {"files": [{"filename": GONE, "status": first}]}
+        if "/git/trees/" in path and tree is None:
+            raise SwarmError("GitHub API: timed out")
+        return tree if "/git/trees/" in path else _read(proof, path)
+
+    monkeypatch.setattr(fresh_proof, "_read", read)
+
+
+def _listed(*paths: str, truncated: bool = False) -> dict[str, Any]:
+    return {"tree": [{"path": path, "type": "blob"} for path in paths], "truncated": truncated}
+
+
+@pytest.mark.feature("close-skips-gone-tests")
+def test_a_test_the_task_added_and_took_out_again_is_not_asked_for(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _took_out(proof, monkeypatch, tree=_listed("tests/swarm/test_example.py"))
+    assert close() == ""
+    proof["log"] = ""
+    refusal = close()
+    assert "executed tests/swarm/test_example.py before" in refusal
+    assert GONE not in refusal
+
+
+@pytest.mark.parametrize(
+    ("first", "tree"),
+    [
+        pytest.param("modified", _listed(), id="it stood on dev before"),
+        pytest.param("removed", _listed(), id="it was deleted before"),
+        pytest.param("added", _listed(GONE), id="it stands at the landed commit"),
+    ],
+)
+@pytest.mark.feature("close-skips-gone-tests")
+def test_an_older_deleted_test_and_one_that_stands_are_asked_for(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, first: str, tree: dict[str, Any]
+) -> None:
+    _took_out(proof, monkeypatch, first, tree)
+    assert GONE in close()
+
+
+@pytest.mark.parametrize("tree", [None, _listed(truncated=True)], ids=["failed", "cut"])
+@pytest.mark.feature("close-skips-gone-tests")
+def test_an_unreadable_tree_refuses_the_close(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tree: dict[str, Any] | None
+) -> None:
+    _took_out(proof, monkeypatch, tree=tree)
+    assert close()
 
 
 @pytest.mark.parametrize(
@@ -488,7 +559,146 @@ def test_the_newest_green_run_is_read_beside_four_older_ones(
     monkeypatch.setattr(github_reads, "rest", logged)
     monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", fetching)
     assert (close() == "") is newest.startswith("executed")
-    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 4
+    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 5
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("outcome", ["executed", "large-report", "wrong-test", "red", "without-fix"])
+def test_own_proof_is_found_behind_three_newer_green_runs(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    read, fetch, passed = fresh_proof._read, github_reads.rest, proof["log"]
+    listings: list[str] = []
+    landed = [{**proof["run"], "id": number} for number in range(24, 20, -1)]
+    newer = [
+        {**proof["run"], "id": number, "head_sha": LATER, "created_at": f"2026-12-28T0{number - 10}:00:00Z"}
+        for number in (14, 13, 12)
+    ]
+    own = {
+        **proof["run"],
+        "head_sha": OLD if outcome == "without-fix" else LATER,
+        "event": "workflow_dispatch",
+        "conclusion": "failure" if outcome == "red" else "success",
+    }
+    if outcome == "wrong-test":
+        proof["record"]["paths"] = ["tests/swarm/test_other.py"]
+
+    def listed(path: str) -> Any:
+        if "/actions/workflows/" in path:
+            listings.append(path)
+            runs = [*newer, *landed] if "/dev-push.yml/" in path else [own]
+            return {
+                "workflow_runs": [
+                    run for run in runs if f"head_sha={run['head_sha']}" in path or "head_sha=" not in path
+                ]
+            }
+        if "/compare/" in path and path.endswith(f"...{OLD}"):
+            return {"status": "diverged"}
+        if outcome == "large-report" and "/runs/7/" not in path and "/artifacts?" in path:
+            raise subprocess.TimeoutExpired("forty-three reports", 90)
+        answer = read(path)
+        if "/artifacts?" in path:
+            number = int(path.split("/runs/")[1].split("/")[0])
+            return {"artifacts": [{**answer["artifacts"][0], "id": number}]}
+        if "/jobs?" in path:
+            number = int(path.split("/runs/")[1].split("/")[0])
+            return {"jobs": [{**answer["jobs"][0], "id": number}]}
+        return answer
+
+    def logged(caller: str, args: list[str], **options: Any) -> subprocess.CompletedProcess[Any]:
+        proof["log"] = passed if "/jobs/7/" in args[1] else ""
+        return fetch(caller, args, **options)
+
+    monkeypatch.setattr(fresh_proof, "_read", listed)
+    monkeypatch.setattr(github_reads, "rest", logged)
+    answer = close()
+    assert (answer == "") is (outcome in ("executed", "large-report"))
+    assert len(listings) <= 5
+    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 28
+    if outcome in ("executed", "large-report"):
+        assert listings[0].startswith(f"{ROOT}actions/workflows/proofs.yml/runs?")
+        assert any("/artifacts/7/zip" in path for path in proof["downloads"])
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_own_proof_search_keeps_a_fixed_request_budget(proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    read = fresh_proof._read
+    listings: list[str] = []
+    proof["log"] = ""
+    proof["record"]["paths"] = ["tests/swarm/test_other.py"]
+    focused = [{**proof["run"], "id": number, "event": "workflow_dispatch"} for number in range(100, 120)]
+    pushes = [{**proof["run"], "id": number} for number in range(200, 220)]
+
+    def listed(path: str) -> Any:
+        if "/actions/workflows/" in path:
+            listings.append(path)
+            return {"workflow_runs": focused if "/proofs.yml/" in path else pushes}
+        return read(path)
+
+    monkeypatch.setattr(fresh_proof, "_read", listed)
+    assert "test_example.py" in close()
+    assert len(listings) <= 5
+    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 28
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("large", [False, True])
+def test_unrelated_focused_reports_do_not_hide_the_small_own_proof(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, large: bool
+) -> None:
+    read = fresh_proof._read
+    download = merge_queue.GitHubSourceControl.download
+    listings: list[str] = []
+    jobs: list[str] = []
+    proof["run"].update(head_sha=LATER, event="workflow_dispatch")
+    newer = [{**proof["run"], "id": number} for number in range(14, 10, -1)]
+
+    def listed(path: str) -> Any:
+        if "/actions/workflows/" in path:
+            listings.append(path)
+            runs = [*newer, proof["run"]] if "/proofs.yml/" in path and "head_sha=" not in path else []
+            return {"workflow_runs": runs}
+        answer = read(path)
+        if "/artifacts?" in path:
+            number = int(path.split("/runs/")[1].split("/")[0])
+            return {
+                "artifacts": [
+                    {
+                        **answer["artifacts"][0],
+                        "id": number * 100 + leg,
+                        "name": f"proof-reports-leg-{leg}-attempt-2",
+                    }
+                    for leg in range(1, 44 if large and number != 7 else 2)
+                ]
+            }
+        if "/jobs?" in path:
+            jobs.append(path)
+        return answer
+
+    def fetching(self: Any, path: str, *, deadline: Any) -> bytes:
+        if not path.endswith("/zip"):
+            return download(self, path, deadline=deadline)
+        proof["downloads"].append(path)
+        number = int(path.split("/artifacts/")[1].split("/")[0])
+        if large and number != 701:
+            raise subprocess.TimeoutExpired("forty-three reports", 90)
+        record = {**proof["record"], "leg": number % 100}
+        if number != 701:
+            record["paths"] = ["tests/swarm/test_other.py"]
+        content = io.BytesIO()
+        with zipfile.ZipFile(content, "w") as archive:
+            archive.writestr(f"focused-leg-{record['leg']}.json", json.dumps(record))
+        return content.getvalue()
+
+    monkeypatch.setattr(fresh_proof, "_read", listed)
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", fetching)
+    assert close() == ""
+    assert len(listings) <= 5
+    assert jobs and all("/runs/7/" in path for path in jobs)
+    archives = [path for path in proof["downloads"] if path.endswith("/zip")]
+    assert len(archives) <= 28
+    if large:
+        assert all("/artifacts/701/zip" in path for path in archives)
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")

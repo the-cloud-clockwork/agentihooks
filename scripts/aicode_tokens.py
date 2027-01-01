@@ -38,7 +38,9 @@ def slug(raw: str) -> str:
 
 
 def refresh_authority(environ: Mapping[str, str]) -> bool:
-    return str(environ.get(REFRESH_FLAG)).strip().lower() == "true"
+    from scripts import codex_authority
+
+    return codex_authority.allowed(environ, REFRESH_FLAG)
 
 
 def rc_file(platform: str | None = None) -> Path:

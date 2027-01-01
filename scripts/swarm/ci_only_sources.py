@@ -262,6 +262,110 @@ def _listed(last: str, text: str) -> bool:
     return any(re.search(rf"\b{name}\b", line) for name in bound for line in listing)
 
 
+def _folder_reference(target: str, folders: tuple[str, ...], text: str) -> bool:
+    last = re.escape(folders[-1])
+    for match in re.finditer(rf"\b{last}{COMPUTED}", text):
+        start = match.start() + len(folders[-1])
+        head = text[max(0, start - LEAD) : start]
+        parts = tuple(part for part in re.split(r"[/.]", head[len(head.rstrip(PATH)) :]) if part)
+        ending = PurePosixPath(ENDS.split(text[start + 1 : start + LEAD])[0]).suffix
+        other = re.fullmatch(r"\.\w+", ending) and ending != PurePosixPath(target).suffix
+        if not other and _shared(folders, parts) == min(len(folders), len(parts)):
+            return True
+    return bool(re.search(JOINED.format(last=last), text)) or _listed(folders[-1], text)
+
+
+def _path_choices(node: ast.AST, bound: Mapping[str, tuple[str, ...]]) -> list[tuple[str | None, ...]]:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [(node.value,)]
+    if isinstance(node, ast.Name) and node.id in bound:
+        return [(value,) for value in bound[node.id]]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        left, right = _path_choices(node.left, bound), _path_choices(node.right, bound)
+        if len(left) * len(right) <= 128:
+            return [(*before, *after) for before in left for after in right]
+    return [(None,)]
+
+
+def _literal_names(node: ast.AST) -> tuple[str, ...] | None:
+    if not isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return None
+    values = tuple(
+        value.value for value in node.elts if isinstance(value, ast.Constant) and isinstance(value.value, str)
+    )
+    return values if len(values) == len(node.elts) and len(values) <= 128 else None
+
+
+def _path_bindings(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> dict[str, tuple[str, ...]]:
+    bound: dict[str, tuple[str, ...]] = {}
+    seen: set[str] = set()
+    while node in parents:
+        child, node = node, parents[node]
+        if isinstance(child, ast.comprehension):
+            return {}
+        if not isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            continue
+        for generator in reversed(node.generators):
+            for name in ast.walk(generator.target):
+                if not isinstance(name, ast.Name) or name.id in seen:
+                    continue
+                seen.add(name.id)
+                values = _literal_names(generator.iter)
+                if isinstance(generator.target, ast.Name) and values is not None:
+                    bound[name.id] = values
+    return bound
+
+
+def _under_path(target: str, choice: tuple[str | None, ...]) -> bool:
+    parts: list[str | None] = []
+    for value in choice:
+        parts.extend(PurePosixPath(value).parts if value is not None else (None,))
+    if parts[:1] == [None]:
+        parts = parts[1:]
+    if ".." in parts or parts[:1] == ["/"]:
+        return True
+    wanted = PurePosixPath(target).parts
+    for index, part in enumerate(parts):
+        if part is None:
+            return True
+        if index >= len(wanted) or wanted[index] != part:
+            return False
+    return True
+
+
+def _folder_text(target: str, text: str) -> str:
+    try:
+        syntax = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError):
+        return text
+    parents = {child: node for node in ast.walk(syntax) for child in ast.iter_child_nodes(node)}
+    lines = text.encode().splitlines(keepends=True)
+    offsets = [0, *itertools.accumulate(len(line) for line in lines)]
+    hidden: list[tuple[int, int]] = []
+    last = _folders(target)[-1]
+    for node in ast.walk(syntax):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+            continue
+        if last not in PurePosixPath(node.value).parts:
+            continue
+        if isinstance(parents.get(node), (ast.Tuple, ast.List, ast.Set)):
+            continue
+        joined: ast.AST = node
+        while isinstance(parent := parents.get(joined), ast.BinOp) and isinstance(parent.op, ast.Div):
+            joined = parent
+        choices = _path_choices(joined, _path_bindings(joined, parents))
+        if any(_under_path(target, choice) for choice in choices):
+            continue
+        if node.end_lineno is not None and node.end_col_offset is not None:
+            hidden.append(
+                (offsets[node.lineno - 1] + node.col_offset, offsets[node.end_lineno - 1] + node.end_col_offset)
+            )
+    content = bytearray(text.encode())
+    for start, end in hidden:
+        content[start:end] = bytes(10 if char == 10 else 32 for char in content[start:end])
+    return content.decode()
+
+
 class Tree:
     """The files of one commit, and the text of those that can start something."""
 
@@ -339,18 +443,11 @@ class Tree:
             or any(LISTING.search(line) and OWN_FOLDER.search(line) for line in text.splitlines())
         ):
             return True
-        if not folders or folders[-1] not in text:
+        if not folders or folders[-1] not in text or not _folder_reference(target, folders, text):
             return False
-        last = re.escape(folders[-1])
-        for match in re.finditer(rf"\b{last}{COMPUTED}", text):
-            start = match.start() + len(folders[-1])
-            head = text[max(0, start - LEAD) : start]
-            parts = tuple(part for part in re.split(r"[/.]", head[len(head.rstrip(PATH)) :]) if part)
-            ending = PurePosixPath(ENDS.split(text[start + 1 : start + LEAD])[0]).suffix
-            other = re.fullmatch(r"\.\w+", ending) and ending != PurePosixPath(target).suffix
-            if not other and _shared(folders, parts) == min(len(folders), len(parts)):
-                return True
-        return bool(re.search(JOINED.format(last=last), text)) or _listed(folders[-1], text)
+        if where.endswith(".py"):
+            return _folder_reference(target, folders, _folder_text(target, text))
+        return folders[0] != ".github" or ".github" in text
 
     def names(self, target: str, where: str, text: str) -> bool:
         """Whether the text of a file names the target as something it can start."""

@@ -168,7 +168,9 @@ def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab)
     argv = [*command, *COVERAGE, *outputs, *durations, *recorded]
     box = Sandbox(lab.root, tree, lab.ports, _environment(tree, viewed, folder, lab.whitelist), (tree,))
     selection = folder / "selection.txt"
-    selection.write_bytes("\n".join(_nodes(batch)).encode(errors="surrogateescape"))
+    selection.write_bytes(
+        "\n".join([*_nodes(batch), *batch_record.shard_options(batch)]).encode(errors="surrogateescape")
+    )
     outcome = box.run([*argv, f"@{selection}"], lab.timeout, lab.net)
     _add_native_stacks(folder, outcome.log)
     shutil.rmtree(viewed)
@@ -202,8 +204,10 @@ def _is_file(path: Path) -> bool:
 
 def outside(opened: set[str], batch: Sequence[str], tree: Path, manifest: Mapping[str, Any]) -> tuple[str, ...]:
     """Return the tree files the batch opened that neither its manifest records nor the inputs every test shares hold;
-    a batch member the manifest does not list, such as a test module path, records none."""
-    listed = {path for test in batch for path in manifest["tests"].get(test, {}).get("files", ())}
+    a member naming a test module or a part of one holds the records of the module's manifest tests, if any."""
+    members = {member if "::" in member else member.partition(batch_record.SHARD_TAG)[0] for member in batch}
+    records = (record for test, record in manifest["tests"].items() if {test, module_of(test)} & members)
+    listed = {path for record in records for path in record.get("files", ())}
     found = (path for path in opened if path not in listed and not _shared(path) and _is_file(tree / path))
     return tuple(sorted(found))
 
@@ -237,7 +241,7 @@ def run(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab) -> V
     longer holds ends pytest before its first test; when they lack such a name, that run counts as the first attempt."""
     attempts = [_attempt(batch, tree, venv, slots, lab)]
     named = chosen = batch
-    if attempts[0].code and not _durations(attempts[0]):
+    if attempts[0].code and not _durations(attempts[0]) and any("::" in member for member in batch):
         chosen = tuple(dict.fromkeys(map(module_of, batch)))
     if not _green(attempts[0], batch):
         attempts.append(_attempt(chosen, tree, venv, slots, lab))

@@ -1,0 +1,27 @@
+{
+  "id": "landed-task-frees-waiters",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landed-task-frees-its-waiters",
+  "behaviour": "A task on dev that only waits for its fresh session check no longer holds the tasks behind it: they can be claimed, unparked and restacked, never stack on its old branch, and the page shows them free; a waiter whose proof is a command on the running services still waits until the piece is done, and a reopened or refuted piece holds again.",
+  "seam": "scripts.swarm_ledger.task_dependencies.finished",
+  "tests": [
+    "tests/swarm_ledger/test_task_dependencies.py::test_a_landed_piece_that_waits_for_its_fresh_check_frees_its_waiter",
+    "tests/swarm_ledger/test_task_dependencies.py::test_a_waiter_with_its_own_pull_request_is_freed_by_a_landed_piece",
+    "tests/swarm_ledger/test_task_dependencies.py::test_a_reopened_or_refuted_piece_holds_its_waiter_again",
+    "tests/swarm_ledger/test_task_dependencies.py::test_a_waiter_that_proves_the_running_services_waits_until_the_piece_is_done",
+    "tests/swarm_ledger/test_task_dependencies.py::test_another_unfinished_piece_still_holds_a_waiter_of_a_landed_one",
+    "tests/swarm/test_landed_task_frees_waiters.py::test_the_hold_names_only_the_dependency_that_still_holds",
+    "tests/swarm/test_landed_task_frees_waiters.py::test_a_task_parked_on_a_landed_piece_is_parked_no_longer",
+    "tests/swarm/test_landed_task_frees_waiters.py::test_a_landed_piece_is_never_a_base_to_stack_on",
+    "tests/swarm/test_landed_task_frees_waiters.py::test_a_park_on_a_landed_piece_alone_is_refused",
+    "tests/swarm/test_landed_task_frees_waiters.py::test_a_read_only_task_finds_no_open_dependency_in_a_landed_piece",
+    "tests/swarm/test_landed_task_frees_waiters.py::test_a_tune_task_still_parks_on_a_landed_piece",
+    "tests/swarm/test_landed_task_frees_waiters.py::test_a_parked_task_restacks_once_its_piece_is_on_dev",
+    "tests/swarm/test_name_wait.py::test_a_landing_without_a_check_name_waits_for_it_behind_a_landed_piece",
+    "tests/swarm/test_landed_task_frees_waiters.py::test_the_page_shows_a_waiter_of_a_landed_piece_as_free",
+    "tests/swarm/test_landed_task_frees_waiters.py::test_the_metrics_worker_reads_a_proof_after_the_merge",
+    "tests/swarm/test_landed_task_frees_waiters.py::test_the_registered_check_passes_on_the_installed_ledger",
+    "tests/swarm/test_landed_task_frees_waiters.py::test_the_check_fails_once_every_piece_is_judged_alike",
+    "tests/swarm/test_landed_task_frees_waiters.py::test_the_park_rule_reads_the_shared_rule"
+  ]
+}

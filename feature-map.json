@@ -2,6 +2,46 @@
   "fragments": true,
   "features": [
     {
+      "id": "timed-out-test-ends-owned-processes",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-timed-out-test-ends-its-processes",
+      "behaviour": "A test that exceeds its sixty second limit ends its children, including detached grandchildren and children that ignore termination, so the red result releases inherited output within thirty seconds. Normally completing tests preserve shared fixture servers and ownership records.",
+      "seam": "CI pytest thread timeout and isolated nested pytest process groups and sessions",
+      "tests": [
+        "tests/test_timeout_process_cleanup.py::test_the_sixty_second_timeout_ends_children_and_releases_the_output_pipe",
+        "tests/test_timeout_process_cleanup.py::test_normal_tests_keep_their_shared_fixture_process",
+        "tests/test_timeout_process_cleanup.py::test_selection_keeps_shared_descendants_and_uses_owned_groups_and_sessions",
+        "tests/test_timeout_process_cleanup.py::test_a_later_shared_fixture_does_not_protect_an_earlier_function_child",
+        "tests/test_timeout_process_cleanup.py::test_a_reparented_shared_server_stays_protected",
+        "tests/test_timeout_process_cleanup.py::test_pid_reuse_is_checked_after_opening_the_kernel_handle",
+        "tests/test_timeout_process_cleanup.py::test_ending_a_recorded_child_keeps_its_owner_record",
+        "tests/test_timeout_process_cleanup.py::test_an_orphan_in_the_worker_session_is_owned_without_adoption"
+      ]
+    },
+    {
+      "id": "codex-single-renewal-authority",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-one-renewer",
+      "behaviour": "Codex renewal requires the true flag and the single installed bundle authority identity. Foreign machines stop before store, grant or process access. Independent locks with duplicated authority identity still characterize single-use key reuse; distinct installed identities on one store submit the key once. The hourly install snapshots the bundle selection. Hive beats cache the canonical record name locally for root, saved machines and pods without installation hive ids. Runtime adds no store lookup. The fresh check reads actual local name and rights, refusing empty names, selected denial or foreign allowance.",
+      "seam": "codex_refresh.main with isolated machine homes and locks, one fake OpenBao store and a synthetic single-use issuer",
+      "tests": [
+        "tests/test_codex_refresh_concurrency.py::test_two_authority_machines_reuse_one_key_and_keep_the_successful_rotation",
+        "tests/test_codex_refresh_concurrency.py::test_a_disabled_second_authority_makes_no_store_or_grant_request",
+        "tests/test_codex_authority.py::test_a_true_flag_on_a_foreign_or_unconfigured_machine_grants_no_right",
+        "tests/test_codex_authority.py::test_only_the_installed_machine_and_true_flag_together_allow_renewal",
+        "tests/test_codex_authority.py::test_missing_or_unreadable_identity_and_state_fail_closed",
+        "tests/test_codex_authority.py::test_the_foreign_machine_command_and_kick_stop_before_store_or_process_access",
+        "tests/test_codex_authority.py::test_install_snapshots_one_bundle_identity_and_replaces_the_old_selection",
+        "tests/test_codex_authority.py::test_the_local_machine_snapshot_rejects_an_unnamed_record_and_never_uses_a_seeded_id",
+        "tests/test_codex_refresh_concurrency.py::test_two_named_machines_with_true_flags_submit_the_shared_key_once",
+        "tests/feature_checks/test_codex_single_renewer.py::test_fresh_check_requires_one_installed_identity_and_denies_the_foreign_true_flag",
+        "tests/feature_checks/test_codex_single_renewer.py::test_fresh_check_refuses_missing_or_multiple_authority_names",
+        "tests/hive/test_codex_identity.py::test_a_legacy_machine_uses_the_canonical_record_name_from_its_beat_without_a_store_read_at_start",
+        "tests/feature_checks/test_codex_single_renewer.py::test_fresh_check_refuses_the_legacy_two_field_record_with_no_local_machine_name",
+        "tests/feature_checks/test_codex_single_renewer.py::test_fresh_check_reads_actual_rights_and_refuses_a_selected_denial_or_foreign_allowance"
+      ]
+    },
+    {
       "id": "prompt-heartbeat-attribution",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/bug-prompt-hook-slow",

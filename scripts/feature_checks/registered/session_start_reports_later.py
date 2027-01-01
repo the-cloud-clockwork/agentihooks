@@ -1,0 +1,3 @@
+from scripts.feature_checks import session_start_reports_later
+
+check = session_start_reports_later.returns_first

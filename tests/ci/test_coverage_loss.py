@@ -50,7 +50,6 @@ def fixture_commit(root: Path, path: str, original: str) -> str:
 @pytest.mark.parametrize("repaired", [False, True])
 @pytest.mark.feature("coverage-loss-real-history")
 def test_real_unchanged_losses_use_the_gate_grade(tmp_path: Path, case: dict[str, Any], repaired: bool) -> None:
-    proof = module()
     root = tmp_path / "source"
     root.mkdir()
     fixture_git(root, "init", "--initial-branch=fixture")
@@ -78,15 +77,37 @@ def test_real_unchanged_losses_use_the_gate_grade(tmp_path: Path, case: dict[str
     leg.mkdir(parents=True)
     (leg / "measurement.json").write_text(json.dumps({"head": head, "shard": 1, "shards": 1, "complete": True}))
     (leg / "executed-lines.json").write_text(json.dumps({".coverage": {path: lines}}))
-    baseline_path = tmp_path / "baseline.json"
-    baseline_path.write_text(json.dumps(baseline))
-    args = Namespace(base=base, head=root, base_baseline=baseline_path, head_summaries=folder)
-    text = proof.judge(args, proof.measurements(folder, head, 1), {path})
+    report = tmp_path / "report"
+    report.mkdir()
+    (report / "baseline.json").write_text(json.dumps(baseline))
+    (report / "plan.json").write_text(
+        json.dumps({"base": base, "head": head, "paths": [path], "reason": "", "shards": 1})
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "tests.coverage_loss",
+            "report",
+            "--head",
+            str(root),
+            "--out",
+            str(report),
+            "--summaries",
+            str(folder),
+        ],
+        cwd=ROOT,
+        env={**os.environ, "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md")},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    text = (report / "report.txt").read_text()
+    assert text in result.stdout
     assert "not judged" not in text.lower()
-    if repaired:
-        assert "ran on base" not in text
-    else:
-        assert f"{path}:{case['line']} ran on base {base} and no head test runs it" in text
+    expected = set() if repaired else {f"{path}:{case['line']} ran on base {base} and no head test runs it"}
+    assert {line for line in text.splitlines() if "and no head test runs it" in line} == expected
 
 
 @pytest.mark.feature("coverage-loss-proof-on-dev")
@@ -269,7 +290,7 @@ def test_the_proof_and_the_gate_take_their_durations_from_the_same_list() -> Non
     kept = next(step for step in gate if step.get("name") == "Take the times an earlier gate kept")
     lookup = restoring(proof_steps("coverage-loss"))
     assert lookup["uses"] == kept["uses"]
-    assert lookup["with"] == {**kept["with"], "key": "durations-merged-${{ github.sha }}", "lookup-only": True}
+    assert lookup["with"] == {**kept["with"], "key": "durations-merged-${{ github.sha }}"}
     assert lookup["if"] == "fromJSON(inputs.context).mode == 'plan'"
 
 
@@ -323,3 +344,111 @@ def test_a_leg_judges_the_restored_list_and_invents_no_duration(tmp_path: Path, 
     assert result.returncode == 0, result.stdout + result.stderr
     expected = {**merged, "tests/test_new.py::test_c": 3.0} if restored else committed
     assert json.loads((tmp_path / ".test_durations").read_text()) == expected
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_measured_legs_keep_every_file_and_route_docker(tmp_path: Path) -> None:
+    suite = tmp_path / "tests"
+    suite.mkdir()
+    durations = {}
+    for n in range(12):
+        path = suite / f"test_{n}.py"
+        path.write_text("def test_one(): pass\n")
+        durations[f"tests/test_{n}.py::test_one"] = 200.0
+    (suite / "test_docker.py").write_text("import pytest\npytestmark = pytest.mark.docker\ndef test_image(): pass\n")
+    (suite / "test_new.py").write_text("def test_new(): pass\n")
+    durations["tests/test_docker.py::test_image"] = 900.0
+    legs = module().head_legs(tmp_path, durations)
+    selections = [path for leg in legs for path in leg["paths"]]
+    assert len(selections) == len(set(selections)) == 14
+    assert set(selections) == {path.relative_to(tmp_path).as_posix() for path in suite.glob("test_*.py")}
+    assert len(legs) > len(module().head_legs(tmp_path, {node: 1.0 for node in durations}))
+    for leg in legs:
+        assert leg["pool"] == ("standard" if "tests/test_docker.py" in leg["paths"] else "batch")
+        assert leg["minutes"] * 60 >= 2 * leg["seconds"] + 300
+    assert [leg["leg"] for leg in legs] == list(range(1, len(legs) + 1))
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_coverage_matrix_runs_the_persisted_selection_and_budget() -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]
+    for name, pool in (("coverage-loss-head", "batch"), ("coverage-loss-docker", "standard")):
+        job = jobs[name]["with"]
+        assert job["pool"] == pool
+        assert '"minutes": 45' in job["command"]
+        assert f").{pool} " in jobs[name]["strategy"]["matrix"]
+        assert name in jobs["coverage-loss-report"]["needs"]
+    steps = proof_steps("focused-tests")
+    choose = next(step for step in steps if "tests.coverage_loss select" in step.get("run", ""))
+    install = next(step for step in steps if step.get("name") == "Install dependencies")
+    run = next(step for step in steps if step.get("name") == "Run selected tests")
+    assert steps.index(install) < steps.index(choose) < steps.index(run)
+    measure = next(step for step in steps if step.get("name", "").startswith("Measure every test"))
+    assert "--shard " not in measure["run"]
+    stamp = next(step for step in steps if "tests.coverage_loss stamp" in step.get("run", ""))
+    assert "--plan " in stamp["run"]
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_coverage_parallel_limit_keeps_every_planned_part(tmp_path: Path) -> None:
+    suite = tmp_path / "tests"
+    suite.mkdir()
+    durations = {}
+    for index in range(20):
+        name = f"tests/test_{index}.py"
+        (tmp_path / name).write_text("def test_one(): pass\n")
+        durations[f"{name}::test_one"] = 620.0
+    legs = module().head_legs(tmp_path, durations)
+    assert len(legs) == 20
+    assert {path for leg in legs for path in leg["paths"]} == {node.partition("::")[0] for node in durations}
+    jobs = yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]
+    for name, limit in (("coverage-loss-head", 6), ("coverage-loss-docker", 1)):
+        assert jobs[name]["strategy"]["max-parallel"] == limit
+        assert jobs[name]["strategy"]["fail-fast"] is False
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_stamp_keeps_the_dynamic_expected_count(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    proof = module()
+    monkeypatch.setattr(proof, "git", lambda *args, **kwargs: "measured-head")
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"head": "measured-head", "shards": 2, "legs": [{"leg": 1}, {"leg": 2}]}))
+    out = tmp_path / "coverage-loss-head-2"
+    assert proof.main(["stamp", "--shard", "2", "--plan", str(plan), "--out", str(out)]) == 0
+    receipt = json.loads((out / "measurement.json").read_text())
+    assert receipt == {"head": "measured-head", "shard": 2, "shards": 2, "complete": True}
+    (out / "executed-lines.json").write_text("{}")
+    with pytest.raises(Unmeasured, match="shard 1"):
+        proof.measurements(tmp_path, "measured-head", 2)
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_planning_works_with_only_the_declared_planner_dependencies(tmp_path: Path) -> None:
+    import importlib.util
+
+    steps = proof_steps("coverage-loss")
+    install = next(step["run"] for step in steps if "pip install" in step.get("run", ""))
+    declared = {word.partition("==")[0].lower() for word in shlex.split(install)}
+    dependencies = tmp_path / "dependencies"
+    dependencies.mkdir()
+    for package, name in (("coverage", "coverage"), ("pyyaml", "yaml")):
+        if package in declared:
+            spec = importlib.util.find_spec(name)
+            assert spec is not None and spec.submodule_search_locations
+            (dependencies / name).symlink_to(next(iter(spec.submodule_search_locations)), target_is_directory=True)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_one.py").write_text("def test_one(): pass\n")
+    code = (
+        "import json,sys; from pathlib import Path; from tests.coverage_loss import head_legs; "
+        "print(json.dumps(head_legs(Path(sys.argv[1]), {'tests/test_one.py::test_one': 1.0})))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-S", "-c", code, str(tmp_path)],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join((str(dependencies), str(ROOT)))},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)[0]["paths"] == ["tests/test_one.py"]

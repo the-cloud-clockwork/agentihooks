@@ -5,7 +5,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from hooks.mcp._library import LIBRARY, caller_root
+from hooks.mcp import _library
+from hooks.mcp._library import LIBRARY
 from hooks.mcp._session import env_fallback_allowed
 from hooks.mcp._tags import DOCTRINE, KEEP_SHORT
 from hooks.mcp._tools import tool
@@ -16,7 +17,7 @@ READ_HINT = {**ALWAYS_LOAD, **KEEP_SHORT}
 
 
 def _home(home: str) -> Path | None:
-    return Path(home) if home else caller_root()
+    return Path(home) if home else _library.caller_root()
 
 
 def answer(home: str, read: Callable[[Path], dict[str, Any]]) -> dict[str, Any]:

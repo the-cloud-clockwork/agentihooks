@@ -408,23 +408,27 @@ def test_a_second_build_beside_the_pass_reads_the_walk_the_first_child_kept(tmp_
 
 
 @pytest.mark.feature("lab-source-hashes-kept")
-@pytest.mark.usefixtures("staticless")
 def test_the_child_of_a_preparation_reads_only_the_sources_that_differ_from_the_kept_ones(tmp_path: Path) -> None:
     suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
     fixtures._git(suite.repo, "switch", "-q", "-c", "agent", suite.base)
     texts = [fixtures.ALPHA.replace("return 1", f"return {number}") for number in (7, 8)]
     commits = [fixtures._commit(suite.repo, {"scripts/alpha.py": text}) for text in texts]
-    heads = [suite.request(Priority.PULL_REQUEST, commit) for commit in commits]
+    manifests = scheduler.StoredManifests(_stored(tmp_path, suite), unfetched)
+    held = manifests.packed(suite.remote, [suite.base])
+    manifest = manifests(suite.remote, [suite.base])
+    assert held is not None and manifest is not None
     walks = tmp_path / "walks"
-    expander = _building(tmp_path, suite, "beside", mutation_build.Builds(beside=True, walks=walks))
     kept: list[set[str]] = []
-    for number, head in enumerate([heads[0], heads[0], heads[1]]):
-        with pytest.raises(mutation_build.Preparing):
-            expander.expand(head)
-        _settled(expander.builds)
-        plain = _building(tmp_path, suite, f"plain-{number}", mutation_build.Builds())
-        assert expander.expand(head) == plain.expand(head)
-        expander.builds.drop(head)
+    for commit in (commits[0], commits[0], commits[1]):
+        fixtures._git(suite.repo, "checkout", "-q", commit)
+        contents = fixtures._contents(suite, commit)
+        files = {path: fixtures._blob(suite.repo, commit, path) for path in contents}
+        with sources.kept_in(walks):
+            prepared = mutation_build.units_apart(
+                suite.repo, suite.repo, files, held, suite.base, commit, mutation_build.in_place
+            )
+        plain = mutation_build.units(suite.repo, manifest, contents, suite.base, commit, mutation_build.in_place)
+        assert prepared == plain
         kept.append({line.partition(" ")[0] for line in (walks / sources.SOURCES).read_text().splitlines()})
     assert kept[0]
     assert kept[1] == kept[0]

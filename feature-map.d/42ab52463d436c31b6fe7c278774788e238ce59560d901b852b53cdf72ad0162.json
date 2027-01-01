@@ -1,0 +1,15 @@
+{
+  "id": "hive-herdr-fresh-inventory",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-one-line-pod",
+  "behaviour": "An unconfigured fresh session verifies the shipped helper chart contract and exercises both worker projections in memory, including retention during one worker outage. A separate rollout command reads authoritative live agent records and strictly checks the helper inventory; missing live evidence remains unproven.",
+  "seam": "shipped chart contract and real in-memory worker projection, plus separate strict SSH rollout inventory",
+  "tests": [
+    "tests/feature_checks/test_hive_herdr_both_pods.py::test_fresh_check_requires_the_helper_and_both_worker_agent_inventories",
+    "tests/feature_checks/test_hive_herdr_both_pods.py::test_fresh_check_rejects_an_unavailable_or_incomplete_helper",
+    "tests/feature_checks/test_hive_herdr_both_pods.py::test_fresh_check_reports_missing_live_proof_instead_of_passing",
+    "tests/feature_checks/test_hive_herdr_both_pods.py::test_shipped_contract_passes_without_live_settings_or_external_tools",
+    "tests/feature_checks/test_hive_herdr_both_pods.py::test_shipped_contract_rejects_lost_pod_and_worker_guarantees",
+    "tests/feature_checks/test_hive_herdr_both_pods.py::test_shipped_contract_rejects_a_failed_worker_dropping_its_viewer"
+  ]
+}

@@ -7,6 +7,7 @@ import sys
 import time
 import urllib.request
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -30,6 +31,7 @@ from scripts.swarm_ledger import api_service, ledger_core, ledger_server, new_le
 ledger_core.LEDGER_DIR = Path(sys.argv[2])
 for name in ('agentihooks', 'claude', 'gh'):
     assert shutil.which(name) is None
+sys.stdin.read()
 new_ledger.create('sw', {'title': 'Remote controls', 'overview': 'Control the owning hive', 'phases': [{'title': 'Controls', 'description': 'Remote tick'}]})
 class Front(api_service.WriteHandler):
     do_GET = ledger_server.Handler.do_GET
@@ -37,6 +39,7 @@ server = ThreadingHTTPServer(('127.0.0.1', 0), Front)
 ledger_server.ALLOWED_HOSTS.add(f'127.0.0.1:{server.server_address[1]}')
 ledger_server.ALLOWED_ORIGINS.add(f'http://127.0.0.1:{server.server_address[1]}')
 token = ledger_server.repository.token('sw')
+assert ledger_server.swarm_status('sw') is not None
 Path(sys.argv[3]).write_text(json.dumps({'port': server.server_address[1], 'token': token, 'host': f'127.0.0.1:{ledger_server.PORT}'}))
 def sample():
     while True:
@@ -44,6 +47,15 @@ def sample():
         time.sleep(0.05)
 threading.Thread(target=sample, daemon=True).start()
 server.serve_forever()
+"""
+READY = "Path(sys.argv[3]).write_text("
+SLOW_LOADS = """
+class SlowLoads:
+    def find_spec(self, name, path=None, target=None):
+        if name.startswith('scripts.'):
+            print(f'{name} was still to load after ready', flush=True)
+            time.sleep(6)
+sys.meta_path.insert(0, SlowLoads())
 """
 
 
@@ -68,23 +80,41 @@ def test_readiness_wait_returns_only_a_complete_reply(tmp_path):
 
 @pytest.fixture
 def remote_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
-    with served(tmp_path) as (client, url):
-        yield from _remote_server(tmp_path, monkeypatch, RedisStore(client), url)
+    yield from _remote_server(tmp_path, monkeypatch, BOOT)
 
 
-def _remote_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, saved: RedisStore, url: str) -> Iterator[Any]:
-    saved.create(SwarmConfig("sw", str(ROOT), 0, 0, state="running"))
-    commands.bind(saved, "sw", "home")
-    commands.publish(saved, "sw", {"tasks": {}, "agents": []}, {})
+@pytest.fixture
+def slow_loading_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """A server on which every module still to load once it said ready takes longer than a request may."""
+    assert READY in BOOT
+    yield from _remote_server(tmp_path, monkeypatch, BOOT.replace(READY, SLOW_LOADS + READY))
+
+
+@contextmanager
+def _booting(tmp_path: Path, boot: str) -> Iterator[subprocess.Popen[bytes]]:
+    """A server process that loads its code at once and, when its input ends, opens its store at the url saved by then."""
+    env = {**os.environ, "PATH": "", "PYTHONPATH": str(ROOT), **child_environ(tmp_path / "home", "")}
+    argv = [sys.executable, "-c", boot, str(ROOT), str(tmp_path / "ledger"), str(tmp_path / "ready.json")]
+    with (tmp_path / "server.log").open("w") as log:
+        process = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=log, stderr=log)
+        try:
+            yield process
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+
+
+def _remote_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, boot: str) -> Iterator[Any]:
     monkeypatch.setenv("SWARM_HIVE_ID", "home")
-    ready = tmp_path / "ready.json"
-    env = {**os.environ, "PATH": "", "PYTHONPATH": str(ROOT), **child_environ(tmp_path / "home", url)}
-    log = (tmp_path / "server.log").open("w")
-    process = subprocess.Popen(
-        [sys.executable, "-c", BOOT, str(ROOT), str(tmp_path / "ledger"), str(ready)], env=env, stdout=log, stderr=log
-    )
-    try:
-        found = wait_ready(ready, process, time.monotonic() + 10)
+    with _booting(tmp_path, boot) as process, served(tmp_path) as (client, url):
+        saved = RedisStore(client)
+        saved.create(SwarmConfig("sw", str(ROOT), 0, 0, state="running"))
+        commands.bind(saved, "sw", "home")
+        commands.publish(saved, "sw", {"tasks": {}, "agents": []}, {})
+        child_environ(tmp_path / "home", url)
+        assert process.stdin is not None
+        process.stdin.close()
+        found = wait_ready(tmp_path / "ready.json", process, time.monotonic() + 10)
         assert found, (tmp_path / "server.log").read_text()
 
         def request(method, body=None):
@@ -97,12 +127,9 @@ def _remote_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, saved: Redis
                 return result
 
         yield saved, request, f"http://127.0.0.1:{found['port']}"
-    finally:
-        process.terminate()
-        process.wait(timeout=5)
-        log.close()
 
 
+@pytest.mark.feature("remote-control-test-server-ready-answers")
 def test_tool_free_server_controls_the_swarm_through_its_owning_tick(remote_server, monkeypatch):
     saved, request, _ = remote_server
     pending = request("PUT", {"action": "pause"})
@@ -123,3 +150,10 @@ def test_tool_free_server_controls_the_swarm_through_its_owning_tick(remote_serv
     assert acknowledged["commands"][0]["id"] == pending["commands"][0]["id"]
     assert acknowledged["commands"][0]["state"] == "acknowledged"
     assert acknowledged["quota"] == commands.view(saved, "sw")["quota"]
+
+
+@pytest.mark.feature("remote-control-test-server-ready-answers")
+def test_a_server_that_said_ready_answers_without_loading_code(slow_loading_server: Any) -> None:
+    _, request, _ = slow_loading_server
+    assert request("PUT", {"action": "pause"})["commands"][0]["state"] == "pending"
+    assert request("GET")["commands"][0]["state"] == "pending"

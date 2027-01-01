@@ -36,6 +36,7 @@ GONE = "resource gone"
 NEVER_CLAIMED = "launch never claimed"
 EARLIER_BOOT = "started before this boot"
 ENDED = {NEVER_CLAIMED, EARLIER_BOOT, FOLDER_GONE}
+CODEX_RENEWAL = ("agentihooks", "codex", "refresh")
 
 
 def observation(value: Any, proc: Path, *, uptime: float | None = None) -> str:
@@ -106,7 +107,8 @@ def protected_agent(pid: int, snap: Snapshot, proc: Path) -> bool:
             return True
         if not row.argv:
             return True
-        commands = {row.comm, *(Path(arg).name for arg in row.argv[:3])}
+        names = tuple(Path(arg).name for arg in row.argv[:4])
+        commands = {row.comm, *(names[:-3] if names[-3:] == CODEX_RENEWAL else names[:3])}
         agent_path = any("claude-code" in arg or "@openai/codex" in arg for arg in row.argv[:3])
         if agent_path or commands & {"claude", "codex", "copilot", "claude.exe", "codex.exe"}:
             return True

@@ -12,14 +12,24 @@ SELECTION = ".mutation-selection.json"
 LISTS = ("failures", "untouched_survivors", "cleared")
 
 
+def combined_memory(rows: list[dict[str, Any]]) -> dict[str, int]:
+    peaks: dict[str, int] = {}
+    for row in rows:
+        for field, value in row.get("memory", {}).items():
+            peaks[field] = max(value, peaks.get(field, 0))
+    return peaks
+
+
 def combined_grade(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    return next(
+    chosen = next(
         (row for row in rows if row["status"] == "memory limit"),
         next(
             (row for row in rows if row["status"] == "killed"),
             next((row for row in rows if row["status"] != "survived"), rows[0]),
         ),
     )
+    peaks = combined_memory(rows)
+    return {**chosen, "memory": peaks} if peaks else chosen
 
 
 def whole_row(rows: list[dict[str, Any]]) -> dict[str, Any]:

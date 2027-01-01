@@ -727,15 +727,18 @@ at most ten minutes old.
 
 When the document names the scheduler's `image`, `capture` also stores a `build` in the lab block: `running`, the
 image; `published`, the digest the registry gives the tag that image names, or `dev` when the image is pinned by
-digest alone; `read_at`, when the registry was asked, at most once in five minutes; and `since`, when the running
+digest alone, or the running digest when both hold the same images, since the `lab` tag carries notes of its own that
+change its digest; `read_at`, when the registry was asked, at most once in five minutes; and `since`, when the running
 build was first seen to be no longer the published one, `0` while they are level. A lab that rolls to another build
 starts `since` anew. A registry that does not answer keeps the last digest, and a reading without an `image` keeps
 the last `build`.
 
-The swarm status holds one `lab build behind` finding while `since` is more than one hour ago and the lab reading is
-at most ten minutes old. It clears by itself once the lab runs the published build. A rise reaches the master seat's
-inbox like every other health finding and goes to no alert topic. Read the scheduler's Argo CD Application when it
-stands: a sync that hangs keeps the old image.
+The swarm status holds one `lab build behind` finding while `since` is more than 190 minutes ago and the lab reading
+is at most ten minutes old. The limit is the three hour step of the `lab` tags and a margin of ten minutes: 19 steps
+on time between 29 December 2026 and 1 January 2027 took 180 to 181 minutes, and the new build ran within about four
+minutes of its tag. The shortest missed step took 241 minutes. It clears by itself once the lab runs the published
+build. A rise reaches the master seat's inbox like every other health finding and goes to no alert topic. Read the
+scheduler's Argo CD Application when it stands: a sync that hangs keeps the old image.
 
 ```bash
 agentihooks swarm example-swarm status --json | jq '.lab.build'
@@ -3268,16 +3271,17 @@ restart, so obsolete held work cannot return. Its open check runs end as `cancel
 graded count, and preserves useful cached results.
 
 Right after intake `merged_retirement.overtake` ends the mutation units a newer push to `dev` waits behind. On a busy
-lab the mutation units of one `dev` grade could hold the lane for hours. When a promotion head waits on the `dev` lane and the lane names a live
-grade of another head with no grade ref, the pending `stats` and `mutant` jobs of that grade are dropped and their
-units end `dropped`, so their checks conclude neutral. Its static and test units run to their end, so the
-push gets a verdict and only the newest push that waits is graded after it: on 27 December 2026 a grade had 690 to 1100
-units and the lab ended 6 to 10 of them a minute, 70 to 170 minutes a grade. A grade four hours old
+lab the mutation units of one `dev` grade could hold the lane for hours. When a promotion head waits on the `dev` lane
+and the lane names a live grade of another head with no grade ref, the pending `stats` and `mutant` jobs of that grade
+are dropped and their units end `dropped`, so their checks conclude neutral. Its static and test units run to their
+end, so the push gets a verdict and only the newest push that waits is graded after it: on 27 December 2026 a grade
+had 690 to 1100 units and the lab ended 6 to 10 of them a minute, 70 to 170 minutes a grade. A grade four hours old
 (`merged_retirement.LANE_HELD_MS`) no longer holds the lane: its pending units end `dropped` too, and the kept flake
-rows of a dropped test unit go with them. Pull requests keep every fourth place meanwhile. What stays is
-a unit a worker runs and a unit another live grade holds, and the grade closes once those have ended. The pass prints `ended <n> pending
-mutation units of <run>: <head> waits on dev`, or `ended <n> pending units of <run>, live for 240 minutes: <head> waits
-on dev`. A release gate reads its own grade in the pull request class, which
+rows of a dropped test unit go with them. Pull requests keep every fourth place meanwhile. A head a gate run names
+keeps its mutation units until that age, so its whole grade holds a result for each of them (`named_heads.named`).
+What stays is a unit a worker runs and a unit another live grade holds, and the grade closes once those have ended.
+The pass prints `ended <n> pending mutation units of <run>: <head> waits on dev`, or `ended <n> pending units of
+<run>, live for 240 minutes: <head> waits on dev`. A release gate reads its own grade in the pull request class, which
 this never touches. Later heads lose the cached results the dropped units would have stored.
 
 A gate run names a head of `dev` for a whole grade. Its own gate grade is in the pull request class and runs no test

@@ -620,7 +620,7 @@ class DepInputs:
         environment = args[-1]
         hint = (
             os.environ.get(self.hint)
-            if environment is None
+            if environment is None or environment is os.environ
             else environment.get(self.hint) or environment.get(os.fsencode(self.hint))
         )
         if not isinstance(hint, (str, bytes)):

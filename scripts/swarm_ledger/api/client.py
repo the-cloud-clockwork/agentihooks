@@ -17,7 +17,7 @@ from urllib.parse import quote, urlencode
 
 import orjson
 
-from .. import ledger_link
+from .. import ledger_link, write_parts
 from ..repository import live_rows
 from ..repository.entry import thawed
 from ..repository.rows import children, encode
@@ -239,7 +239,9 @@ class ResourceClient:
                 raise exhausted(replay, error, fetched)
             for operation in unpinned:
                 operation.pop("expected_revision", None)
+            since = time.perf_counter()
             time.sleep(random.uniform(BACKOFF * 2**attempt / 2, BACKOFF * 2**attempt))
+            write_parts.add({"retry": error["code"], "pause_ms": round((time.perf_counter() - since) * 1000)})
 
     def send(self, slug: str, operations: list) -> dict:
         guards, ops = {}, []

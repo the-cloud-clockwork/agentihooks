@@ -1,0 +1,22 @@
+{
+  "id": "sub-agent-seat-main-only",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-sub-agent-never-hands-over-seat",
+  "behaviour": "Only the main conversation hands over the seat. A child at the hard context limit remains blocked and returns confirmed findings and open points to its parent with no seat handover instructions. Child handoff, confirmation, leaving and learned commands are refused at every session size. Codex rollout metadata supplies missing child identity. The quota seat order stays with the main conversation and its delivery state is not consumed by a child.",
+  "seam": "swarm_gates.pretool, context_recycle.gate, Codex normalize_payload and quota_policy pretool/posttool_context",
+  "live_check": ["python", "-m", "scripts.feature_checks.sub_agent_seat"],
+  "tests": [
+    "tests/context/test_sub_agent_seat.py::test_limit_text_belongs_to_the_caller",
+    "tests/context/test_sub_agent_seat.py::test_only_the_main_conversation_may_run_seat_commands",
+    "tests/context/test_sub_agent_seat.py::test_a_shell_wrapper_does_not_give_a_child_the_seat",
+    "tests/context/test_sub_agent_seat.py::test_a_child_cannot_prepare_a_seat_document_at_the_limit",
+    "tests/context/test_sub_agent_seat.py::test_a_child_keeps_the_existing_read_exception",
+    "tests/context/test_sub_agent_seat.py::test_a_quick_child_at_the_limit_returns_only_to_its_parent",
+    "tests/context/test_sub_agent_seat.py::test_a_main_handoff_still_reaches_document_validation",
+    "tests/context/test_sub_agent_seat.py::test_codex_without_agent_id_identifies_its_child_from_metadata",
+    "tests/context/test_sub_agent_seat.py::test_codex_main_metadata_does_not_make_a_child",
+    "tests/context/test_sub_agent_seat.py::test_unreadable_codex_metadata_preserves_the_hook",
+    "tests/context/test_sub_agent_seat.py::test_the_fresh_check_is_registered_and_passes",
+    "tests/context/test_sub_agent_seat.py::test_the_fresh_check_detects_a_broken_caller_contract"
+  ]
+}

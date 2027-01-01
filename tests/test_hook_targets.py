@@ -6,6 +6,7 @@ per-(target, event) capability map, and the buffer-then-flush emitter contract
 """
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -416,9 +417,9 @@ class TestCodexRolloutResolverHardening:
         assert codex_rollout_path(real[:-1] + "?") == ""
         assert codex_rollout_path(real).endswith(f"{real}.jsonl")
 
-    def test_tool_events_do_not_pay_for_resolution(self, codex, tmp_path, monkeypatch):
-        """PreToolUse/PostToolUse must not touch the filesystem for a value
-        their handlers never read — that cost is per tool call."""
+    def test_every_event_resolves_caller_metadata(
+        self, codex: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from hooks.targets import normalizer
 
         monkeypatch.setenv("CODEX_HOME", str(tmp_path))
@@ -426,10 +427,11 @@ class TestCodexRolloutResolverHardening:
         monkeypatch.setattr(normalizer, "codex_rollout_path", lambda sid: calls.append(sid) or "")
         for event in ("PreToolUse", "PostToolUse", "UserPromptSubmit", "SessionStart"):
             normalizer.normalize_payload({"hook_event_name": event, "session_id": "abc"})
-        assert calls == []
+        assert calls == ["abc"] * 4
+        calls.clear()
         for event in ("SessionEnd", "Stop", "SubagentStop", "PreCompact"):
             normalizer.normalize_payload({"hook_event_name": event, "session_id": "abc"})
-        assert len(calls) == 4
+        assert calls == ["abc"] * 4
 
     def deep_history(self, tmp_path, monkeypatch):
         monkeypatch.setenv("CODEX_HOME", str(tmp_path))

@@ -329,7 +329,7 @@ def test_swarm_gates_choose_the_platform_at_each_call(monkeypatch: pytest.Monkey
         calls.append("claim")
         return "stop"
 
-    def recycle(tool_name: str, tool_input: dict, session_id: str) -> str:
+    def recycle(tool_name: str, tool_input: dict[str, object], session_id: str, *, agent_id: str = "") -> str:
         calls.append("recycle")
         return "handoff"
 
@@ -362,7 +362,7 @@ def test_windows_runs_neither_swarm_gate_at_the_call(monkeypatch: pytest.MonkeyP
         calls.append("claim")
         return "stop"
 
-    def recycle(tool_name: str, tool_input: dict[str, object], session_id: str) -> str:
+    def recycle(tool_name: str, tool_input: dict[str, object], session_id: str, *, agent_id: str = "") -> str:
         calls.append("recycle")
         return "handoff"
 
@@ -389,7 +389,7 @@ def test_a_tool_call_returns_while_the_ledger_still_holds_its_answer(monkeypatch
     monkeypatch.delenv("AGENTIHOOKS_WORKER_RUN", raising=False)
     monkeypatch.setattr(ledger_client.LedgerClient, "task", held)
     monkeypatch.setattr(ledger_client.LedgerClient, "item", held)
-    monkeypatch.setattr(context_recycle, "gate", lambda *args: None)
+    monkeypatch.setattr(context_recycle, "gate", lambda *args, agent_id="": None)
     monkeypatch.setattr(claim_watch, "_client", lambda environ: Pushed(NAME))
 
     assert swarm_gates.pretool("Bash", {"command": "ls"}, "s1") is None
@@ -404,7 +404,7 @@ def test_a_lost_pushed_claim_still_exits_through_the_swarm_gates(monkeypatch: py
     for key, value in ENV.items():
         monkeypatch.setenv(key, value)
     monkeypatch.delenv("AGENTIHOOKS_WORKER_RUN", raising=False)
-    monkeypatch.setattr(context_recycle, "gate", lambda *args: None)
+    monkeypatch.setattr(context_recycle, "gate", lambda *args, agent_id="": None)
     monkeypatch.setattr(claim_watch, "_client", lambda environ: Pushed(OTHER))
     monkeypatch.setattr(claim_watch.subprocess, "Popen", spawn)
 
@@ -439,7 +439,7 @@ def test_the_swarm_gates_run_in_order_and_the_first_block_wins(monkeypatch):
 
     calls = []
 
-    def recycle(tool_name, tool_input, session_id):
+    def recycle(tool_name: str, tool_input: dict[str, object], session_id: str, *, agent_id: str = "") -> str:
         calls.append(("recycle", tool_name, tool_input, session_id))
         return "handoff"
 
@@ -465,7 +465,7 @@ def test_a_failing_swarm_gate_is_logged_and_the_next_one_still_runs(monkeypatch,
 
     logged = []
 
-    def broken(*args):
+    def broken(*args: object, agent_id: str = "") -> None:
         raise error("no transcript")
 
     monkeypatch.setattr(context_recycle, "gate", broken)
@@ -475,7 +475,7 @@ def test_a_failing_swarm_gate_is_logged_and_the_next_one_still_runs(monkeypatch,
     assert swarm_gates.pretool("Bash", {}, "s1") is None
     assert logged == [("context recycle gate failed", {"error": "no transcript"})]
 
-    monkeypatch.setattr(context_recycle, "gate", lambda *args: "handoff")
+    monkeypatch.setattr(context_recycle, "gate", lambda *args, agent_id="": "handoff")
     monkeypatch.setattr(claim_watch, "check", broken)
     logged.clear()
     assert swarm_gates.pretool("Bash", {}, "s1") == "handoff"

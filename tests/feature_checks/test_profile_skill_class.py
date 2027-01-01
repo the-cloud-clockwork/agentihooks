@@ -38,6 +38,12 @@ def test_the_shipped_skill_is_read_where_either_kind_of_home_keeps_it(tmp_path: 
         ("declare no class", "declare a class"),
         ("  agent_class: engineer\n", ""),
         ("agent_class: engineer", "agent_class: Tax Runner"),
+        (
+            "check rejects a missing class. The agent still starts and counts under its swarm\nlane, else as `unclassified`.",
+            "check rejects a missing class, while an agent still starts as `unclassified`.",
+        ),
+        ("under its swarm\nlane, else as", "as"),
+        (", else as `unclassified`", ""),
     ],
 )
 def test_the_check_fails_once_the_skill_drops_a_part_of_the_rule(tmp_path: Path, words: str, instead: str) -> None:

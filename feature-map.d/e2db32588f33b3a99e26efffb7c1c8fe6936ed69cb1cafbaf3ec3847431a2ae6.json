@@ -2,7 +2,7 @@
   "id": "mcp-http-daemon-lifecycle",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-4",
-  "behaviour": "The shared HTTP MCP daemon exposes healthz, starts before session connections, refuses stdio, migrates harness registrations, fails init on startup errors, waits in init for a living server until the start limit, never stops a server that is still starting, counts a server that restarted itself from that restart and restarts under container supervision. Two Claude request identities send inbox messages under their own senders.",
+  "behaviour": "The shared HTTP MCP daemon exposes healthz, starts before session connections, refuses stdio, migrates harness registrations, fails init on startup errors, waits in init and in the start and restart commands for a living server until the start limit, never stops a server that is still starting, counts a server that restarted itself from that restart and restarts under container supervision. Two Claude request identities send inbox messages under their own senders.",
   "seam": "HTTP serving, daemon ensure, SessionStart, install registrations, rendered homes and swarm entrypoint with supervisor process identity preserved and tool server descendants drained",
   "tests": [
     "tests/test_targets.py::test_legacy_agentihooks_sse_becomes_codex_http_with_caller_environment_headers",
@@ -24,6 +24,8 @@
     "tests/test_mcp_daemon.py::test_startup_refuses_foreign_port_before_health",
     "tests/test_install_validation.py::TestHttpLifecycleRegistration::test_init_names_external_supervision_even_without_a_user_bus",
     "tests/test_mcp_slow_start.py::test_init_ends_well_when_its_living_server_answers_after_four_seconds",
+    "tests/test_mcp_slow_start.py::test_the_command_ends_well_when_its_living_server_answers_after_four_seconds",
+    "tests/test_mcp_slow_start.py::test_the_command_tells_a_server_that_dies_at_start_without_the_long_wait",
     "tests/test_mcp_slow_start.py::test_a_second_start_keeps_the_server_that_is_still_starting",
     "tests/test_mcp_slow_start.py::test_a_session_start_during_the_wait_of_init_neither_waits_longer_nor_stops_the_server",
     "tests/test_mcp_slow_start.py::test_a_living_server_that_answers_one_look_late_keeps_its_process",

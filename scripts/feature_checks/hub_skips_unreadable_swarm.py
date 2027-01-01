@@ -9,7 +9,8 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock, patch
 
-OPEN_S, LATE_S = 0.2, 0.25
+OPEN_S, LATE_S, ROOM_S = 0.2, 0.25, 10.0
+PACE = {True: (OPEN_S, LATE_S), False: (ROOM_S, 0.0)}
 
 
 def _listed(late: dict[str, float]) -> Callable[[Any], Coroutine[Any, Any, list[str]]]:
@@ -41,6 +42,12 @@ def _silent_choice_ends(receive: Callable[[], set[str]], late: dict[str, float])
     return False
 
 
+def _open_served(root: Any, silent: bool) -> None:
+    """Opens the healthy swarm ahead of the silent pass, whose round always lasts its whole short limit."""
+    if silent:
+        root.for_swarm("served")
+
+
 def _opening_isolated(silent: bool) -> bool:
     from scripts.events import memory, nats, nats_scope
     from scripts.events.bus import CALLS_UNTIL, Bus
@@ -62,7 +69,8 @@ def _opening_isolated(silent: bool) -> bool:
         return asyncio.run(asyncio.wait_for(coro, min(10, CALLS_UNTIL.get() - time.monotonic())))
 
     root._loop = Mock(closed=False, run=run)
-    late = {"listing": LATE_S, "choice": LATE_S}
+    open_s, late_s = PACE[silent]
+    late = {"listing": late_s, "choice": late_s}
     root._readers = _chosen(run, late)
     log = RoutedLog(lambda swarm: root.for_swarm(swarm).events, lambda: root._logs("events"), config.queue)
     consumer = log.consumer("isolation", "swarm.*.execution.started")
@@ -90,9 +98,10 @@ def _opening_isolated(silent: bool) -> bool:
         with (
             patch.object(nats_scope, "discover_swarms", _listed(late)),
             patch.object(nats_scope, "NatsScopedBus", build),
-            patch.object(nats, "SWARM_OPEN_S", OPEN_S),
+            patch.object(nats, "SWARM_OPEN_S", open_s),
             redirect_stderr(said),
         ):
+            _open_served(root, silent)
             backend.events.publish(
                 subject("served", "execution", "started"),
                 Envelope("served", "execution.started", "served", "execution", "work", 1, 0, "probe", {}),
@@ -104,7 +113,7 @@ def _opening_isolated(silent: bool) -> bool:
                 return False
             mode[0] = "ok"
             released.set()
-            with patch.object(nats, "SWARM_RETRY_S", 0):
+            with patch.object(nats, "SWARM_RETRY_S", 0), patch.object(nats, "SWARM_OPEN_S", ROOM_S):
                 root.for_swarm("blocked")
                 backend.events.publish(
                     subject("blocked", "execution", "started"),

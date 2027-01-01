@@ -1,0 +1,11 @@
+{
+  "id": "front-door-skills-by-role-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-front-door-skills-by-role",
+  "behaviour": "A fresh session check, front-door-skills-by-role, renders a made up master, cicd and engineer home in new processes from a made up sidecar. It passes only when the skill scoped to master and cicd is listed in those two homes alone, the skill without roles in all three, and the engineer home still reads the scoped skill on request.",
+  "seam": "fresh_proof.CHECKS over new processes of scripts.profiles.render",
+  "tests": [
+    "tests/feature_checks/test_front_door_skill_roles_check.py::test_the_check_passes_on_this_package",
+    "tests/feature_checks/test_front_door_skill_roles_check.py::test_the_check_fails_once_one_home_lists_the_wrong_skills"
+  ]
+}

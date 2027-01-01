@@ -3,6 +3,8 @@ import shlex
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from functools import cached_property
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlsplit
@@ -52,25 +54,30 @@ def ssh(target: str) -> list[str]:
     ]
 
 
+def ssh_pods(names: set[str], pods: list[dict[str, Any]]) -> Iterator[tuple[dict[str, Any], str, int | None]]:
+    """The running pods of these names with the one container that serves ssh, and its port."""
+    for pod in pods:
+        meta, spec, status = pod.get("metadata", {}), pod.get("spec", {}), pod.get("status", {})
+        if meta.get("name", "") not in names or meta.get("deletionTimestamp") or status.get("phase") != "Running":
+            continue
+        ports = [
+            (container.get("name", ""), port.get("containerPort"))
+            for container in spec.get("containers", [])
+            for port in container.get("ports", [])
+            if port.get("name") == "ssh"
+        ]
+        if len(ports) == 1:
+            yield pod, *ports[0]
+
+
 def pod_targets(
     hive: dict[str, Any], pods: list[dict[str, Any]], services: list[dict[str, Any]], user: str, now_ms: int
 ) -> dict[str, str]:
     live = set(registry.live_members(hive, now_ms))
     result: dict[str, str] = {}
-    for pod in pods:
-        meta, spec, status = pod.get("metadata", {}), pod.get("spec", {}), pod.get("status", {})
-        name = meta.get("name", "")
-        if name not in live or meta.get("deletionTimestamp") or status.get("phase") != "Running":
-            continue
-        ports = [
-            port
-            for container in spec.get("containers", [])
-            for port in container.get("ports", [])
-            if port.get("name") == "ssh"
-        ]
-        if len(ports) != 1:
-            continue
-        address, port = status.get("podIP"), ports[0].get("containerPort")
+    for pod, _, port in ssh_pods(live, pods):
+        meta, status = pod["metadata"], pod["status"]
+        name, address = meta["name"], status.get("podIP")
         for service in services:
             service_meta, service_spec = service.get("metadata", {}), service.get("spec", {})
             selector = service_spec.get("selector", {})
@@ -90,6 +97,24 @@ def pod_targets(
     return result if len(result) == len(live) and live else {}
 
 
+def pod_commands(hives: list[dict[str, Any]], pods: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """The start of a command in each pod of a hive, by the label of its saved machine."""
+    return {
+        f"{hive['name']}-{pod['metadata']['name'].rsplit('-', 1)[-1]}": [
+            "kubectl",
+            "exec",
+            "--namespace",
+            pod["metadata"]["namespace"],
+            pod["metadata"]["name"],
+            "--container",
+            container,
+            "--",
+        ]
+        for hive in hives
+        for pod, container, _ in ssh_pods(set(hive.get("members", {})), pods)
+    }
+
+
 class Hosts:
     def __init__(self, environ: dict[str, str]) -> None:
         self.environ = environ
@@ -101,21 +126,48 @@ class Hosts:
         self.catalog = {row["id"]: row for row in rows if row.get("enabled", True)}
         return ["local", *self.catalog]
 
+    def _cluster(self, kinds: str) -> list[dict[str, Any]]:
+        listed = run(
+            ["kubectl", "get", kinds, "--all-namespaces", "-o", "json", "--request-timeout=8s"],
+            self.environ,
+        )
+        return cast(list[dict[str, Any]], json.loads(listed).get("items", []))
+
+    @cached_property
+    def _pods(self) -> tuple[dict[str, list[str]], str]:
+        """The command start of each hive pod, and why the cluster could not be read."""
+        try:
+            hives = registry.hives(publications.connect(self.environ).redis)
+            return pod_commands(hives, self._cluster("pods")), ""
+        except Exception as error:
+            return {}, f"{type(error).__name__}: {error}"
+
+    def _probe(self, machine_id: str, command: str) -> list[str]:
+        return ["agentihooks-pane-probe", command, "--session", self.catalog[machine_id].get("session") or "default"]
+
     def _remote(self, machine_id: str, command: str, incoming: str | None = None) -> str:
-        entry = self.catalog[machine_id]
-        argv = [
-            "agentihooks-pane-probe",
-            command,
-            "--session",
-            entry.get("session") or "default",
-        ]
         path_prefix = 'PATH="$PATH:$HOME/.local/bin"'
-        return run([*ssh(entry["target"]), f"{path_prefix} {shlex.join(argv)}"], self.environ, incoming)
+        remote = f"{path_prefix} {shlex.join(self._probe(machine_id, command))}"
+        return run([*ssh(self.catalog[machine_id]["target"]), remote], self.environ, incoming)
+
+    def _read(self, machine_id: str) -> str:
+        label = self.catalog[machine_id].get("label", "")
+        if machine.pod_hive(label) is None:
+            return self._remote(machine_id, "probe")
+        pods, unread = self._pods
+        if label in pods:
+            return run([*pods[label], *self._probe(machine_id, "probe")], self.environ)
+        try:
+            return self._remote(machine_id, "probe")
+        except RuntimeError as refused:
+            if not unread:
+                raise
+            raise RuntimeError(f"{refused}; the cluster did not name its pod: {unread}") from refused
 
     def observe(self, machine_id: str) -> list[dict[str, Any]]:
         if machine_id == "local":
             return json.loads(run([sys.executable, "-m", "scripts.scheduler.pane_probe", "probe"], self.environ))
-        rows: object = json.loads(machine.last_line(self._remote(machine_id, "probe")))
+        rows: object = json.loads(machine.last_line(self._read(machine_id)))
         if not isinstance(rows, list):
             raise ValueError("the probe answered without a list of panes")
         return cast(list[dict[str, Any]], rows)
@@ -146,12 +198,7 @@ class Hosts:
         now = int(time.time() * 1000)
         if hive is None or not registry.live(hive, now):
             return None
-        objects = json.loads(
-            run(
-                ["kubectl", "get", "pods,services", "--all-namespaces", "-o", "json", "--request-timeout=8s"],
-                self.environ,
-            )
-        ).get("items", [])
+        objects = self._cluster("pods,services")
         pods = [obj for obj in objects if obj.get("kind") == "Pod"]
         services = [obj for obj in objects if obj.get("kind") == "Service"]
         user = urlsplit(str(entry["target"])).username or "worker"

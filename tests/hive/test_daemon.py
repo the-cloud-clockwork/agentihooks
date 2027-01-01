@@ -1340,7 +1340,7 @@ def test_missing_claude_binary_is_not_an_interactive_login(monkeypatch: pytest.M
 
 @pytest.mark.feature("hive-agents-outlive-service")
 def test_service_contract(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(daemon.dependency_environment, "executable_path", lambda: "/managed/bin:/usr/bin")
+    monkeypatch.setattr(daemon.dependency_environment, "service_path", lambda binary: "/managed/bin:/usr/bin")
     assert daemon.unit("/bin/agentihooks") == (
         "[Unit]\nDescription=agentihooks hive heartbeat\n\n"
         "[Service]\nType=simple\n"
@@ -1356,7 +1356,7 @@ def test_service_contract(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.feature("dependency-executable-resolution")
 def test_service_path_quotes_spaces_and_escapes_systemd_specifiers(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(daemon.dependency_environment, "executable_path", lambda: "/home/a b/%literal/bin:/usr/bin")
+    monkeypatch.setattr(daemon.dependency_environment, "service_path", lambda binary: "/home/a b/%literal/bin:/usr/bin")
     assert 'Environment="PATH=/home/a b/%%literal/bin:/usr/bin"\n' in daemon.unit("/bin/agentihooks")
 
 

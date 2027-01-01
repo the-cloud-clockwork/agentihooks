@@ -802,7 +802,8 @@ def test_a_stats_bucket_records_a_test_that_fails_once_then_passes_its_rerun_in_
     )
     result = json.loads(output.read_text())
     assert result["status"] == 0, outputs
-    assert set(result) == {"status", "cpu", "tests", "durations", "files", "modules"}
+    assert set(result) == {"status", "cpu", "memory", "tests", "durations", "files", "modules"}
+    assert result["memory"]["virtual_bytes"] >= result["memory"]["resident_bytes"] > 0
     rows = [json.loads(line) for line in output.with_suffix(".flakes.jsonl").read_text().splitlines()]
     assert [(row["test"].rpartition("/")[2], row["outcome"], row["attempts"]) for row in rows] == [
         ("test_bucket.py::test_value", "flaky", 2)

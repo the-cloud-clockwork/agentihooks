@@ -505,6 +505,7 @@ def prepare_job(
     proc: Path = Path("/proc"),
     parent_pid: int | None = None,
     scope: str = "",
+    exec_digest: str | None = None,
 ) -> str:
     policy = POLICIES.get(kind)
     if policy is None or policy.resource != "process":
@@ -538,6 +539,7 @@ def prepare_job(
             "scope": scope,
             "protected": policy.protected,
             "phase": "pending",
+            **({"exec_digest": exec_digest} if exec_digest is not None else {}),
         },
     )
     return record_id

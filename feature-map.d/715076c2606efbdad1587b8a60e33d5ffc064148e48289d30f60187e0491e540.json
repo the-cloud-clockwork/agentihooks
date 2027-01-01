@@ -2,13 +2,16 @@
   "id": "reproducible-hive-two-commands",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/loyal-proof",
-  "behaviour": "The reproducible hive reference page points at agentihooks hive create and agentihooks hive remove only; the hand invite, the code names, the timing script and the checks by hand stand whole on their own page, which it links.",
-  "seam": "the two reference pages as written",
+  "behaviour": "The reproducible hive reference page points at agentihooks hive create and agentihooks hive remove only; the hand invite, the code names, the timing script and the checks by hand stand whole on their own page, which it links, and a fresh session check holds the page and the throwaway cycle to the two.",
+  "seam": "the two reference pages as written, and scripts.swarm.fresh_proof.CHECKS over the page and the cycle's script",
   "tests": [
     "tests/hive/test_reproducible_hive_page.py::test_the_page_names_hive_create_and_hive_remove_and_no_other_hive_command",
     "tests/hive/test_reproducible_hive_page.py::test_the_page_names_no_other_tool_to_run",
     "tests/hive/test_reproducible_hive_page.py::test_the_sections_that_left_the_page_stand_on_their_own_page",
     "tests/hive/test_reproducible_hive_page.py::test_the_page_links_the_page_of_the_other_commands",
-    "tests/hive/test_reproducible_hive_page.py::test_every_section_the_two_pages_link_in_each_other_stands_there"
+    "tests/hive/test_reproducible_hive_page.py::test_every_section_the_two_pages_link_in_each_other_stands_there",
+    "tests/feature_checks/test_hive_two_commands.py::test_the_session_check_holds_on_the_shipped_page_and_cycle",
+    "tests/feature_checks/test_hive_two_commands.py::test_the_session_check_fails_once_another_way_is_named",
+    "tests/feature_checks/test_hive_two_commands.py::test_a_cycle_that_lists_no_hive_still_holds"
   ]
 }

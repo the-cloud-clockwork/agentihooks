@@ -1147,6 +1147,8 @@ on becomes the refresh authority.
 - Cadence: every session start on the refresh authority starts
   `agentihooks codex refresh` detached when `<AGENTIHOOKS_HOME>/codex-refresh.stamp`
   is older than `AGENTIHOOKS_AICODE_TOKEN_REFRESH_INTERVAL_H` hours (default 6).
+  The start waits at most one second and never ends a renewal that still runs, so
+  a new pair is always saved; the sweep ends one that hangs past half an hour.
   A machine without the flag only reads it; a start that fails removes the stamp
   so the next session retries. Without `agentihooks` on `PATH` the kick logs
   `codex refresh kick skipped: agentihooks is not on PATH` and retries at the

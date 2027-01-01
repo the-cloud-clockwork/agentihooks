@@ -175,7 +175,7 @@ def test_check_of_a_named_bundle_folder_reads_that_folder(tmp_path: Path) -> Non
     assert done.returncode == 1, done.stderr
     findings = json.loads(done.stdout)["findings"]
     assert [row["where"] for row in findings if row["kind"] != "coverage"] == ["shared/gone"]
-    assert any(row["where"] == "ci.2" and not row["soft"] for row in findings)
+    assert [row["soft"] for row in findings if row["where"] == "ci.2"] == [True]
 
 
 @pytest.mark.feature("doctrine-command")

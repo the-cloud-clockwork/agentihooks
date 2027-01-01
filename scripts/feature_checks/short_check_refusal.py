@@ -13,28 +13,32 @@ def holds() -> bool:
     from scripts.swarm import fresh_proof
 
     checks = {f"probe-check-number-{number}": bool for number in range(800)}
-    with patch.object(fresh_proof, "CHECKS", checks), patch.object(fresh_proof, "served", return_value=frozenset()):
-        unnamed, unbuilt = (_refusal(name) for name in ("", "made-by-a-newer-build"))
+    with (
+        patch.object(fresh_proof, "CHECKS", checks),
+        patch.object(fresh_proof, "served", return_value=frozenset()),
+        patch.object(fresh_proof, "_read", return_value={"type": "file"}),
+    ):
+        unnamed, unbuilt = (refusal(name) for name in ("", "made-by-a-newer-build"))
     return (
         all(fresh_proof.NAMELESS in text and len(text) < LONGEST for text in (unnamed, unbuilt))
         and "agentihooks ledger fresh-checks" in unnamed
-        and (_alerts(unnamed), _alerts(unbuilt)) == (1, 0)
+        and (alerts(unnamed), alerts(unbuilt)) == (1, 0)
     )
 
 
-def _refusal(name: str) -> str:
+def refusal(name: str) -> str:
     from scripts.swarm import fresh_proof
 
     task = {"id": "t-probe-check", "change": "fix", fresh_proof.FIELD: name}
     return fresh_proof.require(MagicMock(), "probe", task, landing=lambda row: None)
 
 
-def _alerts(refusal: str) -> int:
+def alerts(text: str) -> int:
     """How many alerts the ledger raises for a close it refuses with this text."""
     from scripts.swarm_ledger.repository import mutation
 
     def gated(gate: Any, doc: dict[str, Any], op: dict[str, Any], ctx: Any) -> bool:
-        ctx.refused.append(refusal)
+        ctx.refused.append(text)
         return False
 
     ctx = SimpleNamespace(refused=[], rev=1, at=1, dirty=False, author=str)

@@ -1364,6 +1364,7 @@ def test_statistics_collection_exceptions_exit_the_fork_child_with_failure(tmp_p
     assert failed.value.code == 1
 
 
+@pytest.mark.feature("mutation-process-memory-limit")
 def test_shard_stats_run_in_stats_mode_with_their_own_basetemp_and_record_everything(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1423,6 +1424,8 @@ def test_shard_stats_run_in_stats_mode_with_their_own_basetemp_and_record_everyt
     ]
     result = json.loads(output.read_text())
     assert 0 <= result.pop("cpu") <= process_time()
+    memory = result.pop("memory")
+    assert memory["virtual_bytes"] >= memory["resident_bytes"] > 0
     modules = result.pop("modules")
     assert modules == sorted(modules) and {"scripts/m.py", "scripts/r.py"} <= set(modules)
     assert not any(name.startswith("mutants/") for name in modules)
@@ -1853,8 +1856,10 @@ def test_local_selection_caps_mutation_and_stats_workers(
     assert output == ("" if ci else "Local mutation worker cap: 2 (mutation and stats)\n")
 
 
-def test_mutmut_wait_skips_a_child_a_test_left_and_returns_the_forked_mutant(monkeypatch):
-    from scripts.ci_mutation import selection
+def test_mutmut_wait_skips_a_child_a_test_left_and_returns_the_forked_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.ci_mutation import memory, selection
+
+    monkeypatch.setattr(memory, "ResidentWatch", lambda amount: None)
 
     forks = [12, 0]
     exits = [(11, 0), (12, 7 << 8)]
