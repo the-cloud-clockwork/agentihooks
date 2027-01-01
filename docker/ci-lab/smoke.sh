@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Offline smoke of a CI lab worker image: the entrypoint self test, no sudo, bwrap, semgrep, helm, the baked lockfile digest,
 # the script that picks what only a base needs, the venv imports, the packages' bytecode and a trampoline of one file
-# from the image's own working directory, then a start of the worker as the lab chart runs it, on a full work root that
-# belongs to another user, up to its first lease call.
+# from the image's own working directory, an install of the CI tools' packages without network, then a start of the
+# worker as the lab chart runs it, on a full work root that belongs to another user, up to its first lease call.
 set -euo pipefail
 
 image="${1:?usage: smoke.sh IMAGE LOCK_DIGEST}"
@@ -39,6 +39,9 @@ tree="$(mktemp -d)"
 mkdir "$tree/scripts"
 printf 'def fee(amount, rate):\n    return amount * rate + 1\n' > "$tree/scripts/sample.py"
 /opt/agentihooks-venv/bin/python -c 'import sys; from pathlib import Path; from scripts.ci_lab import run_mutation; names = run_mutation.trampoline(Path(sys.argv[1]), "scripts/sample.py", {2}); assert len(names) > 1, names' "$tree"
+tools="$(mktemp -d)"
+"${unit[@]}" python -m venv "$tools"
+"${unit[@]}" "$tools/bin/python" -m pip install --quiet PyYAML jsonschema orjson packaging lz4 cryptography tree-sitter tree-sitter-bash
 CHECKS
 
 docker run --rm -i --network none --user 1001:1001 --read-only --cap-drop ALL --security-opt no-new-privileges \

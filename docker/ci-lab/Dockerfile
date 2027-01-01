@@ -7,7 +7,9 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends bubblewrap tini \
     && SUDO_FORCE_REMOVE=yes apt-get purge -y sudo \
     && gpasswd -d runner sudo \
-    && rm -rf /etc/sudoers /etc/sudoers.d /var/lib/apt/lists/*
+    && rm -rf /etc/sudoers /etc/sudoers.d /var/lib/apt/lists/* \
+    && printf '[global]\nno-index = true\nfind-links = /opt/ci-tools-wheels\n' > /etc/pip.conf \
+    && install -d -o runner /opt/ci-tools-wheels
 
 USER runner
 RUN --mount=type=bind,source=.,target=/mnt/agentihooks \
@@ -23,7 +25,11 @@ RUN --mount=type=bind,source=.,target=/mnt/agentihooks \
     /home/runner/.local/bin/uv pip install --no-cache --python /opt/agentihooks-venv/bin/python --no-deps --require-hashes -r scripts/packaging/brain.lock; \
     /opt/agentihooks-venv/bin/python -m compileall -q -j 0 /opt/agentihooks-venv/lib; \
     cat .github/test-requirements.lock .github/test-excludes.txt | sha256sum | cut -d ' ' -f 1 > /opt/agentihooks-venv/lockfile.sha256; \
-    rm -rf /tmp/agentihooks /tmp/agentihooks-wheel
+    /opt/agentihooks-venv/bin/python -m venv /tmp/ci-tools; \
+    PIP_CONFIG_FILE=/dev/null /tmp/ci-tools/bin/python -m pip download --quiet --no-cache-dir --only-binary :all: \
+      --dest /opt/ci-tools-wheels --constraint .github/ci-tools/browser-crypto.lock \
+      -r .github/ci-tools/parser.lock -r .github/ci-tools/lint-tools.lock cryptography; \
+    rm -rf /tmp/agentihooks /tmp/agentihooks-wheel /tmp/ci-tools
 
 ENV PATH=/opt/agentihooks-venv/bin:$PATH
 ENTRYPOINT ["/usr/bin/tini", "--", "agentihooks", "ci-lab-worker"]

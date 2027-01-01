@@ -4417,7 +4417,9 @@ A head with no kept line gets neither mutation job, and its grade folds on its o
 The lab reads no mutmut setting, `source_paths` included: the changed files come from
 `scope.changes_since`, which looks under `hooks/` and `scripts/`. The scheduler names the mutants
 and the worker trampolines them in their own processes without loading mutmut's config, so neither
-depends on its working directory. A head's `do_not_mutate_patterns` are not applied; its
+depends on its working directory. The worker writes the bootstrap of the GitHub gate into each such file, so a
+program a test starts loads it too. Each statistics lane and each graded mutant runs in a child that leads a session
+of its own, as a GitHub test worker does, and ends with the runner. A head's `do_not_mutate_patterns` are not applied; its
 `# pragma: no mutate` lines are.
 
 This repository's `pyproject.toml` holds both:
@@ -6590,6 +6592,14 @@ worker's user and can read and write the host filesystem, `/proc`, the pod's tre
 included. When each uv command
 ends, on success, failure or timeout, the sandbox sends `SIGKILL` to its process group, so a
 background child a hook leaves in that group does not outlive the command.
+
+#### Packages a test installs with pip
+
+A unit has no network. The worker image therefore holds the packages that the parser and lint tool locks and
+`cryptography` of the browser lock under `.github/ci-tools` pin, in `/opt/ci-tools-wheels`, and `/etc/pip.conf` in
+the image sends pip there and to no index. A test that installs these packages passes as it does in GitHub, and pip
+refuses any other package by name. A new version of one of these locks builds the image again; until a worker runs
+that image, a head that raises such a pin is red in the tests that install it.
 
 #### Packages only the base needs
 
