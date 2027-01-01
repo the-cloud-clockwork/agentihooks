@@ -10,7 +10,7 @@ from scripts.handoff.resolve import Resolver
 from scripts.swarm import git_https, naming
 from scripts.swarm.ledger_client import LedgerClient, pass_state
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
-from scripts.swarm_ledger import ledger_comments, ledger_kinds
+from scripts.swarm_ledger import ledger_comments, ledger_kinds, task_dependencies
 
 if TYPE_CHECKING:
     from scripts.tick.ports.contracts import SourceControl
@@ -120,7 +120,7 @@ def _issue_ready(row: dict[str, object], root: Path | None) -> None:
 
 def _open_dependencies(row: dict[str, Any], rows: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     blockers = [rows.get(d, {"id": d}) for d in row.get("depends_on") or []]
-    open_ = [b for b in blockers if not b.get("done") and b.get("state") != "done"]
+    open_ = [b for b in blockers if not b.get("done") and not task_dependencies.finished(b, row)]
     if not open_:
         raise SwarmError("the task has no open dependency to park on; finish it instead")
     return open_
@@ -472,7 +472,7 @@ def park_read_only(
 ) -> dict:
     row = rows[agent.task]
     deps = row.get("depends_on") or []
-    open_ = [rows.get(d, {"id": d}) for d in deps if rows.get(d, {}).get("state") != "done"]
+    open_ = [rows.get(d, {"id": d}) for d in deps if not task_dependencies.finished(rows.get(d, {}), row)]
     if not open_:
         raise SwarmError("the task waits on no open dependency; finish it, or hand it off for its window")
     found = handoff_check.problems(text, Resolver(slug, store.redis, ledger.item))
@@ -614,7 +614,7 @@ def restack(slug: str, agent: AgentRecord, ledger: LedgerClient) -> dict:
     row = rows.get(agent.task) or {}
     if not row.get("parked_on") or not row.get("stacked_base"):
         raise SwarmError("this task has no parked work with a stacked base")
-    if any(rows.get(dep, {}).get("state") != "done" for dep in row["parked_on"]):
+    if not all(task_dependencies.finished(rows.get(dep, {}), row) for dep in row["parked_on"]):
         raise SwarmError("this task still has an unfinished parked dependency")
     branch = _restack_branch()
     _fetch_origin(["git"], "", "cannot fetch origin")

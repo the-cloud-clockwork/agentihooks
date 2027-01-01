@@ -14,7 +14,7 @@ from scripts.inbox.outbox import stable_id
 from scripts.inbox.store import DuplicateItem, InboxStore
 from scripts.swarm import after_save, change_class, done_gate, fresh_proof, ledger_events, stack
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
-from scripts.swarm_ledger import ledger_kinds
+from scripts.swarm_ledger import ledger_kinds, task_dependencies
 
 ASKED = "unnamed-check"
 ASK = (
@@ -68,7 +68,7 @@ def landing(store: RedisStore, slug: str, agent: AgentRecord, ledger: Any, task:
         return ""
     needs: list[str] = task.get("depends_on") or []
     needed: list[dict[str, Any] | None] = [ledger.task(slug, need) for need in needs]
-    if any(row is None or row.get("state") != "done" for row in needed):
+    if not all(task_dependencies.finished(row or {}, task) for row in needed):
         return ""
     try:
         link = stack.landing_link(task, agent, repo)

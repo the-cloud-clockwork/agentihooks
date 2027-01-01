@@ -24,7 +24,7 @@ ROW_FIELDS = {
 RULE_FIELDS = (
     "id state done lane phase slice plan merged_into out_of_scope depends_on parked_on pr_url kind rank "
     "claimed_by change territory intended_files ordered swarm_lane branch branch_repo repository_branches "
-    "repositories awaiting fresh_check"
+    "repositories awaiting fresh_check contract"
 ).split()
 
 

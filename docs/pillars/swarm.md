@@ -2113,7 +2113,8 @@ still recorded in `parked_repos`.
 
 When several dependencies carry a branch, park keeps the base with the most
 commits behind it. A merged dependency stays in `parked_on`: the task still
-waits until that dependency is done, and `swarm restack` then rebases the
+waits until that dependency is done or only waits for its
+[fresh session check](#a-landed-dependency), and `swarm restack` then rebases the
 task's commits from `stacked_base` onto `origin/dev` like any other parked
 task.
 
@@ -9351,12 +9352,27 @@ is given, and the file overlap only orders claims. Three more stay because a lat
 
 | Reason | Order that keeps it |
 | --- | --- |
-| `it waits on task <id>` | E3, 14 December: an unfinished dependency |
+| `it waits on task <id>` | E3, 14 December: an unfinished dependency. One that landed on `dev` and only waits for its fresh session check counts as finished, see [A landed dependency](#a-landed-dependency) |
 | `it waits on task <id>, closed as refuted` | The same hold: a code, ci, ops or tune task would repair a cause that was refuted. It ends once a master drops the dependency, cancels the task or reopens the cause; a plan, research, review or troubleshoot task still starts |
 | `a focus elsewhere holds it` | 22 December: his doc is the list of work; only a focus he wrote (`by operator`) or that carries his words (`quote`) holds, and only while it has open work |
 | the receipt a fix waits for | Item 13 of his doc (E5, E7): a fix waits for a session started after its release |
 | the restriction on new features | Item 13 of his doc: new features in swarm, tick, hive, gates and ledger wait for the week's merge count |
 | `its phase <title> is out of scope` | Scope, not a hold: an out of scope phase keeps its tasks unclaimed |
+
+#### A landed dependency
+
+A fix that landed on `dev` goes back to `open` with `awaiting` set to `fresh` until a session started after its release
+shows it. From the landing on it holds the tasks behind it no longer: a waiting task can be claimed, a parked one is
+released and `swarm restack` takes it, and its engineer starts from `dev`, never from the branch of the landed work.
+
+| Still holds | Why |
+| --- | --- |
+| A landed piece, for an `ops` or `tune` task or a code or ci task with `contract.after=yes` | The proof of that task is a command on the running services, which may not run the landing yet; it waits until the piece is done |
+| A piece whose `awaiting` is not `fresh`, or that has no landing link in `pr_url` | It was reopened, or waits for more than its fresh session check |
+| A piece whose proof says its cause was refuted | It landed nothing |
+
+A check that fails leaves the piece in its wait and raises the `fresh check overdue` finding; the tasks behind it wait
+again once the piece is reopened. A task claimed before that keeps its agent.
 
 A focus without his words, the order of phases, a missing plan, a thin text, a lab wait and a post merge proof time no longer stop a claim, neither in this answer, nor in
 the ledger's claim write, nor in a hub admission. A focus without his words still admits its own work beside an
