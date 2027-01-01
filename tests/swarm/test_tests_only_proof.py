@@ -492,7 +492,7 @@ def test_the_newest_green_run_is_read_beside_four_older_ones(
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
-@pytest.mark.parametrize("outcome", ["executed", "wrong-test", "red", "without-fix"])
+@pytest.mark.parametrize("outcome", ["executed", "large-report", "wrong-test", "red", "without-fix"])
 def test_own_proof_is_found_behind_three_newer_green_runs(
     proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
@@ -523,6 +523,8 @@ def test_own_proof_is_found_behind_three_newer_green_runs(
             }
         if "/compare/" in path and path.endswith(f"...{OLD}"):
             return {"status": "diverged"}
+        if outcome == "large-report" and "/runs/7/" not in path and "/artifacts?" in path:
+            raise subprocess.TimeoutExpired("forty-three reports", 90)
         answer = read(path)
         if "/artifacts?" in path:
             number = int(path.split("/runs/")[1].split("/")[0])
@@ -539,10 +541,10 @@ def test_own_proof_is_found_behind_three_newer_green_runs(
     monkeypatch.setattr(fresh_proof, "_read", listed)
     monkeypatch.setattr(github_reads, "rest", logged)
     answer = close()
-    assert (answer == "") is (outcome == "executed")
+    assert (answer == "") is (outcome in ("executed", "large-report"))
     assert len(listings) <= 5
     assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 8
-    if outcome == "executed":
+    if outcome in ("executed", "large-report"):
         assert listings[0].startswith(f"{ROOT}actions/workflows/proofs.yml/runs?")
         assert any("/artifacts/7/zip" in path for path in proof["downloads"])
 
