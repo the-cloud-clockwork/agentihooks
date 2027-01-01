@@ -39,6 +39,77 @@ limit = int(fields['VmRSS'].split()[0]) * 1024 + 64 * 1024 * 1024
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
+def test_an_unset_figure_still_records_the_sampled_tree_peak(tmp_path: Path) -> None:
+    result = resident_program(
+        tmp_path,
+        """
+from scripts.ci_mutation.memory import RESIDENT_BYTES
+assert RESIDENT_BYTES is None
+children = selection.forked_children()
+pid = children.fork()
+if pid == 0:
+    subprocess.run([sys.executable, '-c', 'import time; block=bytearray(32*1024**2); time.sleep(0.5)'], check=True)
+    os._exit(0)
+status = os.waitstatus_to_exitcode(children.wait()[1])
+print(json.dumps({'status': status, 'peak': children.resident_peaks.get(pid, 0), 'own': int(fields['VmRSS'].split()[0])*1024}))
+""",
+    )
+    assert result["status"] == 0
+    assert result["peak"] > result["own"]
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_unlimited_clean_statistics_retain_the_sampled_tree_peak(tmp_path: Path) -> None:
+    result = resident_program(
+        tmp_path,
+        """
+def collect(runner, test_runner, tests, output, basetemp):
+    subprocess.run([sys.executable, '-c', 'import time; block=bytearray(32*1024**2); time.sleep(0.5)'], check=True)
+    output.write_text(json.dumps({'status': 0, 'memory': {'resident_bytes': 123}}))
+selection.collect_shard_stats = collect
+results = selection.run_stats_buckets(None, None, [['healthy']], Path.cwd())
+print(json.dumps(results[0]))
+""",
+    )
+    assert result["status"] == 0
+    assert result["memory"]["resident_bytes"] == 123
+    assert result["memory"]["resident_tree_bytes"] > 32 * 1024**2
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_tree_records_merge_with_process_peaks_without_losing_either(tmp_path: Path) -> None:
+    from scripts.ci_mutation.report import memory_records
+
+    records = tmp_path / "memory.jsonl"
+    records.write_text(
+        json.dumps({"name": "mutant", "resident_bytes": 10, "virtual_bytes": 40})
+        + "\n"
+        + json.dumps({"name": "mutant", "resident_tree_bytes": 30})
+        + "\n"
+        + json.dumps({"name": "mutant", "resident_bytes": 20, "virtual_bytes": 35})
+        + "\n"
+    )
+    assert memory_records(records) == {"mutant": {"resident_bytes": 20, "virtual_bytes": 40, "resident_tree_bytes": 30}}
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_kept_records_retain_tree_peaks_and_accept_older_unmeasured_rows(tmp_path: Path) -> None:
+    from scripts.ci_mutation import kept
+
+    source = tmp_path / "sample.py"
+    source.write_text("value = 1\n")
+    rows = [
+        {"name": "measured", "status": "killed", "lines": [1], "memory": {"resident_tree_bytes": 30}},
+        {"name": "older", "status": "killed", "lines": [1]},
+    ]
+    target = tmp_path / "kept.json"
+    kept.save(tmp_path, target, [{"keys": {"sample.py": "exact-key"}, "not_mutated": []}], {"sample.py": rows})
+    saved = json.loads(target.read_text())["exact-key"]["rows"]
+    assert saved == rows
+    assert "memory" not in saved[1]
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
 @pytest.mark.parametrize("descendant", [False, True])
 def test_a_greedy_resident_tree_ends_alone_and_retains_every_neighbor(tmp_path: Path, descendant: bool) -> None:
     result = resident_program(
