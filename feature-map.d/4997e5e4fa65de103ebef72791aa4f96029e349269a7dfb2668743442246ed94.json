@@ -5,6 +5,11 @@
   "behaviour": "Mutant memory measurements survive real process execution. Clean resident and virtual peaks survive in the existing uploaded statistics part, without a separate artifact or discarded clean measurement file. A bounded mutant ends alone with its own incomplete memory limit verdict, including when pytest captures MemoryError wrapped in another exception or exception group. Exec children inherit the individual address space limit; descendant verdicts and aggregate memory are outside that guarantee. Memory outcomes override other slices, fail grading even on untouched lines and remain ineligible for kept results. The deployment allowance is chosen from ordinary complete gate measurements.",
   "seam": "scripts.ci_mutation.memory.limit_process and MemoryFailures, selection.forked_children and run_stats_with_flake_ledger, report.collect_results and merge.combined_grade",
   "tests": [
+    "tests/test_ci_mutation_resident.py::test_a_greedy_resident_tree_ends_alone_and_retains_every_neighbor",
+    "tests/test_ci_mutation_resident.py::test_the_resident_boundary_accepts_an_untouched_large_address_reservation",
+    "tests/test_ci_mutation_resident.py::test_a_replacement_fork_receives_the_same_resident_boundary",
+    "tests/test_ci_mutation_resident.py::test_the_clean_statistics_tree_uses_the_same_resident_boundary",
+    "tests/test_ci_mutation_resident.py::test_child_exit_events_do_not_add_a_resident_sample_delay",
     "tests/test_ci_mutation_memory_limit.py::test_each_mutant_records_its_own_peak_address_space_and_resident_memory",
     "tests/test_ci_mutation_memory_limit.py::test_clean_statistics_record_the_same_memory_measurements",
     "tests/test_ci_mutation_selection.py::test_shard_stats_run_in_stats_mode_with_their_own_basetemp_and_record_everything",

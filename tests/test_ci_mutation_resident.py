@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from textwrap import dedent
+from typing import Any
+
+import pytest
+
+
+def resident_program(folder: Path, body: str) -> dict[str, Any]:
+    setup = """
+import json
+import mmap
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from scripts.ci_mutation import selection
+
+fields = dict(line.split(':', 1) for line in Path('/proc/self/status').read_text().splitlines())
+limit = int(fields['VmRSS'].split()[0]) * 1024 + 64 * 1024 * 1024
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", dedent(setup) + dedent(body)],
+        cwd=folder,
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).parents[1])},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return json.loads(result.stdout.splitlines()[-1])
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+@pytest.mark.parametrize("descendant", [False, True])
+def test_a_greedy_resident_tree_ends_alone_and_retains_every_neighbor(tmp_path: Path, descendant: bool) -> None:
+    result = resident_program(
+        tmp_path,
+        f"descendant = {descendant!r}\n"
+        + """
+children = selection.forked_children(resident_limit=limit)
+for outcome in (0, 1, 38):
+    if children.fork() == 0:
+        if outcome != 38:
+            time.sleep(0.35)
+            os._exit(outcome)
+        greedy = "import time; blocks=[]\nfor _ in range(256):\n blocks.append(bytearray(1024*1024)); time.sleep(0.008)"
+        if descendant:
+            child = subprocess.Popen([sys.executable, '-c', greedy])
+            Path('greedy-pid').write_text(str(child.pid))
+            child.wait()
+        else:
+            exec(greedy)
+        os._exit(0)
+statuses = sorted(os.waitstatus_to_exitcode(children.wait()[1]) for _ in range(3))
+pidfile = Path('greedy-pid')
+alive = False
+if pidfile.exists():
+    state = Path('/proc') / pidfile.read_text() / 'stat'
+    try:
+        alive = state.read_text().split(') ', 1)[1].split()[0] != 'Z'
+    except FileNotFoundError:
+        pass
+print(json.dumps({'statuses': statuses, 'descendant_alive': alive}))
+""",
+    )
+    assert result == {"statuses": [0, 1, 38], "descendant_alive": False}
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_the_resident_boundary_accepts_an_untouched_large_address_reservation(tmp_path: Path) -> None:
+    result = resident_program(
+        tmp_path,
+        """
+children = selection.forked_children(resident_limit=limit)
+if children.fork() == 0:
+    reservation = mmap.mmap(-1, 5 * 1024**3)
+    time.sleep(0.25)
+    os._exit(0)
+print(json.dumps({'status': os.waitstatus_to_exitcode(children.wait()[1])}))
+""",
+    )
+    assert result["status"] == 0
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_a_replacement_fork_receives_the_same_resident_boundary(tmp_path: Path) -> None:
+    result = resident_program(
+        tmp_path,
+        """
+def retry(pid, status):
+    if os.waitstatus_to_exitcode(status) != 24:
+        return None
+    replacement = children.fork()
+    if replacement == 0:
+        blocks = []
+        for _ in range(256):
+            blocks.append(bytearray(1024*1024))
+            time.sleep(0.008)
+        os._exit(0)
+    return replacement
+children = selection.forked_children(retry, resident_limit=limit)
+original = children.fork()
+if original == 0:
+    os._exit(24)
+pid, status = children.wait()
+print(json.dumps({'original': pid == original, 'status': os.waitstatus_to_exitcode(status)}))
+""",
+    )
+    assert result == {"original": True, "status": 38}
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_the_clean_statistics_tree_uses_the_same_resident_boundary(tmp_path: Path) -> None:
+    result = resident_program(
+        tmp_path,
+        """
+def collect(runner, test_runner, tests, output, basetemp):
+    if tests == ['greedy']:
+        blocks = []
+        for _ in range(256):
+            blocks.append(bytearray(1024*1024))
+            time.sleep(0.008)
+    output.write_text(json.dumps({'status': 0}))
+selection.collect_shard_stats = collect
+failed = False
+try:
+    selection.run_stats_buckets(None, None, [['healthy'], ['greedy']], Path.cwd(), resident_limit=limit)
+except SystemExit:
+    failed = True
+print(json.dumps({'failed': failed, 'healthy': json.loads(Path('stats-0.json').read_text()), 'greedy': Path('stats-1.json').exists()}))
+""",
+    )
+    assert result == {"failed": True, "healthy": {"status": 0}, "greedy": False}
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_child_exit_events_do_not_add_a_resident_sample_delay(tmp_path: Path) -> None:
+    result = resident_program(
+        tmp_path,
+        """
+from statistics import median
+def batch(bounded):
+    start = time.monotonic()
+    children = selection.forked_children(resident_limit=limit if bounded else None)
+    for _ in range(3):
+        if children.fork() == 0:
+            time.sleep(0.03)
+            os._exit(0)
+    statuses = [os.waitstatus_to_exitcode(children.wait()[1]) for _ in range(3)]
+    assert statuses == [0, 0, 0]
+    return time.monotonic() - start
+plain, bounded = [], []
+for _ in range(5):
+    plain.append(batch(False))
+    bounded.append(batch(True))
+print(json.dumps({'plain_seconds': median(plain), 'bounded_seconds': median(bounded)}))
+""",
+    )
+    print(json.dumps(result, sort_keys=True))
+    assert result["bounded_seconds"] <= result["plain_seconds"] + 0.05
