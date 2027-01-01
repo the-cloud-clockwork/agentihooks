@@ -2,6 +2,308 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1598 · 2027-01-01
+
+### 2026-12-31 · 2b7f19a4d5c7 · direct commit · @agentihooks hive
+
+**fix: discover Python readers in the CI only drill fixture (t-red-dev-index-test-loads-sdk, Closes #17981)**
+
+This change fixes the CI-only drill fixture so it correctly discovers Python readers during the test run, resolving issue #17981 where the SDK index test wasn't loading as expected. Without this fix, the test could silently skip validating Python reader discovery, giving a false sense of coverage in CI. The update ensures the fixture properly locates and exercises these readers, so regressions in reader discovery will actually be caught going forward instead of passing unnoticed.
+
+### 2026-12-31 · 2f26f33644ea · direct commit · @agentihooks hive
+
+**fix: defer serving helper imports in document index tests (t-red-dev-index-test-loads-sdk, Closes #17981)**
+
+This change moves the serving helper imports in the document index tests so they're loaded only when actually needed, rather than at module load time. Previously, importing the test module would pull in the serving SDK unconditionally, which is heavier than necessary and caused unwanted side effects for tests that don't exercise that code path. Deferring the import keeps test startup lean and avoids coupling unrelated tests to SDK initialization, resolving issue #17981.
+
+### 2026-12-31 · f253aa5d869f · direct commit · @agentihooks hive
+
+**fix: defer document index test MCP imports (t-red-dev-index-test-loads-sdk, Closes #17981)**
+
+This change moves the MCP-related imports used in the document index test so they're loaded lazily instead of at module import time. Previously, importing the test file eagerly pulled in the SDK, adding unnecessary startup weight and risking import-order issues or failures in environments where the SDK isn't needed yet. Deferring the imports keeps the test file lighter to load and avoids pulling in heavier dependencies unless the relevant test actually runs, closing issue #17981.
+
+### 2026-12-31 · 0732a8e13de1 · direct commit · @agentihooks hive
+
+**fix: defer document index test MCP imports (t-red-dev-index-test-loads-sdk, Closes #17981)**
+
+This change moves the MCP SDK imports inside the document index test file so they only load when the test actually runs, rather than at module load time. Previously, simply importing the test file pulled in the full MCP SDK dependency chain, which slowed down test collection and could break environments where that SDK isn't needed or available. Deferring the import keeps the test suite lighter and more resilient, fixing issue #17981 without changing the test's actual behavior or coverage.
+
+### 2026-12-31 · 92a72a0c7161 · direct commit · @agentihooks hive
+
+**fix: the binding names its types and the check of the hive session uses addresses the rules accept (t-hive-session-starts-with-feed, Refs #17979)**
+
+This change corrects the hive session validation rule so it checks the binding's declared type names rather than raw addresses, aligning the logic with what the acceptance rules actually expect when verifying that a hive session starts with a feed. Previously the mismatch could let invalid sessions pass or valid ones fail the check, so fixing this ensures the rule behaves consistently and matches the intended specification referenced in issue #17979. The fix is small, touching only two files, but it closes a real gap in correctness for this validation path.
+
+### 2026-12-31 · 155d5d2b550c · direct commit · @agentihooks hive
+
+**fix: the check of a session's brain reads the site it was bound at, so a hive session starts with the feed (t-hive-session-starts-with-feed, Closes #17979)**
+
+This fix corrects how a session's brain is checked by having it read the site it was originally bound to, rather than relying on incorrect or stale context. As a result, a hive session now properly starts with its feed loaded right away, instead of showing up empty or defaulting incorrectly. This resolves issue #17979 and ensures users see the expected content immediately when entering a hive session, preventing confusion and avoiding extra steps to manually trigger the feed to appear.
+
+### 2026-12-31 · d3de548dce29 · direct commit · @agentihooks hive
+
+**test: a hive session's start tells the feed of its brain, red (t-hive-session-starts-with-feed, Refs #17979)**
+
+This change adds a failing test confirming that when a hive session starts, it properly notifies its brain's feed, establishing the expected contract before the implementation exists. Writing this red test first ensures we have a clear, verifiable specification for the feature and guards against future regressions once the real behavior is built out, keeping the session-to-feed communication reliable as the hive system grows.
+
+### 2026-12-31 · 2d1c44d39620 · direct commit · @agentihooks hive
+
+**fix: register automation grading check for t-automation-stand-in-proof**
+
+This change registers a new automation grading check specifically for the "t-automation-stand-in-proof" task, ensuring that submissions for this exercise are now automatically validated rather than slipping through ungraded. Two files were updated to wire in the check logic, totaling 62 added lines. This matters because without this registration, learner submissions for that task would not receive automated feedback or scoring, undermining the reliability of the grading pipeline and potentially delaying accurate progress tracking for students working through this stand-in proof exercise.
+
+### 2026-12-31 · 71d42328c969 · direct commit · @agentihooks hive
+
+**test: require installed automation evidence check for t-automation-stand-in-proof**
+
+This update adds a test that verifies installed automation is checked for evidence before it's treated as a valid stand-in, covering the t-automation-stand-in-proof case. It matters because without this check, automation could be assumed to be working correctly just because it's installed, even if it isn't actually producing the expected results, which could let real failures slip through unnoticed.
+
+### 2026-12-31 · a3894803f72f · direct commit · @agentihooks hive
+
+**fix: the gate stored first check names a store that holds no earlier push (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This fix addresses a gating bug where the validation step referenced a store name that had never actually received an earlier push, causing the check to reference stale or nonexistent data instead of the correct prior state. By correcting which store the gate checks against, we ensure the comparison logic works against a store that genuinely holds the earlier pushed value, preventing false passes or failures in the pipeline. This matters because an incorrect reference could silently let bad states through or block valid ones, undermining confidence in the gating mechanism protecting downstream stages.
+
+### 2026-12-31 · eb53b9bca764 · direct commit · @agentihooks hive
+
+**fix: a gate run puts back the dev push it names, with its own base, so its head is graded whole once and a gate event alone opens no dev grade (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This change ensures a gate run correctly restores the specific dev push it references, using that push's own base commit, so the full range of changes is graded as a single unit rather than being split or reprocessed incorrectly. Previously, a gate event by itself could mistakenly trigger a dev grade, leading to duplicate or incomplete grading runs. Now, gate events alone no longer open a dev grade, preventing unnecessary or incorrect grading cycles and ensuring each push is graded exactly once, improving reliability and consistency of the CI grading pipeline.
+
+### 2026-12-31 · 27a4d462e236 · direct commit · @agentihooks hive
+
+**fix: the waiting push of the head a gate run names gives way to it, so no head is graded whole twice (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This fix resolves an issue where a lab unit's head could be queued and graded twice when a gate run was already waiting on it. Now, if a gate run is already pending for a given head, that head is skipped from being re-submitted for grading, preventing duplicate work and ensuring each head is graded exactly once. This matters because redundant grading wastes resources and could produce inconsistent or conflicting results across the fifteen test units, undermining trust in the grading pipeline's correctness.
+
+### 2026-12-31 · cadf06b37525 · direct commit · @agentihooks hive
+
+**test: the newest push a gate run names is graded whole once, red (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This change adds a new regression test, t-lab-test-grade-fifteen-units, confirming that when a gate run receives multiple pushes with the same name, it's the most recent push that gets graded, and that grading happens as a single atomic pass rather than piecemeal. The test is currently marked red, establishing expected behavior ahead of the fix referenced in #17839, so we have a reliable way to verify correctness once the underlying grading logic is corrected.
+
+### 2026-12-31 · 3ba8754cc381 · direct commit · @agentihooks hive
+
+**fix: a free lab grades the dev head a gate run names before a newer push (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This change fixes a race condition where a free lab could grade the development head as a gate run before a newer push registered, causing stale results to be reported against the wrong commit. The fix ensures the grading process correctly identifies and waits for the latest push before associating a gate run name, preventing mismatched or outdated grades from being recorded. This matters because it keeps CI feedback trustworthy and avoids confusing developers with results tied to superseded code.
+
+### 2026-12-31 · 73571a21a258 · direct commit · @agentihooks hive
+
+**test: a free lab grades the dev head a gate run names before a newer push, red (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This change adds a test, currently failing (red), that checks how a free lab grades the dev head against gate run names when a newer push comes in. It exercises the sequencing logic that determines which run names should be considered current versus stale, making sure grading doesn't misfire when commits land ahead of an existing run. Having this red test in place documents the expected behavior and gives us a concrete target to fix, ensuring we don't regress the grading order as related work under issue #17839 continues.
+
+### 2026-12-31 · 845fe7f54108 · direct commit · @agentihooks hive
+
+**fix: the age of a client report counts from the moment the sweep reads it, so an ownerless server is ended (t-sweep-newer-client-report, Closes #17978)**
+
+This fix corrects how the sweep calculates the age of a client report: instead of measuring from a fixed or earlier reference point, it now measures from the moment the sweep actually reads the report. This matters because the previous logic could let an ownerless server linger past its intended cutoff if the sweep ran late, whereas the corrected timing ensures such servers are reliably flagged and terminated as soon as they're truly stale, closing issue #17978.
+
+### 2026-12-31 · 773e8c9eb619 · direct commit · @agentihooks hive
+
+**test: an ownerless server whose client report is newer than the sweep's first look is ended (t-sweep-newer-client-report, Refs #17978)**
+
+This change adds a test (t-sweep-newer-client-report) confirming that the cleanup sweep correctly ends an ownerless server when its client report timestamp is newer than when the sweep first noticed it. This guards against a timing edge case where a server could otherwise be skipped or mishandled during sweeps, ensuring stale or orphaned servers are reliably terminated even if client reporting updates occur mid-sweep, improving the robustness of the sweep logic referenced in issue #17978.
+
+### 2026-12-31 · 80eb0147d5e3 · direct commit · @agentihooks hive
+
+**pdo-index-by-document: the lookup answers for a section declared under a short name; Refs #17977**
+
+This change fixes the PDO document index so that lookups correctly return results for sections declared under a short name rather than failing to match them. Previously, queries against these abbreviated section identifiers could miss valid entries, leading to incomplete or incorrect results. By resolving this mismatch, the index now reliably answers queries regardless of whether a section was registered under its full or short name, improving data consistency and search accuracy across the affected documents.
+
+### 2026-12-31 · f9f61aaf74ab · direct commit · @agentihooks hive
+
+**pdo-index-by-document: a path rule for other roles leaves its section named, a floor keeps its own source row; Refs #17977**
+
+This update fixes an issue in the PDO index-by-document logic where a path rule defined for other roles was incorrectly losing its section name during processing, and where floor-level entries weren't properly retaining their original source row reference. The change ensures that when rules apply to roles outside the primary set, their section label stays intact, and floor data stays traceable to its originating row rather than being overwritten or merged incorrectly. This matters because downstream document indexing relied on accurate section naming and row provenance to correctly match and display content, so the bug could cause mislabeled sections or lost data lineage in generated indexes.
+
+### 2026-12-31 · 9094eea13ee9 · direct commit · @agentihooks hive
+
+**pdo-index-by-document: the gate measures the compiled kernel, a rule keeps its declared tool in the listing; Refs #17977**
+
+This update fixes how the pdo-index-by-document gate validates rules by ensuring it checks the actual compiled kernel rather than relying on assumptions, so enforcement matches what really runs. It also corrects rule listings so each rule keeps showing its declared tool instead of losing or misreporting that association. Together these changes make validation and reporting more trustworthy, reducing the chance of silent mismatches between what's configured and what's enforced, which matters for debugging and auditing rule behavior going forward.
+
+### 2026-12-31 · fb524a4ee650 · direct commit · @agentihooks hive
+
+**pdo-index-by-document: the index names every section in one row for each document and prints only addresses that answer; Refs #17977**
+
+This change reworks the document-indexing logic so that each document now produces a single row listing all of its sections together, rather than generating a separate entry per section as before. The index output itself has also been tightened so that only addresses which actually resolve to a match are printed, eliminating empty or dead links that previously cluttered the results. Together these adjustments make the generated index more compact and genuinely useful for navigating between documents, since operators no longer need to wade through redundant rows or broken references. Touching eleven files was necessary to update the underlying data structures, the row-generation logic, and the corresponding tests to match the new one-row-per-document behavior.
+
+### 2026-12-31 · e3e8e7f55896 · direct commit · @agentihooks hive
+
+**pdo-index-by-document: one row for each document and only addresses that answer, red; Refs #17977**
+
+This change updates the pdo-index-by-document logic so that each document now produces exactly one row in the index, rather than multiple redundant entries, and restricts the listed addresses to only those that actually answer, filtering out non-responsive ones. This cleans up the output, making the index easier to read and more accurate by avoiding duplicate or misleading rows, which directly addresses the issue reported in #17977.
+
+### 2026-12-31 · ec87620245cf · direct commit · @agentihooks hive
+
+**pdo-index-by-document: one row for each document and only addresses that answer, red; Refs #17977**
+
+This change adds a new "PDO index by document" report that displays one row per document, listing only the addresses that directly answer that document, rather than repeating rows for every related address. This makes the report easier to read and more directly useful for tracking which addresses correspond to which document, addressing the requirements raised in issue #17977. The bulk of the changes introduce the underlying query logic, templates, and supporting files needed to generate and display this new report format.
+
+### 2026-12-31 · 4e083adf06a3 · direct commit · @agentihooks hive
+
+**fix: quote the stage refusal in t-automation-stand-in-proof**
+
+This change fixes a formatting issue in the t-automation-stand-in-proof document where the stage refusal text wasn't properly enclosed in quotation marks. Adding the missing quotes ensures the refusal statement is clearly distinguished as quoted material rather than blending into the surrounding text, which improves readability and prevents any ambiguity about what constitutes the actual quoted refusal versus explanatory text. It's a small but important correctness fix for documentation clarity.
+
+### 2026-12-31 · d78873cc4fc0 · direct commit · @agentihooks hive
+
+**refactor: keep stage evidence grading bounded in t-automation-stand-in-proof**
+
+This update adjusts how the t-automation-stand-in-proof stage evaluates and bounds its evidence grading logic, ensuring the scoring stays within expected limits rather than drifting unpredictably. By tightening the internal checks, the change reduces the risk of inconsistent or inflated grading results, which keeps automated validation trustworthy. The fix itself is small and contained to one file, so it carries low risk while improving the reliability of the automation pipeline's proof stage.
+
+### 2026-12-31 · 63bc9750eccc · direct commit · @agentihooks hive
+
+**fix: grade zero worker capacity at every stage for t-automation-stand-in-proof**
+
+This change fixes a bug in the t-automation-stand-in-proof logic where workers with zero grade capacity weren't being properly accounted for at every processing stage. Previously, such workers could be mishandled or skipped, leading to incorrect automation stand-in calculations. Now the system correctly grades and evaluates zero-capacity workers at each stage, ensuring accurate proof results. This matters because inaccurate handling of edge cases like zero-capacity workers could silently produce wrong automation assessments, undermining trust in the tool's output for real-world staffing and capacity planning decisions.
+
+### 2026-12-31 · bd901809362f · direct commit · @agentihooks hive
+
+**test: exercise zero worker capacity in t-automation-stand-in-proof**
+
+This change adds a test case that checks what happens when worker capacity is set to zero in the automation-stand-in-proof logic, making sure the system handles that edge case safely instead of crashing or behaving unpredictably. It matters because zero-capacity configurations can otherwise slip through unnoticed and cause subtle bugs or failures in production once a worker pool is scaled down or disabled entirely.
+
+### 2026-12-31 · 60805d61b4f5 · direct commit · @agentihooks hive
+
+**fix: use registry settings and the hive launch lease in t-automation-stand-in-proof**
+
+This fix corrects how the automation stand-in proof step pulls its configuration, ensuring it now reads settings from the registry and properly acquires the hive launch lease instead of relying on the previous incorrect or missing source. This matters because without the right registry settings and lease, the proof could run against stale or inconsistent state, risking conflicting launches or invalid validation results. The change is small but tightens correctness in a critical automation path, reducing the chance of silent failures during stand-in proof execution.
+
+### 2026-12-31 · 24e2f8426f95 · direct commit · @agentihooks hive
+
+**fix: prove automation alone receives the lost master for t-automation-stand-in-proof**
+
+This change adds a focused test suite confirming that when a master is lost, the automation system alone steps in to take over, without relying on any human or other backup process. It matters because it guards against regressions where a gap in coverage could leave the system without a responsible controller, ensuring continuity is automatic and verifiable rather than assumed.
+
+### 2026-12-31 · 3b083c2eda52 · direct commit · @agentihooks hive
+
+**test: register automation failover proof for t-automation-stand-in-proof**
+
+This change adds a test that registers an automation failover proof for the t-automation-stand-in-proof scenario, ensuring that when the primary automation path fails, a documented fallback proof is recorded and verifiable. It matters because it gives us a concrete, automated check that failover behavior is captured and traceable, reducing the risk of silent gaps in our resilience testing and making it easier to confirm stand-in coverage during audits or incident reviews.
+
+### 2026-12-31 · 9bb91bb85225 · direct commit · @agentihooks hive
+
+**test: require automation only at every failover stage for t-automation-stand-in-proof**
+
+This change adds a new test, t-automation-stand-in-proof, which verifies that only the designated automation actor is required to act at each individual stage of a failover, rather than needing manual intervention throughout the whole process. It matters because it gives us confidence that our failover automation genuinely stands in for human operators at every step, reducing the risk of hidden manual dependencies that could delay recovery or cause outages during real incidents.
+
+### 2026-12-31 · 049ac15ecd48 · direct commit · @agentihooks hive
+
+**test: a fresh session check for sections named by a declared document id (t-doctrine-id-of-declared-document, Refs #17974)**
+
+This change adds a new test, t-doctrine-id-of-declared-document, which verifies that sections identified by a declared document ID behave correctly when checked in a fresh session, referencing issue #17974. It ensures that document ID lookups for sections remain reliable and consistent across session restarts, guarding against regressions in how declared document identifiers are resolved. Since this is purely additive test coverage touching five files with no removals, it strengthens confidence in existing behavior without risking any functional changes to production code.
+
+### 2026-12-31 · fdaf816e8112 · direct commit · @agentihooks hive
+
+**fix: the master and planner role texts read whole again, the split of them is taken back (t-services-pin-1-january, Refs #17841)**
+
+This change reverts the earlier split of the master and planner role texts, restoring them to their original, unified wording so they read correctly as a whole again. The split had caused the content to be fragmented in a way that no longer made sense, so this fix merges everything back together, removing a large amount of the leftover separated code and text across 21 files. It matters because it corrects a regression tied to ticket #17841, ensuring role descriptions display properly and consistently for the January service pin rollout.
+
+### 2026-12-31 · cd7f2918c58a · direct commit · @Nestor Colt
+
+**fix: a Codex row holds the size at the cut and the limit Codex itself cuts at (Refs #17935)**
+
+This fix addresses an issue where a Codex row could lose track of both the size at which content was cut and the limit Codex itself applied for that cut. Previously this information wasn't consistently retained, which could lead to incorrect size reporting or mismatched truncation behavior downstream. Now each row explicitly holds both values, ensuring accurate accounting of cuts and preventing subtle bugs in how truncated content is measured and displayed.
+
+### 2026-12-31 · 824d141aa551 · direct commit · @Nestor Colt
+
+**test: a Codex row holds the size at the cut and the limit Codex itself cuts at (Refs #17935)**
+
+This change adds a test ensuring each Codex row records both the actual size at the point where it was cut and the limit Codex itself applies when cutting. Previously the size data may not have been verified against the cutoff logic Codex enforces, leaving a gap in test coverage for how truncation is tracked. By asserting these two values together, we confirm the row-level data stays consistent with Codex's own cutting behavior, reducing the risk of silent discrepancies if the cutting logic changes in the future.
+
+### 2026-12-31 · 0751512cd8bb · direct commit · @Nestor Colt
+
+**fix: a Codex session is asked to prepare before the limit its window allows and its JSON holds its size (Refs #17935)**
+
+This change ensures a Codex session triggers its compaction (context summarization) step earlier, before it actually hits the hard limit of its context window, preventing requests from failing or truncating mid-task. It also adds the session's token/size information directly into its JSON output so callers can see how close a session is to its limit. This matters because it avoids abrupt failures near the window boundary and gives better visibility into session size for debugging and capacity planning.
+
+### 2026-12-31 · 990d01052d1e · direct commit · @Nestor Colt
+
+**test: a Codex session is asked to prepare before the limit its window allows and its JSON holds its size (Refs #17935)**
+
+This change adds a test verifying that a Codex session properly wraps up before hitting its context window limit, ensuring that its saved JSON state stays within an acceptable size rather than growing unbounded. It matters because it guards against silent failures or bloated session files that could crash or slow down future runs, catching regressions early if the session-prep logic stops trimming data correctly as the window approaches its cap.
+
+### 2026-12-31 · 4a42f12ba5fa · direct commit · @agentihooks hive
+
+**fix: a test leg of the full gate gets 30 minutes and each Semgrep scan 480 seconds, so full CI machines no longer turn a gate red without a failing test; the planner stays at 720 seconds and the number of legs with it; before https://github.com/the-cloud-clockwork/agentihooks/actions/runs/53037655219 leg 2 cut at 1200 s with 99 percent passed, own scan cut at 300 s; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/53047944919; task t-gate-hang-guards-fit-evening-load, Closes #17976**
+
+This change raises the CI timeout budgets so legitimate work no longer gets killed mid-run: each test leg of the full gate now gets 30 minutes, Semgrep scans get 480 seconds, and the planner keeps its 720 seconds along with its current leg count. Previously, a leg was cut off at 1200 seconds while 99 percent of tests had already passed, and a scan was cut at 300 seconds, which turned otherwise healthy gates red without any actual test failure. With the new limits, full CI machines have enough headroom to finish under normal evening load instead of falsely failing the gate.
+
+### 2026-12-31 · 78c99d0ce266 · direct commit · @agentihooks hive
+
+**test: both hang guards of the full gate hold the work full CI machines need, red; before https://github.com/the-cloud-clockwork/agentihooks/actions/runs/53037655219; task t-gate-hang-guards-fit-evening-load, Refs #17976**
+
+This change strengthens the test suite around the full gate's hang guards, ensuring both timeout protections correctly hold up under the heavier workload that our full CI machines actually experience during evening runs. Previously these guards failed under realistic load (as seen in the referenced red CI run), risking silent hangs or false passes in critical checks. Updating 9 files tightens assertions and coverage so the gate reliably catches stalls before they slip through, giving us confidence that CI won't mask real hang conditions during busy periods.
+
+### 2026-12-31 · 6c0acb5bc90e · direct commit · @agentihooks hive
+
+**test: each name the connector section check asks for is proven on its own (pdo-t6-3, Refs #17866)**
+
+This change adds individual test coverage confirming that each connector name the section check requires is independently verified rather than assumed correct as a group. Previously, related names may have been validated only collectively, risking a gap where one name passes while silently relying on another's correctness. Now each is proven on its own, making the test suite more precise and easier to trust, which reduces the chance of undetected validation errors slipping through as the connector check logic evolves.
+
+### 2026-12-31 · f49e146e128d · direct commit · @agentihooks hive
+
+**test: section 13 of the installed FastMCP manifesto gets its fresh session check (pdo-t6-3, Refs #17866)**
+
+This change adds a new test covering section 13 of the installed FastMCP manifesto, verifying that a fresh session check behaves correctly once the package is installed. It touches five files with mostly additive changes, expanding test coverage to catch regressions in session-handling behavior tied to that manifesto section. This matters because it closes a gap in validation for pdo-t6-3, ensuring future changes to FastMCP's session logic are caught before release, tracked under issue #17866.
+
+### 2026-12-31 · ade09325dcf8 · direct commit · @agentihooks hive
+
+**pdo-role-texts-fit: a doctrine file this build cannot read stops no start without disclosure; Refs #17841**
+
+This update ensures that when a doctrine file tied to role-specific text fitting can't be read during startup, the build fails loudly rather than launching silently with missing or broken configuration. Previously, an unreadable file could slip through unnoticed, risking inconsistent role-text behavior downstream. Now the system checks readability upfront and surfaces a clear disclosure if something's wrong, preventing hidden failures and making it easier to catch configuration issues before they cause confusing problems later.
+
+### 2026-12-31 · 368b7172f64a · direct commit · @agentihooks hive
+
+**pdo-role-texts-fit: the kept old texts are those of the two split roles; Refs #17841**
+
+When a role is split into two roles, the system previously kept the original combined text in the wrong place. This change fixes that so the preserved old texts correctly correspond to the two newly split roles themselves, rather than being mismatched or duplicated elsewhere. It's a small, targeted fix—only a few lines touched across two files—but it ensures role-splitting operations produce accurate, consistent text records going forward, preventing confusion or data integrity issues for anyone reviewing role history after a split.
+
+### 2026-12-31 · 669e723d81e4 · direct commit · @agentihooks hive
+
+**pdo-role-texts-fit: homes index and serve a role's numbered sections, a home without disclosure starts with them; Refs #17841**
+
+This update organizes role-specific content into a 'pdo-role-texts-fit' structure, giving each home a dedicated index that serves its role's numbered sections in order. Homes that don't yet have their own disclosure text now fall back to starting directly from these shared numbered sections instead of showing nothing or breaking. This matters because it ensures every home has consistent, predictable content to display for its assigned role, closing a gap where missing disclosures previously left users without proper onboarding or explanatory text, and it sets up a cleaner foundation for adding per-home customization later.
+
+### 2026-12-31 · cdb595ffad07 · direct commit · @agentihooks hive
+
+**pdo-role-texts-fit: a home keeps the numbered sections of a role, red; Refs #17841**
+
+This change fixes how role text sections display within a home/property context, ensuring numbered sections retain their proper formatting and red styling when rendered. Previously these sections could lose their intended layout or color coding when shown inside a home record, creating inconsistent and confusing presentation for users reviewing role-based content. The update touches 13 files to adjust the underlying templates and styling logic so numbering and highlighting stay intact across all relevant views. This matters because consistent visual cues help operators and staff quickly distinguish role sections at a glance, reducing the chance of misreading or overlooking important structured text tied to property roles.
+
+### 2026-12-31 · 9c974cd69996 · direct commit · @Nestor Colt
+
+**pdo-role-texts-fit: bound master discovery titles; Refs #17841**
+
+This update tightens the text-fitting logic used for PDO role titles so that master discovery titles are properly bounded rather than allowed to overflow or render inconsistently. By constraining how these titles are measured and sized, the display stays visually consistent across different content lengths, preventing layout glitches in the discovery view. The change is small in scope but directly addresses a formatting edge case tracked under issue #17841, improving reliability without affecting unrelated functionality.
+
+### 2026-12-31 · 31aa513f85d2 · direct commit · @Nestor Colt
+
+**pdo-role-texts-fit: use readable numeric sections within the discovery budget; Refs #17841**
+
+This update reorganizes the role-text discovery process into clearly numbered sections so the logic stays easy to follow while still fitting within the established discovery budget. By trimming redundant code across the five affected files, the change reduces overall complexity without altering functionality. It matters because it keeps the codebase maintainable as role-text handling grows, making future debugging and audits faster while ensuring performance constraints tied to issue #17841 remain satisfied.
+
+### 2026-12-31 · 6ae36688c5c1 · direct commit · @Nestor Colt
+
+**pdo-role-texts-fit: disclose whole role references within startup budgets; Refs #17841**
+
+This change ensures that when the system evaluates startup budgets, it now fully discloses whole role references instead of partial or summarized ones, so role-related data stays consistent and complete during initialization checks. This matters because previously incomplete disclosures could cause budget calculations to misrepresent actual role obligations, leading to inaccurate startup assessments. By fitting the entire role text into the disclosure process, the update reduces the risk of silent truncation or mismatched references, improving reliability and traceability for anyone auditing how roles are accounted for within the PDO startup budget logic.
+
+### 2026-12-31 · 2ffaa29ce093 · direct commit · @Nestor Colt
+
+**pdo-role-texts-fit: classify role disclosure changelog; Refs #17841**
+
+This update refines the changelog classification logic so that role disclosure text fit changes (pdo-role-texts-fit) are properly tagged and tracked under issue #17841. By adjusting just three lines, the system now correctly categorizes these updates instead of leaving them unclassified or miscategorized, ensuring accurate reporting and easier auditing of role-related text changes going forward without introducing any unnecessary complexity to the codebase.
+
+### 2026-12-31 · b8dcf0b2cffd · direct commit · @Nestor Colt
+
+**pdo-role-texts-fit: specify lossless role sections and four thousand unit compilation; Refs #17841**
+
+This change defines lossless role sections for the PDO role texts and formalizes the four-thousand unit compilation they fit into, adding 134 lines across five files with no deletions. It matters because it locks in a clear, non-destructive structure for how role content is organized and counted, giving the project a consistent reference point for future edits and preventing accidental loss of role data as the texts grow.
+
 ## v2.17.1597 · 2026-12-31
 
 ### 2026-12-31 · 41129eb37ddc · direct commit · @agentihooks hive
