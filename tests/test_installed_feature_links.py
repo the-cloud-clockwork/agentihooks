@@ -1,8 +1,9 @@
 from pathlib import Path
 
-import install
 import pytest
-from targets.claude_target import ClaudeAdapter
+
+from scripts import install
+from scripts.targets.claude_target import ClaudeAdapter
 
 
 def markdown_file(path: Path) -> bool:
