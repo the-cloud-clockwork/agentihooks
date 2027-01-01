@@ -255,7 +255,7 @@ def of_pod(redis: "StoreClient", hive: str, pod: str, now_ms: int) -> dict[str, 
     return measured if measured and _fresh(measured, now_ms) else None
 
 
-def read(redis: "StoreClient", hive: str, now_ms: int) -> dict | None:
+def read(redis: "StoreClient", hive: str, now_ms: int) -> dict[str, Any] | None:
     raw = redis.get(key(hive))
     if raw is None:
         return None
