@@ -151,8 +151,7 @@ def test_a_dev_push_keeps_the_flake_history_and_publishes_the_budget() -> None:
     assert job["needs"] == ["unit", "admission"]
     assert job["if"] == (
         "${{ !cancelled() && github.event_name == 'workflow_dispatch'"
-        " && (github.ref == 'refs/heads/dev'"
-        " || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))"
+        ' && contains(fromJSON(\'["refs/heads/dev","refs/heads/main"]\'), github.ref)'
         " && needs.admission.result == 'success' }}"
     )
     assert job["permissions"] == {"contents": "read"}
@@ -292,7 +291,9 @@ def test_the_job_exports_lab_flakes_only_from_the_trusted_default_branch() -> No
         "github.triggering_actor",
     ):
         assert boundary in export["if"]
+    assert steps["Prepare the lab export tool"]["uses"] == "./.github/actions/setup-uv"
     assert export["env"] == {
+        "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS": "0.dev${{ github.run_number }}",
         "CI_LAB_MINIO_ENDPOINT": "${{ vars.CI_LAB_FLAKES_ENDPOINT }}",
         "CI_LAB_MINIO_BUCKET": "${{ vars.CI_LAB_FLAKES_BUCKET }}",
         "CI_LAB_MINIO_ACCESS_KEY": "${{ secrets.CI_LAB_FLAKES_ACCESS_KEY }}",
