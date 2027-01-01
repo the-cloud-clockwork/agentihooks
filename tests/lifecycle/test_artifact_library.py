@@ -54,7 +54,7 @@ def test_transport_failure_returns_the_retained_page(monkeypatch: pytest.MonkeyP
 def private(monkeypatch: pytest.MonkeyPatch) -> Mock:
     monkeypatch.setenv("ANTON_ARTIFACTS_INTERNAL_URL", library.INTERNAL)
     monkeypatch.setenv("ANTON_ARTIFACTS_SSH_KEY", "unused")
-    monkeypatch.delenv("ANTON_ARTIFACTS_ADDRESS", raising=False)
+    monkeypatch.delenv("AGENTIHOOKS_ARTIFACTS_ADDRESS", raising=False)
     opened = Mock()
     monkeypatch.setattr(library.socket, "create_connection", opened)
     return opened
@@ -62,7 +62,7 @@ def private(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 @pytest.mark.feature("durable-html-pages")
 def test_the_private_address_comes_from_its_setting(private: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ANTON_ARTIFACTS_ADDRESS", "192.0.2.10")
+    monkeypatch.setenv("AGENTIHOOKS_ARTIFACTS_ADDRESS", "192.0.2.10")
     context = Mock()
     monkeypatch.setattr(library.ssl, "create_default_context", lambda: context)
     library.connection().connect()
@@ -80,7 +80,9 @@ def test_a_missing_address_ends_the_command_with_its_setting(
     with pytest.raises(SystemExit) as ended:
         library.main()
     assert ended.value.code == 2
-    assert capsys.readouterr().err == "Set ANTON_ARTIFACTS_ADDRESS to the network address of the artifact library.\n"
+    assert (
+        capsys.readouterr().err == "Set AGENTIHOOKS_ARTIFACTS_ADDRESS to the network address of the artifact library.\n"
+    )
     private.assert_not_called()
 
 
