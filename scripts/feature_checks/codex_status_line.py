@@ -3,14 +3,14 @@
 import argparse
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 BASE = Path(__file__).resolve().parents[2] / "profiles" / "_base" / "config.base.toml"
 
 
 def line(config: Path) -> Any:
     table = tomllib.loads(config.read_text()).get("tui")
-    return table.get("status_line") if isinstance(table, dict) else None
+    return cast(dict[str, Any], table).get("status_line") if isinstance(table, dict) else None
 
 
 def holds(config: Path) -> bool:

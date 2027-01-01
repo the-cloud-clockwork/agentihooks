@@ -224,7 +224,7 @@ class TestConfigToml:
     @pytest.mark.feature("codex-status-line-mandatory")
     @pytest.mark.parametrize("recorded", [False, True])
     def test_install_replaces_another_status_line_and_says_so(
-        self, adapter: CodexAdapter, capsys: pytest.CaptureFixture[str], recorded: bool
+        self, adapter: CodexAdapter, said: list[str], recorded: bool
     ) -> None:
         config = codex_home() / "config.toml"
         config.parent.mkdir(parents=True, exist_ok=True)
@@ -232,23 +232,22 @@ class TestConfigToml:
             adapter.write_settings(_codex_base())
         his = {"status_line_use_colors": True, "theme": "his", "status_line": list(reversed(ORDERED))}
         adapter._dump_toml(config, {"approval_policy": "untrusted", "tui": his})
-        capsys.readouterr()
+        said.clear()
         adapter.write_settings({**_codex_base(), "approval_policy": "never"})
         doc = adapter._load_toml(config)
         assert doc["tui"] == {**his, "status_line": ORDERED}
         assert doc["approval_policy"] == "untrusted"
-        said = [line for line in capsys.readouterr().out.splitlines() if "status_line" in line]
-        assert said == ["  [!!] config.toml 'tui.status_line' held another list: replaced, this list is mandatory"]
+        assert [line for line in said if "tui.status_line" in line] == [
+            "  [!!] config.toml 'tui.status_line' held another list: replaced, this list is mandatory"
+        ]
         record = json.loads((codex_home() / ".agentihooks-managed.json").read_text())
         assert record["tui"]["status_line"] == ORDERED
 
     @pytest.mark.feature("codex-status-line-mandatory")
-    def test_a_right_status_line_is_written_in_silence(
-        self, adapter: CodexAdapter, capsys: pytest.CaptureFixture[str]
-    ) -> None:
+    def test_a_right_status_line_is_written_in_silence(self, adapter: CodexAdapter, said: list[str]) -> None:
         for _ in range(2):
             adapter.write_settings(_codex_base())
-        assert "status_line" not in capsys.readouterr().out
+        assert not [line for line in said if "tui.status_line" in line]
         assert adapter._load_toml(codex_home() / "config.toml")["tui"]["status_line"] == ORDERED
 
 
