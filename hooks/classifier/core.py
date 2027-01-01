@@ -156,7 +156,7 @@ def decide(
             used = {"rule": rule, "rule_reason": _rule_reason(settings, mark, failures)}
     finally:
         latency_ms = int((time.monotonic() - started) * 1000)
-        decision_log.append(purpose, state, result, latency_ms, failures, mark is not None, used)
+        decision_log.append(purpose, state, result, latency_ms, failures, mark == down_cache.API_DOWN, used)
     if result is None:
         reason = f": {used['rule_reason']}" if used else ""
         raise ClassifierUnavailable(f"no decision backend answered{reason}")

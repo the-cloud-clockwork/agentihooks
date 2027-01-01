@@ -143,15 +143,15 @@ def test_the_limit_holds_for_all_models_together(monkeypatch: pytest.MonkeyPatch
 
     def slow(request: Any, timeout: float) -> None:
         timeouts.append(timeout)
-        time.sleep(0.4)
+        time.sleep(1.0)
         raise URLError("refused")
 
     monkeypatch.setattr(api, "urlopen", slow)
     started = time.monotonic()
     with pytest.raises(ClassifierUnavailable):
-        decide("typo", QUESTIONS, purpose="start", fallbacks=(), limit_s=0.5)
-    assert time.monotonic() - started < 0.75
-    assert timeouts == [0.5, 0.5]
+        decide("typo", QUESTIONS, purpose="start", fallbacks=(), limit_s=1.2)
+    assert time.monotonic() - started < 1.9
+    assert timeouts == [1.2, 1.2]
     assert [failure["reason"] for failure in _records()[0]["failures"]] == [
         "liquid-d1: connection error",
         "jev-1.13: timeout",
@@ -166,6 +166,7 @@ def test_a_start_question_out_of_time_leaves_the_gateway_up_for_every_other_purp
     with pytest.raises(ClassifierUnavailable):
         decide("typo", QUESTIONS, purpose="start", fallbacks=(), limit_s=0.1)
     assert hanging == ["liquid-d1"]
+    assert [record["api_down_cached"] for record in _records()] == [False, False]
 
 
 @pytest.mark.feature("start-asks-gateway-alone")

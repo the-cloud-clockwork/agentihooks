@@ -77,9 +77,9 @@ sequence to disable CLI calls.
 Every agent start asks at most two questions, `profile-pick` and `model-pick`. Both ask
 the gateway alone, whatever `fallbacks` their definition names: they pass `decide()` an
 empty `fallbacks`, `limit_s` and `rule`. `limit_s` is one wall clock limit of two seconds
-for all models together; each model gets what the ones before it left. Without an answer
-the start takes its rule at once: the eng lane's default profile, and the first Opus or
-Sol option of the band.
+for all models together; each model gets what the ones before it left. Once the
+limit is used up or every model has failed, the start takes its rule: the eng lane's
+default profile, and the first Opus or Sol option of the band.
 
 A start question that used up its limit does not mark the API down. It leaves a second
 marker, `start-late`, that only questions with a limit read, for ten seconds, so the
@@ -137,7 +137,7 @@ A record of a start question without an answer also holds `rule`, what the start
 instead, such as `eng lane default profile engineer` or `band floor opus at medium`, and
 `rule_reason`: no answer with the failure of each model, the gateway marked down, a start
 question out of time moments ago, no address or key, or a question too long for every
-model. Other records have neither field. `api_down_cached` is true for both markers.
+model. Other records have neither field. `api_down_cached` is true for the `api-down` marker only.
 
 ```bash
 agentihooks classifier stats [--purpose model-pick]
