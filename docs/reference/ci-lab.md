@@ -4389,8 +4389,17 @@ fixture it reads rekeys the mutant units as well.
 | Promotion, backfill | Both, unless the head changes no Python line under `hooks/` or `scripts/` |
 
 A mutant unit passes only when every mutant is killed, so a surviving mutant fails the `mutation`
-gate and the grade folds red. A changed function no recorded test ran still gets its unit;
+gate. A changed function no recorded test ran still gets its unit;
 the runner finds no test reaching it, grades its mutants `no tests` and fails the unit.
+
+A pull request, hotfix or plant grade requires its mutation gates, so a failed one folds the grade
+red. A promotion or backfill grade carries no mutation flag, as the `Gate — Required` step of a gate
+run on `dev` carries none, and its `required` check reads no mutation gate: surviving mutants are
+worked off [beside a release](mutation-gate.md#beside-the-release) and hold none. Failed statistics
+and mutant units leave that check green, units still running do not hold it open, and each mutation
+gate keeps its own check run with its own conclusion. The `required` check names those gates in the
+line `Beside this check, each with a check and a colour of its own`.
+`scripts.ci_lab.github_gate.beside` returns them for a stored grade.
 
 #### Measured lines
 

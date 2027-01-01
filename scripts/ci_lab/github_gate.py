@@ -14,6 +14,7 @@ from scripts.ci_lab.units import Priority
 
 OUTPUT = "github-gate-results"
 RECOVERY = frozenset({"unit-lost", "unit-rerun"})
+MUTATION_JOBS = frozenset({"mutation", "mutation-plan", "mutation-stats"})
 RUNS = "actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"
 
 
@@ -48,6 +49,41 @@ def concluded(
         for gate, record in needs.items()
     }
     return "neutral" if fold(event, granted, flags) else "failure"
+
+
+def beside(state: State) -> frozenset[str]:
+    """The gates of a grade that stand beside its required check: the mutation gates of a promotion or backfill grade
+    while its mutation flag is false, which GitHub's Gate — Required neither needs nor reads."""
+    if state.tier < Priority.PROMOTION or state.flags.mutation != "false":
+        return frozenset()
+    return MUTATION_JOBS & state.gates.keys()
+
+
+def deciding(state: State) -> list[str]:
+    """The units whose outcome decides the required check: all but those of the gates beside it."""
+    left = {ref for gate in beside(state) for ref in state.gates[gate]}
+    return [ref for ref in state.units if ref not in left]
+
+
+def verdict(
+    state: State,
+    needs: Mapping[str, Mapping[str, Any]],
+    event: str,
+    fold: Callable[[str, Mapping[str, Mapping[str, Any]], Flags], bool],
+) -> str:
+    """The conclusion of the required check over the needs of the gates that decide it."""
+    left = beside(state)
+    return concluded({gate: record for gate, record in needs.items() if gate not in left}, event, state.flags, fold)
+
+
+def beside_line(state: State) -> str:
+    names = ", ".join(sorted(beside(state)))
+    if not names:
+        return ""
+    return (
+        f"\nBeside this check, each with a check and a colour of its own: {names}."
+        " Gate — Required neither needs nor reads them."
+    )
 
 
 def text(results: Mapping[str, str]) -> str:
