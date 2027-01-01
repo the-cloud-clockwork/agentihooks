@@ -110,8 +110,7 @@ def onto_dev(
         if asked:
             _ungraded(root)
         (guard or judge)(root, slug)
-        with _timed(took, "lint"):
-            lint_landing.check(root, slug)
+        lint_landing.check(root, slug)
         with _timed(took, "push"):
             pushed = git_https.run(["git", "push", "origin", f"{head}:dev"], cwd=root)
         if pushed.returncode:
