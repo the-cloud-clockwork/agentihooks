@@ -237,6 +237,24 @@ def test_hive_refuses_session_names_without_fresh_second_host_evidence(
         assert hive_inbox.get(original.id).state == "pending"
 
 
+@pytest.mark.feature("hive-answers-unnamed-session")
+def test_hive_reply_reaches_a_second_host_session_known_by_its_id_and_an_empty_address_is_refused(
+    hive_inbox: InboxStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import headroom
+
+    reading = {"measured_at": 100_000, "sessions": {"claude": [""]}, "addresses": ["session-id"]}
+    hive_inbox.redis.set(headroom.key("workstation"), json.dumps(reading))
+    original = hive_inbox.send("session-id", "engineer@123456-0001", "question")
+
+    assert cli.main(["reply", original.id, "answer"]) == 0
+    answer = hive_inbox.get(json.loads(capsys.readouterr().out)["id"])
+    assert (answer.address, answer.text) == ("session-id", "answer")
+    assert hive_inbox.get(original.id).state == "done"
+    with pytest.raises(InboxError, match="unknown inbox address"):
+        check_address(hive_inbox, "engineer@123456-0001", "")
+
+
 @pytest.mark.feature("inbox-addresses")
 @pytest.mark.parametrize("address", ["master@crew", "local-session", "nobody"])
 def test_shared_session_lookup_is_skipped_for_known_addresses_and_nonmember_callers(

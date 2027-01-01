@@ -1,0 +1,15 @@
+{
+  "id": "hive-answers-unnamed-session",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-replies-to-session-names",
+  "behaviour": "Each machine publishes the session id and the registered name of every open session that carries no agent name, and nothing else of it. An agent on a hive can send and reply to either of them. An unknown and an empty address are refused, and the session and agent counts of the reading stay as they were.",
+  "seam": "the hive-answers-unnamed-session fresh session check over scripts.hive.headroom.publish and scripts.inbox.addresses.check_address",
+  "tests": [
+    "tests/inbox/test_unnamed_session_address.py::test_the_registered_check_accepts_the_published_id_and_name_and_refuses_an_unknown_one",
+    "tests/inbox/test_unnamed_session_address.py::test_the_check_fails_when_the_machine_publishes_no_addresses",
+    "tests/inbox/test_unnamed_session_address.py::test_the_check_fails_when_any_address_is_accepted",
+    "tests/inbox/test_addresses.py::test_hive_reply_reaches_a_second_host_session_known_by_its_id_and_an_empty_address_is_refused",
+    "tests/hive/test_headroom.py::test_measure_lists_only_the_id_and_name_of_open_sessions_without_an_agent_name",
+    "tests/hive/test_headroom_pods.py::test_the_addresses_of_every_pod_are_listed_once"
+  ]
+}
