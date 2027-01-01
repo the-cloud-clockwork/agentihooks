@@ -52,7 +52,7 @@ def report(result: Result, missed: dict[str, list[int]], covered: dict[str, int]
             f"{path}:{line} unconfirmed: {count} measured history snapshots did not run it"
             for line, count in sorted(lines.items())
         ]
-    for path in sorted(set(covered) | set(missed)):
+    for path in sorted({*covered, *missed}):
         listed = ", ".join(str(line) for line in missed.get(path, [])) or "none"
         out.append(f"{path}: covered {covered.get(path, 0)} (base {base_covered.get(path, 0)}), missed {listed}")
     return "\n".join(out) + "\n"
@@ -211,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     (args.out / "report.txt").write_text(text)
     print(text)
-    lost = sum(len(lines) for lines in result.lost.values())
+    lost = sum(map(len, result.lost.values()))
     if lost:
         print(
             f"::error::{lost} lines the base ran are no longer run by any head test; see the coverage-ratchet report."

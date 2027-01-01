@@ -63,11 +63,11 @@ class Gate:
         value = {"version": 2, "commit": commit or self.base, "tests": {}, "lines": tests, "spans": spans}
         _write(self.folder / "packed.json", value)
 
-    def grade(self) -> tuple[int, list[str]]:
+    def grade(self, shards: int = 2) -> tuple[int, list[str]]:
         arguments = {
             "--base": self.base,
             "--head": self.repo,
-            "--shards": 2,
+            "--shards": shards,
             "--head-summaries": self.folder / "summaries",
             "--out": self.folder / "out",
             "--base-baseline": "fixture.json",
@@ -104,6 +104,17 @@ def test_a_line_only_a_deleted_test_ran_is_named_beside_a_line_the_red_shard_ran
     assert gate.lost(4) not in report
     assert "::error::1 lines the base ran are no longer run by any head test" in out
     assert "::warning::1 lines are not judged beside the red shards 2" in out
+
+
+def test_every_red_shard_is_named_beside_the_lines_not_judged(gate: Gate, capsys: pytest.CaptureFixture[str]) -> None:
+    gate.record({GREEN: [1, 2], GONE: [3], RED: [4]})
+    gate.durations(3, "tests/test_b.py::test_red")
+    status, _ = gate.grade(shards=3)
+    assert status == 1
+    assert (
+        "::warning::1 lines are not judged beside the red shards 2, 3; the coverage-ratchet report lists them.\n"
+        in (capsys.readouterr().out)
+    )
 
 
 @pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")

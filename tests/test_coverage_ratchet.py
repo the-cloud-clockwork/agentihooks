@@ -1,6 +1,8 @@
 import json
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from coverage import CoverageData
@@ -657,11 +659,143 @@ def test_no_measured_base_cannot_be_graded():
         ratchet.grade({"hooks/a.py": {1}}, lambda path: SOURCE, iter([]))
 
 
-def test_the_report_lists_every_missed_line_and_every_lost_line(tmp_path):
-    result = ratchet.Result("b1", {"hooks/a.py": [3]}, {})
-    text = ratchet.report(result, {"hooks/a.py": [3, 4]}, {"hooks/a.py": 2}, {"hooks/a.py": 3})
-    assert "hooks/a.py: covered 2 (base 3), missed 3, 4" in text
-    assert "hooks/a.py:3 ran on base b1 and no head test runs it" in text
+def test_the_report_lists_every_missed_line_and_every_lost_line() -> None:
+    result = ratchet.Result("b1", {"hooks/a.py": [3]}, {"hooks/b.py": [5]}, {"hooks/c.py": {9: 3, 7: 2}})
+    missed = {"hooks/a.py": [3, 4], "hooks/c.py": [7, 9]}
+    text = ratchet.report(result, missed, {"hooks/a.py": 2, "hooks/b.py": 4}, {"hooks/a.py": 3, "hooks/c.py": 2})
+    assert text.splitlines(keepends=True) == [
+        "Graded against the measured base b1; a lost line carries its line number on that base.\n",
+        "hooks/a.py:3 ran on base b1 and no head test runs it\n",
+        "hooks/b.py:5 lost, cleared: older dev runs missed it after covering it\n",
+        "hooks/c.py:7 unconfirmed: 2 measured history snapshots did not run it\n",
+        "hooks/c.py:9 unconfirmed: 3 measured history snapshots did not run it\n",
+        "hooks/a.py: covered 2 (base 3), missed 3, 4\n",
+        "hooks/b.py: covered 4 (base 0), missed none\n",
+        "hooks/c.py: covered 0 (base 2), missed 7, 9\n",
+    ]
+
+
+def test_the_command_help_describes_every_option(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as ended:
+        ratchet.main(["--help"])
+    assert ended.value.code == 0
+    usage, options = capsys.readouterr().out.split("options:")
+    assert usage.endswith("\n\nfail when the head stops running a line the base ran\n\n")
+    assert " ".join(options.split()) == (
+        "-h, --help show this help message and exit"
+        " --base BASE base revision"
+        " --head HEAD checkout of the head revision"
+        " --shards SHARDS"
+        " --head-shards HEAD_SHARDS downloaded coverage-3.12-N artifacts"
+        " --head-summaries HEAD_SUMMARIES downloaded executed-lines-3.12-N artifacts"
+        " --out OUT"
+        " --base-baseline BASE_BASELINE exact base measurement restored from the Actions cache"
+        " --beside-red BESIDE_RED reports of a run with a red unit shard, which never passes"
+        " --base-record BASE_RECORD the base's per test record"
+    )
+
+
+@pytest.mark.parametrize(
+    ("given", "refusal"),
+    [
+        ("--shards 1 --out o --head-shards s", "the following arguments are required: --base"),
+        ("--base b --out o --head-shards s", "the following arguments are required: --shards"),
+        ("--base b --shards 1 --head-shards s", "the following arguments are required: --out"),
+        ("--base b --shards 1 --out o", "one of the arguments --head-shards --head-summaries is required"),
+        (
+            "--base b --shards 1 --out o --head-summaries s --beside-red r",
+            "--beside-red needs --head-summaries and --base-record",
+        ),
+        (
+            "--base b --shards 1 --out o --head-shards s --beside-red r --base-record p",
+            "--beside-red needs --head-summaries and --base-record",
+        ),
+    ],
+)
+def test_the_command_refuses_a_missing_option_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], given: str, refusal: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as ended:
+        ratchet.main(given.split())
+    assert ended.value.code == 2
+    assert capsys.readouterr().err.endswith(f" error: {refusal}\n")
+
+
+def test_the_grade_gets_every_cpu_and_a_scratch_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    handed: list[object] = []
+
+    def executed(files: list[Path], workers: int) -> dict[str, set[int]]:
+        handed.append(workers)
+        return {}
+
+    def dev_runs(head: Path, base: str, shards: int, scratch: Path) -> Iterator[ratchet.Measurement]:
+        handed.append((head, base, shards, scratch.is_dir()))
+        return iter(())
+
+    monkeypatch.setattr(ratchet, "_cpus", lambda: 3)
+    monkeypatch.setattr(ratchet, "executed", executed)
+    monkeypatch.setattr(ratchet, "git", lambda *args, cwd: "b1\n")
+    monkeypatch.setattr(ratchet, "dev_runs", dev_runs)
+    shard = tmp_path / "shards" / "coverage-3.12-1"
+    shard.mkdir(parents=True)
+    _shard(shard / ".coverage", {"hooks/a.py": [1]})
+    folders = ["--head", str(tmp_path), "--head-shards", str(shard.parent), "--out", str(tmp_path / "out")]
+    assert ratchet.main(["--base", "b1", "--shards", "1", *folders]) == 1
+    assert handed == [3, (tmp_path, "b1", 1, True)]
+
+
+def _graded_command(repo: Path, monkeypatch: pytest.MonkeyPatch, base: str, head: dict[str, list[int]]) -> list[str]:
+    """Arguments that grade the checkout in the current folder against a base that ran lines 1 to 3 of hooks/a.py."""
+    runs = [_measure(base, {"hooks/a.py": {1, 2, 3}}, {"hooks/a.py": SOURCE})]
+    monkeypatch.setattr(ratchet, "_cached_runs", lambda *args: iter(runs))
+    monkeypatch.chdir(repo)
+    shard = repo / "shards" / "coverage-3.12-1"
+    shard.mkdir(parents=True)
+    _shard(shard / ".coverage", head)
+    folders = ["--head-shards", str(shard.parent), "--out", str(repo / "reports" / "ratchet")]
+    return ["--base", base, "--shards", "1", "--base-baseline", "fixture.json", *folders]
+
+
+def test_the_command_prints_its_report_and_what_the_grade_took(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("GITHUB_EVENT_NAME", raising=False)
+    subprocess.run(["git", "-C", str(tmp_path), "init", "-q"], check=True, capture_output=True)
+    _repo(tmp_path, {"hooks/a.py": SOURCE})
+    base = coverage_history.git("rev-parse", "HEAD", cwd=tmp_path).strip()
+    command = _graded_command(tmp_path, monkeypatch, base, {"hooks/a.py": [1, 2]})
+    clock, usage = iter([100.0, 102.5]), iter([(10.0, 1.0), (14.0, 1.5)])
+    monkeypatch.setattr(ratchet, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    monkeypatch.setattr(ratchet, "_usage", lambda: next(usage))
+    assert ratchet.main(command) == 1
+    report = (tmp_path / "reports" / "ratchet" / "report.txt").read_text()
+    assert f"hooks/a.py:3 ran on base {base} and no head test runs it\n" in report
+    assert capsys.readouterr().out == (
+        "Coverage grade took 2.5 s wall and 4.0 CPU seconds across its process tree on 1 CPUs;"
+        f" the runner cgroup was throttled 0.5 s.\n{report}\n"
+        "::error::1 lines the base ran are no longer run by any head test; see the coverage-ratchet report.\n"
+    )
+
+
+@pytest.mark.parametrize(("entry", "status"), [("renamed", 1), ("uncommitted", 0)])
+def test_a_queue_entry_answers_for_the_old_name_and_only_for_what_it_commits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str, status: int
+) -> None:
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "merge_group")
+    subprocess.run(["git", "-C", str(tmp_path), "init", "-q"], check=True, capture_output=True)
+    _repo(tmp_path, {"hooks/a.py": SOURCE})
+    base = coverage_history.git("rev-parse", "HEAD", cwd=tmp_path).strip()
+    graded = "hooks/b.py" if entry == "renamed" else "hooks/a.py"
+    if entry == "renamed":
+        (tmp_path / "hooks/a.py").unlink()
+        _repo(tmp_path, {graded: SOURCE})
+    else:
+        _repo(tmp_path, {"README.md": "entry\n"})
+        (tmp_path / graded).write_text(SOURCE + "\n")
+    assert ratchet.main(_graded_command(tmp_path, monkeypatch, base, {graded: [1, 2]})) == status
+    report = (tmp_path / "reports" / "ratchet" / "report.txt").read_text()
+    assert ("hooks/a.py:3 ran on base" in report) == bool(status)
 
 
 @pytest.mark.parametrize("snapshots", [0, 1, 2, 3])
