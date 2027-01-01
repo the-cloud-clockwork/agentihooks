@@ -895,10 +895,34 @@ def _scan_shown(run: dict[str, Any], rules: set[str], sources: _Sources, read: C
     return {path for path, step, own in steps if _scan_job_shown(sources.repo, run, step, own, jobs, sources.deadline)}
 
 
+def _scan_candidate(repo: str, workflow: str, run: dict[str, Any], read: Callable[[str], Any]) -> bool:
+    if PurePosixPath(workflow).name != "proofs.yml":
+        return True
+    return any(
+        job["conclusion"] == "success" and "semgrep" in str(job["name"]).casefold()
+        for job in _ran_jobs(repo, run, read)
+    )
+
+
 def _scan_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
-    for workflow, run in itertools.islice(_finished_runs(repo, sha, ".github/workflows/semgrep.yml", read), 4):
-        if run["conclusion"] == "success":
+    shown = 0
+    for name in (".github/workflows/semgrep.yml", ".github/workflows/proofs.yml"):
+        for workflow, run in itertools.islice(_finished_runs(repo, sha, name, read), 20):
+            if run["conclusion"] != "success" or not _scan_candidate(repo, workflow, run, read):
+                continue
             yield {**run, "_scan_workflow": workflow}
+            shown += 1
+            if shown >= 4:
+                return
+
+
+def _scan_until(
+    repo: str, sha: str, read: Callable[[str], Any], needed: Callable[[], bool]
+) -> Generator[dict[str, Any]]:
+    for run in _scan_runs(repo, sha, read):
+        yield run
+        if not needed():
+            return
 
 
 def _rules_unproved(
@@ -921,9 +945,9 @@ def _rules_missing(
     seen: set[int] = set()
     snapshots: dict[str, _Sources] = {}
     runs = itertools.chain(
+        _scan_until(repo, sha, read, lambda: bool(needed)),
         itertools.islice(_proof_runs(repo, sha, changed, read, deadline), 4),
         itertools.islice(_green_runs(repo, sha, read), 4),
-        _scan_runs(repo, sha, read),
     )
     try:
         for run in runs:

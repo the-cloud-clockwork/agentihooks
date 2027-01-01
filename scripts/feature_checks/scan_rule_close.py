@@ -13,6 +13,8 @@ def closes() -> bool:
     def github(path: str, changed: str, runtime: str) -> Any:
         if "/actions/workflows/semgrep.yml/" in path:
             return {"workflow_runs": []}
+        if f"/actions/runs/{tests_only_close.RUN['id']}/jobs?" in path:
+            return {"jobs": [{"id": 8, "name": "tests leg 1", "conclusion": "success", "steps": []}]}
         return original(path, changed, runtime)
 
     for folder in done_gate.RULES:
