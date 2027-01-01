@@ -121,14 +121,13 @@ def test_landing_jobs_cover_the_full_selection_once(tmp_path: Path, leg: str) ->
         capture_output=True,
     )
     assert (result.returncode == 0) == (leg in {"1", "2"})
-    if result.returncode:
-        return
-    selected = target.read_text().splitlines()[0].removeprefix("TEST_PATHS=").split()
-    manifest = (ROOT / "tests/landing-set.txt").read_text().splitlines()
-    fresh = "tests/swarm/test_fresh_proof.py"
-    assert fresh in manifest
-    assert selected == ([fresh] if leg == "2" else [path for path in manifest if path != fresh])
-    assert target.read_text().splitlines()[1] == "EXISTING_ONLY=false"
+    if leg in {"1", "2"}:
+        selected = target.read_text().splitlines()[0].removeprefix("TEST_PATHS=").split()
+        manifest = (ROOT / "tests/landing-set.txt").read_text().splitlines()
+        fresh = "tests/swarm/test_fresh_proof.py"
+        assert fresh in manifest
+        assert selected == ([fresh] if leg == "2" else [path for path in manifest if path != fresh])
+        assert target.read_text().splitlines()[1] == "EXISTING_ONLY=false"
 
 
 @pytest.mark.feature("landing-proof")
