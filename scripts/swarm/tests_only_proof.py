@@ -86,12 +86,15 @@ def _page(path: str) -> bool:
 @dataclass
 class _Files:
     """What the commits of a landing changed: tests, scripts, edits of workflows and actions, and every other CI file,
-    removed ones too, which nothing shows by itself."""
+    removed ones too, which nothing shows by itself. The commits are sorted in newest first: ``oldest`` and ``newest``
+    are what the first and the last of them did to a file."""
 
     tests: set[str] = field(default_factory=set[str])
     scripts: set[str] = field(default_factory=set[str])
     edits: set[ci_only_sources.Edit] = field(default_factory=set[ci_only_sources.Edit])
     loose: set[str] = field(default_factory=set[str])
+    oldest: dict[str, str] = field(default_factory=dict[str, str])
+    newest: dict[str, str] = field(default_factory=dict[str, str])
 
 
 def _collect(rows: list[dict[str, Any]], sha: str, into: _Files) -> Held | None:
@@ -100,7 +103,9 @@ def _collect(rows: list[dict[str, Any]], sha: str, into: _Files) -> Held | None:
         raise ValueError("a commit without files")
     for row in rows:
         name, previous = row["filename"], row.get("previous_filename") or ""
-        for path in (name, previous):
+        for path, did in ((name, row.get("status") or ""), (previous, "removed")):
+            into.newest.setdefault(path, did)
+            into.oldest[path] = did
             if PurePosixPath(path).name in (*done_gate.INSTRUCTIONS, "SKILL.md"):
                 return Held(path, SEEN)
             if path and not (path.startswith(ALLOWED) or path == "feature-map.json" or _page(path)):
@@ -146,6 +151,17 @@ def _left_out(placed: ci_only_sources.Placed) -> list[str]:
     return sorted(path for path, steps in placed.items() if not steps)
 
 
+def _gone(repo: str, sha: str, files: _Files, read: Callable[[str], Any]) -> set[str]:
+    """The tests the task's own commits added first and removed last, less those the landed commit still lists."""
+    gone = {path for path in files.tests if files.oldest[path] == "added" and files.newest[path] == "removed"}
+    if not gone:
+        return gone
+    listed = read(f"repos/{repo}/git/trees/{sha}?recursive=1")
+    if listed["truncated"]:
+        raise SwarmError("GitHub did not list the whole landed commit")
+    return gone - {row["path"] for row in listed["tree"]}
+
+
 def _changed(
     task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]
 ) -> tuple[set[str], ci_only_sources.Placed] | Held:
@@ -168,6 +184,7 @@ def _changed(
             break
     else:
         raise SwarmError("GitHub did not return the complete task landing history")
+    files.tests -= _gone(repo, sha, files, read)
     if judged != (files.scripts, files.edits):
         found = _placed(repo, sha, files, read)
     if isinstance(found, Held):
