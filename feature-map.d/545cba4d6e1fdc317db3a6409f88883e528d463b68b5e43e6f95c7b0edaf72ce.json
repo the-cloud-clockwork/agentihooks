@@ -5,6 +5,10 @@
   "behaviour": "Every skill an install or a render puts in place is a real copy, inline chains included: no skill is a link, and a deferred skill keeps its folder without SKILL.md and without links. The cache lists a skill folder in the shape of the library's manifest, refreshes a copy on a hash mismatch, never touches a folder or link nobody recorded and records each copy under managed_skills in state.json. The dependency check reports a damaged copy. Uninstall, a forced reinstall and the unlink of a bundle or a profile take the copies back.",
   "seam": "scripts.profiles.skills_cache.manifest, sync and verify, scripts.profiles.render.render_claude and render_codex, scripts.install.install_global",
   "tests": [
+    "tests/profiles/test_skill_folders.py::test_no_link_is_left_for_the_files_of_a_skill_in_a_rendered_home",
+    "tests/profiles/test_skill_folders.py::test_a_damaged_skill_copy_renders_an_inline_home_anew",
+    "tests/profiles/test_skill_folders.py::test_what_codex_or_the_operator_adds_to_a_rendered_skills_folder_is_no_damage",
+    "tests/profiles/test_skill_folders.py::test_new_text_in_a_codex_skill_of_the_bundle_renders_the_codex_home_anew",
     "tests/test_skills_cache.py::test_the_manifest_has_the_shape_and_the_hashes_of_the_library",
     "tests/test_skills_cache.py::test_the_digest_of_a_folder_is_the_one_earlier_installs_recorded",
     "tests/test_skills_cache.py::test_a_sync_copies_real_folders_and_records_each",
@@ -19,9 +23,6 @@
     "tests/test_skills_cache.py::test_an_inline_install_copies_a_moved_skill_and_keeps_personal_files",
     "tests/test_skills_cache.py::test_a_forced_reinstall_takes_the_claude_copies_and_keeps_the_record_of_the_rest",
     "tests/test_skills_cache.py::test_the_copies_of_one_source_leave_when_it_is_unlinked",
-    "tests/test_skills_cache.py::test_nothing_links_a_skill_any_more",
-    "tests/profiles/test_skill_folders.py::test_no_link_is_left_for_the_files_of_a_skill_in_a_rendered_home",
-    "tests/test_profile_render.py::test_a_damaged_skill_copy_renders_an_inline_home_anew",
-    "tests/test_profile_render.py::test_what_codex_or_the_operator_adds_to_a_rendered_skills_folder_is_no_damage"
+    "tests/test_skills_cache.py::test_nothing_links_a_skill_any_more"
   ]
 }

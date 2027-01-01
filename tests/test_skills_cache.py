@@ -41,6 +41,7 @@ def skills() -> Path:
     return install.CLAUDE_HOME / "skills"
 
 
+@pytest.mark.feature("skill-sync-cache")
 def test_the_manifest_has_the_shape_and_the_hashes_of_the_library(layer: Path) -> None:
     from scripts.profiles import skills_cache
 
@@ -60,6 +61,7 @@ def test_the_manifest_has_the_shape_and_the_hashes_of_the_library(layer: Path) -
     assert (found["modes"], found["links"]) == ({"scripts/run.sh": 0o111}, {"run": "scripts/run.sh"})
 
 
+@pytest.mark.feature("skill-sync-cache")
 def test_the_digest_of_a_folder_is_the_one_earlier_installs_recorded(layer: Path) -> None:
     from scripts.profiles import skills_cache
 
@@ -77,6 +79,7 @@ def test_the_digest_of_a_folder_is_the_one_earlier_installs_recorded(layer: Path
     assert skills_cache.digest(folder / "run") == skills_cache.digest(folder / "gone") == ""
 
 
+@pytest.mark.feature("skill-sync-cache")
 def test_a_sync_copies_real_folders_and_records_each(layer: Path, skills: Path) -> None:
     from scripts.profiles import skills_cache
 
@@ -92,6 +95,7 @@ def test_a_sync_copies_real_folders_and_records_each(layer: Path, skills: Path) 
     assert skills_cache.sync(["deploy"], [layer], skills, "claude").kept == ("deploy",)
 
 
+@pytest.mark.feature("skill-sync-cache")
 def test_a_stale_copy_is_refreshed_and_a_hand_edited_one_set_aside(layer: Path, skills: Path) -> None:
     from scripts.profiles import skills_cache
 
@@ -109,6 +113,7 @@ def test_a_stale_copy_is_refreshed_and_a_hand_edited_one_set_aside(layer: Path, 
     assert [(path / "SKILL.md").read_text() for path in aside.iterdir()] == ["EDITED\n"]
 
 
+@pytest.mark.feature("skill-sync-cache")
 def test_an_operator_folder_and_an_operator_link_stay(layer: Path, skills: Path, tmp_path: Path) -> None:
     from scripts.profiles import skills_cache
 
@@ -128,6 +133,7 @@ def test_an_operator_folder_and_an_operator_link_stay(layer: Path, skills: Path,
     assert "managed_skills" not in install._load_state()
 
 
+@pytest.mark.feature("skill-sync-cache")
 def test_the_highest_layer_that_ships_a_skill_wins_and_a_dropped_skill_leaves(tmp_path: Path, skills: Path) -> None:
     from scripts.profiles import skills_cache
 
@@ -144,6 +150,7 @@ def test_the_highest_layer_that_ships_a_skill_wins_and_a_dropped_skill_leaves(tm
     assert not (skills / "other").exists()
 
 
+@pytest.mark.feature("skill-sync-cache")
 def test_a_shared_folder_stays_until_its_last_owner_leaves(layer: Path, tmp_path: Path) -> None:
     from scripts.profiles import skills_cache
 
@@ -158,6 +165,7 @@ def test_a_shared_folder_stays_until_its_last_owner_leaves(layer: Path, tmp_path
     assert install._load_state()["managed_skills"] == {}
 
 
+@pytest.mark.feature("skill-sync-cache")
 def test_a_recorded_link_becomes_a_copy_and_a_broken_one_leaves(layer: Path, skills: Path, tmp_path: Path) -> None:
     from scripts.profiles import skills_cache
 
@@ -175,6 +183,7 @@ def test_a_recorded_link_becomes_a_copy_and_a_broken_one_leaves(layer: Path, ski
     assert install._state_links() == {} and skills_cache.verify(skills) == []
 
 
+@pytest.mark.feature("skill-sync-cache")
 def test_a_folder_an_earlier_install_recorded_among_the_links_is_still_ours(layer: Path, skills: Path) -> None:
     from scripts.profiles import skills_cache
 
@@ -192,6 +201,7 @@ def test_a_folder_an_earlier_install_recorded_among_the_links_is_still_ours(laye
 
 
 @pytest.mark.parametrize("damage", ["changed", "gone"])
+@pytest.mark.feature("skill-sync-cache")
 def test_verify_names_a_damaged_copy_and_the_dependency_check_reports_it(
     layer: Path, skills: Path, capsys: pytest.CaptureFixture[str], damage: str
 ) -> None:
@@ -215,6 +225,7 @@ def test_verify_names_a_damaged_copy_and_the_dependency_check_reports_it(
     )
 
 
+@pytest.mark.feature("skill-sync-cache")
 def test_an_operator_link_that_points_nowhere_is_no_finding(
     skills: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -241,6 +252,7 @@ def tiny(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
     return run
 
 
+@pytest.mark.feature("skill-sync-cache")
 def test_an_inline_install_copies_a_moved_skill_and_keeps_personal_files(
     tiny: Callable[[], None], skills: Path, tmp_path: Path
 ) -> None:
@@ -259,6 +271,7 @@ def test_an_inline_install_copies_a_moved_skill_and_keeps_personal_files(
     assert not (skills / "deploy").exists()
 
 
+@pytest.mark.feature("skill-sync-cache")
 def test_a_forced_reinstall_takes_the_claude_copies_and_keeps_the_record_of_the_rest(
     tiny: Callable[[], None], skills: Path, layer: Path, tmp_path: Path
 ) -> None:
@@ -281,6 +294,7 @@ def test_a_forced_reinstall_takes_the_claude_copies_and_keeps_the_record_of_the_
     assert _text(skills / "deploy")
 
 
+@pytest.mark.feature("skill-sync-cache")
 def test_the_copies_of_one_source_leave_when_it_is_unlinked(layer: Path, skills: Path, tmp_path: Path) -> None:
     from scripts.profiles import skills_cache
 
@@ -292,6 +306,7 @@ def test_the_copies_of_one_source_leave_when_it_is_unlinked(layer: Path, skills:
     assert not (skills / "deploy").exists() and _text(skills / "stays")
 
 
+@pytest.mark.feature("skill-sync-cache")
 def test_nothing_links_a_skill_any_more() -> None:
     root = Path(install.__file__).parent
     assert not (root / "skill_links.py").exists()

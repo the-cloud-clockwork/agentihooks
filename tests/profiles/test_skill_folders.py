@@ -10,6 +10,7 @@ from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_native_install import _install, _skills
 from tests.profiles.test_native_install import machine as machine
+from tests.skill_copies import copied
 from tests.test_profile_render import _write
 from tests.test_profile_render import world as world
 
@@ -158,6 +159,50 @@ def test_a_new_source_replaces_the_folder_and_an_unshipped_skill_leaves(
     shutil.rmtree(source)
     _install(machine, "claude")
     assert not folder.exists()
+
+
+@pytest.mark.feature("skill-sync-cache")
+@pytest.mark.parametrize("damage", ["changed", "gone"])
+@pytest.mark.parametrize("target", ["claude", "codex"])
+def test_a_damaged_skill_copy_renders_an_inline_home_anew(world: dict[str, Any], target: str, damage: str) -> None:
+    from scripts.profiles import render
+
+    def drawn() -> Path | None:
+        home = render.render_claude("rb-role") if target == "claude" else render.render_codex("rb-role")
+        return home and home / "skills" / "role-skill"
+
+    skill = drawn()
+    assert skill is not None and drawn() is None
+    if damage == "gone":
+        shutil.rmtree(skill)
+    else:
+        (skill / "SKILL.md").write_text("DAMAGED\n")
+
+    again = drawn()
+    assert again is not None and copied(again, world["profiles"] / "rb-kit/.claude/skills/role-skill")
+    assert drawn() is None
+
+
+@pytest.mark.feature("skill-sync-cache")
+def test_what_codex_or_the_operator_adds_to_a_rendered_skills_folder_is_no_damage(world: dict[str, Any]) -> None:
+    from scripts.profiles import render
+
+    out = render.render_codex("rb-role")
+    assert out is not None
+    _write(out / "skills" / ".system" / "own" / "SKILL.md", "codex's own\n")
+    _write(out.parent / "claude" / "skills" / "mine" / "SKILL.md", "---\nname: mine\n---\n")
+    assert render.render_codex("rb-role") is None
+
+
+@pytest.mark.feature("skill-sync-cache")
+def test_new_text_in_a_codex_skill_of_the_bundle_renders_the_codex_home_anew(world: dict[str, Any]) -> None:
+    from scripts.profiles import render
+
+    source = _write(world["bundle"] / ".codex/skills/own/SKILL.md", "---\nname: own\n---\n")
+    assert render.render_codex("rb-role") is not None and render.render_codex("rb-role") is None
+    source.write_text("---\nname: own\n---\nNEW TEXT\n")
+    again = render.render_codex("rb-role")
+    assert again is not None and copied(again / "skills" / "own", source.parent)
 
 
 @pytest.mark.feature("profile-skill-folders")
