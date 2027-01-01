@@ -20,6 +20,7 @@ from typing import Any, cast
 
 from nats.aio.client import Client
 from nats.aio.msg import Msg
+from nats.aio.subscription import Subscription
 from nats.errors import NoRespondersError, NoServersError
 from nats.errors import TimeoutError as FetchTimeout
 from nats.js import JetStreamContext, api
@@ -100,6 +101,7 @@ ATTEMPT_BASE = "AgentiHooks-Delivery-Base"
 FIRST_CONNECT_RETRIES = 5
 RECONNECT_WAIT_S = 2
 SERVE_WORKERS = 8
+STOP_SERVING_S = 2
 OPEN_WORKERS = 8
 SWARM_SELECT_S = 5.0
 SWARM_OPEN_S = 0.5
@@ -1128,6 +1130,8 @@ class NatsBus:
         self._skipped_views: dict[str, tuple[Exception, float]] = {}
         self._open_causes: dict[str, set[str]] = {}
         self._serving = ThreadPoolExecutor(SERVE_WORKERS)
+        self._served: list[Subscription] = []
+        self._answers: set[Future[None]] = set()
         self._serve_timing = ServeTiming(SERVE_WORKERS)
         self._refusals = Refusals()
         client: Client | None = None
@@ -1441,10 +1445,28 @@ class NatsBus:
                     SERVE_WAITED_MS.reset(token)
 
         async def respond(msg: Msg) -> None:
-            self._serving.submit(answer, msg, time.monotonic_ns())
+            taken = self._serving.submit(answer, msg, time.monotonic_ns())
+            self._answers.add(taken)
+            taken.add_done_callback(self._answers.discard)
 
-        self._loop.run(self._nc.subscribe(subject, queue=queue, cb=respond))
+        self._served.append(self._loop.run(self._nc.subscribe(subject, queue=queue, cb=respond)))
         self._loop.run(self._nc.flush())
+
+    def stop_serving(self) -> None:
+        """Take no further request, so another member of each queue group gets it; those already sent here are kept."""
+        served, self._served = self._served, []
+
+        async def drained() -> None:
+            async with asyncio.timeout(STOP_SERVING_S):
+                await asyncio.gather(*(subscription.drain() for subscription in served))
+
+        self._loop.run(drained())
+
+    def finish_serving(self, within_s: float) -> int:
+        """Wait at most WITHIN_S for the answers to the requests already taken; how many are still open then."""
+        _, still_open = wait(list(self._answers), within_s)
+        self._loop.run(self._nc.flush(STOP_SERVING_S))
+        return len(still_open)
 
     def request(self, subject: str, data: bytes, timeout_ms: int) -> bytes:
         nats_payload.validate(self._nc, subject, data)
