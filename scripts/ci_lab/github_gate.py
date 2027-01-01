@@ -3,6 +3,7 @@ import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
+from threading import Lock
 from typing import Any, Protocol
 
 from scripts.ci_gate_dispatch import graded_head
@@ -19,6 +20,7 @@ NOT_DUE = ("kind-due", "helm-kind")
 UNGRADED = "\nMutation is not graded here, only in a run of its own."
 RUNS = "actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"
 JOBS_PAGE = 30
+PAUSE_S = 15.0
 
 
 class API(Protocol):
@@ -193,9 +195,17 @@ def _logical(jobs: Sequence[Mapping[str, Any]], run: Mapping[str, Any]) -> Seque
 class Reader:
     def __init__(self, api: Callable[[str], API] = Actions) -> None:
         self.api = api
+        self.clients: dict[str, API] = {}
+        self.lock = Lock()
+
+    def client(self, repo: str) -> API:
+        with self.lock:
+            if repo not in self.clients:
+                self.clients[repo] = self.api(repo)
+            return self.clients[repo]
 
     def __call__(self, repo: str, head: str, names: tuple[str, ...]) -> dict[str, str]:
-        api = self.api(repo)
+        api = self.client(repo)
         runs: list[dict[str, Any]] = []
         for page in range(1, 11):
             listed = api.json(f"{RUNS}&page={page}")["workflow_runs"]
@@ -236,6 +246,7 @@ class Background:
         self.clock = clock
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.pending: dict[tuple[str, str, tuple[str, ...]], tuple[float, Future[dict[str, str]]]] = {}
+        self.paused: dict[tuple[str, str, tuple[str, ...]], float] = {}
 
     def __call__(self, repo: str, head: str, names: tuple[str, ...]) -> dict[str, str] | None:
         key = (repo, head, names)
@@ -245,6 +256,9 @@ class Background:
             for each, entry in self.pending.items()
             if each == key or not entry[1].done() or now - entry[0] < 30
         }
+        self.paused = {each: until for each, until in self.paused.items() if now < until}
+        if key in self.paused:
+            return None
         if key not in self.pending:
             if len(self.pending) < 64:
                 self.pending[key] = (now, self.pool.submit(self.reader, repo, head, names))
@@ -256,7 +270,8 @@ class Background:
             results = future.result()
         except (FetchRefused, OSError, ValueError, KeyError) as error:
             del self.pending[key]
-            print(f"the read of the gate run of {head} raised {error!r}; it is read again at the next pass", flush=True)
+            self.paused[key] = now + PAUSE_S
+            print(f"the read of the gate run of {head} raised {error!r}; it is read again in {PAUSE_S:g} s", flush=True)
             return None
         if conclusion(results) is not None or now - started >= 30:
             del self.pending[key]
