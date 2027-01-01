@@ -1,0 +1,13 @@
+{
+  "id": "landed-restore-mutation-recorder-checks",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landed-fixes-get-their-check-seven",
+  "behaviour": "A landed restore, mutation copy and recorder repair that named no fresh session check each close on a registered one that holds on the code as it is and fails once the behaviour is taken back.",
+  "seam": "scripts.swarm.fresh_proof.CHECKS over the installed code and the recorder file of its history",
+  "tests": [
+    "tests/feature_checks/test_landed_restore_mutation_recorder_checks.py::test_the_restore_check_fails_once_repeated_ids_wait_or_a_window_passes",
+    "tests/feature_checks/test_landed_restore_mutation_recorder_checks.py::test_the_mutation_copy_check_fails_once_the_chart_templates_stay_behind",
+    "tests/feature_checks/test_landed_restore_mutation_recorder_checks.py::test_the_recorder_check_fails_once_the_environment_object_is_asked_for_bytes",
+    "tests/feature_checks/test_landed_restore_mutation_recorder_checks.py::test_the_recorder_check_fails_once_the_doctrine_tools_keep_an_earlier_answerer"
+  ]
+}

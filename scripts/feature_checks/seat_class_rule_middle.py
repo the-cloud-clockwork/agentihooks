@@ -2,7 +2,6 @@
 file of the checkout or of the history this build came from. Nothing is asked of the network."""
 
 import ast
-import subprocess
 from typing import Any
 
 import yaml
@@ -11,7 +10,6 @@ from scripts.feature_checks import shipped_file
 
 RULE = ".semgrep/features/seat-class-hub-order.yml"
 INSIDE, TEST = "def resolved_master_login(", "ORDER.lane == MASTER"
-GIT_S = 10
 
 
 def found() -> bool:
@@ -32,21 +30,4 @@ def _between(pattern: str) -> bool:
 
 
 def rule_text() -> str:
-    """The rule file, or CannotTell on a machine that holds neither a checkout nor the history of its build."""
-    from scripts.swarm import fresh_proof
-    from scripts.swarm.lab_start_check import CannotTell
-
-    file = shipped_file.ROOT / RULE
-    if file.is_file():
-        return file.read_text(encoding="utf-8")
-    running = fresh_proof.runtime()
-    text = ""
-    if running and running.history and running.history.is_dir():
-        command = ["git", "-C", str(running.history), "show", f"{running.revision}:{RULE}"]
-        try:
-            text = subprocess.run(command, capture_output=True, text=True, timeout=GIT_S).stdout
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise CannotTell(f"cannot tell, git gave no answer: {type(error).__name__}") from error
-    if not text:
-        raise CannotTell(f"cannot tell, this machine holds no copy of {RULE}")
-    return text
+    return shipped_file.kept(RULE)
