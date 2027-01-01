@@ -355,7 +355,7 @@ On every 3.12 unit shard of a full scope run that reuses at least one test, outs
 1. **Token.** `Mint the token that reads the dev coverage` mints the CI App token with `actions: read`.
 2. **Start the download.** `Start the download of this shard's dev coverage` asks for the signed address of the same shard's `coverage-3.12-<shard>` artifact from the record run and downloads it in the background while the tests run. No test reads it. The background process gets the signed address and never the token, and checks the archive against its listed digest before it unpacks it.
 3. **Take it.** After the tests, `Take this shard's dev coverage` waits for that download. When it did not arrive whole, the step prints `did not arrive beside the tests` and `Download this shard's dev coverage` downloads the artifact then, with one retry.
-4. **Filter and remap.** `Keep the reused tests' dev coverage` runs after the tests, on a red shard too, so the shard still hands over what its reused tests covered. It adds the grader as a worktree (`origin/dev` for a pull request, the head for a dispatch) and runs `python -m scripts.reused_coverage` from it, so the filter that moves dev coverage is protected code.
+4. **Filter and remap.** `Keep the reused tests' dev coverage` runs after the tests, on a red shard too, because a red gate shard still uploads its manifest part and its executed lines. A red shard uploads no coverage, as before. It adds the grader as a worktree (`origin/dev` for a pull request, the head for a dispatch) and runs `python -m scripts.reused_coverage` from it, so the filter that moves dev coverage is protected code.
 
 `scripts.reused_coverage` writes `reused-coverage/.coverage` and adds page captures to the shard's `js-coverage/`:
 
