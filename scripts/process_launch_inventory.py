@@ -58,14 +58,14 @@ class Launch:
 
 
 class Starts(ast.NodeVisitor):
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, may_detach: bool) -> None:
         self.path = path
+        self.may_detach = may_detach
         self.aliases: dict[str, str] = {}
         self.stack: list[str] = []
         self.counts: Counter[str] = Counter()
         self.sites: list[Launch] = []
         self.recording = False
-        self.detaches = True
 
     def visit_Name(self, node: ast.Name) -> None:
         pass
@@ -108,7 +108,7 @@ class Starts(ast.NodeVisitor):
                 operation = self.qualified(default)
                 if operation in ASYNC | SYNC:
                     self.aliases[argument.arg] = operation
-        recording, self.recording = self.recording, self.recording or (self.detaches and self.records(node))
+        recording, self.recording = self.recording, self.recording or (self.may_detach and self.records(node))
         self.generic_visit(node)
         self.recording = recording
         self.stack.pop()
@@ -190,8 +190,7 @@ def python_starts(root: Path, name: str) -> list[Launch]:
     text = path.read_text(encoding="utf-8")
     if name not in DELEGATING and not NAMED.search(text):
         return []
-    visitor = Starts(name)
-    visitor.detaches = "start_new_session" in text
+    visitor = Starts(name, "start_new_session" in text)
     visitor.visit(ast.parse(text, filename=str(path)))
     return visitor.sites
 

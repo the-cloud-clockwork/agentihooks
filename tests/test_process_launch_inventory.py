@@ -88,9 +88,9 @@ def test_a_source_that_names_no_start_is_not_parsed(tmp_path: Path, monkeypatch:
     visited: list[str] = []
     starts = inventory().Starts
 
-    def watched(path: str) -> object:
+    def watched(path: str, may_detach: bool) -> object:
         visited.append(path)
-        return starts(path)
+        return starts(path, may_detach)
 
     monkeypatch.setattr(inventory(), "Starts", watched)
     assert len(inventory().collect(tmp_path)) == 1
