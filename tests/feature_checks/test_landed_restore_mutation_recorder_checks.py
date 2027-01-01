@@ -5,7 +5,13 @@ import pytest
 
 from hooks.mcp import _library, doctrine
 from scripts.ci_mutation import runner
-from scripts.feature_checks import mutation_copy_chart, recorder_doctrine_caller, restored_store_copies, shipped_file
+from scripts.feature_checks import (
+    dashboard_checker_imports,
+    mutation_copy_chart,
+    recorder_doctrine_caller,
+    restored_store_copies,
+    shipped_file,
+)
 from scripts.swarm_v2 import backup_jetstream
 from tests.feature_checks.test_landed_close_tick_page_tool_checks import holding
 from tests.feature_checks.test_landed_fix_checks import changed
@@ -57,4 +63,25 @@ def test_the_recorder_check_fails_once_the_doctrine_tools_keep_an_earlier_answer
     check = holding("recorder-and-doctrine-caller", recorder_doctrine_caller.both)
     monkeypatch.setattr(doctrine, "caller_root", _library.caller_root, raising=False)
     changed(monkeypatch, doctrine, "_home", "_library.caller_root()", "caller_root()")
+    assert check() is False
+
+
+@pytest.mark.feature("landed-restore-mutation-recorder-checks")
+@pytest.mark.parametrize(
+    ("path", "pin"),
+    [
+        (dashboard_checker_imports.WORKFLOW, " tree-sitter-bash==0.25.1;"),
+        (dashboard_checker_imports.LOCK, "tree-sitter-bash==0.25.1\n"),
+    ],
+    ids=["not installed", "not locked"],
+)
+def test_the_dashboard_checker_check_fails_once_the_bash_parser_is_gone(
+    monkeypatch: pytest.MonkeyPatch, path: str, pin: str
+) -> None:
+    check = holding("dashboard-checker-bash-parser", dashboard_checker_imports.holds)
+    kept = shipped_file.kept
+    assert kept(path).count(pin) == 1
+    monkeypatch.setattr(
+        shipped_file, "kept", lambda asked: kept(asked).replace(pin, ";") if asked == path else kept(asked)
+    )
     assert check() is False
