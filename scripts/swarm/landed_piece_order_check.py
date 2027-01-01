@@ -1,5 +1,5 @@
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from scripts.feature_checks import op_context_typed
 
@@ -18,15 +18,34 @@ def holds() -> bool:
 
 
 def _case(kind: str, piece: dict[str, Any], finished: bool) -> bool:
-    from scripts.swarm import claim_order, dispatcher, stall_watch
+    from scripts.swarm import claim_order, dispatcher
 
-    small = {"id": "small", "kind": "code", "state": "open"}
+    small = {"id": "small", "kind": "code", "state": "open", "difficulty": "S"}
     work = {"id": "work", "kind": kind, "state": "open", "depends_on": ["small", "piece"]}
     rows = {"small": small, "work": work, "piece": piece}
-    watch = Mock(spec=stall_watch.Watch)
+    doc = {"tasks": list(rows.values()), "phases": []}
     return (
-        claim_order._unblocks(small, rows, {"small": ["work"]}) == finished
-        and dispatcher._merged(work, rows) == (["piece"] if finished else [])
-        and stall_watch._waiting(watch, {**work, "depends_on": ["piece"]}, rows) == (not finished)
-        and watch.mock_calls == []
+        claim_order.key(rows, "")(small)[4] == (not finished)
+        and ("work" in dispatcher.guarded(doc, "")) == finished
+        and _stall(work, rows) == finished
     )
+
+
+def _stall(work: dict[str, Any], rows: dict[str, Any]) -> bool:
+    from scripts.swarm import stall_watch
+
+    watch = Mock(spec=stall_watch.Watch, store=Mock(), slug="probe", environ={})
+    watch.store.redis.hgetall.return_value = {}
+    watch.store.redis.smembers.return_value = set()
+    watch.store.redis.hkeys.return_value = []
+    held = {**work, "state": "pr", "pr_url": "https://github.com/o/r/pull/1", "depends_on": ["piece"]}
+    with (
+        patch.object(stall_watch, "InboxStore"),
+        patch.object(stall_watch, "Mail"),
+        patch.object(stall_watch, "_pull_request", return_value=[]) as pull,
+        patch.object(stall_watch, "_unclaimed", return_value=[]),
+        patch.object(stall_watch, "_escalate", return_value=[]),
+        patch.object(stall_watch, "_keep_alerted"),
+    ):
+        stall_watch.stall_pass(watch, {"tasks": [held, rows["piece"]]})
+    return pull.called
