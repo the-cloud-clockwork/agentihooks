@@ -75,10 +75,9 @@ def admin() -> "StoreDouble":
 
 
 @pytest.fixture
-def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setenv("HOME", str(tmp_path))
-    path = tmp_path / ".ssh" / "config"
-    path.parent.mkdir()
+def config() -> Path:
+    path = Path.home() / ".ssh" / "config"
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(SETTINGS)
     return path
 
