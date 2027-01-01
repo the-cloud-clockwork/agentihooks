@@ -5489,7 +5489,7 @@ From the merge of pull request 5049 to 23 October, the ledgers hold six `its unm
 
 #### Held for the word of a seat
 
-A merge that may only start in a chosen minute is held by a field on its task, not by words in its description. Set it when filing with `agentihooks ledger task add ... --merge-hold slave@<id>`, or later with `agentihooks ledger task set <task> merge_hold=slave@<id>`. The value is a seat, never an agent name.
+A merge that may only start in a chosen minute is held by a field on its task, not by words in its description. Set it when filing with `agentihooks api task add ... --merge-hold slave@<id>`, or later with `agentihooks api task set <task> merge_hold=slave@<id>`. The value is a seat, never an agent name.
 
 While the hold stands:
 
