@@ -192,7 +192,8 @@ def test_the_mutation_proof_mutates_the_named_paths_and_keeps_its_report(
     assert run["env"] == {
         "MUTATION_BASE": "${{ fromJSON(inputs.context).base }}",
         "MUTATION_PATHS": "${{ fromJSON(inputs.context).paths }}",
-    }
+        "MUTATION_STATS_CACHE": "${{ github.workspace }}/.mutation-stats-cache",
+    }, "The mutation command must record its measured clean baseline before mutating."
     (tmp_path / "python").write_text('#!/usr/bin/env bash\necho "$*"\n')
     (tmp_path / "python").chmod(0o755)
     result = subprocess.run(
