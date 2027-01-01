@@ -247,7 +247,7 @@ def _overlays(dirs: list[tuple[str, Path]]) -> list[str]:
 
 def _origins(bundle: Path | None, dirs: list[tuple[str, Path]]) -> list[compiled.Origin]:
     roots = [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *_roots(bundle, dirs)]
-    excluded = [name for name, taken in manifestos.choice(dirs).items() if not taken]
+    excluded = [name for name, taken in manifestos.choice(dirs, disclosed=True).items() if not taken]
     layers = [Layer(str(root), root) for root in roots]
     return compiled.origins(layers, _features("rules", _is_doc, bundle, dirs), excluded)
 
@@ -579,7 +579,7 @@ def _plan(
             name: (path, quarantine.annotate(path.read_bytes().decode(), sources.source(path)))
             for name, path in _features("rules", _is_doc, bundle, dirs).items()
         },
-        manifestos.paths(bundle, dirs, user, shared),
+        manifestos.paths(bundle, dirs, user, shared, disclosed=True),
         skills,
         list(_features("commands", _is_doc, bundle, dirs).values()),
         [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *_roots(bundle, dirs)],
