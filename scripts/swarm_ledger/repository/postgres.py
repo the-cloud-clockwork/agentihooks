@@ -643,7 +643,7 @@ class PostgresLedgerRepository(SQLiteLedgerRepository):
             row = connection.execute(TOKEN, (slug,)).fetchone()
         return None if row is None else row[0]
 
-    def _set_up(self, connection, address) -> None:
+    def _set_up(self, connection: Any, address: Any) -> None:
         with self._guard:
             if address in self._ready:
                 return
