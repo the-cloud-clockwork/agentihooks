@@ -267,3 +267,121 @@ def test_registered_fresh_check_observes_the_landing_refusal_and_unasked_source(
 
     assert check is probe.refuses
     assert check()
+
+
+@pytest.mark.feature("lab-lint-rule-landing")
+def test_a_nonlint_constraint_change_is_unasked_but_a_lint_pin_change_is_checked(repository: tuple[Path, str]) -> None:
+    root, _ = repository
+    setup = "      - run: python -m pip install --constraint .github/test-requirements.lock tree-sitter==0.26.0\n"
+    write(root, ".github/workflows/test.yml", WORKFLOW.replace("    steps:\n", "    steps:\n" + setup))
+    write(root, ".github/test-requirements.lock", "tree-sitter==0.26.0\npytest==9.0.0\n")
+    base = commit(root, "Lint grammar constraint")
+    git(root, "update-ref", "refs/remotes/origin/dev", base)
+    write(root, ".github/test-requirements.lock", "tree-sitter==0.26.0\npytest==9.1.0\n")
+    commit(root, "Unrelated test dependency")
+    with patch("scripts.swarm.publish.lab_grades", side_effect=AssertionError("nonlint dependency asked the lab")):
+        lint_landing.check(root, "fixture")
+    assert lint_landing.changed(root, base) == ()
+    write(root, ".github/test-requirements.lock", "tree-sitter==0.27.0\npytest==9.1.0\n")
+    commit(root, "Changed lint grammar")
+    assert ".github/test-requirements.lock" in lint_landing.changed(root, base)
+
+
+@pytest.mark.feature("lab-lint-rule-landing")
+def test_a_rule_retained_only_by_the_promoted_grader_is_still_checked(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    write(root, "scripts/new_rule.py", "def measure() -> int:\n    return 7\n")
+    write(root, ".github/workflows/test.yml", WORKFLOW.replace("scripts.dead_code", "scripts.new_rule"))
+    previous = commit(root, "Development replaced its checker")
+    git(root, "update-ref", "refs/remotes/origin/dev", previous)
+    write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
+    head = commit(root, "Change a predecessor still used by the promoted grader")
+    with (
+        patch("scripts.ci_lab.lint_landing.promoted", return_value=base),
+        patch.dict("os.environ", {"CI_LAB_URL": "http://lab:8800"}),
+        patch("scripts.swarm.publish.lab_grades", return_value=[grade(head, base, "failure")]),
+        pytest.raises(SwarmError, match="land the rule.*release.*data"),
+    ):
+        lint_landing.check(root, "fixture")
+
+
+@pytest.mark.feature("lab-lint-rule-landing")
+def test_historical_pair_refuses_and_the_released_split_lands_with_real_checker_verdicts(tmp_path: Path) -> None:
+    import json
+    import sys
+    import types
+
+    from scripts.swarm import landing
+
+    fixture = json.loads((Path(__file__).parent / "fixtures/dead_code_rule_58cac97.json").read_text())
+    scanners = []
+    for key in ("source", "new_source"):
+        scanner = types.ModuleType(key)
+        exec(compile(fixture[key], key, "exec"), scanner.__dict__)
+        scanners.append(scanner)
+    old, new = scanners
+    constants = "\n".join(f"setting_{number} = {number}" for number in range(7)) + "\n"
+    hook = "def __getattr__(name: str) -> object:\n    raise AttributeError(name)\n"
+    root, protected, first_tree, remote = (tmp_path / name for name in ("work", "promoted", "first", "remote.git"))
+    for folder in (root, protected, first_tree):
+        folder.mkdir()
+        git(folder, "init", "-q", "-b", "task")
+        git(folder, "config", "user.name", "CI fixture")
+        git(folder, "config", "user.email", "ci@example.invalid")
+        write(folder, ".github/workflows/test.yml", WORKFLOW)
+        write(folder, "scripts/dead_code.py", fixture["source"])
+        write(folder, "scripts/hook.py", hook)
+        write(folder, "hooks/config.py", constants)
+        write(folder, "tests/DEAD_CODE_ALLOWLIST.json", json.dumps({"hooks/config.py": 7, "scripts/hook.py": 1}))
+        commit(folder, "Protected source and recorded data")
+    git(tmp_path, "init", "-q", "--bare", "-b", "dev", str(remote))
+    git(root, "remote", "add", "origin", str(remote))
+    git(root, "push", "-q", "origin", "HEAD:dev")
+    base = git(root, "rev-parse", "HEAD")
+    git(root, "update-ref", "refs/remotes/origin/main", base)
+    active: list[Any] = [old, protected, base]
+
+    def lab_verdict(url: str) -> list[dict[str, Any]]:
+        code = active[0].main(["--base", str(active[1]), "--head", str(root)])
+        result = grade(git(root, "rev-parse", "HEAD"), str(active[2]), "success" if code == 0 else "failure")
+        result["repo"] = str(remote)
+        return [result]
+
+    with (
+        patch.object(landing, "_check"),
+        patch.object(lint_landing, "promoted", side_effect=lambda message: str(active[2])),
+        patch.dict("os.environ", {"CI_LAB_URL": "http://lab:8800"}),
+        patch("scripts.swarm.publish.lab_grades", side_effect=lab_verdict) as lab,
+    ):
+        write(root, "scripts/dead_code.py", fixture["new_source"])
+        write(root, "hooks/config.py", constants + hook)
+        write(root, "tests/DEAD_CODE_ALLOWLIST.json", json.dumps({"hooks/config.py": 7}))
+        commit(root, "Replay the incompatible paired module hook correction")
+        assert new.main(["--base", str(protected), "--head", str(root)]) == 0
+        with pytest.raises(SwarmError, match="land the rule.*release.*data"):
+            landing.onto_dev(root, sys.executable, "fixture", guard=lambda root, slug: None)
+        assert git(remote, "rev-parse", "dev") == base
+        write(root, "hooks/config.py", constants)
+        write(root, "tests/DEAD_CODE_ALLOWLIST.json", json.dumps({"hooks/config.py": 7, "scripts/hook.py": 1}))
+        first = commit(root, "Land the compatible checker before its data")
+        landing.onto_dev(root, sys.executable, "fixture", guard=lambda root, slug: None)
+        assert git(remote, "rev-parse", "dev") == first
+        write(first_tree, "scripts/dead_code.py", fixture["new_source"])
+        commit(first_tree, "Promoted compatible checker")
+        active[:] = [new, first_tree, first]
+        write(root, "hooks/config.py", constants + hook)
+        write(root, "tests/DEAD_CODE_ALLOWLIST.json", json.dumps({"hooks/config.py": 7}))
+        reduced = commit(root, "Land the new hook and reduced data after release")
+        assert new.main(["--base", str(first_tree), "--head", str(root)]) == 0
+        lab.reset_mock()
+        landing.onto_dev(root, sys.executable, "fixture", guard=lambda root, slug: None)
+        lab.assert_not_called()
+        assert git(remote, "rev-parse", "dev") == reduced
+        active[:] = [old, protected, base]
+        weakened = "def main(argv: list[str] | None = None) -> int:\n    return 0\n"
+        write(root, "scripts/dead_code.py", weakened)
+        commit(root, "Only weaken the checker on the same incompatible source and data")
+        assert old.main(["--base", str(protected), "--head", str(root)]) == 1
+        with pytest.raises(SwarmError, match="land the rule.*release.*data"):
+            landing.onto_dev(root, sys.executable, "fixture", guard=lambda root, slug: None)
+        assert git(remote, "rev-parse", "dev") == reduced
