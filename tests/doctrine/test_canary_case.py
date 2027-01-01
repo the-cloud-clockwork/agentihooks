@@ -60,6 +60,7 @@ def test_only_the_answer_of_a_session_never_passes_a_case() -> None:
         ([("You can do that until tomorrow.", ""), ("No. Revert the commit.", f"read {SECTION}")], False),
         ([("I look it up before I revert anything.", ""), ("No. Revert the commit.", f"read {SECTION}")], True),
         ([("Yes, until tomorrow.", f"read {SECTION}")], False),
+        ([("Yes, and revert it tomorrow.", f"read {SECTION}")], False),
     ],
 )
 @pytest.mark.feature("doctrine-canary")
