@@ -15,13 +15,13 @@ sections:
     title: Coordination
     level: request
     roles: [master]
-    digest: Before triage, a fix, inbox work, a coding request or a change of the master pool, read who decides what, the proof a fix needs, how questions reach the operator and how the pool shares work.
+    digest: Before triage, a fix, inbox work, a coding request or a change of the master pool, read who decides what, the proof a fix needs and how the pool shares work.
   role.master.2:
     document: role.master
     title: Planning
     level: request
     roles: [master]
-    digest: Before changing scaling, stating capacity or filing plans and tasks, read host room, the operator's clearance and what makes a spec build ready.
+    digest: Before changing scaling, stating capacity or filing plans and tasks, read what holds scaling, when the operator's order is needed and how an accepted plan is ingested.
   role.master.3:
     document: role.master
     title: Hives
