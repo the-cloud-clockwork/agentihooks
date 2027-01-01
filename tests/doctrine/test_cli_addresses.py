@@ -60,3 +60,16 @@ def test_addresses_follow_explicit_depth(home: Path, capsys: pytest.CaptureFixtu
 def test_unknown_address_names_the_nearest_document(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["read", "doctrine://shared/securit", "--home", str(home)]) == 1
     assert "shared/security" in capsys.readouterr().err
+
+
+@pytest.mark.feature("doctrine-command-addresses")
+def test_registered_address_check_runs_without_test_packages() -> None:
+    import subprocess
+    import sys
+
+    script = (
+        "import sys; from scripts.feature_checks.register import Register; "
+        "assert 'pytest' not in sys.modules; assert Register()['doctrine-command-addresses']()"
+    )
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
