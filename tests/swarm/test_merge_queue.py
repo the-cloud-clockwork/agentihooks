@@ -31,11 +31,14 @@ REFRESHED = {"sha": "abc", "commit": {"message": "Merge branch 'dev' into ci-1"}
 READ_PULL = ledger_events.view
 
 
-def runner(*responses):
+def runner(
+    *responses: Any,
+) -> tuple[Callable[..., subprocess.CompletedProcess[str]], list[tuple[list[str], dict[str, Any]]]]:
     calls = []
     pending = iter(responses)
 
-    def run(command, **kwargs):
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert kwargs.pop("env")["GH_TELEMETRY"] == "disabled"
         calls.append((command, kwargs))
         assert command[:2] == ["gh", "api"]
         assert kwargs == {"capture_output": True, "text": True, "timeout": 20}
