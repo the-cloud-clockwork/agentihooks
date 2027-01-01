@@ -123,6 +123,7 @@ def test_serve_returns_only_after_the_server_holds_the_subscription():
     calls = []
     opened = object.__new__(nats.NatsBus)
     opened._loop = SimpleNamespace(run=asyncio.run)
+    opened._served = []
     opened._nc = SimpleNamespace(
         subscribe=AsyncMock(side_effect=lambda *args, **kwargs: calls.append("subscribe")),
         flush=AsyncMock(side_effect=lambda *args, **kwargs: calls.append("flush")),
