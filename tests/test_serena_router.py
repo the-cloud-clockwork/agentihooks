@@ -632,7 +632,8 @@ async def test_only_a_backend_idle_for_thirty_minutes_is_released(
 CACHE_LIMIT = 128 * 1024 * 1024
 RECORDS_ITS_CACHE = (
     "import runpy, sys; from pathlib import Path; "
-    "Path('cache-at-start').write_text(str(Path('.serena/cache').exists())); "
+    "project = Path(sys.argv[sys.argv.index('--project') + 1]); "
+    "(project / 'cache-at-start').write_text(str((project / '.serena/cache').exists())); "
     "runpy.run_path(sys.argv[1], run_name='__main__')"
 )
 
