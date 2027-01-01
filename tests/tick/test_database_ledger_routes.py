@@ -2,15 +2,19 @@
 
 import functools
 import io
+import json
 import logging
 import urllib.error
+from copy import deepcopy
 from email.message import Message
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
-from scripts.swarm_ledger.api import task_list
+from scripts.swarm_ledger import ledger_core
+from scripts.swarm_ledger.api import resources, task_list
 from scripts.tick.adapters import database_ledger, writer_client
 
 pytestmark = [pytest.mark.unit]
@@ -53,11 +57,65 @@ def test_a_missing_ledger_answers_the_server_404_body() -> None:
     )
 
 
+@pytest.mark.feature("lane-change-refusal")
+def test_a_refused_lane_change_answers_with_the_rule_and_holder() -> None:
+    task = {"id": "probe", "kind": "ops", "lane": "eng", "state": "claimed", "claimed_by": "eng-owner"}
+    doc: dict[str, Any] = {
+        "tasks": [deepcopy(task)],
+        "phases": [],
+        "_meta": {"rev": 0, "stamps": {}, "members": {}, "warnings": []},
+    }
+
+    def apply(slug: str, *, ops: list[dict[str, Any]], gate: Any, **kwargs: Any) -> tuple[dict[str, Any], list[str]]:
+        working = deepcopy(doc)
+        ctx = ledger_core.Context(working["_meta"], 1, slug)
+        rejected = [op["id"] for op in ops if not gate.apply(working, op, ctx, ledger_core.apply_op)]
+        doc.clear()
+        doc.update(working)
+        return doc, rejected
+
+    found = MagicMock()
+    found.repository.current.return_value = SimpleNamespace(state=doc)
+    found.repository.apply_ops.side_effect = apply
+    found.ledger.core = ledger_core
+    found.ledger.authority.caller.return_value = ""
+    found.ledger.authority.refusal.return_value = ""
+    found.ledger.write_gate.return_value.apply.side_effect = lambda state, op, ctx, apply_op: apply_op(state, op, ctx)
+    payload = {
+        "operation_id": "lane-update",
+        "ops": [
+            {
+                "op": "task_update",
+                "id": "lane-update",
+                "item": "tasks/probe",
+                "by": "swarm",
+                "fields": {"lane": "slave"},
+            }
+        ],
+        "guards": {"tasks/probe": resources.resource_revision(doc, "tasks/probe")},
+    }
+    encoded = json.dumps(payload).encode()
+    headers = Message()
+    headers["Content-Type"] = "application/json"
+    headers["Content-Length"] = str(len(encoded))
+    exchange = database_ledger.Exchange("POST", "/api/v1/ledgers/probe/operations", headers, io.BytesIO(encoded))
+    status, body = database_ledger.answer(found, exchange, "probe", "operations")
+    assert status == 409
+    assert json.loads(body) == {
+        "error": {
+            "code": "operation_refused",
+            "message": "the slave lane holds a task for a slave seat, so only a slave agent claims it; held by eng-owner",
+        }
+    }
+    assert doc["tasks"] == [task]
+
+
 @pytest.mark.feature("swarm-tick-database-ledger")
+@pytest.mark.parametrize("error", [OSError("disk"), ValueError("Invalid stored task")])
 def test_a_storage_failure_answers_the_server_500_body_and_logs_it(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, error: Exception
 ) -> None:
-    _routes(monkeypatch, ledger_get=OSError("disk"))
+    _routes(monkeypatch, ledger_get=error)
     with caplog.at_level(logging.ERROR, logger="scripts.tick.adapters.database_ledger"):
         answered = database_ledger.answer(_found(), _exchange(), "sw", "metadata")
     assert answered == (
@@ -66,6 +124,8 @@ def test_a_storage_failure_answers_the_server_500_body_and_logs_it(
     )
     logged = [record for record in caplog.records if record.name == "scripts.tick.adapters.database_ledger"]
     assert [record.getMessage() for record in logged] == ["Ledger API storage failure"]
+    assert logged[0].exc_info is not None
+    assert logged[0].exc_info[1] is error
 
 
 @pytest.mark.feature("swarm-tick-database-ledger")
