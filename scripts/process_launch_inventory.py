@@ -47,6 +47,7 @@ DELEGATED = {
     ("scripts/herdr_host.py", "open_pane", "_cli"),
     ("scripts/herdr_host.py", "open_command", "_cli"),
 }
+DELEGATING = {path for path, _, _ in DELEGATED}
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,13 @@ class Starts(ast.NodeVisitor):
         self.counts: Counter[str] = Counter()
         self.sites: list[Launch] = []
         self.recording = False
+        self.detaches = True
+
+    def visit_Name(self, node: ast.Name) -> None:
+        pass
+
+    def visit_Constant(self, node: ast.Constant) -> None:
+        pass
 
     def qualified(self, node: ast.AST) -> str:
         if isinstance(node, ast.Name):
@@ -100,7 +108,7 @@ class Starts(ast.NodeVisitor):
                 operation = self.qualified(default)
                 if operation in ASYNC | SYNC:
                     self.aliases[argument.arg] = operation
-        recording, self.recording = self.recording, self.recording or self.records(node)
+        recording, self.recording = self.recording, self.recording or (self.detaches and self.records(node))
         self.generic_visit(node)
         self.recording = recording
         self.stack.pop()
@@ -177,18 +185,22 @@ def shell_operation(token: str, following: list[str]) -> str:
     return ""
 
 
+def python_starts(root: Path, name: str) -> list[Launch]:
+    path = root / name
+    text = path.read_text(encoding="utf-8")
+    if name not in DELEGATING and not NAMED.search(text):
+        return []
+    visitor = Starts(name)
+    visitor.detaches = "start_new_session" in text
+    visitor.visit(ast.parse(text, filename=str(path)))
+    return visitor.sites
+
+
 def collect(root: Path) -> list[Launch]:
     sites: list[Launch] = []
-    delegating = {path for path, _, _ in DELEGATED}
     for folder in (root / "hooks", root / "scripts"):
         for path in sorted(folder.rglob("*.py")):
-            name = path.relative_to(root).as_posix()
-            text = path.read_text(encoding="utf-8")
-            if name not in delegating and not NAMED.search(text):
-                continue
-            visitor = Starts(name)
-            visitor.visit(ast.parse(text, filename=str(path)))
-            sites.extend(visitor.sites)
+            sites.extend(python_starts(root, path.relative_to(root).as_posix()))
         for path in sorted(folder.rglob("*.sh")):
             sites.extend(shell_starts(path, path.relative_to(root).as_posix()))
     return sites
