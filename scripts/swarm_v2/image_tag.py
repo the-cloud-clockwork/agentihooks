@@ -38,7 +38,9 @@ def _answer(url: str, grant: str, opener: Opener, method: str) -> tuple[str, byt
     if grant:
         request.add_header("Authorization", f"Bearer {grant}")
     with opener(request, timeout=TIMEOUT_SECONDS) as response:
-        return response.headers.get("Docker-Content-Digest") or "", response.read()
+        digest: str = response.headers.get("Docker-Content-Digest") or ""
+        body: bytes = response.read()
+        return digest, body
 
 
 def _grant(challenge: str, host: str, image: str, opener: Opener) -> str:
