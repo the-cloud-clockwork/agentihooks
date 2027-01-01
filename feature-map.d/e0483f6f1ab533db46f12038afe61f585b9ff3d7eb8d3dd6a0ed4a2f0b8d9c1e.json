@@ -1,0 +1,16 @@
+{
+  "id": "lab-green-gate-head-graded-whole",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-grades-green-gate-heads",
+  "behaviour": "A head of dev whose full gate ended green keeps a place of its own on the dev lane of the CI lab until it is graded whole, whatever heads later gate runs name. Green heads go first, in the order their gates ended, one at a time; a head whose gate ended red, was cancelled or still runs gives its place to a later gate run, and a green head that has its whole grade gets no second one.",
+  "seam": "scripts.ci_lab.inbox.BusInbox and scripts.ci_lab.named_heads through Scheduler.tick over its fakes: the waiting hash and the heads graded on the dev lane",
+  "tests": [
+    "tests/ci_lab/test_green_gate_heads.py::test_a_head_whose_gate_ended_green_is_graded_whole_though_two_later_gate_runs_named_other_heads",
+    "tests/ci_lab/test_green_gate_heads.py::test_a_head_whose_gate_ended_red_gives_its_place_to_a_later_gate_run",
+    "tests/ci_lab/test_green_gate_heads.py::test_heads_whose_gates_ended_green_are_graded_one_at_a_time_in_the_order_their_gates_ended",
+    "tests/ci_lab/test_green_gate_heads.py::test_a_green_head_with_a_whole_grade_and_one_the_lab_saw_no_push_of_ask_for_no_grade",
+    "tests/ci_lab/test_green_gate_heads.py::test_a_green_end_an_untrusted_actor_sent_keeps_no_place",
+    "tests/ci_lab/test_green_gate_heads.py::test_the_green_end_of_a_gate_is_read_in_the_pass_on_the_commit_its_run_names",
+    "tests/swarm/test_lab_green_gate_check.py::test_the_green_gate_check_fails_once_the_green_end_is_unread_or_its_place_is_shared_or_goes_last"
+  ]
+}
