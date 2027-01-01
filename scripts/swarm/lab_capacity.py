@@ -15,7 +15,7 @@ CLASS = "pull_request"
 FRESH_MS = 600_000
 BEHIND = "the lab is {minutes} minutes behind on hotfix, merge group or dev grading"
 TIMEOUT_S = 3
-DEV = "dev"
+LAB = "lab"
 PUBLISHED_MS = 300_000
 PATH = dict.fromkeys(("plan", "phase", "slice", "task"), "")
 NO_WAIT = -1.0
@@ -87,14 +87,14 @@ def _opened(request: Request, timeout: float) -> Any:
 
 
 def _published(image: str) -> str:
-    """The registry's digest of the tag ``image`` names, or of dev when it is pinned by digest alone, and the digest
+    """The registry's digest of the tag ``image`` names, or of lab when it is pinned by digest alone, and the digest
     ``image`` runs when both hold the same images; empty when the registry does not answer."""
     name, _, running = image.partition("@")
     folder, slash, last = name.rpartition("/")
     base, _, tag = last.partition(":")
     repository = f"{folder}{slash}{base}"
     try:
-        digest = image_tag.resolve(repository, tag or DEV, _opened)
+        digest = image_tag.resolve(repository, tag or LAB, _opened)
         if digest == running:
             return digest
         same = image_tag.images(repository, digest, _opened) == image_tag.images(repository, running, _opened)

@@ -726,17 +726,17 @@ at most ten minutes old.
 ### A lab that runs an old build
 
 When the document names the scheduler's `image`, `capture` also stores a `build` in the lab block: `running`, the
-image; `published`, the digest the registry gives the tag that image names, or `dev` when the image is pinned by
+image; `published`, the digest the registry gives the tag that image names, or `lab` when the image is pinned by
 digest alone, or the running digest when both hold the same images, since the `lab` tag carries notes of its own that
 change its digest; `read_at`, when the registry was asked, at most once in five minutes; and `since`, when the running
 build was first seen to be no longer the published one, `0` while they are level. A lab that rolls to another build
 starts `since` anew. A registry that does not answer keeps the last digest, and a reading without an `image` keeps
 the last `build`.
 
-The swarm status holds one `lab build behind` finding while `since` is more than 190 minutes ago and the lab reading
-is at most ten minutes old. The limit is the three hour step of the `lab` tags and a margin of ten minutes: 19 steps
-on time between 29 December 2026 and 1 January 2027 took 180 to 181 minutes, and the new build ran within about four
-minutes of its tag. The shortest missed step took 241 minutes. It clears by itself once the lab runs the published
+The swarm status holds one `lab build behind` finding while `since` is more than one hour ago and the lab reading
+is at most ten minutes old. The lab follows its own published `lab` tag, which advances only to a build with green
+short checks; development moving ahead while that tag stays level causes no finding. Once the lab tag moves, a
+scheduler that remains on the old build is found after an hour. It clears by itself once the lab runs the published
 build. A rise reaches the master seat's inbox like every other health finding and goes to no alert topic. Read the
 scheduler's Argo CD Application when it stands: a sync that hangs keeps the old image.
 
