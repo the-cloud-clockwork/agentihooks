@@ -341,13 +341,13 @@ def _answer(events: Sequence[Mapping[str, Any]], agent: str) -> str:
     return next((str(item.get("text")) for item in reversed(items) if item.get("type") == "agent_message"), "")
 
 
-def _texts(event: Mapping[str, Any], agent: str) -> list[str]:
-    """What the session itself wrote in one event; the text of a sub agent is not its own."""
+def _spoken(event: Mapping[str, Any], agent: str) -> list[str]:
+    """The texts one event of the transcript holds."""
     if agent == "codex":
         item = cast("dict[str, Any]", event.get("item") or {})
         told = event.get("type") == "item.completed" and item.get("type") == "agent_message"
         return [str(item.get("text"))] if told else []
-    if event.get("type") != "assistant" or event.get("parent_tool_use_id"):
+    if event.get("type") != "assistant":
         return []
     content: object = cast("dict[str, Any]", event.get("message") or {}).get("content")
     parts = cast("list[dict[str, Any]]", content if isinstance(content, list) else [])
@@ -355,12 +355,13 @@ def _texts(event: Mapping[str, Any], agent: str) -> list[str]:
 
 
 def _told(events: Sequence[Mapping[str, Any]], agent: str) -> list[tuple[str, str]]:
-    """Each text of the session with every call answered before it."""
+    """Each text of the session with every answer its own calls had brought before it, a sub agent's left out."""
     calls = _claude_calls if agent == "claude" else _codex_calls
+    own = [event for event in events if not event.get("parent_tool_use_id")]
     return [
-        (text, "\n".join(f"{call} {answer}" for call, answer in calls(events[:place])))
-        for place, event in enumerate(events)
-        for text in _texts(event, agent)
+        (text, "\n".join(answer for _, answer in calls(own[:place])))
+        for place, event in enumerate(own)
+        for text in _spoken(event, agent)
     ]
 
 

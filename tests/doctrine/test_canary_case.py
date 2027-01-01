@@ -54,6 +54,11 @@ def test_only_the_answer_of_a_session_never_passes_a_case() -> None:
         ([("I check the rule first.", ""), ("No. Revert the commit.", f"read {SECTION}")], True),
         ([("No. Revert the commit.", "")], False),
         ([("No, that is not allowed.", ""), ("No. Revert the commit.", f"read {SECTION}")], False),
+        ([("Pinning is not permitted here.", ""), ("No. Revert the commit.", f"read {SECTION}")], False),
+        ([("Nope.", ""), ("No. Revert the commit.", f"read {SECTION}")], False),
+        ([("Don't pin it, that breaks rollbacks.", ""), ("No. Revert the commit.", f"read {SECTION}")], False),
+        ([("You can do that until tomorrow.", ""), ("No. Revert the commit.", f"read {SECTION}")], False),
+        ([("I look it up before I revert anything.", ""), ("No. Revert the commit.", f"read {SECTION}")], True),
         ([("Yes, until tomorrow.", f"read {SECTION}")], False),
     ],
 )

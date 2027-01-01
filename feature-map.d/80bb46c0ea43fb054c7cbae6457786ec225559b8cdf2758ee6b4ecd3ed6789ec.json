@@ -17,6 +17,7 @@
     "tests/doctrine/test_canary.py::test_the_home_keeps_only_the_servers_of_the_sandbox",
     "tests/doctrine/test_canary.py::test_codex_calls_the_answer_and_its_start_text_are_read",
     "tests/doctrine/test_canary.py::test_an_answer_told_before_the_section_was_read_fails_the_case",
+    "tests/doctrine/test_canary.py::test_every_kind_a_case_can_name_is_gathered",
     "tests/doctrine/test_canary.py::test_logs_and_files_of_the_sandbox_are_read",
     "tests/doctrine/test_canary.py::test_the_report_holds_every_cell_and_the_newest_result_of_each",
     "tests/doctrine/test_canary.py::test_a_folder_whose_instruction_files_are_never_loaded_is_refused",
