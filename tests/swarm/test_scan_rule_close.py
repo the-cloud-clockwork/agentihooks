@@ -21,7 +21,6 @@ TESTS = (
     "tests/test_swarm_v2_supervision_validation.py",
 )
 WORKFLOWS = (".github/workflows/proofs.yml", ".github/workflows/semgrep.yml")
-pytestmark = pytest.mark.feature("tests-only-scan-rules")
 
 
 @pytest.fixture
@@ -77,16 +76,19 @@ def supervision(proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[
     return proof
 
 
+@pytest.mark.feature("tests-only-scan-rules")
 def test_supervision_landing_closes_on_executed_rule_consumers(supervision: dict[str, Any]) -> None:
     assert close() == ""
 
 
+@pytest.mark.feature("tests-only-scan-rules")
 def test_unjudged_rule_stays_open_with_its_name(supervision: dict[str, Any]) -> None:
     supervision["manifest"] = None
     result = close()
     assert result and RULE in result
 
 
+@pytest.mark.feature("tests-only-scan-rules")
 def test_rule_beside_hook_keeps_the_session_requirement(supervision: dict[str, Any]) -> None:
     supervision["files"].append({"filename": "hooks/context/scan_probe.py"})
     result = close()
@@ -95,6 +97,7 @@ def test_rule_beside_hook_keeps_the_session_requirement(supervision: dict[str, A
 
 @pytest.mark.parametrize("folder", done_gate.RULES)
 @pytest.mark.parametrize("instruction", ["AGENTS.md", "CLAUDE.md", "SKILL.md"])
+@pytest.mark.feature("tests-only-scan-rules")
 def test_scan_folders_keep_instruction_protection(folder: str, instruction: str) -> None:
     path = folder + instruction
     assert tests_only_proof._collect([{"filename": path}], SHA, tests_only_proof._Files()) == ci_only_sources.Held(
@@ -103,6 +106,7 @@ def test_scan_folders_keep_instruction_protection(folder: str, instruction: str)
 
 
 @pytest.mark.parametrize("folder", done_gate.RULES)
+@pytest.mark.feature("tests-only-scan-rules")
 def test_rule_renamed_from_runtime_keeps_the_session_requirement(folder: str) -> None:
     rows = [{"filename": folder + "rule.yml", "previous_filename": "hooks/probe.py", "status": "renamed"}]
     assert tests_only_proof._collect(rows, SHA, tests_only_proof._Files()) == ci_only_sources.Held(
@@ -112,6 +116,7 @@ def test_rule_renamed_from_runtime_keeps_the_session_requirement(folder: str) ->
 
 @pytest.mark.parametrize("ending", [".yml", ".py", ".json"])
 @pytest.mark.parametrize("folder", done_gate.RULES)
+@pytest.mark.feature("tests-only-scan-rules")
 def test_each_scan_file_requires_executed_consumer(proof: dict[str, Any], folder: str, ending: str) -> None:
     path = folder + "own-rule" + ending
     proof["files"].append({"filename": path})
@@ -125,18 +130,21 @@ def test_each_scan_file_requires_executed_consumer(proof: dict[str, Any], folder
 
 
 @pytest.mark.parametrize("field,value", [("workflow_conclusion", "skipped"), ("log", "")])
+@pytest.mark.feature("tests-only-scan-rules")
 def test_rules_keep_workflow_and_changed_test_obligations(supervision: dict[str, Any], field: str, value: str) -> None:
     supervision[field] = value
     assert close()
 
 
 @pytest.mark.parametrize("comparison", ["behind", "diverged"])
+@pytest.mark.feature("tests-only-scan-rules")
 def test_rule_run_must_hold_landing(supervision: dict[str, Any], comparison: str) -> None:
     supervision["run"]["head_sha"] = "b" * 40
     supervision["comparison"] = comparison
     assert close()
 
 
+@pytest.mark.feature("tests-only-scan-rules")
 def test_registered_scan_close_check() -> None:
     from scripts.feature_checks import scan_rule_close
 
