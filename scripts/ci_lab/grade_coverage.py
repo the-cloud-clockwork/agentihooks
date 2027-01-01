@@ -42,8 +42,6 @@ def text(slots: Iterable[Slot]) -> str:
 
 
 def reports(objects: Objects, state: State) -> list[dict[str, str]]:
-    if state.superseded:
-        return []
     prefix = f"{grade_prefix(state.run)}units/"
     records = set(objects.keys(prefix))
     result: list[dict[str, str]] = []
