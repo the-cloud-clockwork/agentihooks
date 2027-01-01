@@ -14,6 +14,7 @@ delivery:
 lab:
   authoritative: [lint, type-gate, test-count]
   gate_required: true
+  whole_grade_required: true
   left_to_gate_run:
     select: The gate run selects its test scope and establishes its trusted inputs.
     split: The gate run plans its complete unit test shards.
