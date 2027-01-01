@@ -55,7 +55,8 @@ def tcp_clients(sockets: set[str], pid: int, proc: Path, serves: bool = True) ->
     accounted: set[str] = set()
     connected: set[str] = set()
     listened: set[str] = set()
-    listens = False
+    served: set[str] = set()
+    waiting: set[str] = set()
     for family in ("tcp", "tcp6"):
         for line in (proc / str(pid) / "net" / family).read_text().splitlines()[1:]:
             fields = line.split()
@@ -66,13 +67,12 @@ def tcp_clients(sockets: set[str], pid: int, proc: Path, serves: bool = True) ->
                 listened.add(port)
             if fields[9] in sockets:
                 accounted.add(fields[9])
-                if fields[3] == "0A":
-                    listens = True
-                else:
-                    connected.add(port)
-    if connected if serves else connected & listened:
+                (served if fields[3] == "0A" else connected).add(port)
+            elif fields[9] == "0" and fields[3] == "01":
+                waiting.add(port)
+    if connected | (waiting & served) if serves else connected & listened:
         return True
-    if listens and not serves:
+    if served and not serves:
         return None
     return False if accounted == sockets else None
 
