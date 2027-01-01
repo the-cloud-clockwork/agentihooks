@@ -392,6 +392,15 @@ def test_a_brain_lock_change_builds_the_lab_image() -> None:
     assert "scripts/packaging/brain.lock" in _workflow()[True]["push"]["paths"]
 
 
+@pytest.mark.feature("lab-env-carries-brain-package")
+def test_the_brain_cache_is_built_by_the_uv_the_worker_runs() -> None:
+    install = next(
+        line.strip() for line in DOCKERFILE.read_text().splitlines() if "--cache-dir /opt/ci-lab/brain-cache" in line
+    )
+    assert install.startswith("/opt/agentihooks-venv/bin/uv pip install ")
+    assert "--reinstall-package agentibrain" in install
+
+
 def test_a_dev_push_builds_on_its_own_group_and_every_other_run_queues_on_a_shared_lane() -> None:
     workflow = _workflow()
     dev = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"

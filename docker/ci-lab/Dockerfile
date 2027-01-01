@@ -25,7 +25,7 @@ RUN --mount=type=bind,source=.,target=/mnt/agentihooks \
     /home/runner/.local/bin/uv pip install --no-cache --python /opt/agentihooks-venv/bin/python \
       --find-links /opt/wheelhouse --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt \
       "agentihooks[dev,all] @ file://$(ls /tmp/agentihooks-wheel/agentihooks-*.whl)"; \
-    /home/runner/.local/bin/uv pip install --cache-dir /opt/ci-lab/brain-cache --python /opt/agentihooks-venv/bin/python --reinstall-package agentibrain --no-deps --require-hashes -r scripts/packaging/brain.lock; \
+    /opt/agentihooks-venv/bin/uv pip install --cache-dir /opt/ci-lab/brain-cache --python /opt/agentihooks-venv/bin/python --reinstall-package agentibrain --no-deps --require-hashes -r scripts/packaging/brain.lock; \
     bash scripts/ci_lab/brain_image.sh; \
     /opt/agentihooks-venv/bin/python -m compileall -q -j 0 /opt/agentihooks-venv/lib; \
     cat .github/test-requirements.lock .github/test-excludes.txt | sha256sum | cut -d ' ' -f 1 > /opt/agentihooks-venv/lockfile.sha256; \
