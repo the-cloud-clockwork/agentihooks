@@ -536,8 +536,26 @@ def _summary(text: str) -> str:
     return line if len(line) <= SUMMARY else (line[:SUMMARY].rsplit(" ", 1)[0].rstrip(" ,;:") + "…")
 
 
+def _start_index_rows(rows: Sequence[tuple[str, str]]) -> list[str]:
+    groups: dict[str, list[tuple[str, str]]] = {}
+    for doc_id, description in rows:
+        stem, separator, number = doc_id.partition("#")
+        numbered = separator and re.fullmatch(r"(?:preamble|\d+(?:\.\d+)*)", number)
+        groups.setdefault(stem + "#" if numbered else doc_id, []).append((doc_id, description))
+    lines = []
+    for group, members in groups.items():
+        if group.endswith("#"):
+            lines.append(f"- {group}")
+            lines.extend(
+                f"  - {doc_id.partition('#')[2]} — {description or doc_id.partition('#')[2]}"
+                for doc_id, description in members
+            )
+        else:
+            lines.extend(f"- {doc_id} — {_summary(description) or doc_id}" for doc_id, description in members)
+    return lines
+
+
 def index_text(rows: Sequence[tuple[str, str]], home: Path, commands: bool = False) -> str:
-    """The on demand index: how to read a doc, then one line per doc id with its description."""
     lines = [
         "# Doctrine on demand",
         "",
@@ -547,11 +565,13 @@ def index_text(rows: Sequence[tuple[str, str]], home: Path, commands: bool = Fal
         READ_FIRST,
         "",
     ]
+    if not commands:
+        if any("#" in doc_id for doc_id, _ in rows):
+            lines.extend(["Numbered rows use <document>#<section>.", ""])
+        return "\n".join([*lines, *_start_index_rows(rows)])
     for doc_id, description in rows:
-        label = description if commands else _summary(description)
-        line = f"- {doc_id} — {label or doc_id}"
-        if commands:
-            line += f" — read: agentihooks doctrine read {shlex.quote(doc_id)} --home {shlex.quote(str(home))}"
+        line = f"- {doc_id} — {description or doc_id}"
+        line += f" — read: agentihooks doctrine read {shlex.quote(doc_id)} --home {shlex.quote(str(home))}"
         lines.append(line)
     return "\n".join(lines)
 

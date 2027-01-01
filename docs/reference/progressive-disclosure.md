@@ -101,6 +101,18 @@ The index states the read command and home once at the top. Each row gives the I
 the front matter or first heading. The persona lists slash commands separately when they are Claude-only:
 Codex skips aliases without front matter and those that share a skill name.
 
+In the mapping start index a numbered manifesto names its document once, followed
+by its section numbers and full titles. Combine the document and section with `#`
+to read it, for example `DELIVERY-REQUIREMENTS-MANIFESTO#3`. The detailed
+`agentihooks doctrine index` output keeps each full id and read command. Stored
+ids, aliases and source text remain unchanged.
+
+A profile's `manifestos.exclude` list keeps those documents out of its whole text
+fallback. A disclosed home still keeps them on demand when its role receives
+them, including their compiled role policies. Explicit includes and manifesto
+role restrictions continue to apply. Exclusion does not remove a document from
+the source record of that disclosed home.
+
 The renderer copies each listed skill, named in `skills` or shipped by an overlay, whole into `skills/<name>/`, with its
 scripts, inner links and execute bits, and copies the remaining skill folders to `doctrine/skills/`. The home's stamp holds a digest of each
 folder: a changed, missing or extra file makes the next launch render the home anew. A `__pycache__` folder does not
