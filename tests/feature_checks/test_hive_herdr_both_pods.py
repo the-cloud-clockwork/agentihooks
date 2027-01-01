@@ -19,7 +19,7 @@ from scripts.swarm_v2.herdr.hive_agents import identity
 def watching(monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, dict[str, Any]]:
     proof = importlib.import_module("scripts.feature_checks.registered.hive_herdr_both_pods")
     hive = names.fresh(set())
-    slug = naming.swarm_name("herdr proof")
+    slug = naming.swarm_name("a1b2c3")
     agents = [
         AgentRecord(
             name=naming.build("engineer", "a1b2c3", number + 1),
