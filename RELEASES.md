@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1603 · 2027-01-01
+
+### 2027-01-01 · 45b3619f15fa · direct commit · @agentihooks hive
+
+**test: a fresh session check ends an ownerless server whose client report is newer than the snapshot (t-sweep-newer-client-report, Refs #17978)**
+
+This change refines the test that checks how a fresh session handles an ownerless server when the client's reported state is newer than the stored snapshot. Previously the test may not have fully captured this specific timing scenario; now it explicitly verifies that in such a case, the session correctly ends the server rather than leaving it running. This prevents stale or orphaned servers from persisting when client data supersedes snapshot data, improving reliability of session cleanup logic and reducing edge-case bugs tied to ownerless server handling during sweeps.
+
+### 2027-01-01 · d6eabfc4ac61 · direct commit · @agentihooks hive
+
+**test: a fresh session check ends an ownerless server whose client report is newer than the snapshot (t-sweep-newer-client-report, Refs #17978)**
+
+This change adds a test confirming that a fresh session check will correctly shut down an ownerless server when its client report timestamp is newer than the stored snapshot. This matters because it guards against stale or orphaned servers lingering due to mismatched timing between client reports and snapshots, ensuring cleanup logic behaves correctly even in edge cases around data freshness. Having this test in place protects against regressions in the sweep logic as the codebase evolves.
+
 ## v2.17.1602 · 2027-01-01
 
 ### 2027-01-01 · 714b1f3cd261 · direct commit · @agentihooks hive
