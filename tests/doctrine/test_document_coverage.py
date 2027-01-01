@@ -85,9 +85,12 @@ def test_a_bundle_that_describes_no_packaged_ci_section_has_eleven_notes_and_no_
 
 
 @pytest.mark.feature("doctrine-document-coverage")
-@pytest.mark.parametrize("entry", ["ci.2: {}", "ci.2: {document: ci}"])
+@pytest.mark.parametrize(
+    "entry",
+    ["sections:\n  ci.2: {}\n", "sections:\n  ci.2: {document: ci}\n", "rules:\n  ci.2: {digest: Fix in code.}\n"],
+)
 def test_a_bundle_that_describes_one_packaged_ci_section_is_asked_for_every_other(tmp_path: Path, entry: str) -> None:
-    layers = _own_bundle(tmp_path, f"sections:\n  {entry}\n")
+    layers = _own_bundle(tmp_path, entry)
     assert _ci_coverage(layers) == [(key, False) for key in CI_SECTIONS if key != "ci.2"]
 
 

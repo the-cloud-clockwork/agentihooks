@@ -37,5 +37,5 @@ def _checked(folder: Path, section: str) -> tuple[int, list[str], int]:
 def read() -> bool:
     with TemporaryDirectory() as folder:
         code, faults, notes = _checked(Path(folder), CLEAN)
-        stale, named, _ = _checked(Path(folder), STALE)
-        return (code, faults) == (0, []) and notes > 0 and stale == 1 and STALE in named
+        stale_code, stale_faults, _ = _checked(Path(folder), STALE)
+        return (code, faults) == (0, []) and notes > 0 and stale_code == 1 and STALE in stale_faults

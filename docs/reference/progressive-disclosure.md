@@ -273,7 +273,7 @@ over its budget is printed as a note and leaves the exit code alone:
 
 A section on demand over 8,000 characters and a skill that repeats 240 characters of the persona are printed as a
 `NOTE` and do not fail the check. So is each undescribed section of a manifesto the package ships while no bundle or
-profile describes any of its sections, and each one of the Development Manifesto and the Delivery Requirements in every
+profile declares it or describes any of its sections, and each one of the Development Manifesto and the Delivery Requirements in every
 case: a bundle of your own need not describe them.
 
 The check reads this session's home, or another one:
