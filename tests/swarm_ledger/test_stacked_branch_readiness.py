@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import stacked_start_repository
 from scripts.hive import registry
 from scripts.swarm import dependency_branches, engine_migration, github_reads, readiness, stack, store
 from scripts.swarm_ledger import ledger_tasks, task_dependencies
@@ -397,6 +398,18 @@ def test_an_unreadable_registry_keeps_the_swarms_repository(fleet: Fleet, monkey
     monkeypatch.setattr(registry, "hives", unreadable)
     work, dependency = undeclared(fleet, {"territory": ["bundle doctrine.yaml"]})
     assert claimable("shared", work, dependency, fleet.slug)
+
+
+@pytest.mark.feature("swarm-stacked-start-same-repository")
+def test_the_fresh_check_fails_when_every_task_is_judged_by_the_swarms_repository(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def swarms_own(task: dict[str, Any], home: str) -> tuple[str, ...]:
+        return (home,)
+
+    assert stacked_start_repository.same_repository_only() is True
+    monkeypatch.setattr(dependency_branches, "own_origins", swarms_own)
+    assert stacked_start_repository.same_repository_only() is False
 
 
 @pytest.mark.feature("swarm-stacked-claim-real-branch")
