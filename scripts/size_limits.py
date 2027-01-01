@@ -59,7 +59,7 @@ def files(tree: Path, names: Collection[str] | None = None) -> list[Path]:
 def functions(source: str) -> dict[int, tuple[str, int]]:
     found, seen = {}, {}
 
-    def walk(node, prefix):
+    def walk(node: ast.AST, prefix: str) -> None:
         for child in ast.iter_child_nodes(node):
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 name = f"{prefix}{child.name}"
@@ -69,7 +69,7 @@ def functions(source: str) -> dict[int, tuple[str, int]]:
                 if not isinstance(child, ast.ClassDef):
                     found[child.lineno] = (name, child.end_lineno - child.lineno + 1)
                 walk(child, f"{name}.")
-            else:
+            elif not isinstance(child, ast.expr):
                 walk(child, prefix)
 
     walk(ast.parse(source), "")
