@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import pytest
+
 from hooks import config
 from scripts import codex_refresh
 from tests.codex_fakes import BAO_TOKEN, BAO_URL, NOW, FakeBao, access_token
@@ -112,6 +114,8 @@ def _two_machines(tmp_path: Path, second_authority: bool) -> tuple[list[str], li
     return store.attempts, store.results, store.bao
 
 
+@pytest.mark.feature("codex-single-renewal-authority")
+
 def test_two_authority_machines_reuse_one_key_and_keep_the_successful_rotation(tmp_path: Path) -> None:
     attempts, results, bao = _two_machines(tmp_path, True)
     assert attempts == [PAIR["AH_CX_REFRESH_example"]] * 2
@@ -122,6 +126,8 @@ def test_two_authority_machines_reuse_one_key_and_keep_the_successful_rotation(t
     assert bao.data["AH_CX_TOKEN_example"] == FRESH["access_token"]
     assert bao.data["AH_CX_REFRESH_example"] == FRESH["refresh_token"]
 
+
+@pytest.mark.feature("codex-single-renewal-authority")
 
 def test_a_disabled_second_authority_makes_no_store_or_grant_request(tmp_path: Path) -> None:
     attempts, results, bao = _two_machines(tmp_path, False)
