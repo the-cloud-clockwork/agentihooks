@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
@@ -24,7 +24,8 @@ if TYPE_CHECKING:
     from scripts.ci_lab.scheduler import Scheduler
     from scripts.inbox.record_store import Commands
 
-__all__ = ["again", "field", "hold", "hold_green", "keeps", "named", "waits", "waits_behind"]
+__all__ = ["again", "field", "gave", "hold", "hold_green", "keeps", "named", "waits", "waits_behind"]
+GAVE = f"{PREFIX}dev-gave"
 
 
 def field(repo: str) -> str:
@@ -147,10 +148,20 @@ def waits(engine: Scheduler, origins: Mapping[str, Mapping[str, Any]], request: 
 def keeps(engine: Scheduler, state: State) -> bool:
     """Keep a dev grade as it is when another head takes the dev place, and say so: the grade of a head a gate run
     named, not replaced, whose required check has ended while a unit of it is still open. Its jobs take the lag of
-    the dev push class, so they lease behind every other job of that class."""
+    the dev push class, so they lease behind every other job of that class, and its start is remembered for `gave`."""
     whole = state.tier == Priority.PROMOTION and state.lane == "dev" and not state.ref and not state.superseded
     unended = any(slot.job and not slot.outcome for slot in state.units.values())
     kept = whole and unended and named(engine.client, state.repo, state.head) and _decided(state)
     if kept:
         engine.queue.demote(state.head, int(Priority.PROMOTION))
+        engine.client.hset(GAVE, state.run, str(state.started_ms))
     return kept
+
+
+def gave(client: Commands, live: Collection[str], before_ms: int) -> list[str]:
+    """Return the live dev grades that gave the dev place away and started at before_ms or earlier, and forget the
+    ones no longer live, so a pass reads no grade document to find them."""
+    held = client.hgetall(GAVE)
+    for run in sorted(held.keys() - set(live)):
+        client.hdel(GAVE, run)
+    return sorted(run for run, started in held.items() if run in live and int(started) <= before_ms)

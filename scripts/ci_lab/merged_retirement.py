@@ -228,21 +228,14 @@ def _ended(engine: Scheduler, state: State, dropped: set[str]) -> None:
 
 def _beside(ports: Ports, now_ms: int) -> list[str]:
     """End the pending units of every live dev grade that gave the dev place away once it is `LANE_HELD_MS` old."""
-    from scripts.ci_lab import scheduler as s
-
     engine = ports.engine
+    origins = ports.origins()
     actions: list[str] = []
-    for run, origin in sorted(ports.origins().items()):
-        if origin["tier"] != Priority.PROMOTION or origin["ref"]:
-            continue
-        if engine.client.get(f"{s.LANES}{origin['repo']}|{s.DEV}|{int(Priority.PROMOTION)}") == run:
-            continue
-        waiting = engine.queue.members(origin["head"], "pending")
+    for run in named_heads.gave(engine.client, origins, now_ms - LANE_HELD_MS):
+        waiting = engine.queue.members(origins[run]["head"], "pending")
         state = engine.grade(run) if waiting else None
-        if state is None or state.lane != s.DEV or state.superseded or now_ms - state.started_ms < LANE_HELD_MS:
-            continue
-        dropped = _dropped(ports, run, state.head, set(waiting))
-        if not dropped:
+        dropped = set[str]() if state is None else _dropped(ports, run, state.head, set(waiting))
+        if state is None or not dropped:
             continue
         _ended(engine, state, dropped)
         aged = f"live for {LANE_HELD_MS // 60_000} minutes"
