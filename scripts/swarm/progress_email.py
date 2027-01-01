@@ -232,6 +232,8 @@ def review_errors(review: Any, digest: str, now: float) -> list[str]:
     stamp = checked.get("at")
     if not isinstance(stamp, (int, float)) or not 0 <= now - stamp <= 900:
         errors.append("the review is missing a fresh time")
+    if checked.get("writing_session") and not checked.get("reading_session"):
+        errors.append("the reading session is unproven")
     same_session = bool(checked.get("writing_session")) and checked.get("writing_session") == checked.get(
         "reading_session"
     )
