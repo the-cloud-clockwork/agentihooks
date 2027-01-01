@@ -1,0 +1,15 @@
+{
+  "id": "hub-loops-give-way-to-a-claim",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-services-restart-makes-no-start-late",
+  "behaviour": "While a hub answers a claim itself, its loops wait at their lease check and its copy of the ledgers waits before each swarm, at most four seconds a check, so the one fresh hub of a roll answers a claim while its loops start. A hub that hands its claims to another hub holds no loop back.",
+  "seam": "scripts.hub.runner.HubRunner._hold, scripts.hub.slots.serve and scripts.hub.admission.Admission.copy",
+  "tests": [
+    "tests/hub/test_claims_first.py::test_a_loop_starts_no_round_while_its_hub_answers_a_claim_and_starts_once_it_answered",
+    "tests/hub/test_claims_first.py::test_a_loop_already_at_work_gives_way_at_its_next_lease_check",
+    "tests/hub/test_claims_first.py::test_a_claim_that_never_ends_holds_a_lease_check_only_for_a_bounded_time",
+    "tests/hub/test_claims_first.py::test_a_request_that_is_no_claim_holds_no_loop",
+    "tests/hub/test_claims_first.py::test_a_claim_that_fails_lets_the_loops_go_on",
+    "tests/hub/test_claims_first.py::test_the_copy_of_every_ledger_gives_way_before_each_swarm"
+  ]
+}
