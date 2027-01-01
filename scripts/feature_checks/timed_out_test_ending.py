@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -39,11 +40,24 @@ def ended(root: Path = ROOT) -> bool:
     return (done.returncode, done.stdout, reports) == (RED, f"{HELD}\n", told)
 
 
+def _hookimpl(**_: bool) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    def kept(hook: Callable[..., Any]) -> Callable[..., Any]:
+        return hook
+
+    return kept
+
+
+def _timeout_timer(*_: object) -> None:
+    os._exit(RED)
+
+
 def _stand_ins() -> dict[str, Any]:
-    pytest = MagicMock()
-    pytest.hookimpl = lambda **_: lambda hook: hook
-    timeout = SimpleNamespace(timeout_timer=lambda *_: os._exit(RED))
-    return {"pytest": pytest, "_pytest": MagicMock(), "_pytest.faulthandler": MagicMock(), "pytest_timeout": timeout}
+    return {
+        "pytest": MagicMock(hookimpl=_hookimpl),
+        "_pytest": MagicMock(),
+        "_pytest.faulthandler": MagicMock(),
+        "pytest_timeout": SimpleNamespace(timeout_timer=_timeout_timer),
+    }
 
 
 def worker() -> None:
