@@ -1,5 +1,4 @@
-from collections.abc import Generator
-from contextlib import contextmanager
+import sqlite3
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
@@ -43,27 +42,25 @@ def _document(departed: int) -> dict[str, Any]:
 def holds() -> bool:
     """A gate read answers as the whole crew does and does no more work with many departed members than with few."""
     from scripts.swarm_ledger import composition, ledger_gate, storage
-    from scripts.swarm_ledger.repository import sqlite
 
     composition.wire()
-    opened = cast(Any, sqlite).read_only
+    opened = sqlite3.connect
     counted = [0]
 
     def step() -> int:
         counted[0] += 1
         return 0
 
-    @contextmanager
-    def watched(directory: object) -> Generator[Any]:
-        with opened(directory) as connection:
-            connection.set_progress_handler(step, 100)
-            yield connection
+    def watched(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        connection = opened(*args, **kwargs)
+        connection.set_progress_handler(step, 100)
+        return connection
 
     work: list[int] = []
     with (
         TemporaryDirectory(prefix="agentihooks-gate-crew-") as folder,
         patch.object(storage, "shared", return_value=None),
-        patch.object(sqlite, "read_only", watched),
+        patch.object(sqlite3, "connect", watched),
     ):
         repository = cast(Any, storage.build(Path(folder) / storage.DATABASE))
         for departed in (400, DEPARTED):
