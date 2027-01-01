@@ -16,8 +16,8 @@ CHECK = "drain-order-by-hook"
 @pytest.mark.feature("drain-order-by-hook")
 def test_the_check_is_registered_and_passes_on_this_code() -> None:
     assert fresh_proof.CHECKS[CHECK] is drain_order_hook.followed
-    assert drain_order_hook.told_by_the_hook() == [True, False, False]
-    assert drain_order_hook.ordered_again() == [(1, 0), (1, 0), (2, 1), (2, 1)]
+    told, repeated = drain_order_hook.told_by_the_hook(), drain_order_hook.ordered_again()
+    assert (told, repeated) == ([True, False, False], [(1, 0), (1, 0), (2, 1), (2, 1)])
     assert drain_order_hook.followed() is True
 
 
