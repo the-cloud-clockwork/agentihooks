@@ -13,7 +13,7 @@ from urllib.error import URLError
 from urllib.request import Request
 
 ALLOWED_S = 2.7
-TASK = {"id": "probe", "title": "Repair the count", "ledger_intent": {"phases": []}}
+TASK: dict[str, Any] = {"id": "probe", "title": "Repair the count", "ledger_intent": {"phases": []}}
 LANE = {"model": "auto", "effort": "auto"}
 
 

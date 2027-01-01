@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from queue import Empty, SimpleQueue
 from threading import Thread
-from typing import Protocol
+from typing import Any, Protocol
 
 from hooks.classifier import decision_log, down_cache
 from hooks.classifier.api import DecisionsApiBackend
@@ -29,7 +29,7 @@ class Backend(Protocol):
     def decide(self, request: DecisionRequest) -> DecisionResult: ...
 
 
-def api_backends(request: DecisionRequest, settings: Settings, limit_s: float | None = None) -> list:
+def api_backends(request: DecisionRequest, settings: Settings, limit_s: float | None = None) -> list[Backend]:
     needed = request.estimated_tokens()
     timeout_s = budget(settings, needed)
     if limit_s is not None:
@@ -78,7 +78,7 @@ def _decide_by(backend: Backend, request: DecisionRequest, deadline: float) -> D
 def _ask_api(
     request: DecisionRequest,
     settings: Settings,
-    failures: list,
+    failures: list[dict[str, str]],
     mark: str | None,
     limit_s: float | None,
 ) -> DecisionResult | None:
@@ -104,19 +104,22 @@ def _ask_api(
     return None
 
 
-def _rule_reason(settings: Settings, mark: str | None, failures: list) -> str:
+def _rule_reason(settings: Settings, mark: str | None, failures: list[dict[str, str]]) -> str:
     if not api_configured(settings):
         return "the gateway has no address or key"
     if not failures and mark is None:
         return "the question is too long for every model"
-    causes = {
-        down_cache.API_DOWN: "the gateway is marked down",
-        down_cache.START_LATE: "a start question ran out of time moments ago",
-    }
-    return f"{causes.get(mark, 'no answer of the gateway')}: {', '.join(failure['reason'] for failure in failures)}"
+    cause = "no answer of the gateway"
+    if mark == down_cache.API_DOWN:
+        cause = "the gateway is marked down"
+    elif mark == down_cache.START_LATE:
+        cause = "a start question ran out of time moments ago"
+    return f"{cause}: {', '.join(failure['reason'] for failure in failures)}"
 
 
-def _ask_fallbacks(request: DecisionRequest, fallbacks: Sequence[Backend], failures: list) -> DecisionResult | None:
+def _ask_fallbacks(
+    request: DecisionRequest, fallbacks: Sequence[Backend], failures: list[dict[str, str]]
+) -> DecisionResult | None:
     for backend in fallbacks:
         try:
             return backend.decide(request)
@@ -127,7 +130,7 @@ def _ask_fallbacks(request: DecisionRequest, fallbacks: Sequence[Backend], failu
 
 def decide(
     state: object,
-    questions: dict,
+    questions: dict[str, Any],
     *,
     purpose: str,
     harness: str | None = None,
@@ -141,7 +144,7 @@ def decide(
     request = DecisionRequest(state, questions)
     settings = load()
     mark = _mark_in_force(settings, limit_s)
-    failures = []
+    failures: list[dict[str, str]] = []
     result = None
     used: dict[str, str] = {}
     started = time.monotonic()

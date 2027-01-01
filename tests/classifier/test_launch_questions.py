@@ -54,7 +54,7 @@ def hanging(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
 
     def hang(request: Any, timeout: float | None = None) -> None:
         asked.append(json.loads(request.data)["model"])
-        released.wait(5)
+        released.wait(10)
         raise TimeoutError
 
     monkeypatch.setattr(api, "urlopen", hang)

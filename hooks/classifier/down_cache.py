@@ -22,13 +22,13 @@ def is_down(ttl_s: float, name: str = API_DOWN) -> bool:
     return time.time() - marked < ttl_s
 
 
-def mark_down(failures: list | None = None, name: str = API_DOWN) -> None:
+def mark_down(failures: list[dict[str, str]] | None = None, name: str = API_DOWN) -> None:
     path = marker_path(name)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(failures or []))
 
 
-def failures(name: str = API_DOWN) -> list:
+def failures(name: str = API_DOWN) -> list[dict[str, str]]:
     try:
         return json.loads(marker_path(name).read_text())
     except (OSError, ValueError):

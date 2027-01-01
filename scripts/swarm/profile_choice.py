@@ -108,7 +108,7 @@ def needs_ci_push(task: dict) -> bool:
     return (task.get("contract") or {}).get("push") == "yes"
 
 
-def classify(slug: str, task: dict, environ: dict) -> ProfileDecision:
+def classify(slug: str, task: dict[str, Any], environ: dict[str, str]) -> ProfileDecision:
     params = {"id": task.get("id"), "title": task.get("title", "")}
     rule = f"{CLASSIFIED_LANE} lane default profile {DEFAULT_PROFILES[CLASSIFIED_LANE]}"
     decider = partial(decide, **GATEWAY_ALONE, rule=rule)

@@ -57,7 +57,7 @@ def state_digest(state: object) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()[:16]
 
 
-def failure_record(model: str, failure: Exception) -> dict:
+def failure_record(model: str, failure: Exception) -> dict[str, str]:
     record = {"model": model, "reason": str(failure)}
     key = os.environ.get("AGENTIHOOKS_CLASSIFIER_LITELLM_KEY", "")
     return {name: value.replace(key, "[redacted]") if key else value for name, value in record.items()}
@@ -68,7 +68,7 @@ def append(
     state: object,
     result: DecisionResult | None,
     latency_ms: int,
-    failures: list | None = None,
+    failures: list[dict[str, str]] | None = None,
     api_down_cached: bool = False,
     rule: dict[str, str] | None = None,
 ) -> None:
@@ -92,7 +92,7 @@ def append(
         handle.write(json.dumps(entry) + "\n")
 
 
-def read(purpose: str | None = None) -> list:
+def read(purpose: str | None = None) -> list[dict[str, Any]]:
     path = log_path()
     if not path.exists():
         return []
@@ -109,7 +109,7 @@ def _percentile(ordered: list, fraction: float) -> int | None:
 def _rule_starts(entries: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """The starts that took their rule without an answer, per question: how many, the latest and the reasons."""
     ruled = [entry for entry in entries if entry.get("rule")]
-    starts = {}
+    starts: dict[str, dict[str, Any]] = {}
     for purpose in dict.fromkeys(entry["purpose"] for entry in ruled):
         own = [entry for entry in ruled if entry["purpose"] == purpose]
         reasons = dict(Counter(entry["rule_reason"] for entry in own))
@@ -117,7 +117,7 @@ def _rule_starts(entries: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return starts
 
 
-def stats(purpose: str | None = None) -> dict:
+def stats(purpose: str | None = None) -> dict[str, Any]:
     entries = read(purpose)
     answered = [e for e in entries if e.get("source")]
     fallback = [e for e in answered if e.get("calibrated") is not True]
