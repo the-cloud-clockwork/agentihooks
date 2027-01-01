@@ -18,6 +18,7 @@ MUTATION_JOBS = frozenset({"mutation", "mutation-plan", "mutation-stats"})
 NOT_DUE = ("kind-due", "helm-kind")
 UNGRADED = "\nMutation is not graded here, only in a run of its own."
 RUNS = "actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"
+JOBS_PAGE = 30
 
 
 class API(Protocol):
@@ -213,9 +214,9 @@ class Reader:
         jobs: list[dict[str, Any]] = []
         page = 1
         while True:
-            listed = api.json(f"actions/runs/{run['id']}/jobs?filter=latest&per_page=100&page={page}")["jobs"]
+            listed = api.json(f"actions/runs/{run['id']}/jobs?filter=latest&per_page={JOBS_PAGE}&page={page}")["jobs"]
             jobs.extend(listed)
-            if len(listed) < 100:
+            if len(listed) < JOBS_PAGE:
                 break
             page += 1
         logical = [{**job, "name": "sonar"} if job["name"] == "sonar hand off" else job for job in _logical(jobs, run)]
