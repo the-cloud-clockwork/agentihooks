@@ -689,7 +689,7 @@ jobs:
     if: inputs.proof == 'landing'
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
-      pool: batch
+      pool: standard
       recipe: job
       command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": "", "leg": 2, "existing": false, "history": true, "browser": false, "landing": true}'
     secrets:
