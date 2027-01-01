@@ -1,10 +1,12 @@
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from io import StringIO
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import Mock, patch
 
+from scripts.codex_session import protocol
 from scripts.hive import launch_logs
-from scripts.inbox import codex, protocol
+from scripts.inbox import codex
 from scripts.inbox.receipts import DispatchError
 from scripts.storage.errors import StoreError, StoreSilent
 from scripts.swarm import naming
@@ -14,15 +16,18 @@ def lease_recovers() -> bool:
     recipient = naming.build("engineer", "abc123", 1)
     transport = Mock(spec=codex.Transport)
     binding = codex.Binding(Mock(spec=protocol.Connection), "thread", recipient, "probe", transport)
-    pump = codex.Pump(Mock(), binding)
+    pump = cast(Any, codex.Pump(Mock(), binding))
     held = [""]
+
+    def owner(_recipient: str) -> str:
+        return held[0]
 
     def own(_recipient: str, owner: str, **_options: object) -> None:
         held[0] = owner
 
     with (
         patch.object(pump.dispatcher, "renew", return_value=False),
-        patch.object(pump.dispatcher, "owner", side_effect=lambda recipient: held[0]),
+        patch.object(pump.dispatcher, "owner", side_effect=owner),
         patch.object(pump.dispatcher, "own", side_effect=own) as claim,
     ):
         try:
@@ -82,5 +87,8 @@ def launch_continues(failed_write: int) -> bool:
     )
 
 
-def check() -> bool:
+def outlives() -> bool:
     return lease_recovers() and launch_continues(0) and launch_continues(1)
+
+
+check = outlives
