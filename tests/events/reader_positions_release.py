@@ -54,6 +54,9 @@ def test_released_swarm_reopens_at_its_saved_reader_position(tmp_path: Path) -> 
             text=True,
             timeout=240,
         )
+    receipt = Path(os.environ.get("PROOF_REPORT_DIR", str(tmp_path))) / "reader-positions-release.txt"
+    receipt.parent.mkdir(parents=True, exist_ok=True)
+    receipt.write_text(result.stdout + result.stderr)
     print(result.stdout)
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"reader positions CI reopen passed: release={RELEASE}" in result.stdout
