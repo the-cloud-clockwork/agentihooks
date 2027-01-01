@@ -1,27 +1,15 @@
 import json
-import os
 import tempfile
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
 
-from scripts.feature_checks.pane_watch_finds_user_probe import executable
 from scripts.scheduler import pane_hosts
 from scripts.scheduler.pane_watch import Watch
 
 POD = "hive-jr63-worker-0"
-KUBECTL = """#!/bin/sh
-echo "$@" >> "$HOME/kubectl"
-case "$1" in
-get) cat "$HOME/pods.json" ;;
-exec) echo 'loaded 3 files'; echo '[{"pane": "in the pod"}]' ;;
-esac
-"""
-DENIED = """#!/bin/sh
-echo "$@" >> "$HOME/ssh"
-echo 'Permission denied (publickey).' >&2
-exit 255
-"""
+HIVES = [{"name": "hive-jr63", "members": {POD: {"heartbeat_at": 0}}}]
+MACHINE = {"label": "hive-jr63-0", "target": "ssh://worker@node:2230", "session": "default"}
 
 
 def pod(name: str = POD, phase: str = "Running") -> dict[str, Any]:
@@ -38,28 +26,25 @@ def pod(name: str = POD, phase: str = "Running") -> dict[str, Any]:
     }
 
 
-def machines(home: Path, pods: list[dict[str, Any]], kubectl: str = KUBECTL) -> pane_hosts.Hosts:
-    tools = home / "bin"
-    executable(tools / "kubectl", kubectl)
-    executable(tools / "ssh", DENIED)
-    (home / "pods.json").write_text(json.dumps({"items": pods}))
-    backend = pane_hosts.Hosts({"HOME": str(home), "PATH": f"{tools}{os.pathsep}/usr/bin:/bin"})
-    backend.catalog = {
-        "pod": {"label": "hive-jr63-0", "target": "ssh://worker@node:2230", "session": "default"},
-        "computer": {"label": "lab", "target": "ssh://worker@lab"},
-    }
-    return backend
+def answer(argv: list[str], environ: dict[str, str], incoming: str | None = None) -> str:
+    """A cluster with the one pod, and an ssh that has no login."""
+    if argv[:2] == ["kubectl", "get"]:
+        return json.dumps({"items": [pod()]})
+    if argv[:2] == ["kubectl", "exec"] and POD in argv:
+        return 'loaded 3 files\n[{"pane": "in the pod"}]\n'
+    raise RuntimeError("ssh did not complete successfully (255): Permission denied (publickey).")
 
 
 def reads_pod() -> bool:
-    hives = [{"name": "hive-jr63", "members": {POD: {"heartbeat_at": 0}}}]
+    backend = pane_hosts.Hosts({})
+    backend.catalog = {"pod": MACHINE}
     with (
-        tempfile.TemporaryDirectory() as folder,
+        patch.object(pane_hosts, "run", answer),
         patch.object(pane_hosts.publications, "connect"),
-        patch.object(pane_hosts.registry, "hives", return_value=hives),
+        patch.object(pane_hosts.registry, "hives", return_value=HIVES),
     ):
         try:
-            return machines(Path(folder), [pod()]).observe("pod") == [{"pane": "in the pod"}]
+            return backend.observe("pod") == [{"pane": "in the pod"}]
         except RuntimeError:
             return False
 

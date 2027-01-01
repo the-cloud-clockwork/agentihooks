@@ -6,23 +6,44 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.feature_checks import pane_watch_reads_hive_pods as probe
+from scripts.feature_checks.pane_watch_finds_user_probe import executable
 from scripts.scheduler import pane_hosts, pane_watch
 from tests.codex_session.test_dead_pane_watch import Herdr, pane, watch
 
-LOST = "#!/bin/sh\necho 'the cluster is away' >&2\nexit 1\n"
+LOST = "#!/bin/sh\\necho 'the cluster is away' >&2\\nexit 1\\n"
+KUBECTL = """#!/bin/sh
+echo "$@" >> "$HOME/kubectl"
+case "$1" in
+get) cat "$HOME/pods.json" ;;
+exec) echo 'loaded 3 files'; echo '[{"pane": "in the pod"}]' ;;
+esac
+"""
+DENIED = """#!/bin/sh
+echo "$@" >> "$HOME/ssh"
+echo 'Permission denied (publickey).' >&2
+exit 255
+"""
+
+
+def machines(home: Path, pods: list[dict[str, Any]], kubectl: str = KUBECTL) -> pane_hosts.Hosts:
+    tools = home / "bin"
+    executable(tools / "kubectl", kubectl)
+    executable(tools / "ssh", DENIED)
+    (home / "pods.json").write_text(json.dumps({"items": pods}))
+    backend = pane_hosts.Hosts({"HOME": str(home), "PATH": f"{tools}:/usr/bin:/bin"})
+    backend.catalog = {"pod": probe.MACHINE, "computer": {"label": "lab", "target": "ssh://worker@lab"}}
+    return backend
 
 
 @pytest.fixture(autouse=True)
-def hives(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    found = [{"name": "hive-jr63", "members": {probe.POD: {"heartbeat_at": 0}}}]
+def hives(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pane_hosts.publications, "connect", Mock())
-    monkeypatch.setattr(pane_hosts.registry, "hives", lambda store: found)
-    return found
+    monkeypatch.setattr(pane_hosts.registry, "hives", Mock(return_value=probe.HIVES))
 
 
 @pytest.mark.feature("pane-watch-reads-hive-pods")
 def test_a_hive_pod_is_read_through_the_cluster_where_ssh_has_no_login(tmp_path: Path) -> None:
-    backend = probe.machines(tmp_path, [probe.pod()])
+    backend = machines(tmp_path, [probe.pod()])
     assert backend.observe("pod") == [{"pane": "in the pod"}]
     assert backend.observe("pod") == [{"pane": "in the pod"}]
     called = (tmp_path / "kubectl").read_text().splitlines()
@@ -36,7 +57,7 @@ def test_a_hive_pod_is_read_through_the_cluster_where_ssh_has_no_login(tmp_path:
 
 @pytest.mark.feature("pane-watch-reads-hive-pods")
 def test_a_machine_outside_the_cluster_is_read_through_ssh_and_asks_no_cluster(tmp_path: Path) -> None:
-    backend = probe.machines(tmp_path, [probe.pod()])
+    backend = machines(tmp_path, [probe.pod()])
     with pytest.raises(RuntimeError, match="Permission denied"):
         backend.observe("computer")
     assert not (tmp_path / "kubectl").exists()
@@ -46,20 +67,20 @@ def test_a_machine_outside_the_cluster_is_read_through_ssh_and_asks_no_cluster(t
 @pytest.mark.parametrize("pods", [[], [probe.pod(phase="Pending")], [probe.pod(name="foreign-worker-0")]])
 def test_a_hive_machine_without_its_running_pod_stays_on_ssh(tmp_path: Path, pods: list[dict[str, Any]]) -> None:
     with pytest.raises(RuntimeError, match="Permission denied"):
-        probe.machines(tmp_path, pods).observe("pod")
+        machines(tmp_path, pods).observe("pod")
     assert "worker@node" in (tmp_path / "ssh").read_text()
 
 
 @pytest.mark.feature("pane-watch-reads-hive-pods")
 def test_an_unread_cluster_leaves_ssh_and_is_named_when_ssh_is_refused_too(tmp_path: Path) -> None:
-    backend = probe.machines(tmp_path, [probe.pod()], LOST)
+    backend = machines(tmp_path, [probe.pod()], LOST)
     with pytest.raises(RuntimeError, match=r"Permission denied.*the cluster is away"):
         backend.observe("pod")
 
 
 @pytest.mark.feature("pane-watch-reads-hive-pods")
 def test_an_action_in_a_hive_pod_never_goes_through_the_cluster(tmp_path: Path) -> None:
-    backend = probe.machines(tmp_path, [probe.pod()])
+    backend = machines(tmp_path, [probe.pod()])
     for action in ("close", "reopen"):
         with pytest.raises(RuntimeError, match="Permission denied"):
             backend.act("pod", {"pane": "w1:p1"}, action)
@@ -128,7 +149,7 @@ def test_the_registered_check_passes_and_refuses_an_unread_pod(monkeypatch: pyte
     from scripts.feature_checks.register import Register
 
     assert Register()["pane-watch-reads-hive-pods"]() is True
-    monkeypatch.setattr(probe.machines, "__defaults__", (LOST,))
+    monkeypatch.setattr(pane_hosts, "pod_commands", Mock(return_value={}))
     assert probe.holds() is False
 
 
