@@ -203,6 +203,8 @@ home.
 
 The settings of the brain belong to the connector too. A `BRAIN_*` name read from `hooks.config` answers from it, with one
 line in the log that this way is deprecated; without the package each one stands for a brain that is off.
+Code of agentihooks asks `hooks.connectors.host.connector_settings()` instead. A value that a caller sets on `hooks.config`
+under such a name outweighs the connector, with the same one line in the log.
 
 What the connector tells a swarm task's session is counted in the consultation record: one
 record for each start and each refresh, without the text. It is `delivered` when the connector said something,

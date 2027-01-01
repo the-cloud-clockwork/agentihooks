@@ -93,15 +93,14 @@ def _brain_off() -> dict[str, Any]:
 
 
 def connector_settings(name: str = "agentibrain") -> dict[str, Any]:
-    """The brain's settings from its connector; every one stands for a brain that is off where none can tell them."""
-    connector = _brain(name)
-    read = getattr(connector, "settings", None)
-    if not callable(read):
-        return _brain_off()
-    result = attempt(cast(Callable[[], object], read))
-    if not isinstance(result.answer, Mapping):
-        return _brain_off()
-    return {**_brain_off(), **cast(Mapping[str, Any], result.answer)}
+    """The brain's settings from its connector; every one stands for a brain that is off where none can tell them. A
+    value set under an old name on ``hooks.config`` outweighs both."""
+    from hooks import config
+
+    read = getattr(_brain(name), "settings", None)
+    answer = attempt(cast(Callable[[], object], read)).answer if callable(read) else None
+    told = cast(Mapping[str, Any], answer) if isinstance(answer, Mapping) else dict[str, Any]()
+    return {**_brain_off(), **told, **config.set_by_old_names()}
 
 
 def reload_settings(force: bool = False) -> dict[str, Any]:
