@@ -805,12 +805,13 @@ def test_non_inbox_deadlines_and_wrong_arrival_entities_are_ignored(rig):
 @pytest.mark.feature("inbox-wake-item-dispatch")
 @pytest.mark.parametrize("pending", [False, True])
 def test_idle_hub_never_sweeps_the_wake_ladder(
-    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, pending: bool
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, pending: bool, request: pytest.FixtureRequest
 ) -> None:
-    from unittest.mock import Mock
+    from unittest.mock import Mock, call
 
     from scripts.hub.registry import Registry
     from scripts.hub.runner import HubRunner
+    from scripts.hub.timers import INDEX
     from scripts.inbox import waker
 
     if pending:
@@ -823,16 +824,33 @@ def test_idle_hub_never_sweeps_the_wake_ladder(
         scans.append(scan)
     targeted = Mock(wraps=wake.wake_item)
     monkeypatch.setattr(wake, "wake_item", targeted)
+    callbacks = Mock(wraps=rig.reactor.handle)
+    monkeypatch.setattr(rig.reactor, "handle", callbacks)
+    timer_store = Mock(wraps=rig.timers._state)
+    monkeypatch.setattr(rig.timers, "_state", timer_store)
     hub = HubRunner(
         rig.bus,
         Registry([rig.reactor.reactor(), rig.reactor.expiry_reactor(), rig.timers.reactor()]),
         "idle-proof",
         clock=lambda: rig.clock.now,
     )
+    timer_store.get(INDEX)
     for _ in range(6):
         hub.run_once(timeout_ms=0)
     assert not any(scan.called for scan in scans)
     targeted.assert_not_called()
+    callbacks.assert_not_called()
+    assert timer_store.mock_calls == [call.get(INDEX)] * 6
+    request.node.user_properties.extend(
+        [
+            ("pending_items", int(pending)),
+            ("idle_rounds", 6),
+            ("inbox_callbacks", callbacks.call_count),
+            ("item_wakes", targeted.call_count),
+            ("timer_store_reads", timer_store.get.call_count),
+            ("timer_store_other_calls", len(timer_store.mock_calls) - timer_store.get.call_count),
+        ]
+    )
 
 
 @pytest.mark.feature("inbox-wake-item-dispatch")
