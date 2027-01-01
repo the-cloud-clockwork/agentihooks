@@ -1,0 +1,12 @@
+{
+  "id": "hive-herdr-fresh-inventory",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-one-line-pod",
+  "behaviour": "A fresh session proves a distinct SSH helper is running and shows the live agents of both worker pods in the canonical hive workspace, with their recorded kinds and no stale or duplicate viewers. Missing configuration or a worker with no live agent remains unproven.",
+  "seam": "registered fresh check with authoritative hive records and strict read-only SSH helper inventory",
+  "tests": [
+    "tests/feature_checks/test_hive_herdr_both_pods.py::test_fresh_check_requires_the_helper_and_both_worker_agent_inventories",
+    "tests/feature_checks/test_hive_herdr_both_pods.py::test_fresh_check_rejects_an_unavailable_or_incomplete_helper",
+    "tests/feature_checks/test_hive_herdr_both_pods.py::test_fresh_check_reports_missing_live_proof_instead_of_passing"
+  ]
+}
