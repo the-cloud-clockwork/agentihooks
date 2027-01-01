@@ -89,6 +89,14 @@ def test_a_child_keeps_the_existing_read_exception() -> None:
     assert swarm_gates.pretool("Bash", {"command": "git status"}, "probe-session", "helper") is None
 
 
+@pytest.mark.parametrize("expert", [False, True])
+def test_a_quick_child_at_the_limit_returns_only_to_its_parent(monkeypatch: pytest.MonkeyPatch, expert: bool) -> None:
+    monkeypatch.setattr(recycle, "_swarm_of", lambda env, session: "")
+    monkeypatch.setattr(recycle, "_quick", lambda env: object())
+    monkeypatch.setattr(recycle, "_expert", lambda env: expert)
+    assert swarm_gates.pretool("Bash", {"command": "git commit -m work"}, "probe-session", "helper") == LIMIT_TEXT
+
+
 def test_a_main_handoff_still_reaches_document_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(recycle, "_handoff_refusal", lambda *args: None)
     assert swarm_gates.pretool("Bash", {"command": COMMANDS[0]}, "probe-session") is None
