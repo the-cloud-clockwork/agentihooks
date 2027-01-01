@@ -102,7 +102,7 @@ the front matter or first heading. The persona lists slash commands separately w
 Codex skips aliases without front matter and those that share a skill name.
 
 In the mapping start index a numbered manifesto names its document once, followed
-by its section numbers and full titles. Combine the document and section with `#`
+by its section numbers and the same title summaries used by standalone rows. Combine the document and section with `#`
 to read it, for example `DELIVERY-REQUIREMENTS-MANIFESTO#3`. The detailed
 `agentihooks doctrine index` output keeps each full id and read command. Stored
 ids, aliases and source text remain unchanged.
