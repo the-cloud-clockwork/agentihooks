@@ -14,8 +14,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
+
+import yaml
 
 from scripts import ci_test_plan
 from scripts.swarm import ci_only_sources, done_gate, github_reads, merge_queue, store
@@ -705,13 +707,33 @@ def _judged(
     return missing, f"it did not execute {', '.join(sorted(missing))}{unread}"
 
 
+def _scan_document(content: bytes) -> dict[Any, Any]:
+    try:
+        body = yaml.safe_load(content)
+    except yaml.YAMLError:
+        return {}
+    return cast(dict[Any, Any], body) if isinstance(body, dict) else {}
+
+
+def _scan_checkout(job: dict[str, Any]) -> bool:
+    taken = [
+        step.get("with") or {}
+        for step in job.get("steps", [])
+        if str(step.get("uses") or "").startswith("actions/checkout@")
+    ]
+    return all(
+        not entry.get("repository") and ci_only_sources.OWN_REF.fullmatch(str(entry.get("ref") or ""))
+        for entry in taken
+    )
+
+
 def _scan_target(path: str, files: dict[str, bytes]) -> str:
     stem = str(PurePosixPath(path).with_suffix(""))
     for suffix in (".yml", ".yaml"):
         rule = stem + suffix
         if rule not in files or stem + ".py" not in files or path not in (rule, stem + ".py"):
             continue
-        body = ci_only_sources._load(files[rule].decode())
+        body = _scan_document(files[rule])
         ids = [str(item.get("id") or "") for item in body.get("rules", [])]
         fixture = files[stem + ".py"].decode()
         if ids and all(name and re.search(rf"(?m)^\s*#\s*ruleid:\s*{re.escape(name)}\s*$", fixture) for name in ids):
@@ -741,24 +763,27 @@ def _scan_targets(step: dict[str, Any], rules: set[str], files: dict[str, bytes]
 
 
 def _scan_steps(
-    tree: ci_only_sources.Tree, rules: set[str], files: dict[str, bytes]
+    workflows: dict[str, dict[Any, Any]],
+    workflow: str,
+    rules: set[str],
+    files: dict[str, bytes],
+    below: tuple[str, ...] = (),
 ) -> Generator[tuple[str, ci_only_sources.Step]]:
-    for workflow, body in tree._workflows.items():
-        for key, job in body.get("jobs", {}).items():
-            if job.get("continue-on-error"):
+    if workflow in below or len(below) >= 10:
+        return
+    for key, job in workflows.get(workflow, {}).get("jobs", {}).items():
+        if job.get("continue-on-error") or not _scan_checkout(job):
+            continue
+        name = str(job.get("name") or key)
+        called = str(job.get("uses") or "").removeprefix("./")
+        if called in workflows:
+            for path, step in _scan_steps(workflows, called, rules, files, (*below, workflow)):
+                yield path, ci_only_sources.Step(workflow, name + " / " + step.job, step.name)
+        for step in job.get("steps", []):
+            if step.get("continue-on-error") or not step.get("name"):
                 continue
-            for step in job.get("steps", []):
-                if step.get("continue-on-error") or not ci_only_sources._landed(job, step):
-                    continue
-                selected = _scan_targets(step, rules, files)
-                for top, prefix in tree._jobs(workflow):
-                    for path in selected:
-                        yield (
-                            path,
-                            ci_only_sources.Step(
-                                top, prefix + str(job.get("name") or key), str(step.get("name") or "")
-                            ),
-                        )
+            for path in _scan_targets(step, rules, files):
+                yield path, ci_only_sources.Step(workflow, name, str(step["name"]))
 
 
 def _scan_shown(run: dict[str, Any], rules: set[str], sources: _Sources, read: Callable[[str], Any]) -> set[str]:
@@ -767,9 +792,12 @@ def _scan_shown(run: dict[str, Any], rules: set[str], sources: _Sources, read: C
         return set()
     sources.read("")
     files = sources.files or {}
-    texts = {path: text.decode() for path, text in files.items() if path.startswith(ci_only_sources.WORKFLOWS)}
-    tree = ci_only_sources.Tree(frozenset(files), texts)
-    steps = [(path, step) for path, step in _scan_steps(tree, rules, files) if step.workflow == workflow and step.name]
+    workflows = {
+        path: _scan_document(text)
+        for path, text in files.items()
+        if path.startswith(ci_only_sources.WORKFLOWS) and path.endswith(ci_only_sources.YAML)
+    }
+    steps = list(_scan_steps(workflows, workflow, rules, files))
     if not steps:
         return set()
     jobs = _ran_jobs(sources.repo, run, read)
