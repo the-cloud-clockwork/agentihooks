@@ -353,7 +353,9 @@ async def test_the_lookup_ranks_the_callers_documents_and_reports_progress(home:
         answer: Any = await client.call_tool("doctrine_lookup", {"words": "second", "limit": 1}, progress_handler=hear)
         nothing = await reply(client, "doctrine_lookup", words="zebra")
 
-    matches = json.loads(answer.content[0].text)["matches"]
+    found = json.loads(answer.content[0].text)
+    assert found["success"] is True, found
+    matches = found["matches"]
     assert [(row["id"], row["description"]) for row in matches] == [("MANIFESTO#2", "about MANIFESTO#2")]
     assert {"title", "disclosure", "digest", "uri", "score"} <= matches[0].keys()
     assert heard == [(0, 1), (1, 1)]
