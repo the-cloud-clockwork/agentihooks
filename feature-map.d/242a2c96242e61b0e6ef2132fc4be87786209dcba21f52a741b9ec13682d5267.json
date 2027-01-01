@@ -2,8 +2,8 @@
   "id": "lab-required-mutation-beside",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-only-reds-explained",
-  "behaviour": "The required check of a promotion or backfill grade of the CI lab reads no mutation gate while its mutation flag is false, as GitHub's Gate Required reads none since the ruling of 24 December 2026: failed statistics and mutant units leave it green and running ones do not hold it open, each mutation gate keeps its own check and colour, and a pull request or hotfix grade still requires them.",
-  "seam": "scripts.ci_lab.scheduler._checks over a stored grade and scripts.ci_lab.github_gate.beside",
+  "behaviour": "The required check of a promotion or backfill grade of the CI lab reads no mutation gate while its mutation flag is false, as GitHub's Gate Required reads none since the ruling of 24 December 2026: failed statistics and mutant units leave it green and running ones do not hold it open, each mutation gate keeps its own check and colour, a unit a mutation gate shares with another gate still decides it, a mutation gate that runs no unit is named beside it, and a pull request or hotfix grade still requires them.",
+  "seam": "scripts.ci_lab.scheduler._checks over a stored grade and scripts.ci_lab.github_gate.beside, deciding and beside_line",
   "tests": [
     "tests/ci_lab/test_required_mutation_beside.py::test_a_dev_head_whose_only_red_units_are_mutation_units_has_a_green_required_check",
     "tests/ci_lab/test_required_mutation_beside.py::test_the_required_check_of_a_dev_head_does_not_wait_for_its_mutation_units",
