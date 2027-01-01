@@ -423,7 +423,6 @@ def test_stamp_keeps_the_dynamic_expected_count(tmp_path: Path, monkeypatch: pyt
 
 
 @pytest.mark.feature("coverage-loss-proof-on-dev")
-@pytest.mark.feature("coverage-ratchet-helper-mutation-verdict")
 def test_planning_works_with_only_the_declared_planner_dependencies(tmp_path: Path) -> None:
     import importlib.util
 
@@ -454,3 +453,19 @@ def test_planning_works_with_only_the_declared_planner_dependencies(tmp_path: Pa
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)[0]["paths"] == ["tests/test_one.py"]
+
+
+@pytest.mark.feature("coverage-ratchet-helper-mutation-verdict")
+def test_planning_does_not_load_the_unused_ratchet() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.modules['tests.coverage_ratchet'] = None; from tests.coverage_loss import head_legs",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
