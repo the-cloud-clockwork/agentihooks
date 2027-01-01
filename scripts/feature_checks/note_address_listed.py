@@ -23,8 +23,13 @@ def write_home(home: Path) -> None:
     """A profile home that keeps one numbered section, told before the first edit."""
     file = "doctrine/docs/000.md"
     row = {"id": SECTION, "group": "CI-MANIFESTO", "description": "4.1", "place": "demand", "file": file}
-    section = {"digest": "Read it first.", "triggers": ["edit"], "enforcements": [], "assets": {}}
-    record = {"home": str(home), "aliases": {}, "docs": [row], "sidecar": {"sections": {SECTION: section}}}
+    section: dict[str, Any] = {"digest": "Read it first.", "triggers": ["edit"], "enforcements": [], "assets": {}}
+    record: dict[str, Any] = {
+        "home": str(home),
+        "aliases": {},
+        "docs": [row],
+        "sidecar": {"sections": {SECTION: section}},
+    }
     (home / "doctrine" / "docs").mkdir(parents=True)
     (home / file).write_text(TEXT)
     (home / "doctrine" / "index.json").write_text(json.dumps(record))
