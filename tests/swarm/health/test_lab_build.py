@@ -50,7 +50,7 @@ class Rig:
         self.held: dict[str, str] = {}
         monkeypatch.setattr(lab_capacity, "urlopen", self.lab)
         monkeypatch.setattr(image_tag, "resolve", self.registry)
-        monkeypatch.setattr(image_tag, "images", self.images, raising=False)
+        monkeypatch.setattr(image_tag, "images", self.images)
         monkeypatch.setattr(status, "now_ms", lambda: self.now)
 
     def lab(self, url: str, timeout: float) -> Reply:
