@@ -771,7 +771,7 @@ def test_review_time_comes_from_the_store_clock(monkeypatch: pytest.MonkeyPatch,
         set_at=0,
         review=None,
     )
-    client = Mock(time=Mock(return_value=(1000, 0)))
+    client = Mock(time=Mock(return_value=(1000, 0)), hget=Mock(return_value=None))
     monkeypatch.setattr(store, "connect", lambda: RedisStore(client))
     monkeypatch.setattr(progress_email, "change", lambda store, repo, home, edit: edit(record))
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "reader")
