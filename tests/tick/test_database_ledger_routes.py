@@ -111,7 +111,6 @@ def test_a_refused_lane_change_answers_with_the_rule_and_holder() -> None:
 
 
 @pytest.mark.feature("swarm-tick-database-ledger")
-@pytest.mark.feature("lane-change-refusal")
 @pytest.mark.parametrize("error", [OSError("disk"), ValueError("Invalid stored task")])
 def test_a_storage_failure_answers_the_server_500_body_and_logs_it(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, error: Exception
