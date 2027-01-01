@@ -58,7 +58,7 @@ class Ladder:
             herdr=world.herdr,
             ledger=world.ledger,
             clock=lambda: world.now,
-            environ={"AGENTIHOOKS_INBOX_RETRY_WINDOW_S": "240"},
+            environ={},
         )
         timers = Timers(bus, lambda: world.now)
         reactors = Registry([self.reactor.reactor(), self.reactor.expiry_reactor(), timers.reactor()])
