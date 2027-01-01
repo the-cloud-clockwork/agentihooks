@@ -712,7 +712,7 @@ async def _restore_before_minute(store: archive.ObjectStore, set_id: str, url: s
 @pytest.mark.feature("bus-backup-off-workstation")
 @pytest.mark.timeout(90)
 def test_twelve_thousand_repeated_ids_restore_under_a_minute_with_every_saved_record(
-    source: str, target: str, store: archive.ObjectStore, capsys: pytest.CaptureFixture[str]
+    source: str, target: str, store: archive.ObjectStore, record_property: Callable[[str, object], None]
 ) -> None:
     asyncio.run(_many_repeated(source))
     set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [REPEATED])
@@ -725,8 +725,8 @@ def test_twelve_thousand_repeated_ids_restore_under_a_minute_with_every_saved_re
         assert asyncio.run(_restore_before_minute(store, set_id, target)) == [REPEATED]
     finally:
         seconds = time.monotonic() - started
-        with capsys.disabled():
-            print(f"REPEATED_ID_RESTORE messages=12000 seconds={seconds:.3f}", flush=True)
+        record_property("restore_seconds", seconds)
+        print(f"REPEATED_ID_RESTORE messages=12000 seconds={seconds:.3f}", flush=True)
     assert seconds < 60
     restored_id = backup_jetstream.capture(backup_jetstream.Server(target), store, NOW, [REPEATED])
     restored = _manifest(store, restored_id)["streams"][REPEATED]
