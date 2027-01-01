@@ -44,8 +44,8 @@ def given_back() -> bool:
             settler = runner.Interval(lambda: installed._settle_claims(free, free_claims), every=TTL_MS)
             installed._settle_claims(free, free_claims)
             kept = held("probe-b")
-            settler.start()
             free.stop()
+            settler.start()
             installed._leave_claims(settler, free_claims)
         return worked and not taken and kept and not held("probe-b")
     finally:

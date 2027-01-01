@@ -8,7 +8,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from typing import cast
 
 NAME = "probe"
-WAIT_S, LEFT_S = 10.0, 0.2
+WAIT_S, LEFT_S = 10.0, 0.5
 
 
 class _Stopped(threading.Event):

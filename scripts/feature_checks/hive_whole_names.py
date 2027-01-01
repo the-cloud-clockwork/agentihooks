@@ -1,6 +1,8 @@
 """Live check that the worker hive chart has its pods ask a host name with a dot as it is before any search domain. It
 reads the chart of the checkout the code runs from and asks no service."""
 
+from itertools import takewhile
+
 import yaml
 
 CHART = "deploy/helm/agentihooks-swarm/templates/worker-hive.yaml"
@@ -17,8 +19,5 @@ def asked_first() -> bool:
     if not chart.is_file():
         raise CannotTell("this install ships no chart of the worker hive")
     _, *settings = chart.read_text(encoding="utf-8").split(START)
-    blocks = [
-        "\n".join(line for line in setting.split("\n      {{")[0].split("\n") if line.startswith(" " * 8))
-        for setting in settings
-    ]
+    blocks = ["\n".join(takewhile(lambda line: line.startswith(" " * 8), setting.split("\n"))) for setting in settings]
     return [yaml.safe_load(block) for block in blocks] == [WANTED]

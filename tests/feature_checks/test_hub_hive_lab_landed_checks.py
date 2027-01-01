@@ -58,7 +58,7 @@ def _unit_stamp_alone(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(mcp_daemon, "_start_age", age)
 
 
-def _smaller_age(patch: pytest.MonkeyPatch) -> None:
+def _stamp_ahead_of_the_clock_counts(patch: pytest.MonkeyPatch) -> None:
     def age(backend: str) -> float:
         started = datetime.strptime(str(mcp_daemon.read_pidfile()["started_at"]), "%Y-%m-%dT%H:%M:%S%z")
         return min(_unit_age(), (datetime.now(UTC) - started).total_seconds())
@@ -142,7 +142,7 @@ def _forgets_the_ranking(patch: pytest.MonkeyPatch) -> None:
         ("stopping-hub-gives-claims-back", stopping_hub_claims.given_back, _settles_after_the_stop),
         ("stopping-hub-gives-claims-back", stopping_hub_claims.given_back, _keeps_the_lease),
         ("systemd-start-age-newer", systemd_start_age.newer, _unit_stamp_alone),
-        ("systemd-start-age-newer", systemd_start_age.newer, _smaller_age),
+        ("systemd-start-age-newer", systemd_start_age.newer, _stamp_ahead_of_the_clock_counts),
         ("refused-verdict-store-closed", refused_verdict_store.closed, _leaks_the_client),
         ("hub-stop-joins-last-lease-step", hub_stop_last_step.joined, _joins_the_listed_polls),
         ("accountless-expert-keeps-no-room", accountless_expert.keeps_none, _hives_whatever_the_accounts),

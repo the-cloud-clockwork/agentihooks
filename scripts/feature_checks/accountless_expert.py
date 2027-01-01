@@ -2,7 +2,7 @@
 hive of two for an expert with such an account, over a store in memory and made up accounts."""
 
 from typing import Any, cast
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SLUG, HIVES = "probe", ("hive-a", "hive-b")
 
@@ -25,8 +25,7 @@ def _named(week_left: int) -> list[int]:
     expert_lineage.start(store, SLUG, expert_mission.TEMPLATE, "/missions/probe.md", "high", master, now)
     account = capacity.Account(expert_launch.HARNESS, "probe", "OPEN", 0, None, week_left, 8)
     hosted = dict.fromkeys(HIVES, frozenset({DEFAULT_PROFILES[expert_launch.LANE]}))
-    unread = cast(Any, None)
-    hub: Any = Admission(store, unread, unread, lambda: now)
+    hub: Any = Admission(store, Mock(), cast(Any, None), lambda: now)
     try:
         with (
             patch.object(Admission, "_accounts", return_value=[account]),
@@ -38,4 +37,4 @@ def _named(week_left: int) -> list[int]:
 
 
 def keeps_none() -> bool:
-    return _named(0) == [] and _named(90) == [1]
+    return _named(0) == [] and _named(100) == [1]

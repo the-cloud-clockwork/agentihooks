@@ -4,7 +4,7 @@ waiting, cannot be read, over a store in memory."""
 import io
 from contextlib import redirect_stderr
 from typing import Any, cast
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 HEALTHY, BROKEN, HIVE = "healthy-probe", "broken-probe", "hive-a"
 
@@ -27,8 +27,7 @@ def starts() -> bool:
     master = naming.build("master", store.config(BROKEN).code, 1)
     expert_lineage.start(store, BROKEN, expert_mission.TEMPLATE, "/missions/probe.md", "high", master, now)
     store.redis.hset(store.key(BROKEN, "agents"), "torn", "{")
-    unread = cast(Any, None)
-    hub: Any = Admission(store, unread, unread, lambda: now)
+    hub: Any = Admission(store, Mock(), cast(Any, None), lambda: now)
     request = Request(f"{HEALTHY}/task", "eng")
     try:
         with (
@@ -36,8 +35,8 @@ def starts() -> bool:
             patch.object(Admission, "_accounts", return_value=[]),
             redirect_stderr(io.StringIO()),
         ):
-            full = hub._full(HIVE, 0, request)
             try:
+                full = hub._full(HIVE, 0, request)
                 held = hub._swarm_priority(HEALTHY, request, hub._waiting_priority(HEALTHY), "task")
             except agent_lists.BROKEN:
                 return False
