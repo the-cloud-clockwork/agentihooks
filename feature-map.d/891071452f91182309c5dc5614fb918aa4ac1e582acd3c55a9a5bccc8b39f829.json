@@ -6,6 +6,7 @@
   "seam": "scripts.events.nats.NatsBus._logs and for_swarm; scripts.hub.reconciler.event_slugs and Reconciler._pass",
   "tests": [
     "tests/events/test_nats_unreadable_swarm.py::test_one_unreadable_swarm_leaves_healthy_events_within_the_round",
+    "tests/events/test_nats_unreadable_swarm.py::test_a_healthy_swarm_that_answers_late_comes_with_the_next_round",
     "tests/events/test_nats_unreadable_swarm.py::test_a_constructor_that_never_returns_cannot_hold_the_healthy_swarm",
     "tests/events/test_nats_unreadable_swarm.py::test_a_listing_slower_than_an_opening_ends_no_round",
     "tests/events/test_nats_unreadable_swarm.py::test_the_listing_of_one_loop_holds_no_other_loop",
