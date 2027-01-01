@@ -240,6 +240,14 @@ def _is_ours(group: object, wrapper: Path) -> bool:
     )
 
 
+NOTIFY_ARGS = ["-m", "hooks.targets.notify_shim"]
+
+
+def _is_own_notify(entry: object) -> bool:
+    """True for the notify entry an install wrote, whatever its Python; an operator entry that wraps ours is his."""
+    return isinstance(entry, list) and entry[1:] == NOTIFY_ARGS
+
+
 def _runs_wrapper(command: str, wrapper: Path) -> bool:
     """True for a hook command that runs our wrapper, quoted, bare or through cmd.exe, or the bash wrapper an earlier install wrote."""
     command = command.removeprefix(WINDOWS_RUNNER)
@@ -576,7 +584,8 @@ class CodexAdapter:
         doc.setdefault("features", {})["hooks"] = True
 
         python_bin = str(_i._detect_venv() or sys.executable)
-        doc.setdefault("notify", [python_bin, "-m", "hooks.targets.notify_shim"])
+        if "notify" not in doc or _is_own_notify(doc["notify"]):
+            doc["notify"] = [python_bin, *NOTIFY_ARGS]
 
         self._dump_toml(config_path, doc)
         for path in stale:
