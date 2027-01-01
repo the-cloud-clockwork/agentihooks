@@ -27,13 +27,16 @@ hide_rate_limit_model_nudge = true
 hooks = true
 
 [tui]
-# No label override exists: used-tokens renders "<N> used" (cumulative), which
-# reads as current context beside "Context <N>% used".
 status_line = [
   "model-with-reasoning",
+  "fast-mode",
   "current-dir",
+  "used-tokens",
   "context-used",
-  "context-window-size",
   "five-hour-limit",
   "weekly-limit",
+  "context-window-size",
+  "permissions",
+  "approval-mode",
+  "thread-name",
 ]

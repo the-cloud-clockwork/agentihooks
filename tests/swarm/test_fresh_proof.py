@@ -462,6 +462,10 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
         watching(monkeypatch)
     if name == "hive-image-names-commit":
         monkeypatch.setattr(fresh_proof, "SOURCE", request.getfixturevalue("clone"))
+    if name == "codex-shows-his-status-line":
+        from tests.codex_status_line import in_codex
+
+        in_codex(monkeypatch, request.getfixturevalue("tmp_path") / "codex")
     started = time.monotonic()
     with nullcontext() if name in ASK_FOR_COVERAGE else without_test_packages():
         found = failing({name: lambda: fresh_proof.CHECKS[name]()})
@@ -1230,3 +1234,28 @@ def test_codex_compiled_limit_check_refuses_removed_behavior(monkeypatch: pytest
 
     monkeypatch.setattr(codex_compiled_limit, "PLAY", fault + "\n" + codex_compiled_limit.PLAY)
     assert not fresh_proof.CHECKS["codex-compiled-limit"]()
+
+
+@pytest.mark.feature("skills-are-real-copies-check")
+def test_skills_are_real_copies_check_is_registered_and_passes() -> None:
+    assert fresh_proof.CHECKS["skills-are-real-copies"]()
+
+
+@pytest.mark.feature("skills-are-real-copies-check")
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "skills_cache.copy = lambda source, folder, listed=True: folder.symlink_to(source)",
+        "skills_cache.manifest = lambda folder: {'files': [], 'modes': {}, 'links': {}}",
+        "skills_cache._record = lambda written, gone=(): None",
+        "skills_cache.verify = lambda folder: []",
+        "skills_cache.retire_links = lambda folder: []",
+    ],
+    ids=["linked", "stale-copy-kept", "not-recorded", "damage-unnamed", "old-link-left"],
+)
+def test_skills_are_real_copies_check_refuses_removed_behavior(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    from scripts.feature_checks import skills_are_real_copies
+
+    play = f"from scripts.profiles import skills_cache\n{fault}\n{skills_are_real_copies.PLAY}"
+    monkeypatch.setattr(skills_are_real_copies, "PLAY", play)
+    assert not fresh_proof.CHECKS["skills-are-real-copies"]()

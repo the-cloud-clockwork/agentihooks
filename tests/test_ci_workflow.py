@@ -2631,7 +2631,6 @@ def test_antoncore_app_rest_retains_all_checker_inputs_when_git_is_refused(tmp_p
         "k8s/values-overlays/agentihooks-swarm-nats/users.yaml": "users",
         "k8s/values-overlays/agentihooks-swarm-nats/trust.yaml": "trust",
         "k8s/charts/arc-runners-oss/values-oss.yaml": "standard",
-        "k8s/charts/arc-runners-oss/values-oss-batch.yaml": "batch",
     }
     selected = [path for line in step["env"]["SELECTED_PATHS"].splitlines() if (path := line.strip())]
     assert all(

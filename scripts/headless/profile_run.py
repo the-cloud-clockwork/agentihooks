@@ -2,6 +2,7 @@ import json
 import os
 import signal
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -92,14 +93,25 @@ def codex_result(run: ProfileRun, text: str) -> tuple[object, str | None]:
     return (message.read_text() if message.exists() else ""), session
 
 
-def execute(argv: list[str], env: dict[str, str], run_dir: Path, timeout: float) -> int | None:
+def execute(
+    argv: list[str],
+    env: dict[str, str],
+    run_dir: Path,
+    timeout: float,
+    look: Callable[[int], None] | None = None,
+) -> int | None:
+    """Run the command up to *timeout*. *look* gets its process id at the start and again before a kill at the limit."""
     with (run_dir / TRANSCRIPT).open("w") as out, (run_dir / STDERR).open("w") as err:
         process = subprocess.Popen(
             argv, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True
         )
+        if look is not None:
+            look(process.pid)
         try:
             return process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
+            if look is not None:
+                look(process.pid)
             # select-profile spawns the harness as a grandchild, so kill the whole process group
             os.killpg(os.getpgid(process.pid), signal.SIGKILL)
             process.wait()

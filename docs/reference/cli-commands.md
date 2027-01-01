@@ -2233,6 +2233,7 @@ Only the named profile comes, never the profiles it extends:
 | `CLAUDE.md` (or `.codex/AGENTS.md`) and `.claude/rules/*.md` | `developer_instructions` in `.codex/config.toml`, for Codex | added |
 | `.claude/agents/*.md` | `.codex/agents/*.toml`, for Codex | written file |
 | `.codex/config.overrides.toml` and the tool servers | `.codex/config.toml`, for Codex | added |
+| the status line of the agentihooks base settings, never one of the profile | `tui.status_line` in `.codex/config.toml`, for Codex | replaced; an unlink gives the old one back |
 
 Rules are written as files because Claude Code treats a rule link that leads out of the folder as an external import: it asks on screen, and never loads one with a `paths` header. After a rule or the text of the profile changes, run `agentihooks init --here` again; `list --solo` shows `[OUTDATED]` until then. Linked files follow the profile by themselves, but a skill, agent or command added later also needs that run.
 

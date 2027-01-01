@@ -56,7 +56,7 @@ class Readers:
         lasting: StateStore | None = None,
     ) -> None:
         self._run, self._js, self._positions = run, js, positions
-        self._checkpoints = (positions,) if lasting is None else (lasting, positions)
+        self._checkpoints = (positions,) if lasting is None else (lasting,)
         self._source, self._durables = source, frozenset(durables)
         self._active: set[str] = set()
         self._retired: set[str] = set()

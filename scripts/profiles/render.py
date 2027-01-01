@@ -26,7 +26,7 @@ from hooks.context import profile_chain, quarantine
 from hooks.doctrine.layers import Layer
 from hooks.mcp._library import OWN_HOME
 from hooks.mcp._session import header
-from scripts import compaction_limit, local_secret
+from scripts import codex_status_line, compaction_limit, local_secret
 from scripts.claude_config import claude_home, claude_json
 from scripts.doctrine.compile import Compiled
 from scripts.instruction_register import operator_rules
@@ -357,7 +357,7 @@ def _settings(target: str, bundle: Path | None, dirs: list[tuple[str, Path]]) ->
             if target == "claude":
                 layer = _i._resolve_profile_hook_paths(layer, root)
             doc = _i._deep_merge(doc, layer)
-    return compaction_limit.apply(doc, target)
+    return compaction_limit.apply(codex_status_line.apply(doc, base, target), target)
 
 
 def claude_environment(doc: dict[str, Any], dirs: list[tuple[str, Path]]) -> dict[str, Any]:
@@ -448,8 +448,10 @@ def _mcp_servers(target: str, bundle: Path | None, dirs: list[tuple[str, Path]])
         else server
         for name, server in servers.items()
     }
+    from scripts.targets.mcp_platform import servers_for_host
+
     return cast(Callable[[dict[str, Any], Mapping[str, str]], dict[str, Any]], brain_binding.apply)(
-        browser.configure(servers, [name for name, _ in dirs]), os.environ
+        browser.configure(servers_for_host(servers), [name for name, _ in dirs]), os.environ
     )
 
 

@@ -275,7 +275,7 @@ are removed when their profile renders.
 outside the managed key set survive every re-init — the TOML analogue of
 `_preserve_personal_keys`. Managed values are recorded under
 `[agentihooks.managed]`; a key that differs from that record was hand-edited and
-is left alone with a warning.
+is left alone with a warning, except `tui.status_line`, which every install writes.
 
 **Permission translation.** `permissions.defaultMode: bypassPermissions` →
 `approval_policy = "never"`, `sandbox_mode = "danger-full-access"`; anything else
@@ -305,9 +305,12 @@ for that launch only; every other role keeps it.
 **Degrades.** Codex has no command-backed statusline (upstream openai/codex
 #20140), so `tui.status_line` gets the closest built-in items and the `ah:`
 profile line is emitted as a SessionStart banner instead.
-Status items carry fixed labels: `used-tokens` renders `<N> used`, the session's
-cumulative total, so the line pairs `context-used` with `context-window-size` and
-leaves the cumulative item out (codex-cli 0.160.0, `StatusLineItem`).
+The line is mandatory and stands once, in `profiles/_base/config.base.toml`: eleven
+items in a fixed order, `used-tokens` (the session's cumulative total) included. A
+list in a bundle, profile or role is ignored, and an install writes the line over
+another list in `config.toml` and says so. To read it from any config, run
+`python -m scripts.feature_checks.codex_status_line [config.toml ...]`; with no
+file it reads the config of the current Codex home.
 
 **Project bridge.** The [`project-rules` connector](connectors.md#the-examples) runs at
 SessionStart (flag `PROJECT_BRIDGE_ENABLED`) and uses `hooks/context/project_bridge.py`.
@@ -454,6 +457,7 @@ rather than being replaced wholesale — `config.toml` is a shared operator file
 and replacing a table would silently drop settings we never wrote.
 `features.hooks = true` is re-applied as a floor after the merge: the hook layer
 is the entire guardrail surface and is never left off.
+`tui.status_line` is the one managed key an install also writes over a hand edit.
 
 `[mcp_servers.*]` is not written from this file; MCP continues through
 `register_mcp`.

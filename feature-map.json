@@ -9451,6 +9451,8 @@
       "seam": "scripts.size_limits.measure and scripts.size_limits.grade, called by the unit suite on the merge group head",
       "tests": [
         "tests/test_size_limits.py::test_the_checked_out_tree_holds_the_size_limits",
+        "tests/test_size_limits.py::test_the_parser_preserves_definitions_in_every_statement_container",
+        "tests/test_size_limits.py::test_the_parser_does_not_walk_expression_subtrees",
         "tests/test_size_limits_mutation.py::test_an_instrumented_tree_grades_original_tracked_source",
         "tests/test_size_limits_mutation.py::test_oversized_original_tracked_source_stays_red"
       ]
@@ -19037,6 +19039,18 @@
       "tests": [
         "tests/swarm/test_quota_refusal.py::test_a_refused_start_names_each_requested_account_and_its_reason",
         "tests/swarm/test_quota_refusal_check.py::test_the_refusal_check_rejects_missing_or_wrong_account_reasons"
+      ]
+    },
+    {
+      "id": "codex-store-silence-session-check",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/bug-hives-all-reconnect",
+      "behaviour": "One installed session check exercises Codex inbox lease recovery and optional launch log publication without live resources, rejecting lost recovery, missing successor or execution fencing, fatal publication and lost child output or exit status.",
+      "seam": "fresh_proof.CHECKS codex-pump-outlives-store-silence calling Pump._renew and launch_logs.main",
+      "tests": [
+        "tests/feature_checks/test_codex_store_silence.py::test_the_store_silence_check_is_registered_and_passes",
+        "tests/feature_checks/test_codex_store_silence.py::test_the_check_refuses_removed_lease_recovery_or_execution_fences",
+        "tests/feature_checks/test_codex_store_silence.py::test_the_check_refuses_fatal_publication_or_lost_child_output_and_exit"
       ]
     },
     {

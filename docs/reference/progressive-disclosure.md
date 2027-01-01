@@ -372,6 +372,11 @@ a session can still read a path outside it, and its home links the installed plu
 no event for loaded instruction files, so its start text is the `AGENTS.md` of its home. A home that does not render, or
 does not hold the asked `--disclosure`, is reported as `not rendered`.
 
+When a play ends, also at its time limit or by an error, the runner ends every process the session left, such as the
+presence counter and detached hook jobs. It knows them by the sandbox in their environment, by the process session it
+started and by their parents. No other process is touched, not even one that works in the sandbox folder. A played
+session starts no cleanup of the host. `agentihooks scratch rm` then takes the folder.
+
 `--report` writes every result kept below `--out`, the newest of each case. That folder must not lie below `/tmp`, where
 Claude Code loads no instruction file.
 

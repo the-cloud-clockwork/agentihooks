@@ -3,7 +3,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from hooks.context.profile_chain import layer_root, unlayered
-from scripts import compaction_limit
+from scripts import codex_status_line, compaction_limit
 from scripts.targets._common import _install_module
 
 
@@ -17,7 +17,7 @@ def native_settings(
     say = say or _i._cprint
     raw_settings = _i._load_native_layer(_i.PROFILES_DIR / "_base" / _i._NATIVE_BASE_NAME[install_target])
     rendered: dict = _i.substitute_paths(raw_settings)
-    rendered = _i.substitute_paths(rendered, "__PYTHON__", str(_i._detect_venv() or sys.executable))
+    base = rendered = _i.substitute_paths(rendered, "__PYTHON__", str(_i._detect_venv() or sys.executable))
 
     # --- 1a. Bundle-global native overrides: root, shared, then user ---
     # Settings gain the bundle rung that MCP already had; without it a bundle
@@ -42,7 +42,7 @@ def native_settings(
 
     apply_langfuse_env(rendered, profile_dirs, settings_profile_dir)
     apply_collector_env(rendered)
-    return compaction_limit.apply(rendered, install_target)
+    return compaction_limit.apply(codex_status_line.apply(rendered, base, install_target), install_target)
 
 
 def _apply_layer(rendered: dict, install_target: str, root: Path, label: str, say) -> dict:

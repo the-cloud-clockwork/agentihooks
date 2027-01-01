@@ -38,7 +38,6 @@ SECRETS = frozenset(
 TOKEN = "GITHUB_TOKEN"
 ADMISSION = "admission"
 ADMITTED_POOLS = tuple(sorted(set(CLASS_POOLS.values())))
-INSTALLED_POOLS = tuple(sorted((*ADMITTED_POOLS, "anton-oss-batch")))
 
 
 def _admits(pools: tuple[str, ...]) -> str:
@@ -47,7 +46,6 @@ def _admits(pools: tuple[str, ...]) -> str:
 
 
 TRUSTED = _admits(ADMITTED_POOLS)
-INSTALLED = _admits(INSTALLED_POOLS)
 ADMISSION_OUTPUTS = {
     **{name: "${{ steps.admit.outputs." + name + " }}" for name in ("runner", "repository", "commit")},
     **{name: "${{ steps.select.outputs." + name + " }}" for name in ("recipe", "base", "minutes")},
@@ -163,8 +161,8 @@ def _guarded(condition: object) -> bool:
     if not isinstance(condition, str):
         return False
     body = condition[4:-3] if condition.startswith("${{ ") and condition.endswith(" }}") else condition
-    heads = {trusted: body.removesuffix(" && " + trusted) for trusted in (TRUSTED, INSTALLED)}
-    return body in heads or any(head != body and _enclosed(head) for head in heads.values())
+    head = body.removesuffix(" && " + TRUSTED)
+    return body == TRUSTED or (head != body and _enclosed(head))
 
 
 def _behind_guard(job: Mapping[Any, Any]) -> bool:

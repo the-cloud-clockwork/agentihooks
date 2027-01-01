@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from tests.codex_status_line import ORDERED
 from tests.skill_copies import copied
 
 SHARED = {"projects", "sessions", "todos", "plugins", "keybindings.json"}
@@ -199,12 +200,12 @@ def test_codex_engineer_home_lists_the_serena_opt_in_tools(world):
 
 
 @pytest.mark.parametrize("target", ["claude", "codex"])
-def test_a_role_overlay_keeps_the_logged_in_extension_browser(world, target):
+def test_a_role_overlay_keeps_the_logged_in_extension_browser(world: dict[str, Any], target: str) -> None:
     from scripts.profiles import render
 
     extension = {
-        "command": "cmd.exe",
-        "args": ["/c", "npx", "@playwright/mcp@latest", "--extension"],
+        "command": "npx",
+        "args": ["@playwright/mcp@latest", "--extension"],
         "env": {"PLAYWRIGHT_MCP_EXTENSION_TOKEN": "${PLAYWRIGHT_EXT_TOKEN_NESTORCOLT_GMAIL}"},
     }
     for role in ("master", "engineer"):
@@ -214,7 +215,7 @@ def test_a_role_overlay_keeps_the_logged_in_extension_browser(world, target):
         json.dumps({"mcpServers": {"playwright-ext-nestorcolt-gmail": extension, "playwright-tcc": extension}}),
     )
 
-    def browsers(role):
+    def browsers(role: str) -> dict[str, Any]:
         out = render.render(target, role)
         if target == "claude":
             servers = json.loads((out / ".claude.json").read_text())["mcpServers"]
@@ -228,12 +229,17 @@ def test_a_role_overlay_keeps_the_logged_in_extension_browser(world, target):
     assert browsers("engineer") == {}
 
 
-def test_operator_profile_keeps_its_browser(world):
+@pytest.mark.parametrize("host, command", [("linux", "npx"), ("win32", "cmd.exe")])
+def test_operator_profile_keeps_its_browser(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, host: str, command: str
+) -> None:
     from scripts.profiles import render
 
+    monkeypatch.setattr(sys, "platform", host)
     root = world["bundle"] / "profiles" / "operator"
     _write(root / "profile.yml", "name: operator\n")
-    original = {"command": "cmd.exe", "args": ["/c", "npx", "@playwright/mcp@latest"]}
+    prefix = ["/c", "npx"] if host == "win32" else []
+    original = {"command": command, "args": [*prefix, "@playwright/mcp@latest"]}
     _write(root / ".claude" / ".mcp.json", json.dumps({"mcpServers": {"playwright-cmd": original}}))
     out = render.render_claude("operator")
     assert json.loads((out / ".claude.json").read_text())["mcpServers"]["playwright-cmd"] == original
@@ -1538,24 +1544,18 @@ def test_codex_render_keeps_hooks_on_and_layer_servers_out(world):
     assert "layer-srv" not in doc["mcp_servers"]
 
 
-def test_codex_render_status_line_keeps_context_apart_from_cumulative_tokens(world):
+@pytest.mark.feature("codex-status-line-mandatory")
+@pytest.mark.parametrize("own", [False, True])
+def test_codex_render_holds_the_ordered_status_line(world: dict[str, Any], own: bool) -> None:
     from scripts.profiles import render
 
-    line = tomllib.loads((render.render_codex("rb-role") / "config.toml").read_text())["tui"]["status_line"]
+    if own:
+        layer = '[tui]\nstatus_line = ["model", "used-tokens"]\nstatus_line_use_colors = true\n'
+        _write(world["role"] / ".codex" / "config.overrides.toml", layer)
 
-    context = line.index("context-used")
-    assert line[context + 1] == "context-window-size"
-    assert not {"context-usage", "used-tokens"} & set(line)
+    tui = tomllib.loads((render.render_codex("rb-role") / "config.toml").read_text())["tui"]
 
-
-def test_codex_render_keeps_a_profile_status_line(world):
-    from scripts.profiles import render
-
-    _write(world["role"] / ".codex" / "config.overrides.toml", '[tui]\nstatus_line = ["model", "used-tokens"]\n')
-
-    doc = tomllib.loads((render.render_codex("rb-role") / "config.toml").read_text())
-
-    assert doc["tui"]["status_line"] == ["model", "used-tokens"]
+    assert tui == {"status_line": ORDERED, **({"status_line_use_colors": True} if own else {})}
 
 
 READS = ["lf-swarm_traces_by_tag", "lf-swarm_session_timeline", "lf-swarm_error_latency_summary"]

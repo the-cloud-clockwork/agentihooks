@@ -392,7 +392,8 @@ def test_a_job_naming_a_home_lab_label_directly_is_red(label: str) -> None:
 def test_the_executor_reaches_only_the_three_class_pools() -> None:
     assert set(ci_runner_trust.CLASS_POOLS.values()) == LABELS
     assert set(authority.ADMITTED_POOLS) == LABELS
-    assert set(authority.INSTALLED_POOLS) == LABELS | {"anton-oss-batch"}
+    installed = (ROOT / ".github/workflows" / ci_runner_trust.EXECUTOR_FILE).read_text()
+    assert "anton-oss-batch" not in installed
 
 
 @pytest.mark.feature("protected-execution-job-carrier")

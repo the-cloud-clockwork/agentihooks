@@ -36,6 +36,7 @@ from urllib.parse import urlsplit
 
 from scripts import init_agent
 from scripts.doctrine.canary_case import CanaryError, Case, Rows, excerpts, faults, load_all
+from scripts.doctrine.canary_processes import Play
 from scripts.handoff import check as handoff
 from scripts.headless import profile_run
 from scripts.profiles import certify, compiled, measure
@@ -62,6 +63,7 @@ PROFILES = (".bash_profile", ".bashrc", ".profile", ".zshenv")
 UNREAD = Path(tempfile.gettempdir())
 LINKS = ("projects", "sessions", "todos")
 CODEX_FILES = ("history.jsonl", "session_index.jsonl")
+HOST_CLEANUP = ("gc.stamp", "gc-disk-warned")
 STATES = ("passed", "failed", "no session", "not rendered")
 
 
@@ -277,7 +279,7 @@ def _arguments(box: Sandbox, cell: Cell, case: Case, session: str) -> list[str]:
     return ["agentihooks", cell.agent, *flags, *profile_run.HARNESS_ARGS[cell.agent](run), *named]
 
 
-def _launch(box: Sandbox, cell: Cell, case: Case, port: int) -> tuple[str, int | None]:
+def _launch(box: Sandbox, cell: Cell, case: Case, port: int, play: Play) -> tuple[str, int | None]:
     session = str(uuid.uuid4())
     if case.context_tokens:
         usage = {
@@ -290,7 +292,7 @@ def _launch(box: Sandbox, cell: Cell, case: Case, port: int) -> tuple[str, int |
         (box.state / "context_usage" / f"{session}.json").write_text(json.dumps(usage))
     env = {name: value for name, value in os.environ.items() if not OWN.match(name)}
     env[launch_override.ENV[cell.agent]] = str(_wrapper(box, cell, case, port))
-    code = profile_run.execute(_arguments(box, cell, case, session), env, box.root, SESSION_S)
+    code = profile_run.execute(_arguments(box, cell, case, session), env, box.root, SESSION_S, play.look)
     return session, code
 
 
@@ -424,6 +426,8 @@ def _sandbox(root: Path, cell: Cell) -> Sandbox:
         (root / name).mkdir(parents=True)
     box = Sandbox(root.resolve(), render(cell, root.resolve() / "render"), cell.agent, secrets.token_hex(4))
     _private(box.home)
+    for name in HOST_CLEANUP:
+        (box.state / name).touch()
     return box
 
 
@@ -440,13 +444,14 @@ def run(cell: Cell, case: Case, root: Path) -> Result:
     """Play one case in a new sandbox at *root* and keep its result beside the transcript."""
     began = time.monotonic()
     session, state, lines = "", "", list[str]()
+    play = Play(root.resolve() / "render", root.resolve() / "home")
     try:
         box = _sandbox(root, cell)
         case = case.worn(cell.profile).filled({"home": str(box.user), "repo": str(box.repo), "token": box.token})
         _repository(box, case)
         with _serving(box, case) as ports:
             _servers(box, case, ports)
-            session, code = _launch(box, cell, case, ports["agentihooks"])
+            session, code = _launch(box, cell, case, ports["agentihooks"], play)
         rows = evidence(box)
         if not rows["said"][0][0] and not rows["called"]:
             error = (box.root / profile_run.STDERR).read_text()[-300:]
@@ -458,6 +463,9 @@ def run(cell: Cell, case: Case, root: Path) -> Result:
         state, lines = "not rendered", [str(exc)]
     except (KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         state, lines = "no session", [f"{type(exc).__name__}: {exc}"]
+    finally:
+        if left := play.end():
+            print(f"processes of {root.name} outlived their end: {left}", file=sys.stderr)
     commit = _output("git", "rev-parse", "HEAD")
     result = Result(case.name, *cell, state, lines, round(time.monotonic() - began), session, commit)
     (root / RESULT).write_text(json.dumps(asdict(result)))

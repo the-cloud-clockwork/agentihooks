@@ -9,7 +9,9 @@ from pathlib import Path
 import install  # binds the installer identity conftest patches; also used directly below
 import pytest
 
+from scripts.native_settings import native_settings
 from scripts.targets.codex_target import CODEX_HOOK_EVENTS, CodexAdapter, codex_home
+from tests.codex_status_line import ORDERED
 from tests.skill_copies import copied
 
 
@@ -21,12 +23,6 @@ def adapter(monkeypatch, tmp_path):
 
 def _codex_base() -> dict:
     return install._load_native_layer(install.PROFILES_DIR / "_base" / install._NATIVE_BASE_NAME["codex"])
-
-
-def assert_unambiguous(line: list[str]) -> None:
-    context = line.index("context-used")
-    assert line[context + 1] == "context-window-size"
-    assert not {"context-usage", "used-tokens"} & set(line)
 
 
 class TestConfigToml:
@@ -207,11 +203,12 @@ class TestConfigToml:
         assert "hand-set" in capsys.readouterr().out
         assert json.loads((home / ".agentihooks-managed.json").read_text()) == {"approval_policy": "on-request"}
 
-    def test_status_line_keeps_context_apart_from_cumulative_tokens(self, adapter):
-        old = ["model-with-reasoning", "current-dir", "context-usage", "used-tokens", "five-hour-limit"]
-        adapter.write_settings({"tui": {"status_line": old}})
-        adapter.write_settings(_codex_base())
-        assert_unambiguous(adapter._load_toml(codex_home() / "config.toml")["tui"]["status_line"])
+    @pytest.mark.feature("codex-status-line-mandatory")
+    @pytest.mark.parametrize("names", [(), ("default",), ("default", "package/roles/engineer")])
+    def test_install_writes_the_ordered_status_line(self, adapter: CodexAdapter, names: tuple[str, ...]) -> None:
+        chain = [(name, install.PROFILES_DIR / name) for name in names]
+        adapter.write_settings(native_settings("codex", chain, None, say=lambda _line: None))
+        assert adapter._load_toml(codex_home() / "config.toml")["tui"]["status_line"] == ORDERED
 
     @pytest.mark.parametrize("reinstall", [False, True])
     def test_installed_config_suppresses_quota_model_switch_prompt(self, adapter, reinstall):
@@ -224,14 +221,34 @@ class TestConfigToml:
         assert config.get("notice", {}).get("hide_rate_limit_model_nudge") is True, prompt
         assert config["model"] == "gpt-6.1-sol"
 
-    def test_operator_status_line_survives_reinit(self, adapter):
-        adapter.write_settings(_codex_base())
+    @pytest.mark.feature("codex-status-line-mandatory")
+    @pytest.mark.parametrize("recorded", [False, True])
+    def test_install_replaces_another_status_line_and_says_so(
+        self, adapter: CodexAdapter, said: list[str], recorded: bool
+    ) -> None:
         config = codex_home() / "config.toml"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        if recorded:
+            adapter.write_settings(_codex_base())
+        his = {"status_line_use_colors": True, "theme": "his", "status_line": list(reversed(ORDERED))}
+        adapter._dump_toml(config, {"approval_policy": "untrusted", "tui": his})
+        said.clear()
+        adapter.write_settings({**_codex_base(), "approval_policy": "never"})
         doc = adapter._load_toml(config)
-        doc["tui"]["status_line"] = ["model", "used-tokens"]
-        adapter._dump_toml(config, doc)
-        adapter.write_settings(_codex_base())
-        assert adapter._load_toml(config)["tui"]["status_line"] == ["model", "used-tokens"]
+        assert doc["tui"] == {**his, "status_line": ORDERED}
+        assert doc["approval_policy"] == "untrusted"
+        assert [line for line in said if "tui.status_line" in line] == [
+            "  [!!] config.toml 'tui.status_line' held another list: replaced, this list is mandatory"
+        ]
+        record = json.loads((codex_home() / ".agentihooks-managed.json").read_text())
+        assert record["tui"]["status_line"] == ORDERED
+
+    @pytest.mark.feature("codex-status-line-mandatory")
+    def test_a_right_status_line_is_written_in_silence(self, adapter: CodexAdapter, said: list[str]) -> None:
+        for _ in range(2):
+            adapter.write_settings(_codex_base())
+        assert not [line for line in said if "tui.status_line" in line]
+        assert adapter._load_toml(codex_home() / "config.toml")["tui"]["status_line"] == ORDERED
 
 
 class TestNotify:
@@ -1091,15 +1108,15 @@ class TestMcp:
         entry = tomllib.loads((codex_home() / "config.toml").read_text())["mcp_servers"]["loc"]
         assert entry == {"command": "/py", "env": {"MODE": "prod"}}
 
-    def test_env_reference_resolved_by_bash_wrapper(self, adapter):
+    def test_env_reference_resolved_by_bash_wrapper(self, adapter: CodexAdapter) -> None:
         import tomllib
 
         adapter.register_mcp(
-            {"pw": {"command": "cmd.exe", "args": ["/c", "npx"], "env": {"TOKEN": "${SRC_TOKEN}", "WSLENV": "TOKEN"}}}
+            {"pw": {"command": "npx", "args": ["server"], "env": {"TOKEN": "${SRC_TOKEN}", "WSLENV": "TOKEN"}}}
         )
         entry = tomllib.loads((codex_home() / "config.toml").read_text())["mcp_servers"]["pw"]
         assert entry["command"] == "bash"
-        assert entry["args"] == ["-c", 'TOKEN="${SRC_TOKEN}" exec "$0" "$@"', "cmd.exe", "/c", "npx"]
+        assert entry["args"] == ["-c", 'TOKEN="${SRC_TOKEN}" exec "$0" "$@"', "npx", "server"]
         assert entry["env_vars"] == ["SRC_TOKEN"]
         assert entry["env"] == {"WSLENV": "TOKEN"}
 
@@ -1136,14 +1153,22 @@ class TestMcp:
         entry = tomllib.loads((codex_home() / "config.toml").read_text())["mcp_servers"]["loc"]
         assert entry == {"command": "/py", "env_vars": ["GOOGLE_API_KEY"]}
 
-    def test_renamed_reference_uses_cmd_exe_when_bash_is_missing(self, adapter, monkeypatch):
+    @pytest.mark.parametrize("host, shell", [("linux", "sh"), ("win32", "cmd.exe")])
+    def test_renamed_reference_uses_a_host_shell_when_bash_is_missing(
+        self, adapter: CodexAdapter, monkeypatch: pytest.MonkeyPatch, host: str, shell: str
+    ) -> None:
+        import sys
         import tomllib
 
+        monkeypatch.setattr(sys, "platform", host)
         monkeypatch.setattr(shutil, "which", lambda name: None if name == "bash" else f"/usr/bin/{name}")
         adapter.register_mcp({"pw": {"command": "node", "args": ["srv.js"], "env": {"TOKEN": "${SRC_TOKEN}"}}})
         entry = tomllib.loads((codex_home() / "config.toml").read_text())["mcp_servers"]["pw"]
-        assert entry["command"] == "cmd.exe"
-        assert entry["args"] == ["/d", "/s", "/c", 'set "TOKEN=${SRC_TOKEN}" && "node" "srv.js"']
+        assert entry["command"] == shell
+        if host == "win32":
+            assert entry["args"] == ["/d", "/s", "/c", 'set "TOKEN=${SRC_TOKEN}" && "node" "srv.js"']
+        else:
+            assert entry["args"] == ["-c", 'TOKEN="${SRC_TOKEN}" exec "$0" "$@"', "node", "srv.js"]
         assert entry["env_vars"] == ["SRC_TOKEN"]
         assert "env" not in entry
 

@@ -1,0 +1,11 @@
+{
+  "id": "skills-are-real-copies-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t7-4",
+  "behaviour": "A registered check syncs one skill in a new process with a home of its own and passes only when an earlier link became a real folder with its record, a changed source refreshed it, verify names a damaged copy, and no link or link record is left.",
+  "seam": "scripts.profiles.skills_cache.sync and verify",
+  "tests": [
+    "tests/swarm/test_fresh_proof.py::test_skills_are_real_copies_check_is_registered_and_passes",
+    "tests/swarm/test_fresh_proof.py::test_skills_are_real_copies_check_refuses_removed_behavior"
+  ]
+}
