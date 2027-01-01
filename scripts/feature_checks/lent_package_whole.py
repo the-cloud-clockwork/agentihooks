@@ -3,7 +3,6 @@ while a package loaded before drops them. The packages are made up."""
 
 import sys
 from types import ModuleType
-from unittest.mock import patch
 
 from scripts.feature_checks import loaded_modules
 
@@ -12,7 +11,7 @@ EARLIER, FRESH = "probe_earlier_package", "probe_fresh_package"
 
 def whole() -> bool:
     earlier, fresh = ModuleType(EARLIER), ModuleType(FRESH)
-    with patch.dict(sys.modules, {EARLIER: earlier}):
+    with loaded_modules.lent({EARLIER: earlier}):
         with loaded_modules.lent({}):
             sys.modules[FRESH] = fresh
             for package in (earlier, fresh):
