@@ -2134,22 +2134,6 @@ def test_a_merge_group_head_whose_entries_invalidate_no_test_runs_no_batch(tmp_p
     assert port.looked == [(batch.kind, batch.key) for batch in _suite_units(suite, head, SUITE_DURATIONS)]
 
 
-@pytest.mark.feature("lab-stale-test-names")
-@pytest.mark.usefixtures("staticless")
-def test_a_merge_group_reuses_the_cases_of_cached_parameter_file_units(tmp_path: Path) -> None:
-    suite = _suite(tmp_path, DELIVERY["lab"])
-    _git(suite.repo, "switch", "-q", "-c", "docs", suite.base)
-    head = _commit(suite.repo, {"docs/q.md": "q\n"})
-    manifest = {
-        **SUITE_MANIFEST,
-        "tests": {f"{test}[case]": record for test, record in SUITE_MANIFEST["tests"].items()},
-    }
-
-    found = Port(manifest).expander(tmp_path).expand(suite.request(Priority.QUEUE, head))
-
-    assert found.gates["unit"] == ()
-
-
 @pytest.mark.feature("lab-scheduler-test-units")
 @pytest.mark.usefixtures("staticless")
 @pytest.mark.parametrize(

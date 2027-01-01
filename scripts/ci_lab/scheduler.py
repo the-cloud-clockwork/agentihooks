@@ -97,6 +97,7 @@ from scripts.ci_lab import (
 from scripts.ci_lab.beside import Beside
 from scripts.ci_lab.capacity import Load
 from scripts.ci_lab.checks import GATE_REQUIRED, Checks, MoveRefused, Output, PostInvalid, PostRefused, Token
+from scripts.ci_lab.collection_inputs import cached_cases
 from scripts.ci_lab.delivery import CLASSES, DELIVERY, authoritative_gates, lab_block, load_runtime
 from scripts.ci_lab.digests import GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
 from scripts.ci_lab.grade_hash import StoredGrade, closed_fields, grade_document, grade_fields
@@ -2586,12 +2587,7 @@ class MirrorExpander:
                 return suite + expand_tests.missing_units(manifest, contents, suite, toolchain)
         group = self._group(mirror, request)
         verdicts = self.verdicts if self.reader is None else self.reader(suite)
-        cached = {
-            test
-            for unit in suite
-            if verdicts(unit.kind, unit.key) is not None
-            for test in (json.loads(unit.manifest).get("tests") if unit.manifest else None) or unit.members
-        }
+        cached = cached_cases(suite, verdicts)
         limit = interaction.entry_limit(lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")))
         chosen = interaction.decide(group, manifest, cached, limit)
         changed = (path for entry in group.entries for path, _, _ in entry)
