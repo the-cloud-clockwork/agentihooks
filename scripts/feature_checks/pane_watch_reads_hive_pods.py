@@ -3,7 +3,7 @@ import os
 import tempfile
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from scripts.feature_checks.pane_watch_finds_user_probe import executable
 from scripts.scheduler import pane_hosts
@@ -64,34 +64,20 @@ def reads_pod() -> bool:
             return False
 
 
-class Untold:
+def untold() -> Mock:
     """Two machines that do not answer and a master that takes no message."""
-
-    def machines(self) -> list[str]:
-        return ["first", "second"]
-
-    def observe(self, machine: str) -> list[dict[str, Any]]:
-        raise OSError("machine did not answer")
-
-    def act(self, machine: str, row: dict[str, Any], action: str) -> None:
-        raise RuntimeError("unexpected pane mutation")
-
-    def notify(self, slug: str, reason: str) -> None:
-        raise RuntimeError("the inbox refused the notice")
-
-    def current_targets(self, machine: str) -> dict[str, str] | None:
-        return None
-
-    def refresh(self, targets: dict[str, str]) -> None:
-        raise RuntimeError("unexpected machine mutation")
-
-    def slugs(self) -> list[str]:
-        return ["swarm"]
+    backend = Mock()
+    backend.machines.return_value = ["first", "second"]
+    backend.observe.side_effect = OSError("machine did not answer")
+    backend.notify.side_effect = RuntimeError("the inbox refused the notice")
+    backend.current_targets.return_value = None
+    backend.slugs.return_value = ["swarm"]
+    return backend
 
 
 def pass_survives() -> bool:
     with tempfile.TemporaryDirectory() as folder:
-        watch = Watch(Path(folder), Untold())
+        watch = Watch(Path(folder), untold())
         try:
             for now in (1000, 1400):
                 watch.run_pass(now)

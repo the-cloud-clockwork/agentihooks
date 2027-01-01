@@ -111,7 +111,7 @@ def test_an_unreachable_machine_whose_notice_fails_leaves_the_next_machine_watch
 @pytest.mark.feature("pane-watch-pass-survives-notice")
 def test_findings_are_stored_when_no_notice_can_be_sent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store = Mock()
-    monkeypatch.setattr(pane_hosts, "Hosts", lambda environ: probe.Untold())
+    monkeypatch.setattr(pane_hosts, "Hosts", lambda environ: probe.untold())
     monkeypatch.setattr(pane_hosts.publications, "connect", lambda environ: store)
     (tmp_path / "state.json").write_text(json.dumps({"outages": {"first": 0, "second": 0}}))
     monkeypatch.setattr(pane_hosts, "root", lambda environ: tmp_path)
