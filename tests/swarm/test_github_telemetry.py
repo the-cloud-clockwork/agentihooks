@@ -24,8 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.fixture(scope="module")
 def client(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    if sys.platform != "linux" or platform.machine() != "x86_64":
-        pytest.skip("the deployed client and subreaper proof require Linux amd64")
+    assert sys.platform == "linux" and platform.machine() == "x86_64"
     home = tmp_path_factory.mktemp("github-client")
     pin = re.search(
         r"ADD --checksum=sha256:([a-f0-9]+) (https://[^\s]+/gh_[^\s]+\.tar\.gz)", (ROOT / "Dockerfile").read_text()
