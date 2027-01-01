@@ -131,6 +131,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_bundle_rules_guard import loaded_bundle
     from tests.test_dev_push_at_home_check import HOME, github
     from tests.test_entry_light_imports import past_mutmut
+    from tests.test_floors_whole_check import with_whole_floors
     from tests.test_google_secret_skipped_check import SKIPS, bundle
     from tests.test_ledger_bytecode import starting
     from tests.test_operator_words_check import with_operator_rules
@@ -151,6 +152,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with_worn_overlay(tmp_path / "bundle")
     with_send_script(tmp_path / "bundle")
     with_browser_table(tmp_path / "bundle")
+    with_whole_floors(tmp_path / "bundle")
     home = with_browser_rule(
         with_operator_rules(digested_home(tmp_path / "homes", tmp_path / "bundle"), protections=EXPERTS)
     )
