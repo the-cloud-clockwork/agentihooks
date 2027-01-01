@@ -136,8 +136,15 @@ async def test_an_old_checkout_starts_the_installed_launcher_and_answers_a_symbo
     repo: dict[str, Path], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from hooks.serena_router.pool import BackendConfig, Pool
-    from scripts import owned_launches
+    from scripts import owned_exec, owned_launches
 
+    command = owned_exec.command
+
+    def without_site(argv: list[str], **kwargs: Any) -> tuple[tuple[str, ...], dict[str, str]]:
+        wrapped, env = command(argv, **kwargs)
+        return (wrapped[0], "-S", *wrapped[1:]), env
+
+    monkeypatch.setattr(owned_exec, "command", without_site)
     root = repo["a"].resolve()
     package = root / "scripts"
     package.mkdir()
