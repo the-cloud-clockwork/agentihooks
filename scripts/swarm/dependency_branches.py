@@ -44,13 +44,14 @@ def registered_origins(home: str, window: int) -> frozenset[str]:
         records = registry.hives(store.connect().redis)
     except (OSError, ValueError, store.SwarmError, *store.store_errors()):
         return frozenset()
-    return frozenset(name for record in records for name in record.get("repos") or [])
+    return frozenset(name for record in records for name in cast(list[str], record.get("repos") or []))
 
 
 def _territory_origins(task: dict[str, Any], home: str) -> tuple[str, ...]:
     """The registered repositories of the swarm's owner that open a territory entry; a name with a leading dot is a
     folder such as .github."""
-    words = [re.split(r"[\s/:]", entry.strip(), maxsplit=1)[0].lower() for entry in task.get("territory") or []]
+    territory: list[str] = task.get("territory") or []
+    words = [re.split(r"[\s/:]", entry.strip(), maxsplit=1)[0].lower() for entry in territory]
     named = {f"{home.rpartition('/')[0]}/{word}": None for word in words if word and not word.startswith(".")}
     if not named:
         return ()
@@ -63,7 +64,8 @@ def own_origins(task: dict[str, Any], home: str) -> tuple[str, ...]:
     territory names, else its issue's, else the swarm's own, ``home``."""
     if declared := cast(list[str], task.get("repositories") or []):
         return tuple(repository_key(repository) for repository in declared)
-    recorded = [*(task.get("repository_branches") or {}), task.get("branch_repo") or ""]
+    branches: dict[str, str] = task.get("repository_branches") or {}
+    recorded = [*branches, task.get("branch_repo") or ""]
     if origins := tuple(dict.fromkeys(_located(repository, home) for repository in recorded if repository)):
         return origins
     repository, found, _ = (task.get("issue_url") or "").partition("/issues/")
