@@ -1,0 +1,14 @@
+{
+  "id": "doctrine-command-addresses",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-doctrine-read-answers-address",
+  "behaviour": "The doctrine read command uses the tool resolver for printed document addresses and preserves existing names, depth and unknown-name suggestions.",
+  "seam": "scripts.doctrine.cli.main and scripts.mcp_serving.doctrine",
+  "tests": [
+    "tests/doctrine/test_cli_addresses.py::test_existing_names_keep_their_text",
+    "tests/doctrine/test_cli_addresses.py::test_every_printed_document_kind_reads_as_through_the_tool",
+    "tests/doctrine/test_cli_addresses.py::test_addresses_follow_explicit_depth",
+    "tests/doctrine/test_cli_addresses.py::test_unknown_address_names_the_nearest_document",
+    "tests/doctrine/test_cli_addresses.py::test_registered_address_check_runs_without_test_packages"
+  ]
+}
