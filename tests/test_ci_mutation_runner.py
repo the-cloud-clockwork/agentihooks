@@ -391,26 +391,48 @@ def test_workspace_runs_the_herdr_pod_check_in_both_copy_stages(tmp_path: Path) 
     import tomllib
 
     checkout = Path(__file__).resolve().parents[1]
+    command = [
+        sys.executable,
+        "-c",
+        "from pathlib import Path; from scripts.feature_checks import hive_herdr_pod; "
+        "assert Path(hive_herdr_pod.__file__).is_relative_to(Path.cwd()); "
+        "assert hive_herdr_pod.check()",
+    ]
+    discovery = subprocess.run(
+        [
+            *command[:2],
+            command[2] + "; import sys; "
+            "loaded = {Path(module.__file__).resolve() for module in list(sys.modules.values()) "
+            "if getattr(module, '__file__', None)}; "
+            "print('\\n'.join(str(path.relative_to(Path.cwd())) for path in sorted(loaded) "
+            "if path.is_relative_to(Path.cwd())))",
+        ],
+        cwd=checkout,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(checkout), "PYTHONDONTWRITEBYTECODE": "1"},
+    )
+    assert discovery.returncode == 0, discovery.stdout + discovery.stderr
     with tempfile.TemporaryDirectory(dir=tmp_path, prefix="mutation-workspace-") as directory:
         root, work = Path(directory) / "root", Path(directory) / "work"
         root.mkdir()
         work.mkdir()
         chart = Path("deploy/helm/agentihooks-swarm")
-        for name in ("hooks", "scripts", chart / "ci", chart / "templates"):
-            shutil.copytree(checkout / name, root / name, ignore=shutil.ignore_patterns("__pycache__"))
-        for name in ("pyproject.toml", chart / "values.yaml"):
-            shutil.copy2(checkout / name, root / name)
+        (root / chart / "ci").mkdir(parents=True)
+        for name in (
+            *discovery.stdout.splitlines(),
+            "pyproject.toml",
+            str(chart / "templates/hive-herdr.yaml"),
+            str(chart / "templates/worker-hive.yaml"),
+            str(chart / "values.yaml"),
+        ):
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(checkout / name, target)
         assert work.stat().st_dev == root.stat().st_dev
         runner.prepare_workspace(root, work, [], [])
         config = tomllib.loads((work / "pyproject.toml").read_text())["tool"]["mutmut"]
         assert "deploy/helm/agentihooks-swarm/values.yaml" in config["also_copy"]
-        command = [
-            sys.executable,
-            "-c",
-            "from pathlib import Path; from scripts.feature_checks import hive_herdr_pod; "
-            "assert Path(hive_herdr_pod.__file__).is_relative_to(Path.cwd()); "
-            "assert hive_herdr_pod.check()",
-        ]
         for baseline in (work, work / "mutants"):
             if baseline != work:
                 baseline.mkdir()
