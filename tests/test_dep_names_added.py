@@ -1,9 +1,10 @@
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 
-from scripts import dep_names
+from scripts import dep_manifest, dep_names
 
 
 def _readers(
@@ -86,6 +87,43 @@ def test_a_catch_in_any_executed_function_keeps_the_method_reader(error: str, si
 def test_an_unrelated_error_handler_does_not_make_a_method_lookup_reachable() -> None:
     caught = "def caller(call):\n    try:\n        return call()\n    except ValueError:\n        return None\n"
     assert _readers("return box.key()", caught) == set()
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_an_added_method_is_not_looked_up_by_the_timeout_hooks_every_test_runs() -> None:
+    hooks = "scripts/ci_leg_evidence.py"
+    new = "class Box:\n    value = 1\n    def scanner(self, value):\n        return value\n"
+    test = "tests/test_client.py"
+    tree = {"scripts/box.py": new, hooks: Path(hooks).read_text(), test: "def test_one():\n    pass\n"}
+    names = ("pytest_timeout_set_timer", "pytest_timeout_set_timer.cancel", "pytest_fixture_setup")
+    manifest: dict[str, Any] = {
+        "units": [f"{hooks}::{name}" for name in names],
+        "loading": [],
+        "tests": {f"{test}::test_one|run": {"units": [0, 1, 2]}},
+    }
+    assert dep_names.readers(manifest, [("scripts/box.py", "class Box:\n    value = 1\n", new)], tree) == set()
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "path", ["targets/codex_target.py", "targets/copilot_target.py", "targets/_common.py", "owned_launches.py"]
+)
+def test_a_top_level_edit_of_a_target_reaches_no_path_resolver_every_test_runs(path: str) -> None:
+    from scripts import owned_launches
+    from scripts.targets import _common, codex_target, copilot_target
+
+    resolvers: list[Any] = [
+        codex_target.codex_home,
+        copilot_target.copilot_home,
+        copilot_target.CopilotAdapter._bypass_env_file,
+        _common.agents_skills_home,
+        _common._install_module,
+        owned_launches.state_home,
+    ]
+    codes = [resolver.__code__ for resolver in resolvers]
+    units = [f"{Path(code.co_filename).relative_to(Path.cwd()).as_posix()}::{code.co_qualname}" for code in codes]
+    source = Path("scripts", path).read_text()
+    assert dep_manifest.affected_units(units, [(f"scripts/{path}", source, f"{source}\nADDED = 1\n")]) == set()
 
 
 @pytest.mark.feature("gate-follows-changed-names")
