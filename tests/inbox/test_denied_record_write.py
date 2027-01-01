@@ -82,7 +82,8 @@ def test_a_write_the_claims_do_not_allow_is_refused_before_it_is_sent(
     with pytest.raises(NotPermitted, match=r'permissions violation for publish to "\$kv\.proof\.pending"'):
         put(found, *names)
     assert connection.sent == []
-    assert caplog.messages == ['record write not sent: nats: permissions violation for publish to "$kv.proof.pending"']
+    told = [line.getMessage() for line in caplog.records if line.name == records.__name__]
+    assert told == ['record write not sent: nats: permissions violation for publish to "$kv.proof.pending"']
 
 
 @pytest.mark.feature("denied-record-write-sends-nothing")
