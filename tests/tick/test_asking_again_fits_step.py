@@ -15,6 +15,7 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.feature("pass-survives-server-restart")
+@pytest.mark.wall_clock
 def test_a_step_stops_asking_an_offline_stream_at_its_own_budget() -> None:
     asks: list[str] = []
 
