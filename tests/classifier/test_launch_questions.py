@@ -80,6 +80,7 @@ def _fails(error: Exception) -> Callable[..., None]:
     return failing
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("start-asks-gateway-alone")
 def test_a_gateway_that_hangs_delays_a_start_by_one_limit_and_starts_no_command_line(
     hanging: list[str], command_lines: list[str | None]
@@ -97,6 +98,7 @@ def test_a_gateway_that_hangs_delays_a_start_by_one_limit_and_starts_no_command_
     assert TIMED_OUT in profile.responsibility
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("start-asks-gateway-alone")
 @pytest.mark.parametrize("refusal", [URLError(ConnectionRefusedError()), http_error(503), http_error(403)])
 def test_a_gateway_that_refuses_gives_the_start_its_rule_at_once_and_starts_no_command_line(
@@ -137,6 +139,7 @@ def test_an_answered_start_uses_the_gateway_and_names_no_rule(
     assert all("rule" not in record and "rule_reason" not in record for record in _records())
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("start-asks-gateway-alone")
 def test_the_limit_holds_for_all_models_together(monkeypatch: pytest.MonkeyPatch) -> None:
     timeouts: list[float] = []

@@ -1,6 +1,6 @@
 import json
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
@@ -128,7 +128,7 @@ def placement_status(store: Any, slug: str, now_ms: int) -> dict[str, Any]:
 
 
 @contextmanager
-def showing(placed: dict[str, Any]) -> Iterator[None]:
+def showing(placed: dict[str, Any]) -> Generator[None]:
     token = SHOWN.set(placed)
     try:
         yield
