@@ -11,6 +11,7 @@
     "tests/hive/test_reproducible_hive_page.py::test_the_page_links_the_page_of_the_other_commands",
     "tests/hive/test_reproducible_hive_page.py::test_every_section_the_two_pages_link_in_each_other_stands_there",
     "tests/feature_checks/test_hive_two_commands.py::test_the_session_check_holds_on_the_shipped_page_and_cycle",
-    "tests/feature_checks/test_hive_two_commands.py::test_the_session_check_fails_once_another_way_is_named"
+    "tests/feature_checks/test_hive_two_commands.py::test_the_session_check_fails_once_another_way_is_named",
+    "tests/feature_checks/test_hive_two_commands.py::test_a_cycle_that_lists_no_hive_still_holds"
   ]
 }

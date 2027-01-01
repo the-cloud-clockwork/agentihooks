@@ -32,6 +32,7 @@ def test_the_session_check_holds_on_the_shipped_page_and_cycle() -> None:
         (CYCLE, REMOVAL, 'mark "command: agentihooks hive revoke $name"'),
         (CYCLE, REMOVAL, ""),
         (CYCLE, REMOVAL, f'{REMOVAL}\nworkstation "agentihooks hive invite $name"'),
+        (CYCLE, REMOVAL, f'{REMOVAL}\nworkstation "agentihooks  hive invite $name"'),
         (CYCLE, "hive set workstation ui=yes", "hive set workstation cap=3"),
     ],
 )
@@ -44,3 +45,8 @@ def test_the_session_check_fails_once_another_way_is_named(
         shipped_file, "text", lambda asked: read(asked).replace(old, new) if asked == path else read(asked)
     )
     assert hive_two_commands.named_only() is False
+
+
+@pytest.mark.feature("reproducible-hive-two-commands")
+def test_a_cycle_that_lists_no_hive_still_holds() -> None:
+    assert hive_two_commands.cycle_holds(shipped_file.text(CYCLE).replace("agentihooks hive list", "true"))
