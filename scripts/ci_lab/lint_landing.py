@@ -77,6 +77,19 @@ def _closure(root: Path, files: Mapping[str, str], modules: set[str]) -> tuple[s
     return paths, data
 
 
+def _constraints(text: str, installed: set[str]) -> dict[str, str]:
+    records: dict[str, list[str]] = {}
+    current = ""
+    for line in text.splitlines():
+        found = re.match(r"^([A-Za-z0-9][\w.-]*)(?:\[[^]]+\])?(?=[<>=!~])", line)
+        if found:
+            current = re.sub(r"[-_.]+", "-", found[1].lower())
+            records[current] = [line]
+        elif current and line.strip() and not line.lstrip().startswith("#"):
+            records[current].append(line.strip())
+    return {name: "\n".join(lines) for name, lines in records.items() if name in installed}
+
+
 def _rules(root: Path, ref: str) -> tuple[set[str], set[str], dict[str, Any]]:
     files = _tree(root, ref)
     selected = {
@@ -106,7 +119,12 @@ def _rules(root: Path, ref: str) -> tuple[set[str], set[str], dict[str, Any]]:
     gates = static_gates.discover(json.dumps({"jobs": {"lint": lint}}), registry, reusable)
     modules = {module for gate in gates for module in gate.modules}
     paths, data = _closure(root, files, modules)
-    paths.update(path for path in REFERENCED.findall(json.dumps(lint)) if path in files and path not in policy)
+    mentioned = set(REFERENCED.findall(json.dumps(lint))) & files.keys()
+    pins = re.findall(r"(?:^|\s)([A-Za-z0-9][\w.-]*)(?:\[[^]]+\])?==[^\s]+", str(lint))
+    installed = {re.sub(r"[-_.]+", "-", name.lower()) for name in pins}
+    locks = contents(root, {path: files[path] for path in mentioned if path.endswith(".lock")})
+    policy.update({path: _constraints(text.decode(), installed) for path, text in locks.items()})
+    paths.update(mentioned - policy.keys())
     return paths, data, policy
 
 
@@ -158,11 +176,16 @@ def request(root: Path, head: str, base: str) -> None:
 
 
 def check(root: Path, slug: str) -> None:
-    if not changed(root, "origin/dev"):
-        return
     try:
         base = promoted(publish.git(root, "log", "-1", "--format=%B", "origin/main"))
+    except (SwarmError, ValueError) as exc:
+        if not changed(root, "origin/dev"):
+            return
+        raise SwarmError(f"cannot establish the promoted lint grader: {exc}") from exc
+    try:
         affected = changed(root, base)
+        if not affected:
+            return
         head = publish.git(root, "rev-parse", "HEAD")
         repo = stack.repo_key(publish.git(root, "remote", "get-url", "origin"))
         lab = os.environ.get(contract.LAB_URL) or os.environ.get(checkout.URL_ENV, "")

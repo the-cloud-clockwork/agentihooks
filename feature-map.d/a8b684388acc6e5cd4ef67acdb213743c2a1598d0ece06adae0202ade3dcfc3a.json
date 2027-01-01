@@ -20,6 +20,9 @@
     "tests/ci_lab/test_lint_landing.py::test_missing_evidence_requests_the_exact_promoted_base_without_a_relay",
     "tests/ci_lab/test_lint_landing.py::test_grade_request_has_a_unique_ref_and_no_branch_push_option",
     "tests/ci_lab/test_lint_landing.py::test_nonlint_tool_metadata_and_project_version_are_not_rule_changes",
-    "tests/ci_lab/test_lint_landing.py::test_registered_fresh_check_observes_the_landing_refusal_and_unasked_source"
+    "tests/ci_lab/test_lint_landing.py::test_registered_fresh_check_observes_the_landing_refusal_and_unasked_source",
+    "tests/ci_lab/test_lint_landing.py::test_a_nonlint_constraint_change_is_unasked_but_a_lint_pin_change_is_checked",
+    "tests/ci_lab/test_lint_landing.py::test_a_rule_retained_only_by_the_promoted_grader_is_still_checked",
+    "tests/ci_lab/test_lint_landing.py::test_historical_pair_refuses_and_the_released_split_lands_with_real_checker_verdicts"
   ]
 }
