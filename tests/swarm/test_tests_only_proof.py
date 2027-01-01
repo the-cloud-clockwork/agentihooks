@@ -543,7 +543,7 @@ def test_own_proof_is_found_behind_three_newer_green_runs(
     answer = close()
     assert (answer == "") is (outcome in ("executed", "large-report"))
     assert len(listings) <= 5
-    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 8
+    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 28
     if outcome in ("executed", "large-report"):
         assert listings[0].startswith(f"{ROOT}actions/workflows/proofs.yml/runs?")
         assert any("/artifacts/7/zip" in path for path in proof["downloads"])
@@ -554,6 +554,7 @@ def test_own_proof_search_keeps_a_fixed_request_budget(proof: dict[str, Any], mo
     read = fresh_proof._read
     listings: list[str] = []
     proof["log"] = ""
+    proof["record"]["paths"] = ["tests/swarm/test_other.py"]
     focused = [{**proof["run"], "id": number, "event": "workflow_dispatch"} for number in range(100, 120)]
     pushes = [{**proof["run"], "id": number} for number in range(200, 220)]
 
@@ -566,7 +567,7 @@ def test_own_proof_search_keeps_a_fixed_request_budget(proof: dict[str, Any], mo
     monkeypatch.setattr(fresh_proof, "_read", listed)
     assert "test_example.py" in close()
     assert len(listings) <= 5
-    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 8
+    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 28
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")

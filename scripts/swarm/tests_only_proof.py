@@ -377,13 +377,60 @@ def _holds(repo: str, sha: str, run: dict[str, Any], read: Callable[[str], Any])
     return head == sha or bool(remembered("holds", (repo, sha, head), ask))
 
 
-def _proof_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
+def _proof_reports(repo: str, run: dict[str, Any], read: Callable[[str], Any]) -> list[dict[str, Any]]:
+    answer = read(f"repos/{repo}/actions/runs/{run['id']}/artifacts?per_page=100&page=1")
+    if answer.get("total_count", len(answer["artifacts"])) > 100:
+        return []
+    return [
+        artifact
+        for artifact in answer["artifacts"]
+        if (found := ARTIFACT.fullmatch(artifact["name"]))
+        and not artifact.get("expired")
+        and int(found[2]) == run["run_attempt"]
+    ]
+
+
+def _proof_selected(
+    repo: str, run: dict[str, Any], artifact: dict[str, Any], changed: set[str], deadline: Deadline
+) -> bool:
+    found = ARTIFACT.fullmatch(artifact["name"])
+    if found is None:
+        return False
+    content = merge_queue.READER.download(
+        f"repos/{repo}/actions/artifacts/{artifact['id']}/zip", deadline=deadline.child(30)
+    )
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        record = json.loads(archive.read(f"focused-leg-{found[1]}.json"))
+    return (
+        record["attempt"] == run["run_attempt"]
+        and record["leg"] == int(found[1])
+        and any(_selected(path, entry) for path in changed for entry in record["paths"])
+    )
+
+
+def _proof_runs(
+    repo: str, sha: str, changed: set[str], read: Callable[[str], Any], deadline: Deadline
+) -> Generator[dict[str, Any]]:
     query = "branch=dev&event=workflow_dispatch&status=success&per_page=20"
     runs = read(f"repos/{repo}/actions/workflows/proofs.yml/runs?{query}")["workflow_runs"]
-    for run in runs:
+    candidates: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    for run in runs[:20]:
         found = run["head_branch"], run["event"], run["status"], run["conclusion"]
         if found == ("dev", "workflow_dispatch", "completed", "success") and _holds(repo, sha, run, read):
-            yield run
+            candidates.append((run, _proof_reports(repo, run, read)))
+    remaining = 20
+    for run, reports in sorted(candidates, key=lambda candidate: len(candidate[1])):
+        for artifact in reports:
+            if not remaining:
+                return
+            remaining -= 1
+            try:
+                selected = _proof_selected(repo, run, artifact, changed, deadline)
+            except UNREADABLE:
+                continue
+            if selected:
+                yield run
+                break
 
 
 def _green_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
@@ -632,7 +679,7 @@ def _missing(
     pending, looked = changed, list[str]()
     snapshots: dict[str, _Sources] = {}
     seen: set[int] = set()
-    proofs = itertools.islice(_proof_runs(repo, sha, read), 4)
+    proofs = itertools.islice(_proof_runs(repo, sha, changed, read, deadline), 4)
     fallback = itertools.islice(_green_runs(repo, sha, read), 4)
     try:
         for run in itertools.chain(proofs, fallback):
