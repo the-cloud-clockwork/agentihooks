@@ -703,8 +703,34 @@ jobs:
         run: |
           [[ "$TYPE" == success && "$DEAD" == success && "$RULES" == success && "$TESTS" == success && "$ADMITTED" == true ]]
 
+  gate-wait:
+    if: (inputs.proof == 'tests' || inputs.proof == 'tests-docker') && inputs.tests == 'tests/' || inputs.proof == 'coverage-loss' && github.ref == 'refs/heads/dev'
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 65
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Refuse Docker tests before the wait
+        if: inputs.proof == 'tests'
+        env:
+          TEST_PATHS: ${{ inputs.tests }}
+        run: python -m scripts.ci_proof_legs docker
+      - name: Wait for the test parts of the full gate on dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m scripts.ci_gate_wait --minutes 60
+
   tests-one:
-    if: inputs.proof == 'tests' && !contains(inputs.tests, ' ')
+    needs: gate-wait
+    if: ${{ !cancelled() && (needs.gate-wait.result == 'success' || needs.gate-wait.result == 'skipped') && inputs.proof == 'tests' && !contains(inputs.tests, ' ') }}
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
       pool: batch
@@ -782,7 +808,8 @@ jobs:
           retention-days: 7
 
   tests-docker:
-    if: inputs.proof == 'tests-docker'
+    needs: gate-wait
+    if: ${{ !cancelled() && (needs.gate-wait.result == 'success' || needs.gate-wait.result == 'skipped') && inputs.proof == 'tests-docker' }}
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
       pool: standard
@@ -793,7 +820,8 @@ jobs:
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
   coverage-loss-plan:
-    if: inputs.proof == 'coverage-loss' && github.ref == 'refs/heads/dev'
+    needs: gate-wait
+    if: ${{ !cancelled() && (needs.gate-wait.result == 'success' || needs.gate-wait.result == 'skipped') && inputs.proof == 'coverage-loss' && github.ref == 'refs/heads/dev' }}
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
       pool: light

@@ -33,6 +33,7 @@ def pool(label):
 
 MOVED = {
     ("proofs.yml", "landing"): LIGHT,
+    ("proofs.yml", "gate-wait"): LIGHT,
     ("proofs.yml", "landing-tests"): BATCH,
     ("proofs.yml", "disclosure-baseline"): LIGHT,
     ("proofs.yml", "lab-memory-replay"): LIGHT,
@@ -458,7 +459,7 @@ def test_the_proofs_docker_tests_proof_runs_the_tests_job_on_the_docker_pool() -
     proofs = workflows()["proofs.yml"]
     jobs = proofs["jobs"]
     assert "tests-docker" in proofs[True]["workflow_dispatch"]["inputs"]["proof"]["options"]
-    assert jobs["tests-docker"]["if"] == "inputs.proof == 'tests-docker'"
+    assert "&& inputs.proof == 'tests-docker' }}" in jobs["tests-docker"]["if"]
     docker, leg = jobs["tests-docker"], jobs["tests-leg"]
     assert (docker["uses"], docker["with"]["pool"]) == (EXECUTOR_CALL, "standard")
     assert leg["steps"][-1]["uses"] == f"./.github/jobs/{context(docker)['job']}"

@@ -2099,6 +2099,8 @@ gh workflow run proofs.yml \
   -f tests='tests/test_ci_proofs.py'
 ```
 
+A `tests` or `tests-docker` proof with `tests='tests/'` runs the whole suite. Its job `gate-wait` holds it until no full gate on dev has unfinished test parts, for at most 60 minutes, and prints the gate it waits for. It waits on a light runner, so the gate keeps the test runners. Every other selection starts at once.
+
 The `tests` and `tests-docker` proofs fetch one commit by default. After the path check they print the shallow state and the `full_history` input; when a selected test file calls `git show`, `merge-base`, `log`, `rev-list`, `cat-file` or `blame`, they fetch every branch with full history before installing dependencies. That fetch is tried at most three times, five seconds apart and each try bounded at ninety seconds; the log names the try that worked, and a fault that lasts ends the job red with the last error. Add `-f full_history=true` to fetch full history at checkout, for tests that read history through a helper module.
 
 For browser tests, add `-f browser=true` to install Chromium before pytest. Missing requested files fail by default; `-f existing_only=true` explicitly skips missing files with warnings, but still fails if none exist. A `path::name` whose file does not define that test counts as missing too: the proof names every such test and stops before any leg starts. A parameter id is not checked there; pytest refuses an unknown one in its leg. Give paths on one line without `..`. The job uses Python 3.12 and has a fifteen minute timeout. Keep the selection focused; the CPU cap does not extend that deadline.
