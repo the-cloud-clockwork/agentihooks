@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from types import FrameType
-from typing import Any
+from typing import Any, TypeVar
 
 from scripts import ci_cpu_quota, ci_wiring
 from scripts.ci_lab import (
@@ -94,6 +94,7 @@ OPTIONS = ("-q", "-p", "no:cacheprovider")
 WHITELIST = {"LANG": "C.UTF-8"}
 TREES = 8
 REFRESH_TRIES = 2
+Cut = TypeVar("Cut")
 FIRST_PORT = 20_000
 LAST_PORT = 29_999
 PORT_WIDTH = 10
@@ -109,7 +110,7 @@ class Trees:
     lock: threading.Lock = field(default_factory=threading.Lock)
     refreshed: Callable[[Path], bool] | None = None
 
-    def _cut[T](self, cut: Callable[[], T]) -> T:
+    def _cut(self, cut: Callable[[], Cut]) -> Cut:
         """Run a cut or a fetch under the lock; when the node mirror refuses its revision as unserved, wait outside the
         lock for the mirror's next refresh and run it again, at most REFRESH_TRIES times, and let the refusal through
         once no refresh came or none brought the revision."""
