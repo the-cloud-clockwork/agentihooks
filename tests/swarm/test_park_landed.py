@@ -255,6 +255,7 @@ def test_park_finds_the_landing_dev_names_once_the_worktree_is_gone(
 ) -> None:
     branch, message = landing
     repo, landed = clean_up(landed_tree, monkeypatch, message)
+    monkeypatch.setattr(stack, "origin_key", lambda root: "github.com/o/r")
     parked[1].rows["t1"]["branch"] = branch
     stand()
     assert_parked(parked, capsys, "")
