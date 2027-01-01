@@ -195,7 +195,7 @@ def settings(record: Record, given: dict[str, Any], now: float) -> None:
 
 def review_save(record: Record, given: dict[str, Any], now: float, reviewer: str = "") -> None:
     held = record["lock"]
-    proof = given.get("_reading") or {}
+    proof: dict[str, Any] = given.get("_reading") or {}
     reviewer = proof.get("agent_id") or proof.get("by") or reviewer
     record["review"] = Review(
         digest=given["digest"],
@@ -209,8 +209,9 @@ def review_save(record: Record, given: dict[str, Any], now: float, reviewer: str
         report_digest=given.get("report_digest", ""),
     )
     reading = proof.get("agent_id") or proof.get("session") or given.get("_writing_session", "")
-    if reading and held and held.get("session"):
-        record["review"]["writing_session"] = held["session"]
+    writing = held.get("session") if held else ""
+    if reading and writing:
+        record["review"]["writing_session"] = writing
         record["review"]["reading_session"] = reading
 
 
@@ -593,7 +594,7 @@ def main(argv: list[str]) -> int:
     elif args.action == "send":
         print("refused")
         return 1
-    if args.action in ("lock", "review-save") and isinstance(given, dict):
+    if args.action in ("lock", "review-save") and isinstance(cast(object, given), dict):
         given, proven_by = reading_values(store, args.repo, args.action, given, args.review_proof)
         by = proven_by or by
     if args.action == "clock":
