@@ -258,6 +258,8 @@ over its budget is printed as a note and leaves the exit code alone:
 - a citation that two documents answer, or of a number the cited manifesto has no heading for;
 - an enforcement or asset of a sidecar that no longer exists;
 - a section of a `doctrine.yaml` whose id or title no heading of its document holds;
+- with a bundle present, a numbered section no `doctrine.yaml` describes, in a document a bundle or profile declares or
+  already describes a section of;
 - a tool trigger, path glob or content pattern that does not compile, the `paths:` of a rule included;
 - an `enforcements` name that is no guard of the package, no enforcement id, no condition name and no
   `conditions:<file>` of the home's layers;
@@ -270,7 +272,9 @@ over its budget is printed as a note and leaves the exit code alone:
   the number.
 
 A section on demand over 8,000 characters and a skill that repeats 240 characters of the persona are printed as a
-`NOTE` and do not fail the check.
+`NOTE` and do not fail the check. So is each undescribed section of a manifesto the package ships while no bundle or
+profile describes any of its sections, and each one of the Development Manifesto and the Delivery Requirements in every
+case: a bundle of your own need not describe them.
 
 The check reads this session's home, or another one:
 
