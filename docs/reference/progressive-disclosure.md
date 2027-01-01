@@ -136,6 +136,7 @@ no manifestos. A chain without the key installs whole instructions and every ski
 | What is there already | What the install does |
 |---|---|
 | A skill link agentihooks recorded | Replaces it with a folder |
+| A recorded link of a skill the chain no longer ships | Removes it, and drops the record of every skill link that is gone |
 | A skill folder agentihooks wrote | Keeps it when its digest matches, else writes it again and keeps the changed copy under `~/.agentihooks/set-aside/` |
 | Any other skill folder or link of the same name | Leaves it and says so |
 | A `doctrine/` folder agentihooks did not write | Refuses before it writes anything |

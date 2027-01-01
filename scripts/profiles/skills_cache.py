@@ -281,16 +281,17 @@ def _broken_links(folder: Path) -> list[Path]:
     return [path for path in found if not path.exists() and _installed_link(path, links)]
 
 
-def _leftover_links(folder: Path, wanted: Collection[str]) -> list[Path]:
-    """The recorded links of skills no longer shipped. In the folder harnesses share such a link names no owner, so
-    there only a broken one goes."""
-    from scripts.targets._common import agents_skills_home
-
-    if folder == agents_skills_home():
-        return []
+def retire_links(folder: Path) -> list[Path]:
+    """Remove what earlier versions linked into a folder once its copies stand, and drop the record of every skill link
+    that is gone. A harness that shares the folder gets its copy at its own install."""
     links: dict[str, Row] = _installer()._state_links()
-    found = [(Path(path), row) for path, row in links.items() if Path(path).parent == folder]
-    return [path for path, row in found if path.name not in wanted and path.is_symlink() and ours(path, None, row)]
+    earlier = {Path(path): row for path, row in links.items() if row.get("kind") == KIND and "digest" not in row}
+    live = {path for path, row in earlier.items() if path.is_symlink() and ours(path, None, row)}
+    stale = sorted({*_broken_links(folder), *(path for path in live if path.parent == folder)})
+    for path in stale:
+        path.unlink()
+    _installer()._state_forget_links([*stale, *(path for path in earlier if path not in live)])
+    return stale
 
 
 def sync(names: Iterable[str], layer_roots: Sequence[Path], dst: Path, ledger_key: str) -> SyncReport:
@@ -299,10 +300,7 @@ def sync(names: Iterable[str], layer_roots: Sequence[Path], dst: Path, ledger_ke
     found = resolve(names, layer_roots)
     with published(ledger_key, dst, {name: Wanted(source) for name, source in found.items()}) as report:
         pass
-    stale = sorted({*_broken_links(dst), *_leftover_links(dst, found)})
-    for path in stale:
-        path.unlink()
-    _installer()._state_forget_links(stale)
+    stale = retire_links(dst)
     removed = [*release(ledger_key, {dst / name for name in found}, dst), *stale]
     return SyncReport(report.written, report.kept, report.skipped, tuple(sorted(path.name for path in removed)))
 
