@@ -121,9 +121,18 @@ and asks GitHub nothing. A refusal is asked afresh by the next try. When the wri
 An older writer answers `404`, and the write then reads GitHub before it takes the ledger lock, as one inside a tick
 pass or with no writer does.
 
-The reader judges at most four green runs within 90 seconds. It takes them in turn from the runs of the landed commit
-and from the newest green `dev` push and Proofs runs, so older runs that did not execute the changed tests do not hide a
-newer one that did.
+The reader first checks up to four successful `dev` Proofs runs for execution of the changed tests. It then takes
+up to four fallback candidates in turn from the landed commit and the newest green `dev` push and Proofs runs. Each run
+is judged once, and all eight candidates share the same 90-second deadline. A small focused proof can therefore close
+the task before an unrelated push with many reports is read. Selection alone never counts: the current attempt must
+show passed execution, and the run head must hold the fix.
+
+Discovery makes at most five workflow-list requests, each asking for twenty rows: one for focused proofs, then the
+existing four fallback lists. It follows no run-list pages. Each judged run retains the existing limits of thirty
+pages for its artifacts and thirty for its jobs; source archives are shared by head. Report and log downloads retain
+their existing limits and share the same deadline. For a one-leg focused proof that closes immediately, discovery
+uses one list request, plus one ancestry comparison if its head differs from the landing; verification reads the
+source archive, artifacts list, attempt jobs list, report archive and job log.
 
 A refusal names each run the reader looked at and why it did not count: its source archive or its test report was not
 read, with the reason, such as time was up, or it did not execute the changed test. The process that judged, the api

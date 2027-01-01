@@ -377,6 +377,15 @@ def _holds(repo: str, sha: str, run: dict[str, Any], read: Callable[[str], Any])
     return head == sha or bool(remembered("holds", (repo, sha, head), ask))
 
 
+def _proof_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
+    query = "branch=dev&event=workflow_dispatch&status=success&per_page=20"
+    runs = read(f"repos/{repo}/actions/workflows/proofs.yml/runs?{query}")["workflow_runs"]
+    for run in runs:
+        found = run["head_branch"], run["event"], run["status"], run["conclusion"]
+        if found == ("dev", "workflow_dispatch", "completed", "success") and _holds(repo, sha, run, read):
+            yield run
+
+
 def _green_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
     """The green dev runs of the landed commit itself and the newest ones of a later dev, up to the first without the
     commit, in turn."""
@@ -622,8 +631,14 @@ def _missing(
     """The changed files no green dev run shows, and each run that was looked at with why it did not count."""
     pending, looked = changed, list[str]()
     snapshots: dict[str, _Sources] = {}
+    seen: set[int] = set()
+    proofs = itertools.islice(_proof_runs(repo, sha, read), 4)
+    fallback = itertools.islice(_green_runs(repo, sha, read), 4)
     try:
-        for run in itertools.islice(_green_runs(repo, sha, read), 4):
+        for run in itertools.chain(proofs, fallback):
+            if run["id"] in seen:
+                continue
+            seen.add(run["id"])
             sources = snapshots.setdefault(run["head_sha"], _Sources(repo, run["head_sha"], deadline))
             try:
                 missing, why = _judged(run, changed, sources, read)
