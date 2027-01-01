@@ -27,10 +27,7 @@ def _words(command: str) -> tuple[list[str], str] | None:
     if any(value in command for value in ("$", "`", "\n")):
         return None
     try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>()")
-        lexer.whitespace_split = True
-        lexer.commenters = ""
-        words = list(lexer)
+        words = shlex.split(command, comments=False, posix=True)
     except ValueError:
         return None
     stdin = ""
@@ -61,7 +58,7 @@ def parse(command: str) -> Command | None:
     if len(options) % 2:
         return None
     paths = dict(zip(options[::2], options[1::2], strict=True))
-    expected = {"--mail", "--report"} if action == "review-save" else set()
+    expected: set[str] = {"--mail", "--report"} if action == "review-save" else set()
     if set(paths) != expected or len(options) != len(expected) * 2:
         return None
     return Command(action, repo, paths, words, stdin)
