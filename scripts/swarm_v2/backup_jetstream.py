@@ -503,7 +503,7 @@ async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], s
         duplicate_window=0,
     )
     created = await _created(js, staging, *server.counts(config))
-    if created.config.duplicate_window != 0:
+    if created.config.duplicate_window not in (None, 0):
         raise Refused(f"{name}: server kept duplicate detection enabled during restore")
     await _heard(js, gap)
     interest = config.retention == api.RetentionPolicy.INTEREST
