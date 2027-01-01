@@ -41,6 +41,19 @@ def test_a_separate_type_proof_never_satisfies_the_landing_requirement() -> None
 
 
 @pytest.mark.feature("landing-proof")
+def test_a_green_run_of_dev_with_the_same_tree_proves_no_branch() -> None:
+    push = type_proof.Push(("owner", "repo"), "head", "tree", "branch", True)
+    green = {"nodes": [{"status": "COMPLETED", "conclusion": "SUCCESS"}]}
+
+    def run(branch: str) -> dict[str, Any]:
+        suite = {"branch": {"name": branch}, "commit": {"tree": {"oid": "tree"}}, "landingChecks": green}
+        return {"url": branch, "checkSuite": suite}
+
+    assert type_proof.newest([run("dev")], push, "landing") == ("no", "")
+    assert type_proof.newest([run("dev"), run("branch")], push, "landing") == ("green", "branch")
+
+
+@pytest.mark.feature("landing-proof")
 def test_the_first_day_observes_before_the_fixed_deadline() -> None:
     deadline = type_proof.LANDING_REQUIRED_AT
     assert type_proof.landing_kind(deadline - timedelta(microseconds=1)) == "type-gate"

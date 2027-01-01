@@ -1,6 +1,7 @@
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import yaml
@@ -123,6 +124,46 @@ def test_a_complete_successful_run_is_green_and_names_its_evidence() -> None:
     results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("install-smoke", "ledger-load"))
     assert github_gate.conclusion(results) == "success"
     assert "actions/runs/12" in github_gate.text(results)
+
+
+@pytest.mark.parametrize("count", [30, 87])
+@pytest.mark.feature("lab-required-github-results")
+def test_the_jobs_of_the_gate_run_are_read_in_pages_of_thirty_to_the_last_one(count: int) -> None:
+    listed = [job(f"other-{number}") for number in range(count - 1)] + [job("install-smoke")]
+    asked: list[tuple[int, int]] = []
+
+    class Paged(API):
+        def json(self, path: str) -> dict[str, Any]:
+            if "/jobs?" not in path:
+                return super().json(path)
+            query = parse_qs(urlsplit(path).query)
+            size, page = int(query["per_page"][0]), int(query["page"][0])
+            asked.append((size, page))
+            return {"total_count": count, "jobs": listed[(page - 1) * size : page * size]}
+
+    api = Paged([run()], listed)
+    results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("install-smoke",))
+    assert results["install-smoke"] == "success"
+    assert asked == [(30, page) for page in range(1, count // 30 + 2)]
+
+
+@pytest.mark.feature("lab-required-github-results")
+def test_a_chart_proof_the_gate_run_found_not_due_is_green_as_in_its_own_gate() -> None:
+    api = API([run()], [job("install-smoke"), job("kind-due"), job("helm-kind", "skipped")])
+    results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("install-smoke", "kind-due", "helm-kind"))
+    assert results["helm-kind"] == "skipped"
+    assert github_gate.conclusion(results) == "success"
+    assert "helm-kind: skipped" in github_gate.text(results)
+
+
+@pytest.mark.parametrize("due", ["failure", "cancelled", "skipped", None])
+@pytest.mark.feature("lab-required-github-results")
+def test_a_skipped_chart_proof_is_red_unless_the_gate_run_found_it_not_due(due: str | None) -> None:
+    api = API([run()], [job("kind-due", due), job("helm-kind", "skipped")])
+    results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("kind-due", "helm-kind"))
+    assert github_gate.conclusion(results) == "failure"
+    assert github_gate.conclusion({"helm-kind": "skipped"}) == "failure"
+    assert github_gate.conclusion({"kind-due": "success", "install-smoke": "skipped"}) == "failure"
 
 
 @pytest.mark.feature("lab-required-github-results")

@@ -51,7 +51,20 @@ runs:
           [[ "$path" =~ ^tests/[a-zA-Z0-9_./-]+\.py$ && "$path" != *..* && -f "$path" && -z "${seen[$path]:-}" ]] || { echo '::error::The landing selection requires unique existing Python test files.'; exit 1; }
           seen[$path]=1
         done
-        echo "TEST_PATHS=${paths[*]}" >> "$GITHUB_ENV"
+        fresh=tests/swarm/test_fresh_proof.py
+        [[ -n "${seen[$fresh]:-}" ]] || { echo '::error::The landing selection must include the fresh session checks.'; exit 1; }
+        selected=()
+        case "$TEST_LEG" in
+          1)
+            for path in "${paths[@]}"; do
+              [[ "$path" == "$fresh" ]] || selected+=("$path")
+            done
+            ;;
+          2) selected=("$fresh") ;;
+          *) echo '::error::The landing selection requires leg one or two.'; exit 1 ;;
+        esac
+        [[ ${#selected[@]} -gt 0 ]] || { echo '::error::The landing selection half is empty.'; exit 1; }
+        echo "TEST_PATHS=${selected[*]}" >> "$GITHUB_ENV"
         echo 'EXISTING_ONLY=false' >> "$GITHUB_ENV"
     - name: Require explicit test paths
       shell: bash -e {0}

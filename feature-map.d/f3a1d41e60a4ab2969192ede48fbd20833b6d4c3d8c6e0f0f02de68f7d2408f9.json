@@ -1,0 +1,10 @@
+{
+  "id": "inbox-wake-ladder-real-server",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-wake-ladder-on-real-server",
+  "behaviour": "A seat message climbs its whole wake ladder on a real message server: two readers compete and one gets it, a successor binding restarts the window and refuses the first reader's receipt, the pending timer survives a restart of the server, and after three wakes the message is raised once to the master and once to the operator.",
+  "seam": "HubRunner with the InboxWake arrival and expiry reactors and Timers over real NATS event and record storage, and SeatInbox.consumer with SeatConsumer.confirm",
+  "tests": [
+    "tests/inbox/test_wake_ladder_nats.py::test_the_whole_ladder_keeps_its_windows_over_a_successor_and_a_server_restart"
+  ]
+}

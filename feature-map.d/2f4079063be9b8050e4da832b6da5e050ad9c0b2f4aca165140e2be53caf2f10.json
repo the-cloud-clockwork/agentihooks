@@ -20,7 +20,7 @@
     "tests/doctrine/test_compile.py::test_installer_resolver_respects_profile_override",
     "tests/doctrine/test_compile.py::test_installer_resolver_chain_and_invalid_metadata",
     "tests/doctrine/test_compile.py::test_real_package_doctrine_contract",
-    "tests/doctrine/test_compile.py::test_real_master_refusal_names_source_and_size",
+    "tests/doctrine/test_compile.py::test_real_master_compiles_within_role_budget",
     "tests/doctrine/test_compile.py::test_installer_resolver_keeps_the_value_for_a_list_of_names"
   ]
 }

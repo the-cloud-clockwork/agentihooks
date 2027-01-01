@@ -314,3 +314,23 @@ def test_the_current_copied_rule_test_requires_scanning(
         assert result == ""
     else:
         assert RULE in result
+
+
+@pytest.mark.feature("tests-only-scan-rules")
+def test_a_known_scan_proof_precedes_unrelated_pytest_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.tick.deadline import Deadline
+
+    run = {"id": 8, "head_sha": SHA}
+
+    def scans(*args: Any) -> Any:
+        yield run
+
+    def unrelated(*args: Any) -> Any:
+        yield from ()
+        raise AssertionError("unrelated pytest report discovery exhausted the close budget")
+
+    monkeypatch.setattr(tests_only_proof, "_scan_runs", scans)
+    monkeypatch.setattr(tests_only_proof, "_proof_runs", unrelated)
+    monkeypatch.setattr(tests_only_proof, "_rules_unproved", lambda *args: (set(), ""))
+    missing, _ = tests_only_proof._missing("o/r", SHA, {RULE}, lambda path: {}, Deadline.after(1))
+    assert missing == set()

@@ -11,8 +11,10 @@ from typing import Any
 
 from hooks.lifecycle.liveness import Snapshot
 from hooks.lifecycle.owned_records import POLICIES, atomic, identity, record_path, state_home, valid_identity
-from hooks.lifecycle.owned_unix import internal_sockets
+from hooks.lifecycle.owned_unix import descriptor_links, held_elsewhere, internal_sockets, unix_clients
 from scripts.owned_launches import stdio_identity
+
+CODE_MODE_HELPER = "codex-code-mode"
 
 
 def publish_clients(
@@ -53,7 +55,8 @@ def tcp_clients(sockets: set[str], pid: int, proc: Path, serves: bool = True) ->
     accounted: set[str] = set()
     connected: set[str] = set()
     listened: set[str] = set()
-    listens = False
+    served: set[str] = set()
+    waiting: set[str] = set()
     for family in ("tcp", "tcp6"):
         for line in (proc / str(pid) / "net" / family).read_text().splitlines()[1:]:
             fields = line.split()
@@ -64,22 +67,25 @@ def tcp_clients(sockets: set[str], pid: int, proc: Path, serves: bool = True) ->
                 listened.add(port)
             if fields[9] in sockets:
                 accounted.add(fields[9])
-                if fields[3] == "0A":
-                    listens = True
-                else:
-                    connected.add(port)
-    if connected if serves else connected & listened:
+                (served if fields[3] == "0A" else connected).add(port)
+            elif fields[9] == "0" and fields[3] == "01":
+                waiting.add(port)
+    if connected | (waiting & served) if serves else connected & listened:
         return True
-    if listens and not serves:
+    if served and not serves:
         return None
     return False if accounted == sockets else None
 
 
+def pipes_and_sockets(server: Path) -> tuple[set[str], set[str]]:
+    links = descriptor_links(server / "fd")
+    pipes = {link for link in links if link.startswith("pipe:[")}
+    return pipes, {link[8:-1] for link in links if link.startswith("socket:[")}
+
+
 def kernel_clients(pid: int, snap: Snapshot, proc: Path, serves: bool = True) -> bool | None:
     try:
-        links = {item.readlink().as_posix() for item in (proc / str(pid) / "fd").iterdir()}
-        pipes = {link for link in links if link.startswith("pipe:[")}
-        sockets = {link[8:-1] for link in links if link.startswith("socket:[")}
+        pipes, sockets = pipes_and_sockets(proc / str(pid))
         if pipes:
             return True if pipe_clients(pipes, pid, snap, proc) else None
         connected = tcp_clients(sockets, pid, proc, serves) if sockets else False
@@ -138,6 +144,39 @@ def stdio_clients(record: dict[str, Any], proc: Path) -> bool | None:
         return None
 
 
+def children(pid: int, proc: Path) -> set[int]:
+    tasks = (proc / str(pid) / "task").iterdir()
+    return {int(child) for task in tasks for child in (task / "children").read_text().split()}
+
+
+def undeclared_clients(pid: int, kind: str, proc: Path) -> bool | None:
+    server = proc / str(pid)
+    try:
+        below = children(pid, proc)
+        helpers = {
+            child
+            for child in below
+            if kind == "codex-app-server" and (proc / str(child) / "comm").read_text().strip() == CODE_MODE_HELPER
+        }
+        if below != helpers or any(children(helper, proc) for helper in helpers):
+            return True
+        pipes, sockets = pipes_and_sockets(server)
+        held = held_elsewhere(server, pipes, frozenset(map(str, helpers))) if pipes else False
+        if held is not False:
+            return held
+        connected = tcp_clients(sockets, pid, proc) if sockets else False
+        if connected is not None:
+            return connected
+        internal = internal_sockets(pid, sockets, proc)
+        if internal is None:
+            return None
+        sockets -= internal
+        tcp_listeners = {inode for inode in sockets if tcp_clients({inode}, pid, proc) is False}
+        return unix_clients(sockets - tcp_listeners, server)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def clients(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> bool | None:
     target = record.get("identity")
     if not valid_identity(target):
@@ -145,7 +184,10 @@ def clients(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> b
     if record.get("client_mode") == "stdio":
         return stdio_clients(record, proc)
     policy = POLICIES[record["kind"]]
-    connected = kernel_clients(target["pid"], snap, proc, policy.server)
+    if policy.server and record.get("client_mode") is None:
+        connected = undeclared_clients(target["pid"], record["kind"], proc)
+    else:
+        connected = kernel_clients(target["pid"], snap, proc, policy.server)
     if connected is not False:
         return connected
     if not policy.server or record.get("client_mode") == "stateless-http":
@@ -158,5 +200,7 @@ def clients(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> b
             return True
         age = time.time() - report["observed_at"]
         return False if 0 <= age <= 10 else None
+    except FileNotFoundError:
+        return False
     except (OSError, ValueError, KeyError, TypeError):
         return None

@@ -64,8 +64,25 @@ runner killed after its callback completes but before acknowledgement, using
 real NATS storage for the restart. `seat-consumer-successor-reuse` also runs
 against a NATS server: reconnecting a successor preserves its seat's durable,
 refuses the predecessor's receipt and leaves consumer count proportional to
-seats. These controlled checks complement deployed configuration, restart and
-consumer observations; they do not measure production counts.
+seats. `inbox-wake-ladder-real-server` plays one seat message through the whole
+ladder on a NATS server: two readers compete for it, a successor binds and the
+server restarts while its timer is pending, and after the third wake it is
+raised once to the master and once to the operator as a ledger alert. These
+controlled checks complement deployed configuration, restart and consumer
+observations; they do not measure production counts.
+
+The idle isolation test also records work after startup reconciliation, with
+both an empty inbox and one item whose next deadline is in the future. Six
+idle rounds must perform six timer store reads, no other timer store calls,
+no inbox event callbacks and no item wakes. These are controlled test counts
+for the timer reactor, excluding hub leases and inbox maintenance; they are
+separate from production callback costs and pending deadline counts.
+
+The original `inbox-wake`, `inbox-escalation`, `inbox-outage-hold`,
+`inbox-seats` and `inbox-wake-admitted-hive` contracts retain their compatibility
+regressions and also cover timer delivery. The admitting hive timer case drives
+the existing hub reactors and checks that the hive receives one nudge order
+while the local pane receives no typed input.
 
 ## Claude channel and Codex pump
 

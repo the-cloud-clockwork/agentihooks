@@ -20,7 +20,7 @@ from urllib.parse import quote
 
 from hooks.compat import fcntl
 from hooks.context import injection_trace, tool_matcher
-from hooks.doctrine.index import address
+from hooks.doctrine.index import served
 from hooks.targets import codex_home, copilot_home, current_target
 from scripts.aicode_tokens import atomic_write
 from scripts.claude_config import claude_home
@@ -28,6 +28,7 @@ from scripts.claude_config import claude_home
 SECTION = "section"
 INDEX = Path("doctrine", "index.json")
 WHOLE_LIMIT = 2_000
+COMPILED_ID = re.compile(r"^([^/#.]+)\.(\d+(?:\.\d+)*)$")
 
 
 def session_home() -> Path:
@@ -45,8 +46,14 @@ def _sections(home: Path) -> dict[str, dict[str, Any]]:
     return cast(dict[str, dict[str, Any]], sidecar.get("sections") or {})
 
 
+def _address(doc_id: str) -> str:
+    """The address the document list prints for a section, whichever way its number is joined to its document."""
+    name = COMPILED_ID.sub(r"\1#\2", doc_id)
+    return served(name.partition("#")[0], name)[1]
+
+
 def _message(doc_id: str, digest: str, home: Path, whole: str = "", *, etag: str = "") -> str:
-    uri = address(doc_id)
+    uri = _address(doc_id)
     etag = etag or sha256(_text(home, doc_id).encode()).hexdigest()
     read = f"agentihooks doctrine read {shlex.quote(doc_id)} --home {shlex.quote(str(home))}"
     tail = f"\n→ {uri}\nETag: {etag}\nRead it whole: {read}"
@@ -95,7 +102,7 @@ def entries() -> list[dict[str, Any]]:
         result.append(
             {
                 **row,
-                "uri": address(identifier),
+                "uri": _address(identifier),
                 "etag": etag,
                 "message": _message(identifier, row["digest"], home, _whole(home, identifier), etag=etag),
             }

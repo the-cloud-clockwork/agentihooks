@@ -579,7 +579,7 @@ def test_the_fresh_check_fails_once_a_landing_is_not_found_by_the_task_it_names(
 ) -> None:
     check = fresh_proof.CHECKS["swarm-park-commit-link"]
     assert check()
-    monkeypatch.setattr(done_gate, "names_task", lambda task, message: named)
+    monkeypatch.setattr(done_gate, "names_task", lambda task, message, repository: named)
     assert not check()
 
 

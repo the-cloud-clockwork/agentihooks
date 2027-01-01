@@ -4,6 +4,7 @@
 Moved code reaches swarm tick module names through ``tick`` so patched tick seams apply.
 """
 
+from collections.abc import Callable
 from importlib import import_module
 from typing import Any
 
@@ -18,16 +19,28 @@ def _parked(task: Any, rows: Any) -> Any:
     return not all(task_dependencies.finished(rows.get(dep, {}), task) for dep in parked)
 
 
-def _stack_base(task: Any, rows: Any, repo: Any, origin: Any = None) -> Any:
+def _stack_base(
+    task: dict[str, Any], rows: dict[str, Any], repo: str, origin: Callable[[str], str] | None = None
+) -> list[dict[str, str]]:
     named: list[str] = task.get("depends_on") or []
     deps = [dep for dep in named if rows[dep].get("state") != "done" and not task_dependencies.landed(rows[dep])]
-    return [tick._stacked_dep(dep, rows[dep], repo, origin or tick.stack.origin_key) for dep in deps]
+    if not deps:
+        return []
+    home = (origin or tick.stack.origin_key)(repo)
+    return [tick._stacked_dep(dep, rows[dep], task, home) for dep in deps]
 
 
-def _stacked_dep(dep: Any, row: Any, repo: Any, origin: Any) -> Any:
-    base = {"task": dep, "branch": row["branch"]}
-    elsewhere = row.get("branch_repo") and tick.stack.repo_key(row["branch_repo"]) != origin(repo)
-    return {**base, "repo": row["branch_repo"]} if elsewhere else base
+def _stacked_dep(dep: str, row: dict[str, Any], task: dict[str, Any], home: str) -> dict[str, str]:
+    """The dependency's branch in the repository both tasks work in, named as ``work_repo`` when it is not ``home``,
+    the swarm's; ``repo`` names the dependency's repository when they share none."""
+    from scripts.swarm import dependency_branches
+
+    shared = dependency_branches.shared_branch(row, task, home)
+    if shared is None:
+        recorded = row.get("branch_repo")
+        return {"task": dep, "branch": row["branch"], **({"repo": recorded} if recorded else {})}
+    origin, branch = shared
+    return {"task": dep, "branch": branch, **({} if origin == home else {"work_repo": origin})}
 
 
 def _refund_parked(slug: Any, store: Any, rows: Any, agent: Any) -> Any:

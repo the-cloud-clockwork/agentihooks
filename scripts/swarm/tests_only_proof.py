@@ -1,4 +1,5 @@
 import ast
+import base64
 import contextlib
 import io
 import itertools
@@ -19,7 +20,7 @@ from urllib.parse import quote
 
 import yaml
 
-from scripts import ci_test_plan
+from scripts import ci_test_plan, gate_attempt
 from scripts.swarm import ci_only_sources, done_gate, github_reads, merge_queue, store
 from scripts.swarm.ci_only_sources import EVENTS, Held
 from scripts.swarm.store import SwarmError
@@ -33,7 +34,10 @@ ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 HTTP_STATUS = re.compile(r"\bHTTP(?:/[\d.]+)? (\d{3})\b")
 MATRIX = re.compile(r" \([^()]*\)(?= / |$)")
 RUNS = 100
+ROUNDS = 20
+RECORDS = 3
 PROOF_S = 90
+ALONE = 8
 COMPLETE_RULE_TEST = "8e880bfefd4bf4c2b5ccc0ebc74df8b937a3eb91a75ae4b39a3ba382b4c7473a"
 CHECKOUT_HEAD = re.compile(r"\[command\][^\n]*git log -1 --format=%H\r?\n[^\n]*?([0-9a-f]{40})(?:\r?\n|$)")
 SEEN = "a session or a service may load it"
@@ -131,7 +135,7 @@ def _collect(rows: list[dict[str, Any]], sha: str, into: _Files) -> Held | None:
 
 
 def _owns(task: dict[str, Any], message: str) -> bool:
-    return done_gate.names_task({"id": task["id"]}, message)
+    return done_gate.names_task({"id": task["id"]}, message, "")
 
 
 def _history(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]) -> str:
@@ -243,27 +247,34 @@ def _landed_change(
     return set(answer["tests"]), placed
 
 
-def _record(
+def _recorded_rounds(
     repo: str, before: str, read: Callable[[str], Any], deadline: Deadline
-) -> tuple[dict[str, Any], dict[str, Any]] | None:
+) -> Generator[tuple[dict[str, Any], int]]:
+    """The newest full dev rounds that ended by themselves before this time and hold a record, each with its record's
+    artifact. GitHub answers an open start of a date range only when it is written as a star."""
     root = f"repos/{repo}/actions"
-    runs = read(f"{root}/workflows/test.yml/runs?branch=dev&status=completed&created=..{before}&per_page=3")[
-        "workflow_runs"
-    ]
-    for run in runs[:3]:
+    query = f"branch=dev&status=completed&created=*..{before}&per_page={ROUNDS}"
+    for run in read(f"{root}/workflows/test.yml/runs?{query}")["workflow_runs"][:ROUNDS]:
         deadline.live()
-        if not ci_test_plan.recorded_run(run, repo) or run["updated_at"] > before:
+        if not ci_test_plan.recorded_run(run, repo) or not gate_attempt.answered(run) or run["updated_at"] > before:
             continue
         artifacts = _pages(f"{root}/runs/{run['id']}/artifacts", "artifacts", read)
         live = {item["name"]: item for item in artifacts if not item["expired"]}
         kept = [live[name] for name in (ci_test_plan.PACKED, "dep-manifest") if name in live]
-        if not kept or not ci_test_plan.COVERAGE <= live.keys():
-            continue
+        if kept and ci_test_plan.COVERAGE <= live.keys():
+            yield run, kept[0]["id"]
+
+
+def _record(
+    repo: str, before: str, read: Callable[[str], Any], deadline: Deadline
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    root = f"repos/{repo}/actions"
+    for run, artifact in itertools.islice(_recorded_rounds(repo, before, read, deadline), RECORDS):
         jobs = _pages(f"{root}/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", "jobs", read)
         passed = {job["name"] for job in jobs if job["conclusion"] == "success"}
         if not (ci_test_plan.UNIT_JOBS <= passed or ci_test_plan.COPY_JOB in passed):
             continue
-        data = merge_queue.READER.download(f"{root}/artifacts/{kept[0]['id']}/zip", deadline=deadline.child(30))
+        data = merge_queue.READER.download(f"{root}/artifacts/{artifact}/zip", deadline=deadline.child(30))
         try:
             manifest = ci_test_plan.read_manifest(data)
         except ci_test_plan.UnusableRecord:
@@ -408,29 +419,40 @@ def _holds(repo: str, sha: str, run: dict[str, Any], read: Callable[[str], Any])
 
 
 def _proof_reports(repo: str, run: dict[str, Any], read: Callable[[str], Any]) -> list[dict[str, Any]]:
-    answer = read(f"repos/{repo}/actions/runs/{run['id']}/artifacts?per_page=100&page=1")
-    if answer.get("total_count", len(answer["artifacts"])) > 100:
-        return []
-    return [
-        artifact
-        for artifact in answer["artifacts"]
-        if (found := ARTIFACT.fullmatch(artifact["name"]))
-        and not artifact.get("expired")
-        and int(found[2]) == run["run_attempt"]
-    ]
+    """The test reports of a finished run, kept for each attempt once GitHub lists any."""
+
+    def ask() -> list[dict[str, Any]] | None:
+        answer = read(f"repos/{repo}/actions/runs/{run['id']}/artifacts?per_page=100&page=1")
+        if answer.get("total_count", len(answer["artifacts"])) > 100:
+            return None
+        return [
+            {"id": artifact["id"], "name": artifact["name"]}
+            for artifact in answer["artifacts"]
+            if (found := ARTIFACT.fullmatch(artifact["name"]))
+            and not artifact.get("expired")
+            and int(found[2]) == run["run_attempt"]
+        ] or None
+
+    return remembered("reports", (repo, run["id"], run["run_attempt"]), ask) or []
 
 
 def _proof_selected(
     repo: str, run: dict[str, Any], artifact: dict[str, Any], changed: set[str], deadline: Deadline
 ) -> bool:
+    """Whether a report of a finished run selected a changed file; what it selected is read once."""
     found = ARTIFACT.fullmatch(artifact["name"])
     if found is None:
         return False
-    content = merge_queue.READER.download(
-        f"repos/{repo}/actions/artifacts/{artifact['id']}/zip", deadline=deadline.child(30)
-    )
-    with zipfile.ZipFile(io.BytesIO(content)) as archive:
-        record = json.loads(archive.read(f"focused-leg-{found[1]}.json"))
+
+    def ask() -> dict[str, Any]:
+        content = merge_queue.READER.download(
+            f"repos/{repo}/actions/artifacts/{artifact['id']}/zip", deadline=deadline.child(30)
+        )
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            record = json.loads(archive.read(f"focused-leg-{found[1]}.json"))
+        return {name: record[name] for name in ("attempt", "leg", "paths")}
+
+    record = remembered("selected", (repo, artifact["id"]), ask)
     return (
         record["attempt"] == run["run_attempt"]
         and record["leg"] == int(found[1])
@@ -629,10 +651,13 @@ def _scanner_words(call: ast.Call) -> list[str] | None:
 
 
 class _Sources:
-    def __init__(self, repo: str, sha: str, deadline: Deadline) -> None:
+    """The files of a commit, from its source archive, or a changed test file by itself when ``ask`` is given."""
+
+    def __init__(self, repo: str, sha: str, deadline: Deadline, ask: Callable[[str], Any] | None = None) -> None:
         self.repo = repo
         self.sha = sha
         self.deadline = deadline
+        self.ask = ask
         self.trees: dict[str, ast.Module | None] = {}
         self.files: dict[str, bytes] | None = None
         self.unread = ""
@@ -671,10 +696,23 @@ class _Sources:
             self.trees[path] = tree
         return self.trees[path]
 
+    def alone(self, path: str) -> ast.Module | None:
+        """One file without the archive; None when GitHub gave no content for it, as for one above its size limit."""
+        if self.ask is None or self.files is not None:
+            return None
+        try:
+            answer = self.ask(f"repos/{self.repo}/contents/{quote(path)}?ref={quote(self.sha, safe='')}")
+            return ast.parse(base64.b64decode(answer["content"])) if answer["content"] else None
+        except (*UNREADABLE, SyntaxError):
+            return None
+
+    def unread_note(self) -> str:
+        return f", and its source archive was not read, {self.unread}" if self.unread else ""
+
     def tests(self, path: str) -> bool | None:
         if not path.startswith("tests/") or not path.endswith(".py") or PurePosixPath(path).name == "conftest.py":
             return None
-        tree = self.read(path)
+        tree = self.alone(path) or self.read(path)
         if tree is None:
             return None
         return any(
@@ -753,7 +791,6 @@ def _judged(
     if affected is None:
         return None, "no readable record of a full test run tells which tests use the changed files"
     affected = _rule_consumers(affected, sources)
-    unread = f", and its source archive was not read, {sources.unread}" if sources.unread else ""
     missing: set[str] = set()
     executed: set[str] = set()
     try:
@@ -764,8 +801,8 @@ def _judged(
             path for path, consumers in affected.items() if path.startswith(done_gate.RULES) and consumers & missing
         )
     except UNREADABLE as error:
-        return None, f"its test report was not read, {_why(error)}{unread}"
-    return missing, f"it did not execute {', '.join(sorted(missing))}{unread}"
+        return None, f"its test report was not read, {_why(error)}{sources.unread_note()}"
+    return missing, f"it did not execute {', '.join(sorted(missing))}{sources.unread_note()}"
 
 
 def _scan_document(content: bytes) -> dict[Any, Any]:
@@ -895,10 +932,34 @@ def _scan_shown(run: dict[str, Any], rules: set[str], sources: _Sources, read: C
     return {path for path, step, own in steps if _scan_job_shown(sources.repo, run, step, own, jobs, sources.deadline)}
 
 
+def _scan_candidate(repo: str, workflow: str, run: dict[str, Any], read: Callable[[str], Any]) -> bool:
+    if PurePosixPath(workflow).name != "proofs.yml":
+        return True
+    return any(
+        job["conclusion"] == "success" and "semgrep" in str(job["name"]).casefold()
+        for job in _ran_jobs(repo, run, read)
+    )
+
+
 def _scan_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
-    for workflow, run in itertools.islice(_finished_runs(repo, sha, ".github/workflows/semgrep.yml", read), 4):
-        if run["conclusion"] == "success":
+    shown = 0
+    for name in (".github/workflows/semgrep.yml", ".github/workflows/proofs.yml"):
+        for workflow, run in itertools.islice(_finished_runs(repo, sha, name, read), 20):
+            if run["conclusion"] != "success" or not _scan_candidate(repo, workflow, run, read):
+                continue
             yield {**run, "_scan_workflow": workflow}
+            shown += 1
+            if shown >= 4:
+                return
+
+
+def _scan_until(
+    repo: str, sha: str, read: Callable[[str], Any], needed: Callable[[], bool]
+) -> Generator[dict[str, Any]]:
+    for run in _scan_runs(repo, sha, read):
+        yield run
+        if not needed():
+            return
 
 
 def _rules_unproved(
@@ -921,9 +982,9 @@ def _rules_missing(
     seen: set[int] = set()
     snapshots: dict[str, _Sources] = {}
     runs = itertools.chain(
+        _scan_until(repo, sha, read, lambda: bool(needed)),
         itertools.islice(_proof_runs(repo, sha, changed, read, deadline), 4),
         itertools.islice(_green_runs(repo, sha, read), 4),
-        _scan_runs(repo, sha, read),
     )
     try:
         for run in runs:
@@ -952,6 +1013,7 @@ def _missing(
     """The changed files no green dev run shows, and each run that was looked at with why it did not count."""
     if any(path.startswith(done_gate.RULES) for path in changed):
         return _rules_missing(repo, sha, changed, read, deadline)
+    alone = read if len(changed) <= ALONE else None
     pending, looked = changed, list[str]()
     snapshots: dict[str, _Sources] = {}
     seen: set[int] = set()
@@ -962,7 +1024,7 @@ def _missing(
             if run["id"] in seen:
                 continue
             seen.add(run["id"])
-            sources = snapshots.setdefault(run["head_sha"], _Sources(repo, run["head_sha"], deadline))
+            sources = snapshots.setdefault(run["head_sha"], _Sources(repo, run["head_sha"], deadline, alone))
             try:
                 missing, why = _judged(run, changed, sources, read)
             except UNREADABLE as error:

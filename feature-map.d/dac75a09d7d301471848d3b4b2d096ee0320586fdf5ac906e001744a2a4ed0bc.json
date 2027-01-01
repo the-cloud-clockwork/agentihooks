@@ -2,7 +2,7 @@
   "id": "landing-current-branch-proof",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-land-reads-current-branch",
-  "behaviour": "Landing reads fresh proofs of the current branch and exact committed head even when dispatched on a generated ref. Missing, red, running and older tree proofs remain refused. A newer relevant red proof wins over an older recovered green. Changelog upstream naming and task branch ownership remain unchanged.",
+  "behaviour": "Landing reads fresh proofs of the current branch and exact committed head even when dispatched on a generated ref. Missing, red, running and older tree proofs remain refused. A newer relevant red proof wins over an older recovered green. Changelog upstream naming and task branch ownership remain unchanged. Recording the task branch from a checkout on a base branch is refused.",
   "seam": "scripts.ci_prepush.run with branch filtered GitHub answers and scripts.swarm.landing.land refusal",
   "tests": [
     "tests/test_landing_branch_proof.py::test_a_generated_ref_proof_of_the_current_head_outranks_the_old_branch_red",
@@ -11,6 +11,7 @@
     "tests/test_landing_branch_proof.py::test_a_missing_or_older_tree_on_another_ref_never_proves_the_current_head",
     "tests/test_landing_branch_proof.py::test_a_newer_branch_red_outranks_an_older_generated_ref_green",
     "tests/swarm/test_landing.py::test_a_refused_landing_preserves_the_tasks_owned_branch",
+    "tests/swarm/test_landing.py::test_a_checkout_on_a_base_branch_never_records_it_as_the_task_branch",
     "tests/feature_checks/test_landing_branch_proof.py::test_the_registered_check_observes_current_branch_and_generated_head_proofs",
     "tests/feature_checks/test_landing_branch_proof.py::test_the_check_fails_when_branch_lookup_uses_the_old_upstream",
     "tests/feature_checks/test_landing_branch_proof.py::test_the_check_fails_when_generated_head_proofs_are_ignored",

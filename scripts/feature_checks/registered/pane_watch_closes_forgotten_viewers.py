@@ -1,0 +1,3 @@
+from scripts.feature_checks import pane_watch_closes_forgotten_viewers
+
+check = pane_watch_closes_forgotten_viewers.holds

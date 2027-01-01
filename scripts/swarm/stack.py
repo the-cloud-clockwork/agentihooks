@@ -353,9 +353,9 @@ def _ledger_note(open_: list[dict[str, Any]], landed: bool) -> str:
     return f"{parked} until every open dependency is done. {following}"
 
 
-def _landing(git: list[str], row: dict[str, Any]) -> str:
-    """The commit on dev a task landed by: the one its link gives, else the newest that names the task or its issue, else
-    the head of dev for a merged pull request."""
+def _landing(root: Path, row: dict[str, Any]) -> str:
+    """The commit on dev of the repository at root a task landed by: the one its link gives, else the newest since the
+    task was added that names the task or its issue, else the head of dev for a merged pull request."""
     from scripts.swarm import done_gate
 
     url = str(row.get("pr_url") or "")
@@ -363,12 +363,15 @@ def _landing(git: list[str], row: dict[str, Any]) -> str:
         return ""
     if ledger_kinds.COMMIT_LINK.fullmatch(url):
         return url.rpartition("/")[2]
+    git, site = ["git", "-C", str(root)], origin_key(str(root))
     _fetch_origin(git, "dev", "cannot fetch dev")
     names = [row["id"], *([f"#{row['issue_url'].rpartition('/')[2]}"] if row.get("issue_url") else [])]
     wanted = ["--fixed-strings", *(f"--grep={name}" for name in names)]
-    log = _out([*git, "log", "-z", "--format=%H %B", *wanted, "origin/dev"], "cannot read the commits of dev")
-    commits = (entry.partition(" ") for entry in log.split("\0"))
-    named = next((sha for sha, _, message in commits if done_gate.names_task(row, message)), "")
+    log = _out([*git, "log", "-z", "--format=%H %ct %B", *wanted, "origin/dev"], "cannot read the commits of dev")
+    commits = (entry.split(" ", 2) for entry in log.split("\0") if entry)
+    added_s = (row.get("added_at") or 0) // 1000
+    young = ((sha, message) for sha, at, message in commits if int(at) >= added_s)
+    named = next((sha for sha, message in young if done_gate.names_task(row, message, site)), "")
     return named if named or not url else _out([*git, "rev-parse", "origin/dev"], "cannot resolve origin/dev")
 
 
@@ -396,7 +399,7 @@ def _landed(row: dict[str, Any], agent: AgentRecord, repo: str) -> tuple[Path, s
     if left := next(publish.task_worktrees(repo, row, agent), None):
         raise SwarmError(f"the task worktree {left[2]} is still there; run park from inside it")
     gits = [(root, ["git", "-C", str(root)]) for root in repositories]
-    found = next(((root, commit) for root, git in gits if (commit := _landing(git, row))), None)
+    found = next(((root, commit) for root, _ in gits if (commit := _landing(root, row))), None)
     if not found:
         raise SwarmError(
             "the task has no worktree on this machine and dev holds no commit that names the task or its issue; "
@@ -415,7 +418,7 @@ def landing_link(row: dict[str, Any], agent: AgentRecord, repo: str) -> str:
     links: list[str] = []
     for root in publish.task_repositories(repo, row):
         git = ["git", "-C", str(root)]
-        if commit := _landing(git, row):
+        if commit := _landing(root, row):
             links.append(f"https://{origin_key(str(root))}/commit/{commit}")
         _refuse_left_branches(git, row, agent)
     for root, _, top in publish.task_worktrees(repo, row, agent):

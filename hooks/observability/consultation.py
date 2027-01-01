@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any, ParamSpec
 from uuid import uuid4
 
-from hooks import config
 from hooks.connectors import brain
 from hooks.context import project_cache
 from hooks.memory.api.ingest import Grant
@@ -274,6 +273,8 @@ def _delivery(session: str, pack: str | None, outcome: str, purpose: str) -> Non
 
 def _connector(session: str, pack: str | None, purpose: str) -> None:
     """Record what the brain connector told the session: None when it failed, empty when it had nothing new."""
+    from hooks.connectors.host import connector_settings
+
     if pack:
         bound = binding(os.environ.get("AGENTIHOOKS_SWARM"), os.environ.get("AGENTIHOOKS_SWARM_TASK"))
         if bound:
@@ -281,7 +282,7 @@ def _connector(session: str, pack: str | None, purpose: str) -> None:
         _delivery(session, pack, "delivered", purpose)
     elif pack is not None and purpose == "refresh" and consulted(session):
         _delivery(session, pack, "deduplicated", purpose)
-    elif config.BRAIN_ENABLED:
+    elif connector_settings()["BRAIN_ENABLED"]:
         _delivery(session, None, "missing", purpose)
 
 

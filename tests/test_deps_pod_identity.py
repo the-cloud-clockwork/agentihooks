@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts import deps_preflight, skill_links
+from scripts import deps_preflight
 from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler import Scheduler
 from scripts.swarm_v2.herdr import operator_setup
@@ -19,7 +19,6 @@ def preflight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Pa
     monkeypatch.setattr(deps_preflight, "_stamp", lambda: stamp)
     monkeypatch.setattr(deps_preflight, "install_declared", Mock())
     monkeypatch.setattr(deps_preflight, "refresh_codex_wrapper", Mock())
-    monkeypatch.setattr(skill_links, "repair", Mock())
     monkeypatch.setattr(socket, "gethostname", lambda: "old-pod")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "proof-hive")
     monkeypatch.setattr(deps_preflight.time, "time", lambda: 100_000.0)

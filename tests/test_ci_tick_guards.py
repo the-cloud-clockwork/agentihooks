@@ -157,15 +157,15 @@ def test_a_planted_difference_turns_the_replay_red_when_the_base_lacks_the_helpe
 
 
 @pytest.mark.feature("tick-equivalence-replays-head-helpers")
-def test_the_pages_name_the_daily_run_on_the_batch_pool() -> None:
+def test_the_pages_name_the_daily_run_on_the_standard_pool() -> None:
     timing = (ROOT / "docs/ci-timing.md").read_text()
     [row] = [line for line in timing.splitlines() if line.startswith("| `tick-equivalence.yml` |")]
     page = (ROOT / "docs/reference/tick-pattern-gate.md").read_text()
     section = page.partition("#### When it runs\n")[2].partition("\n### ")[0]
-    assert "daily" in row and "batch pool" in row
+    assert "daily" in row and "standard pool" in row
     [entry] = workflow("tick-equivalence")[True]["schedule"]
     minute, hour, *_ = entry["cron"].split()
-    assert f"Once a day at {int(hour):02}:{int(minute):02} UTC" in section and "batch pool" in section
+    assert f"Once a day at {int(hour):02}:{int(minute):02} UTC" in section and "standard pool" in section
     assert "Only by hand" not in section
 
 

@@ -1,7 +1,8 @@
 """The compiled output of a disclosed chain in a harness's own home: start persona, doctrine folder and skill folders.
 
-Every folder written here has a row with its digest among the installer's managed links. Only what such a row names, or
-a link the installer recorded, is ever replaced or removed; a folder someone changed since is set aside, not deleted.
+The doctrine folder has a row with its digest among the installer's managed links; the skill cache keeps the record of
+the skill folders. Only what such a row names, or a link the installer recorded, is ever replaced or removed; a folder
+someone changed since is set aside, not deleted.
 """
 
 from __future__ import annotations
@@ -9,16 +10,14 @@ from __future__ import annotations
 import os
 import shutil
 import sys
-import tempfile
-import uuid
-from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from scripts.profiles import skill_folders
+from scripts.profiles import skills_cache
 
 if TYPE_CHECKING:
     from scripts.doctrine.compile import Compiled
@@ -27,8 +26,6 @@ if TYPE_CHECKING:
 
 Row = dict[str, Any]
 Dirs = list[tuple[str, Path]]
-STAGE = ".agentihooks-stage-"
-SET_ASIDE = "set-aside"
 SHARING = ("codex", "copilot")
 
 
@@ -47,7 +44,10 @@ def _ledger() -> dict[str, Row]:
 
 
 def _folders() -> dict[Path, Row]:
-    return {Path(link): row for link, row in _ledger().items() if "digest" in row}
+    """The doctrine folders an install wrote. Skill folders have their own record."""
+    return {
+        Path(link): row for link, row in _ledger().items() if "digest" in row and row.get("kind") != skills_cache.KIND
+    }
 
 
 def _record(rows: Sequence[Row], gone: Collection[Path] = ()) -> None:
@@ -67,102 +67,23 @@ def _row(path: Path, source: Path, kind: str, digest: str, owners: Collection[st
     return {**row, "recorded_at": now}
 
 
-def _ours(path: Path, row: Row | None) -> bool:
-    """Whether the path is free, the link the installer recorded, or a folder written here."""
-    if path.is_symlink():
-        return row is not None and os.readlink(path).rstrip("/") == str(row.get("target", "")).rstrip("/")
-    return not path.exists() or (row is not None and "digest" in row)
-
-
-def _set_aside(path: Path, name: str) -> None:
-    kept = (
-        _installer().AGENTIHOOKS_STATE_DIR / SET_ASIDE / f"{datetime.now():%Y%m%d%H%M%S}-{uuid.uuid4().hex[:6]}-{name}"
-    )
-    kept.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(path, kept)
-    _say(f"  [!!] {name} was changed after it was installed: the changed copy is kept at {kept}")
-
-
-def _clear(path: Path, row: Row | None) -> None:
-    """Empty a path that is ours, keeping a copy that no longer matches its row."""
-    if path.is_symlink():
-        path.unlink()
-    elif path.exists():
-        if row is not None and skill_folders.digest(path) == row["digest"]:
-            shutil.rmtree(path)
-        else:
-            _set_aside(path, path.name)
-
-
-@dataclass(frozen=True)
-class Wanted:
-    source: Path
-    listed: bool
-
-
-@contextmanager
-def _stage(folder: Path) -> Generator[Path]:
-    """A place beside the folder's own entries, on its file system, emptied of what a killed run left."""
-    folder.mkdir(parents=True, exist_ok=True)
-    for left in folder.glob(f"{STAGE}*"):
-        shutil.rmtree(left)
-    with tempfile.TemporaryDirectory(prefix=STAGE, dir=folder) as stage:
-        yield Path(stage)
-
-
-@contextmanager
-def _published(owner: str, folder: Path, wanted: Mapping[str, Wanted]) -> Generator[None]:
-    """Copy each wanted skill beside its place, and move the changed ones in once the block ends well."""
-    ledger = _ledger()
-    rows: list[Row] = []
-    changed: list[Path] = []
-    with _stage(folder) as stage:
-        for name, skill in sorted(wanted.items()):
-            path, row = folder / name, ledger.get(str(folder / name))
-            if not _ours(path, row):
-                _say(f"  [!!] skill '{name}' exists at {path} and agentihooks did not write it; skipping")
-                continue
-            skill_folders.copy(skill.source, stage / name, skill.listed)
-            digest = skill_folders.digest(stage / name)
-            owners = {owner, *(cast(list[str], row["owners"]) if row and "owners" in row else ())}
-            rows.append({**_row(path, skill.source, "skills", digest, owners), "listed": skill.listed})
-            if skill_folders.digest(path) != digest:
-                changed.append(path)
-        yield
-        _record(rows)
-        for path in changed:
-            _clear(path, ledger.get(str(path)))
-            (stage / path.name).rename(path)
-    if changed:
-        _say(f"  [OK] {len(changed)} skill folder(s) written → {folder}")
-
-
-def withdraw(owner: str | None = None, keep: Collection[Path] = ()) -> None:
-    """Take back what this harness, or every one, had written here, but the paths to keep. A folder stays for as long
-    as another harness owns it too."""
-    rows: list[Row] = []
+def _withdraw_doctrine(owner: str | None = None) -> None:
     gone: list[Path] = []
     for path, row in _folders().items():
-        if path in keep or (owner is not None and owner not in row["owners"]):
+        if owner is not None and owner not in row["owners"]:
             continue
-        rest = [name for name in row["owners"] if owner is not None and name != owner]
-        if rest:
-            rows.append({**row, "owners": rest})
-            continue
-        if _ours(path, row):
-            _clear(path, row)
+        if skills_cache.ours(path, row, row):
+            skills_cache.clear(path, row)
             _say(f"  [RM] Removed managed folder: {path}")
         gone.append(path)
-    _record(rows, gone)
+    _record([], gone)
 
 
-def _unlisted(folder: Path) -> None:
-    """Take back the folders without a skill file, which would hide a skill from an install that links it."""
-    found = {path: row for path, row in _folders().items() if path.parent == folder and row.get("listed") is False}
-    for path, row in found.items():
-        if _ours(path, row):
-            _clear(path, row)
-    _record([], list(found))
+def withdraw(owner: str | None = None) -> None:
+    """Take back what this harness, or every one, had written here. A skill folder stays for as long as another
+    harness owns it too."""
+    skills_cache.release(owner)
+    _withdraw_doctrine(owner)
 
 
 def _skills_home(target: str) -> Path:
@@ -189,20 +110,6 @@ def skills_home_of(home: Path) -> Path:
     return home / "skills"
 
 
-def _inline_neighbour(target: str, folder: Path) -> bool:
-    """Whether another harness links its skills into the same folder."""
-    from scripts.profiles import doctrine
-
-    if target not in SHARING:
-        return False
-    _i = _installer()
-    other = next(name for name in SHARING if name != target)
-    chain = str(_i._global_record(_i._load_state(), other).get("profile") or "")
-    if not chain or _skills_home(other) != folder:
-        return False
-    return doctrine.declared(_i._resolve_profile_chain(chain)) is None
-
-
 @contextmanager
 def _doctrine(home: Path, compiled: Plan, owner: str, start: Compiled | None = None) -> Generator[None]:
     """The compiled doctrine in the home for the time of the block, and for good once the block ends well."""
@@ -212,7 +119,7 @@ def _doctrine(home: Path, compiled: Plan, owner: str, start: Compiled | None = N
 
     path = home / doctrine.DIR
     row = _ledger().get(str(path))
-    with _stage(home) as stage:
+    with skills_cache.stage(home) as stage:
         staged, last = stage / "new", stage / "last"
         doctrine.write(staged, compiled, home)
         if start is not None:
@@ -220,7 +127,7 @@ def _doctrine(home: Path, compiled: Plan, owner: str, start: Compiled | None = N
             rules.mkdir()
             for name, text in start.path_rules.items():
                 (rules / f"{quote(name.removeprefix('rule/'), safe='')}.md").write_text(text)
-        _record([_row(path, home, doctrine.DIR, skill_folders.digest(staged / doctrine.DIR), {owner})])
+        _record([_row(path, home, doctrine.DIR, skills_cache.digest(staged / doctrine.DIR), {owner})])
         held = path.exists()
         if held:
             path.rename(last)
@@ -233,8 +140,8 @@ def _doctrine(home: Path, compiled: Plan, owner: str, start: Compiled | None = N
                 last.rename(path)
             _record([row] if row else [], [] if row else [path])
             raise
-        if held and row is not None and skill_folders.digest(last) != row["digest"]:
-            _set_aside(last, doctrine.DIR)
+        if held and row is not None and skills_cache.digest(last) != row["digest"]:
+            skills_cache.set_aside(last, doctrine.DIR)
 
 
 def _doctrine_path(adapter: TargetAdapter) -> Path:
@@ -262,10 +169,10 @@ class Disclosed(_Standing):
     start: Compiled | None = None
     rule_layers: list[tuple[str, Path]] = field(default_factory=list)
 
-    def _skills(self) -> dict[str, Wanted]:
+    def _skills(self) -> dict[str, skills_cache.Wanted]:
         placed = self.compiled.placed
         return {
-            doc.id.partition("/")[2]: Wanted(doc.skill, placed[doc.id] == "front")
+            doc.id.partition("/")[2]: skills_cache.Wanted(doc.skill, placed[doc.id] == "front")
             for doc in self.compiled.docs
             if doc.skill is not None
         }
@@ -274,14 +181,18 @@ class Disclosed(_Standing):
         """The plan holds the layers' skills and rules, so the harness is left only what the operator placed by hand.
         Where a command becomes a skill folder, one a skill shares its name with stays out. Rules that are files of
         their own leave in install_persona, once the persona that holds them is written."""
+        if subdir == "skills":
+            from scripts.targets.codex_target import CodexAdapter
+
+            if isinstance(self.adapter, CodexAdapter):
+                self.adapter.install_local_skills(layers, filter_fn)
+            return
         if subdir == "rules" and self.adapter.name not in SHARING:
             self.rule_layers.extend(layers)
             return
         taken = set(self._skills()) if subdir == "commands" and self.adapter.name in SHARING else set[str]()
         self.adapter.install_features(
-            subdir,
-            [] if subdir in ("skills", "rules") else layers,
-            lambda path: filter_fn(path) and path.stem not in taken,
+            subdir, [] if subdir == "rules" else layers, lambda path: filter_fn(path) and path.stem not in taken
         )
 
     def install_persona(
@@ -298,8 +209,6 @@ class Disclosed(_Standing):
 
         target = self.adapter.name
         folder, wanted = _skills_home(target), self._skills()
-        if _inline_neighbour(target, folder):
-            wanted = {name: skill for name, skill in wanted.items() if skill.listed or not (folder / name).is_symlink()}
         if target in SHARING:
             reap_translated_commands(set(wanted), reason="a real skill now owns the name")
         placed = self.adapter.placed_rules()
@@ -319,7 +228,7 @@ class Disclosed(_Standing):
             from scripts.targets.codex_target import CodexAdapter
 
             writer = partial(cast(CodexAdapter, self.adapter).write_instructions, disclosed=True)
-        with _published(target, folder, wanted), _doctrine(self.adapter.home(), record, target, start):
+        with skills_cache.published(target, folder, wanted), _doctrine(self.adapter.home(), record, target, start):
             writer(text, profile_chain)
         if target not in SHARING:
             from scripts.profiles.doctrine import path_rule
@@ -340,7 +249,8 @@ class Disclosed(_Standing):
                 from scripts.targets.claude_target import refresh_rule_files
 
                 refresh_rule_files(self.adapter.home() / "rules", path_only=True)
-        withdraw(target, {_doctrine_path(self.adapter), *(folder / name for name in wanted)})
+        skills_cache.release(target, {folder / name for name in wanted})
+        skills_cache.retire_links(folder)
 
 
 @dataclass(frozen=True)
@@ -363,13 +273,7 @@ class Plain(_Standing):
 
 @dataclass(frozen=True)
 class Returned(Plain):
-    """Installs an inline chain where a compiled one was: each part of the compiled output leaves as it is replaced."""
-
-    def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
-        if subdir == "skills":
-            withdraw(self.adapter.name, {_doctrine_path(self.adapter)})
-            _unlisted(_skills_home(self.adapter.name))
-        self.adapter.install_features(subdir, layers, filter_fn)
+    """Installs an inline chain where a compiled one was. The doctrine leaves once the whole persona is written."""
 
     def install_persona(
         self,
@@ -380,7 +284,7 @@ class Returned(Plain):
         shared_dir: Path | None = None,
     ) -> None:
         super().install_persona(profile_dirs, profile_chain, bundle_dir, user_dir, shared_dir)
-        withdraw(self.adapter.name)
+        _withdraw_doctrine(self.adapter.name)
 
 
 def standing(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | Returned | Plain:
@@ -392,7 +296,8 @@ def standing(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | 
     compiled = render.native_plan(dirs, adapter.home(), on=adapter.name != "copilot" and switched(dirs))
     if compiled is None:
         return Returned(adapter) if _folders() else Plain(adapter)
-    if not _ours(path, _ledger().get(str(path))):
+    row = _ledger().get(str(path))
+    if not skills_cache.ours(path, row, row):
         raise ValueError(f"{path} exists and agentihooks did not write it; move it away and run init again")
     return Disclosed(adapter, dirs, compiled, render.native_start(dirs) if adapter.name != "copilot" else None)
 
@@ -455,13 +360,3 @@ def refresh(adapter: TargetAdapter) -> bool:
     with _i._sync_lock():
         found.install_persona(dirs, [name for name, _ in dirs], None)
     return True
-
-
-def repair() -> None:
-    """Write each damaged skill folder again from its source; one whose source is gone stays as it is."""
-    for path, row in _folders().items():
-        source = Path(row["target"])
-        damaged = row["kind"] == "skills" and _ours(path, row) and skill_folders.digest(path) != row["digest"]
-        if damaged and (source / skill_folders.SKILL_FILE).is_file():
-            with _published(row["owners"][0], path.parent, {path.name: Wanted(source, row["listed"])}):
-                pass

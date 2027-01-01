@@ -1,0 +1,11 @@
+{
+  "id": "support-record-found",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tests-only-close-finds-older-records",
+  "behaviour": "The close of a fix that changed a shared test support file finds the record of who reads it. It asks GitHub for full dev test rounds created up to the start of the proof with the open date range GitHub answers, looks at rounds that ended green or red and passes over cancelled, skipped and recordless ones, and weighs the newest three that hold a record. A round that ended after the proof began never counts, and one search lists once, opens at most twenty rounds and downloads at most three records.",
+  "seam": "scripts.swarm.tests_only_proof.require",
+  "tests": [
+    "tests/swarm/test_tests_only_proof.py::test_a_support_file_close_finds_the_newest_rounds_with_a_record",
+    "tests/feature_checks/test_support_record_found.py::test_the_registered_check_holds_and_fails_once_the_lookup_breaks"
+  ]
+}

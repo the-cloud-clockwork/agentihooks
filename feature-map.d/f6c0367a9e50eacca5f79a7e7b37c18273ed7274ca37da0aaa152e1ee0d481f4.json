@@ -1,0 +1,15 @@
+{
+  "id": "doctrine-note-address",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tool-note-prints-list-address",
+  "behaviour": "The note told before a tool names its section by the address the document list prints, for a numbered id of a manifesto file and for the dotted id of a compiled home. The resource list holds every such address and the resource reader answers it with the section's text. The reading tool still answers the old address and the citation, and the note keeps its etag, read command and size limit.",
+  "seam": "hooks.context.doctrine_triggers.entries and an MCP client over HTTP to hooks.mcp.build_server",
+  "tests": [
+    "tests/hooks/context/test_doctrine_note_address.py::test_every_address_a_note_prints_is_listed_and_read_back",
+    "tests/hooks/context/test_doctrine_note_address.py::test_every_section_the_triggers_of_the_master_name_is_listed_and_read_back",
+    "tests/hooks/context/test_doctrine_note_address.py::test_the_reading_tool_still_answers_the_old_address_and_the_citation",
+    "tests/hooks/context/test_doctrine_note_address.py::test_the_note_keeps_its_etag_its_read_command_and_its_limit",
+    "tests/hooks/context/test_note_address_listed_check.py::test_the_probe_fails_once_the_note_prints_an_address_outside_the_list",
+    "tests/hooks/context/test_note_address_listed_check.py::test_the_registered_check_reads_the_probe_from_the_servers_python"
+  ]
+}

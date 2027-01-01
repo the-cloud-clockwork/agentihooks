@@ -42,7 +42,7 @@ agentihooks init [--bundle <path>] [--profile <name>]
 3. Substitutes `/app` -> real repo path and `__PYTHON__` -> venv Python in all commands
 4. Preserves personal keys (`model`, `autoUpdatesChannel`, `skipDangerousModePermissionPrompt`) from any pre-existing unmanaged settings
 5. Writes `~/.claude/settings.json` with hook wiring and tool permissions
-6. Symlinks skills, agents, commands, and rules via 3-layer merge (agentihooks built-in -> bundle global -> each profile in chain)
+6. Copies skills and rules and symlinks agents and commands via 3-layer merge (agentihooks built-in -> bundle global -> each profile in chain)
 7. Writes `~/.claude/CLAUDE.md` -- single profile: file copy; chained profiles: concatenated with `---` separators and `<!-- profile: name -->` markers
 8. Installs MCPs (agentihooks + bundle `.claude/.mcp.json` + profile `.claude/.mcp.json`)
 9. Installs the `agentihooks` CLI globally via `uv tool install --editable .[nats]`
@@ -63,7 +63,7 @@ restarting it unconditionally. See
 | `--bundle <path>` | Path to bundle directory. First-time: links the bundle and runs global install. |
 | `--user-bundle <path>` | Path to the personal user bundle. Linked beside the root bundle, which stays linked; kept by `--force`. `AGENTIHOOKS_USER_BUNDLE_PATH` names one when none is linked. |
 | `--target claude\|codex` | Install only the selected supported harness. |
-| `--verbose`, `-v` | Show all installer output, including linked skills and configuration details. |
+| `--verbose`, `-v` | Show all installer output, including installed skills and configuration details. |
 | `--profile <name>` | Profile to install. Comma-separated for chaining: `--profile coding,anton` (default: `default`, env: `AGENTIHOOKS_PROFILE`) |
 | `--force` | Clean install — resets install state (`state.json`, sync hashes, session caches, PID files, `prod_bypass/`, `controls_flags/`, `voice_flags/`, `force_refresh/`) and re-symlinks `~/.claude/` assets. **Preserves** broadcasts, enforcements, brain data, logs, quota accounts, `.env`, `.venv`. |
 
@@ -129,10 +129,10 @@ agentihooks deps mark-changed --reason "MCP registration changed"
 
 | Action | Behavior |
 |--------|----------|
-| `check` | Report dangling skill links, missing declared Python distributions and unsatisfied bundle tools; exit 1 if any are missing, otherwise 0. Python reports include a repair command using the current interpreter. |
+| `check` | Report missing or changed skill copies, missing declared Python distributions and unsatisfied bundle tools; exit 1 if any are missing, otherwise 0. Python reports include a repair command using the current interpreter. |
 | `sync` | Require the CLI's own source checkout to be on `dev`, fast forward from `origin/dev`, install added or changed runtime requirements plus missing distributions into the running Python environment, and report installed specs. Exit 1 on a refused branch, failed pull or failed install. |
 | `swept` | Print `swept` and exit 0 when REPO is the checkout this command runs from and the hourly reinstall sweep looks after it; otherwise print nothing and exit 1. While the scheduler does not answer, a sweep that finished on this machine before counts. `wt.sh done` asks it and leaves such a checkout where it is, so new code arrives with the hourly install; `sync` moves it by hand. |
-| `ensure` | Repair skill links and refresh the Codex hook wrapper; on an uncached bundle preflight, attempt missing declared Python requirements and bundle tool repairs. A required missing system tool is reported and returns status 4: install it in a pane you open, where the operator only types the sudo password. Declared Python install errors are reported while preflight continues. |
+| `ensure` | Refresh the Codex hook wrapper; on an uncached bundle preflight, attempt missing declared Python requirements and bundle tool repairs. A required missing system tool is reported and returns status 4: install it in a pane you open, where the operator only types the sudo password. Declared Python install errors are reported while preflight continues. |
 | `browser` | Install the Chromium build named by the `playwright` of the Python that starts the [task browser](task-browser.md), and the one named by the `playwright` of the system `python3`, where it is missing. It leaves every other build in place. With `--check` it installs nothing, names each Python that lacks its build and exits 1 if there is one. A Python that fails to answer counts as lacking its build and does not hold back the other. It also exits 1 when neither Python has `playwright`. |
 | `mark-changed` | Record a session-affecting dependency change so managed sessions restart at their next stop; seats of a ledger or quick swarm are never restarted and pick it up with their successor, and a session whose resume could not start keeps running. `--reason` defaults to `manual`; this action does not install packages. |
 
@@ -1468,7 +1468,8 @@ none of it. An empty file counts as none.
 
 ## `agentihooks classify`, `classifier stats`, `classifier eval`
 
-Ask the LiteLLM decision models typed questions, and read the decision log. Details in
+Ask the LiteLLM decision models typed questions, and read the decision log. `stats` also counts the
+starts that took their rule because the gateway gave no answer. Details in
 [Decision classifier](classifier.md).
 
 ```bash
@@ -1970,7 +1971,8 @@ agentihooks uninstall [--yes]
 ### What gets removed
 
 - `~/.claude/settings.json` -- if managed by agentihooks (detected via `_managedBy` marker)
-- Skills, agents, commands, and rules symlinks in `~/.claude/` -- if they target the agentihooks repo
+- Skill copies in `~/.claude/skills` and `~/.agents/skills` -- those `managed_skills` in `state.json` records; a copy changed since is kept under `~/.agentihooks/set-aside/`
+- Agents, commands, and rules in `~/.claude/` -- if they target the agentihooks repo
 - `~/.claude/CLAUDE.md` -- if it points into `profiles/`
 - MCP servers in `~/.claude.json` -- from profile `.mcp.json` files and `state.json`
 - The agentihooks daemon -- stopped under both backends, and its systemd unit removed. Uninstall verifies afterwards and warns if a process survived, since an orphaned daemon with the CLI gone has nothing left to manage it

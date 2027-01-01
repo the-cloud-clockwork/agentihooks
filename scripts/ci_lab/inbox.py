@@ -10,6 +10,8 @@ from functools import partial
 from threading import Lock
 from typing import Any, Protocol, cast
 
+from nats.js.errors import ServiceUnavailableError
+
 from scripts.ci_lab import gate_runs
 from scripts.ci_lab.beside import LOGGER_NAME, Beside
 from scripts.ci_lab.manifests import FetchLimited, FetchRefused, FetchUnanswered
@@ -24,6 +26,7 @@ CHECKS = f"{HEAD_SUBJECT}.{CHECK_COMPLETED}"
 BATCH = 50
 FETCH_MS = 100
 INTAKE_SECONDS = 10
+UNAVAILABLE_S = 120.0
 LIMIT_WAIT_S = 60
 LIMIT_GROWTH = 4
 
@@ -80,6 +83,8 @@ class BusInbox:
         self.beside = beside
         self.recording = Beside()
         self.observing = Lock()
+        self.available_at = time.monotonic()
+        self.unavailable: ServiceUnavailableError | None = None
 
     def _apart(self, check: Mapping[str, Any]) -> bool:
         """Whether a completed check is recorded beside the pass: every one but a check that names a gate head."""
@@ -101,6 +106,8 @@ class BusInbox:
         them leaves them replayable. A rerequested check keeps when its event was recorded."""
         heads: list[Head] = []
         self.unconfirmed = []
+        if self.unavailable is not None and time.monotonic() - self.available_at >= UNAVAILABLE_S:
+            raise self.unavailable
         self.runs.retry()
         deadline = time.monotonic() + INTAKE_SECONDS
         fetched = 0
@@ -109,7 +116,16 @@ class BusInbox:
             if not self.recording.room():
                 reason = "recording backlog full"
                 break
-            deliveries = self.consumer.fetch(self.batch, self.timeout_ms)
+            try:
+                deliveries = self.consumer.fetch(self.batch, self.timeout_ms)
+            except ServiceUnavailableError as error:
+                if time.monotonic() - self.available_at >= UNAVAILABLE_S:
+                    raise
+                self.unavailable = error
+                reason = type(error).__name__
+                break
+            self.available_at = time.monotonic()
+            self.unavailable = None
             fetched += len(deliveries)
             for delivery in deliveries:
                 data = cast(Mapping[str, Any], delivery.event.data)  # pragma: no mutate

@@ -26,6 +26,7 @@ from scripts.ci_lab import (
     executors,
     expand_mutation,
     metrics,
+    node_refresh,
     run_static,
     run_tests,
     static_gates,
@@ -331,6 +332,15 @@ def test_a_test_excludes_change_gives_the_head_another_venv(tmp_path: Path) -> N
     assert len({executors.lockfile_digest(tree) for tree in trees}) == 3
 
 
+@pytest.mark.feature("lab-env-carries-brain-package")
+def test_a_brain_lock_change_gives_the_head_another_environment(tmp_path: Path) -> None:
+    brain = "scripts/packaging/brain.lock"
+    trees = [folder(tmp_path, "bare", {LOCK: "lock\n"})]
+    trees += [folder(tmp_path, name, {LOCK: "lock\n", brain: f"{name}\n"}) for name in ("old", "new")]
+    assert len({executors.venvs.environment_key(executors.lockfile_digest(tree), tree) for tree in trees}) == 3
+    assert len({executors.lockfile_digest(tree) for tree in trees}) == 1
+
+
 @pytest.mark.feature("lab-worker-executors")
 @pytest.mark.parametrize(
     ("code", "skipped", "outcome"), [(1, False, FAILED), (None, False, FAILED), (None, True, PASSED)]
@@ -630,6 +640,44 @@ def test_static_steps_find_the_project_in_the_head_and_never_the_copy_installed_
     assert not (pod.runs / "venv").exists()
 
 
+class ImportingBox(Box):
+    """Before it answers, starts the unit's python in a folder with a partial copy of the project."""
+
+    def run(self, argv: list[str], timeout: float) -> Outcome:
+        partial = folder(self.logs, "partial", {"scripts/__init__.py": ""})
+        code = "import scripts.alpha; print(scripts.alpha.__file__)"
+        ran = subprocess.run([argv[0], "-c", code], cwd=partial, capture_output=True, text=True)
+        outcome = super().run(argv, timeout)
+        outcome.log.write_text(ran.stdout or ran.stderr)
+        return outcome
+
+
+@pytest.mark.feature("lab-mutation-unit-graded-project-view")
+@pytest.mark.parametrize(("kind", "members", "runs"), [("stats", ("tests/test_alpha.py",), 1), ("mutant", MUTANTS, 2)])
+@pytest.mark.usefixtures("trampolines")
+def test_a_program_of_a_mutation_unit_finds_in_the_head_what_its_partial_copy_of_the_project_lacks(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    mutation_tree: Path,
+    kind: str,
+    members: tuple[str, ...],
+    runs: int,
+) -> None:
+    shared = tmp_path / "shared"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(shared)], check=True)
+    monkeypatch.setattr(executors.venvs, "venv_for", Recorder((shared, False)))
+    box = ImportingBox([(0, {"stats": [REACHING]}), (0, {"rows": []})], tmp_path)
+    monkeypatch.setattr(executors, "Sandbox", box)
+    pod = pod_of(tmp_path, FakeWorktrees({"h1": mutation_tree, "g1": tmp_path / "grader"}))
+    unit = lease(kind, "k1", members, manifest='["tests/test_alpha.py"]')
+
+    executors.mutation(pod, mutation_settings(tmp_path), unit, pod.runs)
+
+    found = [(tmp_path / f"log{run + 1}.txt").read_text() for run in range(runs)]
+    assert found == [f"{mutation_tree / 'scripts/alpha.py'}\n"] * runs
+    assert not (pod.runs / "venv").exists()
+
+
 def test_gate_refuses_a_name_the_grader_workflow_does_not_run(static_trees: FakeWorktrees) -> None:
     with pytest.raises(KeyError):
         executors.gate(static_trees.trees["g1"], "lint/missing")
@@ -869,8 +917,8 @@ def mutation_settings(tmp_path: Path) -> executors.Mutation:
     return executors.Mutation(tmp_path / "cache", tmp_path / "killers.json", 60.0, 4)
 
 
-def given_to_mutation(tmp_path: Path) -> dict[str, str]:
-    return {**WHITELIST, "PATH": f"{tmp_path / 'venv' / 'bin'}:/usr/local/bin:{os.defpath}"}
+def given_to_mutation(root: Path) -> dict[str, str]:
+    return {**WHITELIST, "PATH": f"{root / 'venv' / 'bin'}:/usr/local/bin:{os.defpath}"}
 
 
 def answering(tree: Path, code: int, status: str) -> Path:
@@ -935,14 +983,14 @@ def test_mutation_runs_a_stats_unit_with_its_tree_as_root_and_the_stats_cache(
         }
     ]
     [(argv, timeout)] = box.runs
-    assert argv[:3] == [str(tmp_path / "venv" / "bin" / "python"), "-m", "scripts.ci_lab.run_mutation"]
+    assert argv[:3] == [str(pod.runs / "venv" / "bin" / "python"), "-m", "scripts.ci_lab.run_mutation"]
     assert (Path(argv[3]).name, Path(argv[4]).name, Path(argv[3]).parent.parent) == (
         "request.json",
         "result.json",
         pod.runs,
     )
     assert timeout == 30.0
-    assert box.made == [(pod.runs, grader, pod.ports, given_to_mutation(tmp_path), (grader,))]
+    assert box.made == [(pod.runs, grader, pod.ports, given_to_mutation(pod.runs), (grader,))]
     assert finished == Finished(PASSED, finished.report, tmp_path / "log1.txt")
     assert report(finished, pod) == {
         **stats,
@@ -998,7 +1046,7 @@ def test_mutation_grades_a_mutant_unit_with_the_tests_its_trees_stats_show_reach
             "cap": 4,
         },
     ]
-    assert box.made == [(pod.runs, grader, pod.ports, given_to_mutation(tmp_path), (grader,))] * 2
+    assert box.made == [(pod.runs, grader, pod.ports, given_to_mutation(pod.runs), (grader,))] * 2
     assert finished == Finished(PASSED, finished.report, tmp_path / "log2.txt")
     assert report(finished, pod) == {**graded, "seconds": 2.5, "caches": CACHED_WITH_GRADER}
 
@@ -1022,7 +1070,7 @@ def test_a_mutation_unit_receives_the_tool_path_of_a_test_unit_and_no_other_new_
         pod, mutation_settings(tmp_path), lease(kind, "k1", members, manifest='["tests/test_alpha.py"]'), pod.runs
     )
 
-    test_unit = run_tests._environment(mutation_tree, tmp_path / "venv", tmp_path, pod.whitelist)
+    test_unit = run_tests._environment(mutation_tree, pod.runs / "venv", tmp_path, pod.whitelist)
     assert "/usr/local/bin" in test_unit["PATH"].split(os.pathsep)
     assert [made[3] for made in box.made] == [{**pod.whitelist, "PATH": test_unit["PATH"]}] * runs
 
@@ -1648,6 +1696,13 @@ def test_settings_read_the_worker_contract_environment(tmp_path: Path) -> None:
     assert (len(ranges), ranges[0], ranges[-1]) == (1000, PortRange(20000, 20009), PortRange(29990, 29999))
 
 
+@pytest.mark.feature("lab-fresh-head-waits-for-mirror")
+def test_the_worker_waits_for_the_refresh_of_the_node_mirror_its_contract_names(tmp_path: Path) -> None:
+    pod, _, _ = executors.settings(environ_of(tmp_path))
+    assert pod.trees.watch is node_refresh.watch
+    assert pod.trees.worktrees.mirror.node == tmp_path / "node"
+
+
 @pytest.mark.feature("lab-venv-offline-cache")
 def test_the_node_cache_reaches_only_the_venv_build(tmp_path: Path) -> None:
     source = tmp_path / "node-cache"
@@ -2062,7 +2117,7 @@ def test_mutation_cuts_its_request_and_report_folders_inside_the_root_the_worker
 
     [(argv, _)] = box.runs
     assert Path(argv[3]).parent.parent == root
-    assert box.made == [(root, grader, pod.ports, given_to_mutation(tmp_path), (grader,))]
+    assert box.made == [(root, grader, pod.ports, given_to_mutation(root), (grader,))]
     assert finished.report.name == "report.json"
     assert finished.report.parent.parent == root
     assert list(pod.runs.iterdir()) == []

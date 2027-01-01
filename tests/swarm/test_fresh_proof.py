@@ -6,10 +6,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, nullcontext
 from importlib import import_module
+from io import BytesIO
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -28,7 +30,6 @@ from tests.swarm.test_hive_image_commit import clone as clone
 READ_PULL = ledger_events.view
 SEAT_LAUNCH_SPAWN = True
 FEATURE = "swarm-fix-fresh-session-proof"
-ROOT = Path(__file__).resolve().parents[2]
 TEST_PACKAGES = {"pytest", "mutmut", "libcst", "coverage"}
 ON_TEST_PACKAGES = ("scripts.ci_mutation.", "scripts.ci_lab.", "scripts.ci_leg_evidence")
 ASK_FOR_COVERAGE = {"coverage-loss-named", "coverage-beside-red-shard"}
@@ -87,6 +88,69 @@ def test_every_failing_check_is_named_past_one_that_raises() -> None:
     checks = {"raises": Mock(side_effect=KeyError("gone")), "passes": lambda: True, "refuses": lambda: False}
     assert failing(checks) == {"raises": "KeyError('gone')", "refuses": "False"}
     assert fresh_proof.CHECKS
+
+
+def with_delivery_sections(
+    home: Path, bundle: Path, told: dict[str, Any] | None = None, declared: tuple[str, ...] = ("0", "2")
+) -> Path:
+    from tests.feature_checks.test_landed_change_checks import with_development_sections
+
+    return with_development_sections(
+        home,
+        bundle,
+        told,
+        declared,
+        manifesto="DELIVERY-REQUIREMENTS-MANIFESTO",
+        document="delivery",
+        numbers=("0", "2"),
+    )
+
+
+@pytest.mark.feature("bundle-delivery-named")
+@pytest.mark.parametrize(
+    ("told", "declared", "holds"),
+    [
+        (None, ("0", "2"), True),
+        ({"digest": "", "triggers": ["edit+write"]}, ("0", "2"), True),
+        ({"digest": "", "triggers": []}, ("0", "2"), False),
+        ({"digest": "d" * 401, "triggers": []}, ("0", "2"), False),
+        (None, ("0",), False),
+        (None, (), False),
+    ],
+    ids=["digests", "trigger", "neither", "too-long", "one-undeclared", "none-declared"],
+)
+def test_delivery_sections_are_declared_even_when_loaded_on_demand(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    told: dict[str, Any] | None,
+    declared: tuple[str, ...],
+    holds: bool,
+) -> None:
+    from tests.feature_checks.test_landed_fix_checks import loaded
+    from tests.test_bundle_digests import digested_home
+
+    check = fresh_proof.CHECKS["bundle-delivery-named"]
+    bundle = tmp_path / "bundle"
+    loaded(monkeypatch, bundle)
+    home = with_delivery_sections(digested_home(tmp_path / "homes", bundle), bundle, told, declared)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    record = json.loads((home / "doctrine/index.json").read_text())
+    assert all(row["place"] == "demand" for row in record["docs"])
+    assert check() is holds
+
+
+@pytest.mark.feature("bundle-delivery-named")
+def test_delivery_check_refuses_a_home_without_its_manifesto(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.feature_checks.test_landed_change_checks import with_development_sections
+    from tests.feature_checks.test_landed_fix_checks import loaded
+    from tests.test_bundle_digests import digested_home
+
+    bundle = tmp_path / "bundle"
+    loaded(monkeypatch, bundle)
+    home = with_development_sections(digested_home(tmp_path / "homes", bundle), bundle)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    assert fresh_proof.CHECKS["bundle-development-named"]()
+    assert not fresh_proof.CHECKS["bundle-delivery-named"]()
 
 
 @pytest.fixture
@@ -157,7 +221,8 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home = with_browser_rule(
         with_operator_rules(digested_home(tmp_path / "homes", tmp_path / "bundle"), protections=EXPERTS)
     )
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(with_development_sections(home, tmp_path / "bundle")))
+    home = with_delivery_sections(with_development_sections(home, tmp_path / "bundle"), tmp_path / "bundle")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     swarm = starvation_store([23] * 5)
     rounds = swarm.redis
     dispatched(swarm, "probe", Holder("vm", "master@probe"))
@@ -252,7 +317,7 @@ def holding_test_packages() -> set[str]:
 def without_test_packages() -> Generator[None]:
     """Hide test packages with their consumers, lending tick registrations only while their provider modules stay loaded.
     The copy a mutation run tests keeps mutmut, which the header of every changed file loads."""
-    hidden = TEST_PACKAGES - {"mutmut"} if ROOT.name == "mutants" else TEST_PACKAGES
+    hidden = TEST_PACKAGES - {"mutmut"} if "MUTANT_UNDER_TEST" in os.environ else TEST_PACKAGES
     tick_registry.steps()
     aside = {name: name.rpartition(".") for name in holding_test_packages()}
     spaces = {parent: vars(sys.modules[parent]) for parent, _, _ in aside.values()}
@@ -275,6 +340,28 @@ def without_test_packages() -> Generator[None]:
                 space.update(kept[parent])
 
 
+def unmutated(root: Path, folder: Path) -> Path:
+    """This tree without the changes of a mutation run: the tree itself, the one beside GitHub's mutated copy, or its
+    commit written to folder, since the lab mutates a tree of its own in place."""
+    if "MUTANT_UNDER_TEST" not in os.environ or root.name == "mutants":
+        return tracked(root / "scripts", root).parent
+    packed = subprocess.run(["git", "-C", str(root), "archive", "HEAD"], capture_output=True, check=True).stdout
+    with tarfile.open(fileobj=BytesIO(packed)) as archive:
+        archive.extractall(folder, filter="data")
+    return folder
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_tree_mutated_in_place_is_read_from_its_commit(
+    monkeypatch: pytest.MonkeyPatch, source: Path, tmp_path: Path
+) -> None:
+    (source / "f").write_text("mutated")
+    monkeypatch.delenv("MUTANT_UNDER_TEST", raising=False)
+    assert unmutated(source, tmp_path / "plain") == source
+    monkeypatch.setenv("MUTANT_UNDER_TEST", "stats")
+    assert (unmutated(source, tmp_path / "plain") / "f").read_text() == "x"
+
+
 LOADED = f"""
 import sys
 
@@ -291,9 +378,8 @@ print(len(checks))
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
-def test_every_registered_check_loads_in_a_process_without_the_test_packages() -> None:
-    root = Path(__file__).resolve().parents[2]
-    plain = tracked(root / "scripts", root).parent
+def test_every_registered_check_loads_in_a_process_without_the_test_packages(tmp_path: Path) -> None:
+    plain = unmutated(Path(__file__).resolve().parents[2], tmp_path / "plain")
     done = subprocess.run([sys.executable, "-c", LOADED], cwd=plain, capture_output=True, text=True, timeout=120)
     assert done.stdout == f"{len(Register())}\n", done.stderr
 
@@ -348,11 +434,13 @@ def test_tick_step_imports_stay_isolated_when_mutation_instrumentation_is_hidden
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
-@pytest.mark.parametrize(("folder", "hidden"), [("mutants", False), ("agentihooks", True)])
+@pytest.mark.parametrize(("switch", "hidden"), [("stats", False), ("", False), (None, True)])
 def test_only_the_copy_a_mutation_run_tests_keeps_the_package_its_changed_files_load(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, folder: str, hidden: bool
+    monkeypatch: pytest.MonkeyPatch, switch: str | None, hidden: bool
 ) -> None:
-    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path / folder)
+    monkeypatch.delenv("MUTANT_UNDER_TEST", raising=False)
+    if switch is not None:
+        monkeypatch.setenv("MUTANT_UNDER_TEST", switch)
 
     def needs(package: str) -> Callable[[], bool]:
         return lambda: import_module(package) is not None
@@ -1114,3 +1202,31 @@ def test_expected_agent_retirement_check_rejects_missing_or_unsafe_retirement(
 
     monkeypatch.setattr(RedisStore, "drop_agent", changed)
     assert not check()
+
+
+@pytest.mark.feature("codex-compiled-limit-check")
+def test_codex_compiled_limit_check_is_registered_and_passes() -> None:
+    assert fresh_proof.CHECKS["codex-compiled-limit"]()
+
+
+@pytest.mark.feature("codex-compiled-limit-check")
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "from scripts.profiles import native; native.switched = lambda dirs: False",
+        "from scripts.targets.codex_target import CodexAdapter; "
+        "original = CodexAdapter.write_instructions; "
+        "CodexAdapter.write_instructions = lambda self, text, chain, **kw: original(self, text, chain)",
+        "from scripts.targets.codex_target import CodexAdapter; "
+        "CodexAdapter._withdraw_limit = lambda self, doc, managed: doc.update(project_doc_max_bytes=65536)",
+        "from scripts.targets import codex_target; original = codex_target.write_persona; "
+        "codex_target.write_persona = lambda dst, text, head, tail, **kw: "
+        "original(dst, text + 'é' * 32768, head, tail)",
+    ],
+    ids=["compiler-off", "writer-compiler-off", "limit-raised", "oversized-start"],
+)
+def test_codex_compiled_limit_check_refuses_removed_behavior(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    from scripts.feature_checks import codex_compiled_limit
+
+    monkeypatch.setattr(codex_compiled_limit, "PLAY", fault + "\n" + codex_compiled_limit.PLAY)
+    assert not fresh_proof.CHECKS["codex-compiled-limit"]()

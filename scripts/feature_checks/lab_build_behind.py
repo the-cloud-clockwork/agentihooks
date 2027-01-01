@@ -16,8 +16,6 @@ MINUTE = 60_000
 
 
 def told() -> bool:
-    """Whether the finding is absent at two hours and at the limit, stands a minute later and is gone once the lab is
-    level."""
     from scripts.ci_lab.capacity import Load, document
     from scripts.swarm import lab_capacity
     from scripts.swarm.health import lab_build
@@ -45,5 +43,5 @@ def told() -> bool:
             lab_capacity.capture(store, SLUG, URL, now_ms)
         return len(lab_build.findings(store, SLUG, now_ms))
 
-    moments = ((OLD, 0), (OLD, 120), (OLD, 190), (OLD, 191), (NOTED, 192), (NOTED, 383))
+    moments = ((OLD, 0), (OLD, 30), (OLD, 60), (OLD, 61), (NOTED, 62), (NOTED, 123))
     return [standing(digest, minutes) for digest, minutes in moments] == [0, 0, 0, 1, 0, 0]

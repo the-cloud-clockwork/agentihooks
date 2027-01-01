@@ -77,15 +77,16 @@ def test_a_parked_task_waits_until_every_parked_dependency_is_done() -> None:
 
 @pytest.mark.feature("swarm-tick-territory")
 def test_a_stacked_dependency_names_its_repo_only_when_it_lives_elsewhere() -> None:
-    row = {"branch": "b1", "branch_repo": "https://example.test/other.git"}
-    key = stack.repo_key(row["branch_repo"])
-    assert territory._stacked_dep("d1", {"branch": "b1"}, "repo", lambda repo: "x") == {"task": "d1", "branch": "b1"}
-    assert territory._stacked_dep("d1", row, "repo", lambda repo: key if repo == "repo" else "") == {
-        "task": "d1",
-        "branch": "b1",
-    }
-    elsewhere = {"task": "d1", "branch": "b1", "repo": "https://example.test/other.git"}
-    assert territory._stacked_dep("d1", row, "repo", lambda repo: "local") == elsewhere
+    url, other = "https://example.test/fleet/other.git", "example.test/fleet/other"
+    row = {"branch": "b1", "branch_repo": url}
+    here = {"task": "d1", "branch": "b1"}
+    assert territory._stacked_dep("d1", {"branch": "b1"}, {}, "example.test/fleet/home") == here
+    assert territory._stacked_dep("d1", row, {}, other) == here
+    assert territory._stacked_dep("d1", row, {}, "example.test/fleet/home") == {**here, "repo": url}
+    work = {"branch_repo": url}
+    assert territory._stacked_dep("d1", row, work, "example.test/fleet/home") == {**here, "work_repo": other}
+    both = {**row, "repository_branches": {other: "b1", "example.test/fleet/home": "b2"}}
+    assert territory._stacked_dep("d1", both, {}, "example.test/fleet/home") == {"task": "d1", "branch": "b2"}
 
 
 @pytest.mark.feature("swarm-tick-territory")
@@ -369,21 +370,19 @@ def test_stack_base_stacks_each_unfinished_dependency_with_the_given_or_default_
 ) -> None:
     stacked: list[tuple[Any, ...]] = []
 
-    def stacked_dep(dep: str, row: dict[str, Any], repo: str, origin: object) -> dict[str, str]:
-        stacked.append((dep, row["branch"], repo, origin))
+    def stacked_dep(dep: str, row: dict[str, Any], task: dict[str, Any], home: str) -> dict[str, str]:
+        stacked.append((dep, row["branch"], task["depends_on"], home))
         return {"task": dep}
 
-    def mine(repo: str) -> str:
-        return repo
-
     monkeypatch.setattr(tick, "_stacked_dep", stacked_dep)
+    monkeypatch.setattr(stack, "origin_key", lambda repo: f"checkout of {repo}")
     rows = {"a": {"state": "done", "branch": "ba"}, "b": {"state": "pr", "branch": "bb"}, "c": {"branch": "bc"}}
-    task = {"depends_on": ["a", "b", "c"]}
-    assert territory._stack_base(task, rows, "repo", mine) == [{"task": "b"}, {"task": "c"}]
-    assert stacked == [("b", "bb", "repo", mine), ("c", "bc", "repo", mine)]
+    named = ["a", "b", "c"]
+    assert territory._stack_base({"depends_on": named}, rows, "repo", str.upper) == [{"task": "b"}, {"task": "c"}]
+    assert stacked == [("b", "bb", named, "REPO"), ("c", "bc", named, "REPO")]
     stacked.clear()
     assert territory._stack_base({"depends_on": ["b"]}, rows, "repo") == [{"task": "b"}]
-    assert stacked == [("b", "bb", "repo", stack.origin_key)]
+    assert stacked == [("b", "bb", ["b"], "checkout of repo")]
     assert territory._stack_base({}, rows, "repo") == []
 
 

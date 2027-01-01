@@ -48,6 +48,8 @@ Both services run from the installed wheel, which ships `hooks`, `scripts` and `
 which imports every module the `scripts.ci_lab` package walk finds, then pytest, xdist, redis,
 nats, yaml and boto3. It also runs `semgrep --version` and `helm version` on a static
 unit's `PATH` with a writable temporary `HOME`, so an image without either tool is never published.
+The image carries the GitHub client at the version and checksum the swarm image's `Dockerfile` pins,
+and the smoke refuses an image whose `gh version` names another one: a unit has no network to fetch it.
 It then starts the worker as the lab chart runs it, as user and group 1001 with
 a read only root filesystem, every capability dropped and no network, on a work root owned by root
 that holds a sealed tree, a locked folder and a file. The smoke fails when the worker does not reach
@@ -726,17 +728,17 @@ at most ten minutes old.
 ### A lab that runs an old build
 
 When the document names the scheduler's `image`, `capture` also stores a `build` in the lab block: `running`, the
-image; `published`, the digest the registry gives the tag that image names, or `dev` when the image is pinned by
+image; `published`, the digest the registry gives the tag that image names, or `lab` when the image is pinned by
 digest alone, or the running digest when both hold the same images, since the `lab` tag carries notes of its own that
 change its digest; `read_at`, when the registry was asked, at most once in five minutes; and `since`, when the running
 build was first seen to be no longer the published one, `0` while they are level. A lab that rolls to another build
 starts `since` anew. A registry that does not answer keeps the last digest, and a reading without an `image` keeps
 the last `build`.
 
-The swarm status holds one `lab build behind` finding while `since` is more than 190 minutes ago and the lab reading
-is at most ten minutes old. The limit is the three hour step of the `lab` tags and a margin of ten minutes: 19 steps
-on time between 29 December 2026 and 1 January 2027 took 180 to 181 minutes, and the new build ran within about four
-minutes of its tag. The shortest missed step took 241 minutes. It clears by itself once the lab runs the published
+The swarm status holds one `lab build behind` finding while `since` is more than one hour ago and the lab reading
+is at most ten minutes old. The lab follows its own published `lab` tag, which advances only to a build with green
+short checks; development moving ahead while that tag stays level causes no finding. Once the lab tag moves, a
+scheduler that remains on the old build is found after an hour. It clears by itself once the lab runs the published
 build. A rise reaches the master seat's inbox like every other health finding and goes to no alert topic. Read the
 scheduler's Argo CD Application when it stands: a sync that hangs keeps the old image.
 
@@ -1292,6 +1294,10 @@ Lab-Repair: now
 
 The workflow then moves both tags as soon as the commit's short set is green and its images are
 built. Use it only for a lab that grades wrongly or not at all, since it restarts the scheduler.
+A repair that changes only the worker image needs the line as well. On 1 January 2027 the image that
+carries the GitHub client for the real client test landed without it, and the whole grade of the next
+gate head ended red on that one test, 885 of 886 units passed, while the lab kept the older image
+inside its three hour window; a later commit with the line moved the tags.
 
 ### Configuration
 
@@ -1439,8 +1445,9 @@ or from trees they already hold.
   path is a mirror the node cache refreshes, and it shows no other node's mirror.
 - The worker fetches a head it lacks from the node mirror only. The chart sets neither
   `AGENTIHOOKS_LAB_REMOTE` nor `CI_LAB_REPOSITORY`, and the policy reaches neither GitHub nor the
-  lab remote, so the executor of a head the node mirror does not hold yet raises at its fetch and
-  leaves the unit's lease for the scheduler to reap.
+  lab remote, so a head the node mirror does not hold yet reaches the worker only with the mirror's
+  next refresh. The executor waits for that refresh and asks again, as
+  [A head no node mirror can hold](#a-head-no-node-mirror-can-hold) describes.
 - A head whose lock and excludes digest differs from the image's baked venv builds
   its venv offline from the node's uv cache, which is warmed from dev's lock. A head that
   needs a package dev's lock lacks is refused by name after its first unit, and graded again once the
@@ -1945,6 +1952,8 @@ ten seconds of a pass. Only a passed gate check, described next, is read inside 
 once. A check is acknowledged once it is recorded; one that fails is named as `lab check <id> is not recorded` and
 delivered again after 30 seconds, five times at most. While 300 checks (`beside.WAITING`) wait for that thread, intake
 fetches no further batch.
+
+`ServiceUnavailableError` ends only intake; `BusInbox.heads` raises the kept error before another pull after `inbox.UNAVAILABLE_S` (120 seconds) without a successful fetch.
 
 The receiver also records every completed check run as `ci.lab.head.check_completed`, for the
 [shadow comparison](#shadow-comparison). The scheduler reads the passed `lab-authority` job of GitHub
@@ -3762,8 +3771,22 @@ ancestor check reads as not reachable, including the exit 128 git gives for a he
 mirror does not hold. A head that check refuses is retired with the action
 `retiring <head>: no branch or pull request head ref of <repo> carries <head>`: it gets no grade and
 no unit, so no worker leases one. A unit whose commit the remote stops serving after it was
-queued fails its fetch with git's `not our ref` or `unadvertised object`; the worker completes it as
-`unserved` at that first failure instead of leaving it to reap and lease again. `unserved` fails its
+queued fails its fetch with git's `not our ref` or `unadvertised object`. The node mirror refuses a head
+pushed within the last minute the same way, because the node cache refreshes it about once a minute:
+on 1 January 2027 a type gate unit leased 30 seconds after its head was pushed ended `unserved` one
+second before the refresh that brought the head. So `executors.Trees` reads the mirror's `fetched-at`
+stamp before each try (`node_refresh.watch`) and, once the mirror refused, waits outside the pod's tree
+lock and while the lease heartbeats until the node cache writes a later stamp, at most
+`node_refresh.WAIT_S`, 150 seconds, and at once when that refresh came while the try ran; then it cuts
+the tree again, at most `executors.REFRESH_TRIES` times, 2. A head that arrived is graded as if it had
+been there, and its report counts no fetch, since the pod's store borrows the mirror's objects. A head,
+a base, a grader revision and a private tree all wait this way. A graded commit is asked of the mirror
+once and then of the scheduler's bundle; only a commit the mirror refused and no bundle brought waits
+for the refresh, which brings only a commit a branch or a pull request head ref carries, never a pull
+request's test merge. When
+the stamp does not move within the wait, the mirror has no stamp, or two refreshes did not bring the
+revision, the worker completes the unit as
+`unserved` instead of leaving it to reap and lease again. `unserved` fails its
 gate closed, never neutral, and the store keeps no verdict for it. The scheduler retires the job only
 when no branch or pull request head ref carries its head and the dev head does not descend from it, so
 no new enqueue of a head nobody wants leases it again; on a head GitHub still wants, or when its refs
@@ -4387,8 +4410,27 @@ fixture it reads rekeys the mutant units as well.
 | Promotion, backfill | Both, unless the head changes no Python line under `hooks/` or `scripts/` |
 
 A mutant unit passes only when every mutant is killed, so a surviving mutant fails the `mutation`
-gate and the grade folds red. A changed function no recorded test ran still gets its unit;
+gate. A changed function no recorded test ran still gets its unit;
 the runner finds no test reaching it, grades its mutants `no tests` and fails the unit.
+
+A pull request, hotfix or plant grade requires its mutation gates, so a failed one folds the grade
+red. A promotion or backfill grade carries no mutation flag, as the `Gate — Required` step of a gate
+run on `dev` carries none, and its `required` check reads no mutation gate: surviving mutants are
+worked off [beside a release](mutation-gate.md#beside-the-release) and hold none. Failed statistics
+and mutant units leave that check green, units still running do not hold it open, and each mutation
+gate keeps its own check run with its own conclusion. The `required` check names those gates in the
+line `Beside this check, each with a check and a colour of its own`.
+`scripts.ci_lab.github_gate.beside` returns them for a stored grade, a mutation gate that runs no
+unit and shows a skipped check included. The line of the `required` check that names them
+(`github_gate.beside_line`) names only those that have a check of their own: a gate with units or an
+idle one. The plan of a promotion or backfill head lists no idle gate (`scheduler.frame`); on a pull
+request or hotfix grade an idle gate posts its skipped check once, and a superseded grade leaves it
+skipped while its other checks read cancelled. Such a grade that holds mutation units alone shows its
+`required` check green at once, and one that holds no unit shows it green and no other check. A unit
+a mutation gate shares with another gate still decides the check:
+`scripts.ci_lab.github_gate.deciding` keeps every unit of a gate the verdict reads. A check run
+posted completed never moves again, so a grade that closed before a lab image changed this rule
+keeps the conclusion it posted.
 
 #### Measured lines
 
@@ -4417,7 +4459,11 @@ A head with no kept line gets neither mutation job, and its grade folds on its o
 The lab reads no mutmut setting, `source_paths` included: the changed files come from
 `scope.changes_since`, which looks under `hooks/` and `scripts/`. The scheduler names the mutants
 and the worker trampolines them in their own processes without loading mutmut's config, so neither
-depends on its working directory. A head's `do_not_mutate_patterns` are not applied; its
+depends on its working directory. The worker writes the bootstrap of the GitHub gate into each such file, so a
+program a test starts loads it too. Each statistics lane and each graded mutant runs in a child that leads a session
+of its own, as a GitHub test worker does, and ends with the runner. The runner starts on a view of the venv that finds
+the project in the unit's own tree, as a test unit does, so a program a test starts from a folder with part of the
+project finds the rest. A head's `do_not_mutate_patterns` are not applied; its
 `# pragma: no mutate` lines are.
 
 This repository's `pyproject.toml` holds both:
@@ -6560,6 +6606,24 @@ Limitations:
 
 ### Head venv builds
 
+When a tree carries `scripts/packaging/brain.lock`, preparation first requires its sha256 to
+match `/opt/ci-lab/brain-cache/lockfile.sha256`. A different lock raises `CannotRun` before any
+build command: `the brain lock of <tree> is not held by this worker image`. The image must be
+rebuilt for that lock before those units can run. Historical trees without this lock keep
+their existing environment selection.
+
+For a locked tree, `venvs.environment_key` appends the brain lock sha256 to the dependency
+digest when naming the environment directory and build lock. The node package cache still
+uses the original dependency digest; its warming protocol does not change. Baked reuse
+requires both the dependency marker and the image brain cache marker to match.
+
+After the project install, preparation installs the pinned brain archive with
+`uv pip install --python <venv>/bin/python --offline --cache-dir <brain-cache-copy> --no-deps --require-hashes -r scripts/packaging/brain.lock`, run from the tree.
+The image keeps the verified archive under its source hash and the wheel uv built from it in
+`/opt/ci-lab/brain-cache`. Preparation copies this cache once per image warming under
+`root/brain/uv-cache`, using the existing cache copy lock. Reusing an environment runs no
+install and copies no cache. No unit downloads the archive or receives network access for it.
+
 `venvs.venv_for(lockfile_digest, tree, root, build)` returns `(venv, built)`: the venv the unit
 runs on and whether this call built it. It returns the baked image venv with `built` false when
 its marker holds the digest. The executors pass the sha256 of the head's tracked
@@ -6590,6 +6654,14 @@ worker's user and can read and write the host filesystem, `/proc`, the pod's tre
 included. When each uv command
 ends, on success, failure or timeout, the sandbox sends `SIGKILL` to its process group, so a
 background child a hook leaves in that group does not outlive the command.
+
+#### Packages a test installs with pip
+
+A unit has no network. The worker image therefore holds the packages that the parser and lint tool locks and
+`cryptography` of the browser lock under `.github/ci-tools` pin, in `/opt/ci-tools-wheels`, and `/etc/pip.conf` in
+the image sends pip there and to no index. A test that installs these packages passes as it does in GitHub, and pip
+refuses any other package by name. A new version of one of these locks builds the image again; until a worker runs
+that image, a head that raises such a pin is red in the tests that install it.
 
 #### Packages only the base needs
 
@@ -6688,7 +6760,8 @@ into `/opt/agentihooks-venv`, then runs
 `cat .github/test-requirements.lock .github/test-excludes.txt | sha256sum | cut -d ' ' -f 1 > /opt/agentihooks-venv/lockfile.sha256`.
 The `CI lab image` workflow runs `docker/ci-lab/smoke.sh <image> <digest>` with the same digest of
 the two files it built from, and the smoke fails when the baked marker holds any other digest. A push to
-`dev` that changes `.github/test-requirements.lock` or `.github/test-excludes.txt` runs that
+`dev` that changes `.github/test-requirements.lock`, `.github/test-excludes.txt` or
+`scripts/packaging/brain.lock` runs that
 workflow and publishes a new image. The chart runs the digest in `worker.pinnedImage`, so worker pods
 carry a venv baked from the new lock once the `lab` tag moves to that image, after
 a green short set and at most once in three hours.
@@ -6824,6 +6897,7 @@ Every failure raises `CannotRun` from `venv_for` and writes no marker:
 
 | Message | Raised when | Left behind | Next call with the digest |
 |---|---|---|---|
+| `the brain lock of <tree> is not held by this worker image` | The tree's brain lock does not match the image cache marker | No build commands, environment or cache copy | Refuses until the worker image carries that lock |
 | `uv is not installed, so a venv cannot be built` | `shutil.which` finds no `uv` on the caller's `PATH`, before any sandbox run | No run folder, log or venv; `venv_for` has already created `root` and `root/<digest>.lock` | Raises the same until `uv` is on that `PATH`; a `PATH` in `Build.whitelist` does not help |
 | `uv venv for <tree> ended with code <n>; its log is <log>` | `uv venv` exits non zero | That command's run folder and `log.txt` under `root/builds` | Builds again from `uv venv --clear` |
 | `uv pip install for <tree> ended with code <n>; its log is <log>` | `uv pip install` exits non zero: a package cannot be resolved, fetched or built, or a build hook fails | Only that command's run folder and log, since the `uv venv` folder was removed when it passed, and an unmarked venv | Builds again; `--clear` replaces the unmarked venv |

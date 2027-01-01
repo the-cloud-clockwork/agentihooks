@@ -21,6 +21,8 @@ from tests.classifier.fakes import KEY, FakeUrlopen, http_error, ok
 
 QUESTIONS = {"trivial": YesNo("One line?", true="t", false="f")}
 ALL_OK = {model: ok() for model in DEFAULT_MODELS}
+LARGE = "large-decider"
+WITH_LARGE = ",".join(("liquid-d1", "jev-1.13", LARGE))
 
 
 @pytest.fixture(autouse=True)
@@ -82,12 +84,15 @@ def test_failover_moves_to_the_next_model(monkeypatch, failure):
     assert [c["model"] for c in fake.calls] == ["liquid-d1", "jev-1.13"]
 
 
-def test_auth_failure_skips_every_api_model_to_the_fallback(monkeypatch):
-    fake = _wire(monkeypatch, {**ALL_OK, "liquid-d1": http_error(401)})
+@pytest.mark.feature("refused-model-leaves-gateway-up")
+@pytest.mark.parametrize("code", [401, 403])
+def test_a_refused_model_moves_on_to_the_next_one(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    fake = _wire(monkeypatch, {**ALL_OK, "liquid-d1": http_error(code)})
     fallback = FakeFallback()
-    result = decide("typo", QUESTIONS, purpose="test", fallbacks=[fallback])
-    assert [c["model"] for c in fake.calls] == ["liquid-d1"]
-    assert (result.source, result.calibrated, fallback.calls) == ("haiku", False, 1)
+    assert decide("typo", QUESTIONS, purpose="test", fallbacks=[fallback]).source == "jev-1.13"
+    assert [c["model"] for c in fake.calls] == ["liquid-d1", "jev-1.13"]
+    assert fallback.calls == 0
+    assert not down_cache.is_down(120)
 
 
 def test_caller_bug_400_raises_and_never_falls_back(monkeypatch):
@@ -107,11 +112,21 @@ def test_invalid_input_raises_before_any_call(monkeypatch):
     assert fake.calls == [] and fallback.calls == 0
 
 
-def test_large_state_skips_models_whose_context_is_too_small(monkeypatch):
+@pytest.mark.feature("refused-model-leaves-gateway-up")
+def test_an_input_too_long_for_every_default_model_goes_to_the_fallback_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     fake = _wire(monkeypatch, ALL_OK)
-    result = decide("x" * 4 * 40_000, QUESTIONS, purpose="test")
-    assert result.source == "pplx-decider-v1-27b"
-    assert [c["model"] for c in fake.calls] == ["pplx-decider-v1-27b"]
+    assert decide("x" * 4 * 40_000, QUESTIONS, purpose="test", fallbacks=[FakeFallback()]).source == "haiku"
+    assert fake.calls == []
+    assert not down_cache.is_down(120)
+
+
+def test_large_state_skips_models_whose_context_is_too_small(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_CLASSIFIER_MODELS", WITH_LARGE)
+    fake = _wire(monkeypatch, {**ALL_OK, LARGE: ok()})
+    assert decide("x" * 4 * 40_000, QUESTIONS, purpose="test").source == LARGE
+    assert [c["model"] for c in fake.calls] == [LARGE]
 
 
 def test_state_that_just_fits_keeps_the_small_model(monkeypatch):
@@ -137,7 +152,7 @@ def test_all_api_models_down_marks_the_down_cache(monkeypatch):
     fake = _wire(monkeypatch, {m: http_error(503) for m in DEFAULT_MODELS})
     with pytest.raises(ClassifierUnavailable):
         decide("typo", QUESTIONS, purpose="test")
-    assert len(fake.calls) == 3
+    assert [c["model"] for c in fake.calls] == ["liquid-d1", "jev-1.13"]
     assert down_cache.is_down(120)
     fake.calls.clear()
     fallback = FakeFallback()
@@ -166,28 +181,26 @@ def test_down_cache_holds_inside_its_ttl():
     assert not down_cache.is_down(0)
 
 
-def test_auth_failure_marks_the_down_cache(monkeypatch):
-    _wire(monkeypatch, {**ALL_OK, "liquid-d1": http_error(403)})
+@pytest.mark.feature("refused-model-leaves-gateway-up")
+@pytest.mark.parametrize("code", [401, 403])
+def test_a_key_refused_for_every_model_marks_the_down_cache(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    _wire(monkeypatch, {model: http_error(code) for model in DEFAULT_MODELS})
     with pytest.raises(ClassifierUnavailable):
         decide("typo", QUESTIONS, purpose="test")
     assert down_cache.is_down(120)
+    assert [f["model"] for f in down_cache.failures()] == list(DEFAULT_MODELS)
 
 
-def test_failure_of_only_the_large_context_model_leaves_the_api_up(monkeypatch):
-    fake = _wire(monkeypatch, {**ALL_OK, "pplx-decider-v1-27b": http_error(404)})
+@pytest.mark.feature("refused-model-leaves-gateway-up")
+@pytest.mark.parametrize("code", [401, 403, 404])
+def test_failure_of_only_the_large_context_model_leaves_the_api_up(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_CLASSIFIER_MODELS", WITH_LARGE)
+    fake = _wire(monkeypatch, {**ALL_OK, LARGE: http_error(code)})
     with pytest.raises(ClassifierUnavailable):
         decide("x" * 4 * 40_000, QUESTIONS, purpose="test")
     assert not down_cache.is_down(120)
     assert decide("typo", QUESTIONS, purpose="test").source == "liquid-d1"
-    assert [c["model"] for c in fake.calls] == ["pplx-decider-v1-27b", "liquid-d1"]
-
-
-def test_refused_key_on_a_large_input_marks_the_down_cache(monkeypatch):
-    _wire(monkeypatch, {**ALL_OK, "pplx-decider-v1-27b": http_error(401)})
-    with pytest.raises(ClassifierUnavailable):
-        decide("x" * 4 * 40_000, QUESTIONS, purpose="test")
-    assert down_cache.is_down(120)
-    assert [f["model"] for f in down_cache.failures()] == ["pplx-decider-v1-27b"]
+    assert [c["model"] for c in fake.calls] == [LARGE, "liquid-d1"]
 
 
 def test_context_skip_of_every_model_is_not_an_outage(monkeypatch):
@@ -277,7 +290,7 @@ def test_decision_log_line_shape(monkeypatch):
 
 
 def test_key_never_reaches_the_log_or_an_error(monkeypatch, caplog):
-    _wire(monkeypatch, {**ALL_OK, "liquid-d1": http_error(401, f"bad {KEY}"), "jev-1.13": ok()})
+    _wire(monkeypatch, {**ALL_OK, "liquid-d1": http_error(401, f"bad {KEY}"), "jev-1.13": http_error(401)})
     with pytest.raises(ClassifierUnavailable) as err:
         decide({"task": "typo"}, QUESTIONS, purpose="test")
     _wire(monkeypatch, {**ALL_OK, "liquid-d1": http_error(400, f"invalid {KEY}")})

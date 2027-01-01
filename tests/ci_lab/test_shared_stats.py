@@ -179,6 +179,7 @@ def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Lab]:
 
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
     monkeypatch.setattr(executors, "Sandbox", Direct)
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
     monkeypatch.setattr(executors.venvs, "venv_for", lambda *_: (tmp_path / "venv", False))
     head = corpus(tmp_path / "head", "kill")
     (head / ".github").mkdir()

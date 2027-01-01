@@ -3,6 +3,7 @@ import gc
 import json
 import os
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -17,12 +18,13 @@ import pytest
 from mutmut import configuration
 from mutmut.mutation.pragma_handling import PragmaParseError
 
+from scripts import ci_test_processes
 from scripts.ci_lab import run_mutation
 from scripts.ci_lab.run_mutation import Recorder, Row, WarmLoop
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.runner import run_gate
-from scripts.ci_mutation.selection import selected_mutant_names, selected_mutants
+from scripts.ci_mutation.selection import LIGHT_BOOTSTRAP, bootstrapped, selected_mutant_names, selected_mutants
 from scripts.ci_mutation.stats_cache import Batches
 from tests.mutation_self_plant import plant
 from tests.test_ci_mutation_stats import place_flake_ledger, stats_recorder_only
@@ -104,7 +106,7 @@ def test_trampoline_writes_every_mutant_of_the_file_and_names_them_as_mutmut_doe
     names = run_mutation.trampoline(tmp_path, path, {1, 2})
     assert names == [f"scripts.sample.{name}" for name in selected_mutant_names(path, SAMPLE, {1, 2})]
     assert len(names) > 1
-    assert (tmp_path / path).read_text() == selected_mutants(path, SAMPLE, {1, 2})[0]
+    assert (tmp_path / path).read_text() == bootstrapped(selected_mutants(path, SAMPLE, {1, 2})[0], LIGHT_BOOTSTRAP)
 
 
 def test_trampoline_names_the_file_mutmut_refuses_a_pragma_in(tmp_path: Path) -> None:
@@ -146,7 +148,7 @@ def test_trampoline_rewrites_only_the_functions_the_changed_lines_meet(tmp_path:
     assert len(names) > 1
     assert {name.rpartition("__mutmut_")[0] for name in names} == {"scripts.sample.x_tax"}
     written = (tmp_path / path).read_text()
-    assert written == selected_mutants(path, BOTH, {5, 6})[0]
+    assert written == bootstrapped(selected_mutants(path, BOTH, {5, 6})[0], LIGHT_BOOTSTRAP)
     assert SAMPLE in written
     assert "x_fee" not in written
 
@@ -173,7 +175,24 @@ def test_trampoline_keeps_the_wrappers_of_a_decorated_function_on_its_trampoline
     names = run_mutation.trampoline(tmp_path, path, every)
     assert names == [f"scripts.sample.{name}" for name in selected_mutant_names(path, source, every)]
     assert {name.rpartition("__mutmut_")[0] for name in names} == {"scripts.sample.x_fee", "scripts.sample.x_tax"}
-    assert (tmp_path / path).read_text() == selected_mutants(path, source, every)[0]
+    assert (tmp_path / path).read_text() == bootstrapped(selected_mutants(path, source, every)[0], LIGHT_BOOTSTRAP)
+
+
+@pytest.mark.feature("lab-mutated-file-loads-in-a-started-program")
+@pytest.mark.parametrize("head", ["", '"""What it holds."""\n\nfrom __future__ import annotations\n\n'])
+def test_a_mutated_file_loads_in_a_program_started_from_a_folder_without_settings(tmp_path: Path, head: str) -> None:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/sample.py").write_text(head + SAMPLE)
+    lines = len(head.splitlines())
+    assert len(run_mutation.trampoline(tmp_path, "scripts/sample.py", {lines + 1, lines + 2})) > 1
+    started = subprocess.run(
+        [sys.executable, "-c", "from scripts.sample import fee; print(fee(2, 3))"],
+        cwd=tmp_path,
+        env={"PATH": os.defpath},
+        capture_output=True,
+        text=True,
+    )
+    assert (started.returncode, started.stdout) == (0, "7\n"), started.stderr
 
 
 @pytest.mark.parametrize("code, status", [(0, "survived"), (1, "killed"), (3, "suspicious"), (-9, "suspicious")])
@@ -281,6 +300,7 @@ def test_a_forked_child_exits_with_its_grade_and_a_crash_exits_suspicious(
         return graded
 
     monkeypatch.setattr(run_mutation, "fork", lambda: 0)
+    monkeypatch.setattr(run_mutation, "lead", lambda _: None)
     monkeypatch.setattr(run_mutation, "_exit", exit_with)
     monkeypatch.setattr(loop, "child", child)
     with pytest.raises(Exited) as exited:
@@ -506,6 +526,75 @@ def test_a_trace_child_leaves_this_process_as_it_was() -> None:
     assert answer["frozen"] > frozen == gc.get_freeze_count()
     assert (answer["seen"], seen) == (1, [])
     assert answer["pid"] != os.getpid()
+
+
+def own_child_ends() -> bool:
+    """Whether the ending of a timed out test, run here, ends the child started after it."""
+    scope = ci_test_processes.TestProcesses()
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    try:
+        scope.end()
+        return child.wait(timeout=20) == -signal.SIGKILL
+    except subprocess.TimeoutExpired:
+        return False
+    finally:
+        child.kill()
+        child.wait()
+
+
+def living(pid: int) -> bool:
+    """Whether this process still runs; one that ended and waits for its new parent to collect it does not."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+
+
+def test_a_forked_child_whose_runner_is_gone_does_no_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run_mutation, "setsid", lambda: None)
+    monkeypatch.setattr(run_mutation, "CDLL", lambda *_, **__: SimpleNamespace(prctl=lambda *_: 0))
+    monkeypatch.setattr(run_mutation, "_exit", exit_with)
+    worked: list[int] = []
+    for parent in (os.getppid() + 1, os.getppid()):
+        with pytest.raises(Exited) as exited:
+            run_mutation.leave(lambda: worked.append(1) or 0, parent)
+        assert exited.value.args == ((0,) if worked else (run_mutation.CRASHED,))
+    assert worked == [1]
+
+
+@pytest.mark.feature("lab-mutation-lanes-lead-their-session")
+def test_a_traced_test_can_end_the_child_it_started() -> None:
+    [(_, [record])] = run_mutation.side_by_side(lambda _: [{"status": 0, "ended": own_child_ends()}], [["t"]])
+    assert record["ended"]
+
+
+@pytest.mark.feature("lab-mutation-lanes-lead-their-session")
+def test_a_test_that_grades_a_mutant_can_end_the_child_it_started(monkeypatch: pytest.MonkeyPatch) -> None:
+    loop = WarmLoop(["m"], ["t"], KillMemory(Path("unused")), 1)
+    monkeypatch.setattr(loop, "child", lambda *_: 0 if own_child_ends() else 1)
+    _, status = os.waitpid(loop.fork(as_session(SimpleNamespace()), {}, "m"), 0)
+    assert os.waitstatus_to_exitcode(status) == 0
+
+
+@pytest.mark.feature("lab-mutation-lanes-lead-their-session")
+def test_a_lane_ends_with_the_group_of_its_runner(tmp_path: Path) -> None:
+    mark = tmp_path / "lane"
+    script = (
+        "import os, sys, time\nfrom pathlib import Path\nfrom scripts.ci_lab import run_mutation\n"
+        "def trace(_):\n    Path(sys.argv[1]).write_text(f'{os.getpid()} ')\n    time.sleep(60)\n"
+        "list(run_mutation.side_by_side(trace, [['t']]))\n"
+    )
+    runner = subprocess.Popen([sys.executable, "-c", script, str(mark)], cwd=REPO, start_new_session=True)
+    until = time.monotonic() + 30
+    while not (mark.exists() and mark.read_text().endswith(" ")) and time.monotonic() < until:
+        time.sleep(0.01)
+    lane = int(mark.read_text())
+    os.killpg(runner.pid, signal.SIGKILL)
+    runner.wait()
+    until = time.monotonic() + 20
+    while (left := living(lane)) and time.monotonic() < until:
+        time.sleep(0.01)
+    assert not left
 
 
 @pytest.mark.feature("lab-stats-batches-side-by-side")

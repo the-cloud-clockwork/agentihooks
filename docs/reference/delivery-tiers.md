@@ -227,12 +227,13 @@ of the three `hosted-lane-*` groups with `queue: max`, as described in
 [CI timing](../ci-timing.md).
 
 For trusted executions, the four current hierarchy pairs and five load pairs
-use `anton-oss-batch`; `grade` uses `anton-oss-light`. Other executions fall back
+use `anton-oss`; `grade` uses `anton-oss-light`. Other executions fall back
 to `ubuntu-latest` under the workflow's actor and repository trust checks.
-These jobs never select the `anton-oss` runner pool. Redis starts inside each pair job, using the
+Both sides of a pair run on one runner, so the pool does not change what the
+pair compares. Redis starts inside each pair job, using the
 runner's installed binary when available; see
 [Redis acquisition](ledger-load-gate.md#hierarchy-cpu-redis-acquisition).
-Runner pool isolation does not imply zero waits or independent physical hosts.
+The pairs share the pool with the unit shards, so a full pool can make them wait.
 
 ### Configuration and investigation
 
@@ -319,7 +320,7 @@ completed before and after timing comparison or a ten minute runtime guarantee.
 | A hierarchy pair or load pair fails before grading | Read the failing job's Redis readiness, dependency installation and probe logs; setup failure is not a measured CPU regression |
 | `grade` reports a CPU or response regression | Follow [hierarchy troubleshooting](ledger-load-gate.md#troubleshooting-a-hierarchy-red), retain pair artifacts and push the fix straight to `dev` |
 | A gate run has no proof jobs | Check whether it was replaced while pending in the `promotion-dev` group; inspect the newest run there. A pull request, merge group or a Tests dispatch off `dev` skips the proof by design |
-| Proof jobs queue while merge queue jobs run | Compare the returned labels and runner times. Batch jobs do not request queue runners; investigate the named pool's capacity before attributing the wait |
+| Proof jobs queue while merge queue jobs run | Compare the returned labels and runner times. The pairs and the other proofs share `anton-oss`; investigate its capacity before attributing the wait |
 
 A red promotion receives a fixer task under the [delivery tiers rule](#rules).
 It holds release promotion only; repeatedly rerunning a measured regression
@@ -1072,7 +1073,7 @@ Every test the unit shard planner sees has a stored duration. Two writers fill t
 3. `main` fills each collected test that the chosen map lacks with the median of that map, rewrites `.test_durations`, and writes its sha256 to `durations.sha256`.
 4. Each `unit (3.12, <shard>)` job downloads `split-3.12`, and `_shard_files` in `tests/conftest.py` passes every collected test to `assign_nodes` with its stored or median price.
 
-On the gate run's refresh the same one in ten check runs first, and the step fails with `::error::refresh durations: <n> of <m> tests have no stored duration` when a written map would lack more than that. When the run's own shard samples are incomplete, the line ends `; run <id> kept no samples from durations-3.12-<shard>`. Within that limit the fill gives a new test the median until a later gate run times it; `ci_medians` then replaces the estimate with a measured value.
+On the gate run's refresh the same one in ten check runs first, and the step fails with `::error::refresh durations: <n> of <m> tests have no stored duration` when a written map would lack more than that. When the run's own shard samples are incomplete, the line ends `; run <id> kept no samples from durations-3.12-<shard>`. A run that reused every test uploads only empty samples; the stored history then gives the durations. A run that uploaded no sample file is refused. Within that limit the fill gives a new test the median until a later gate run times it; `ci_medians` then replaces the estimate with a measured value.
 
 The median is small. On the dev push Tests run [39992377126](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39992377126) at `94dcb486bf`, each `durations-merged` map held 43558 tests; the median was 0.0529 s in `.test_durations` and `.test_durations-3.12`.
 
@@ -1953,7 +1954,7 @@ A job that names no line is a consequence of the red shard: `scripts.swarm.promo
 
 The ratchet grades a base line only through its place in the head file. `tests/coverage_grade.py` maps each line the base ran onto the head source with a line diff. A renamed file is mapped line by line, and a file whose definitions moved into several files is mapped definition by definition. A base line with no unchanged match in the head, because the change deleted or rewrote it or deleted its file, is not graded. A base line that still exists in the head is graded whether its callers changed or not.
 
-Read `report.txt` first. Each lost line has its own line:
+Read `report.txt` first. Each lost line has its own line, and the number in it is the line's number in the base file, as the first line of the report says; `line_map` in `tests/coverage_grade.py` gives its place in the head file, which is the line a new test must run:
 
 ```text
 scripts/swarm/ledger_probe.py:42 ran on base dff4aa25a502d1b98bb625828cc77c96d47ec8a1 and no head test runs it

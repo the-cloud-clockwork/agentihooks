@@ -10,6 +10,7 @@ from types import ModuleType
 import pytest
 import yaml
 
+from tests.skill_copies import copied
 from tests.test_profile_render import world as render_world
 
 world = render_world
@@ -137,7 +138,7 @@ def test_every_role_gets_skill_and_instruction_in_any_project(world, monkeypatch
 
     monkeypatch.chdir(tmp_path)
     out = render.render_claude(role) if target == "claude" else render.render_codex(role)
-    assert (out / "skills/read-docs/SKILL.md").resolve() == SKILL / "SKILL.md"
+    assert copied(out / "skills/read-docs", SKILL)
     instruction = out / ("CLAUDE.md" if target == "claude" else "AGENTS.md")
     assert "read-docs" in instruction.read_text()
 

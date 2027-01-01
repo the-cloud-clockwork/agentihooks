@@ -1,0 +1,13 @@
+{
+  "id": "lab-scheduler-service-refusal",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-survives-server-restart",
+  "behaviour": "A brief service refusal ends only lab intake, preserving ordered unacknowledged heads for the next pass, while a store still unavailable past the intake bound remains fatal.",
+  "seam": "scripts.ci_lab.inbox.BusInbox.heads",
+  "tests": [
+    "tests/ci_lab/test_scheduler_restart.py::test_a_refused_fetch_ends_only_intake_and_the_next_pass_takes_ordered_heads",
+    "tests/ci_lab/test_scheduler_restart.py::test_a_store_that_stays_unavailable_past_the_intake_bound_still_raises",
+    "tests/ci_lab/test_scheduler_restart.py::test_a_successful_empty_fetch_resets_the_intake_outage_bound",
+    "tests/ci_lab/test_scheduler_restart.py::test_an_unrelated_fetch_error_still_ends_intake"
+  ]
+}

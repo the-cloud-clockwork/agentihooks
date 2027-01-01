@@ -141,7 +141,7 @@ def test_the_turn_end_check_fails_once_markers_pass_the_connector_by(
             monkeypatch, hook_manager, "on_subagent_stop", through, f"{DIRECT}(agent_id, transcript_path, last_msg)"
         )
     else:
-        changed(monkeypatch, brain, "ending", "if config.BRAIN_WRITER_ENABLED else None", "")
+        changed(monkeypatch, brain, "ending", 'if connector_settings()["BRAIN_WRITER_ENABLED"] else None', "")
     assert check() is False
 
 

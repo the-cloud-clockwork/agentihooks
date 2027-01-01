@@ -1,0 +1,21 @@
+rules:
+  - id: lab-required-reads-every-unit
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The required check of a lab grade is folded over every unit or every gate of the grade, so a surviving mutant
+      turns a dev head red that GitHub's Gate — Required passes: since 24 December 2026 that gate neither needs nor
+      reads the mutation jobs. Take the units from github_gate.deciding(state) and the conclusion from
+      github_gate.verdict(state, needs, event, fold).
+    paths:
+      include:
+        - /scripts/ci_lab/scheduler.py
+        - lab-required-reads-every-unit.py
+    pattern-either:
+      - pattern: _target($STATE, $STATE.units)
+      - pattern: _target($STATE, $STATE.units.keys())
+      - pattern: _target($STATE, $READ($STATE.units))
+      - pattern: _target($STATE, $READ($STATE.units.keys()))
+      - pattern: _target($STATE, [*$STATE.units])
+      - pattern: _target($STATE, [$REF for $REF in $STATE.units])
+      - pattern: github_gate.concluded(...)

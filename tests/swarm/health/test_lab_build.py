@@ -1,22 +1,16 @@
-"""The ledger holds one finding while the lab scheduler runs a build that stopped being the published dev build longer ago
-than the lab's three hour step and its roll take."""
-
 import json
-from datetime import timedelta
 from typing import Any
 
 import pytest
 
 from scripts.swarm import lab_capacity, status
 from scripts.swarm.store import RedisStore, SwarmConfig
-from scripts.swarm_dev_images import LAB_WINDOW
 from scripts.swarm_v2 import image_tag
 
 NOW = 1_800_000_000_000
 MINUTE = 60_000
 HOUR = 60 * MINUTE
-LIMIT = 190 * MINUTE
-SLOWEST_ROLL = 5 * MINUTE
+LIMIT = HOUR
 NAME = "ghcr.io/org/swarm"
 OLD, NEW, NEWER = (f"sha256:{letter * 64}" for letter in "abc")
 URL = "http://lab:8800"
@@ -48,6 +42,7 @@ class Rig:
         self.now, self.down = NOW, False
         self.asked: list[tuple[str, str]] = []
         self.held: dict[str, str] = {}
+        self.tags: dict[str, str] = {}
         monkeypatch.setattr(lab_capacity, "urlopen", self.lab)
         monkeypatch.setattr(image_tag, "resolve", self.registry)
         monkeypatch.setattr(image_tag, "images", self.images)
@@ -61,7 +56,7 @@ class Rig:
         self.asked.append((repository, tag))
         if self.down:
             raise image_tag.ImageUnresolved("the registry is unreachable")
-        return self.published
+        return self.tags.get(tag, self.published)
 
     def images(self, repository: str, digest: str, opener: object) -> frozenset[str]:
         assert repository == NAME
@@ -92,14 +87,27 @@ def overtaken(rig: Rig) -> int:
 
 
 @pytest.mark.feature("lab-build-behind")
+def test_a_digest_only_lab_level_with_the_lab_tag_is_level_while_dev_is_ahead(rig: Rig) -> None:
+    rig.tags = {"lab": OLD, "dev": NEW}
+    assert rig.tick(NOW) == []
+    assert rig.tick(NOW + 4 * HOUR) == []
+    assert rig.asked == [(NAME, "lab")] * 2
+    block = lab_capacity.status(rig.store, "sw")
+    assert block is not None
+    build = block["build"]
+    assert build["published"] == OLD
+    assert build["since"] == 0
+
+
+@pytest.mark.feature("lab-build-behind")
 def test_a_build_overtaken_more_than_an_hour_ago_is_one_finding_that_clears_when_level(rig: Rig) -> None:
     at = overtaken(rig)
     assert rig.tick(at + LIMIT) == []
     [finding] = rig.tick(at + LIMIT + MINUTE)
     assert finding["subject"] == "sw"
-    assert finding["summary"] == "the lab runs a build that stopped being the published one 191 minutes ago"
+    assert finding["summary"] == "the lab runs a build that stopped being the published one 61 minutes ago"
     assert finding["evidence"] == [f"running {NAME}@{OLD}", f"published {NEW}", f"overtaken at {at}"]
-    assert finding["threshold"] == "more than 190 minutes behind the published build"
+    assert finding["threshold"] == "more than 60 minutes behind the published build"
     rig.published = NEWER
     assert len(rig.tick(at + 2 * LIMIT)) == 1
     rig.running = f"{NAME}@{NEWER}"
@@ -107,10 +115,17 @@ def test_a_build_overtaken_more_than_an_hour_ago_is_one_finding_that_clears_when
 
 
 @pytest.mark.feature("lab-build-behind")
-def test_a_build_the_lab_replaces_at_its_next_step_is_no_finding(rig: Rig) -> None:
-    at = overtaken(rig)
-    assert rig.tick(at + 2 * HOUR) == []
-    assert rig.tick(at + LAB_WINDOW // timedelta(milliseconds=1) + SLOWEST_ROLL) == []
+def test_a_digest_only_lab_behind_the_lab_tag_is_found_after_an_hour(rig: Rig) -> None:
+    rig.tags = {"lab": OLD, "dev": NEWER}
+    assert rig.tick(NOW) == []
+    rig.tags["lab"] = NEW
+    at = NOW + 5 * MINUTE
+    assert rig.tick(at) == []
+    assert rig.tick(at + HOUR) == []
+    [finding] = rig.tick(at + HOUR + MINUTE)
+    assert finding["evidence"] == [f"running {NAME}@{OLD}", f"published {NEW}", f"overtaken at {at}"]
+    rig.running = f"{NAME}@{NEW}"
+    assert rig.tick(at + HOUR + 2 * MINUTE) == []
 
 
 @pytest.mark.feature("lab-build-behind")
@@ -201,7 +216,7 @@ def test_a_registry_request_ends_within_the_lab_timeout(monkeypatch: pytest.Monk
 def test_the_registry_is_asked_once_in_five_minutes_and_at_once_for_another_build(rig: Rig) -> None:
     for minute in (0, 1, 4, 5):
         rig.tick(NOW + minute * MINUTE)
-    assert rig.asked == [(NAME, "dev")] * 2
+    assert rig.asked == [(NAME, "lab")] * 2
     rig.running = f"{NAME}:release@{NEW}"
     rig.tick(NOW + 6 * MINUTE)
     assert rig.asked[2:] == [(NAME, "release")]

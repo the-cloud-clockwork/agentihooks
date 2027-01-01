@@ -38,11 +38,16 @@ SECRETS = frozenset(
 TOKEN = "GITHUB_TOKEN"
 ADMISSION = "admission"
 ADMITTED_POOLS = tuple(sorted(set(CLASS_POOLS.values())))
-TRUSTED = (
-    "contains(fromJSON('"
-    + json.dumps(list(ADMITTED_POOLS), separators=(",", ":"))
-    + "'), needs.admission.outputs.runner)"
-)
+INSTALLED_POOLS = tuple(sorted((*ADMITTED_POOLS, "anton-oss-batch")))
+
+
+def _admits(pools: tuple[str, ...]) -> str:
+    listed = json.dumps(list(pools), separators=(",", ":"))
+    return f"contains(fromJSON('{listed}'), needs.admission.outputs.runner)"
+
+
+TRUSTED = _admits(ADMITTED_POOLS)
+INSTALLED = _admits(INSTALLED_POOLS)
 ADMISSION_OUTPUTS = {
     **{name: "${{ steps.admit.outputs." + name + " }}" for name in ("runner", "repository", "commit")},
     **{name: "${{ steps.select.outputs." + name + " }}" for name in ("recipe", "base", "minutes")},
@@ -158,8 +163,8 @@ def _guarded(condition: object) -> bool:
     if not isinstance(condition, str):
         return False
     body = condition[4:-3] if condition.startswith("${{ ") and condition.endswith(" }}") else condition
-    head = body.removesuffix(" && " + TRUSTED)
-    return body == TRUSTED or (head != body and _enclosed(head))
+    heads = {trusted: body.removesuffix(" && " + trusted) for trusted in (TRUSTED, INSTALLED)}
+    return body in heads or any(head != body and _enclosed(head) for head in heads.values())
 
 
 def _behind_guard(job: Mapping[Any, Any]) -> bool:

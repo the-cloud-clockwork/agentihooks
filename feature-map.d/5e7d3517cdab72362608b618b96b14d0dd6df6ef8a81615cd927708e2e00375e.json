@@ -43,6 +43,7 @@
     "tests/feature_checks/test_ci_unreachable_close.py::test_the_check_rejects_waiting_for_an_unreachable_job",
     "tests/feature_checks/test_ci_unreachable_close.py::test_the_check_rejects_an_unnamed_omission",
     "tests/feature_checks/test_ci_unreachable_close.py::test_the_check_rejects_unproven_reachable_jobs",
-    "tests/feature_checks/test_ci_unreachable_close.py::test_the_check_rejects_accepting_only_unreachable_jobs"
+    "tests/feature_checks/test_ci_unreachable_close.py::test_the_check_rejects_accepting_only_unreachable_jobs",
+    "tests/swarm/test_ci_only_fix_closes.py::test_a_task_that_changed_the_landing_proof_closes_on_its_dev_run"
   ]
 }

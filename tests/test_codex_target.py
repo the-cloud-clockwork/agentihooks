@@ -10,6 +10,7 @@ import install  # binds the installer identity conftest patches; also used direc
 import pytest
 
 from scripts.targets.codex_target import CODEX_HOOK_EVENTS, CodexAdapter, codex_home
+from tests.skill_copies import copied
 
 
 @pytest.fixture
@@ -233,6 +234,36 @@ class TestConfigToml:
         assert adapter._load_toml(config)["tui"]["status_line"] == ["model", "used-tokens"]
 
 
+class TestNotify:
+    SHIM = ["-m", "hooks.targets.notify_shim"]
+
+    def _written_over(self, adapter: CodexAdapter, before: list[str]) -> list[str]:
+        config = codex_home() / "config.toml"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(f"notify = {json.dumps(before)}\n")
+        adapter.write_settings({})
+        return list(adapter._load_toml(config)["notify"])
+
+    @pytest.mark.feature("codex-notify-names-the-python-in-use")
+    def test_a_notice_of_an_older_install_names_the_python_in_use(
+        self, adapter: CodexAdapter, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(install, "_detect_venv", lambda: Path("/now/bin/python"))
+        assert self._written_over(adapter, ["/removed/bin/python", *self.SHIM]) == ["/now/bin/python", *self.SHIM]
+
+    @pytest.mark.feature("codex-notify-names-the-python-in-use")
+    @pytest.mark.parametrize(
+        "his",
+        [
+            ["his-notice", "turn-ended"],
+            ["his-notice", "--then", '["python", "-m", "hooks.targets.notify_shim"]'],
+            ["his-notice", "python", *SHIM],
+        ],
+    )
+    def test_a_notice_of_the_operator_stays(self, adapter: CodexAdapter, his: list[str]) -> None:
+        assert self._written_over(adapter, his) == his
+
+
 class TestHooksJson:
     def test_context_spilling_is_disabled_on_every_handler(self, adapter):
         """Unset, codex spills any additionalContext over ~2500 tokens to disk and
@@ -438,7 +469,7 @@ class TestHooksJson:
 class TestSharedSkillsDir:
     def test_codex_reaps_a_copilot_translated_command_shadowing_a_real_skill(self, adapter, tmp_path):
         """~/.agents/skills is shared: codex must clear copilot's translated
-        command when a real skill claims that name, or the skill never links."""
+        command when a real skill claims that name, or the skill never lands."""
         from scripts.targets._common import TRANSLATED_COMMANDS_MANIFEST, agents_skills_home
         from scripts.targets.copilot_target import CopilotAdapter
 
@@ -455,7 +486,7 @@ class TestSharedSkillsDir:
         (skills_src / "shared-name" / "SKILL.md").write_text("REAL SKILL")
         adapter.install_features("skills", [("bundle", skills_src)], lambda p: p.is_dir())
 
-        assert shared.is_symlink()
+        assert copied(shared, skills_src / "shared-name")
         assert (shared / "SKILL.md").read_text() == "REAL SKILL"
 
 
@@ -487,7 +518,7 @@ class TestOwnCodexHomeSkills:
         _hand_placed(install.CLAUDE_HOME / "commands" / "deploy-agent.md", text)
         CodexAdapter().install_features("skills", [("skill", tmp_path / "none")], lambda p: (p / "SKILL.md").is_file())
         CodexAdapter().install_features("commands", [("command", tmp_path / "none")], _is_md)
-        assert (home / "skills" / "proxy-analyst").resolve() == skill.resolve()
+        assert copied(home / "skills" / "proxy-analyst", skill)
         assert (home / "skills" / "deploy-agent" / "SKILL.md").read_text() == text
         assert not (agents_skills_home() / "proxy-analyst").exists()
         assert not (agents_skills_home() / "deploy-agent").exists()
@@ -588,8 +619,10 @@ class TestHandPlacedClaudeFiles:
         skill = install.CLAUDE_HOME / "skills" / "proxy-analyst"
         _hand_placed(skill / "SKILL.md", "---\nname: proxy-analyst\ndescription: Reads the proxy.\n---\n")
         adapter.install_features("skills", [("skill", tmp_path / "none")], lambda p: (p / "SKILL.md").is_file())
-        link = agents_skills_home() / "proxy-analyst"
-        assert link.is_symlink() and link.resolve() == skill.resolve()
+        assert copied(agents_skills_home() / "proxy-analyst", skill)
+        shutil.rmtree(skill)
+        adapter.install_features("skills", [("skill", tmp_path / "none")], lambda p: (p / "SKILL.md").is_file())
+        assert not (agents_skills_home() / "proxy-analyst").exists()
 
     def test_a_hand_placed_command_becomes_a_codex_skill(self, adapter, tmp_path):
         from scripts.targets._common import agents_skills_home
@@ -604,7 +637,7 @@ class TestHandPlacedClaudeFiles:
         adapter.install_features("agents", [("agent", tmp_path / "none")], _is_md)
         assert (codex_home() / "agents" / "helper.toml").is_file()
 
-    def test_a_hand_placed_skill_is_linked_by_name_and_managed_entries_are_not(self, adapter, tmp_path, capsys):
+    def test_a_hand_placed_skill_is_copied_by_name_and_managed_entries_are_not(self, adapter, tmp_path, capsys):
         from scripts.targets._common import agents_skills_home
 
         bundle = tmp_path / "bundle-skill"
@@ -616,7 +649,7 @@ class TestHandPlacedClaudeFiles:
         _hand_placed(install.CLAUDE_HOME / "skills" / "mine" / "SKILL.md", "---\nname: mine\ndescription: Mine.\n---\n")
         adapter.install_features("skills", [("skill", tmp_path / "none")], lambda p: (p / "SKILL.md").is_file())
         assert sorted(p.name for p in agents_skills_home().iterdir()) == ["mine"]
-        assert "Linked codex local skill 'mine'" in capsys.readouterr().out
+        assert "1 skill folder(s) written" in capsys.readouterr().out
 
     def test_a_hand_placed_command_never_replaces_an_operator_skill(self, adapter, tmp_path):
         from scripts.targets._common import agents_skills_home

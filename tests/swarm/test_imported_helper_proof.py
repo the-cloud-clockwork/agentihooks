@@ -1,3 +1,4 @@
+import base64
 import re
 import subprocess
 import tarfile
@@ -6,7 +7,7 @@ from typing import Any
 import pytest
 
 from scripts.feature_checks.tests_only_close import archive
-from scripts.swarm import merge_queue
+from scripts.swarm import fresh_proof, merge_queue
 from tests.swarm.test_tests_only_proof import SHA, close, proof
 
 __all__ = ["proof"]
@@ -182,3 +183,36 @@ def test_the_refusal_and_the_log_name_an_unread_source_archive(
     assert len(lines) == 1
     assert re.fullmatch(rf"{re.escape(refusal)} \(\d+ seconds\)", lines[0])
     assert "made-up" not in refusal
+
+
+@pytest.mark.feature("close-search-goes-on")
+@pytest.mark.parametrize("archived", [True, False])
+def test_a_helper_read_by_itself_still_needs_its_importer_from_the_archive(
+    proof: dict[str, Any], sources: dict[str, str], monkeypatch: pytest.MonkeyPatch, archived: bool
+) -> None:
+    helper = "tests/swarm/no_store.py"
+    proof["files"] = [{"filename": helper}]
+    if archived:
+        sources["tests/swarm/test_example.py"] = "from .no_store import helper\ndef test_one():\n    pass\n"
+    read, download = fresh_proof._read, merge_queue.GitHubSourceControl.download
+    asked: list[str] = []
+
+    def answer(path: str) -> Any:
+        if f"/contents/{helper}?ref={SHA}" in path:
+            asked.append(path)
+            return {"content": base64.b64encode(b"def helper():\n    pass\n").decode()}
+        return read(path)
+
+    def fetch(self: Any, path: str, *, deadline: Any) -> bytes:
+        if "/tarball/" in path and not archived:
+            raise subprocess.TimeoutExpired("gh", 30)
+        return download(self, path, deadline=deadline)
+
+    monkeypatch.setattr(fresh_proof, "_read", answer)
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", fetch)
+    refusal = close()
+    assert asked
+    if archived:
+        assert refusal == ""
+    else:
+        assert f"executed {helper} before" in refusal and "source archive was not read, time was up" in refusal

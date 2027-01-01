@@ -159,7 +159,13 @@ def test_the_choice_question_carries_difficulty_rank_and_the_band_options(monkey
         "difficulty": "S",
         "rank": "low",
     }
-    assert kwargs == {"purpose": "model-pick", "harness": "claude"}
+    assert kwargs == {
+        "purpose": "model-pick",
+        "harness": "claude",
+        "fallbacks": (),
+        "limit_s": 2.0,
+        "rule": "band floor opus at medium",
+    }
     assert set(questions) == {"option"}
     question = questions["option"]
     assert question.type == "choice"

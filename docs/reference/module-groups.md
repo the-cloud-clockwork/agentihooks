@@ -128,7 +128,7 @@ Three modules that first stood here as unused measuring code stay, each in the g
 | Agent inbox | Durable messages between sessions, seats and the operator | 21 | 6179 | `scripts/swarm/cli.py`, `hooks/context/inbox_delivery.py`, `profiles/package/classifiers/trace-plan.corpus.yaml` and 137 more | Tick report: `exits.sweep` 87 runs, `wake.maintenance` 67, `InboxStore.send` 24. Prometheus, 7 days: 10637 deliveries to `hub-inbox-wake` | works |
 | Master inbox pool | Shares front door mail between two or more live masters | 2 | 372 | `scripts/inbox/store.py`, `scripts/inbox/wake.py` | None seen: one master seat was live on 23 December, and the pool deals only with two | unknown |
 | Swarm keys as NATS records | Answers the swarm's Redis commands from records in a NATS bucket | 12 | 3055 | `scripts/swarm/store.py`, `scripts/ci_lab/queue_steps.py` and 23 more | Prometheus, 7 days: 1.7 million writes to the `swarm-records` bucket; `StoreClient` 512 commands in the tick report | works |
-| Events bus | Streams, state buckets and scopes the hub, hives and inbox talk over | 29 | 4658 | `scripts/hive/nats_grant.py`, `scripts/events/migrate_state.py`, `scripts/events/nats_migration.py` and 105 more | Prometheus, 7 days: 99949 messages on the swarm's event stream. Seen failure: its dead letter stream took 703 messages | works |
+| Events bus | Streams, state buckets and scopes the hub, hives and inbox talk over | 35 | 6684 | `scripts/hive/nats_grant.py`, `scripts/events/migrate_state.py`, `scripts/events/nats_migration.py` and 105 more | Prometheus, 7 days: 99949 messages on the swarm's event stream. Seen failure: its dead letter stream took 703 messages | works |
 | Hub service | Runs the reactors, their leases, timers and the reconciler | 11 | 1490 | `scripts/hub/hive_loss.py`, `scripts/hub/launch_checks.py`, `scripts/hub/lifecycle.py` and 14 more | Prometheus, 7 days: 239 hub pods, 156102 deliveries to `hub-timers`, 768 writes to the reconciler bucket | works |
 | Hub admission and lifecycle | Admits hive launches, watches claims and ends agents of a lost hive | 10 | 1782 | `scripts/hub/registry.py`, `scripts/hub/reconciler.py`, `scripts/hub/runner.py` and 2 more | Prometheus, 7 days: `hub-claim-lives` 360 deliveries, `hub-lifecycle` 229, `hub-hive-loss` 360 | works |
 | Hub pull request events and waits | Takes GitHub webhooks and ends waits on checks and merges | 4 | 814 | `scripts/hub/registry.py`, `scripts/ci_lab/culprit.py`, `scripts/cli_delegates.py` and 2 more | Prometheus, 7 days: `hub-pulls` 5633 deliveries, `hub-wait-ends-checks` 14, 93 webhook pods | works |
@@ -243,7 +243,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Task claims and readiness
 
-- `scripts/swarm`: `change_class`, `ci_only_sources`, `claim_hold`, `claim_lost`, `claim_order`, `coverage_ruling_check`, `dependency_branches`, `difficulty`, `done_gate`, `fresh_checks`, `fresh_proof`, `full_hive_offer_check`, `grouping`, `herdr_resume_check`, `hive_release`, `hold_expiry`, `join_answer_check`, `lab_backlog_check`, `lab_job_charge_check`, `lab_room_check`, `lab_start_check`, `prerequisite_wait`, `readiness`, `recorded_launch_check`, `records_default_check`, `release_wait`, `test_signatures`, `tests_only_proof`
+- `scripts/swarm`: `change_class`, `ci_only_sources`, `claim_hold`, `claim_lost`, `claim_order`, `coverage_ruling_check`, `dependency_branches`, `difficulty`, `done_gate`, `fresh_checks`, `fresh_proof`, `full_hive_offer_check`, `grouping`, `herdr_resume_check`, `hive_release`, `hold_expiry`, `join_answer_check`, `lab_backlog_check`, `lab_job_charge_check`, `lab_room_check`, `lab_start_check`, `landed_piece_order_check`, `prerequisite_wait`, `readiness`, `recorded_launch_check`, `records_default_check`, `release_wait`, `test_signatures`, `tests_only_proof`
 - `scripts/tick/steps`: `claims`, `generated`, `pending_scope`, `place`, `tasks`, `territory`
 
 ### Checked waits
@@ -386,7 +386,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Events bus
 
-- `scripts/events`: `__init__`, `bus`, `catalogue`, `config`, `dead`, `deadlines`, `envelope`, `factory`, `lab_names`, `legacy_inbox`, `memory`, `nats`, `nats_batch`, `nats_names`, `nats_payload`, `nats_readers`, `nats_remove`, `nats_replicas`, `nats_scope`, `nats_state`, `nats_sweep`, `nkey`, `redis_state`, `request_counts`, `resource_names`, `scheduler_state`, `scope`, `serve_timing`, `state`, `state_back`, `state_bus_cli`, `state_copy`, `subjects`, `tls_first`
+- `scripts/events`: `__init__`, `bus`, `catalogue`, `config`, `dead`, `deadlines`, `envelope`, `factory`, `lab_names`, `legacy_inbox`, `memory`, `nats`, `nats_again`, `nats_batch`, `nats_names`, `nats_payload`, `nats_readers`, `nats_remove`, `nats_replicas`, `nats_scope`, `nats_state`, `nats_sweep`, `nkey`, `redis_state`, `request_counts`, `resource_names`, `scheduler_state`, `scope`, `serve_timing`, `state`, `state_back`, `state_bus_cli`, `state_copy`, `subjects`, `tls_first`
 
 ### Hub service
 

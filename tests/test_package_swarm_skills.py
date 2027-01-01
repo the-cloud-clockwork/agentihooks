@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.skill_copies import copied
 from tests.test_profile_render import _write
 from tests.test_profile_render import world as render_world
 
@@ -29,7 +30,7 @@ def test_every_role_home_lists_the_swarm_skills_once_with_no_bundle(world, role)
     listed = _listed(out)
     assert [listed.count(name) for name in SWARM_SKILLS] == [1, 1, 1]
     for name in SWARM_SKILLS:
-        assert (out / "skills" / name).resolve() == PACKAGE / "skills" / name
+        assert copied(out / "skills" / name, PACKAGE / "skills" / name)
 
 
 @pytest.mark.parametrize("role", ROLES)

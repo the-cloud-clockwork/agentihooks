@@ -22,18 +22,18 @@ TRUSTED = (
 )
 
 
-LIGHT, STANDARD, BATCH = "anton-oss-light", "anton-oss", "anton-oss-batch"
-DOCKER_ROUTED = "(needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch')"
+LIGHT, STANDARD = "anton-oss-light", "anton-oss"
 
 
 def pool(label):
-    route = label if label == DOCKER_ROUTED else f"'{label}'"
-    return "${{ " + TRUSTED + " && " + route + " || 'ubuntu-latest' }}"
+    return "${{ " + TRUSTED + f" && '{label}' || 'ubuntu-latest' }}}}"
 
 
 MOVED = {
     ("proofs.yml", "landing"): LIGHT,
-    ("proofs.yml", "landing-tests"): BATCH,
+    ("proofs.yml", "gate-wait"): LIGHT,
+    ("proofs.yml", "landing-tests"): STANDARD,
+    ("proofs.yml", "landing-session-tests"): STANDARD,
     ("proofs.yml", "disclosure-baseline"): LIGHT,
     ("proofs.yml", "lab-memory-replay"): LIGHT,
     (EXECUTOR_FILE, "admission"): LIGHT,
@@ -67,15 +67,15 @@ MOVED = {
     ("chaos.yml", "restore"): STANDARD,
     ("ci-lab-image.yml", "image"): STANDARD,
     ("ci-lab-image.yml", "refresh"): LIGHT,
-    ("proofs.yml", "mutation"): BATCH,
-    ("proofs.yml", "mutation-stats"): BATCH,
+    ("proofs.yml", "mutation"): STANDARD,
+    ("proofs.yml", "mutation-stats"): STANDARD,
     ("proofs.yml", "gate-mutation"): LIGHT,
-    ("proofs.yml", "gate-mutation-stats"): DOCKER_ROUTED,
+    ("proofs.yml", "gate-mutation-stats"): STANDARD,
     ("proofs.yml", "mutation-plan"): STANDARD,
-    ("proofs.yml", "mutation-probe"): BATCH,
+    ("proofs.yml", "mutation-probe"): STANDARD,
     ("proofs.yml", "mutation-refine"): LIGHT,
     ("proofs.yml", "mutation-replan"): LIGHT,
-    ("proofs.yml", "mutation-shard"): BATCH,
+    ("proofs.yml", "mutation-shard"): STANDARD,
     ("proofs.yml", "mutation-stats-seed"): LIGHT,
     ("test.yml", "docs"): STANDARD,
     ("access-audit.yml", "audit"): LIGHT,
@@ -85,28 +85,28 @@ MOVED = {
     ("brain-smoke.yml", "smoke"): STANDARD,
     ("codex-cache.yml", "seed"): STANDARD,
     ("release-equivalence.yml", "compare"): STANDARD,
-    ("tick-equivalence.yml", "tick-equivalence"): BATCH,
+    ("tick-equivalence.yml", "tick-equivalence"): STANDARD,
     ("helm-kind.yml", "kind"): STANDARD,
     ("hierarchy-cpu.yml", "grade"): LIGHT,
-    ("hierarchy-cpu.yml", "hierarchy"): BATCH,
+    ("hierarchy-cpu.yml", "hierarchy"): STANDARD,
     ("hierarchy-cpu.yml", "input-key"): LIGHT,
-    ("hierarchy-cpu.yml", "load"): BATCH,
-    ("test.yml", "power-cut"): BATCH,
-    ("test.yml", "power-cut-whole"): BATCH,
-    ("test.yml", "tick-scale"): BATCH,
+    ("hierarchy-cpu.yml", "load"): STANDARD,
+    ("test.yml", "power-cut"): STANDARD,
+    ("test.yml", "power-cut-whole"): STANDARD,
+    ("test.yml", "tick-scale"): STANDARD,
     ("ledger-load.yml", "compare"): STANDARD,
     ("ledger-load.yml", "compare-grade"): LIGHT,
     ("ledger-load.yml", "load"): STANDARD,
     ("proofs.yml", "coverage-loss-plan"): LIGHT,
-    ("proofs.yml", "coverage-loss-head"): BATCH,
+    ("proofs.yml", "coverage-loss-head"): STANDARD,
     ("proofs.yml", "coverage-loss-docker"): STANDARD,
     ("proofs.yml", "coverage-loss-report"): STANDARD,
-    ("proofs.yml", "operations-cpu"): BATCH,
-    ("proofs.yml", "operations-receipts"): BATCH,
+    ("proofs.yml", "operations-cpu"): STANDARD,
+    ("proofs.yml", "operations-receipts"): STANDARD,
     ("proofs.yml", "tests"): LIGHT,
     ("proofs.yml", "tests-docker"): STANDARD,
-    ("proofs.yml", "tests-leg"): BATCH,
-    ("proofs.yml", "tests-one"): BATCH,
+    ("proofs.yml", "tests-leg"): STANDARD,
+    ("proofs.yml", "tests-one"): STANDARD,
     ("proofs.yml", "tests-plan"): LIGHT,
     ("proofs.yml", "branch-type-gate"): STANDARD,
     ("proofs.yml", "branch-dead-code"): LIGHT,
@@ -143,7 +143,7 @@ MOVED = {
     ("swarm-smoke.yml", "smoke"): STANDARD,
     ("swarm-smoke.yml", "terminal-clients"): STANDARD,
     ("test-leaks.yml", "followup"): LIGHT,
-    ("test-leaks.yml", "one-process"): BATCH,
+    ("test-leaks.yml", "one-process"): STANDARD,
     ("test.yml", "admission"): LIGHT,
     ("test.yml", "queue-order"): LIGHT,
     ("test.yml", "collect"): STANDARD,
@@ -180,7 +180,7 @@ MOVED = {
     ("vm-release.yml", "raise"): LIGHT,
     ("writer-lock.yml", "scenario"): STANDARD,
     ("feature-suite.yml", "features"): STANDARD,
-    ("worker-resources.yml", "measure"): BATCH,
+    ("worker-resources.yml", "measure"): STANDARD,
 }
 if (WORKFLOWS / "image-cleanup.yml").exists():
     MOVED[("image-cleanup.yml", "clean")] = LIGHT
@@ -190,7 +190,6 @@ if (WORKFLOWS / "lab-check.yml").exists():
     MOVED[("lab-check.yml", "post")] = LIGHT
 MOVED[("runner-reachability.yml", "standard")] = STANDARD
 MOVED[("runner-reachability.yml", "light")] = LIGHT
-MOVED[("runner-reachability.yml", "batch")] = BATCH
 
 if (WORKFLOWS / "events-smoke.yml").exists():
     MOVED[("events-smoke.yml", "smoke")] = STANDARD
@@ -360,7 +359,7 @@ def test_no_job_resolves_a_hosted_runner_for_a_trusted_actor():
         for (name, job), spec in runner_jobs().items()
         if (name, job) not in HOSTED
         for github in TRUSTED_EVENTS
-        if resolve(str(spec.get("runs-on", "")), **github) not in {LIGHT, STANDARD, BATCH}
+        if resolve(str(spec.get("runs-on", "")), **github) not in {LIGHT, STANDARD}
     )
     assert hosted == []
 
@@ -449,7 +448,7 @@ def test_the_proofs_tests_job_runs_on_the_light_pool_only_for_trusted_actors() -
     proofs = workflows()["proofs.yml"]["jobs"]
     plan = proofs["tests-plan"]
     assert (plan["uses"], CLASS_POOLS[plan["with"]["pool"]]) == (EXECUTOR_CALL, LIGHT)
-    assert proofs["tests-leg"]["runs-on"] == pool(BATCH)
+    assert proofs["tests-leg"]["runs-on"] == pool(STANDARD)
     assert proofs["tests"]["runs-on"] == pool(LIGHT)
 
 
@@ -458,7 +457,6 @@ def test_the_proofs_docker_tests_proof_runs_the_tests_job_on_the_docker_pool() -
     proofs = workflows()["proofs.yml"]
     jobs = proofs["jobs"]
     assert "tests-docker" in proofs[True]["workflow_dispatch"]["inputs"]["proof"]["options"]
-    assert jobs["tests-docker"]["if"] == "inputs.proof == 'tests-docker'"
     docker, leg = jobs["tests-docker"], jobs["tests-leg"]
     assert (docker["uses"], docker["with"]["pool"]) == (EXECUTOR_CALL, "standard")
     assert leg["steps"][-1]["uses"] == f"./.github/jobs/{context(docker)['job']}"

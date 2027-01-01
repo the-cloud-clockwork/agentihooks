@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from hooks.lifecycle import owned
+from scripts.feature_checks import owned_session_servers
+from scripts.owned_launches import read_records
+from scripts.swarm import fresh_proof
+from tests.lifecycle.test_owned import SERVING_KINDS, end_owner, machine, process, register, snapshot, switch_on
+from tests.lifecycle.test_owned_services import row
+
+__all__ = ["machine"]
+
+CHECK = "owned-server-without-report-ended"
+FREE = "owner gone, confirmation grace remains"
+LISTENS = "0: 00000002 00000000 00010000 0001 01 77 /run/s"
+VIEWER = "0: 00000003 00000000 00000000 0001 03 78 /run/s"
+WAITING = "0: 00000002 00000000 00000000 0001 02 0 /run/s"
+UNNAMED = "0: 00000003 00000000 00000000 0001 03 78"
+
+
+def below(proc: Path, parent: int, pid: int, command: str) -> None:
+    process(proc, pid, 1000 + pid, command)
+    (proc / f"{parent}/task/{parent}/children").write_text(f"{pid} ")
+
+
+def holds(proc: Path, pid: int, *links: str) -> None:
+    for number, link in enumerate(links, start=3):
+        (proc / f"{pid}/fd/{number}").symlink_to(link)
+
+
+@pytest.mark.feature("owned-server-without-report-ended")
+@pytest.mark.parametrize("kind", SERVING_KINDS)
+def test_an_ownerless_server_without_a_report_is_ended_and_one_with_a_client_is_kept(kind: str) -> None:
+    assert owned_session_servers.probe((kind,))
+
+
+@pytest.mark.feature("owned-server-without-report-ended")
+@pytest.mark.parametrize(
+    ("links", "unix", "tcp", "expected"),
+    [
+        pytest.param((), None, [], False, id="nothing open"),
+        pytest.param(("socket:[77]",), [LISTENS], [], False, id="a listener alone"),
+        pytest.param(("socket:[77]", "socket:[78]"), [LISTENS, VIEWER], [], True, id="a viewer on its socket"),
+        pytest.param(("socket:[77]",), [LISTENS, WAITING], [], True, id="a viewer not yet let in"),
+        pytest.param(("socket:[77]", "socket:[78]"), [LISTENS, UNNAMED], [], None, id="an unknown socket"),
+        pytest.param(("socket:[77]",), None, [], None, id="sockets that cannot be read"),
+        pytest.param(("socket:[77]", "socket:[79]"), [LISTENS], [row(50000, "01", 79)], True, id="a call outside"),
+        pytest.param(("socket:[79]",), [], [row(8642, "0A", 79)], False, id="a port nobody uses"),
+        pytest.param(
+            ("socket:[77]", "socket:[79]"),
+            [LISTENS],
+            [row(8642, "0A", 79)],
+            False,
+            id="a port and a socket nobody uses",
+        ),
+        pytest.param(("socket:[79]",), [], [row(8642, "0A", 79), row(8642, "01", 0)], True, id="a call not yet let in"),
+        pytest.param(
+            ("socket:[79]",), [], [row(8642, "0A", 79), row(8642, "08", 0)], False, id="a caller that left unheard"
+        ),
+        pytest.param(("pipe:[90]",), None, [], False, id="a pipe of its own"),
+        pytest.param(("pipe:[91]",), None, [], True, id="a pipe held outside"),
+        pytest.param(("pipe:[92]",), None, [], False, id="a pipe to its code mode helper"),
+    ],
+)
+def test_what_the_kernel_shows_of_a_server_without_a_report(
+    machine: tuple[Path, Path],
+    links: tuple[str, ...],
+    unix: list[str] | None,
+    tcp: list[str],
+    expected: bool | None,
+) -> None:
+    proc, home = machine
+    register(machine, "codex-app-server")
+    holds(proc, 101, *links)
+    holds(proc, 102, "pipe:[91]")
+    below(proc, 101, 103, "codex-code-mode")
+    holds(proc, 103, "pipe:[92]")
+    (proc / "101/net").mkdir()
+    (proc / "101/net/tcp").write_text("\n".join(["header", *tcp]) + "\n")
+    (proc / "101/net/tcp6").write_text("header\n")
+    if unix is not None:
+        (proc / "101/net/unix").write_text("\n".join(["header", *unix]) + "\n")
+    (record,) = read_records(home)
+    assert owned.clients(record, snapshot(proc), home, proc) is expected
+    below(proc, 103, 104, "bash")
+    assert owned.clients(record, snapshot(proc), home, proc) is True
+
+
+@pytest.mark.feature("owned-server-without-report-ended")
+@pytest.mark.parametrize("kind", SERVING_KINDS)
+def test_an_agent_below_the_server_during_the_grace_starts_it_again(
+    machine: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    proc, home = machine
+    switch_on(monkeypatch, kind)
+    register(machine, kind)
+    end_owner(proc)
+
+    def reason(at: float) -> str:
+        return owned.sweep_owned(snapshot(proc, at), home, act=True, proc=proc)["records"][0]["reason"]
+
+    assert reason(100) == FREE
+    below(proc, 101, 103, "claude")
+    assert reason(1000) in {"live agent or uncertain descendant in resource tree", "client connected"}
+    (proc / "101/task/101/children").write_text("")
+    assert reason(2000) == FREE
+
+
+@pytest.mark.feature("owned-server-without-report-ended")
+def test_the_registered_check_passes() -> None:
+    assert fresh_proof.CHECKS[CHECK]()
+
+
+@pytest.mark.feature("owned-server-without-report-ended")
+@pytest.mark.parametrize("answer", [None, False])
+def test_the_check_fails_when_the_sweep_misjudges_the_clients(
+    monkeypatch: pytest.MonkeyPatch, answer: bool | None
+) -> None:
+    monkeypatch.setattr(owned, "clients", lambda *_: answer)
+    assert not owned_session_servers.probe()

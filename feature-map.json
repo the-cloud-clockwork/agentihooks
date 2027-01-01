@@ -7690,23 +7690,25 @@
       "id": "inbox-wake",
       "origin": "inventory",
       "behaviour": "An idle Codex pane with a pending item gets exactly one typed wake; a busy pane, a Claude pane with its inbox channel and the master pane are never typed into.",
-      "seam": "The swarm tick wake pass in scripts.inbox",
+      "seam": "InboxWake item timer callbacks through wake_item, with compatibility wake passes in scripts.inbox",
       "tests": [
         "tests/inbox/test_wake.py::test_an_idle_pane_with_a_pending_item_gets_exactly_one_prompt",
         "tests/inbox/test_wake.py::test_a_pane_that_is_not_idle_is_never_typed_into_and_escalates_after_one_window",
         "tests/inbox/test_wake.py::test_a_claude_pane_takes_its_items_through_the_inbox_channel_never_a_typed_wake",
-        "tests/inbox/test_wake.py::test_a_tick_with_pending_items_never_types_into_the_master_pane"
+        "tests/inbox/test_wake.py::test_a_tick_with_pending_items_never_types_into_the_master_pane",
+        "tests/hub/test_inbox_wake.py::test_inbox_wakes_follow_the_timer_hub_delivery_contract"
       ]
     },
     {
       "id": "inbox-wake-admitted-hive",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2710",
-      "behaviour": "An idle hub admitted legacy Codex pane with a pending item is woken by a nudge command order to the hive that admitted it, from the tick wake pass and from the waker, and nothing is typed into the local herdr.",
-      "seam": "The wake target choice in scripts.inbox.wake",
+      "behaviour": "An idle hub admitted legacy Codex pane with a pending item is woken by a nudge command order to the hive that admitted it, from an item timer or the compatibility tick wake pass and waker, and nothing is typed into the local herdr.",
+      "seam": "InboxWake expiry callbacks and the wake target choice in scripts.inbox.wake",
       "tests": [
         "tests/inbox/test_member_mail.py::test_the_wake_pass_orders_the_admitting_hive_to_wake_a_hub_admitted_legacy_codex_pane",
-        "tests/inbox/test_member_mail.py::test_the_waker_orders_the_admitting_hive_to_wake_a_hub_admitted_legacy_codex_pane"
+        "tests/inbox/test_member_mail.py::test_the_waker_orders_the_admitting_hive_to_wake_a_hub_admitted_legacy_codex_pane",
+        "tests/inbox/test_member_mail.py::test_an_item_timer_orders_the_admitting_hive_to_wake_a_hub_admitted_legacy_codex_pane"
       ]
     },
     {
@@ -7741,12 +7743,13 @@
       "id": "inbox-escalation",
       "origin": "inventory",
       "behaviour": "An unread item is retried three times, then goes to the master seat, then to the operator one window later; an item for the master goes straight to the operator and an unread notice for information is never escalated.",
-      "seam": "The swarm tick escalation ladder in scripts.inbox",
+      "seam": "InboxWake persisted item deadlines through wake_item and the compatibility escalation ladder in scripts.inbox",
       "tests": [
         "tests/inbox/test_wake.py::test_retries_stop_at_three_then_the_master_gets_an_item",
         "tests/inbox/test_wake.py::test_the_operator_notification_follows_the_next_window",
         "tests/inbox/test_wake.py::test_an_item_for_the_master_skips_straight_to_the_operator",
-        "tests/inbox/test_wake.py::test_an_unread_fyi_is_never_escalated"
+        "tests/inbox/test_wake.py::test_an_unread_fyi_is_never_escalated",
+        "tests/hub/test_inbox_wake.py::test_inbox_escalation_follows_the_timer_ladder_contract"
       ]
     },
     {
@@ -7811,10 +7814,11 @@
       "id": "inbox-outage-hold",
       "origin": "inventory",
       "behaviour": "A Redis or provider outage pauses the wake and escalation ladder, which resumes where it stopped once the outage ends.",
-      "seam": "The wake ladder outage hold in scripts.inbox",
+      "seam": "InboxWake timer deadlines excluding shared outage time and the compatibility wake ladder outage hold in scripts.inbox",
       "tests": [
         "tests/inbox/test_wake_outage.py::test_the_ladder_pauses_for_an_outage_and_resumes_where_it_stopped",
-        "tests/inbox/test_wake_outage.py::test_escalation_to_the_master_and_operator_waits_out_the_outage"
+        "tests/inbox/test_wake_outage.py::test_escalation_to_the_master_and_operator_waits_out_the_outage",
+        "tests/hub/test_inbox_wake.py::test_inbox_outage_hold_follows_the_timer_window_contract"
       ]
     },
     {
@@ -7863,11 +7867,12 @@
       "id": "inbox-seats",
       "origin": "inventory",
       "behaviour": "An item sent to a seat reaches whichever agent occupies it, a successor gets its predecessor's pending items, and only the occupant reads, replies and closes it.",
-      "seam": "The seat addresses of the inbox store",
+      "seam": "InboxStore seat addresses and InboxWake timer deadlines fenced by the seat binding clock",
       "tests": [
         "tests/inbox/test_seats.py::test_an_item_sent_to_a_seat_is_delivered_to_whichever_agent_occupies_it",
         "tests/inbox/test_seats.py::test_a_successor_gets_its_predecessors_pending_items",
-        "tests/inbox/test_seats.py::test_only_the_occupant_reads_replies_and_closes_a_seat_item"
+        "tests/inbox/test_seats.py::test_only_the_occupant_reads_replies_and_closes_a_seat_item",
+        "tests/hub/test_inbox_wake.py::test_inbox_seat_successors_follow_the_timer_binding_contract"
       ]
     },
     {
@@ -9745,7 +9750,7 @@
         "tests/test_bundle_layer.py::test_profile_renders_read_features_settings_and_mcp_from_the_layer_once",
         "tests/test_bundle_layer.py::test_manifestos_and_dependencies_come_from_the_layer",
         "tests/test_bundle_layer.py::test_runtime_conditions_enforcements_workflows_and_lifecycle_read_the_layer_once",
-        "tests/test_bundle_layer.py::test_links_into_a_profile_layer_are_managed_and_reaped_when_their_source_goes",
+        "tests/test_bundle_layer.py::test_copies_from_a_profile_layer_are_managed_and_reaped_when_their_source_goes",
         "tests/test_bundle_layer.py::test_bundle_help_names_the_layer_action_and_it_prints_the_resolved_layer",
         "tests/test_conditions.py::TestIndexCache::test_a_bundle_layer_change_invalidates",
         "tests/test_worker_home.py::test_a_bundle_naming_a_layer_renders_the_worker_home_from_it_once"
@@ -17277,10 +17282,19 @@
       "origin": "regression",
       "ordered_at": "2026-11-21",
       "ledger_item": "ledger:rig-grade-swarm/comments/relay-6310d1adbf",
-      "behaviour": "The slow lane tick step order waiting notes, every ten minutes, each open operator order whose unfinished tasks have nothing claimed or in a pull request and when it first saw that; an order with work in flight, with no unfinished task or done drops out. The tasks of an order are those the orders read lists, so a task filed under a slice counts on the view the pass holds, which carries no slices. Past thirty minutes between its first sighting and the last one the order is an order waiting health finding naming the order, its unfinished and claimable counts and each distinct reason the claim gate holds its tasks, and the findings pass mails it to the master. Every figure is the last sighting's: at the step's cadence the finding comes with the sighting forty minutes after the first, a claim taken and released between two sightings is not seen, and a step that stops running is the step starvation finding's to report. A ledger with no order raises none.",
-      "seam": "scripts.tick.steps.orders._order_waiting registered as tick step order waiting, scripts.swarm.health.order_waiting.observe and findings on a swarm store, and scripts.swarm.status.findings",
+      "behaviour": "Every ten minutes the slow lane notes each ordered open task left unclaimed and without a pull request, including tasks beside busy sisters and under slices. After more than thirty minutes it reports the task once with the actual claim gate verdict, including dependency waits and focus holds. Out of scope tasks and tasks awaiting only a fresh check are excluded. Duplicate orders share one task timer and a task returning from work starts a new timer. The findings pass batches all newly appearing tasks through the existing master inbox route, including equal count replacements, never repeats a task within twenty four hours and retries failed sends. Reporting changes no task rank, wait or focus; other finding kinds keep their count rise notices.",
+      "seam": "scripts.tick.steps.orders._order_waiting, scripts.swarm.health.order_waiting.observe and findings, scripts.swarm.status.findings and scripts.swarm.ledger_events.findings_pass",
       "tests": [
         "tests/tick/steps/test_order_waiting.py::test_order_waiting",
+        "tests/tick/steps/test_order_waiting.py::test_a_busy_sister_never_hides_the_waiting_task",
+        "tests/tick/steps/test_order_waiting.py::test_fresh_check_only_tasks_and_inherited_scope_are_not_waiting_work",
+        "tests/tick/steps/test_order_waiting.py::test_the_finding_reuses_the_claim_gate_wait_and_focus_verdicts",
+        "tests/tick/steps/test_order_waiting.py::test_old_order_observations_do_not_invent_task_wait_times",
+        "tests/tick/steps/test_order_waiting.py::test_a_replacement_at_the_same_count_and_all_new_tasks_are_named_together",
+        "tests/tick/steps/test_order_waiting.py::test_the_same_task_is_not_repeated_in_a_day_or_while_it_stays_in_the_finding",
+        "tests/tick/steps/test_order_waiting.py::test_a_failed_notice_retries_without_losing_any_new_task",
+        "tests/tick/steps/test_order_waiting.py::test_other_finding_kinds_keep_count_rise_notices",
+        "tests/tick/steps/test_order_waiting.py::test_observation_only_reports_and_respects_the_thirty_minute_boundary",
         "tests/tick/steps/test_order_waiting.py::test_an_order_with_open_tasks_and_nothing_in_flight_past_thirty_minutes_is_a_finding",
         "tests/tick/steps/test_order_waiting.py::test_an_order_whose_open_tasks_are_all_claimable_says_nobody_claimed_one",
         "tests/tick/steps/test_order_waiting.py::test_work_in_flight_under_an_order_drops_it_and_the_wait_starts_again",

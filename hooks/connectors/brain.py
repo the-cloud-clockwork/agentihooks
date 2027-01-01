@@ -44,22 +44,26 @@ def served(caller: Caller | None = None) -> bool:
 
 def feed_file() -> Path:
     """Where the brain connector keeps the feed it last read well; it leaves the file alone while the brain is away."""
-    source = config.BRAIN_URL.strip() or str(Path(config.BRAIN_SOURCE_PATH).expanduser())
+    from hooks.connectors.host import connector_settings
+
+    told = connector_settings()
+    source = told["BRAIN_URL"].strip() or str(Path(told["BRAIN_SOURCE_PATH"]).expanduser())
     name = hashlib.sha256(json.dumps([source, "feed"]).encode()).hexdigest()
     return Path(config.AGENTIHOOKS_HOME) / "brain" / "connector" / f"{name}.json"
 
 
 def brain_id() -> str:
     from hooks._brain_http import brain_http_enabled
-    from hooks.config import BRAIN_SOURCE_PATH, BRAIN_SOURCE_TYPE, BRAIN_URL
+    from hooks.connectors.host import connector_settings
     from scripts.swarm_v2.keyspace import brain_identity
 
+    told = connector_settings()
     try:
         if brain_http_enabled():
-            return brain_identity(url=BRAIN_URL)
+            return brain_identity(url=told["BRAIN_URL"])
     except ValueError:
         return "invalid"
-    return brain_identity(path=BRAIN_SOURCE_PATH) if BRAIN_SOURCE_TYPE == "file" else "none"
+    return brain_identity(path=told["BRAIN_SOURCE_PATH"]) if told["BRAIN_SOURCE_TYPE"] == "file" else "none"
 
 
 def status(caller: Caller) -> dict[str, Any]:
@@ -93,4 +97,6 @@ def _write(event: Event) -> None:
 
 def ending() -> Callable[[Event], None] | None:
     """What keeps the markers of a turn that ended, None while the writer is off."""
-    return _write if config.BRAIN_WRITER_ENABLED else None
+    from hooks.connectors.host import connector_settings
+
+    return _write if connector_settings()["BRAIN_WRITER_ENABLED"] else None

@@ -100,7 +100,7 @@ class Pins:
 
     def _pinned(self, task: dict[str, Any], test: str, red: str) -> bool:
         since = self._since(red)
-        own = [commit["sha"] for commit in since if done_gate.names_task(task, commit["message"])]
+        own = [commit["sha"] for commit in since if done_gate.names_task(task, commit["message"], self.site)]
         if any(TEST_FILE.fullmatch(row["filename"]) for sha in own for row in self._changed(sha)):
             return True
         if not test:

@@ -25,7 +25,7 @@ from nats.errors import TimeoutError as BusTimeout
 from nats.js import api
 from nats.js.errors import APIError
 
-from scripts.events import nats_batch, nats_payload, nats_replicas, nkey
+from scripts.events import nats_again, nats_batch, nats_payload, nats_replicas, nkey
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.nats import publishes
 from scripts.events.record_names import CHECKS, token
@@ -231,6 +231,8 @@ class Records:
         self._clock = (0.0, Moment())
         self._api = nkey.api_name(bus._config.credentials)
         self._direct = publishes(bus._config.credentials, f"{self._api}.DIRECT.GET.{self._stream}")
+        self._info_subject = f"{self._api}.STREAM.INFO.{self._stream}"
+        self._readable = publishes(bus._config.credentials, self._info_subject)
         self._consumers = self._api == nkey.DEFAULT_API
         self._believed_s = believed_s if self._direct else 0.0
         self._needed, self._asked_at = -1, -math.inf
@@ -414,10 +416,15 @@ class Records:
                     while held < places:
                         await free.acquire()
                         held += 1
-            return await self._answer(subjects, **start)
+            return await nats_again.ask(nc, lambda: self._answer(subjects, **start), self._refused_since())
         finally:
             for _ in range(held):
                 free.release()
+
+    def _refused_since(self) -> Callable[[], object]:
+        """Names the right on this bucket the server refused this login from now on, if it did."""
+        since = time.monotonic()
+        return lambda: self._bus._refusals.naming(self.bucket, since)
 
     async def _answer(self, subjects: list[str], **start: int) -> tuple[dict[str, nats_batch.Last], int, int]:
         nc, held = self._bus._nc, dict[str, nats_batch.Last]()
@@ -612,9 +619,12 @@ class Records:
 
     def now_ms(self) -> int:
         """The server's clock, so an end means the same moment on every host. Its distance from the boot clock, which no
-        correction of this host's time moves, is measured each CLOCK_S and after the host slept."""
+        correction of this host's time moves, is measured each CLOCK_S and after the host slept. A login whose own claims
+        do not let it ask is refused here, without a request."""
         apart, measured = self._clock
         if not measured.within(CLOCK_S):
+            if not self._readable:
+                raise StateRefused(f'nats: permissions violation for publish to "{self._info_subject.lower()}"')
             measured = Moment.now()
             served = self._run(self._served_at())
             apart = served - (measured.boot_s + boot_s()) / 2
@@ -625,11 +635,7 @@ class Records:
         return datetime.fromisoformat((await self._info())["ts"]).timestamp()
 
     async def _info(self) -> dict[str, Any]:
-        answer = await self._bus._nc.request(f"{self._api}.STREAM.INFO.{self._stream}", b"", timeout=COMMIT_S)
-        found: dict[str, Any] = json.loads(answer.data)
-        if error := found.get("error"):
-            raise APIError.from_error(error)
-        return found
+        return await nats_batch.info(self._bus._nc, self._info_subject, timeout=COMMIT_S)
 
     def stored(self, begin: int, *, root: str = "", count: int | None = None) -> tuple[dict[str, int], int]:
         """The names of at most count records with their sequences, in the order they were stored from begin on,
@@ -758,12 +764,26 @@ class Records:
             yield f"{self._prefix}{CHECKS}.{number}", b"", headers
 
     async def _publish(self, messages: list[Message], name: str) -> int | None:
-        """Send messages as one batch and wait for the answer of its commit alone: the server takes the writes of a
-        stream in turn with reads of it, so each answer waited for stands in that line once more. A batch it calls
-        incomplete stored nothing and is sent again, then with a wait for its first answer, which names a refusal."""
+        """Send messages as one batch. One that names the revision of a record it writes is sent again when its
+        connection fell or its stream is offline for a moment, since the server stores it once at most."""
         if not self._ready_for_writes:
             await nats_replicas.ready(self._bus._js, self._stream)
             self._ready_for_writes = True
+        if any(LAST in headers and LAST_OF not in headers for _, _, headers in messages):
+            stored = await nats_again.guarded(
+                self._bus._nc, lambda: self._committed(messages, name), self._refused_since()
+            )
+        else:
+            stored = await self._committed(messages, name)
+        if self.on_stored is not None:
+            self.on_stored([subject for subject, _, _ in messages])
+        self._wrote(stored)
+        return stored.get("seq")
+
+    async def _committed(self, messages: list[Message], name: str) -> dict[str, Any]:
+        """Send messages as one batch and wait for the answer of its commit alone: the server takes the writes of a
+        stream in turn with reads of it, so each answer waited for stands in that line once more. A batch it calls
+        incomplete stored nothing and is sent again, then with a wait for its first answer, which names a refusal."""
         stored = await self._batch(messages, name)
         error: Any = stored.get("error")
         if error and len(messages) > 1 and error.get("err_code") == INCOMPLETE:
@@ -771,10 +791,7 @@ class Records:
             error = stored.get("error")
         if error:
             raise APIError.from_error(error)
-        if self.on_stored is not None:
-            self.on_stored([subject for subject, _, _ in messages])
-        self._wrote(stored)
-        return stored.get("seq")
+        return stored
 
     async def _batch(self, messages: list[Message], name: str, started: bool = False) -> dict[str, Any]:
         """The answer to the commit of messages, or with started the refusal of the first of them. One message alone is
@@ -808,9 +825,12 @@ class Records:
             if error.err_code in CHANGED:
                 raise StateConflict(f"a record of {self._stream} changed meanwhile") from error
             raise
-        except (BusTimeout, StateRefused):
-            if not step.writes or not (self._holds(step, name) or self._holds_after_all(step, name)):
-                raise
+        except (BusTimeout, StateRefused) as error:
+            if step.writes and (self._holds(step, name) or self._holds_after_all(step, name)):
+                return
+            if isinstance(error, nats_again.SentAgain):
+                raise StateConflict(f"a record of {self._stream} changed meanwhile") from error
+            raise
 
     def _holds(self, step: Step, name: str) -> bool:
         """The leader is asked again first: the answer that named how far the write went was lost."""

@@ -162,7 +162,7 @@ def test_the_installed_protected_executor_is_the_rendered_candidate() -> None:
     text = (folder / ci_runner_trust.EXECUTOR_FILE).read_text()
     installed = yaml.safe_load(text)
     rendered = fixture.text({"name": "Protected execution", **ci_executor.candidate_contract()})
-    assert text == rendered
+    assert text in (rendered, rendered.replace(authority.TRUSTED, authority.INSTALLED))
     assert ci_executor.is_candidate(installed)
     workflows = {
         path.name: cast(dict[Any, Any], yaml.safe_load(path.read_text()) or {})
@@ -192,8 +192,10 @@ def test_every_home_lab_consumer_is_discovered_and_none_passes_a_label_into_a_re
         consumers.setdefault(key.partition("/")[0], set()).update(named)
     consumers = {file: named for file, named in consumers.items() if named}
     behind = {key.partition("/")[0] for key, job in jobs if job.get("uses") == ci_runner_trust.EXECUTOR_CALL}
-    assert set().union(*consumers.values()) == set(pools) - {"anton-oss-queue"}
+    assert set().union(*consumers.values()) == {"anton-oss", "anton-oss-light"}
+    assert [key for key, job in jobs if (job.get("with") or {}).get("pool") == "batch"] == []
     assert [path.name for path in folder.glob("*.y*ml") if "anton-oss-queue" in path.read_text()] == []
+    assert [key for key, job in jobs if "anton-oss-batch" in f"{job.get('runs-on')} {job.get('with')}"] == []
     assert len(consumers) <= 35
     assert len(consumers.keys() | behind) >= 34
 
@@ -388,7 +390,7 @@ def test_members_and_verified_apps_reach_the_home_lab(case: ci_runner_trust.Sour
 
 @pytest.mark.feature("runner-trust-admission-event-provenance")
 @pytest.mark.parametrize(
-    ("pool", "runner"), [("light", "anton-oss-light"), ("standard", "anton-oss"), ("batch", "anton-oss-batch")]
+    ("pool", "runner"), [("light", "anton-oss-light"), ("standard", "anton-oss"), ("batch", "anton-oss")]
 )
 def test_each_pool_reaches_its_own_home_lab_label(pool: str, runner: str) -> None:
     assert decide(source(), pool=pool) == (runner, "admitted")
@@ -629,7 +631,7 @@ def test_the_api_deadline_bounds_admission_time(
         ("standard", {}, 0, "anton-oss"),
         ("queue", {}, 0, "anton-oss"),
         ("light", {}, 0, "anton-oss-light"),
-        ("batch", {}, 0, "anton-oss-batch"),
+        ("batch", {}, 0, "anton-oss"),
         ("standard", {"actor": "agenticore-app[bot]", "triggering_actor": "agenticore-app[bot]"}, 0, "anton-oss"),
         ("standard", {"actor": QUEUE, "triggering_actor": QUEUE}, 0, "anton-oss"),
         ("standard", {}, 1, "anton-oss"),
@@ -1238,8 +1240,8 @@ def test_the_admit_command_writes_the_admission_outputs(
         monkeypatch.setenv(name, value)
     protect(tmp_path)
     assert ci_runner_trust.main(["--root", str(tmp_path), "--admit"]) == 0
-    assert outputs.read_text() == f"earlier=kept\nrunner=anton-oss-batch\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
-    assert capsys.readouterr().out == f"Admission: anton-oss-batch for {REPOSITORY} at {COMMIT}: admitted\n"
+    assert outputs.read_text() == f"earlier=kept\nrunner=anton-oss\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
+    assert capsys.readouterr().out == f"Admission: anton-oss for {REPOSITORY} at {COMMIT}: admitted\n"
     headers = [
         ("Accept", "application/vnd.github+json"),
         ("Authorization", "Bearer installation-value"),
@@ -1610,7 +1612,7 @@ def selector(pool="anton-oss"):
     )
 
 
-@pytest.mark.parametrize("pool", ["anton-oss", "anton-oss-light", "anton-oss-batch"])
+@pytest.mark.parametrize("pool", ["anton-oss", "anton-oss-light"])
 def test_safe_pool_selector_passes_without_job_admission_skip(pool):
     candidate = {
         "on": {"pull_request": {}, "push": {}, "merge_group": {}},
@@ -1622,13 +1624,13 @@ def test_safe_pool_selector_passes_without_job_admission_skip(pool):
     )
 
 
-@pytest.mark.parametrize("pool", ["anton-oss", "anton-oss-light", "anton-oss-batch"])
+@pytest.mark.parametrize("pool", ["anton-oss", "anton-oss-light"])
 def test_selector_preserves_the_existing_contract_by_default(pool):
     policy = {"actors": ACTORS, "queue_actor": "github-merge-queue[bot]"}
     assert ci_runner_trust.selector(policy, pool) == selector(pool)
 
 
-@pytest.mark.parametrize("pool", ["anton-oss", "anton-oss-light", "anton-oss-batch"])
+@pytest.mark.parametrize("pool", ["anton-oss", "anton-oss-light"])
 def test_safe_queue_rerun_selector_passes_without_job_admission_skip(pool):
     runner = selector(pool).replace(
         "github.triggering_actor == 'github-merge-queue[bot]'",
@@ -1645,31 +1647,24 @@ def test_safe_queue_rerun_selector_passes_without_job_admission_skip(pool):
     )
 
 
-@pytest.mark.parametrize("reruns", [False, True])
-def test_the_docker_routed_batch_selector_passes_runner_trust(reruns):
+UNTRUSTED_RUNNER = (
+    "test.yml/test: runner trust requires protected actors, triggering actor, same repository and no target event"
+)
+
+
+@pytest.mark.parametrize("pool", ["anton-oss", "anton-oss-light", "anton-oss-batch"])
+def test_no_pool_takes_a_docker_route(pool: str) -> None:
     policy = {"actors": ACTORS, "queue_actor": "github-merge-queue[bot]"}
-    runner = ci_runner_trust.selector(policy, "anton-oss-batch", trusted_reruns=reruns, docker=True)
-    expected = selector("anton-oss-batch").replace(
-        "&& 'anton-oss-batch' ||",
-        "&& (needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch') ||",
+    runner = selector(pool).replace(
+        f"&& '{pool}' ||", f"&& (needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || '{pool}') ||"
     )
-    if reruns:
-        expected = expected.replace(
-            "github.triggering_actor == 'github-merge-queue[bot]'",
-            "(github.triggering_actor == 'github-merge-queue[bot]' || "
-            'contains(fromJSON(\'["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]\'), github.triggering_actor))',
-        )
-    assert runner == expected
-    assert ci_runner_trust.check({"test.yml": {"jobs": {"test": {"runs-on": runner}}}}, policy) == []
+    assert ci_runner_trust.check({"test.yml": {"jobs": {"test": {"runs-on": runner}}}}, policy) == [UNTRUSTED_RUNNER]
 
 
-def test_no_pool_but_batch_takes_a_docker_route():
+def test_the_old_batch_set_is_refused_by_runner_trust() -> None:
     policy = {"actors": ACTORS, "queue_actor": "github-merge-queue[bot]"}
-    for pool in ("anton-oss", "anton-oss-light"):
-        runner = selector(pool).replace(
-            f"&& '{pool}' ||", f"&& (needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || '{pool}') ||"
-        )
-        assert ci_runner_trust.check({"test.yml": {"jobs": {"test": {"runs-on": runner}}}}, policy)
+    jobs = {"test": {"runs-on": selector("anton-oss-batch")}}
+    assert ci_runner_trust.check({"test.yml": {"jobs": jobs}}, policy) == [UNTRUSTED_RUNNER]
 
 
 def test_the_default_selector_names_the_plain_pool():

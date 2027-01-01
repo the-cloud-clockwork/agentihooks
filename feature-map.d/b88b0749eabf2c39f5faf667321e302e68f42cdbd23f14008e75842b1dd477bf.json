@@ -1,0 +1,15 @@
+{
+  "id": "service-github-without-detached-helpers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-ended-gh-processes",
+  "behaviour": "Service GitHub calls suppress detached telemetry helpers while preserving command answers and deadlines.",
+  "seam": "github_reads.rest and the real pinned GitHub client in an isolated child subreaper",
+  "tests": [
+    "tests/swarm/test_github_telemetry.py::test_the_real_image_client_leaves_no_ended_telemetry_helper",
+    "tests/swarm/test_github_telemetry.py::test_every_service_call_disables_helpers_without_changing_other_options",
+    "tests/swarm/test_github_telemetry.py::test_a_call_inherits_the_disabled_helpers_of_its_process_and_keeps_its_options",
+    "tests/swarm/test_github_telemetry.py::test_a_call_disables_the_helpers_again_after_its_process_lost_the_setting",
+    "tests/swarm/test_github_telemetry.py::test_timeouts_and_cancelled_calls_keep_their_exception_and_time_limit",
+    "tests/swarm/test_github_telemetry.py::test_the_fresh_check_rejects_an_environment_that_still_allows_helpers"
+  ]
+}

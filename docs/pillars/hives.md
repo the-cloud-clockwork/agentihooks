@@ -4275,6 +4275,12 @@ reconnect. What happens to agents already running there follows the hive's lost 
 A call NATS does not answer fails after 5 seconds, so it reaches the loop at once and the daemon reconnects. The two
 clients the daemon opens share nothing they read before, and a reconnect opens both anew.
 
+When one message server restarts, its clients connect to another by themselves. A read that waited on the old
+connection, or that meets a stream that is offline, is asked again for up to 10 seconds after it was first asked, and so
+is a write that names the revision it expects or its own message id. Inside a tick step it is not asked again once the
+budget of the step is over. Then it fails with the error it met. Any other write is sent once. A stream with one copy is
+offline for as long as its server is away, so a longer restart still ends the pass that needs it.
+
 ### A dead connection never stalls the beat
 
 Issue [#5472](https://github.com/the-cloud-clockwork/agentihooks/issues/5472) records a hive service that published no

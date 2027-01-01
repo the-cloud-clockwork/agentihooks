@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from scripts.feature_checks.close_search_bounded import timed
+from scripts.feature_checks.support_record_found import LATE, GitHub, ended, refusal
 from scripts.swarm import fresh_proof, github_reads, merge_queue
 from scripts.swarm.store import SwarmError
 
@@ -881,3 +882,29 @@ def test_support_manifest_requests_share_the_close_deadline(
     assert len(limits) == 1
     assert 0 < limits[0] <= 30
     assert support in answer if stalled else answer == ""
+
+
+@pytest.mark.feature("support-record-found")
+@pytest.mark.parametrize(
+    ("rounds", "closes", "opened", "downloaded"),
+    [
+        ([ended()], True, 1, 1),
+        ([ended("failure")], True, 1, 1),
+        ([*[ended("cancelled")] * 3, ended("skipped"), ended()], True, 1, 1),
+        ([*[ended(record="")] * 3, ended()], True, 4, 1),
+        ([*[ended(record="f" * 40)] * 2, ended()], True, 3, 3),
+        ([*[ended(record="f" * 40)] * 3, ended()], False, 3, 3),
+        ([*[ended(record="")] * 30, ended()], False, 20, 0),
+        ([ended(at=LATE)], False, 0, 0),
+        ([ended(at=LATE), ended()], True, 1, 1),
+    ],
+    ids=["newest", "red", "cancelled", "recordless", "third", "fourth", "bounded", "late", "behind late"],
+)
+def test_a_support_file_close_finds_the_newest_rounds_with_a_record(
+    rounds: list[dict[str, Any]], closes: bool, opened: int, downloaded: int
+) -> None:
+    github = GitHub(rounds)
+    answer = refusal(github)
+    assert (answer == "") is closes
+    assert answer is not None
+    assert (github.listings, len(github.opened), len(github.downloaded)) == (1, opened, downloaded)

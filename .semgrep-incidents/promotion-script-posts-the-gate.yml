@@ -1,0 +1,16 @@
+rules:
+  - id: promotion-script-posts-the-gate
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      The promotion script posts a commit status or a check run. Since 1 January 2027 the CI lab is the one producer
+      of Gate — Required on the promotion pull request into main, and the script only reads the lab's check run: a
+      second producer lets a release through without the lab. The way back to the script as producer is the revert of
+      the whole switch commit, with lab.gate_required, never this call alone.
+    paths:
+      include:
+        - /.github/scripts/promote.cjs
+        - promotion-script-posts-the-gate.js
+    pattern-either:
+      - pattern: $CLIENT.createCommitStatus(...)
+      - pattern: $CLIENT.checks.create(...)

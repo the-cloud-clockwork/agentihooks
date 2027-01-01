@@ -78,9 +78,22 @@ def refusal(task: dict, url: str | None, github: Callable[[str], Any]) -> str:
     return _unmerged(url, github)
 
 
-def names_task(task: dict[str, Any], message: str) -> bool:
-    """Whether a commit message names the task or the task's issue."""
-    issue = str(task.get("issue_url") or "").rpartition("/")[2]
+def numbered_in(task: dict[str, Any], repository: str) -> bool:
+    """Whether an issue number in a commit of the repository can mean the task's issue: the repository is the one of
+    that issue, of the task's branch or, under the owner of one of them, of a checkout its branches are recorded for."""
+    from scripts.swarm.stack import repo_key
+
+    owner, _, name = repo_key(repository).lower().rpartition("/")
+    links = (str(task.get("issue_url") or "").partition("/issues/")[0], task.get("branch_repo") or "")
+    known = [repo_key(link).lower().rpartition("/") for link in links if link]
+    checkouts: dict[str, str] = task.get("repository_branches") or {}
+    names = {repo_key(path).rpartition("/")[2].lower() for path in checkouts}
+    return (owner, "/", name) in known or (name in names and owner in {found[0] for found in known})
+
+
+def names_task(task: dict[str, Any], message: str, repository: str) -> bool:
+    """Whether the message of a commit in the repository names the task, or the task's issue where its number counts."""
+    issue = str(task.get("issue_url") or "").rpartition("/")[2] if numbered_in(task, repository) else ""
     names = [re.escape(task["id"]), *([f"#{issue}"] if issue.isdigit() else [])]
     return bool(re.search(rf"(?<![\w-])(?:{'|'.join(names)})(?![\w-])", message))
 
@@ -134,17 +147,20 @@ def _landing_files(task: dict[str, Any], repo: str, ref: str, read: Callable[[st
     for page in range(1, HISTORY // PER_PAGE + 1):
         history: list[dict[str, Any]] = read(f"repos/{repo}/commits?sha={ref}&per_page={PER_PAGE}&page={page}")
         for row in history:
-            if row["sha"] != ref and _own_landing(task, row["commit"]["message"]):
+            if row["sha"] != ref and _own_landing(task, row["commit"]["message"], repo):
                 yield from _changed_files(f"repos/{repo}/commits/{row['sha']}?", read)
         if len(history) < PER_PAGE:
             return
 
 
-def _own_landing(task: dict[str, Any], message: str) -> bool:
-    """Whether a commit message names the task, or the task's issue and no other task."""
+def _own_landing(task: dict[str, Any], message: str, repo: str) -> bool:
+    """Whether a commit message in the GitHub repository names the task, or the task's issue and no other task."""
     from scripts.swarm.dev_push_watch import TASK
 
-    return names_task({"id": task["id"]}, message) or (names_task(task, message) and not TASK.search(message))
+    site = f"https://github.com/{repo}"
+    return names_task({"id": task["id"]}, message, site) or (
+        names_task(task, message, site) and not TASK.search(message)
+    )
 
 
 def _changed_files(resource: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
@@ -173,7 +189,7 @@ def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | Non
             f"commit {commit} is not on dev or cannot be read; land it, then run swarm done again with its full link, "
             "https://github.com/<owner>/<repo>/commit/<40 character sha>"
         )
-    if not names_task(task, message):
+    if not names_task(task, message, commit.partition("/commit/")[0]):
         return (
             f"commit {commit} names neither task {task['id']} nor its issue in its message, so it proves another change"
         )
@@ -395,7 +411,7 @@ def own_commit(task: dict[str, Any], link: str) -> bool | None:
     if task.get("split"):
         return False
     message = ledger_events.landed(link)
-    return None if message is None else names_task(task, message)
+    return None if message is None else names_task(task, message, link.partition("/commit/")[0])
 
 
 def _pulls(task: dict[str, Any], url: str | None = None) -> list[Any]:

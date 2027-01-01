@@ -1,0 +1,17 @@
+{
+  "id": "dead-pane-watch-forgotten-transport",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dead-watch-old-viewers",
+  "behaviour": "A screen whose agent retired is closed after its last lines and the reason it left are saved, though its transport record is deleted; a screen that matches no departed agent, a live agent or another terminal is named, never read and never closed.",
+  "seam": "Live herdr pane inventory matched to viewer entries, this machine's launch records and the swarm history, through the watch and its rechecked close",
+  "tests": [
+    "tests/scheduler/test_pane_watch_old_viewers.py::test_a_viewer_whose_agent_record_is_gone_is_closed_after_its_lines_and_reason_are_saved",
+    "tests/scheduler/test_pane_watch_old_viewers.py::test_the_launch_record_of_this_machine_names_a_departed_agent",
+    "tests/scheduler/test_pane_watch_old_viewers.py::test_a_launched_screen_is_closed_while_its_ended_transport_record_still_stands",
+    "tests/scheduler/test_pane_watch_old_viewers.py::test_any_other_screen_is_named_and_neither_read_nor_closed",
+    "tests/scheduler/test_pane_watch_old_viewers.py::test_a_screen_taken_over_before_the_close_stays",
+    "tests/scheduler/test_pane_watch_old_viewers.py::test_a_screen_without_any_record_reads_no_history",
+    "tests/scheduler/test_pane_watch_old_viewers.py::test_the_registered_check_passes_and_fails_without_the_match",
+    "tests/scheduler/test_pane_watch_old_viewers.py::test_a_live_agent_of_a_later_swarm_keeps_the_screen"
+  ]
+}

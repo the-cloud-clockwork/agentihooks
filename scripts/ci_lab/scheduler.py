@@ -226,7 +226,7 @@ UNIT_ROWS = frozenset(
 )
 FAIL_FAST = "queue-fail-fast"
 FAIL_FAST_RESULTS = frozenset({"success", "failure", "cancelled"})
-MUTATION_JOBS = frozenset({"mutation", "mutation-plan", "mutation-stats"})
+MUTATION_JOBS = github_gate.MUTATION_JOBS
 STATS_JOB = "mutation-stats"
 MUTANT_JOB = "mutation"
 PULL_MUTATION = ("mutation-plan", STATS_JOB, MUTANT_JOB)
@@ -723,7 +723,7 @@ def _scope(state: State) -> str:
 
 
 def _concluded(state: State) -> str:
-    return github_gate.concluded(_needs(state), EVENTS[state.tier], state.flags, fold)
+    return github_gate.verdict(state, _needs(state), EVENTS[state.tier], fold)
 
 
 def _checks(state: State) -> dict[str, tuple[str, str | None]]:
@@ -733,7 +733,7 @@ def _checks(state: State) -> dict[str, tuple[str, str | None]]:
         return {}
     targets = {gate: _target(state, refs) for gate, refs in state.gates.items() if refs}
     targets.update(dict.fromkeys(state.idle, ("completed", "skipped")))
-    status, conclusion = _target(state, list(state.units))
+    status, conclusion = _target(state, github_gate.deciding(state))
     if status == "completed" and not state.superseded:
         conclusion = _concluded(state)
     targets[REQUIRED] = github_gate.target(state, status, conclusion)
@@ -2048,7 +2048,7 @@ class Scheduler:
         summary = f"{len(units)} units of {check} on {state.head} against {state.base}"
         if check == REQUIRED:
             summary += grade_coverage.text(state.units.values())
-            summary += github_gate.text(state.outputs.get(github_gate.OUTPUT, {}))
+            summary += github_gate.text(state.outputs.get(github_gate.OUTPUT, {})) + github_gate.beside_line(state)
         summary += unbuilt.lines(state.refusal, _checks(state)[check][1] == NEUTRAL, slots, state.loading)
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         summary += removed_steps.line(state.left_out, "" if check == REQUIRED else check)

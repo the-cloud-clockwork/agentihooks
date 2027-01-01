@@ -7,7 +7,7 @@ No other phase order is used; ledger order breaks the remaining ties.
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
-from scripts.swarm_ledger import ledger_rank
+from scripts.swarm_ledger import ledger_rank, task_dependencies
 
 FIX = "fix"
 
@@ -120,9 +120,11 @@ def _fast_clear(task, rows, waiting):
     return task.get("difficulty") == "S" and (_unblocks(task, rows, waiting) or _last_of_phase(task, rows))
 
 
-def _unblocks(task, rows, waiting):
+def _unblocks(task: dict[str, Any], rows: dict[str, Any], waiting: dict[str, list[str]]) -> bool:
     return any(
-        all(dep == task["id"] or rows.get(dep, {}).get("state") == "done" for dep in rows[w]["depends_on"])
+        all(
+            dep == task["id"] or task_dependencies.finished(rows.get(dep, {}), rows[w]) for dep in rows[w]["depends_on"]
+        )
         for w in waiting.get(task["id"], [])
     )
 

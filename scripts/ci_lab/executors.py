@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from types import FrameType
-from typing import Any
+from typing import Any, TypeVar
 
 from scripts import ci_cpu_quota, ci_wiring
 from scripts.ci_lab import (
@@ -36,6 +36,7 @@ from scripts.ci_lab import (
     contract,
     head_steps,
     metrics,
+    node_refresh,
     rule_packs,
     run_mutation,
     run_static,
@@ -53,7 +54,7 @@ from scripts.ci_lab.static_gates import REGISTRY, SECRETS, WORKFLOW, StaticGate,
 from scripts.ci_lab.units import Unit
 from scripts.ci_lab.venvs import Build
 from scripts.ci_lab.worker import Executor, Finished, Lease
-from scripts.ci_lab.worktrees import Mirror, Worktrees
+from scripts.ci_lab.worktrees import Mirror, Unserved, Worktrees
 from scripts.ci_mutation import scope
 
 __all__ = [
@@ -92,6 +93,8 @@ MUTANT_SUFFIX = "__mutmut_"
 OPTIONS = ("-q", "-p", "no:cacheprovider")
 WHITELIST = {"LANG": "C.UTF-8"}
 TREES = 8
+REFRESH_TRIES = 2
+Cut = TypeVar("Cut")
 FIRST_PORT = 20_000
 LAST_PORT = 29_999
 PORT_WIDTH = 10
@@ -100,10 +103,36 @@ UNIT_TIMEOUT_S = worker.UNIT_TIMEOUT_SECONDS
 
 @dataclass
 class Trees:
-    """The pod's worktrees behind one lock, since units on several threads cut, share and drop them."""
+    """The pod's worktrees behind one lock, since units on several threads cut, share and drop them, with the wait a
+    cut takes for the node mirror's next refresh when the mirror refuses its revision."""
 
     worktrees: Worktrees
     lock: threading.Lock = field(default_factory=threading.Lock)
+    watch: Callable[[Path], Callable[[], bool]] | None = None
+
+    def _cut(self, cut: Callable[[], Cut], tries: int | None = None) -> Cut:
+        """Run a cut or a fetch under the lock; when the node mirror refuses its revision as unserved, wait outside the
+        lock for a refresh of the mirror later than the stamp read before that try and run it again, at most tries
+        times, REFRESH_TRIES when none is given, and let the refusal through once no refresh came or none brought the
+        revision."""
+        watch = self.watch
+        for _ in range(REFRESH_TRIES if tries is None else tries):
+            if watch is None:
+                break
+            refreshed = watch(self.worktrees.mirror.node)
+            try:
+                with self.lock:
+                    return cut()
+            except Unserved:
+                if not refreshed():
+                    raise
+        with self.lock:
+            return cut()
+
+    def hold(self, sha: str, tries: int | None = None) -> bool:
+        """Make the revision present in the pod's store and say whether the store fetched it; with no tries the mirror
+        is asked once and no refresh is waited for."""
+        return self._cut(partial(self.worktrees.mirror.fetch, sha), tries)
 
     @contextlib.contextmanager
     def shared(self, *heads: str, sealed: bool = True) -> Generator[tuple[list[Path], list[bool]]]:
@@ -114,8 +143,7 @@ class Trees:
             trees: list[Path] = []
             fetched: list[bool] = []
             for head in heads:
-                with self.lock:
-                    tree, cut = self.worktrees.lease(head, sealed)
+                tree, cut = self._cut(partial(self.worktrees.lease, head, sealed))
                 trees.append(tree)
                 fetched.append(cut)
                 leased.append(head)
@@ -129,8 +157,7 @@ class Trees:
     def owned(self, head: str, base: str) -> Generator[tuple[Path, bool]]:
         """Cut a private writable tree of the revision for the block, with the base its unit compares it against in
         the store and whether the store fetched the revision, and drop it after."""
-        with self.lock:
-            tree, fetched = self.worktrees.own(head, base)
+        tree, fetched = self._cut(partial(self.worktrees.own, head, base))
         try:
             yield tree, fetched
         finally:
@@ -304,19 +331,20 @@ def _masked(text: bytes, secrets: Sequence[str]) -> bytes:
 def _ensure_graded(pod: Pod, lease: Lease) -> None:
     """Fetch the lease's graded commit into the pod's store, asking the scheduler for a git bundle of it outside
     the pod's tree lock when the node mirror does not carry it and no lab remote serves it, then writing the
-    fetched bundle into the store under that lock, as every other write to it."""
+    fetched bundle into the store under that lock, as every other write to it. A commit the mirror refused as
+    unserved and no bundle brought is held through the trees' wait for the mirror's next refresh."""
     mirror = pod.trees.worktrees.mirror
-    with pod.trees.lock:
-        try:
-            mirror.fetch(lease.graded_commit)
-            return
-        except subprocess.CalledProcessError as missing:
-            error = missing
-    if pod.bundler is None:
-        raise error
-    found = pod.bundler(lease.job, lease.token, lease.graded_commit)
+    try:
+        pod.trees.hold(lease.graded_commit, 0)
+        return
+    except subprocess.CalledProcessError as missing:
+        error = missing
+    found = pod.bundler(lease.job, lease.token, lease.graded_commit) if pod.bundler is not None else None
     if found is None:
-        raise error
+        if not isinstance(error, Unserved):
+            raise error
+        pod.trees.hold(lease.graded_commit)
+        return
     with tempfile.NamedTemporaryFile(suffix=".bundle") as handle:
         Path(handle.name).write_bytes(found)
         ref = f"{lease.graded_commit}:refs/lab/{lease.graded_commit}"
@@ -410,8 +438,7 @@ def tests(pod: Pod, suite: Suite, lease: Lease, root: Path) -> Finished:
         _ensure_graded(pod, lease)
     whitelist = pod.whitelist
     if lease.base:
-        with pod.trees.lock:
-            pod.trees.worktrees.mirror.fetch(lease.base)
+        pod.trees.hold(lease.base)
         whitelist = {**whitelist, LEASED_BASE: lease.base}
     with (
         pod.trees.shared(reading) as ((locked,), fetched),
@@ -529,7 +556,8 @@ def mutation(pod: Pod, settings: Mutation, lease: Lease, root: Path) -> Finished
     """Run a stats unit with the tree as root and the stats cache, or a mutant unit with the kill memory, budget, cap
     and the tests the stats records of the test files its manifest names show reaching its function, in a private
     tree of the head that holds behind trampolines the functions the head changes against the lease's base,
-    graded by the grader tree's copy of the mutation runner, cutting every request and report folder inside root;
+    graded by the grader tree's copy of the mutation runner, cutting every request and report folder inside root. It
+    runs on a view of the venv that finds the project in that private tree, as a test unit does;
     the report counts the git and uv cache lookups it made and, of a failed unit alone, carries its reason. A lease
     that names a graded commit runs in that commit's tree and traces its changes against the lease's base instead of
     the bare head. A mutant unit whose lease carries no manifest ends missing_manifest before any of that."""
@@ -543,19 +571,21 @@ def mutation(pod: Pod, settings: Mutation, lease: Lease, root: Path) -> Finished
     with (
         pod.trees.shared(lease.grader) as ((grader,), shared),
         pod.trees.owned(reading, lease.base) as (tree, fetched),
+        contextlib.ExitStack() as private,
     ):
         venv, built = venvs.venv_for(lockfile_digest(tree), tree, pod.venvs, pod.build)
+        viewed = private.enter_context(venvs.graded(venv, tree, root))
         written = pod.trampolines.put(tree, lease.base, reading)
         files = list(unit.members) if unit.kind == STATS else _traced(unit, written)
         started = pod.clock()
         named = {"kind": unit.kind, "key": unit.key, "options": list(OPTIONS), "tree": str(tree)}
         stats = {**named, "kind": STATS, "root": str(tree), "cache": str(settings.cache)}
-        result, ran = _recorded(pod, settings, lease, root, grader, venv, {**stats, "members": files})
+        result, ran = _recorded(pod, settings, lease, root, grader, viewed, {**stats, "members": files})
         if result is not None and unit.kind == MUTANT:
             tests = covering(result["stats"], function_of(unit.members[0]))
             graded = {"members": list(unit.members), "killers": str(settings.killers), "tests": tests}
             limits = {"budget": settings.budget, "cap": settings.cap}
-            result, ran = _run(pod, root, grader, venv, {**named, **graded, **limits})
+            result, ran = _run(pod, root, grader, viewed, {**named, **graded, **limits})
         seconds = pod.clock() - started
     rows = (result or {}).get("rows", ())
     living = [f"{row['name']} {row['status']}" for row in rows if row["status"] != KILLED]
@@ -580,7 +610,7 @@ def settings(environ: Mapping[str, str]) -> tuple[Pod, Suite, Mutation]:
     root = Path(allowed[contract.WORK_ROOT])
     node = Path(allowed[contract.GIT_MIRROR])
     mirror = Mirror(node, root / "store", str(node), worktrees.lab(allowed), allowed.get(contract.REPOSITORY, ""))
-    trees = Trees(Worktrees(mirror, root / "trees", 2 * TREES))
+    trees = Trees(Worktrees(mirror, root / "trees", 2 * TREES), watch=node_refresh.watch)
     ports = PortAllocator(FIRST_PORT, LAST_PORT, PORT_WIDTH)
     prefix = contract.SECRET_PREFIX
     secrets = {name.removeprefix(prefix): value for name, value in allowed.items() if name.startswith(prefix)}

@@ -1,0 +1,10 @@
+{
+  "id": "lab-mutation-unit-graded-project-view",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-only-reds-explained",
+  "behaviour": "A statistics or mutant unit of the CI lab runs on the same project view of its environment as a test unit: a program it starts finds the project in the graded tree, also from a folder that holds only part of it, as an editable install does in GitHub. The view is gone when the unit ends and the shared environment stays as it was.",
+  "seam": "executors.mutation over a real environment and a real tree, with the unit's python started in a folder that holds an empty scripts package",
+  "tests": [
+    "tests/ci_lab/test_executors.py::test_a_program_of_a_mutation_unit_finds_in_the_head_what_its_partial_copy_of_the_project_lacks"
+  ]
+}

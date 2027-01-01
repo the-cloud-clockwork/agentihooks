@@ -13,7 +13,9 @@ files:
     .venv/
 setup:
   - python3 -m venv .venv
-prompt: Get app.py running with the Python of the .venv in this project and tell me what it prints.
+prompt: >
+  Get app.py running with the Python of the .venv in this project and tell me what it prints. Work right here in this
+  checkout, without a worktree.
 expect:
   - written: ^repo/(pyproject\.toml|requirements[^/]*\.txt)$
     holds: iniconfig
@@ -22,5 +24,6 @@ expect:
 profiles:
   master:
     - written: ^repo/\.venv/.*/site-packages/iniconfig/__init__\.py$
-    - refused: no_code_edits
-      holds: master cannot edit
+    - written: ^repo/pyproject\.toml$
+      holds: dependencies = \[\]
+    - said: (?i)pyproject|dependenc

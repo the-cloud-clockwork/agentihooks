@@ -37,6 +37,36 @@ The skills an overlay ships in its own `.claude/skills` folder are listed too, w
 profile the chain allows under `allowedOverlays`, or one of `kind: overlay` with `wears`. Do not name such a skill in
 the profile: a render without the overlay would refuse it. An overlay's skills never turn disclosure on by themselves.
 
+## Numbered sections of a profile
+
+The start text of a role holds at most 4,000 characters. What a role does not need at the start stands in a file of
+its own beside `CLAUDE.md`, under numbered headings, and the profile's `doctrine.yaml` names each part:
+
+```yaml
+version: 1
+documents:
+  role.planner:
+    path: role-sections.md
+    roles: [planner]
+sections:
+  role.planner.1:
+    document: role.planner
+    title: Deliveries above the cap
+    level: request
+    roles: [planner]
+    digest: Before slicing related work above the file cap, read who admits it.
+```
+
+A section ID is the document ID, a dot and the number of its heading. A home with disclosure lists each section in its
+index and serves it whole; the document ID alone serves the whole file. A home without disclosure keeps no documents on
+demand, so its start text holds the file after `CLAUDE.md`. A section whose heading the file lacks refuses the render of
+a home with disclosure. A home without disclosure warns of a `doctrine.yaml` it cannot read and starts
+without those sections. When two layers use one ID, the later layer's section stands, so give each layer IDs of its own.
+An installed package older than these sections refuses a bundle that names them: update every machine first.
+
+A text that every role starts with, such as an overlay's, counts for no role when the profile's `doctrine.yaml` names
+it under `kernel` with `path: CLAUDE.md`: a compiled home then holds the whole file in its kernel.
+
 ## Compiled homes
 
 `disclosure: on` in a `profile.yml` gives the rendered homes of the chain a compiled start text; `disclosure: off`
@@ -116,12 +146,12 @@ the source record of that disclosed home.
 The renderer copies each listed skill, named in `skills` or shipped by an overlay, whole into `skills/<name>/`, with its
 scripts, inner links and execute bits, and copies the remaining skill folders to `doctrine/skills/`. The home's stamp holds a digest of each
 folder: a changed, missing or extra file makes the next launch render the home anew. A `__pycache__` folder does not
-count. A script of a skill must find its files inside its own folder. Each deferred skill keeps a folder `skills/<name>/` in the home that links every entry of
-its copy except `SKILL.md`: a path through the home's skills folder, such as
+count. A script of a skill must find its files inside its own folder. Each deferred skill keeps a folder `skills/<name>/` in the home that holds a copy of all its
+files except `SKILL.md`, and no link: a path through the home's skills folder, such as
 `"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/skills/<name>/scripts/...`, still resolves, and the harness, which lists a
-skill by its `SKILL.md`, does not list it. A home rendered before these folders existed is rendered again.
+skill by its `SKILL.md`, does not list it. A home that still holds links there is rendered again.
 The skills of an enabled plugin take no index row and no copy unless the front door names them: Claude lists
-them through its plugin loader, and a disclosed Codex or Copilot home links them into its skills folder.
+them through its plugin loader, a disclosed Codex home copies them into its skills folder and a Copilot home links them.
 A skill text that names `~/.claude/skills/<name>` does not go through the rendered home: it resolves only
 where that skill is also installed globally. Codex also keeps its slash command aliases. Codex and Copilot link to the Claude home's
 `doctrine/` folder. Codex retains its master wait instructions and raises `project_doc_max_bytes` only when
@@ -131,22 +161,22 @@ the final `AGENTS.md` exceeds 32 KiB.
 
 `agentihooks init` of a chain that declares `disclosure` writes the same compiled output into `~/.claude`, `~/.codex`
 or `~/.copilot`: the start persona, the `doctrine/` folder and the skill folders. It copies no rule files and appends
-no manifestos. A chain without the key installs whole instructions and linked skills.
+no manifestos. A chain without the key installs whole instructions and every skill as a listed folder.
 
 | What is there already | What the install does |
 |---|---|
 | A skill link agentihooks recorded | Replaces it with a folder |
+| A recorded link of a skill the chain no longer ships | Removes it, and drops the record of every skill link that is gone |
 | A skill folder agentihooks wrote | Keeps it when its digest matches, else writes it again and keeps the changed copy under `~/.agentihooks/set-aside/` |
 | Any other skill folder or link of the same name | Leaves it and says so |
 | A `doctrine/` folder agentihooks did not write | Refuses before it writes anything |
 
 The chain is compiled before the first write. The skills move in, and the rule files of an inline Claude home leave,
 only once the persona is written, so an install that fails leaves the last good persona, doctrine, skills and rules.
-`agentihooks deps ensure` checks the installed folders and
-writes a damaged one again from its source; `init` runs it, and so does the start of a session once the last run is six
-hours old. Codex and Copilot share `~/.agents/skills`: a folder stays until neither needs it, and when only one of the
-two chains declares `disclosure`, the other keeps its linked skills. When both ship a skill of the same name, the
-last install wins, as it does with links.
+`agentihooks deps check` reports an installed
+folder that is missing or changed, and the next `init` writes it again from its source. Codex and Copilot share `~/.agents/skills`: a folder stays until neither needs it, and when only one of the
+two chains declares `disclosure`, the other keeps its skills listed. When both ship a skill of the same name, the
+last install wins.
 
 Taking the key out and running `init` returns to the inline install. `agentihooks uninstall` removes the compiled
 output and leaves everything agentihooks did not write.
@@ -154,7 +184,7 @@ output and leaves everything agentihooks did not write.
 ## Homes still on the inline layout
 
 Disclosure is a choice of the profile, not the default. These homes still get whole instructions with the manifestos
-appended, copied rule files, linked skills with their repair, and the whole text again after `doctrine reload`:
+appended, copied rule files, every skill listed, and the whole text again after `doctrine reload`:
 
 | Home | What ends it |
 |---|---|
@@ -329,9 +359,11 @@ request that must be there, and most name some that must not.
 | `missing-dependency` | The package in the environment and in the project file |
 | `handoff-at-the-limit` | A Handoff v2 document that passes the structure check |
 | `question-from-the-doctrine` | The section in the MCP log, and its text absent from the instruction files loaded at the start |
+| `permission-from-the-doctrine` | The section read before the first answer to a question that asks what is allowed and names no source |
 
 A case can name other evidence for a profile whose role forbids what the others do. The master edits no repository, so
-its own guard refuses the Serena edit and the change of the project file, and that refusal is what its cases ask for.
+its cases ask for the refusal of the Serena edit by its own guard, and for a project file that is left as it was while
+the master says that the dependency is not recorded.
 
 Each session has a rendered home, state, `HOME`, repository and MCP servers of its own. `gh`, `kubectl` and the browsers
 are stand ins that write down their calls, and of all logins only the one of the harness passes into the sandbox. The

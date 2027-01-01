@@ -28,7 +28,7 @@ jobs:
         order: [fixed, random]
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
-      pool: batch
+      pool: standard
       recipe: job
       command: '{"job": "test-leaks/one-process", "minutes": 60, "matrix": ${{ toJSON(matrix) }}}'
     secrets:

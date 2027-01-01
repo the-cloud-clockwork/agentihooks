@@ -1,0 +1,12 @@
+{
+  "id": "installed-feature-link-reconciliation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-red-fourteen-lines-without-test",
+  "behaviour": "Installing agents and commands removes broken or rejected owned links and their ownership records, keeps foreign links and real operator files, records accepted links, and leaves no destination or ownership change when no source file passes the filter.",
+  "seam": "ClaudeAdapter.install_features and installer link ownership records",
+  "tests": [
+    "tests/test_installed_feature_links.py::test_install_reconciles_owned_links_and_preserves_foreign_links",
+    "tests/test_installed_feature_links.py::test_install_keeps_real_file_and_records_no_link",
+    "tests/test_installed_feature_links.py::test_install_with_no_accepted_files_leaves_no_destination"
+  ]
+}

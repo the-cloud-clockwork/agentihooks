@@ -12,10 +12,9 @@ part of agentihooks that needs a cheap yes/no, a pick from options or a score us
 with its own `purpose`.
 
 The models are OpenRouter decision models served by LiteLLM on `POST /v1/decisions`:
-`liquid-d1` and `jev-1.13` (32k each) and `pplx-decider-v1-27b` (262k context). They
-return no text, only probabilities from one forward pass. `pplx-decider-v1-27b` comes
-last because OpenRouter lists it with no serving provider and answers it 404; it stays
-in the order for inputs too large for the 32k models.
+`liquid-d1` and `jev-1.13`, each with a context of 32,768 tokens. They return no text,
+only probabilities from one forward pass. An input too long for both goes to the
+fallback at once.
 
 ## Calling it
 
@@ -58,12 +57,13 @@ context is smaller than the estimated input (4 characters per token) is skipped.
 | 429, 5xx, other 4xx, timeout, connection error, a non-JSON body, a missing answer | next model |
 | 400 whose message names context or tokens | next model |
 | any other 400 | `ClassifierRequestError`: the caller sent a bad request; no fallback |
-| 401 or 403 | every API model is skipped (they share one key) |
+| 401 or 403 | next model: the gateway also refuses a single model it does not serve |
 
-When every configured API model fails, or the key is refused, a marker holds the API down for
+When every configured API model was asked and failed, a marker holds the API down for
 `AGENTIHOOKS_CLASSIFIER_DOWN_TTL_S` seconds, so hook callers pay no timeout on every
-tool call. A large input that fails on the only model wide enough for it leaves the
-API up for the next call. The marker retains the failed models and their reasons.
+tool call. A key refused for every model sets it too. An input too long for some of
+the models never sets it, whatever the others answer, so the API stays up for the next
+call. The marker retains the failed models and their reasons.
 
 The default fallback uses Haiku for Claude and Luna for Codex. `harness` selects
 it explicitly; otherwise `AGENTIHOOKS_TARGET` selects it, with Claude the default
@@ -71,6 +71,21 @@ for scripts. If a CLI fails, the other is tried. With neither answering,
 `decide()` raises `ClassifierUnavailable`, and the caller keeps its own default.
 An explicit `fallbacks` sequence replaces the built-in backends, including an empty
 sequence to disable CLI calls.
+
+### The two questions of a start
+
+Every agent start asks at most two questions, `profile-pick` and `model-pick`. Both ask
+the gateway alone, whatever `fallbacks` their definition names: they pass `decide()` an
+empty `fallbacks`, `limit_s` and `rule`. `limit_s` is one wall clock limit of two seconds
+for all models together; each model gets what the ones before it left. Once the
+limit is used up or every model has failed, the start takes its rule: the eng lane's
+default profile, and the first Opus or Sol option of the band.
+
+A start question that used up its limit does not mark the API down. It leaves a second
+marker, `start-late`, that only questions with a limit read, for ten seconds, so the
+second question of the same start does not wait again. When every model failed inside
+the limit, as with a refused connection, the API is marked down as for any other call.
+Every other purpose keeps its timeouts, its down marker and its command line fallback.
 
 Both CLIs receive a JSON schema requiring a probability for every question option
 or score level. Distributions are validated and normalized; choice, confidence
@@ -93,7 +108,7 @@ method (the `Backend` protocol) that raises `BackendFailure` when it cannot answ
 |---|---|---|
 | `AGENTIHOOKS_CLASSIFIER_URL` | none | LiteLLM base address; `/v1/decisions` is appended. Unset means the API is not tried |
 | `AGENTIHOOKS_CLASSIFIER_LITELLM_KEY` | none | The LiteLLM key, read at call time and sent only in the Authorization header. Unset means the API is not tried |
-| `AGENTIHOOKS_CLASSIFIER_MODELS` | `liquid-d1,jev-1.13,pplx-decider-v1-27b` | Model order |
+| `AGENTIHOOKS_CLASSIFIER_MODELS` | `liquid-d1,jev-1.13` | Model order |
 | `AGENTIHOOKS_CLASSIFIER_TIMEOUT_S` | `5` | Timeout per API call for an input up to 35,000 estimated tokens; a larger input gets one second per 7,000 tokens, capped at 30 seconds unless this value is higher |
 | `AGENTIHOOKS_CLASSIFIER_DOWN_TTL_S` | `120` | How long a failed API stays marked down |
 | `AGENTIHOOKS_CLASSIFIER_FALLBACK_TIMEOUT_S` | `60` | Timeout per CLI fallback |
@@ -118,13 +133,33 @@ When `api_down_cached` is true, `failures` includes the API failures retained by
 the down marker, followed by any failed CLI calls. Caller request errors are logged
 before they are raised. The down marker sits next to the log as `api-down`.
 
+A record of a start question without an answer also holds `rule`, what the start took
+instead, such as `eng lane default profile engineer` or `band floor opus at medium`, and
+`rule_reason`: no answer with the failure of each model, the gateway marked down, a start
+question out of time moments ago, no address or key, or a question too long for every
+model. Other records have neither field. `api_down_cached` is true for the `api-down` marker only.
+
 ```bash
 agentihooks classifier stats [--purpose model-pick]
 ```
 
 prints the call count, unavailable count, calls per source, the fallback rate (share
 of answered calls not answered by a calibrated API model), latency p50, p90 and p99,
-and the total cost.
+and the total cost. `rule_starts` shows how many starts took their rule without an
+answer, per question, with the time of the latest and a count per reason:
+
+```json
+"rule_starts": {
+  "profile-pick": {
+    "count": 2,
+    "last": "2027-01-01T12:20:07+00:00",
+    "reasons": {"no answer of the gateway: liquid-d1: timeout, jev-1.13: not asked, the limit was used up": 2}
+  }
+}
+```
+
+An empty `rule_starts` means no start went without the gateway. The log is the one of the
+host the command runs on; on a hive, run it there.
 
 ## Command line
 

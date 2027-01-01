@@ -19,12 +19,13 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from hooks.context.profile_chain import layer_root
-from scripts import dependency_environment, mcp_daemon, tool_deps
+from scripts import claude_config, dependency_environment, mcp_daemon, tool_deps
 
 try:
     import fcntl
@@ -40,6 +41,7 @@ EXIT_MISSING_SYSTEM = 4
 
 
 _CHECK_CONTEXT: contextvars.ContextVar[dict[str, object]] = contextvars.ContextVar("deps_check_context", default={})
+_INSTALL: contextvars.ContextVar[dict[str, str] | None] = contextvars.ContextVar("deps_one_install", default=None)
 
 
 @dataclass(frozen=True)
@@ -340,10 +342,10 @@ def refresh_codex_wrapper(caller: str) -> None:
         print(f"[agentihooks {caller}] hook wrapper refresh skipped: {exc}", file=sys.stderr)
 
 
-def install_declared(*, quiet: bool) -> None:
+def install_declared(*, quiet: bool) -> bool:
     specs = tool_deps.missing_here()
     if not specs:
-        return
+        return False
     if not quiet:
         print(
             f"[agentihooks] deps: installing {', '.join(specs)} into the agentihooks tool environment", file=sys.stderr
@@ -353,6 +355,7 @@ def install_declared(*, quiet: bool) -> None:
     except RuntimeError as exc:
         if not quiet:
             print(f"[agentihooks] deps: {exc}", file=sys.stderr)
+    return True
 
 
 def _report_failure(dep: Dep, action: str, exit_code: int, stderr_tail: str, *, quiet: bool) -> None:
@@ -367,9 +370,6 @@ def _report_failure(dep: Dep, action: str, exit_code: int, stderr_tail: str, *, 
 
 
 def ensure(*, quiet: bool = False, force: bool = False) -> int:
-    from scripts.skill_links import repair
-
-    repair()
     refresh_codex_wrapper("deps")
     missing_system = [
         dep
@@ -383,6 +383,35 @@ def ensure(*, quiet: bool = False, force: bool = False) -> int:
             file=sys.stderr,
         )
     return EXIT_MISSING_SYSTEM if missing_system else 0
+
+
+@contextlib.contextmanager
+def one_install() -> Iterator[None]:
+    token = _INSTALL.set({})
+    try:
+        yield
+    finally:
+        _INSTALL.reset(token)
+
+
+def _install_inputs(fingerprint: dict[str, str]) -> str:
+    digest = hashlib.sha256(fingerprint["digest"].encode())
+    for path, key in (
+        (claude_config.claude_home() / "settings.json", None),
+        (claude_config.claude_json(), "mcpServers"),
+    ):
+        try:
+            content: Any = json.loads(path.read_text())
+            digest.update(json.dumps(content if key is None else content.get(key), sort_keys=True).encode())
+        except (OSError, ValueError, AttributeError) as exc:
+            digest.update(type(exc).__name__.encode())
+    return digest.hexdigest()
+
+
+def _remember(inputs: str, *, clean: bool) -> None:
+    shared = _INSTALL.get()
+    if shared is not None:
+        shared["inputs"] = inputs if clean else ""
 
 
 def _checked(*, install: bool = False, quiet: bool = True, force: bool = False, caller: str = "checked") -> list[Dep]:
@@ -411,13 +440,16 @@ def _checked(*, install: bool = False, quiet: bool = True, force: bool = False, 
         if fresh and (not failed or now - stamp.get("retry_at", stamp["ok_at"]) < FAILED_RETRY_SECONDS):
             _check_event({**observation, "event": "reuse", "failed": sorted(failed)})
             return [dep for dep in deps if dep.id in failed]
+        install_inputs = _install_inputs(fingerprint)
+        if force and (_INSTALL.get() or {}).get("inputs") == install_inputs:
+            _check_event({**observation, "event": "reuse", "reason": "install", "failed": []})
+            return []
         selected = [dep for dep in deps if dep.id in failed] if fresh else deps
         observation["run"] = "retry" if fresh else "full"
         if fresh:
             observation["reason"] = "retry"
         _check_event({**observation, "event": "start", "ts": now})
-        if install:
-            install_declared(quiet=quiet)
+        changed = install and install_declared(quiet=quiet)
         for dep in selected:
             token = _CHECK_CONTEXT.set({"run_id": observation["run_id"], "caller": caller})
             try:
@@ -427,6 +459,7 @@ def _checked(*, install: bool = False, quiet: bool = True, force: bool = False, 
                     if not quiet:
                         print(f"[agentihooks] deps: {action} {dep.id}", file=sys.stderr)
                     ok, exit_code, stderr_tail = _fix(dep)
+                    changed = True
                     if not ok:
                         _report_failure(dep, action, exit_code, stderr_tail, quiet=quiet)
                 _check_event(
@@ -446,6 +479,10 @@ def _checked(*, install: bool = False, quiet: bool = True, force: bool = False, 
             else:
                 failed.add(dep.id)
         fingerprint = _fingerprint(*paths)
+        _remember(
+            install_inputs,
+            clean=force and not changed and not failed and _install_inputs(fingerprint) == install_inputs,
+        )
         record = {
             "manifest_sha": fingerprint["digest"],
             "inputs": {key: value for key, value in fingerprint.items() if key != "digest"},
@@ -476,10 +513,11 @@ def checked() -> list[Dep]:
 
 
 def unsatisfied() -> list[Dep]:
-    from scripts.skill_links import dangling
+    from scripts.profiles import skills_cache
 
     missing = [
-        Dep(id=f"skill:{link.name}", kind="skill", check=(), hint=f"dangling link: {link}") for link in dangling()
+        Dep(id=f"skill:{path.name}", kind="skill", check=(), hint=f"damaged copy: {path}; run agentihooks init")
+        for path in skills_cache.damaged()
     ]
     missing.extend(
         Dep(

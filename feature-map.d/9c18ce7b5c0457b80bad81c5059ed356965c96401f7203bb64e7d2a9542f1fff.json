@@ -1,0 +1,10 @@
+{
+  "id": "lab-mutated-file-loads-in-a-started-program",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-only-reds-explained",
+  "behaviour": "A file the CI lab puts behind trampolines loads in a program a test starts from any folder, also one without mutmut settings, and answers as the file does unmutated, as the same file does in the GitHub mutation gate.",
+  "seam": "run_mutation.trampoline over a real tree, then the written file imported by a separate Python with no settings and no mutation variable",
+  "tests": [
+    "tests/ci_lab/test_run_mutation.py::test_a_mutated_file_loads_in_a_program_started_from_a_folder_without_settings"
+  ]
+}

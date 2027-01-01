@@ -84,6 +84,22 @@ def test_a_dependency_missing_from_the_ledger_still_blocks_the_dependent():
     assert ordered(ledger)[:2] == ["big", "c1"]
 
 
+@pytest.mark.feature("landed-piece-order-and-stall")
+@pytest.mark.parametrize(
+    ("awaiting", "kind", "first"), [("fresh", "code", "s"), ("fix", "code", "big"), ("fresh", "ops", "big")]
+)
+def test_a_small_task_unblocks_a_dependent_whose_other_dependency_landed(awaiting: str, kind: str, first: str) -> None:
+    ledger = rows(
+        {"id": "big"},
+        {"id": "c1", "depends_on": ["big"], "rank": "low"},
+        {"id": "c2", "depends_on": ["c1"], "rank": "low"},
+        {"id": "s", "difficulty": "S"},
+        {"id": "d", "kind": kind, "depends_on": ["s", "landed"], "rank": "low"},
+        {"id": "landed", "rank": "low", "awaiting": awaiting, "pr_url": f"https://github.com/o/r/commit/{'c' * 40}"},
+    )
+    assert ordered(ledger)[0] == first
+
+
 @pytest.mark.feature("swarm-claim-order")
 def test_key_is_rank_then_resumed_work_then_the_fast_clear_exception_then_depth() -> None:
     ledger = rows(

@@ -8,7 +8,7 @@ from typing import Any, NamedTuple
 
 from scripts.forge.gitlab import GitLabForge, Transport, urlopen_transport
 from scripts.forge.remote import CHANGE_LINK, TOKEN_ENV, ChangeLink, change_link
-from scripts.swarm import stack
+from scripts.swarm import continuation, stack
 from scripts.swarm.store import SwarmError
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.contracts import SourceControl
@@ -27,6 +27,12 @@ class PullHead(NamedTuple):
     number: int = 0
     head: str = ""
     body: str = ""
+
+
+def task_branch(branch: str) -> str:
+    if branch in continuation.PROTECTED:
+        raise SwarmError(f"swarm branch runs in the task worktree; this checkout is on the base branch {branch}")
+    return branch
 
 
 def gitlab_change(

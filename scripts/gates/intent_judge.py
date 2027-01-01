@@ -191,7 +191,7 @@ def _on_dev(task: dict[str, Any], links: list[str], most: int) -> tuple[list[str
         message = ledger_events.landed(link)
         if message is None:
             return links, link
-        if message and done_gate.names_task(task, message):
+        if message and done_gate.names_task(task, message, link.partition("/commit/")[0]):
             found.append(link)
         if len(found) == most:
             break
