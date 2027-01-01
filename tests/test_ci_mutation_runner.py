@@ -392,6 +392,7 @@ def test_workspace_runs_the_herdr_pod_check_in_both_copy_stages(tmp_path: Path) 
     root = Path(__file__).resolve().parents[1]
     work = tmp_path / "work"
     work.mkdir()
+    assert work.stat().st_dev == root.stat().st_dev
     runner.prepare_workspace(root, work, [], [])
     config = tomllib.loads((work / "pyproject.toml").read_text())["tool"]["mutmut"]
     assert "deploy/helm/agentihooks-swarm/values.yaml" in config["also_copy"]
