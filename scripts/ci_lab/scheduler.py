@@ -2577,9 +2577,8 @@ class MirrorExpander:
         contents: Mapping[str, bytes],
         toolchain: Toolchain,
     ) -> tuple[Unit, ...]:
-        """Return every test batch of the head and one unit per test module of its tree that the manifest lists no test
-        of, or for a merge group head the batches that hold a test its entries invalidate, unless the interaction rule
-        sends the group to the whole suite, and one unit per such module its entries change."""
+        """Return batches and unlisted modules, narrowing merge groups to invalidated entries unless a full-suite
+        clause holds; file units retain their manifest cases for cache coverage."""
         if request.tier == Priority.PULL_REQUEST:
             return self._plant_tests(mirror, request, manifest, suite, contents, toolchain)
         if request.tier != Priority.QUEUE:
