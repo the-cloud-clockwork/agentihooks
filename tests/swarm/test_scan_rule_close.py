@@ -1,0 +1,213 @@
+from typing import Any
+
+import pytest
+
+from scripts.feature_checks import tests_only_close
+from scripts.swarm import ci_only_sources, done_gate, fresh_proof, merge_queue, tests_only_proof
+from tests.swarm.test_tests_only_proof import SHA, _read, close
+from tests.swarm.test_tests_only_proof import proof as proof
+
+RULE = ".semgrep-incidents/supervision-clock-replaced-process-wide.yml"
+EXAMPLE = RULE.removesuffix(".yml") + ".py"
+TESTS = (
+    "tests/own_clock.py",
+    "tests/test_ci_semgrep.py",
+    "tests/test_own_clock.py",
+    "tests/test_swarm_v2_deployed_capture.py",
+    "tests/test_swarm_v2_deployed_runtime.py",
+    "tests/test_swarm_v2_supervision.py",
+    "tests/test_swarm_v2_supervision_processes.py",
+    "tests/test_swarm_v2_supervision_runtime.py",
+    "tests/test_swarm_v2_supervision_validation.py",
+)
+WORKFLOWS = (".github/workflows/proofs.yml", ".github/workflows/semgrep.yml")
+
+
+@pytest.fixture
+def supervision(proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    paths = [
+        *WORKFLOWS,
+        RULE,
+        EXAMPLE,
+        "changelog.d/engineer-323133-32189-2.md",
+        "feature-map.d/5b86c24837f97f5a7244e2e4bdf32c73e587848af5ace363917bc51a1c4ff477.json",
+        *TESTS,
+    ]
+    proof["files"] = [{"filename": path} for path in paths]
+    proof["record"]["paths"] = list(TESTS[1:])
+    proof["log"] = "\n".join(f"PASSED {path}::test_rule" for path in TESTS[1:])
+    proof["manifest"] = (
+        "record",
+        {"units": [], "tests": {"tests/test_ci_semgrep.py::test_rule": {"units": [], "files": [RULE, EXAMPLE]}}},
+    )
+    proof["workflow_conclusion"] = "success"
+
+    def placed(*args: Any, **kwargs: Any) -> ci_only_sources.Placed | ci_only_sources.Held:
+        if args[2]:
+            return ci_only_sources.Held(min(args[2]), tests_only_proof.SEEN)
+        return {path: frozenset({ci_only_sources.Step(path, "rule gate", "judge")}) for path in WORKFLOWS}
+
+    def read(path: str) -> Any:
+        if "/jobs?" in path and "/attempts/" not in path:
+            return {
+                "jobs": [
+                    {
+                        "name": "rule gate",
+                        "conclusion": "success",
+                        "steps": [{"name": "judge", "conclusion": proof["workflow_conclusion"]}],
+                    }
+                ]
+            }
+        return _read(proof, path)
+
+    original = merge_queue.GitHubSourceControl.download
+
+    def download(reader: Any, path: str, *, deadline: Any) -> bytes:
+        if "/tarball/" not in path:
+            return original(reader, path, deadline=deadline)
+        return tests_only_close.archive(
+            {
+                name: "CLOCK = 1\n" if name == TESTS[0] else "import tests.own_clock\ndef test_rule(): pass\n"
+                for name in TESTS
+            }
+        )
+
+    monkeypatch.setattr(ci_only_sources, "place", placed)
+    monkeypatch.setattr(fresh_proof, "_read", read)
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", download)
+    return proof
+
+
+@pytest.mark.feature("tests-only-scan-rules")
+def test_supervision_landing_closes_on_executed_rule_consumers(supervision: dict[str, Any]) -> None:
+    assert close() == ""
+
+
+@pytest.mark.feature("tests-only-scan-rules")
+def test_unjudged_rule_stays_open_with_its_name(supervision: dict[str, Any]) -> None:
+    supervision["manifest"] = None
+    result = close()
+    assert result and RULE in result
+
+
+@pytest.mark.feature("tests-only-scan-rules")
+def test_rule_beside_hook_keeps_the_session_requirement(supervision: dict[str, Any]) -> None:
+    supervision["files"].append({"filename": "hooks/context/scan_probe.py"})
+    result = close()
+    assert "hooks/context/scan_probe.py" in result and fresh_proof.NAMELESS in result
+
+
+@pytest.mark.parametrize("folder", done_gate.RULES)
+@pytest.mark.parametrize("instruction", ["AGENTS.md", "CLAUDE.md", "SKILL.md"])
+@pytest.mark.feature("tests-only-scan-rules")
+def test_scan_folders_keep_instruction_protection(folder: str, instruction: str) -> None:
+    path = folder + instruction
+    assert tests_only_proof._collect([{"filename": path}], SHA, tests_only_proof._Files()) == ci_only_sources.Held(
+        path, tests_only_proof.SEEN
+    )
+
+
+@pytest.mark.parametrize("folder", done_gate.RULES)
+@pytest.mark.feature("tests-only-scan-rules")
+def test_rule_renamed_from_runtime_keeps_the_session_requirement(proof: dict[str, Any], folder: str) -> None:
+    proof["files"] = [{"filename": folder + "rule.yml", "previous_filename": "hooks/probe.py", "status": "renamed"}]
+    result = close()
+    assert "hooks/probe.py" in result and fresh_proof.NAMELESS in result
+
+
+@pytest.mark.parametrize("basename", ["own-rule", "test_rule"])
+@pytest.mark.parametrize("ending", [".yml", ".py", ".json"])
+@pytest.mark.parametrize("folder", done_gate.RULES)
+@pytest.mark.feature("tests-only-scan-rules")
+def test_each_scan_file_requires_executed_consumer(
+    proof: dict[str, Any], folder: str, ending: str, basename: str
+) -> None:
+    path = folder + basename + ending
+    proof["files"].append({"filename": path})
+    proof["manifest"] = (
+        "record",
+        {"units": [], "tests": {"tests/swarm/test_example.py::test_one": {"units": [], "files": [path]}}},
+    )
+    assert close() == ""
+    proof["log"] = ""
+    assert path in close()
+
+
+@pytest.mark.parametrize("field,value", [("workflow_conclusion", "skipped"), ("log", "")])
+@pytest.mark.feature("tests-only-scan-rules")
+def test_rules_keep_workflow_and_changed_test_obligations(supervision: dict[str, Any], field: str, value: str) -> None:
+    supervision[field] = value
+    assert close()
+
+
+@pytest.mark.parametrize("comparison", ["behind", "diverged"])
+@pytest.mark.feature("tests-only-scan-rules")
+def test_rule_run_must_hold_landing(supervision: dict[str, Any], comparison: str) -> None:
+    supervision["run"]["head_sha"] = "b" * 40
+    supervision["comparison"] = comparison
+    assert close()
+
+
+@pytest.mark.feature("tests-only-scan-rules")
+def test_registered_scan_close_check() -> None:
+    from scripts.feature_checks import scan_rule_close
+
+    assert scan_rule_close.closes()
+
+
+@pytest.mark.feature("tests-only-scan-rules")
+def test_only_the_named_rule_consumer_can_prove_the_rule(supervision: dict[str, Any]) -> None:
+    supervision["log"] = supervision["log"].replace(
+        "PASSED tests/test_ci_semgrep.py::test_rule", "PASSED tests/test_ci_semgrep.py::test_other"
+    )
+    assert RULE in close()
+
+
+@pytest.mark.feature("tests-only-scan-rules")
+@pytest.mark.parametrize("conclusion", ["success", "skipped", "failure"])
+@pytest.mark.parametrize(
+    "command", ["semgrep test --strict .semgrep-incidents", "semgrep test --strict .semgrep/features"]
+)
+def test_scan_own_rule_test_is_a_proof(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, conclusion: str, command: str
+) -> None:
+    proof["files"] = [{"filename": RULE}, {"filename": EXAMPLE}]
+    proof["run"]["path"] = ".github/workflows/semgrep.yml"
+    original = fresh_proof._read
+
+    def read(path: str) -> Any:
+        if "/actions/workflows/" in path:
+            return {"workflow_runs": [proof["run"]] if "/semgrep.yml/" in path else []}
+        if "/jobs?" in path:
+            return {
+                "jobs": [
+                    {
+                        "id": 8,
+                        "name": "own rules",
+                        "conclusion": "success",
+                        "steps": [{"name": "rule tests", "conclusion": conclusion}],
+                    }
+                ]
+            }
+        return original(path)
+
+    def download(reader: Any, path: str, *, deadline: Any) -> bytes:
+        assert "/tarball/" in path
+        return tests_only_close.archive(
+            {
+                ".github/workflows/semgrep.yml": (
+                    "on: push\njobs:\n  own:\n    name: own rules\n    steps:\n"
+                    "      - name: rule tests\n        run: " + command + "\n"
+                ),
+                RULE: "rules:\n  - id: close-probe\n    languages: [python]\n    message: probe\n    severity: ERROR\n    pattern: bad()\n",
+                EXAMPLE: "# ruleid: close-probe\nbad()\n# ok: close-probe\ngood()\n",
+            }
+        )
+
+    monkeypatch.setattr(fresh_proof, "_read", read)
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", download)
+    result = close()
+    if conclusion == "success" and command.endswith(".semgrep-incidents"):
+        assert result == ""
+    else:
+        assert RULE in result and fresh_proof.NAMELESS not in result

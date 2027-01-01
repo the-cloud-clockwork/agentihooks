@@ -5,6 +5,7 @@ import itertools
 import json
 import logging
 import re
+import shlex
 import subprocess
 import tarfile
 import zipfile
@@ -13,8 +14,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
+
+import yaml
 
 from scripts import ci_test_plan
 from scripts.swarm import ci_only_sources, done_gate, github_reads, merge_queue, store
@@ -25,6 +28,7 @@ from scripts.tick.deadline import Deadline
 ALLOWED = ("tests/", "changelog.d/", "feature-map.d/")
 ARTIFACT = re.compile(r"proof-reports-leg-(\d+)-attempt-(\d+)$")
 OUTCOME = re.compile(r"\b(PASSED|SKIPPED|FAILED|ERROR|XFAIL|XPASS)\s+(tests/[^\s:]+)::")
+CASE_OUTCOME = re.compile(r"\b(PASSED|SKIPPED|FAILED|ERROR|XFAIL|XPASS)\s+(tests/[^\s]+::[^\s]+)")
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 HTTP_STATUS = re.compile(r"\bHTTP(?:/[\d.]+)? (\d{3})\b")
 MATRIX = re.compile(r" \([^()]*\)(?= / |$)")
@@ -108,7 +112,9 @@ def _collect(rows: list[dict[str, Any]], sha: str, into: _Files) -> Held | None:
             into.oldest[path] = did
             if PurePosixPath(path).name in (*done_gate.INSTRUCTIONS, "SKILL.md"):
                 return Held(path, SEEN)
-            if path and not (path.startswith(ALLOWED) or path == "feature-map.json" or _page(path)):
+            if path.startswith(done_gate.RULES):
+                into.tests.add(path)
+            elif path and not (path.startswith(ALLOWED) or path == "feature-map.json" or _page(path)):
                 if path.endswith(ci_only_sources.SCRIPTS):
                     into.scripts.add(path)
                 elif path.startswith(ci_only_sources.CI) and not path.endswith(CHECKED):
@@ -276,13 +282,16 @@ def _affected(
     tests = {
         path: {path}
         for path in changed
-        if kinds.get(path) is True
-        or kinds.get(path) is None
-        and path.endswith(".py")
+        if not path.startswith(done_gate.RULES)
         and (
-            PurePosixPath(path).name.startswith("test_")
-            or path.startswith("tests/")
-            and PurePosixPath(path).name != "conftest.py"
+            kinds.get(path) is True
+            or kinds.get(path) is None
+            and path.endswith(".py")
+            and (
+                PurePosixPath(path).name.startswith("test_")
+                or path.startswith("tests/")
+                and PurePosixPath(path).name != "conftest.py"
+            )
         )
     }
     helpers = {path for path in changed if kinds.get(path) is False}
@@ -297,7 +306,7 @@ def _affected(
     units = [unit.partition("::")[0] for unit in manifest["units"]]
     for path in support:
         consumers = {
-            node.partition("::")[0]
+            node if path.startswith(done_gate.RULES) else node.partition("::")[0]
             for node, entry in manifest["tests"].items()
             if path in [*entry.get("files", []), *entry.get("outside", []), *(units[index] for index in entry["units"])]
         }
@@ -308,7 +317,8 @@ def _affected(
 
 
 def _selected(path: str, selected: str) -> bool:
-    return "::" not in selected and (path == selected or path.startswith(f"{selected.rstrip('/')}/"))
+    file = path.partition("::")[0]
+    return "::" not in selected and (file == selected or file.startswith(f"{selected.rstrip('/')}/"))
 
 
 def _log(repo: str, job: int, deadline: Deadline) -> str:
@@ -368,7 +378,8 @@ def _executed(
             matching = job["name"].endswith(f"tests leg {leg}") or leg == 1 and job["name"].startswith("tests-one /")
             if job["conclusion"] != "success" or not matching:
                 continue
-            outcomes = OUTCOME.findall(ANSI.sub("", _log(repo, job["id"], deadline)))
+            log = ANSI.sub("", _log(repo, job["id"], deadline))
+            outcomes = [*OUTCOME.findall(log), *CASE_OUTCOME.findall(log)]
             executed.update(
                 path
                 for outcome, path in outcomes
@@ -599,7 +610,11 @@ class _Sources:
                         if index >= 50_000 or size > 256 * 1024 * 1024:
                             raise ValueError("source archive exceeds its count or size limit")
                         name = entry.name.partition("/")[2]
-                        if entry.isfile() and name.startswith("tests/") and name.endswith(".py"):
+                        if entry.isfile() and (
+                            name.startswith("tests/")
+                            and name.endswith(".py")
+                            or name.startswith((*done_gate.RULES, ci_only_sources.WORKFLOWS))
+                        ):
                             source = archive.extractfile(entry)
                             if source is not None:
                                 self.files[name] = source.read()
@@ -684,15 +699,168 @@ def _judged(
         if not affected or _executed(repo, run, affected, read, deadline, missing, executed):
             return set(), ""
         missing = {path for path in missing if kinds.get(path) is not False or not sources.imported(path, executed)}
+        missing.update(
+            path for path, consumers in affected.items() if path.startswith(done_gate.RULES) and consumers & missing
+        )
     except UNREADABLE as error:
         return None, f"its test report was not read, {_why(error)}{unread}"
     return missing, f"it did not execute {', '.join(sorted(missing))}{unread}"
+
+
+def _scan_document(content: bytes) -> dict[Any, Any]:
+    try:
+        body = yaml.safe_load(content)
+    except yaml.YAMLError:
+        return {}
+    return cast(dict[Any, Any], body) if isinstance(body, dict) else {}
+
+
+def _scan_checkout(job: dict[str, Any]) -> bool:
+    taken: list[dict[str, Any]] = [
+        step.get("with") or {}
+        for step in job.get("steps", [])
+        if str(step.get("uses") or "").startswith("actions/checkout@")
+    ]
+    return all(
+        not entry.get("repository") and ci_only_sources.OWN_REF.fullmatch(str(entry.get("ref") or ""))
+        for entry in taken
+    )
+
+
+def _scan_target(path: str, files: dict[str, bytes]) -> str:
+    stem = str(PurePosixPath(path).with_suffix(""))
+    for suffix in (".yml", ".yaml"):
+        rule = stem + suffix
+        if rule not in files or stem + ".py" not in files or path not in (rule, stem + ".py"):
+            continue
+        body = _scan_document(files[rule])
+        ids = [str(item.get("id") or "") for item in body.get("rules", [])]
+        fixture = files[stem + ".py"].decode()
+        if ids and all(name and re.search(rf"(?m)^\s*#\s*ruleid:\s*{re.escape(name)}\s*$", fixture) for name in ids):
+            return rule
+    return ""
+
+
+def _scan_command(command: str, rule: str) -> bool:
+    try:
+        words = shlex.split(command, comments=True)
+    except ValueError:
+        return False
+    if not rule or not words or words[0] != "semgrep" or "--strict" not in words:
+        return False
+    if not (words[1:2] == ["test"] or "--test" in words) or re.search(r"[;&|<>]", command):
+        return False
+    return any(
+        rule == word or rule.startswith(word.rstrip("/") + "/") for word in words[1:] if not word.startswith("-")
+    )
+
+
+def _scan_targets(step: dict[str, Any], rules: set[str], files: dict[str, bytes]) -> set[str]:
+    lines = str(step.get("run") or "").strip().splitlines()
+    if len(lines) != 1 or str(step.get("working-directory") or ".") not in (".", "./"):
+        return set()
+    return {path for path in rules if _scan_command(lines[0], _scan_target(path, files))}
+
+
+def _scan_steps(
+    workflows: dict[str, dict[Any, Any]],
+    workflow: str,
+    rules: set[str],
+    files: dict[str, bytes],
+    below: tuple[str, ...] = (),
+) -> Generator[tuple[str, ci_only_sources.Step]]:
+    if workflow in below or len(below) >= 10:
+        return
+    for key, job in workflows.get(workflow, {}).get("jobs", {}).items():
+        if job.get("continue-on-error") or not _scan_checkout(job):
+            continue
+        name = str(job.get("name") or key)
+        called = str(job.get("uses") or "").removeprefix("./")
+        if called in workflows:
+            for path, step in _scan_steps(workflows, called, rules, files, (*below, workflow)):
+                yield path, ci_only_sources.Step(workflow, name + " / " + step.job, step.name)
+        for step in job.get("steps", []):
+            if step.get("continue-on-error") or not step.get("name"):
+                continue
+            for path in _scan_targets(step, rules, files):
+                yield path, ci_only_sources.Step(workflow, name, str(step["name"]))
+
+
+def _scan_shown(run: dict[str, Any], rules: set[str], sources: _Sources, read: Callable[[str], Any]) -> set[str]:
+    workflow = str(run.get("path") or run.get("_scan_workflow") or "").split("@")[0]
+    if not workflow:
+        return set()
+    sources.read("")
+    files = sources.files or {}
+    workflows = {
+        path: _scan_document(text)
+        for path, text in files.items()
+        if path.startswith(ci_only_sources.WORKFLOWS) and path.endswith(ci_only_sources.YAML)
+    }
+    steps = list(_scan_steps(workflows, workflow, rules, files))
+    if not steps:
+        return set()
+    jobs = _ran_jobs(sources.repo, run, read)
+    return {path for path, step in steps if _shows(step, jobs)}
+
+
+def _scan_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
+    for workflow, run in itertools.islice(_finished_runs(repo, sha, ".github/workflows/semgrep.yml", read), 4):
+        if run["conclusion"] == "success":
+            yield {**run, "_scan_workflow": workflow}
+
+
+def _rules_unproved(
+    run: dict[str, Any], rules: set[str], sources: _Sources, read: Callable[[str], Any]
+) -> tuple[set[str], str]:
+    waiting = rules - _scan_shown(run, rules, sources, read)
+    if not waiting:
+        return set(), ""
+    missing, why = _judged(run, waiting, sources, read)
+    return waiting if missing is None else waiting & missing, why
+
+
+def _rules_missing(
+    repo: str, sha: str, changed: set[str], read: Callable[[str], Any], deadline: Deadline
+) -> tuple[set[str], list[str]]:
+    rules = {path for path in changed if path.startswith(done_gate.RULES)}
+    tests = changed - rules
+    pending, needed = set(tests), set(rules)
+    looked: list[str] = []
+    seen: set[int] = set()
+    snapshots: dict[str, _Sources] = {}
+    runs = itertools.chain(
+        itertools.islice(_proof_runs(repo, sha, changed, read, deadline), 4),
+        itertools.islice(_green_runs(repo, sha, read), 4),
+        _scan_runs(repo, sha, read),
+    )
+    try:
+        for run in runs:
+            if run["id"] in seen:
+                continue
+            seen.add(run["id"])
+            source = snapshots.setdefault(run["head_sha"], _Sources(repo, run["head_sha"], deadline))
+            if pending:
+                missing, why = _judged(run, tests, source, read)
+                if missing is not None and len(missing) <= len(pending):
+                    pending = missing
+                looked.append(f"run {run['id']}: {why}" if why else f"run {run['id']}: changed tests passed")
+            needed, why = _rules_unproved(run, needed, source, read)
+            if why:
+                looked.append(f"run {run['id']}: {why}")
+            if not pending and not needed:
+                return set(), []
+    except UNREADABLE as error:
+        looked.append(f"the search for rule evidence stopped, {_why(error)}")
+    return pending | needed, looked or ["no green dev run holds the landed commit"]
 
 
 def _missing(
     repo: str, sha: str, changed: set[str], read: Callable[[str], Any], deadline: Deadline
 ) -> tuple[set[str], list[str]]:
     """The changed files no green dev run shows, and each run that was looked at with why it did not count."""
+    if any(path.startswith(done_gate.RULES) for path in changed):
+        return _rules_missing(repo, sha, changed, read, deadline)
     pending, looked = changed, list[str]()
     snapshots: dict[str, _Sources] = {}
     seen: set[int] = set()

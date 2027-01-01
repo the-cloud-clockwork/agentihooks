@@ -1,0 +1,21 @@
+{
+  "id": "tests-only-scan-rules",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tests-only-close-knows-scan-rules",
+  "behaviour": "Tests only landings with scan files from the shared rule folders close only after holding-head CI evidence executes their exact consuming cases or their strict scan rule tests, and all changed tests and workflow jobs. Rule evidence may come from a separate successful run. Each unjudged rule is named; runtime files, instructions and skills still require a session check, including renamed runtime files. Existing proof deadlines remain unchanged.",
+  "seam": "scripts.swarm.tests_only_proof.require",
+  "fresh_check": "scan-rule-close",
+  "tests": [
+    "tests/swarm/test_scan_rule_close.py::test_supervision_landing_closes_on_executed_rule_consumers",
+    "tests/swarm/test_scan_rule_close.py::test_unjudged_rule_stays_open_with_its_name",
+    "tests/swarm/test_scan_rule_close.py::test_rule_beside_hook_keeps_the_session_requirement",
+    "tests/swarm/test_scan_rule_close.py::test_scan_folders_keep_instruction_protection",
+    "tests/swarm/test_scan_rule_close.py::test_rule_renamed_from_runtime_keeps_the_session_requirement",
+    "tests/swarm/test_scan_rule_close.py::test_each_scan_file_requires_executed_consumer",
+    "tests/swarm/test_scan_rule_close.py::test_rules_keep_workflow_and_changed_test_obligations",
+    "tests/swarm/test_scan_rule_close.py::test_rule_run_must_hold_landing",
+    "tests/swarm/test_scan_rule_close.py::test_registered_scan_close_check",
+    "tests/swarm/test_scan_rule_close.py::test_only_the_named_rule_consumer_can_prove_the_rule",
+    "tests/swarm/test_scan_rule_close.py::test_scan_own_rule_test_is_a_proof"
+  ]
+}
