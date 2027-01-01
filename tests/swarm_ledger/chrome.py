@@ -17,6 +17,8 @@ def in_memory() -> bool:
     return MEMORY.is_dir() and shutil.disk_usage(MEMORY).free >= ROOM
 
 
-def launch(playwright: "Playwright") -> "Browser":
-    """Chromium without Playwright's own DRIVE_FLAG, which puts shared memory in files under /tmp, where MEMORY has room."""
-    return playwright.chromium.launch(ignore_default_args=[DRIVE_FLAG] if in_memory() else None)
+def launch(playwright: "Playwright", program: str | None = None) -> "Browser":
+    """Chromium, or the program that starts it, without Playwright's own DRIVE_FLAG, which puts shared memory in files
+    under /tmp, where MEMORY has room."""
+    dropped = [DRIVE_FLAG] if in_memory() else None
+    return playwright.chromium.launch(executable_path=program, ignore_default_args=dropped)

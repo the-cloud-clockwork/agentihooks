@@ -8,6 +8,8 @@
     "tests/profiles/test_ledger_trust.py::test_the_trust_leaves_the_store_of_the_user_alone_and_is_kept_for_the_next_start",
     "tests/profiles/test_ledger_trust.py::test_the_launcher_hands_its_arguments_on_and_moves_only_the_home",
     "tests/profiles/test_ledger_trust.py::test_a_ledger_that_cannot_be_trusted_leaves_the_start_as_it_was",
+    "tests/profiles/test_ledger_trust.py::test_a_certificate_library_that_cannot_be_used_leaves_the_start_as_it_was",
+    "tests/profiles/test_ledger_trust.py::test_two_sessions_that_start_together_share_the_store_of_the_first",
     "tests/profiles/test_ledger_trust.py::test_the_fresh_session_check_fails_without_the_trust"
   ]
 }

@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING
 import pytest
 
 from scripts.feature_checks import browser_trust
-from scripts.profiles import browser
+from scripts.profiles import browser, ledger_trust
 from scripts.swarm import fresh_proof
+from tests.swarm_ledger import chrome
 
 if TYPE_CHECKING:
     from playwright.sync_api import Playwright
@@ -45,7 +46,7 @@ def opened(playwright: "Playwright", tmp_path: Path, *addresses: str) -> list[st
     from playwright.sync_api import Error
 
     start = browser_trust.program(tmp_path, playwright.chromium.executable_path)
-    chromium, shown = playwright.chromium.launch(executable_path=start), []
+    chromium, shown = chrome.launch(playwright, start), []
     try:
         for address in addresses:
             page = chromium.new_page()
@@ -136,9 +137,40 @@ def test_a_ledger_that_cannot_be_trusted_leaves_the_start_as_it_was(
 
 
 @pytest.mark.feature("agent-browser-ledger-trust")
-def test_the_fresh_session_check_fails_without_the_trust(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.profiles import ledger_trust
+@pytest.mark.parametrize("library", ["absent", "without a call"])
+def test_a_certificate_library_that_cannot_be_used_leaves_the_start_as_it_was(
+    library: str, address: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def load(name: str) -> object:
+        if library == "absent":
+            raise OSError(f"{name}: cannot open shared object file")
+        return object()
 
+    monkeypatch.setattr(ledger_trust.ctypes, "CDLL", load)
+    assert browser_trust.program(tmp_path, CHROMIUM) == CHROMIUM
+    assert list((tmp_path / ".agentihooks" / "browser" / "trust").iterdir()) == []
+
+
+@pytest.mark.feature("agent-browser-ledger-trust")
+def test_two_sessions_that_start_together_share_the_store_of_the_first(
+    address: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write, first = ledger_trust.write_store, []
+
+    def overtaken(folder: Path, certificate: bytes) -> None:
+        monkeypatch.setattr(ledger_trust, "write_store", write)
+        first.append(browser_trust.program(tmp_path, CHROMIUM))
+        write(folder, certificate)
+
+    monkeypatch.setattr(ledger_trust, "write_store", overtaken)
+    start = browser_trust.program(tmp_path, CHROMIUM)
+    assert [start] == first
+    assert len(browser_trust.trusted(start)) == 1
+    assert list(Path(start).parent.parent.iterdir()) == [Path(start).parent]
+
+
+@pytest.mark.feature("agent-browser-ledger-trust")
+def test_the_fresh_session_check_fails_without_the_trust(monkeypatch: pytest.MonkeyPatch) -> None:
     check = fresh_proof.CHECKS["agent-browser-ledger-trust"]
     assert check is browser_trust.holds
     assert check()

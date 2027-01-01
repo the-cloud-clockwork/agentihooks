@@ -125,13 +125,13 @@ def _kept(certificate: bytes, browser: str) -> Path:
 
 
 def launcher(browser: str) -> str:
-    """The program that starts this browser with the ledger's certificate trusted, or the browser itself where no
-    authority is kept, the ledger does not answer over https or the store cannot be written."""
+    """The program that starts this browser with the ledger's certificate trusted, or the browser itself off
+    Linux and where no authority is kept, the ledger does not answer over https or the store cannot be written."""
     if sys.platform != "linux":
         return browser
     try:
         certificate = served()
         return browser if certificate is None else str(_kept(certificate, browser))
-    except (OSError, ValueError, SystemExit) as exc:
+    except (AttributeError, OSError, ValueError, SystemExit) as exc:
         print(f"browser: the ledger's certificate is not trusted: {exc}", file=sys.stderr)
         return browser
