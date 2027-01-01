@@ -54,6 +54,7 @@ HISTORY = 5000
 WAITS = "it waits for a session started after its release to show its fix check {check}"
 NAMELESS = "closes only on a registered fresh session check"
 UNBUILT = "is not in this build yet, so the task waits for the next update"
+NOWHERE = "is not registered on dev either, so no update brings it"
 LISTING = "agentihooks ledger fresh-checks"
 CLOSEST = 5
 WORD_RE = re.compile(r"[a-z0-9]+")
@@ -75,6 +76,7 @@ class LandingProof:
 Landings = dict[tuple[str, str, str], Shown | LandingProof]
 LANDINGS: ContextVar[Landings | None] = ContextVar("fresh_proof_landings", default=None)
 GATHERED_S = 300
+ON_DEV: dict[str, tuple[float, bool]] = {}
 GATHERED: dict[tuple[str, tuple[str, str, str]], tuple[float, Shown | LandingProof]] = {}
 Runner = Callable[..., Any]
 
@@ -1210,6 +1212,53 @@ def served(kept_s: float = SERVED_TTL_S) -> frozenset[str] | None:
     return kept[1]
 
 
+def kept_on_dev(check: str) -> bool | None:
+    """Whether dev registers the check by what ``on_dev`` was told within GATHERED_S, asking nobody: None when it was
+    told nothing, False for a text no check can be named."""
+    if "_" in check or not check.replace("-", "_").isidentifier():
+        return False
+    kept = ON_DEV.get(check)
+    return kept[1] if kept and time.monotonic() - kept[0] < GATHERED_S else None
+
+
+def on_dev(check: str) -> bool | None:
+    """Whether dev registers the check, None when GitHub did not say."""
+    from scripts.swarm import done_gate
+
+    if (kept := kept_on_dev(check)) is not None:
+        return kept
+    try:
+        answer = _read(f"repos/{PACKAGE}/contents/{done_gate.REGISTERED}/{check.replace('-', '_')}.py?ref=dev")
+    except SwarmError as exc:
+        if "HTTP 404" not in str(exc):
+            return None
+        found = False
+    else:
+        if answer.get("type") != "file":
+            return None
+        found = True
+    ON_DEV[check] = (time.monotonic(), found)
+    return found
+
+
+def _ask_dev(task: dict[str, Any], names: Collection[str] | None) -> None:
+    """Ask dev about a named check none of names is, for the write that judges the task under the ledger lock."""
+    check = task.get(FIELD) or ""
+    if check and names is not None and check not in names:
+        on_dev(check)
+
+
+def _unlisted(task: dict[str, Any], held: str, known: Callable[[str], bool | None]) -> str:
+    """The refusal of a fix whose check is missing or not listed: one dev lacks too is wrong, any other named one
+    waits for the next update."""
+    check = task.get(FIELD) or ""
+    if not check:
+        return f"a fix {NAMELESS}{held}: {_naming_hint(task)}"
+    if known(check) is False:
+        return f"a fix {NAMELESS}{held}: {check} {NOWHERE}; {_naming_hint({'id': check})}"
+    return f"a fix {NAMELESS}{held}: {check} {UNBUILT}"
+
+
 class Unregistered(SwarmError):
     """The waits text of a fix whose check this login may not register; the controller's merge pass registers it."""
 
@@ -1250,7 +1299,11 @@ def ask_landings(slug: str, tasks: list[dict[str, Any]]) -> Landings:
     from scripts.swarm import store
 
     found: Landings = {}
-    landed = [task for task in tasks if marked(task) and COMMIT_RE.match(task.get("pr_url") or "")]
+    fixes = [task for task in tasks if marked(task)]
+    landed = [task for task in fixes if COMMIT_RE.match(task.get("pr_url") or "")]
+    for task in fixes:
+        if task not in landed:
+            _ask_dev(task, _known(task, SERVED_TTL_S))
     if not landed:
         return found
     with contextlib.suppress(SwarmError, StoreError):
@@ -1258,6 +1311,7 @@ def ask_landings(slug: str, tasks: list[dict[str, Any]]) -> Landings:
         for task in landed:
             names = _known(task, SERVED_TTL_S)
             if not _unloaded(redis, task["pr_url"]) and not _receipted(redis, slug, task, names):
+                _ask_dev(task, names)
                 key = _landing_key(task)
                 kept = _gathered(slug, key)
                 answer = kept[1] if kept else _github_landing(task)
@@ -1324,7 +1378,7 @@ def require(
         return f"tasks/{task['id']} {UNANSWERED.format(check=check)}"
     if check not in names:
         held = f" for {shown.path} ({shown.why})" if shown else ""
-        return f"a fix {NAMELESS}{held}: {f'{check} {UNBUILT}' if check else _naming_hint(task)}"
+        return _unlisted(task, held, kept_on_dev if landing is kept_landing else on_dev)
     entry = {"slug": slug, "task": task["id"], "check": check, "pr_url": task.get("pr_url", "")}
     waits = f"tasks/{task['id']} {WAITS.format(check=check)}"
     try:

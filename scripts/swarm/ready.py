@@ -522,7 +522,7 @@ def wait_fresh(
     if waits not in str(refused):
         if not check or fresh_proof.NAMELESS not in str(refused):
             return False
-        if check not in fresh_proof.landed_checks({**row, "pr_url": url}):
+        if check not in fresh_proof.landed_checks({**row, "pr_url": url}) and not fresh_proof.on_dev(check):
             return False
     if not _landed(row, url):
         return False
