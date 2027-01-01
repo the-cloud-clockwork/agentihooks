@@ -2,7 +2,7 @@
   "id": "landing-question-bounded",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-landing-question-never-fills-merge-pass",
-  "behaviour": "A merge pass with a deadline first handles every row it can judge without GitHub: a landed fix is judged from kept answers and its receipt. A landing only GitHub can judge waits in a stored queue and is asked after all other rows and dependent notices, within a third of the pass budget; a begun question ends under its own ninety second limit. The next pass goes on with the next landing, and one still without a kept answer goes behind the others. The dependents of a landing closed there are told in the next pass.",
+  "behaviour": "A merge pass with a deadline first handles every row it can judge without GitHub: a landed fix is judged from kept answers and its receipt. A landing only GitHub can judge waits in a stored queue and is asked after all other rows and dependent notices, within a third of the pass budget; a begun question ends there too. The next pass goes on with the next landing, and one still without a kept answer goes behind the others. The dependents of a landing closed there are told in the next pass.",
   "seam": "scripts.swarm.ready.merge_pass and scripts.swarm.fresh_proof.kept_only, and the fresh session check landing-question-bounded",
   "tests": [
     "tests/swarm/test_landing_question_bounded.py::test_a_merged_row_closes_in_the_first_pass_beside_twenty_slow_landings",

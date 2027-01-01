@@ -29,7 +29,7 @@ import yaml
 
 from scripts.ci_lab import expressions
 from scripts.swarm import done_gate, merge_queue, store
-from scripts.tick.deadline import Deadline
+from scripts.tick.deadline import Deadline, nearest
 
 CI, WORKFLOWS = ".github/", ".github/workflows/"
 CALLED = frozenset(("workflow_call",))
@@ -635,7 +635,7 @@ class Tree:
 
 
 def _tree(repo: str, sha: str, paths: frozenset[str]) -> Tree:
-    content = merge_queue.READER.download(f"repos/{repo}/tarball/{sha}", deadline=Deadline.after(READ_S))
+    content = merge_queue.READER.download(f"repos/{repo}/tarball/{sha}", deadline=nearest(Deadline.after(READ_S)))
     try:
         texts, packed = _texts(content, paths)
     except (tarfile.TarError, EOFError, zlib.error) as exc:

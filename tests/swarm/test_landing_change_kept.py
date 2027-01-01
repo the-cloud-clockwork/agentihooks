@@ -90,9 +90,12 @@ def test_a_read_that_failed_is_asked_again(landing: dict[str, Any], broken: str)
     landing["broken"] = broken
     assert fresh_proof.NAMELESS in close()
     landing["broken"] = ""
-    commits(landing)
+    read = set(commits(landing))
     assert close() == ""
-    assert len(commits(landing)) == 2 + len(OWN)
+    again = commits(landing)
+    assert any(broken in path for path in again)
+    assert not read & set(again)
+    assert len(read) + len(again) == 2 + len(OWN)
 
 
 @pytest.mark.feature("landed-change-read-once")
@@ -147,8 +150,8 @@ def test_a_store_that_fails_changes_no_answer(
 @pytest.mark.feature("landed-change-read-once")
 def test_a_kept_answer_that_cannot_be_read_is_asked_again(landing: dict[str, Any], kept: StoreDouble) -> None:
     close()
-    (key,) = kept.scan_iter(f"{store.PREFIX}:landing-kept:*")
-    kept.set(key, "{")
+    for key in list(kept.scan_iter(f"{store.PREFIX}:landing-kept:*")):
+        kept.set(key, "{")
     commits(landing)
     assert close() == ""
     assert commits(landing)
@@ -159,8 +162,9 @@ def test_a_kept_answer_that_cannot_be_read_is_asked_again(landing: dict[str, Any
 @pytest.mark.feature("landed-change-read-once")
 def test_a_kept_landing_expires(landing: dict[str, Any], kept: StoreDouble) -> None:
     close()
-    (key,) = kept.scan_iter(f"{store.PREFIX}:landing-kept:*")
-    assert 0 < kept.ttl(key) <= tests_only_proof.KEPT_S
+    keys = list(kept.scan_iter(f"{store.PREFIX}:landing-kept:*"))
+    assert keys
+    assert all(0 < kept.ttl(key) <= tests_only_proof.KEPT_S for key in keys)
 
 
 @pytest.fixture

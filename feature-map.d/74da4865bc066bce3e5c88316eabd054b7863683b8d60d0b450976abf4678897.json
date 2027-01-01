@@ -1,0 +1,19 @@
+{
+  "id": "close-proof-within-pass",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-close-proof-within-pass",
+  "behaviour": "Inside a merge pass a close proof, and each GitHub read it makes, ends at the landing share of the pass, which itself ends before the budget does; the command by hand keeps ninety seconds. Each page of a landing's history, commit, run report, job list and test file read is kept, so the proof goes on in later passes and closes. The landing the share ended on goes behind all others of the next pass. A landing no run proves stays open.",
+  "seam": "scripts.swarm.ready.merge_pass, scripts.tick.deadline.held_to and nearest, scripts.swarm.tests_only_proof.require and lasting, and the fresh session check close-proof-within-pass",
+  "tests": [
+    "tests/feature_checks/test_close_proof_within_pass.py::test_the_registered_check_passes_and_asks_neither_github_nor_the_store",
+    "tests/feature_checks/test_close_proof_within_pass.py::test_the_check_fails_once_a_proof_outlasts_the_pass_or_begins_anew",
+    "tests/feature_checks/test_close_proof_within_pass.py::test_a_slow_proof_ends_inside_each_pass_and_closes_after_some",
+    "tests/feature_checks/test_close_proof_within_pass.py::test_a_landing_that_arrives_behind_a_slow_one_has_its_turn_in_its_first_pass",
+    "tests/feature_checks/test_close_proof_within_pass.py::test_a_proof_begun_late_still_ends_inside_the_budget",
+    "tests/feature_checks/test_close_proof_within_pass.py::test_a_landing_no_run_proves_stays_open",
+    "tests/feature_checks/test_close_proof_within_pass.py::test_the_command_by_hand_keeps_its_ninety_seconds_and_goes_on",
+    "tests/feature_checks/test_close_proof_within_pass.py::test_the_proof_of_a_merged_pull_request_is_held_to_the_pass_too",
+    "tests/feature_checks/test_close_proof_within_pass.py::test_a_read_of_the_check_names_the_pass_cut_sends_no_message",
+    "tests/feature_checks/test_close_proof_within_pass.py::test_the_limit_in_force_ends_with_its_block"
+  ]
+}

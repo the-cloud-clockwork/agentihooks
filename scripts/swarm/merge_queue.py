@@ -4,6 +4,7 @@ import subprocess
 import time
 from collections.abc import Callable, Collection
 from dataclasses import replace
+from math import ceil
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ from scripts.swarm import (
 )
 from scripts.swarm.store import SwarmError
 from scripts.tick.adapters.github import GitHubSourceControl
-from scripts.tick.deadline import Deadline
+from scripts.tick.deadline import Deadline, nearest
 
 FRESHNESS = """query($url: URI!) { resource(url: $url) { ... on PullRequest {
     repository { nameWithOwner }
@@ -62,7 +63,7 @@ def _port(run: Callable[..., Any]) -> GitHubSourceControl:
     def gh(argv: list[str], **options: Any) -> subprocess.CompletedProcess[Any]:
         """Run one adapter gh call through the caller's runner and return its completed process."""
         signed = {"env": options["env"]} if "env" in options else {}
-        done = run(argv, capture_output=True, text=True, timeout=round(options["timeout"]), **signed)
+        done = run(argv, capture_output=True, text=True, timeout=ceil(options["timeout"]), **signed)
         return subprocess.CompletedProcess(argv, done.returncode, done.stdout, done.stderr)
 
     return replace(READER, gh=gh)
@@ -98,7 +99,7 @@ def rest(path: str, run: Callable[..., Any]) -> Any:
         raise SwarmError(f"GitHub API rate limit backoff holds {path}")
     try:
         with github_reads.calling(github_reads.CALLER.get()):
-            return json.loads(_port(run).download(path, deadline=Deadline.after(TIMEOUT)))
+            return json.loads(_port(run).download(path, deadline=nearest(Deadline.after(TIMEOUT))))
     except subprocess.CalledProcessError as exc:
         if run_wait.rate_limited(_failure(exc)):
             run_wait.hold(path)

@@ -1,7 +1,9 @@
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from time import monotonic
 
-__all__ = ["Deadline"]
+__all__ = ["Deadline", "held_to", "nearest", "spent"]
 
 
 class Deadline:
@@ -29,3 +31,28 @@ class Deadline:
         if self.expired:
             raise TimeoutError("tool deadline expired")
         return self.remaining
+
+
+_HELD: ContextVar[Deadline | None] = ContextVar("held_deadline", default=None)
+
+
+@contextmanager
+def held_to(deadline: Deadline | None) -> Generator[None]:
+    """End every limit ``nearest`` gives inside at this deadline at the latest; None changes nothing."""
+    token = _HELD.set(deadline or _HELD.get())
+    try:
+        yield
+    finally:
+        _HELD.reset(token)
+
+
+def nearest(own: Deadline) -> Deadline:
+    """A caller's own limit, or the one it is held to when that ends first."""
+    held = _HELD.get()
+    return own if held is None or own.remaining <= held.remaining else held
+
+
+def spent() -> bool:
+    """Whether the limit the caller is held to has expired."""
+    held = _HELD.get()
+    return held is not None and held.expired
