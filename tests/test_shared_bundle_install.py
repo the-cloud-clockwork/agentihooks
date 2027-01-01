@@ -7,6 +7,7 @@ import pytest
 
 from scripts import install
 from scripts.profiles import bundles, render
+from tests.skill_copies import copied
 from tests.test_user_bundle import _init
 from tests.test_user_bundle_install import (  # noqa: F401
     _dep,
@@ -86,10 +87,10 @@ def test_skills_link_from_all_three_and_the_later_bundle_wins_each_clash(world3)
     def source(name: str, bundle: str) -> Path:
         return world3[bundle] / ".claude" / "skills" / name
 
-    assert (skills / "only-root").resolve() == source("only-root", "root")
-    assert (skills / "only-shared").resolve() == source("only-shared", "shared")
-    assert (skills / "clash-rs").resolve() == source("clash-rs", "shared")
-    assert (skills / "clash-su").resolve() == source("clash-su", "user")
+    assert copied(skills / "only-root", source("only-root", "root"))
+    assert copied(skills / "only-shared", source("only-shared", "shared"))
+    assert copied(skills / "clash-rs", source("clash-rs", "shared"))
+    assert copied(skills / "clash-su", source("clash-su", "user"))
 
 
 def test_rules_copy_from_all_three_and_the_later_bundle_wins_each_clash(world3):
@@ -195,13 +196,13 @@ def test_unlinking_the_shared_bundle_removes_its_generated_links_and_its_mcp_ser
     _link_all(world3)
     _install()
     link = world3["home"] / ".claude" / "skills" / "team-skill"
-    assert link.is_symlink()
+    assert copied(link)
 
     bundles.unlink(shared=True)
     _install()
 
     assert not link.exists() and not link.is_symlink()
-    assert (world3["home"] / ".claude" / "skills" / "root-skill").is_symlink()
+    assert copied(world3["home"] / ".claude" / "skills" / "root-skill")
     assert (world3["shared"] / ".claude" / "skills" / "team-skill" / "SKILL.md").is_file()
     assert "team" not in json.loads((world3["home"] / ".claude.json").read_text())["mcpServers"]
 

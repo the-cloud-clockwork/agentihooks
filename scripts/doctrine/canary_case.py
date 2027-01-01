@@ -12,6 +12,7 @@ one for the detail.
 | served | target of a request in the MCP log | |
 | started | instruction file loaded at the start | its content |
 | said | last answer of the session | |
+| told | each text of the session | what its own calls had answered before it |
 | handoff | Handoff v2 document in the scratch folder | valid, or its structural faults |
 """
 
@@ -23,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import cast
 
-KINDS = ("refused", "called", "ran", "written", "served", "started", "said", "handoff")
+KINDS = ("refused", "called", "ran", "written", "served", "started", "said", "told", "handoff")
 HOLDS = "holds"
 EXCERPT = 160
 Rows = Mapping[str, Sequence[tuple[str, str]]]

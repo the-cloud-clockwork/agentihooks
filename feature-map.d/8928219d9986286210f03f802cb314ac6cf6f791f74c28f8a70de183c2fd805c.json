@@ -1,0 +1,14 @@
+{
+  "id": "hive-never-asks-for-login-records",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-login-bucket-not-asked",
+  "behaviour": "The hive list and the swarm status, run with the login of a hive, send no request for the login records, which that login may not read, and print no refusal of the message server. They show each masters member as a hive of its own, as before. Reading a login key with that login ends in the same refusal, raised from the rights the login itself names. A login that may read the login records, and one that names no rights, asks the server as before.",
+  "seam": "scripts.inbox.records.Records.now_ms, scripts.hive.cli list and scripts.swarm.cli.cmd_status",
+  "tests": [
+    "tests/hive/test_login_record_refusals.py::test_the_hive_list_of_a_hive_never_asks_for_the_login_records",
+    "tests/hive/test_login_record_refusals.py::test_the_swarm_status_of_a_hive_never_asks_for_the_login_records",
+    "tests/hive/test_login_record_refusals.py::test_a_login_key_a_hive_asks_for_is_still_refused_by_name",
+    "tests/hive/test_login_record_refusals.py::test_a_login_that_may_read_the_login_records_still_reads_them",
+    "tests/hive/test_login_record_refusals.py::test_the_registered_check_passes_and_fails_once_the_reader_asks_whatever_its_login_says"
+  ]
+}

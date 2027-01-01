@@ -4,7 +4,7 @@ from scripts.swarm import lab_capacity
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 
 KIND = "lab build behind"
-LIMIT_MINUTES = 190
+LIMIT_MINUTES = 60
 
 
 def findings(store: Any, slug: str, now_ms: int) -> list[Finding]:

@@ -1,0 +1,21 @@
+{
+  "id": "swarm-stacked-start-same-repository",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stacked-start-same-repository",
+  "behaviour": "A task starts on top of an open dependency only when that dependency's pushed branch lies in a repository the task itself works in; else it waits until the dependency has landed. A task that declares a repositories list needs the branch in each of them; one without names its own by its recorded branches, its territory or its issue, and the start prompt names the repository to cut from when it is not the swarm's.",
+  "seam": "scripts.swarm.dependency_branches.published through the readiness answer, scripts.swarm.tick._stack_base and the stacked steps of scripts.swarm.prompt",
+  "tests": [
+    "tests/swarm_ledger/test_stacked_branch_readiness.py::test_a_task_of_another_repository_waits_for_a_dependency_open_in_the_swarms",
+    "tests/swarm_ledger/test_stacked_branch_readiness.py::test_a_task_of_another_repository_starts_once_the_dependency_finished",
+    "tests/swarm_ledger/test_stacked_branch_readiness.py::test_two_tasks_of_one_other_repository_stack",
+    "tests/swarm_ledger/test_stacked_branch_readiness.py::test_a_task_of_several_repositories_stacks_when_it_shares_one",
+    "tests/swarm_ledger/test_stacked_branch_readiness.py::test_a_dependency_of_several_repositories_is_compared_in_the_shared_one",
+    "tests/swarm_ledger/test_stacked_branch_readiness.py::test_a_territory_that_names_no_other_repository_keeps_the_swarms",
+    "tests/swarm_ledger/test_stacked_branch_readiness.py::test_the_registered_repositories_are_read_once_in_a_window",
+    "tests/swarm_ledger/test_stacked_branch_readiness.py::test_a_territory_nobody_can_place_keeps_the_dependent_waiting",
+    "tests/swarm_ledger/test_stacked_branch_readiness.py::test_a_branch_mapped_to_another_repository_alone_is_no_branch_of_the_swarms",
+    "tests/swarm_ledger/test_stacked_branch_readiness.py::test_the_fresh_check_fails_when_every_task_is_judged_by_the_swarms_repository",
+    "tests/hub/test_admission_other_repository.py::test_a_task_of_another_repository_is_not_admitted_on_a_dependency_open_in_the_swarms",
+    "tests/swarm/test_startup_prompts.py::test_a_stacked_claim_in_a_second_repository_names_the_checkout_to_cut_from"
+  ]
+}

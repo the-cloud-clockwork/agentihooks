@@ -2151,7 +2151,7 @@ def cmd_branch(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _worker(store, args)
     ledger = LedgerClient()
     row = ledger.task(args.slug, agent.task) or {}
-    branch = worktree_branch(row.get("branch"))
+    branch = pull_head.task_branch(worktree_branch(row.get("branch")))
     fields = task_branches.branch_fields(row, branch, origin_repo(), lambda: store.config(args.slug).repo)
     ledger.update_task(args.slug, agent.task, fields, by=agent.name)
     carried = {"pr_url": row["pr_url"]} if row.get("pr_url") else {}

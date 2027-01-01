@@ -1,0 +1,15 @@
+{
+  "id": "old-brain-names-only-translated",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-old-brain-settings-names-out",
+  "behaviour": "Our own code asks the brain connector for its settings and reads none under its old name on hooks.config, so the end of a turn logs no deprecation. A value set under an old name still outweighs what the connector tells, and the deprecation is logged once.",
+  "seam": "hooks.connectors.host.connector_settings, reached from the end of a turn, the feed age and the consultation record",
+  "tests": [
+    "tests/connectors/test_old_brain_names.py::test_a_stop_with_no_old_name_set_keeps_its_markers_and_logs_no_deprecation",
+    "tests/connectors/test_old_brain_names.py::test_a_stop_with_an_old_name_set_uses_its_value_and_logs_the_deprecation_once",
+    "tests/connectors/test_old_brain_names.py::test_an_old_name_outweighs_a_connector_whether_or_not_it_tells",
+    "tests/connectors/test_old_brain_names.py::test_the_feed_age_and_the_consultation_record_read_no_old_name",
+    "tests/connectors/test_old_brain_names.py::test_the_registered_check_holds_and_fails_on_each_planted_fault"
+  ],
+  "semgrep_rule": "feature-old-brain-names-only-translated"
+}

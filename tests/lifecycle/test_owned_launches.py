@@ -118,7 +118,7 @@ def test_directory_ownership_uses_creation_identity_and_keeps_uncertainty(
 @pytest.mark.feature("owned-resource-provenance")
 @pytest.mark.parametrize("mode", [True, False, None])
 @pytest.mark.parametrize("connected", [True, False, None])
-def test_only_self_claimed_stateless_http_needs_no_logical_session_heartbeat(
+def test_a_server_of_every_http_mode_without_a_report_is_judged_by_the_kernel(
     machine: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, mode: bool | None, connected: bool | None
 ) -> None:
     from hooks.lifecycle import owned_clients
@@ -128,9 +128,31 @@ def test_only_self_claimed_stateless_http_needs_no_logical_session_heartbeat(
     record_id = api.prepare_process("tool-server", owner_directory=owner, home=home, proc=proc)
     api.claim_process(record_id, 101, home=home, proc=proc, stateless_http=mode)
     record = owned.read_records(home)[0]
-    monkeypatch.setattr(owned_clients, "kernel_clients", lambda *_: connected)
-    expected = connected if connected is not False else False if mode is True else None
-    assert owned_clients.clients(record, snapshot(proc), home, proc) is expected
+    monkeypatch.setattr(owned_clients, "undeclared_clients" if mode is None else "kernel_clients", lambda *_: connected)
+    assert owned_clients.clients(record, snapshot(proc), home, proc) is connected
+
+
+@pytest.mark.feature("reachable-gate-branches")
+@pytest.mark.parametrize("report", ["{", "[]", "{}", None], ids=["not-json", "a-list", "no-identity", "a-folder"])
+def test_a_client_report_that_cannot_be_read_leaves_the_clients_of_a_server_unknown(
+    machine: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, report: str | None
+) -> None:
+    from hooks.lifecycle import owned_clients
+
+    proc, home, owner = machine
+    api = launches()
+    record_id = api.prepare_process("tool-server", owner_directory=owner, home=home, proc=proc)
+    api.claim_process(record_id, 101, home=home, proc=proc, stateless_http=False)
+    record = owned.read_records(home)[0]
+    monkeypatch.setattr(owned_clients, "kernel_clients", lambda *_: False)
+    assert owned_clients.clients(record, snapshot(proc), home, proc) is False
+    published = home / "owned-clients" / f"{record['id']}.json"
+    published.parent.mkdir(parents=True, exist_ok=True)
+    if report is None:
+        published.mkdir()
+    else:
+        published.write_text(report)
+    assert owned_clients.clients(record, snapshot(proc), home, proc) is None
 
 
 @pytest.mark.feature("owned-resource-provenance")

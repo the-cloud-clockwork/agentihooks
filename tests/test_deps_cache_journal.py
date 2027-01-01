@@ -70,15 +70,12 @@ def test_exit_one_can_satisfy_an_absent_dependency(tmp_path: Path, monkeypatch: 
 def test_interleaved_unsatisfied_failures_keep_dependency_and_run_context(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts import skill_links
-
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
     manifest = tmp_path / "deps.json"
     manifest.write_text(json.dumps({"deps": [{"id": "probe", "kind": "system", "check": ["python3"]}]}))
     monkeypatch.setattr(deps_preflight, "manifest_paths", lambda: [manifest])
     monkeypatch.setattr(deps_preflight.tool_deps, "missing_here", lambda: [])
-    monkeypatch.setattr(skill_links, "dangling", lambda: [])
     barrier = threading.Barrier(2)
 
     def fail(argv: tuple[str, ...], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:

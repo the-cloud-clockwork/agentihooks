@@ -16,7 +16,7 @@ from nats.errors import TimeoutError as BusTimeout
 from nats.js import JetStreamContext
 from nats.js.errors import APIError, NotFoundError
 
-from . import nats_payload, nkey
+from . import nats_again, nats_payload, nkey
 from .bus import StateEntry
 from .nats_names import permits
 
@@ -286,6 +286,18 @@ def _followed(cluster: dict[str, Any]) -> bool:
     return 2 * sum(one.get("active", 0) < FOLLOWED_NS for one in others) >= len(others)
 
 
+async def info(nc: Any, asked: str, body: bytes = b"", timeout: float = TIMEOUT_S) -> dict[str, Any]:
+    """What a server answers to asked, a request for what a stream holds."""
+
+    async def once() -> dict[str, Any]:
+        found: dict[str, Any] = json.loads((await nc.request(asked, body, timeout=timeout)).data)
+        if "error" in found:
+            raise APIError.from_error(found["error"])
+        return found
+
+    return await nats_again.ask(nc, once)
+
+
 async def _led(js: JetStreamContext, stream: str, body: bytes = b"") -> dict[str, Any]:
     """What the stream's leader answers when it is asked about the stream.
 
@@ -294,12 +306,9 @@ async def _led(js: JetStreamContext, stream: str, body: bytes = b"") -> dict[str
     TIMEOUT_S long."""
     asked = f"{js._prefix}.STREAM.INFO.{stream}"  # pyright: ignore[reportPrivateUsage]
     for _ in range(int(TIMEOUT_S / ELECTION_S)):
-        reply = await js._nc.request(asked, body, timeout=TIMEOUT_S)  # pyright: ignore[reportPrivateUsage]
-        info: dict[str, Any] = json.loads(reply.data)
-        if "error" in info:
-            raise APIError.from_error(info["error"])
-        if _followed(info["cluster"]):
-            return info
+        found = await info(js._nc, asked, body)  # pyright: ignore[reportPrivateUsage]
+        if _followed(found["cluster"]):
+            return found
         await asyncio.sleep(ELECTION_S)
     raise BusTimeout
 

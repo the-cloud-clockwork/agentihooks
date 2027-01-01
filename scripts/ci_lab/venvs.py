@@ -4,6 +4,7 @@ environment. A test unit attempt and a static unit each run on their own writabl
 its entries."""
 
 import fcntl
+import hashlib
 import os
 import re
 import shutil
@@ -14,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from scripts.ci_lab.sandbox import CannotRun, PortAllocator, Sandbox
-from scripts.ci_lab.uv_cache import lent_for
+from scripts.ci_lab.uv_cache import cache_for, lent_for
 from scripts.ci_mutation.stats_cache import EXCLUDES, LOCKFILE
 
 __all__ = [
@@ -68,6 +69,10 @@ MISS = re.compile(
     r"(\S+) was not found in the cache|(\S+) needs to be downloaded from a registry|there is no version of ([^\s,]+)"
     r"|wasn't found in the cache for: `([^`]+)`"
 )
+
+
+BRAIN_LOCK = "scripts/packaging/brain.lock"
+BRAIN_CACHE = Path("/opt/ci-lab/brain-cache")
 
 
 @dataclass(frozen=True)
@@ -151,17 +156,39 @@ def _sync(tree: Path, venv: Path, root: Path, build: Build, digest: str) -> None
         "venv": [uv, "venv", "--clear", "--python", sys.executable, str(venv)],
         "pip install": [uv, "pip", "install", "--python", str(venv / "bin" / "python"), *constraints, *project],
     }
+    if (tree / BRAIN_LOCK).is_file():
+        cache = cache_for(BRAIN_CACHE, root / "brain")
+        steps["brain install"] = [
+            uv,
+            "pip",
+            "install",
+            "--python",
+            str(venv / "bin" / "python"),
+            "--offline",
+            "--cache-dir",
+            str(cache),
+            "--no-deps",
+            "--require-hashes",
+            "-r",
+            BRAIN_LOCK,
+        ]
     _install(steps, tree, root, build, digest)
 
 
+def environment_key(digest: str, tree: Path) -> str:
+    brain = tree / BRAIN_LOCK
+    return f"{digest}-{hashlib.sha256(brain.read_bytes()).hexdigest()}" if brain.is_file() else digest
+
+
 def venv_for(lockfile_digest: str, tree: Path, root: Path, build: Build, baked: Path = BAKED) -> tuple[Path, bool]:
-    """Return the baked venv when its marker holds the digest, else the digest's own venv under root, built once in
-    the sandbox build names, and whether this call built it."""
+    key = environment_key(lockfile_digest, tree)
+    if key != lockfile_digest and not _marked(BRAIN_CACHE, key.removeprefix(f"{lockfile_digest}-")):
+        raise CannotRun(f"the brain lock of {tree} is not held by this worker image")
     if _marked(baked, lockfile_digest):
         return baked, False
-    venv = root / lockfile_digest
+    venv = root / key
     root.mkdir(parents=True, exist_ok=True)
-    with (root / f"{lockfile_digest}.lock").open("w") as lock:
+    with (root / f"{key}.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         built = not _marked(venv, lockfile_digest)
         if built:

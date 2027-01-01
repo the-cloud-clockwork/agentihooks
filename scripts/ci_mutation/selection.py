@@ -186,6 +186,19 @@ def plain_copies(code: str) -> str:
     return module.with_changes(body=body).code
 
 
+def bootstrapped(code: str, bootstrap: str) -> str:
+    """Return code with bootstrap after its docstring and future imports, which have to stay first."""
+    index = 0
+    for statement in ast.parse(code).body:
+        future = isinstance(statement, ast.ImportFrom) and statement.module == "__future__"
+        words = isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant)
+        if not future and not (words and isinstance(statement.value.value, str)):
+            break
+        index = statement.end_lineno or index
+    lines = code.splitlines(keepends=True)
+    return "".join(lines[:index]) + bootstrap + "".join(lines[index:])
+
+
 def source_identity(code: str, filename: str) -> str:
     import libcst as cst
     import libcst.matchers as m
@@ -968,21 +981,7 @@ def run_selected(selection: Path, shard: tuple[int, int], mode: str = "", *stats
                 "    ",
             )
         )
-        statements = ast.parse(code).body
-        index = 0
-        for statement in statements:
-            if isinstance(statement, ast.ImportFrom) and statement.module == "__future__":
-                index = statement.end_lineno
-            elif (
-                isinstance(statement, ast.Expr)
-                and isinstance(statement.value, ast.Constant)
-                and isinstance(statement.value.value, str)
-            ):
-                index = statement.end_lineno
-            else:
-                break
-        source_lines = code.splitlines(keepends=True)
-        out.write("".join(source_lines[:index]) + bootstrap + "".join(source_lines[index:]))
+        out.write(bootstrapped(code, bootstrap))
         return names
 
     def collect_selected_stats(test_runner: Any) -> None:

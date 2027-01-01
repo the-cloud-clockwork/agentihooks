@@ -388,7 +388,7 @@ def test_a_newer_push_to_dev_ends_the_pending_mutation_units_before_it_and_is_gr
     _pushed(run, HEAD_B)
     actions = run.tick(1100)
     assert f"ended 3 pending mutation units of {before}: {HEAD_B} waits on dev" in actions
-    assert f"completed {before} neutral" in actions
+    assert f"completed {before} success" in actions
     assert run.lab.poster.moves(HEAD_A, "mutation")[-1] == ("completed", "neutral")
     run.tick(1200)
     assert run.grade(HEAD_B).lane == "dev"
@@ -460,7 +460,7 @@ def test_a_pass_cut_before_it_stores_the_ended_units_still_closes_the_dev_grade(
         with pytest.raises(ConnectionError, match=before):
             run.tick(1100)
     assert run.engine.queue.pending() == []
-    assert f"completed {before} neutral" in run.tick(1200)
+    assert f"completed {before} success" in run.tick(1200)
     run.tick(1300)
     assert run.grade(HEAD_B).lane == "dev"
 

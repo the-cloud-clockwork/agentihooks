@@ -288,7 +288,9 @@ gh workflow run proofs.yml --ref BRANCH -f proof=landing
 ```
 
 The jobs start in parallel. The final `landing` check requires successful type, dead-code, own-rule and admitted
-regression jobs. A green type child cannot stand in for a failed or unfinished landing proof. The separate
+regression jobs. A green type child cannot stand in for a failed or unfinished landing proof. On a run of `dev` itself
+the type job refuses, since the commit is already there, and the `landing` check does not need it: a task that changed
+this job closes on that run. Such a run never counts as the landing proof of a branch. The separate
 `type-gate` and `tests` choices keep their existing behavior.
 
 The landing gate observes missing landing proofs until 30 December 2026 at 21:00 UTC, recording them without adding a

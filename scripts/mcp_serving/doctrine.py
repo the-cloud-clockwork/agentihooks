@@ -137,7 +137,7 @@ def resolve(home: Home, id: str) -> Entry:
     rows = entries(home)
     for name in _spelled(wanted):
         for row in rows:
-            if name in (row.id, row.source, unquote(row.uri).removeprefix(ADDRESS)):
+            if name in (row.id, row.source, unquote(row.uri).removeprefix(ADDRESS), "docs/" + row.source):
                 return row
     if whole := _group(home, wanted):
         return whole

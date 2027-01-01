@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from scripts.profiles import render
+from tests.skill_copies import copied
 from tests.test_profile_render import world as world
 
 pytestmark = pytest.mark.unit
@@ -60,7 +61,8 @@ def test_a_command_with_no_skill_of_its_own_renders_the_home_once(command: Path)
     command.with_name("role-skill.md").write_text(COMMAND)
     home = render.render_codex("rb-role")
     assert home is not None
-    assert (home / "skills" / "role-skill").is_symlink() and not (home / "skills" / "bare").exists()
+    assert copied(home / "skills" / "role-skill") and not (home / "skills" / "bare").exists()
+    assert (home / "skills" / "role-skill" / "SKILL.md").read_text() != COMMAND
     assert render.render_codex("rb-role") is None
 
 
@@ -75,7 +77,7 @@ def test_every_other_link_error_still_stops_the_render(code: int, monkeypatch: p
 
 
 def _links_only(monkeypatch: pytest.MonkeyPatch) -> None:
-    def link(skills: Path, commands: Path) -> None:
+    def link(skills: Path, commands: Path, *_: object) -> None:
         for command in commands.iterdir():
             (skills / command.stem).mkdir()
             (skills / command.stem / "SKILL.md").hardlink_to(command)
@@ -84,7 +86,7 @@ def _links_only(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _copies_only(monkeypatch: pytest.MonkeyPatch) -> None:
-    def copy(skills: Path, commands: Path) -> None:
+    def copy(skills: Path, commands: Path, *_: object) -> None:
         for command in commands.iterdir():
             (skills / command.stem).mkdir(exist_ok=True)
             (skills / command.stem / "SKILL.md").write_bytes(command.read_bytes())

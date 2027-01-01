@@ -6,7 +6,7 @@ from hooks.common import log
 
 
 def brain_http_enabled() -> bool:
-    """True when BRAIN_URL is set in the environment.
+    """True when the brain connector names a brain address.
 
     When running inside a K8s pod (KUBERNETES_SERVICE_HOST set) and BRAIN_URL
     is empty, a critical warning is logged once per process — the file/SSH
@@ -14,11 +14,9 @@ def brain_http_enabled() -> bool:
     """
     import os
 
-    try:
-        from hooks.config import BRAIN_URL
-    except ImportError:
-        return False
-    enabled = bool(BRAIN_URL)
+    from hooks.connectors.host import connector_settings
+
+    enabled = bool(connector_settings()["BRAIN_URL"])
     if not enabled and os.getenv("KUBERNETES_SERVICE_HOST") and not _K8S_FALLBACK_WARNED["v"]:
         log(
             "brain_http_disabled_in_k8s",

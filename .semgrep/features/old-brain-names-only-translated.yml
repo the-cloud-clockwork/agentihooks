@@ -1,0 +1,23 @@
+rules:
+  - id: feature-old-brain-names-only-translated
+    languages: [python]
+    severity: ERROR
+    message: >-
+      hooks.config.BRAIN_* are old names kept for callers outside this repository, and each read logs a deprecation.
+      Ask hooks.connectors.host.connector_settings() for the value; hooks/config.py alone translates the old names.
+    patterns:
+      - pattern-either:
+          - pattern: from hooks.config import $NAME
+          - pattern: from hooks.config import $NAME as $ALIAS
+          - pattern: hooks.config.$NAME
+          - pattern: getattr(hooks.config, "$NAME", ...)
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: ^BRAIN_
+    paths:
+      include:
+        - /hooks/**
+        - /scripts/**
+        - old-brain-names-only-translated.test.py
+      exclude:
+        - /hooks/config.py

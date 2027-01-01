@@ -77,7 +77,7 @@ def steps(rig, item):
 
 
 @pytest.mark.feature("inbox-wake-timer-ladder")
-def test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without_tick(rig):
+def test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without_tick(rig: SimpleNamespace) -> None:
     item, _ = send(rig)
     advance(rig, 1000)
     assert steps(rig, item) == ["woken"]
@@ -332,7 +332,7 @@ def test_production_reactors_drive_wakes_through_hub_delivery(rig):
 
 
 @pytest.mark.feature("events-outage-hold-hub-agents")
-def test_outage_time_is_excluded_before_timer_retry(rig):
+def test_outage_time_is_excluded_before_timer_retry(rig: SimpleNamespace) -> None:
     from scripts.swarm import outage
 
     item, _ = send(rig)
@@ -376,7 +376,7 @@ def test_the_hub_wake_reads_the_outage_the_tick_shared_from_another_home(
 
 
 @pytest.mark.feature("inbox-wake-seat-binding")
-def test_unoccupied_seat_waits_for_binding_before_wake_and_escalation(rig):
+def test_unoccupied_seat_waits_for_binding_before_wake_and_escalation(rig: SimpleNamespace) -> None:
     item, _ = send(rig, "eng-1@sw")
     advance(rig, 1000)
     advance(rig, 1000 + W)
@@ -748,7 +748,7 @@ def test_partial_outage_keeps_the_remaining_window_instead_of_restarting_it(rig)
 
 
 @pytest.mark.feature("inbox-wake-seat-binding")
-def test_seat_binding_mid_window_uses_the_binding_clock(rig):
+def test_seat_binding_mid_window_uses_the_binding_clock(rig: SimpleNamespace) -> None:
     item, _ = send(rig, "eng-1@sw")
     advance(rig, 1000)
     rig.inbox.seats.occupy("eng-1@sw", "worker", at=1000 + W // 2)
@@ -805,12 +805,13 @@ def test_non_inbox_deadlines_and_wrong_arrival_entities_are_ignored(rig):
 @pytest.mark.feature("inbox-wake-item-dispatch")
 @pytest.mark.parametrize("pending", [False, True])
 def test_idle_hub_never_sweeps_the_wake_ladder(
-    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, pending: bool
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, pending: bool, request: pytest.FixtureRequest
 ) -> None:
-    from unittest.mock import Mock
+    from unittest.mock import Mock, call
 
     from scripts.hub.registry import Registry
     from scripts.hub.runner import HubRunner
+    from scripts.hub.timers import INDEX
     from scripts.inbox import waker
 
     if pending:
@@ -823,16 +824,35 @@ def test_idle_hub_never_sweeps_the_wake_ladder(
         scans.append(scan)
     targeted = Mock(wraps=wake.wake_item)
     monkeypatch.setattr(wake, "wake_item", targeted)
+    callbacks = Mock(wraps=rig.reactor.handle)
+    monkeypatch.setattr(rig.reactor, "handle", callbacks)
+    timer_store = Mock(wraps=rig.timers._state)
+    monkeypatch.setattr(rig.timers, "_state", timer_store)
     hub = HubRunner(
         rig.bus,
         Registry([rig.reactor.reactor(), rig.reactor.expiry_reactor(), rig.timers.reactor()]),
         "idle-proof",
         clock=lambda: rig.clock.now,
     )
+    hub.run_once(timeout_ms=0)
+    callbacks.reset_mock()
+    timer_store.reset_mock()
     for _ in range(6):
         hub.run_once(timeout_ms=0)
     assert not any(scan.called for scan in scans)
     targeted.assert_not_called()
+    callbacks.assert_not_called()
+    assert timer_store.mock_calls == [call.get(INDEX)] * 6
+    request.node.user_properties.extend(
+        [
+            ("pending_items", int(pending)),
+            ("idle_rounds", 6),
+            ("inbox_callbacks", callbacks.call_count),
+            ("item_wakes", targeted.call_count),
+            ("timer_store_reads", timer_store.get.call_count),
+            ("timer_store_other_calls", len(timer_store.mock_calls) - timer_store.get.call_count),
+        ]
+    )
 
 
 @pytest.mark.feature("inbox-wake-item-dispatch")
@@ -860,3 +880,23 @@ def test_a_due_callback_advances_only_its_item_and_rearms_one_deadline(
     assert next_request.type == "deadline.scheduled"
     assert next_request.data["key"] == first.id
     assert next_request.data["deadline_ms"] == 1000 + 2 * W
+
+
+@pytest.mark.feature("inbox-wake")
+def test_inbox_wakes_follow_the_timer_hub_delivery_contract(rig: SimpleNamespace) -> None:
+    test_production_reactors_drive_wakes_through_hub_delivery(rig)
+
+
+@pytest.mark.feature("inbox-escalation")
+def test_inbox_escalation_follows_the_timer_ladder_contract(rig: SimpleNamespace) -> None:
+    test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without_tick(rig)
+
+
+@pytest.mark.feature("inbox-outage-hold")
+def test_inbox_outage_hold_follows_the_timer_window_contract(rig: SimpleNamespace) -> None:
+    test_outage_time_is_excluded_before_timer_retry(rig)
+
+
+@pytest.mark.feature("inbox-seats")
+def test_inbox_seat_successors_follow_the_timer_binding_contract(rig: SimpleNamespace) -> None:
+    test_seat_binding_mid_window_uses_the_binding_clock(rig)

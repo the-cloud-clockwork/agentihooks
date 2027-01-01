@@ -1,0 +1,15 @@
+{
+  "id": "landed-piece-order-and-stall",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landed-piece-order-and-stall",
+  "behaviour": "Claim order, the critical chain guard and the stall watch treat a landed piece awaiting only its fresh check as finished for ordinary work, while waiters proving running services keep waiting until the piece is done.",
+  "seam": "scripts.swarm.claim_order._unblocks, scripts.swarm.dispatcher._merged, scripts.swarm.stall_watch._waiting",
+  "tests": [
+    "tests/swarm/test_claim_order.py::test_a_small_task_unblocks_a_dependent_whose_other_dependency_landed",
+    "tests/swarm/test_dispatcher.py::test_a_landed_predecessors_successor_on_the_critical_chain_is_guarded",
+    "tests/swarm/test_stall_watch.py::test_an_open_dependency_holds_every_stall_rule_until_it_is_on_dev",
+    "tests/swarm/test_stall_watch.py::test_a_services_waiter_holds_every_stall_rule_until_its_landed_piece_is_done",
+    "tests/swarm/test_landed_piece_order_check.py::test_the_registered_check_exercises_all_three_dependency_decisions",
+    "tests/swarm/test_landed_piece_order_check.py::test_the_check_refuses_a_consumer_that_judges_every_dependency_alike"
+  ]
+}

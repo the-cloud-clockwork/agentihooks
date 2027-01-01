@@ -158,8 +158,11 @@ different change, repeat it with `--not-duplicate "<why it differs>"`, or give
 the phase a `not_duplicate` reason in `plan phases`.
 
 The tick claims a task once every task in `--depends-on` is done, or is claimed
-or in review with a recorded branch. That stacked claim starts its worktree from
-the dependency's branch, builds what it can, pushes and parks with `swarm park`;
+or in review with a pushed branch in a repository the task itself works in; a
+task of another repository waits until the dependency has landed. Name that
+repository with `--repositories`, or as the first word of its territory. The
+stacked claim starts its worktree from the dependency's branch, builds what it
+can, pushes and parks with `swarm park`;
 once every dependency is done the tick hands it to the next engineer, who starts
 from the parked branch, runs `swarm restack` and finishes it. Territory only
 orders claims: tasks clear of running work go first. Add the tasks a task waits

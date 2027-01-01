@@ -45,7 +45,8 @@ blocks in total, the first prompt's and one per compaction (§10).
 `Notification` has no codex hook event. Codex instead has a fixed `notify`
 program invoked with `agent-turn-complete` JSON as `argv[1]` and stdin closed;
 `hooks/targets/notify_shim.py` bridges it into the ordinary `Notification`
-handler.
+handler. Each install writes the Python in use into that entry when it is missing or
+ours; an entry of the operator stays, also one that wraps ours.
 
 ### §2.2 Registration
 
@@ -206,11 +207,11 @@ added JSON quoted keys.
 
 | row | Bundle kind | Codex behaviour |
 |---|---|---|
-| 14 | `skills` | global: symlinked into `~/.agents/skills` (open agent-skills standard dir, not under `.codex`). Repo scope is `<repo>/.agents/skills`, which the project bridge points at `.claude/skills` |
+| 14 | `skills` | global: copied into `~/.agents/skills` (open agent-skills standard dir, not under `.codex`). Repo scope is `<repo>/.agents/skills`, which the project bridge points at `.claude/skills` |
 | 15 | `commands` | global: not installed; codex-cli 0.160.0 no longer reads `~/.codex/prompts` (live probe: `Unrecognized command '/prompts:<name>'`), and prompts an earlier install wrote are removed. Profile homes: hardlinked as skills, copied across disks (below) |
 | 16 | `agents` | global: written as Codex custom agents `~/.codex/agents/<name>.toml` (`name`, `description`, body as `developer_instructions`), tracked by `~/.codex/agents/.agentihooks-manifest.json`; an operator's own file of the same name wins. A rendered profile home writes them under `agents/` the same way |
 | 17 | `rules` (global) | no auto-loaded rules dir; compiled into `AGENTS.md` |
-| 17a | hand-placed `~/.claude` entries | Claude Code loads every file in `~/.claude/rules`, `skills`, `commands` and `agents`, including ones no layer ships. Entries not in the managed-link ledger, under names no layer ships, reach codex too: rules compiled into `AGENTS.md` labelled `local`, skills symlinked into `~/.agents/skills`, commands copied as skills (manifest `.agentihooks-codex-local-commands.json`), agents written as custom agents |
+| 17a | hand-placed `~/.claude` entries | Claude Code loads every file in `~/.claude/rules`, `skills`, `commands` and `agents`, including ones no layer ships. Entries not in the managed-link ledger, under names no layer ships, reach codex too: rules compiled into `AGENTS.md` labelled `local`, skills copied into `~/.agents/skills`, commands copied as skills (manifest `.agentihooks-codex-local-commands.json`), agents written as custom agents |
 | 18 | `rules` (repo) | no loader at all; agentihooks adds none, so a repo states what Codex must read in its `AGENTS.md` |
 
 ## §4 Target abstraction
@@ -246,13 +247,13 @@ between targets.
 `agentihooks select-profile NAME --agent codex` renders
 `~/.agentihooks/profiles/NAME/codex/` and sets `CODEX_HOME` to it. The rendered
 Claude profile is the source; the Codex home is links into it and back to the
-operator home:
+operator home, and copies of its skills:
 
 | Entry | Points at |
 |---|---|
 | `AGENTS.md` | `../claude/CLAUDE.md` (persona and rules) |
-| `skills/<name>` | `../claude/skills/<name>` |
-| `skills/<replacement>` | the Codex replacement of a Claude plugin the chain enables: the installed plugin's own skills, a skill fetched into `~/.agentihooks/codex-skills/`, or a chain layer's `.codex/skills/<name>`. A Claude skill of the same name wins over a plugin or fetched skill; a chain layer skill wins over both |
+| `skills/<name>` | a copy of `../claude/skills/<name>` |
+| `skills/<replacement>` | a copy of the Codex replacement of a Claude plugin the chain enables: the installed plugin's own skills, a skill fetched into `~/.agentihooks/codex-skills/`, or a chain layer's `.codex/skills/<name>`. A Claude skill of the same name wins over a plugin or fetched skill; a chain layer skill wins over both |
 | `skills/<command>/SKILL.md` | hardlink to each Claude command with frontmatter, or a copy where the two lie on different disks, invoked as `$<command>`; a skill of the same name wins |
 | `agents/<name>.toml` | generated: each `../claude/agents/<name>.md` with a description, as a Codex custom agent (`name`, `description`, and its body as `developer_instructions`); an agent with no string description, or a link whose source is gone, is left out. The Claude model and tool list stay out: a custom agent file cannot narrow the session's sandbox, so a read only agent such as the scouter stays read only by its instructions alone |
 | `auth.json`, `sessions`, `history.jsonl`, `session_index.jsonl`, `hooks.json` | the operator `~/.codex` |

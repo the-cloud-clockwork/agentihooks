@@ -1,0 +1,10 @@
+{
+  "reviewed_by": ["standards-reader"],
+  "stored": [
+    {
+      "path": "stored.tasks[].added_at",
+      "order": "Issue 18067, task t-landing-match-keeps-repository: a commit counts for a task only when it is younger than the task, so the ledger stores the time a task is added.",
+      "matches": 8
+    }
+  ]
+}

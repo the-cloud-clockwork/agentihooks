@@ -1,0 +1,11 @@
+{
+  "id": "hive-report-launch-boundaries",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-report-same-instant",
+  "behaviour": "A hive report observed in the launch millisecond is fresh, while a pod started in that millisecond does not prove a restart.",
+  "seam": "Hive report liveness through worker retirement and claim retention",
+  "tests": [
+    "tests/hive/test_reports.py::test_a_hive_snapshot_from_before_launch_cannot_retire_the_new_worker",
+    "tests/hive/test_reports.py::test_a_paneless_hive_worker_whose_process_or_pod_is_gone_is_retired_and_its_seat_freed"
+  ]
+}

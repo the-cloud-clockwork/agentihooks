@@ -104,6 +104,8 @@ spec:
               value: records
             - name: AGENTIHOOKS_BUS
               value: nats
+            - name: AGENTIHOOKS_BUS_BIND
+              value: "1"
             - name: AGENTIHOOKS_BUS_URL
               valueFrom:
                 secretKeyRef:

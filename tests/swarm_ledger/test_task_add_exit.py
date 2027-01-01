@@ -22,7 +22,7 @@ def serve(monkeypatch, doc, reply=None):
         sent.extend(ops)
         if reply is not None:
             return reply
-        ctx: Any = SimpleNamespace(refused=[], record=lambda *a, **k: None)
+        ctx: Any = SimpleNamespace(refused=[], at=1, record=lambda *a, **k: None)
         accepted = ledger_tasks.apply(doc, dict(ops[0]), ctx)
         ids = [ops[0]["id"]]
         return {

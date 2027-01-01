@@ -41,6 +41,7 @@ COPIED = (
     ".agentihooks/conditions",
     "deploy/helm/agentihooks-swarm/ci",
     "deploy/helm/agentihooks-swarm/templates",
+    "deploy/helm/agentihooks-swarm/values.yaml",
     "deploy/worker",
 )
 
@@ -302,6 +303,10 @@ def prepare_workspace(root: Path, work: Path, paths: list[str], tests: list[str]
                 copy_function=link_or_copy,
                 symlinks=True,
             )
+        elif source.is_file():
+            target = work / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(source, target)
     root_files = sorted(
         path.name
         for path in root.iterdir()
@@ -331,7 +336,7 @@ def prepare_workspace(root: Path, work: Path, paths: list[str], tests: list[str]
         ],
         "only_mutate": paths,
         "also_copy": [
-            *(f"{name}/" for name in COPIED),
+            *(name if (root / name).is_file() else f"{name}/" for name in COPIED),
             *root_files,
             *git_files,
             *(f"{name}/" for name in sorted({Path(path).parts[0] for path in extra_files})),

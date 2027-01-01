@@ -98,10 +98,10 @@ def ci_medians(folder: Path, version: str, source: str | None, collected: list[s
     measured = median_durations(ci_samples(folder, version))
     if not source:
         return measured
-    current = set().union(*ci_samples(folder, version, source))
+    current = ci_samples(folder, version, source)
     if not current:
         raise SystemExit(f"run {source} kept no durations for Python {version}")
-    kept = current.union(collected)
+    kept = set(collected).union(*current)
     return {nodeid: seconds for nodeid, seconds in measured.items() if nodeid in kept}
 
 

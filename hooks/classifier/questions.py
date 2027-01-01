@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 from hooks.classifier.errors import ClassifierInputError
 
@@ -56,7 +57,7 @@ def _check_one(name: str, question: object) -> None:
         raise ClassifierInputError(f"score {name!r} needs 1 to {MAX_LEVELS} levels")
 
 
-def validate(questions: dict) -> None:
+def validate(questions: dict[str, Any]) -> None:
     if not 1 <= len(questions) <= MAX_QUESTIONS:
         raise ClassifierInputError(f"ask 1 to {MAX_QUESTIONS} questions, got {len(questions)}")
     for name, question in questions.items():

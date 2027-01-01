@@ -146,6 +146,7 @@ def github(path: str, changed: str, runtime: str) -> Any:
         },
         f"contents/{WORKFLOW}?ref={LANDED}%5E": _written("on: push\njobs: {check: {steps: []}}\n"),
         f"contents/{WORKFLOW}?ref={LANDED}": _written(sources(runtime)[WORKFLOW]),
+        "contents/tests/": {"type": "file"},
         "actions/workflows/check.yml/runs?": {"workflow_runs": []},
         "actions/workflows/dev-push.yml/runs?": {"workflow_runs": []},
         "actions/workflows/proofs.yml/runs?": {"workflow_runs": [RUN]},

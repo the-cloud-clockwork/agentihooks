@@ -12,6 +12,8 @@ from typing import Any
 
 import pytest
 
+from tests.skill_copies import copied
+
 SHARED = {"projects", "sessions", "todos", "plugins", "keybindings.json"}
 
 
@@ -113,7 +115,7 @@ def test_claude_render_tree(world, capsys):
     package_skills = {p.name for p in (install.PACKAGE_FEATURES_DIR / "skills").iterdir() if p.is_dir()}
     skills = {p.name for p in (out / "skills").iterdir()}
     assert skills == package_skills | {"role-skill", "bundle-skill"}
-    assert all((out / "skills" / name).is_symlink() for name in skills)
+    assert all(copied(out / "skills" / name) for name in skills)
     assert not (out / "rules").exists()
     persona = (out / "CLAUDE.md").read_text()
     for marker in ("BUNDLE DIRECTIVE MARKER", "BASE PERSONA MARKER", "ROLE PERSONA MARKER"):
@@ -694,8 +696,8 @@ def test_playwright_is_replaced_on_codex_only_where_the_swarm_browser_mounts(wor
     assert plugins.claude_only(f"pw-{role}") is not browser
 
 
-def _codex_skills(out: Path) -> dict[str, str]:
-    return {p.name: os.readlink(p) for p in (out / "skills").iterdir() if p.is_symlink()}
+def _codex_skills(out: Path) -> dict[str, Path]:
+    return {p.name: p for p in (out / "skills").iterdir()}
 
 
 def test_codex_render_of_frontend_links_each_plugin_replacement(world, tmp_path):
@@ -707,10 +709,10 @@ def test_codex_render_of_frontend_links_each_plugin_replacement(world, tmp_path)
     out = render.render_codex("frontend")
 
     linked = _codex_skills(out)
-    assert linked["frontend-design"] == str(front / ".codex" / "skills" / "frontend-design")
-    assert linked["impeccable"] == str(impeccable)
-    assert linked["tdd"] == str(plugin / "skills" / "engineering" / "tdd")
-    assert linked["bundle-skill"] == str(out.parent / "claude" / "skills" / "bundle-skill")
+    assert copied(linked["frontend-design"], front / ".codex" / "skills" / "frontend-design")
+    assert copied(linked["impeccable"], impeccable)
+    assert copied(linked["tdd"], plugin / "skills" / "engineering" / "tdd")
+    assert copied(linked["bundle-skill"], out.parent / "claude" / "skills" / "bundle-skill")
     assert "unlisted" not in linked and "gone" not in linked
 
 
@@ -730,7 +732,7 @@ def test_codex_render_of_each_role_carries_its_replacements(world, tmp_path, rol
         assert "tdd" not in linked
         assert "playwright-cmd" in tomllib.loads((out / "config.toml").read_text())["mcp_servers"]
     else:
-        assert linked["tdd"] == str(plugin / "skills" / "engineering" / "tdd")
+        assert copied(linked["tdd"], plugin / "skills" / "engineering" / "tdd")
     assert "impeccable" not in linked
 
 
@@ -743,7 +745,7 @@ def test_a_profile_skill_keeps_its_name_over_the_fetched_codex_skill(world):
 
     out = render.render_codex("frontend")
 
-    assert _codex_skills(out)["impeccable"] == str(out.parent / "claude" / "skills" / "impeccable")
+    assert copied(_codex_skills(out)["impeccable"], out.parent / "claude" / "skills" / "impeccable")
 
 
 def test_a_bundle_codex_skill_replaces_a_plugin_for_the_gate(world):
@@ -826,15 +828,14 @@ def test_codex_render_inside_a_profile_home_links_the_operator_plugin_skills(wor
 
     out = render.render_codex("engineer")
 
-    assert _codex_skills(out)["tdd"] == str(plugin / "skills" / "engineering" / "tdd")
+    assert copied(_codex_skills(out)["tdd"], plugin / "skills" / "engineering" / "tdd")
 
 
 def test_codex_render_links_the_bundle_codex_skills(world):
     from scripts.profiles import render
 
     skill = _write(world["bundle"] / ".codex" / "skills" / "bundle-codex" / "SKILL.md", "---\nname: b\n---\n")
-
-    assert _codex_skills(render.render_codex("rb-role"))["bundle-codex"] == str(skill.parent)
+    assert copied(_codex_skills(render.render_codex("rb-role"))["bundle-codex"], skill.parent)
 
 
 def test_codex_render_redoes_the_home_when_a_replacement_arrives(world):
@@ -849,8 +850,7 @@ def test_codex_render_redoes_the_home_when_a_replacement_arrives(world):
     out = render.render_codex("frontend")
 
     assert out is not None and "impeccable" in _codex_skills(out)
-    impeccable = world["home"] / ".agentihooks" / "codex-skills" / "impeccable"
-    assert json.loads((out / render.STAMP).read_text())["skills"]["impeccable"] == str(impeccable)
+    assert json.loads((out / render.STAMP).read_text())["skills"]["impeccable"][0].endswith("codex-skills/impeccable")
 
 
 def test_the_package_prefix_names_the_same_role(world, tmp_path, monkeypatch):
@@ -1171,9 +1171,9 @@ def test_codex_render_links_into_the_claude_profile(world):
     assert out == (render.rendered_root() / "rb-role" / "codex").resolve()
     assert os.readlink(out / "AGENTS.md") == str(claude / "CLAUDE.md")
     assert render.binding.inspect(out, "rb-role", "codex")["profile"] == "rb-role"
-    linked = {p.name: os.readlink(p) for p in (out / "skills").iterdir() if p.is_symlink()}
-    assert linked == {p.name: str(p) for p in (claude / "skills").iterdir()}
-    assert {"bundle-skill", "role-skill"} <= set(linked)
+    held, source = _codex_skills(out), claude / "skills"
+    assert held.keys() == {p.name for p in source.iterdir()} >= {"bundle-skill", "role-skill"}
+    assert all(copied(folder, source / name) for name, folder in held.items())
     assert sorted(p.name for p in out.iterdir() if not p.is_symlink()) == sorted(
         [".profile-binding.json", render.STAMP, "agents", "config.toml", "skills"]
     )
@@ -1482,7 +1482,7 @@ def test_codex_render_lets_a_skill_keep_its_name_over_a_command(world):
 
     out = render.render_codex("rb-role")
 
-    assert (out / "skills" / "role-skill").is_symlink()
+    assert copied(out / "skills" / "role-skill")
 
 
 def test_codex_render_drops_the_skill_of_a_removed_command(world):
@@ -2196,7 +2196,7 @@ def test_init_rerenders_every_existing_profile_home(world, monkeypatch, capsys):
     install.cmd_init_unified(Namespace(profile="rb-role"))
 
     assert not (home / "skills" / "new-skill").exists()
-    assert (render.profile_dir("rb-role") / "claude" / "skills" / "new-skill").is_symlink()
+    assert copied(render.profile_dir("rb-role") / "claude" / "skills" / "new-skill")
     lines = capsys.readouterr().out.splitlines()
     assert f"{install._DIM}[--] Profile home gone kept as it was: Profile 'gone' not found{install._RESET}" in lines
     assert f"{install._GREEN}[OK]{install._RESET} Re-rendered the rb-role profile home" in lines
@@ -2429,7 +2429,7 @@ def test_render_layers_each_declared_overlay_like_a_profile(world, brain_overlay
     persona = (out / "CLAUDE.md").read_text()
     assert persona.count("BRAIN USAGE MARKER") == 1 and "BRAIN RULE MARKER" in persona
     assert "**rb-brain**" in persona and f"You are **{name}**" in persona
-    assert (out / "skills" / "brain-skill").is_symlink()
+    assert copied(out / "skills" / "brain-skill")
     assert json.loads((out / "settings.json").read_text())["env"]["BRAIN_FLAG"] == "1"
     assert "rb-brain-srv" in json.loads((out / ".claude.json").read_text())["mcpServers"]
     chain = json.loads((out / render.STAMP).read_text())["chain"]

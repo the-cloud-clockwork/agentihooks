@@ -36,7 +36,7 @@ def _target(message: Any) -> str:
     tool = str(getattr(message, "name", ""))
     given = cast("dict[str, object]", getattr(message, "arguments", None) or {})
     document = str(given.get("id") or "")
-    if tool == DOCTRINE_TOOL and DOCUMENT.fullmatch(document):
+    if tool == DOCTRINE_TOOL and (DOCUMENT.fullmatch(document) or ADDRESS.fullmatch(document)):
         return f"{tool}:{document.replace(' ', '_')}"
     return tool
 

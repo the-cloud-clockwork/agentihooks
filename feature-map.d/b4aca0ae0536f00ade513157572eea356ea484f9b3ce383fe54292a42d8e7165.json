@@ -1,0 +1,23 @@
+{
+  "id": "start-asks-gateway-alone",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-start-never-waits-for-command-line",
+  "behaviour": "The two questions of a start, profile-pick and model-pick, ask the decision gateway alone with one limit of two seconds for all models, and no command line. Without an answer the start takes the lane's default profile and the band floor at once; the decision record names the rule and its reason, and classifier stats counts such starts per question. A start question out of time leaves the gateway up for every other purpose and a ten second mark only start questions read, so one start waits two seconds at most. Every other purpose keeps its time limits, its down mark and its command line fallback.",
+  "seam": "hooks.classifier.decide and hooks.classifier.runner.run through scripts.swarm.profile_choice.classify and scripts.swarm.model_pick.pick, hooks.classifier.decision_log.stats, and the fresh session check start-asks-gateway-alone",
+  "tests": [
+    "tests/classifier/test_launch_questions.py::test_a_gateway_that_hangs_delays_a_start_by_one_limit_and_starts_no_command_line",
+    "tests/classifier/test_launch_questions.py::test_a_gateway_that_refuses_gives_the_start_its_rule_at_once_and_starts_no_command_line",
+    "tests/classifier/test_launch_questions.py::test_an_unset_gateway_is_named_as_the_reason",
+    "tests/classifier/test_launch_questions.py::test_an_answered_start_uses_the_gateway_and_names_no_rule",
+    "tests/classifier/test_launch_questions.py::test_the_limit_holds_for_all_models_together",
+    "tests/classifier/test_launch_questions.py::test_a_start_question_out_of_time_leaves_the_gateway_up_for_every_other_purpose",
+    "tests/classifier/test_launch_questions.py::test_another_purpose_asks_the_gateway_after_a_start_question_ran_out_of_time",
+    "tests/classifier/test_launch_questions.py::test_a_start_question_asks_again_once_its_own_mark_is_over",
+    "tests/classifier/test_launch_questions.py::test_another_purpose_keeps_its_down_mark_and_its_command_line",
+    "tests/classifier/test_launch_questions.py::test_stats_prints_how_many_starts_used_the_rule_and_why",
+    "tests/classifier/test_start_gateway_alone_check.py::test_the_registered_check_holds",
+    "tests/classifier/test_start_gateway_alone_check.py::test_the_check_refuses_a_start_question_that_falls_to_a_command_line",
+    "tests/classifier/test_start_gateway_alone_check.py::test_the_check_refuses_two_waits_in_one_start",
+    "tests/classifier/test_start_gateway_alone_check.py::test_the_check_refuses_a_late_start_question_that_marks_the_gateway_down"
+  ]
+}

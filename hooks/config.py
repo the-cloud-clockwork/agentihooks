@@ -371,9 +371,25 @@ SERENA_EDIT_GUARD_ENABLED = os.getenv("AGENTIHOOKS_SERENA", "true") != "false"
 _BRAIN_COMPAT_WARNED = False
 
 
-def __getattr__(name: str) -> Any:
+def _tell_old_brain_names() -> None:
     global _BRAIN_COMPAT_WARNED
 
+    if not _BRAIN_COMPAT_WARNED:
+        from hooks.common import log
+
+        _BRAIN_COMPAT_WARNED = True
+        log("BRAIN settings compatibility is deprecated; use the connector settings reader")
+
+
+def set_by_old_names() -> dict[str, Any]:
+    """The brain settings a caller set on this module under their old names."""
+    found = {name: value for name, value in globals().items() if name.startswith("BRAIN_")}
+    if found:
+        _tell_old_brain_names()
+    return found
+
+
+def __getattr__(name: str) -> Any:
     if name != "reload_brain_env" and not name.startswith("BRAIN_"):
         raise AttributeError(name)
     from hooks.connectors import host
@@ -383,11 +399,7 @@ def __getattr__(name: str) -> Any:
     values = host.connector_settings("agentibrain")
     if name not in values:
         raise AttributeError(name)
-    if not _BRAIN_COMPAT_WARNED:
-        from hooks.common import log
-
-        _BRAIN_COMPAT_WARNED = True
-        log("BRAIN settings compatibility is deprecated; use the connector settings reader")
+    _tell_old_brain_names()
     return values[name]
 
 

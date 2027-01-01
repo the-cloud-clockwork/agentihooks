@@ -72,9 +72,8 @@ def test_answer_missing_from_response_moves_on(monkeypatch):
     body = payload()
     del body["answers"]["trivial"]
     backend, _ = _backend(monkeypatch, ok(body))
-    with pytest.raises(BackendFailure, match="trivial") as err:
+    with pytest.raises(BackendFailure, match="trivial"):
         backend.decide(DecisionRequest("s", QUESTIONS))
-    assert err.value.skip_api is False
 
 
 def test_non_json_response_moves_on(monkeypatch):
@@ -88,26 +87,23 @@ def test_non_json_response_moves_on(monkeypatch):
 @pytest.mark.parametrize("code", [429, 500, 502, 503, 404])
 def test_retryable_status_moves_on(monkeypatch, code):
     backend, _ = _backend(monkeypatch, http_error(code))
-    with pytest.raises(BackendFailure, match=str(code)) as err:
+    with pytest.raises(BackendFailure, match=str(code)):
         backend.decide(DecisionRequest("s", QUESTIONS))
-    assert err.value.skip_api is False
 
 
 @pytest.mark.parametrize("code", [401, 403])
-def test_auth_failure_skips_every_api_model(monkeypatch, code):
+def test_a_refused_key_moves_on_without_naming_the_key(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
     backend, _ = _backend(monkeypatch, http_error(code, f"Invalid key {KEY}"))
-    with pytest.raises(BackendFailure) as err:
+    with pytest.raises(BackendFailure, match=f"HTTP {code}, key refused") as err:
         backend.decide(DecisionRequest("s", QUESTIONS))
-    assert err.value.skip_api is True
     assert KEY not in str(err.value)
 
 
 @pytest.mark.parametrize("message", ["context length exceeded", "too many input tokens", "Max Tokens reached"])
 def test_400_naming_context_or_tokens_moves_on(monkeypatch, message):
     backend, _ = _backend(monkeypatch, http_error(400, message))
-    with pytest.raises(BackendFailure) as err:
+    with pytest.raises(BackendFailure):
         backend.decide(DecisionRequest("s", QUESTIONS))
-    assert err.value.skip_api is False
 
 
 def test_other_400_is_a_caller_bug_with_the_key_redacted(monkeypatch):
@@ -129,9 +125,8 @@ def test_400_with_unreadable_body_is_a_caller_bug(monkeypatch):
 )
 def test_transport_errors_move_on(monkeypatch, error):
     backend, _ = _backend(monkeypatch, error)
-    with pytest.raises(BackendFailure) as err:
+    with pytest.raises(BackendFailure):
         backend.decide(DecisionRequest("s", QUESTIONS))
-    assert err.value.skip_api is False
 
 
 def test_estimated_tokens_is_four_characters_per_token():

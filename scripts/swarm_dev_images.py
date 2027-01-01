@@ -53,8 +53,12 @@ LAB_INPUTS = (
     ".github/test-requirements.lock",
     ".github/test-excludes.txt",
     ".github/scripts/base-only-deps.sh",
+    ".github/ci-tools/browser-crypto.lock",
+    ".github/ci-tools/lint-tools.lock",
+    ".github/ci-tools/parser.lock",
     "pyproject.toml",
     "scripts/ci_lab/**",
+    "scripts/packaging/brain.lock",
     "scripts/ci_lab_smoke.py",
     "scripts/cli_delegates.py",
 )

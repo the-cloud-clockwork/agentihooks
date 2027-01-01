@@ -1,0 +1,13 @@
+version: 1
+documents:
+  role.planner:
+    path: role-sections.md
+    title: Planner reference
+    roles: [planner]
+sections:
+  role.planner.1:
+    document: role.planner
+    title: Deliveries above the cap
+    level: request
+    roles: [planner]
+    digest: Before slicing related work above the file cap or for a merge queue, read who admits it and when the head is read again.

@@ -1,0 +1,10 @@
+{
+  "id": "lab-installs-ci-tool-packages-offline",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-only-reds-explained",
+  "behaviour": "A CI lab unit has no network, so the lab's worker image holds every package the dashboard checker of the lint job installs, at the versions the CI tool locks pin, and pip in the image reads them there. A unit that installs them passes as it does in GitHub. A new version of one of these locks builds the image again.",
+  "seam": "the worker image's Dockerfile, its pip settings and its build inputs against the install line of the lint job, and the image's offline smoke, which installs the packages with no network",
+  "tests": [
+    "tests/test_ci_lab_image.py::test_the_image_carries_every_package_the_dashboard_checker_installs"
+  ]
+}

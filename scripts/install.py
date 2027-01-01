@@ -31,7 +31,7 @@ from scripts.cli_delegates import add_read_commands, delegated_cli
 from scripts.cli_help import USAGE as _USAGE_TEXT
 from scripts.cli_parser import ArgumentParser
 from scripts.codex_authority import install_snapshot as _snapshot_codex_authority
-from scripts.profiles import binding, bundles, native
+from scripts.profiles import binding, bundles, native, skills_cache
 from scripts.routing import envs as _routing_envs
 from scripts.targets import DEFAULT_TARGET, SUPPORTED_TARGETS, get_adapter, resolve_target
 from scripts.targets._common import LEGACY_MCP_SERVER_NAMES, MCP_SERVER_NAME
@@ -1158,7 +1158,7 @@ def _sweep_symlinks_into(target_root: Path) -> None:
             link.unlink()
             swept.append(link)
             _cprint(f"  [RM] Removed orphan symlink: {subdir}/{link.name}")
-    _state_forget_links(swept)
+    _state_forget_links([*swept, *skills_cache.release_source(target_root)])
 
 
 def _link_profile_unlink(
@@ -1409,8 +1409,8 @@ def _clean_claude_home() -> int:
     managed-link ledger decides link-by-link; the directories themselves are
     never removed.
     """
-    removed = 0
     claude_dir = CLAUDE_HOME
+    removed = len(skills_cache.release(folder=claude_dir / skills_cache.KIND))
     for subdir in ("rules", "skills", "agents", "commands"):
         target = claude_dir / subdir
         if target.is_symlink():
@@ -1496,9 +1496,9 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
 
     _kept_state: dict = {}
     if getattr(args, "force", False):
-        _kept_state = _load_state()
+        _kept_state = {**_load_state(), **skills_cache.carried(CLAUDE_HOME)}
         _clean_state_dir()
-        _identity = {k: _kept_state[k] for k in _IDENTITY_STATE_KEYS if _kept_state.get(k)}
+        _identity = {k: _kept_state[k] for k in (*_IDENTITY_STATE_KEYS, *skills_cache.RECORDS) if _kept_state.get(k)}
         if _identity:
             _save_state(_identity)
     bundle_path = getattr(args, "bundle", None)
@@ -3871,7 +3871,7 @@ def uninstall_global(args: argparse.Namespace) -> None:
             return 0
         return sum(1 for lnk in d.iterdir() if lnk.is_symlink() and _link_is_managed(lnk, ledger))
 
-    n_skills = _count_managed_symlinks(skills_dir)
+    n_skills = _count_managed_symlinks(skills_dir) + len(skills_cache.rows())
     n_agents = _count_managed_symlinks(agents_dir)
     n_commands = _count_managed_symlinks(commands_dir)
     n_rules = sum(1 for path in rules_dir.glob("*.md") if _link_is_managed(path))
@@ -3937,7 +3937,7 @@ def uninstall_global(args: argparse.Namespace) -> None:
         print(f"  {settings_path}  (remove agentihooks-added keys; operator keys kept)")
     else:
         print(f"  {settings_path}  [SKIP — not managed or not found]")
-    print(f"  {skills_dir}/  → {n_skills} symlink(s)")
+    print(f"  {skills_dir}/  → {n_skills} skill(s), the copies of other harnesses included")
     print(f"  {agents_dir}/  → {n_agents} symlink(s)")
     print(f"  {commands_dir}/  → {n_commands} symlink(s)")
     print(f"  {rules_dir}/  → {n_rules} rule(s)")

@@ -1,0 +1,11 @@
+{
+  "id": "durations-kept-across-full-reuse",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-durations-kept-across-reuse",
+  "behaviour": "A duration refresh whose run reused every test and uploaded only empty samples takes the stored history of the collected tests, and is still refused when too many of them were measured nowhere.",
+  "seam": "tests.refresh_durations.ci_medians",
+  "tests": [
+    "tests/test_refresh_durations_errors.py::test_a_run_that_reused_every_test_takes_the_durations_of_the_history",
+    "tests/test_refresh_durations_errors.py::test_a_run_that_reused_every_test_is_refused_for_a_test_measured_nowhere"
+  ]
+}

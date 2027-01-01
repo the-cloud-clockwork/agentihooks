@@ -2,6 +2,7 @@ import json
 import socket
 import subprocess
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 
@@ -90,7 +91,7 @@ def test_the_required_view_graph_charges_graphql_and_runs_the_exact_query(
 ) -> None:
     seen: list[tuple[list[str], dict[str, object]]] = []
 
-    def read(argv: list[str], **options: object) -> subprocess.CompletedProcess[str]:
+    def read(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
         seen.append((argv, options))
         return subprocess.CompletedProcess(argv, 0, '{"data": {"p0": 1}}', "")
 

@@ -18,7 +18,7 @@ JOBS = f"{ENDPOINT}/jobs?per_page=100"
 
 
 @pytest.fixture
-def actions(monkeypatch):
+def actions(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     state = {
         "run": {"status": "in_progress", "conclusion": None},
         "jobs": {"jobs": []},
@@ -30,7 +30,7 @@ def actions(monkeypatch):
         "asked": [],
     }
 
-    def api(args, **kwargs):
+    def api(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
         state["asked"].append(args)
         assert len(state["asked"]) < 20, "the wait never moves past its finished runs"
         assert 0 < kwargs.pop("timeout") <= 20

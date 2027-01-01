@@ -525,7 +525,7 @@ def test_a_task_whose_dependencies_are_done_is_admitted_with_an_empty_stack_base
         ("https://github.com/acme/app.git", {"task": "t2", "branch": "feat-two"}),
         (
             "https://github.com/acme/other",
-            {"task": "t2", "branch": "feat-two", "repo": "https://github.com/acme/other"},
+            {"task": "t2", "branch": "feat-two", "work_repo": "github.com/acme/other"},
         ),
     ],
 )

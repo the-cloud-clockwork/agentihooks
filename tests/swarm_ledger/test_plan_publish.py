@@ -110,7 +110,7 @@ def test_phase_plan_link_check_names_the_rule():
 
 
 def test_task_add_without_phases_in_the_ledger_takes_only_its_own_link():
-    ctx: Any = SimpleNamespace(refused=[], record=lambda *a, **k: None)
+    ctx: Any = SimpleNamespace(refused=[], at=1, record=lambda *a, **k: None)
     op = {"op": "task_add", "id": "a", "by": "swarm", "task": "t1", "title": "Build", "lane": "eng", "phase": "p1"}
     doc = {"tasks": []}
     assert ledger_tasks._add(doc, dict(op), ctx) is True

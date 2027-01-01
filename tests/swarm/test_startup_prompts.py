@@ -414,6 +414,26 @@ def test_a_stacked_claim_cuts_from_the_dependency_branch_in_its_own_repository_a
     assert "eng-one" not in worktree
 
 
+@pytest.mark.feature("swarm-stacked-start-same-repository")
+def test_a_stacked_claim_in_a_second_repository_names_the_checkout_to_cut_from() -> None:
+    bundle = "github.com/o/bundle"
+    lines = _steps(
+        {
+            "kind": "code",
+            "stack_base": [
+                {"task": "t1", "branch": "eng-one", "work_repo": bundle},
+                {"task": "t2", "branch": "eng-two"},
+                {"task": "t3", "branch": "eng-three", "work_repo": bundle},
+            ],
+        }
+    )
+    assert f"Dependency t1 is still open on branch eng-one in repository {bundle}." in lines
+    assert _step(lines, 2) == (
+        f"2. Create your worktree from the dependency branch in your checkout of {bundle}: {CUT} --from "
+        f"origin/eng-one, then call {SERENA_LINE} Merge each other open dependency into it: git merge origin/eng-three."
+    )
+
+
 def test_a_stacked_claim_continues_its_predecessors_branch_over_the_dependency_branch():
     envelope = {"continue_from": "origin/eng-mine", "remote_head": "abc"}
     lines = _steps({"kind": "code", "stack_base": [{"task": "t1", "branch": "eng-one"}], "handoff_envelope": envelope})

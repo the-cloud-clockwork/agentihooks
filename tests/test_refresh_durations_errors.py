@@ -59,6 +59,35 @@ def test_a_refresh_keeps_the_newest_sample_of_each_test_beyond_five_runs(
     }
 
 
+def _reused_run(samples: Path) -> None:
+    _shard(samples, "11", "3.12", 1, {"t.py::a@g": 3.0, "t.py::removed": 9.0})
+    for shard in range(1, refresh_durations.SHARDS + 1):
+        _shard(samples, "12", "3.12", shard, {})
+
+
+@pytest.mark.feature("durations-kept-across-full-reuse")
+def test_a_run_that_reused_every_test_takes_the_durations_of_the_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    samples = tmp_path / "samples"
+    _reused_run(samples)
+    monkeypatch.setattr(refresh_durations, "_ROOT", tmp_path)
+    monkeypatch.setattr(refresh_durations, "collected_tests", lambda root: ["t.py::a"])
+    refresh_durations.main(["--samples", str(samples), "--ci-run", "12", "--ci", "5"])
+    for name in (".test_durations", ".test_durations-3.12"):
+        assert json.loads((tmp_path / name).read_text()) == {"t.py::a": 3.0}
+
+
+@pytest.mark.feature("durations-kept-across-full-reuse")
+def test_a_run_that_reused_every_test_is_refused_for_a_test_measured_nowhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    samples = tmp_path / "samples"
+    _reused_run(samples)
+    assert _refresh(monkeypatch, samples, ["t.py::a", "t.py::nowhere"]) == 1
+    assert capsys.readouterr().out == "::error::refresh durations: 1 of 2 tests have no stored duration\n"
+
+
 def test_a_refresh_leaves_out_names_shaped_like_a_credential_measured_or_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

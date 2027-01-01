@@ -1410,6 +1410,32 @@ def test_an_open_dependency_holds_every_stall_rule_until_it_is_done(pull, live, 
     _held_then_released(swarm, limit, lambda: swarm.ledger.rows["fix"].update(state="done"))
 
 
+@pytest.mark.feature("landed-piece-order-and-stall")
+@pytest.mark.parametrize(("pull", "live", "limit"), RULES)
+def test_an_open_dependency_holds_every_stall_rule_until_it_is_on_dev(
+    pull: ledger_events.PullRequest, live: bool, limit: int
+) -> None:
+    swarm = Swarm(pull, task={"depends_on": ["fix"]}, live=live)
+    swarm.ledger.rows["fix"] = {"id": "fix", "state": "pr"}
+    landed = {"state": "open", "awaiting": "fresh", "pr_url": f"https://github.com/o/r/commit/{'c' * 40}"}
+    _held_then_released(swarm, limit, lambda: swarm.ledger.rows["fix"].update(landed))
+
+
+@pytest.mark.feature("landed-piece-order-and-stall")
+@pytest.mark.parametrize(("pull", "live", "limit"), RULES)
+def test_a_services_waiter_holds_every_stall_rule_until_its_landed_piece_is_done(
+    pull: ledger_events.PullRequest, live: bool, limit: int
+) -> None:
+    swarm = Swarm(pull, task={"kind": "ops", "depends_on": ["fix"]}, live=live)
+    swarm.ledger.rows["fix"] = {
+        "id": "fix",
+        "state": "open",
+        "awaiting": "fresh",
+        "pr_url": f"https://github.com/o/r/commit/{'c' * 40}",
+    }
+    _held_then_released(swarm, limit, lambda: swarm.ledger.rows["fix"].update(state="done"))
+
+
 @pytest.mark.parametrize("depends_on", [["t1"], []])
 def test_an_own_or_no_dependency_does_not_hold_a_stall(depends_on: list[str]) -> None:
     swarm = Swarm(RED, task={"depends_on": depends_on})

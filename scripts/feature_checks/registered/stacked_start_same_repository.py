@@ -1,0 +1,3 @@
+from scripts.feature_checks import stacked_start_repository
+
+check = stacked_start_repository.same_repository_only

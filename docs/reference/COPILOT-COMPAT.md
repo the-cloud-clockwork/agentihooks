@@ -252,7 +252,7 @@ the operator also edits via `/add-dir`, so treating a non-empty list as a
 hand-edit would mean never seeding the repo root on any machine that had ever
 trusted a directory. It is unioned, never replaced.
 
-**Features** — skills symlink to `~/.agents/skills`; agents translate into
+**Features** — skills are copied to `~/.agents/skills`; agents translate into
 `~/.copilot/agents`; commands translate into skills (see §5); rules compile into
 the persona, since Copilot auto-loads instruction files rather than a rules dir.
 
@@ -279,12 +279,12 @@ raised.
 `~/.agents/skills/<name>/SKILL.md` with `name` + `description` frontmatter. It
 loses `/name` invocation and becomes model-discoverable instead.
 
-**Shared-directory hazard.** `~/.agents/skills` holds both codex's symlinks and
+**Shared-directory hazard.** `~/.agents/skills` holds both the copied skills and
 copilot's translated commands. The translation manifest is a separate file
 (`.agentihooks-copilot-commands.json`, not the `.agentihooks-manifest.json`
-codex uses for prompts), reaping only real directories it wrote and never
-following or deleting a symlink. A symlinked skill of the same name always wins
-over a translated command.
+codex uses for prompts), reaping only directories it wrote and never
+a link or a copied skill, which `managed_skills` in `state.json` records. A skill of
+the same name always wins over a translated command.
 
 **Agent frontmatter translation.** Claude tool names map to Copilot runtime
 names: `Read`→`view`, `Write`→`create`, `Edit`→`edit`, `Bash`→`shell`,

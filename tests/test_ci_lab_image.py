@@ -14,6 +14,7 @@ import yaml
 
 from scripts import ci_branch_lanes, ci_runner_classes, ci_runner_trust
 from scripts.ci_lab import executors, venvs
+from scripts.swarm_dev_images import LAB_INPUTS
 from tests.carried_jobs import carried
 
 pytestmark = pytest.mark.unit
@@ -133,6 +134,40 @@ def test_the_image_carries_the_script_that_picks_what_only_the_base_needs() -> N
     assert f"!{script}" in (ROOT / "docker/ci-lab/Dockerfile.dockerignore").read_text().splitlines()
     assert script in _workflow()[True]["push"]["paths"]
     assert f"bash {venvs.BASE_ONLY} " in SMOKE.read_text()
+
+
+@pytest.mark.feature("lab-installs-ci-tool-packages-offline")
+def test_the_image_carries_every_package_the_dashboard_checker_installs() -> None:
+    steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["lint-actions"]["steps"]
+    [line] = [row for step in steps for row in str(step.get("run", "")).splitlines() if "(python -m venv" in row]
+    pins = {word.lower() for word in line.partition(";")[0].split() if "==" in word}
+    (install,) = _runs_as("runner")
+    download = next(step for step in install.split(";") if "pip download" in step)
+    locks = [word for word in download.split() if word.startswith(".github/ci-tools/")]
+    held = {row.split()[0] for lock in locks for row in (ROOT / lock).read_text().splitlines() if "==" in row}
+    assert pins and pins <= held
+    assert "PIP_CONFIG_FILE=/dev/null" in download and "--dest /opt/ci-tools-wheels" in download
+    (root,) = _runs_as("root")
+    assert r"printf '[global]\nno-index = true\nfind-links = /opt/ci-tools-wheels\n' > /etc/pip.conf" in root
+    ignored = (ROOT / "docker/ci-lab/Dockerfile.dockerignore").read_text().splitlines()
+    assert {f"!{lock}" for lock in locks} <= set(ignored)
+    assert set(locks) <= set(_workflow()[True]["push"]["paths"]) & set(LAB_INPUTS)
+    [smoked] = [row for row in SMOKE.read_text().splitlines() if "-m pip install" in row]
+    assert smoked.partition("-m pip install")[2] == line.partition(";")[0].partition("-m pip install")[2]
+    assert ("COPY", f"{' '.join(sorted(locks))} /opt/ci-lab/.github/ci-tools/") in _instructions()
+
+
+@pytest.mark.feature("lab-worker-image-holds-the-pinned-github-client")
+def test_the_image_carries_the_github_client_at_the_pin_of_the_swarm_image() -> None:
+    [pin] = [line for line in (ROOT / "Dockerfile").read_text().splitlines() if "/gh_" in line and "ADD" in line]
+    _, checksum, url, _ = pin.split()
+    archive = url.rsplit("/", 1)[1].removesuffix(".tar.gz")
+    assert ("ADD", f"{checksum} {url} /opt/ci-lab/gh.tar.gz") in _instructions()
+    (root,) = _runs_as("root")
+    unpack = f"tar -xzf /opt/ci-lab/gh.tar.gz -C /usr/local/bin --strip-components=2 --no-same-owner {archive}/bin/gh"
+    assert unpack in root
+    version = archive.split("_")[1]
+    assert f'"${{unit[@]}}" gh version | grep -F "gh version {version} "' in SMOKE.read_text().splitlines()
 
 
 def test_the_image_runs_the_lab_worker_as_the_runner_user() -> None:
@@ -363,6 +398,20 @@ def test_the_workflow_builds_on_dev_pushes_to_its_inputs_a_daily_refresh_and_dis
     } <= set(on["push"]["paths"])
     assert on["schedule"] == [{"cron": "47 14 * * *"}]
     assert "workflow_dispatch" in on
+
+
+@pytest.mark.feature("lab-env-carries-brain-package")
+def test_a_brain_lock_change_builds_the_lab_image() -> None:
+    assert "scripts/packaging/brain.lock" in _workflow()[True]["push"]["paths"]
+
+
+@pytest.mark.feature("lab-env-carries-brain-package")
+def test_the_brain_cache_is_built_by_the_uv_the_worker_runs() -> None:
+    install = next(
+        line.strip() for line in DOCKERFILE.read_text().splitlines() if "--cache-dir /opt/ci-lab/brain-cache" in line
+    )
+    assert install.startswith("/opt/agentihooks-venv/bin/uv pip install ")
+    assert "--reinstall-package agentibrain" in install
 
 
 def test_a_dev_push_builds_on_its_own_group_and_every_other_run_queues_on_a_shared_lane() -> None:

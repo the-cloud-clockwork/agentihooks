@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Offline smoke of a CI lab worker image: the entrypoint self test, no sudo, bwrap, semgrep, helm, the baked lockfile digest,
+# Offline smoke of a CI lab worker image: the entrypoint self test, no sudo, bwrap, semgrep, helm, the pinned gh, the baked lockfile digest,
 # the script that picks what only a base needs, the venv imports, the packages' bytecode and a trampoline of one file
-# from the image's own working directory, then a start of the worker as the lab chart runs it, on a full work root that
-# belongs to another user, up to its first lease call.
+# from the image's own working directory, an install of the CI tools' packages without network, then a start of the
+# worker as the lab chart runs it, on a full work root that belongs to another user, up to its first lease call.
 set -euo pipefail
 
 image="${1:?usage: smoke.sh IMAGE LOCK_DIGEST}"
@@ -33,12 +33,31 @@ locks="$(mktemp -d)"
 printf 'gone==1.0\nkept==1.0\n' > "$locks/base"
 printf 'kept==1.0\n' > "$locks/head"
 bash /opt/ci-lab/base-only-deps.sh "$locks/base" "$locks/head" echo | grep -x -- '--no-deps gone==1.0'
+"${unit[@]}" gh version | grep -F "gh version 2.103.3 "
 /opt/agentihooks-venv/bin/python -m scripts.ci_lab_smoke pytest xdist nats yaml boto3
+brain_cache="$(mktemp -d)"
+brain_env="$(mktemp -d)"
+cp -a /opt/ci-lab/brain-cache/. "$brain_cache/"
+uv venv --python /opt/agentihooks-venv/bin/python "$brain_env"
+brain_tree="$(mktemp -d)"
+mkdir -p "$brain_tree/scripts/packaging"
+cp "$brain_cache/brain.lock" "$brain_tree/scripts/packaging/brain.lock"
+cd "$brain_tree"
+uv pip install --python "$brain_env/bin/python" --offline --cache-dir "$brain_cache" \
+  --no-deps --require-hashes -r scripts/packaging/brain.lock
+cd "$OLDPWD"
+brain_version="$(/opt/agentihooks-venv/bin/python -c 'from importlib.metadata import version; print(version("agentibrain"))')"
+"$brain_env/bin/python" -c 'import json, sys; from importlib.metadata import distribution; package = distribution("agentibrain"); assert package.version == sys.argv[1]; assert json.loads(package.read_text("direct_url.json"))["url"] == sys.argv[2]; print(f"offline brain version: {package.version}")' \
+  "$brain_version" "$(awk '{print $3}' "$brain_cache/brain.lock")"
 /opt/agentihooks-venv/bin/python -c 'import sys; from importlib.util import find_spec; from pathlib import Path; bare = [name for name in sys.argv[1:] if not Path(find_spec(name).cached).is_file()]; sys.exit(f"without bytecode: {bare}" if bare else 0)' fastmcp mcp pydantic starlette uvicorn agentibrain
 tree="$(mktemp -d)"
 mkdir "$tree/scripts"
 printf 'def fee(amount, rate):\n    return amount * rate + 1\n' > "$tree/scripts/sample.py"
 /opt/agentihooks-venv/bin/python -c 'import sys; from pathlib import Path; from scripts.ci_lab import run_mutation; names = run_mutation.trampoline(Path(sys.argv[1]), "scripts/sample.py", {2}); assert len(names) > 1, names' "$tree"
+tools="$(mktemp -d)"
+"${unit[@]}" python -m venv "$tools"
+cd /opt/ci-lab
+"${unit[@]}" "$tools/bin/python" -m pip install --quiet --constraint .github/ci-tools/parser.lock --constraint .github/ci-tools/lint-tools.lock --constraint .github/ci-tools/browser-crypto.lock PyYAML==6.0.3 jsonschema==4.25.1 orjson==3.13.0 packaging==26.3 lz4==4.4.5 cryptography==50.0.2 tree-sitter==0.26.0 tree-sitter-bash==0.25.1
 CHECKS
 
 docker run --rm -i --network none --user 1001:1001 --read-only --cap-drop ALL --security-opt no-new-privileges \

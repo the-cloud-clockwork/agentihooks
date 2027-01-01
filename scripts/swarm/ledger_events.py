@@ -873,16 +873,39 @@ def _settled(found):
     return "turned green" if found.resolved and not found.red else ""
 
 
+def _order_waiting_notice(mail: Mail, shown: list[dict[str, Any]]) -> list[str]:
+    from scripts.swarm.health import order_waiting
+
+    store, slug = mail.store, mail.slug
+    current = {row["subject"]: row for row in shown if row["kind"] == order_waiting.KIND}
+    key = store.key(slug, "order-waiting-shown")
+    before = store.redis.smembers(key)
+    at = int(time.time() * 1000)
+    day = 24 * 3600
+    markers = {name: store.key(slug, "order-waiting-notified", name) for name in current.keys() - before}
+    fresh = [name for name, marker in sorted(markers.items()) if at - int(store.redis.get(marker) or 0) >= day * 1000]
+    sent: list[str] = []
+    if fresh:
+        lines = [f"{current[name]['summary']}; verdict: {', '.join(current[name]['evidence'])}" for name in fresh]
+        text = f"{COUNT_OPENING}{slug}: order waiting newly names {len(fresh)} tasks.\n" + "\n".join(lines)
+        mail.inbox.send(SENDER, mail.master, text)
+        for name in fresh:
+            store.redis.set(markers[name], at, ex=day)
+        sent.append(f"told {mail.master}: order waiting named {', '.join(fresh)}")
+    store.redis.delete(key)
+    if current:
+        store.redis.sadd(key, *current)
+    return sent
+
+
 def findings_pass(
     inbox: Any, store: Any, slug: str, shown: list[dict[str, Any]], doc: dict[str, Any] | None = None
 ) -> list[str]:
-    """Count the shown findings per kind and raise one item per kind whose count rose since the last pass, sent to the
-    lead master seat, which the inbox hands to its live slave; the counts are stored only once every item is sent, so
-    a failed send raises the rise again. No finding gets a verdict of its own."""
-    from scripts.swarm.health import merge_stall
+    from scripts.swarm.health import merge_stall, order_waiting
 
     mail, sent = Mail(inbox, store, slug, doc), merge_stall.deliver(inbox, store, slug)
-    skipped = {"merge stall", "spawn stall", "stall", *outage.HELD.values()}
+    sent.extend(_order_waiting_notice(mail, shown))
+    skipped = {"merge stall", "spawn stall", "stall", order_waiting.KIND, *outage.HELD.values()}
     counted = collections.Counter(found["kind"] for found in shown if found["kind"] not in skipped)
     key = store.key(slug, FINDING_COUNTS)
     before = {kind: int(count) for kind, count in store.redis.hgetall(key).items()}

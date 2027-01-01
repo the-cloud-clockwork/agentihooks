@@ -1,0 +1,16 @@
+{
+  "id": "status-names-unplaceable-order",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-status-names-unplaceable-order",
+  "behaviour": "Swarm status names ordered claimable work no live machine may take and health counts each task once using the saved placement answer.",
+  "seam": "swarm_priority placement publication, status ordered placement and health findings",
+  "tests": [
+    "tests/hub/test_unplaceable_status.py::test_closed_only_machine_is_named_once_without_another_hive_scan",
+    "tests/hub/test_unplaceable_status.py::test_allowed_machine_without_a_free_place_has_no_impossible_task",
+    "tests/hub/test_unplaceable_status.py::test_opening_the_allowed_machine_clears_the_saved_rejection",
+    "tests/hub/test_unplaceable_status.py::test_missing_or_old_answer_says_so_and_raises_no_finding",
+    "tests/hub/test_unplaceable_status.py::test_the_session_check_detects_lost_status_visibility",
+    "tests/hub/test_unplaceable_status.py::test_impossible_order_remains_visible_without_a_free_lane_or_focus",
+    "tests/hub/test_unplaceable_status.py::test_each_impossible_order_counts_once_and_ordinary_work_stays_silent"
+  ]
+}

@@ -2325,6 +2325,7 @@ def expert_landing_and_note() -> bool:
         patch.object(landing.publish, "publishing_root", return_value=(Path("/probe"), Path("/probe"), {})),
         patch.object(landing.publish, "gate_python", return_value="python"),
         patch.object(landing, "onto_dev", onto_dev),
+        patch.object(landing, "unstopped"),
         patch.object(landing, "judge"),
     ):
         return asked and landed(None, None) and not landed(None, SwarmError("lost"))

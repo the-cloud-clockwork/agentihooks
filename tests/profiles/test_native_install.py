@@ -17,6 +17,7 @@ from scripts import herdr_setup
 from scripts.profiles import bundles
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
+from tests.skill_copies import copied
 from tests.test_profile_render import _commit, _write
 from tests.test_profile_render import world as world
 
@@ -68,16 +69,37 @@ def _undisclose(world: dict[str, Path]) -> None:
 
 @pytest.mark.feature("profile-native-install-inline")
 @pytest.mark.parametrize("target", TARGETS)
-def test_an_inline_chain_installs_links_and_whole_manifestos(machine: Any, target: str) -> None:
+def test_an_inline_chain_installs_copies_and_whole_manifestos(machine: Any, target: str) -> None:
     _install(machine, target)
 
     persona = _persona(target).read_text()
     assert all(marker in persona for marker in ("INTRO MARKER", "TWO MARKER", "FIVE MARKER", "FLEET MARKER"))
     assert "# Doctrine on demand" not in persona
-    assert all((_skills(target) / name).is_symlink() for name in (*FRONT, "pkg-skill", "bundle-skill"))
+    assert all(copied(_skills(target) / name) for name in (*FRONT, "pkg-skill", "bundle-skill"))
     assert not (_persona(target).parent / "doctrine").exists()
     if target == "claude":
         assert (Path.home() / ".claude" / "rules" / "python-files.md").is_file()
+
+
+@pytest.mark.feature("skill-sync-cache")
+@pytest.mark.parametrize("disclosed", [True, False])
+@pytest.mark.parametrize("target", TARGETS)
+def test_an_install_takes_back_the_links_of_earlier_versions_and_their_dead_records(
+    machine: Any, doctrine_world: dict[str, Path], tmp_path: Path, target: str, disclosed: bool
+) -> None:
+    source = _write(tmp_path / "role" / "swarm-old" / "SKILL.md", "OLD\n").parent
+    link = _skills(target) / "swarm-old"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(source)
+    for path in (link, tmp_path / "ended-home" / "skills" / "swarm-old"):
+        machine._state_record_link(path, source, "skills")
+    if disclosed:
+        disclose(doctrine_world["profiles"])
+
+    _install(machine, target)
+
+    assert not link.is_symlink() and (source / "SKILL.md").is_file()
+    assert not [row for row in machine._state_links().values() if row["kind"] == "skills"]
 
 
 @pytest.mark.feature("profile-native-install")
@@ -175,7 +197,7 @@ def test_removing_the_key_returns_to_the_inline_install(
 
     assert _persona(target).read_bytes().rstrip() == before.rstrip()
     assert not (_persona(target).parent / "doctrine").exists()
-    assert all((_skills(target) / name).is_symlink() for name in (*FRONT, "pkg-skill", "bundle-skill"))
+    assert all(copied(_skills(target) / name) for name in (*FRONT, "pkg-skill", "bundle-skill"))
 
 
 @pytest.mark.feature("profile-native-install")

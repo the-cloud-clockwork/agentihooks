@@ -2,7 +2,7 @@
   "id": "inbox-wake-item-dispatch",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/loyal-inbox-timer-dispatch",
-  "behaviour": "Idle hub dispatch performs no global wake ladder scan with zero or pending items, and a due callback advances only its item and rearms its next required deadline.",
+  "behaviour": "Idle hub dispatch performs no global wake ladder scan with zero or pending items, invokes no inbox callback or item wake, and reads the timer store once per round without other timer store calls. A due callback advances only its item and rearms its next required deadline.",
   "seam": "HubRunner with existing InboxWake and Timers reactors under controlled time",
   "tests": [
     "tests/hub/test_inbox_wake.py::test_idle_hub_never_sweeps_the_wake_ladder",

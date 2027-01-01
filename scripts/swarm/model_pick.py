@@ -1,7 +1,9 @@
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
 from hooks.classifier import ClassifierUnavailable, decide, definitions, runner
+from hooks.classifier.settings import GATEWAY_ALONE
 from scripts.swarm import default_models
 from scripts.swarm.effort_range import DEFAULT as DEFAULT_RANGE
 from scripts.swarm.effort_range import EFFORTS, clamp
@@ -130,7 +132,7 @@ def pick(
             },
             {"difficulty": difficulty, "rank": rank, **{key: described(o) for key, o in zip(KEYS, options)}},
             harness,
-            decider=decide,
+            decider=partial(decide, **GATEWAY_ALONE, rule=f"band floor {chosen.model} at {chosen.effort}"),
             environ=environ,
         )
     except (ClassifierUnavailable, definitions.DefinitionError):
