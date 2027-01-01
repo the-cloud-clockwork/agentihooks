@@ -22,17 +22,24 @@ def _started(rounds: list[dict[str, Any]], passes: int) -> list[str]:
     kept: dict[str, Any] = {watch.key("probe", "done"): "9"}
 
     def read(_: str, endpoint: str, *__: Any) -> list[dict[str, Any]]:
-        return [{"conclusion": "skipped" if "/runs/8/" in endpoint else "failure"}]
+        ended = "skipped" if "/runs/8/" in endpoint else "failure"
+        return [{"name": "Short set", "conclusion": ended, "runner_name": None}]
 
-    redis = MagicMock()
-    redis.get.side_effect = kept.get
-    redis.exists.side_effect = kept.__contains__
-    redis.set.side_effect = lambda name, value, **_: kept.update({name: value})
-    redis.smembers.return_value = set()
+    def keep(name: str, value: Any, **_: Any) -> None:
+        kept[name] = value
+
+    def errors(name: str) -> set[str]:
+        return {"an error"} if name.endswith("errors:9") else set()
+
+    store = MagicMock()
+    store.redis.get.side_effect = kept.get
+    store.redis.exists.side_effect = kept.__contains__
+    store.redis.set.side_effect = keep
+    store.redis.smembers.side_effect = errors
     api = Mock(return_value="")
     with patch.object(watch, "_read", side_effect=read), patch.object(watch, "_api", api):
         for _ in range(passes):
-            watch._start_dropped(redis, "probe", "o/r", rounds, Mock())
+            watch._start_dropped(store, "probe", "o/r", rounds, Mock())
     return [str(call.args[2]) for call in api.call_args_list if "POST" in call.args]
 
 

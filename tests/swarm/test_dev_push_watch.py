@@ -101,7 +101,8 @@ class GitHub:
             return self.failed[run_id]
         (found,) = [run for run in self.runs if run["id"] == run_id]
         ended = "skipped" if found["conclusion"] == "cancelled" else found["conclusion"]
-        return [{"conclusion": found.get("short") or ended}]
+        base = {"name": "short / base", "conclusion": "cancelled", "runner_name": found.get("runner")}
+        return [base, {"name": "Short set", "conclusion": found.get("short") or ended, "runner_name": None}]
 
     def __call__(self, argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         path = argv[2]
@@ -897,8 +898,8 @@ def test_a_dropped_round_waits_for_the_verdict_of_a_newer_one(swarm: Swarm, newe
 @pytest.mark.feature("dev-push-dropped-round-gets-verdict")
 @pytest.mark.parametrize(
     "ended",
-    [{"conclusion": "success"}, {"run_attempt": 2}, {"short": "success"}, {"short": "failure"}],
-    ids=["green", "started-again-before", "its-short-set-passed", "its-short-set-ran"],
+    [{"conclusion": "success"}, {"run_attempt": 2}, {"short": "success"}, {"runner": "anton-oss-1"}],
+    ids=["green", "started-again-before", "its-short-set-passed", "cancelled-by-hand-while-it-ran"],
 )
 def test_a_round_that_was_not_dropped_is_not_started_again(swarm: Swarm, ended: dict[str, Any]) -> None:
     swarm.github.round(900, {}, conclusion="cancelled")
@@ -929,19 +930,23 @@ def test_a_dropped_round_between_two_rounds_red_on_one_error_is_not_started_agai
     swarm.github.round(902, {8: TEST_LOG})
     _passes(swarm)
     assert swarm.github.started == [DROPPED.format(901)] * starts
+    for run_id in (900, 902):
+        swarm.store.redis.delete(watch.key(SLUG, f"errors:{run_id}"))
+    swarm.store.redis.delete(watch.key(SLUG, "dropped:902"))
+    _passes(swarm)
+    assert swarm.github.started == [DROPPED.format(901)] * starts
 
 
+@pytest.mark.usefixtures("slave")
 @pytest.mark.feature("dev-push-dropped-round-gets-verdict")
-def test_a_refused_start_of_a_dropped_round_is_said_and_not_asked_again(
-    swarm: Swarm, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_refused_start_of_a_dropped_round_is_told_once_and_not_asked_again(swarm: Swarm) -> None:
     swarm.github.round(901, {}, conclusion="cancelled")
     swarm.github.round(902, {7: TEST_LOG})
     swarm.github.refused = True
-    told = _passes(swarm)
+    _passes(swarm)
     assert swarm.github.started == [DROPPED.format(901)]
-    assert not [action for action in told if URL.format(901) in action]
-    assert "could not start round 901 again: HTTP 403" in capsys.readouterr().err
+    (text,) = swarm.mail(SLAVE)
+    assert URL.format(901) in text and URL.format(902) in text and "start it by hand" in text
 
 
 def _agentihooks(_: SwarmConfig) -> str:

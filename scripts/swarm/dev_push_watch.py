@@ -44,7 +44,10 @@ FAILED_JQ = (
     '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")'
     " | {id, name, runner_name, steps: [.steps[]? | {conclusion}]} | @json"
 )
-SHORT_JQ = f'.jobs[] | select(.name == "{SHORT_SET}") | {{conclusion}} | @json'
+SHORT_JQ = (
+    f'.jobs[] | select(.name == "{SHORT_SET}" or (.name | startswith("short / ")))'
+    " | {name, conclusion, runner_name} | @json"
+)
 NEVER_RAN = "skipped"
 LANDED_JQ = "(.commits[] | {sha, message: .commit.message}), (.files[]? | {filename}) | @json"
 SELECT_JQ = '.jobs[] | select(.name | endswith("/ select / execute_job")) | {id} | @json'
@@ -95,6 +98,10 @@ STARTED = "The failed jobs were started again, once, so nothing is needed from y
 OVERTAKEN = "A newer round tests these commits too, so nothing was started again."
 LOST_AGAIN = "The round was started again before, so see why its machines go away; nothing starts it a third time."
 REFUSED = "GitHub refused to start the failed jobs again, so start them by hand."
+DROPPED_REFUSED = (
+    "Dev push round {dropped} was dropped before its tests ran and {url} behind it is red. GitHub refused to start the "
+    "dropped round again, so start it by hand, or its head gets no verdict and no gate."
+)
 
 REPO, _, SCHEDULED_REPO = panic.REPOS
 SCHEDULED_RUNS = tuple(
@@ -449,11 +456,15 @@ def _start_again(redis: Any, slug: str, repo: str, last: dict[str, Any], run: Ca
 
 
 def _start_dropped(
-    redis: Any, slug: str, repo: str, listed: list[dict[str, Any]], run: Callable[..., Any]
+    store: RedisStore, slug: str, repo: str, listed: list[dict[str, Any]], run: Callable[..., Any]
 ) -> list[str]:
     """Start the newest round dropped behind the newest red one again, once for a red round, so its head gets its
-    verdict. None starts while a round is unfinished, since it would push out the one that waits, behind a green round,
-    or when the red round before it shares an error with the red one, whose error its head holds too."""
+    verdict.
+
+    None starts while a round is unfinished, because it would push out the one that waits. None starts when a green
+    round is newer than the dropped one, or when the red round before shares an error with the red one, because the
+    dropped head holds that error too."""
+    redis = store.redis
     rounds = sorted(listed, key=lambda found: found["id"], reverse=True)
     last = next((found for found in rounds if found["conclusion"] != "cancelled"), None)
     if last is None or last["conclusion"] != "failure" or any(found["status"] != "completed" for found in rounds):
@@ -464,39 +475,53 @@ def _start_dropped(
     behind = [found for found in rounds if found["id"] < last["id"]]
     since = list(takewhile(lambda found: found["conclusion"] != "success", behind))
     dropped = next((found for found in since if found["conclusion"] == "cancelled"), None)
-    if dropped is None or dropped["run_attempt"] > 1:
+    held: set[str] = redis.smembers(key(slug, f"errors:{last['id']}"))
+    if dropped is None or dropped["run_attempt"] > 1 or not held:
         return []
     before = [found["id"] for found in since if found["id"] < dropped["id"] and found["conclusion"] == "failure"]
-    held: set[str] = redis.smembers(key(slug, f"errors:{last['id']}"))
-    if before and held & redis.smembers(key(slug, f"errors:{before[0]}")):
-        return []
-    ends = [_short_set(repo, found["id"], run) for found in (last, dropped)]
+    shared = bool(before) and bool(held & redis.smembers(key(slug, f"errors:{before[0]}")))
+    starts = not shared and _short_set_failed(repo, last["id"], run) and _never_ran(repo, dropped["id"], run)
     redis.set(marked, dropped["id"], ex=KEEP_S)
-    if ends != ["failure", NEVER_RAN]:
+    if not starts:
         return []
     try:
         _api(repo, run, f"repos/{{owner}}/{{repo}}/actions/runs/{dropped['id']}/rerun", "-X", "POST")
     except dev_red.READ_ERRORS as exc:
         error = getattr(exc, "stderr", None) or str(exc)
         print(f"dev push watch could not start round {dropped['id']} again: {error}", file=sys.stderr)
-        return []
+        text = DROPPED_REFUSED.format(dropped=dropped["html_url"], url=last["html_url"])
+        return _tell_slave(store, slug, f"dev-push-dropped-{last['id']}", text)
     return [f"started the dropped dev push round {dropped['html_url']} again behind the red {last['html_url']}"]
 
 
-def _short_set(repo: str, run_id: int, run: Callable[..., Any]) -> str:
-    """How the Short set job of a round ended, empty when GitHub lists none."""
+def _short_jobs(repo: str, run_id: int, run: Callable[..., Any]) -> list[dict[str, Any]]:
     jobs = f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=100"
-    return next((str(job["conclusion"]) for job in _read(repo, jobs, SHORT_JQ, run, ("--paginate",))), "")
+    return _read(repo, jobs, SHORT_JQ, run, ("--paginate",))
+
+
+def _short_set_failed(repo: str, run_id: int, run: Callable[..., Any]) -> bool:
+    return any(job["name"] == SHORT_SET and job["conclusion"] == "failure" for job in _short_jobs(repo, run_id, run))
+
+
+def _never_ran(repo: str, run_id: int, run: Callable[..., Any]) -> bool:
+    """Whether a cancelled round was dropped while it waited: one cancelled by hand has a short job with a runner."""
+    jobs = _short_jobs(repo, run_id, run)
+    skipped = any(job["name"] == SHORT_SET and job["conclusion"] == NEVER_RAN for job in jobs)
+    return skipped and not any(job["runner_name"] for job in jobs)
+
+
+def _tell_slave(store: RedisStore, slug: str, mark: str, text: str) -> list[str]:
+    """Tell the slave seat of the front door master a text once for its mark."""
+    from scripts.swarm_v2 import slave_seats
+
+    mail = cast(Any, Mail)(InboxStore(store.redis), store, slug)
+    return mail.send(mark, slave_seats.slave_seat_address(slug, mail.master) or mail.master, text)
 
 
 def _tell_lost(store: RedisStore, slug: str, last: dict[str, Any], lost: set[str], outcome: str) -> list[str]:
     """Tell the slave seat of the front door master once of the jobs an attempt of a round lost with their runner."""
-    from scripts.swarm_v2 import slave_seats
-
-    mail = cast(Any, Mail)(InboxStore(store.redis), store, slug)
     text = LOST_TEXT.format(count=len(lost), url=last["html_url"], jobs=_list(sorted(lost)), outcome=outcome)
-    address = slave_seats.slave_seat_address(slug, mail.master) or mail.master
-    return mail.send(f"dev-push-lost-{last['id']}-{last['run_attempt']}", address, text)
+    return _tell_slave(store, slug, f"dev-push-lost-{last['id']}-{last['run_attempt']}", text)
 
 
 def _new(found: dict[str, str], held: set[str]) -> dict[str, str]:
@@ -581,7 +606,7 @@ def _refresh(slug: str, config: SwarmConfig, store: RedisStore, doc: dict[str, A
             actions += told
             if not finished:
                 break
-        actions += _start_dropped(store.redis, slug, repo, listed, run)
+        actions += _start_dropped(store, slug, repo, listed, run)
     except dev_red.READ_ERRORS as exc:
         error = getattr(exc, "stderr", None) or str(exc)
         print(f"dev push watch skipped, reading Dev push runs failed: {error}", file=sys.stderr)
