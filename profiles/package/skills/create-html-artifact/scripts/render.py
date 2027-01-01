@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
         served = shutil.which("systemctl") is not None
         scope = "opens only on this machine" if served else "saved on this machine, which runs no page service"
         if saved.get("artifact_url"):
-            scope = "private Anton library, Zero Trust required"
+            scope = "private artifact library, Zero Trust required"
         print(json.dumps(saved | {"panels": len(spec["panels"]), "scope": scope}, ensure_ascii=False))
         if served and not args.save_only:
             html_service.ensure_running()
