@@ -2,16 +2,17 @@
 
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from scripts.feature_checks.claim_write_rows import bulky, watched
 from scripts.swarm_ledger import request_metrics
+from scripts.swarm_ledger.api import receipts
 from scripts.swarm_ledger.repository import sqlite, task_write
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
 from tests.swarm_ledger.narrow_write_cases import CLAIMANT, SETTLE, TABLES, claim_op, created, rows_of, twins
-from tests.swarm_ledger.test_task_update_narrow_write import guarded
 
 SLUG = "ahead"
 OPERATIONS = 1000
@@ -49,9 +50,16 @@ def said(repository: Any, slug: str) -> None:
 
 
 def recorded(repository: Any, slug: str) -> None:
+    """Another writer's request, whose operation record takes the place of the oldest one in a full ring."""
+
+    def kept(doc: dict[str, Any], op: dict[str, Any], ctx: Any, apply_op: Any) -> bool:
+        accepted = bool(apply_op(doc, op, ctx))
+        receipts.store(ctx.meta, "meanwhile", "e" * 64, {op["id"]: accepted})
+        ctx.dirty = True
+        return accepted
+
     op = {"op": "add", "id": "other", "thread": "tasks/t2/comments", "text": "a comment", "by": "swarm"}
-    gate = guarded(repository, slug, {**op, "item": "tasks/t2"}, guards=False)
-    repository.apply_ops(slug, ops=[op], gate=gate)
+    repository.apply_ops(slug, ops=[op], gate=SimpleNamespace(apply=kept))
 
 
 def raised(repository: Any, slug: str) -> None:
@@ -74,6 +82,7 @@ def emptied(repository: Any, slug: str) -> None:
     document["alerts"] = []
     document["_meta"]["api_operations"] = {}
     repository.import_document(slug, document, replace=True)
+    repository.apply_ops(slug, ops=[SETTLE])
 
 
 def written_by_both(

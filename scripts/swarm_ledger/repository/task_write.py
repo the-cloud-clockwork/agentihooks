@@ -211,7 +211,7 @@ def opened(connection: Any, slug: str, own: Parts, ahead: Bulk | None) -> tuple[
     """The stored rows at own and how to assemble them, the BULK parts taken from what was read ahead of the lock."""
     held = None if ahead is None else caught_up(connection, slug, ahead)
     if held is None:
-        return read(connection, slug, own), assemble
+        return read(connection, slug, own), assemble  # pyright: ignore[reportUnknownVariableType]
     light = tuple(parts for parts in own if parts not in BULK)
     return {**held.rows, **read(connection, slug, light)}, bound(assemble, built=held.built)  # pyright: ignore[reportReturnType]
 
