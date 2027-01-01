@@ -65,17 +65,27 @@ def supervision(proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[
     def download(reader: Any, path: str, *, deadline: Any) -> bytes:
         if "/tarball/" not in path:
             return original(reader, path, deadline=deadline)
-        return tests_only_close.archive(
-            {
-                name: "CLOCK = 1\n" if name == TESTS[0] else "import tests.own_clock\ndef test_rule(): pass\n"
-                for name in TESTS
-            }
-        )
+        sources = {
+            name: "CLOCK = 1\n" if name == TESTS[0] else "import tests.own_clock\ndef test_rule(): pass\n"
+            for name in TESTS
+        }
+        sources.update(_scanner_sources(RULE, EXAMPLE, TESTS[1], "test_rule"))
+        if proof.get("report_only"):
+            sources[TESTS[1]] = "from pathlib import Path\ndef test_rule():\n    Path('report.json').read_text()\n"
+        return tests_only_close.archive(sources)
 
     monkeypatch.setattr(ci_only_sources, "place", placed)
     monkeypatch.setattr(fresh_proof, "_read", read)
     monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", download)
     return proof
+
+
+def _scanner_sources(rule: str, fixture: str, test: str, case: str) -> dict[str, str]:
+    return {
+        rule: "rules:\n  - id: close-probe\n    languages: [python]\n    message: probe\n    severity: ERROR\n    pattern: bad()\n",
+        fixture: "# ruleid: close-probe\nbad()\n# ok: close-probe\ngood()\n",
+        test: f"import subprocess\ndef {case}():\n    subprocess.run({['semgrep', 'test', '--strict', rule]!r}, check=True)\n",
+    }
 
 
 @pytest.mark.feature("tests-only-scan-rules")
@@ -120,7 +130,7 @@ def test_rule_renamed_from_runtime_keeps_the_session_requirement(proof: dict[str
 @pytest.mark.parametrize("folder", done_gate.RULES)
 @pytest.mark.feature("tests-only-scan-rules")
 def test_each_scan_file_requires_executed_consumer(
-    proof: dict[str, Any], folder: str, ending: str, basename: str
+    proof: dict[str, Any], folder: str, ending: str, basename: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = folder + basename + ending
     proof["files"].append({"filename": path})
@@ -128,9 +138,24 @@ def test_each_scan_file_requires_executed_consumer(
         "record",
         {"units": [], "tests": {"tests/swarm/test_example.py::test_one": {"units": [], "files": [path]}}},
     )
-    assert close() == ""
-    proof["log"] = ""
-    assert path in close()
+    original = merge_queue.GitHubSourceControl.download
+
+    def download(reader: Any, requested: str, *, deadline: Any) -> bytes:
+        if "/tarball/" not in requested:
+            return original(reader, requested, deadline=deadline)
+        return tests_only_close.archive(
+            _scanner_sources(
+                folder + basename + ".yml", folder + basename + ".py", "tests/swarm/test_example.py", "test_one"
+            )
+        )
+
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", download)
+    if ending == ".json":
+        assert path in close()
+    else:
+        assert close() == ""
+        proof["log"] = ""
+        assert path in close()
 
 
 @pytest.mark.parametrize("field,value", [("workflow_conclusion", "skipped"), ("log", "")])
@@ -211,3 +236,81 @@ def test_scan_own_rule_test_is_a_proof(
         assert result == ""
     else:
         assert RULE in result and fresh_proof.NAMELESS not in result
+
+
+@pytest.mark.feature("tests-only-scan-rules")
+def test_reading_a_rule_report_without_running_the_scanner_is_refused(supervision: dict[str, Any]) -> None:
+    supervision["report_only"] = True
+    assert RULE in close()
+
+
+@pytest.mark.feature("tests-only-scan-rules")
+@pytest.mark.parametrize("verified", [True, False])
+@pytest.mark.parametrize("checkout", [True, False])
+@pytest.mark.parametrize("scanner", [True, False])
+@pytest.mark.parametrize("conclusion", ["success", "failure"])
+def test_the_current_copied_rule_test_requires_scanning(
+    proof: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    scanner: bool,
+    conclusion: str,
+    verified: bool,
+    checkout: bool,
+) -> None:
+    from pathlib import Path
+
+    import yaml
+
+    text = Path(".github/workflows/semgrep.yml").read_text()
+    body = yaml.safe_load(text)
+    step = next(
+        entry
+        for entry in body["jobs"]["feature-tests"]["steps"]
+        if "semgrep test --json --strict rules" in str(entry.get("run") or "")
+    )
+    if not scanner:
+        text = text.replace("semgrep test --json --strict rules", "cat rules")
+    if not verified:
+        text = text.replace("sys.exit(1 if problems else 0)", "sys.exit(0)")
+    proof["files"] = [{"filename": RULE}, {"filename": EXAMPLE}]
+    proof["run"].update(path=".github/workflows/proofs.yml", event="workflow_dispatch", conclusion=conclusion)
+    checked = SHA if checkout else "b" * 40
+    proof["log"] = f"[command]/usr/bin/git log -1 --format=%H\n{checked}\n"
+    original_read = fresh_proof._read
+    original_download = merge_queue.GitHubSourceControl.download
+
+    def read(path: str) -> Any:
+        if "/actions/workflows/" in path:
+            return {"workflow_runs": [proof["run"]] if "/proofs.yml/" in path else []}
+        if "/jobs?" in path:
+            return {
+                "jobs": [
+                    {
+                        "id": 8,
+                        "name": "semgrep / feature-tests",
+                        "conclusion": conclusion,
+                        "steps": [{"name": step["name"], "conclusion": conclusion}],
+                    }
+                ]
+            }
+        return original_read(path)
+
+    def download(reader: Any, path: str, *, deadline: Any) -> bytes:
+        if "/tarball/" not in path:
+            return original_download(reader, path, deadline=deadline)
+        return tests_only_close.archive(
+            {
+                ".github/workflows/semgrep.yml": text,
+                ".github/workflows/proofs.yml": "on: workflow_dispatch\njobs:\n  semgrep:\n    uses: ./.github/workflows/semgrep.yml\n",
+                RULE: "rules:\n  - id: close-probe\n    languages: [python]\n    message: probe\n    severity: ERROR\n    pattern: bad()\n",
+                EXAMPLE: "# ruleid: close-probe\nbad()\n# ok: close-probe\ngood()\n",
+            }
+        )
+
+    monkeypatch.setattr(fresh_proof, "_read", read)
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", download)
+    result = close()
+    if scanner and verified and checkout and conclusion == "success":
+        assert result == ""
+    else:
+        assert RULE in result
