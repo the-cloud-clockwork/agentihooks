@@ -6575,6 +6575,24 @@ Limitations:
 
 ### Head venv builds
 
+When a tree carries `scripts/packaging/brain.lock`, preparation first requires its sha256 to
+match `/opt/ci-lab/brain-cache/lockfile.sha256`. A different lock raises `CannotRun` before any
+build command: `the brain lock of <tree> is not held by this worker image`. The image must be
+rebuilt for that lock before those units can run. Historical trees without this lock keep
+their existing environment selection.
+
+For a locked tree, `venvs.environment_key` appends the brain lock sha256 to the dependency
+digest when naming the environment directory and build lock. The node package cache still
+uses the original dependency digest; its warming protocol does not change. Baked reuse
+requires both the dependency marker and the image brain cache marker to match.
+
+After the project install, preparation installs the pinned brain archive with
+`uv pip install --python <venv>/bin/python --offline --cache-dir <brain-cache-copy> --no-deps --require-hashes -r <tree>/scripts/packaging/brain.lock`.
+The image keeps the verified archive under its source hash and the wheel uv built from it in
+`/opt/ci-lab/brain-cache`. Preparation copies this cache once per image warming under
+`root/brain/uv-cache`, using the existing cache copy lock. Reusing an environment runs no
+install and copies no cache. No unit downloads the archive or receives network access for it.
+
 `venvs.venv_for(lockfile_digest, tree, root, build)` returns `(venv, built)`: the venv the unit
 runs on and whether this call built it. It returns the baked image venv with `built` false when
 its marker holds the digest. The executors pass the sha256 of the head's tracked
@@ -6711,7 +6729,8 @@ into `/opt/agentihooks-venv`, then runs
 `cat .github/test-requirements.lock .github/test-excludes.txt | sha256sum | cut -d ' ' -f 1 > /opt/agentihooks-venv/lockfile.sha256`.
 The `CI lab image` workflow runs `docker/ci-lab/smoke.sh <image> <digest>` with the same digest of
 the two files it built from, and the smoke fails when the baked marker holds any other digest. A push to
-`dev` that changes `.github/test-requirements.lock` or `.github/test-excludes.txt` runs that
+`dev` that changes `.github/test-requirements.lock`, `.github/test-excludes.txt` or
+`scripts/packaging/brain.lock` runs that
 workflow and publishes a new image. The chart runs the digest in `worker.pinnedImage`, so worker pods
 carry a venv baked from the new lock once the `lab` tag moves to that image, after
 a green short set and at most once in three hours.
