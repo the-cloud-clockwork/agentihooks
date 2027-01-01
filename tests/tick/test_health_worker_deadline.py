@@ -59,7 +59,9 @@ def test_slow_health_child_expires_while_reap_and_experts_progress_without_late_
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, with_test_directory: bool
 ) -> None:
     if not with_test_directory:
-        monkeypatch.setattr(sys, "path", [entry for entry in sys.path if Path(entry).resolve() != Path(__file__).parent])
+        monkeypatch.setattr(
+            sys, "path", [entry for entry in sys.path if Path(entry).resolve() != Path(__file__).parent]
+        )
     snapshot = _snapshot()
     started = tmp_path / "health-started"
     snapshot.ledger["health_started"] = str(started)
