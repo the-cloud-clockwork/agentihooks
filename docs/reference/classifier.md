@@ -72,6 +72,21 @@ for scripts. If a CLI fails, the other is tried. With neither answering,
 An explicit `fallbacks` sequence replaces the built-in backends, including an empty
 sequence to disable CLI calls.
 
+### The two questions of a start
+
+Every agent start asks at most two questions, `profile-pick` and `model-pick`. Both ask
+the gateway alone, whatever `fallbacks` their definition names: they pass `decide()` an
+empty `fallbacks`, `limit_s` and `rule`. `limit_s` is one wall clock limit of two seconds
+for all models together; each model gets what the ones before it left. Without an answer
+the start takes its rule at once: the eng lane's default profile, and the first Opus or
+Sol option of the band.
+
+A start question that used up its limit does not mark the API down. It leaves a second
+marker, `start-late`, that only questions with a limit read, for ten seconds, so the
+second question of the same start does not wait again. When every model failed inside
+the limit, as with a refused connection, the API is marked down as for any other call.
+Every other purpose keeps its timeouts, its down marker and its command line fallback.
+
 Both CLIs receive a JSON schema requiring a probability for every question option
 or score level. Distributions are validated and normalized; choice, confidence
 and weighted score are derived from them. CLI results have `calibrated=False`.
@@ -118,13 +133,33 @@ When `api_down_cached` is true, `failures` includes the API failures retained by
 the down marker, followed by any failed CLI calls. Caller request errors are logged
 before they are raised. The down marker sits next to the log as `api-down`.
 
+A record of a start question without an answer also holds `rule`, what the start took
+instead, such as `eng lane default profile engineer` or `band floor opus at medium`, and
+`rule_reason`: no answer with the failure of each model, the gateway marked down, a start
+question out of time moments ago, no address or key, or a question too long for every
+model. Other records have neither field. `api_down_cached` is true for both markers.
+
 ```bash
 agentihooks classifier stats [--purpose model-pick]
 ```
 
 prints the call count, unavailable count, calls per source, the fallback rate (share
 of answered calls not answered by a calibrated API model), latency p50, p90 and p99,
-and the total cost.
+and the total cost. `rule_starts` shows how many starts took their rule without an
+answer, per question, with the time of the latest and a count per reason:
+
+```json
+"rule_starts": {
+  "profile-pick": {
+    "count": 2,
+    "last": "2027-01-01T12:20:07+00:00",
+    "reasons": {"no answer of the gateway: liquid-d1: timeout, jev-1.13: not asked, the limit was used up": 2}
+  }
+}
+```
+
+An empty `rule_starts` means no start went without the gateway. The log is the one of the
+host the command runs on; on a hive, run it there.
 
 ## Command line
 
