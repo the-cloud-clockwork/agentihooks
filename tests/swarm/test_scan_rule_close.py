@@ -21,8 +21,7 @@ TESTS = (
     "tests/test_swarm_v2_supervision_validation.py",
 )
 WORKFLOWS = (".github/workflows/proofs.yml", ".github/workflows/semgrep.yml")
-FEATURE = "tests-only-scan-rules"
-pytestmark = pytest.mark.feature(FEATURE)
+pytestmark = pytest.mark.feature("tests-only-scan-rules")
 
 
 @pytest.fixture
