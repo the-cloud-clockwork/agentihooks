@@ -152,10 +152,10 @@ def test_each_scan_file_requires_executed_consumer(
     monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", download)
     if ending == ".json":
         assert path in close()
-        return
-    assert close() == ""
-    proof["log"] = ""
-    assert path in close()
+    else:
+        assert close() == ""
+        proof["log"] = ""
+        assert path in close()
 
 
 @pytest.mark.parametrize("field,value", [("workflow_conclusion", "skipped"), ("log", "")])
