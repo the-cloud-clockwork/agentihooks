@@ -29,7 +29,6 @@ def command(
     stdio: bool = True,
     seconds: int | None = None,
 ) -> tuple[tuple[str, ...], dict[str, str]]:
-    """Wrap a program so it claims its launch record first, owned by a folder, a time limit in seconds or this process."""
     if not argv:
         raise ValueError("owned command is empty")
     if owner_directory is not None and seconds is not None:

@@ -172,6 +172,12 @@ def test_a_command_with_a_time_limit_is_owned_by_its_deadline_and_bound_to_its_p
     assert uptime + 60 < record["owner"]["deadline"] <= uptime + 90
 
 
+def test_a_command_with_a_folder_and_a_time_limit_is_refused_without_a_record(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="exactly one owner"):
+        owned_exec.command(["program"], kind="bounded-child", owner_directory=tmp_path, home=tmp_path, seconds=90)
+    assert owned_launches.read_records(tmp_path) == []
+
+
 @pytest.mark.feature("owned-resource-provenance")
 @pytest.mark.parametrize("name", ["condition", "finder"])
 def test_real_waited_helper_claims_before_its_payload_and_keeps_stdin_and_cwd(
