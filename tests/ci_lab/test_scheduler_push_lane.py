@@ -264,6 +264,78 @@ def test_a_head_a_gate_run_names_lets_its_mutation_units_go_once_its_grade_is_fo
     assert run.lab.poster.moves(HEAD_A, "mutation")[-1] == ("completed", "neutral")
 
 
+def _kinds(run: Run, head: str) -> list[dict[str, str]]:
+    """The outcome of each unit by kind in every whole grade of a head, the first begun first."""
+    grades = sorted((grade for grade in run.grades() if grade.head == head), key=lambda grade: grade.started_ms)
+    return [{slot.kind: slot.outcome for slot in grade.units.values()} for grade in grades if grade.lane == "dev"]
+
+
+def _overtaken(lab: Callable[..., Run]) -> Run:
+    """A lab whose dev grade of the first head lost its mutation units to a newer push and still runs its lint unit."""
+    groups = {"lint": (unit(1),), "mutation-stats": (unit(2, "stats"),), "mutation": (unit(3, "mutant"),)}
+    plans = {HEAD_A: plan(groups), HEAD_B: plan({"lint": (unit(4),)}), HEAD_C: plan({"lint": (unit(5),)})}
+    run = lab(plans)
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    _pushed(run, HEAD_B)
+    run.tick(1100)
+    assert _kinds(run, HEAD_A) == [{"static": "", "stats": "dropped", "mutant": "dropped"}]
+    return run
+
+
+@pytest.mark.feature("lab-named-head-keeps-mutation")
+def test_a_gate_run_that_names_a_head_after_its_mutation_units_went_gets_a_result_for_each(
+    lab: Callable[..., Run],
+) -> None:
+    run = _overtaken(lab)
+    _emptied(run, 1200)
+    _pushed(run, HEAD_C)
+    _gated(run, HEAD_A)
+    run.tick(1300)
+    _emptied(run, 1400)
+    assert _on_dev(run) == [HEAD_A, HEAD_B, HEAD_A]
+    assert {job.split(":")[1] for job in run.engine.queue.pending()} == {"stats", "mutant"}
+    _emptied(run, 1500)
+    assert _kinds(run, HEAD_A)[-1] == {"static": "passed", "stats": "passed", "mutant": "passed"}
+    assert run.lab.poster.moves(HEAD_A, "mutation")[-1] == ("completed", "success")
+    _gated(run, HEAD_A)
+    _emptied(run, 1600)
+    _emptied(run, 1700)
+    assert _on_dev(run) == [HEAD_A, HEAD_B, HEAD_A, HEAD_C]
+
+
+@pytest.mark.feature("lab-named-head-keeps-mutation")
+def test_a_gate_run_that_names_a_head_still_graded_without_its_mutation_units_gets_them_back(
+    lab: Callable[..., Run],
+) -> None:
+    run = _overtaken(lab)
+    [leased] = run.lease(slots=10)
+    run.tick(1150)
+    _gated(run, HEAD_A)
+    run.tick(1200)
+    run.tick(1201)
+    assert _on_dev(run) == [HEAD_A, HEAD_A]
+    run.finish(leased, "passed", {})
+    _emptied(run, 1300)
+    assert _kinds(run, HEAD_A)[-1] == {"static": "passed", "stats": "passed", "mutant": "passed"}
+    for check in ("lint", "mutation-stats", "mutation", "required"):
+        assert run.lab.poster.moves(HEAD_A, check)[-1][0] == "completed", check
+    _emptied(run, 1400)
+    assert _on_dev(run) == [HEAD_A, HEAD_A, HEAD_B]
+
+
+@pytest.mark.feature("lab-named-head-keeps-mutation")
+def test_a_head_no_gate_run_names_gets_no_second_grade_for_its_dropped_mutation_units(
+    lab: Callable[..., Run],
+) -> None:
+    run = _overtaken(lab)
+    _emptied(run, 1200)
+    _emptied(run, 1300)
+    _pushed(run, HEAD_A)
+    _emptied(run, 1400)
+    assert _on_dev(run) == [HEAD_A, HEAD_B]
+
+
 @pytest.mark.feature("lab-dev-push-window-keeps-its-start")
 def test_a_newer_push_to_dev_starts_at_the_end_of_the_window_of_the_push_it_replaces(lab: Callable[..., Run]) -> None:
     run = lab({HEAD_A: plan({"lint": (unit(1),)}), HEAD_B: plan({"lint": (unit(2),)})}, quiet_ms=500)

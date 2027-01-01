@@ -2,11 +2,14 @@
   "id": "lab-named-head-keeps-mutation",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-mutation-groups-dropped",
-  "behaviour": "When a newer push to dev waits, the CI lab keeps the pending stats and mutant units of a live dev grade whose head a gate run names, so that whole grade holds a result for each of them and the push is graded after it. Once the grade is four hours old its pending units end as those of any other dev grade do.",
+  "behaviour": "When a newer push to dev waits, the CI lab keeps the pending stats and mutant units of a live dev grade whose head a gate run names, so that whole grade holds a result for each of them and the push is graded after it. Once the grade is four hours old its pending units end as those of any other dev grade do. A head whose mutation units went before a gate run named it gets a new whole grade that reuses every stored verdict.",
   "seam": "scripts.ci_lab.merged_retirement.overtake and scripts.ci_lab.named_heads through Scheduler.tick over its fakes: the pending units, the unit outcomes and the posted checks",
   "tests": [
     "tests/ci_lab/test_scheduler_push_lane.py::test_a_newer_push_to_dev_leaves_the_mutation_units_of_a_head_a_gate_run_names",
     "tests/ci_lab/test_scheduler_push_lane.py::test_a_head_a_gate_run_names_lets_its_mutation_units_go_once_its_grade_is_four_hours_old",
+    "tests/ci_lab/test_scheduler_push_lane.py::test_a_gate_run_that_names_a_head_after_its_mutation_units_went_gets_a_result_for_each",
+    "tests/ci_lab/test_scheduler_push_lane.py::test_a_gate_run_that_names_a_head_still_graded_without_its_mutation_units_gets_them_back",
+    "tests/ci_lab/test_scheduler_push_lane.py::test_a_head_no_gate_run_names_gets_no_second_grade_for_its_dropped_mutation_units",
     "tests/ci_lab/test_named_heads.py::test_only_a_gate_run_names_a_head_and_only_in_its_own_repository",
     "tests/swarm/test_lab_queue_check.py::test_the_named_head_check_fails_once_its_mutation_units_go_or_outlive_four_hours"
   ]
