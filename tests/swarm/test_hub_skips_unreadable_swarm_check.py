@@ -1,3 +1,4 @@
+import time
 from typing import Any
 
 import pytest
@@ -12,8 +13,19 @@ CHECK = "hub-skips-unreadable-swarm"
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("busy_s", [0, 0.3])
 @pytest.mark.feature("hub-skips-unreadable-swarm")
-def test_the_registered_check_sees_isolation_recovery_and_outages() -> None:
+def test_the_registered_check_sees_isolation_recovery_and_outages(
+    busy_s: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened = nats.NatsBus._open_view
+
+    def late(self: Any, swarm: str, view: Any) -> None:
+        if swarm == "served":
+            time.sleep(busy_s)
+        opened(self, swarm, view)
+
+    monkeypatch.setattr(nats.NatsBus, "_open_view", late)
     assert fresh_proof.CHECKS[CHECK] is hub_skips_unreadable_swarm.serves_the_others
     assert hub_skips_unreadable_swarm.serves_the_others()
 

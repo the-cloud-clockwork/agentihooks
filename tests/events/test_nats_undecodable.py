@@ -17,6 +17,8 @@ from tests.events import nats_server
 
 pytestmark = pytest.mark.unit
 
+SETTLE_MS = 10_000
+
 
 @pytest.mark.feature("lab-head-undecodable-dead-letter")
 @pytest.mark.parametrize(
@@ -25,7 +27,7 @@ pytestmark = pytest.mark.unit
     ids=["json", "utf8", "array", "fields", "depth", "near-limit", "full-limit"],
 )
 def test_an_undecodable_head_is_dead_lettered_and_the_next_head_is_read(payload: bytes, tmp_path: Path) -> None:
-    policy = QueuePolicy(max_deliver=1, ack_wait_ms=20)
+    policy = QueuePolicy(max_deliver=1)
     good = HeadEvent("push", "https://github.com/o/r", "a" * 40, "b" * 40, "dev", "pushed")
     with nats_server.running(tmp_path / "jetstream") as url:
         bus = nats.open_bus(BusConfig(url=url, queue=policy))
@@ -41,17 +43,19 @@ def test_an_undecodable_head_is_dead_lettered_and_the_next_head_is_read(payload:
             bus.lab_heads.publish("ci.lab.head.push", envelope(good))
             errors = []
             heads = []
-            for _ in range(3):
+            until = time.monotonic() + SETTLE_MS / 1000
+            while True:
                 try:
                     heads.extend(inbox.heads())
                     inbox.confirm()
                 except (ValueError, RecursionError, nats.nats_payload.PayloadTooLarge) as error:
                     errors.append(type(error).__name__)
-                    time.sleep(0.04)
-            info = bus._loop.run(bus._js.consumer_info(nats.LAB_STREAM, nats.consumer_name(scheduler.DURABLE)))
+                info = bus._loop.run(bus._js.consumer_info(nats.LAB_STREAM, nats.consumer_name(scheduler.DURABLE)))
+                if errors or (heads and info.num_ack_pending == 0) or time.monotonic() > until:
+                    break
             bus._loop.run(bus._js.purge_stream(nats.LAB_STREAM))
             reader = bus.dead.consumer("malformed-proof", "dead.>")
-            letters = reader.fetch(3, 100)
+            letters = reader.fetch(1, SETTLE_MS)
             print(
                 f"decode_errors={errors} redelivered={info.num_redelivered} "
                 f"pending={info.num_ack_pending} dead_letters={len(letters)}"
@@ -60,7 +64,10 @@ def test_an_undecodable_head_is_dead_lettered_and_the_next_head_is_read(payload:
             assert [head.event for head in heads] == [good]
             assert info.num_ack_pending == 0
             assert info.num_pending == 0
+            assert info.delivered.consumer_seq == 2, "a head was delivered more than once"
             assert len(letters) == 1
+            read = bus._loop.run(bus._js.consumer_info(nats.DEAD_STREAM, nats.consumer_name("malformed-proof")))
+            assert read.num_pending == 0, "more than one head was dead lettered"
             letter = letters[0].event
             assert letter.type == "dead_lettered"
             assert letter.data["source"] == f"events.{scheduler.DURABLE}"
