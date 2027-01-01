@@ -139,9 +139,9 @@ def test_two_authority_machines_reuse_one_key_and_keep_the_successful_rotation(t
 @pytest.mark.feature("codex-single-renewal-authority")
 def test_two_named_machines_with_true_flags_submit_the_shared_key_once(tmp_path: Path) -> None:
     attempts, results, bao = _two_machines(tmp_path, True, named=True)
-    assert attempts == [PAIR["refresh_token"]]
+    assert attempts == [PAIR["AH_CX_REFRESH_example"]]
     assert len(bao.writes) == 1
-    assert bao.data["shared"]["refresh_token"] == FRESH["refresh_token"]
+    assert bao.data["AH_CX_REFRESH_example"] == FRESH["refresh_token"]
     assert sorted(result for result, _ in results) == [0, 0]
     assert any(codex_refresh.NOT_AUTHORITY in output for _, output in results)
 

@@ -173,6 +173,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     reading = {**node, "sessions": {"claude": [""]}, "measured_at": int(time.time() * 1000)}
     rounds.set(headroom.key("hive-ab23"), json.dumps(reading))
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    monkeypatch.setattr("scripts.codex_authority.configured", lambda: registry.names.fresh(set()))
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
     settings, jobs, changelog = runner_settings(), github([HOME]), github([HOME], workflow="changelog.yml")
 

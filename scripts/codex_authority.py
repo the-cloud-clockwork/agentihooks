@@ -1,7 +1,7 @@
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from scripts.hive import names, registry
 
@@ -14,7 +14,7 @@ def _selection(path: Path, field: str) -> str:
         record = json.loads(path.read_text())
     except (OSError, ValueError):
         return ""
-    value = record.get(field) if isinstance(record, dict) else None
+    value = cast(dict[str, Any], record).get(field) if isinstance(record, dict) else None
     return value if isinstance(value, str) and names.valid(value) else ""
 
 
