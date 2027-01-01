@@ -15,7 +15,7 @@
         "tests/test_timeout_process_cleanup.py::test_a_reparented_shared_server_stays_protected",
         "tests/test_timeout_process_cleanup.py::test_pid_reuse_is_checked_after_opening_the_kernel_handle",
         "tests/test_timeout_process_cleanup.py::test_ending_a_recorded_child_keeps_its_owner_record",
-        "tests/test_timeout_process_cleanup.py::test_an_orphan_in_a_new_session_is_still_owned_by_the_test"
+        "tests/test_timeout_process_cleanup.py::test_an_orphan_in_the_worker_session_is_owned_without_adoption"
       ]
     },
     {

@@ -201,9 +201,8 @@ def pytest_configure_node(node: Any) -> None:
 def pytest_configure(config: pytest.Config) -> None:
     directory = os.environ.get("CI_LEG_EVIDENCE")
     if directory is not None and getattr(config, "workerinput", None) is not None:
-        from scripts.ci_test_processes import adopt_orphans
-
-        config.add_cleanup(adopt_orphans())
+        if os.getsid(0) != os.getpid():
+            os.setsid()
     if directory is not None and fault_handler_stderr_fd_key in config.stash:
         output = Path(directory)
         output.mkdir(parents=True, exist_ok=True)

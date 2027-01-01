@@ -1,7 +1,5 @@
-import ctypes
 import os
 import signal
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,24 +36,10 @@ def descendants(processes: dict[int, Process], roots: set[int]) -> set[int]:
     return found - roots
 
 
-def adopt_orphans() -> Callable[[], None]:
-    library = ctypes.CDLL(None, use_errno=True)
-    previous = ctypes.c_int()
-    if library.prctl(37, ctypes.byref(previous), 0, 0, 0) != 0:
-        raise OSError(ctypes.get_errno(), "read child subreaper")
-    if library.prctl(36, 1, 0, 0, 0) != 0:
-        raise OSError(ctypes.get_errno(), "set child subreaper")
-
-    def restore() -> None:
-        if library.prctl(36, previous.value, 0, 0, 0) != 0:
-            raise OSError(ctypes.get_errno(), "restore child subreaper")
-
-    return restore
-
-
 class TestProcesses:
     def __init__(self) -> None:
         self.worker = os.getpid()
+        self.session = os.getsid(0)
         self.protected: set[Process] = set()
         self.protect_shared()
 
@@ -65,7 +49,9 @@ class TestProcesses:
 
     def children(self) -> set[Process]:
         processes = snapshot()
-        return {processes[pid] for pid in descendants(processes, {self.worker})}
+        owned = descendants(processes, {self.worker})
+        owned.update(process.pid for process in processes.values() if process.session == self.session)
+        return {processes[pid] for pid in owned - {self.worker}}
 
     def targets(self, processes: dict[int, Process]) -> set[Process]:
         protected = {
@@ -74,7 +60,9 @@ class TestProcesses:
             if (current := processes.get(process.pid)) is not None and current.started == process.started
         }
         protected.update(descendants(processes, protected))
-        owned = descendants(processes, {self.worker}) - protected
+        owned = descendants(processes, {self.worker})
+        owned.update(process.pid for process in processes.values() if process.session == self.session)
+        owned.difference_update(protected | {self.worker})
         groups = {process.group for pid in owned if (process := processes[pid]).group == pid}
         sessions = {process.session for pid in owned if (process := processes[pid]).session == pid}
         owned.update(

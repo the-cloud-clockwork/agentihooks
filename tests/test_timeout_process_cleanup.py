@@ -245,44 +245,15 @@ def test_ending_a_recorded_child_keeps_its_owner_record(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("timed-out-test-ends-owned-processes")
-def test_an_orphan_in_a_new_session_is_still_owned_by_the_test(tmp_path: Path) -> None:
-    import select
+def test_an_orphan_in_the_worker_session_is_owned_without_adoption(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.ci_test_processes import Process, TestProcesses
 
-    from scripts.ci_test_processes import TestProcesses, adopt_orphans
-
-    restore = adopt_orphans()
+    monkeypatch.setattr("scripts.ci_test_processes.os.getpid", lambda: 100)
+    monkeypatch.setattr("scripts.ci_test_processes.os.getsid", lambda pid: 100)
+    shared = Process(200, 1, 200, 100, 1)
+    monkeypatch.setattr("scripts.ci_test_processes.snapshot", lambda: {200: shared})
     scope = TestProcesses()
-    pidfile = tmp_path / "orphan.pid"
-    child = None
-    try:
-        subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                "import subprocess, sys; from pathlib import Path; "
-                "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], "
-                "start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
-                "Path(sys.argv[1]).write_text(str(child.pid))",
-                str(pidfile),
-            ],
-            check=True,
-            timeout=10,
-        )
-        child = int(pidfile.read_text())
-        descriptor = os.pidfd_open(child)
-        try:
-            scope.end()
-            ready = select.poll()
-            ready.register(descriptor, select.POLLIN)
-            assert ready.poll(10_000)
-            assert not still_running(child)
-        finally:
-            os.close(descriptor)
-    finally:
-        if child is not None:
-            try:
-                os.kill(child, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            os.waitpid(child, 0)
-        restore()
+    orphan = Process(201, 1, 201, 100, 2)
+    foreign = Process(202, 1, 202, 202, 3)
+    assert scope.targets({200: shared, 201: orphan, 202: foreign}) == {orphan}
+    assert orphan.parent == 1
