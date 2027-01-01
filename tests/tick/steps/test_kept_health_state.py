@@ -69,7 +69,9 @@ def test_the_order_check_keeps_its_waits_as_one_text_under_its_key(store: Any) -
     noted = order_waiting.read(store, SLUG)
     assert noted["at"] == START + 60_000
     assert {name: row["since"] for name, row in noted["tasks"].items()} == {"t1": START, "t2": START}
-    assert json.loads(stored(store, "order-waiting")) == noted
+    text = stored(store, "order-waiting")
+    assert text is not None
+    assert json.loads(text) == noted
     order_waiting.observe(store, SLUG, ledger_doc([task("t1")]), START + 120_000)
     assert stored(store, "order-waiting") == '{"at": 1800000120000, "tasks": {}}'
     assert order_waiting.read(store, SLUG) == {"at": START + 120_000, "tasks": {}}

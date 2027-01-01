@@ -27,7 +27,8 @@ def _eligible(task: dict[str, Any], doc: dict[str, Any]) -> bool:
 
 def observe(store: RedisStore, slug: str, doc: dict[str, Any], at: int) -> dict[str, Any]:
     before = read(store, slug).get("tasks", {})
-    rows = {task["id"]: task for task in doc.get("tasks") or []}
+    tasks: list[dict[str, Any]] = doc.get("tasks") or []
+    rows = {task["id"]: task for task in tasks}
     waiting: dict[str, Any] = {}
     for entry in order_check.read(doc, freeze.fix_phase(store.config(slug)), slug):
         for task in entry["tasks"]:
