@@ -113,6 +113,18 @@ FOUND = {"hooks/context/guard.py", "hooks/context/feed.py"}
         ("| 3 refusals | works |", "| 3 refusals | fine |", set(), ["hooks/context/guard.py has the mark fine"]),
         ("Kept by his order of 22 December", "Seen", set(), ["hooks/context/feed.py only injects and names no order"]),
         (
+            "| 3 refusals | works |",
+            "| In the session of the row above | works |",
+            set(),
+            ["hooks/context/guard.py points at another row by its place"],
+        ),
+        (
+            "| `spend` | Refuses | None seen. Proof: one refusal",
+            "| `spend` | Refuses | None seen. Proof: as the rows below",
+            set(),
+            ["spend points at another row by its place"],
+        ),
+        (
             "| `spend` | Refuses | None seen. Proof: one refusal",
             "| `spend` | Refuses | None seen",
             set(),
