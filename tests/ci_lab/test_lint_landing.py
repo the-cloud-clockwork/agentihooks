@@ -159,3 +159,38 @@ def test_rule_configuration_and_workflow_changes_are_detected(repository: tuple[
     write(root, ".github/workflows/test.yml", WORKFLOW.replace("scripts.dead_code", "scripts.new_rule"))
     commit(root, "New checker and configuration")
     assert {"pyproject.toml", ".github/workflows/test.yml"} <= set(lint_landing.changed(root, base))
+
+
+@pytest.mark.feature("lab-lint-rule-landing")
+def test_the_historical_dead_code_rule_refuses_the_pair_but_the_split_ends_green(tmp_path: Path) -> None:
+    import json
+    import types
+
+    from scripts import dead_code
+
+    fixture = json.loads((Path(__file__).parent / "fixtures/dead_code_rule_58cac97.json").read_text())
+    old = types.ModuleType("promoted_dead_code")
+    exec(compile(fixture["source"], fixture["blob"], "exec"), old.__dict__)
+    base, head, first, reduced = (tmp_path / name for name in ("base", "head", "first", "reduced"))
+    constants = "\n".join(f"setting_{number} = {number}" for number in range(7)) + "\n"
+    module_hook = "def __getattr__(name: str) -> object:\n    raise AttributeError(name)\n"
+    for root, source in (
+        (base, constants),
+        (head, constants + module_hook),
+        (first, constants),
+        (reduced, constants + module_hook),
+    ):
+        root.mkdir()
+        git(root, "init", "-q")
+        write(root, "hooks/config.py", source)
+        write(root, "scripts/hook.py", module_hook)
+        recorded = {"hooks/config.py": 7, **({"scripts/hook.py": 1} if root in (base, first) else {})}
+        write(root, "tests/DEAD_CODE_ALLOWLIST.json", json.dumps(recorded))
+        git(root, "add", ".")
+    assert old.main(["--base", str(base), "--head", str(head)]) == 1
+    assert dead_code.main(["--base", str(base), "--head", str(head)]) == 0
+    assert old.main(["--base", str(base), "--head", str(first)]) == 0
+    assert dead_code.main(["--base", str(first), "--head", str(reduced)]) == 0
+    write(reduced, "hooks/config.py", constants + module_hook + "another_unused = True\n")
+    git(reduced, "add", ".")
+    assert old.main(["--base", str(base), "--head", str(reduced)]) == 1
