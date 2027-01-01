@@ -28,6 +28,7 @@ from nats.js.errors import APIError
 from scripts.events import nats_again, nats_batch, nats_payload, nats_replicas, nkey
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.nats import publishes
+from scripts.events.nats_names import allows, publish_rights
 from scripts.events.record_names import CHECKS, token
 from scripts.inbox import record_waits, store_calls
 
@@ -233,6 +234,7 @@ class Records:
         self._direct = publishes(bus._config.credentials, f"{self._api}.DIRECT.GET.{self._stream}")
         self._info_subject = f"{self._api}.STREAM.INFO.{self._stream}"
         self._readable = publishes(bus._config.credentials, self._info_subject)
+        self._rights = publish_rights(bus._config.credentials)
         self._consumers = self._api == nkey.DEFAULT_API
         self._believed_s = believed_s if self._direct else 0.0
         self._needed, self._asked_at = -1, -math.inf
@@ -691,6 +693,7 @@ class Records:
         name, rest = secrets.token_hex(8), {**step.unchecked, **step.writes}
         if len(rest) > BATCH_LIMIT:
             raise TooLarge(f"a step of {len(rest)} records is over the {BATCH_LIMIT} one batch may hold")
+        self._refuse_denied([*step.fresh, *rest])
         firsts: dict[str, Record] = {}
         ahead_at: int | None = None
         if len(rest) + len(step.fresh) <= BATCH_LIMIT:
@@ -713,6 +716,16 @@ class Records:
             messages[0][2]["Nats-Expected-Last-Sequence"] = str(ahead_at)
         with self._settled(step, name):
             self._send(messages, name)
+
+    def _refuse_denied(self, keys: list[str]) -> None:
+        """Raise the refusal of the first of keys this login's own claims do not let it write, before anything is sent:
+        the server never answers such a write, and the caller would wait COMMIT_S for it, maybe with a lock held."""
+        denied = next((key for key in keys if not allows(self._rights, self._prefix + key)), None)
+        if denied is None:
+            return
+        refusal = f'nats: permissions violation for publish to "{(self._prefix + denied).lower()}"'
+        logging.getLogger(__name__).warning("record write not sent: %s", refusal)
+        raise StateRefused(refusal)
 
     def _firsts(self, step: Step) -> dict[str, Record]:
         """The first stored part of each value step is about to name; a sweep drops that one before the others."""

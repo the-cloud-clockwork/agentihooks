@@ -38,7 +38,7 @@ class Connection:
         self.sent.append(subject)
 
 
-def credentials(pub: dict[str, list[str]]) -> str:
+def credentials(pub: dict[str, Any]) -> str:
     account, user = nkey.create(nkey.ACCOUNT), nkey.create(nkey.USER)
     return nkey.creds(nkey.encode_jwt(account, user.public, "hive", {"pub": pub}), user.seed)
 
@@ -71,13 +71,17 @@ def put(found: Records, *names: str) -> None:
 )
 @pytest.mark.parametrize("names", [("pending",), ("mine.one", "pending")], ids=["alone", "beside one it may write"])
 def test_a_write_the_claims_do_not_allow_is_refused_before_it_is_sent(
-    monkeypatch: pytest.MonkeyPatch, pub: dict[str, list[str]], names: tuple[str, ...]
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    pub: dict[str, list[str]],
+    names: tuple[str, ...],
 ) -> None:
     connection = Connection()
     found = store(monkeypatch, connection, credentials(pub))
     with pytest.raises(NotPermitted, match=r'permissions violation for publish to "\$kv\.proof\.pending"'):
         put(found, *names)
     assert connection.sent == []
+    assert caplog.messages == ['record write not sent: nats: permissions violation for publish to "$kv.proof.pending"']
 
 
 @pytest.mark.feature("denied-record-write-sends-nothing")
@@ -94,10 +98,16 @@ def test_a_part_the_claims_do_not_allow_is_refused_before_it_is_sent(monkeypatch
 @pytest.mark.feature("denied-record-write-sends-nothing")
 @pytest.mark.parametrize(
     "pub",
-    [None, {}, {"allow": [f"{PREFIX}mine.*"]}, {"allow": [f"{PREFIX}>"], "deny": [f"{PREFIX}pending"]}],
-    ids=["no login", "no limits", "a right names it", "another right is taken back"],
+    [
+        None,
+        {},
+        {"allow": [f"{PREFIX}mine.*"]},
+        {"allow": [f"{PREFIX}>"], "deny": [f"{PREFIX}pending"]},
+        {"allow": "a text where the server reads a list"},
+    ],
+    ids=["no login", "no limits", "a right names it", "another right is taken back", "rights it cannot read"],
 )
-def test_a_write_the_claims_allow_is_sent(monkeypatch: pytest.MonkeyPatch, pub: dict[str, list[str]] | None) -> None:
+def test_a_write_the_claims_allow_is_sent(monkeypatch: pytest.MonkeyPatch, pub: dict[str, Any] | None) -> None:
     connection = Connection()
     put(store(monkeypatch, connection, None if pub is None else credentials(pub)), "mine.one")
     assert connection.sent == [f"{PREFIX}mine.one"]

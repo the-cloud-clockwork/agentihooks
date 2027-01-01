@@ -108,6 +108,12 @@ Measured on one hive on 23 December 2026, on a 77 MB ledger and a loaded host
 | Wait for the ledger lock another process holds | up to 2.40 s | Some writes |
 | Talk count: 5 state store trips under the ledger lock, measured 24 December | 0.03 to 0.69 s | Runs after the commit, behind the reply |
 
+A write to the swarm records that the login's own rights do not allow is refused before it is sent, with one log line,
+`record write not sent`, that names the record. The message server never answers such a write, so until 1 January 2027
+each close of a fix from a hive, whose login may not write the list of pending session checks, held the ledger lock for
+five seconds and agent starts waited behind it ([issue 18003](https://github.com/the-cloud-clockwork/agentihooks/issues/18003)).
+The merge pass of the controller writes that list for it.
+
 Two questions to the writer are no ledger API requests. A command's name is one: `writer_client.resolved` sends the
 path `names` and the writer answers the name the swarm holds now, over the names store connection it keeps open. The
 client looks the name up itself inside a tick pass, when no writer listens, or when an older writer answers `404`.
