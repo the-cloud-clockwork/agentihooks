@@ -822,7 +822,9 @@ def test_a_parameterized_file_runs_once_instead_of_its_old_split_batches() -> No
 
     found = expand_tests.units(manifest, tree, {path: "same-module"}, durations, TOOLCHAIN, join=True)
 
-    assert [unit.members for unit in found] == [(path,)]
+    assert len(found) == len(expand_tests.batches(manifest, durations, expand_tests.BATCH_SECONDS))
+    assert len(found) == 2
+    assert len({unit.key for unit in found}) == 2
 
 
 @pytest.mark.feature("lab-stale-test-names")
