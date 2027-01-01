@@ -549,7 +549,12 @@ def _plant_file() -> str:
 
 
 def _promotion(
-    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, source: str, sonar: str = "success", **flags: bool
+    engine: Engine,
+    origin: Origin,
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
+    sonar: str = "success",
+    whole: bool = False,
 ) -> tuple[str, str, str, played.API]:
     gates = [_gate(job, job, (EDIT["path"] if job == "lint" else "src",), ()) for job in DECIDING]
     monkeypatch.setattr(scheduler, "discover", lambda workflow, registry, reusable: gates)
@@ -559,7 +564,12 @@ def _promotion(
     repo = origin[0]
     main = _commit(repo, {"delivery.yaml": json.dumps({"lab": listed}), TESTS: tests})
     left = dict.fromkeys(LEFT, "the gate run holds it")
-    flagged = {**listed, "gate_required": True, "left_to_gate_run": left, **flags}
+    flagged = {
+        **listed,
+        "gate_required": True,
+        "left_to_gate_run": left,
+        **({"whole_grade_required": True} if whole else {}),
+    }
     graded = _commit(repo, {"delivery.yaml": json.dumps({"lab": flagged}), EDIT["path"]: source})
     head = snapshot(repo, graded, main, f"promotion/{graded}")
     runs = [played.run(head, number=ANOTHER_RUN), played.run(graded, number=GATE_RUN)]
@@ -647,8 +657,7 @@ def test_the_gate_the_lab_posts_for_main_needs_the_labs_whole_grade_of_the_promo
     gate: tuple[str, str | None],
     told: str,
 ) -> None:
-    flags = {"whole_grade_required": True} if flag else {}
-    main, graded, head, github = _promotion(engine, origin, monkeypatch, _plant_file(), **flags)
+    main, graded, head, github = _promotion(engine, origin, monkeypatch, _plant_file(), whole=flag)
     lab, inbox = engine.start()
     lab.ports = replace(lab.ports, gate_results=github_gate.Reader(lambda _repo: github))
     if whole:

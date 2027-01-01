@@ -1,18 +1,20 @@
 import re
 import time
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from typing import Any, Protocol
 
 from scripts.ci_gate_dispatch import graded_head
-from scripts.ci_lab.delivery import authoritative_gates
+from scripts.ci_lab.delivery import DELIVERY, authoritative_gates, lab_block, needs_whole_grade
 from scripts.ci_lab.grade_state import Flags, Plan, State
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifests import Actions, FetchRefused
 from scripts.ci_lab.units import Priority
 
 OUTPUT = "github-gate-results"
+WHOLE = "lab-whole-grade"
+WHOLE_EVERY_MS = 10_000
 RECOVERY = frozenset({"unit-lost", "unit-rerun"})
 MUTATION_JOBS = frozenset({"mutation", "mutation-plan", "mutation-stats"})
 NOT_DUE = ("kind-due", "helm-kind")
@@ -43,6 +45,7 @@ def conclusion(results: Mapping[str, str]) -> str | None:
 
 
 Fold = Callable[[str, Mapping[str, Mapping[str, Any]], Flags], bool]
+Grades = Callable[[str], Iterable[Mapping[str, Any]]]
 
 
 def concluded(needs: Mapping[str, Mapping[str, Any]], event: str, flags: Flags, fold: Fold) -> str:
@@ -83,6 +86,10 @@ def beside_line(state: State) -> str:
     )
 
 
+def lines(state: State) -> str:
+    return text(state.outputs.get(OUTPUT, {})) + whole_line(state) + beside_line(state)
+
+
 def text(results: Mapping[str, str]) -> str:
     if not results:
         return ""
@@ -91,9 +98,10 @@ def text(results: Mapping[str, str]) -> str:
 
 
 def target(state: State, status: str, result: str | None) -> tuple[str, str | None]:
-    external = state.outputs.get(OUTPUT)
-    if status == "completed" and external and not state.superseded:
-        read = conclusion(external)
+    if status != "completed" or state.superseded:
+        return status, result
+    for external in (state.outputs.get(OUTPUT), state.outputs.get(WHOLE)):
+        read = conclusion(external) if external else "success"
         if read is None:
             return "in_progress", None
         if read != "success":
@@ -101,18 +109,56 @@ def target(state: State, status: str, result: str | None) -> tuple[str, str | No
     return status, result
 
 
-def plan(original: Plan, workflows: Mapping[str, Any], block: Mapping[str, Any]) -> Plan:
+def whole(grades: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+    ranked: dict[int, dict[str, str]] = {}
+    for grade in grades:
+        if grade.get("class") != "promotion" or grade.get("lane") != "dev" or grade.get("error"):
+            continue
+        posted = grade.get("checks", {}).get("required", {})
+        ended = posted.get("status") == "completed"
+        if ended or not grade.get("superseded"):
+            result = str(posted.get("conclusion")) if ended else "pending"
+            rank = 0 if result == "success" else 2 if ended else 1
+            ranked.setdefault(rank, {WHOLE: result, "_run": str(grade["run"])})
+    return ranked[min(ranked)] if ranked else {WHOLE: "pending"}
+
+
+def _refresh_whole(state: State, grades: Grades, now_ms: int) -> None:
+    held = state.outputs.get(WHOLE)
+    if held and held[WHOLE] == "pending" and ("_at" not in held or now_ms - int(held["_at"]) >= WHOLE_EVERY_MS):
+        state.outputs[WHOLE] = {**whole(grades(state.promotion)), "_at": str(now_ms)}
+
+
+def whole_line(state: State) -> str:
+    held = state.outputs.get(WHOLE)
+    if not held:
+        return ""
+    named = f"\nA condition of this gate, the lab's whole grade of {state.promotion}, "
+    if "_run" not in held:
+        return f"{named}is not there: the lab holds none yet, and this check stays open until one ends."
+    return f"{named}{'still runs' if held[WHOLE] == 'pending' else f'ended {held[WHOLE]}'}: {held['_run']}."
+
+
+def plan(original: Plan, workflows: Mapping[str, Any], git: Callable[..., str], grader: str, head: str) -> Plan:
+    block = lab_block(git("show", f"{grader}:{DELIVERY}"))
     names = expected(workflows, authoritative_gates(block, Priority.PULL_REQUEST))
-    if not names:
-        return original
-    return replace(original, outputs={**original.outputs, OUTPUT: dict.fromkeys(names, "pending")})
+    needs = {OUTPUT: dict.fromkeys(names, "pending")} if names else {}
+    if original.posts_gate and needs_whole_grade(git, head):
+        needs[WHOLE] = {WHOLE: "pending"}
+    return replace(original, outputs={**original.outputs, **needs}) if needs else original
 
 
 def outputs(original: Plan, enabled: bool) -> dict[str, dict[str, str]]:
     return {job: dict(values) for job, values in original.outputs.items() if job != OUTPUT or enabled}
 
 
-def refresh(state: State, reader: Callable[[str, str, tuple[str, ...]], dict[str, str] | None] | None) -> None:
+def refresh(
+    state: State,
+    reader: Callable[[str, str, tuple[str, ...]], dict[str, str] | None] | None,
+    grades: Grades,
+    now_ms: int,
+) -> None:
+    _refresh_whole(state, grades, now_ms)
     external = state.outputs.get(OUTPUT)
     if external and conclusion(external) is None and reader is not None:
         names = tuple(name for name in external if not name.startswith("_"))
