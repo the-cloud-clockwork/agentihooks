@@ -121,3 +121,29 @@ def test_the_step_is_left_out_once_its_hold_is_retired(
     _commit(checked, {PLANTED: MARKED}, "marked")
 
     assert (_command(checked, tmp_path / "grade") is not None) is planned
+
+
+@pytest.mark.feature("prepush-processor-time-bounds")
+def test_a_fixed_processor_allowance_is_refused_and_growth_is_accepted_by_the_push(
+    checked: Path, only_markers: Execute, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = (
+        "import time\n"
+        "def measure(size):\n"
+        "    start = time.process_time()\n"
+        "    work(size)\n"
+        "    return time.process_time() - start\n"
+        "def test_processor():\n"
+        "    small, large = measure(10), measure(20)\n"
+        "    assert large < 1\n"
+    )
+    _commit(checked, {PLANTED: source}, "fixed processor time")
+    assert ci_prepush.run(checked, "base", only_markers) == 1
+    output = capsys.readouterr().out
+    assert PLANTED in output and "test_processor" in output
+    assert "measure growth between two sizes instead" in output
+    assert not ci_prepush.passed(checked)
+
+    _commit(checked, {PLANTED: source.replace("large < 1", "large < small * 3")}, "growth")
+    assert ci_prepush.run(checked, "base", only_markers) == 0
+    assert ci_prepush.passed(checked)

@@ -69,7 +69,7 @@ def test_a_live_hive_session_stores_one_answer_and_the_task_closes(rig: Rig, mon
     assert json.loads(rig.store.redis.hget(fresh_proof.RECEIPTS, "rig/t1")) == rig.receipt
     assert not rig.store.redis.hget(fresh_proof.PENDING, "rig/t1")
     ledger = Ledger()
-    run: Any = SimpleNamespace(store=rig.store, slug="rig", ledger=ledger)
+    run: Any = SimpleNamespace(store=rig.store, slug="rig", ledger=ledger, proof_ends=None)
     task = {
         "id": "t1",
         "state": "open",

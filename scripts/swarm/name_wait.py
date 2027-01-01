@@ -15,6 +15,7 @@ from scripts.inbox.store import DuplicateItem, InboxStore
 from scripts.swarm import after_save, change_class, done_gate, fresh_proof, ledger_events, stack
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_kinds, task_dependencies
+from scripts.tick.deadline import spent
 
 ASKED = "unnamed-check"
 ASK = (
@@ -38,14 +39,18 @@ def asked(store: RedisStore, slug: str, task: dict[str, Any]) -> bool:
 
 def ask(store: RedisStore, slug: str, task: dict[str, Any]) -> list[str]:
     """Ask the slave seat of the front door master to name the check of a landing that waits for it. The message id comes
-    from the landing, so a pass that ends before it notes the message sends nothing twice."""
+    from the landing, so a pass that ends before it notes the message sends nothing twice. When the pass's time for it
+    ended before the names were read, a later pass asks."""
     from scripts.swarm_v2 import slave_seats
 
+    checks = _checks(task)
+    if checks == UNREAD and spent():
+        return []
     mail = cast(Any, ledger_events.Mail)(InboxStore(store.redis), store, slug)
     address = slave_seats.slave_seat_address(slug, mail.master)
     unexplained = task.get(change_class.FIELD) == change_class.FIX and not task.get(change_class.REPAIRS)
     named = f"{fresh_proof.FIELD}=<name>" + (f" {change_class.REPAIRS}=<proven cause>" if unexplained else "")
-    text = ASK.format(task=task["id"], url=task["pr_url"], checks=_checks(task), slug=slug, named=named)
+    text = ASK.format(task=task["id"], url=task["pr_url"], checks=checks, slug=slug, named=named)
     with contextlib.suppress(DuplicateItem):
         item_id = stable_id(ASKED, slug, task["id"], task["pr_url"])
         mail.inbox.send(ledger_events.SENDER, address, text, item_id=item_id)

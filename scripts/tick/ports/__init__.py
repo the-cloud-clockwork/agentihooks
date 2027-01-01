@@ -1,17 +1,21 @@
-from scripts.tick.ports.contracts import (
-    Coordination,
-    Host,
-    Inbox,
-    Ledger,
-    Llm,
-    Metrics,
-    Processes,
-    Runtime,
-    SourceControl,
-    UndeclaredEffect,
-    Unsupported,
-)
-from scripts.tick.ports.tools import Tools
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from scripts.tick.ports.contracts import (
+        Coordination,
+        Host,
+        Inbox,
+        Ledger,
+        Llm,
+        Metrics,
+        Processes,
+        Runtime,
+        SourceControl,
+        UndeclaredEffect,
+        Unsupported,
+    )
+    from scripts.tick.ports.tools import Tools
 
 __all__ = [
     "Coordination",
@@ -27,3 +31,12 @@ __all__ = [
     "UndeclaredEffect",
     "Unsupported",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    """Load a port's contract with its first use, since each hook loads this package for the records alone."""
+    if name not in __all__:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    found = getattr(import_module(f"{__name__}.{'tools' if name == 'Tools' else 'contracts'}"), name)
+    globals()[name] = found
+    return found

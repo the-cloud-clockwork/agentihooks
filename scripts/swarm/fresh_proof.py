@@ -1120,7 +1120,7 @@ def unmarked(task: dict[str, Any]) -> str:
     repo, ref = link.groups()
     path, why = "", ""
     try:
-        files = done_gate.visible_files(task, repo, ref, _read)
+        files = done_gate.visible_files(task, repo, ref, tests_only_proof.lasting(task, _read))
         path = next(files, "")
         if path and commit:
             shown = tests_only_proof.scripts_shown(task, repo, ref, itertools.chain([path], files), _read)
@@ -1166,7 +1166,7 @@ def registered_by(task: dict[str, Any]) -> list[str]:
     repo, ref = link.groups()
 
     def ask() -> list[str]:
-        return done_gate.registered_checks(task, repo, ref, _read)
+        return done_gate.registered_checks(task, repo, ref, tests_only_proof.lasting(task, _read))
 
     numbered = done_gate.numbered_in(task, f"https://github.com/{repo}")
     asked = (repo, ref, task["id"], task.get("issue_url") or "", numbered, TASK.pattern)

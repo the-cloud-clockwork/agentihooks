@@ -1,0 +1,3 @@
+from scripts.feature_checks import progress_email_reading_session
+
+check = progress_email_reading_session.check

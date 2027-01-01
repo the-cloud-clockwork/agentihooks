@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/search_router_unit_path.py:scripts.feature_checks.search_router_unit_path.x_own_path:9ad0f967799f7cf10e3aed88f513c34fedf57fba2ee53a2b7ffe349a2b3f6805": {
+    "reader": "standards_reader",
+    "reason": "The interpreter's folder is not one the check looks at: it asks only for the tool folder, the dead folder and the one below /mnt, which the changed text leaves as they are."
+  }
+}

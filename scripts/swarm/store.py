@@ -1246,11 +1246,12 @@ def redis_client(environ: Any = None) -> Any:
 
 def _adopt_saved_member(environ: Any) -> None:
     """A rejoined hive keeps its old member in the process env, while hive.env holds the one it is now."""
-    from scripts.hive import cli
     from scripts.swarm_ledger import ledger_link
 
     if ledger_link.local_mode(environ):
         return
+    from scripts.hive import cli
+
     saved = cli.saved_member(environ)
     now, before = (held.get("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL") for held in (saved, environ))
     if now and before and now != before:

@@ -44,7 +44,7 @@ class BackendConfig:
             command=argv[0],
             args=list(argv[1:]),
             env=env,
-            cwd=str(root) if root is not None else None,
+            cwd=str(Path(owned_exec.__file__).resolve().parent.parent),
             keep_alive=False,
             log_file=sys.__stderr__,
         )

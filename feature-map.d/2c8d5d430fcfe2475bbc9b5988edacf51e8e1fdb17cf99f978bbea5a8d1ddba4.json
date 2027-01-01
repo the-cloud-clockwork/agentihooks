@@ -1,0 +1,12 @@
+{
+  "id": "prepush-processor-time-bounds",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-push-check-finds-processor-time-limits",
+  "behaviour": "The push timing check names new fixed process time allowances and explains measuring growth between two sizes instead, accepts growth and functional counter comparisons and only the known processor limits, and preserves existing wall clock findings and changed test selection.",
+  "seam": "scripts.ci_wall_clock.main and scripts.ci_prepush.run with planted test source",
+  "tests": [
+    "tests/test_ci_wall_clock.py::test_processor_time_bounds_name_fixed_allowances_and_accept_growth",
+    "tests/test_ci_wall_clock.py::test_only_the_known_processor_limits_are_accepted",
+    "tests/test_ci_prepush_wall_clock.py::test_a_fixed_processor_allowance_is_refused_and_growth_is_accepted_by_the_push"
+  ]
+}

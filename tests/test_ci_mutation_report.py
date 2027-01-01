@@ -267,6 +267,24 @@ def test_survivor_text_prints_each_failure_with_its_diff_and_clearance_file():
     assert survivor_text({"path": "hooks/sample.py", "failures": []}) == ""
 
 
+@pytest.mark.feature("mutation-process-memory-limit")
+@pytest.mark.parametrize("peak", [1074790400, None])
+def test_memory_limit_text_names_the_mutant_and_its_tree_peak(peak: int | None) -> None:
+    from scripts.ci_mutation.report import evaluate, survivor_text
+
+    name = "hooks.sample.x_f__mutmut_4"
+    row = {"name": name, "status": "memory limit", "lines": [2], "fingerprint": "a", "diff": "-a\n+b"}
+    if peak is not None:
+        row["memory"] = {"resident_tree_bytes": peak}
+    report = evaluate("hooks/sample.py", [row], set(), {})
+    text = survivor_text(report)
+    assert f"mutant {name}; peak resident tree: {str(peak) + ' bytes' if peak else 'unknown'}" in text
+    assert "incomplete result: rerun the mutation run" in text
+    assert report["counts"] == {"memory limit": 1}
+    assert report["failures"] == [row]
+    assert report["cleared"] == []
+
+
 def test_printed_clearance_record_clears_the_survivor(tmp_path):
     import json
 

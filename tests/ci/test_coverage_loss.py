@@ -167,12 +167,21 @@ def test_the_optional_proof_collects_all_head_tests_without_a_round_or_gate_depe
 
 
 @pytest.mark.feature("coverage-loss-proof-on-dev")
-def test_the_proof_uses_the_canonical_gate_base_and_grader() -> None:
-    proof = module()
-    from scripts.ci_gate_dispatch import gate_base
-    from tests.coverage_ratchet import _grade
+def test_the_proof_uses_the_canonical_gate_base_and_grader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import argparse
+    from unittest.mock import Mock
 
-    assert proof._grade is _grade
+    from scripts.ci_gate_dispatch import gate_base
+    from tests import coverage_ratchet
+
+    proof = module()
+    expected = ({}, Measurement(BASE, {}, lambda _: ""), Result(BASE, {}))
+    grade = Mock(return_value=expected)
+    monkeypatch.setattr(coverage_ratchet, "_grade", grade)
+    args = argparse.Namespace()
+    summaries = [tmp_path / "summary.json"]
+    assert proof._grade(args, summaries, tmp_path) is expected
+    grade.assert_called_once_with(args, summaries, tmp_path)
     assert proof.gate_base is gate_base
 
 
@@ -452,3 +461,19 @@ def test_planning_works_with_only_the_declared_planner_dependencies(tmp_path: Pa
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)[0]["paths"] == ["tests/test_one.py"]
+
+
+@pytest.mark.feature("coverage-ratchet-helper-mutation-verdict")
+def test_planning_does_not_load_the_unused_ratchet() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.modules['tests.coverage_ratchet'] = None; from tests.coverage_loss import head_legs",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

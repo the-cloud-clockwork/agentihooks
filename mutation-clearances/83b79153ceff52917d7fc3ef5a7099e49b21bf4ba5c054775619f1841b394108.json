@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/lab_green_gate.py:scripts.feature_checks.lab_green_gate.x_kept:8e497c671c732772a2956c6c0beec68032c6fefb832fe79cdd5885cd3a6a99c1": {
+    "reader": "standards_reader",
+    "reason": "The made up repository address is one value used for every request, event and waiting field and is compared only with itself."
+  }
+}

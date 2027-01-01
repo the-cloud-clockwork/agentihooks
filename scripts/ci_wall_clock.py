@@ -6,6 +6,17 @@ from typing import Any, cast
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 CLOCKS = {"time", "time_ns", "monotonic", "monotonic_ns", "perf_counter", "perf_counter_ns"}
+PROCESSOR_CLOCKS = {"process_time", "process_time_ns"}
+KNOWN_PROCESSOR_BOUNDS = {
+    ("tests/gates/test_first_read_long_lines.py", "test_a_long_line_of_spaces_is_refused_as_a_profile_check_at_once"),
+    (
+        "tests/gates/test_first_read_long_lines.py",
+        "test_a_long_program_of_spaces_is_no_sole_call_and_is_judged_at_once",
+    ),
+    ("tests/ci_metrics/test_landed.py", "test_a_long_name_without_a_mail_sign_is_read_quickly"),
+    ("tests/test_docs_sanity.py", "test_a_long_word_without_a_secret_word_or_an_address_is_read_at_once"),
+    ("tests/swarm_ledger/test_focus_release_cost.py", "test_large_ledger_clears_one_named_locked_focus_within_budget"),
+}
 BOUNDS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 ModuleIndex = tuple[list[ast.ImportFrom], dict[str, FunctionNode], dict[str, str], dict[str, FunctionNode]]
@@ -68,6 +79,41 @@ def bindings_for(function: ast.AST) -> dict[str, list[ast.expr]]:
                 if isinstance(target, ast.Name):
                     bindings.setdefault(target.id, []).append(node.iter)
     return bindings
+
+
+def combined(values: Iterable[int]) -> int:
+    result = 0
+    for value in values:
+        result |= value
+    return result
+
+
+def clock_value(name: str) -> int:
+    if any(name.endswith(f"time.{clock}") for clock in CLOCKS):
+        return 1
+    if any(name.endswith(f"time.{clock}") for clock in PROCESSOR_CLOCKS):
+        return 4
+    return 0
+
+
+def arithmetic(node: ast.BinOp, left: int, right: int) -> int:
+    result = left | right
+    if isinstance(node.op, ast.Sub):
+        if left & 3 == right & 3 == 1:
+            result = (result & ~1) | 2
+        if left & 12 == right & 12 == 4:
+            result = (result & ~4) | 8
+    if isinstance(node.op, ast.Div) and left & 12 and right & 12:
+        result &= ~12
+    return result
+
+
+def numeric(node: ast.AST) -> int:
+    return 16 if isinstance(node, ast.Constant) and type(node.value) in (int, float) else 0
+
+
+def fixed_processor(values: list[int]) -> bool:
+    return any(value & 12 for value in values) and any(value & 16 and not value & 12 for value in values)
 
 
 class Timing:
@@ -157,8 +203,8 @@ class Timing:
         clock = self.context_clock(context, function)
         if (
             clock is None
-            or self.value(clock, function)
-            or self.value(ast.Call(func=clock, args=[], keywords=[]), function)
+            or self.value(clock, function) & 15
+            or self.value(ast.Call(func=clock, args=[], keywords=[]), function) & 15
         ):
             return False
         return not self.uses_pool(function) or any(
@@ -180,10 +226,8 @@ class Timing:
                 if len(item) == 3 and item[0] is function and item[1] == node.id and isinstance(item[2], int)
             ]
             if arguments:
-                return max(arguments)
-            return max(
-                (self.value(value, function, seen) for value in self.bindings_for(function).get(node.id, [])), default=0
-            )
+                return combined(arguments)
+            return combined(self.value(value, function, seen) for value in self.bindings_for(function).get(node.id, []))
         if (
             isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Attribute)
@@ -191,43 +235,36 @@ class Timing:
         ):
             return 0 if self.injected(node.value.value, function) else 2
         if isinstance(node, ast.BinOp):
-            left, right = self.value(node.left, function, seen), self.value(node.right, function, seen)
-            return 2 if isinstance(node.op, ast.Sub) and left == right == 1 else max(left, right)
+            return arithmetic(node, self.value(node.left, function, seen), self.value(node.right, function, seen))
         if isinstance(node, ast.Call):
             name = qualified(node.func)
             first, _, rest = name.partition(".")
             aliases = self.helper_aliases.get(function, self.aliases)
             name = aliases.get(first, first) + (f".{rest}" if rest else "")
-            if any(name.endswith(f"time.{clock}") for clock in CLOCKS):
-                return 1
+            if measured := clock_value(name):
+                return measured
             if qualified(node.func) in self.bindings_for(function):
                 binding = (function, qualified(node.func), "call")
                 if binding in seen:
                     return 0
                 seen = seen | {binding}
-                return max(
-                    (
-                        self.value(ast.Call(func=value, args=[], keywords=[]), function, seen)
-                        for value in self.bindings_for(function)[qualified(node.func)]
-                        if not isinstance(value, ast.Call)
-                    ),
-                    default=0,
+                return combined(
+                    self.value(ast.Call(func=value, args=[], keywords=[]), function, seen)
+                    for value in self.bindings_for(function)[qualified(node.func)]
+                    if not isinstance(value, ast.Call)
                 )
             helper = self.functions.get(qualified(node.func))
             if helper is not None:
                 seen = seen | self.arguments(node, helper, function, seen)
-                return max(
-                    (
-                        self.value(cast("ast.AST", item.value), helper, seen)
-                        for item in statements(helper)
-                        if isinstance(item, ast.Return)
-                    ),
-                    default=0,
+                return combined(
+                    self.value(cast("ast.AST", item.value), helper, seen)
+                    for item in statements(helper)
+                    if isinstance(item, ast.Return)
                 )
-            return max((self.value(arg, function, seen) for arg in node.args), default=0)
+            return combined(self.value(arg, function, seen) for arg in node.args)
         if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
             return self.indexed(node.value, node.slice.value, function, seen)
-        return max((self.value(child, function, seen) for child in ast.iter_child_nodes(node)), default=0)
+        return numeric(node) | combined(self.value(child, function, seen) for child in ast.iter_child_nodes(node))
 
     def indexed(self, node: ast.AST, index: object, function: ast.AST, seen: frozenset[tuple[Any, ...]]) -> int:
         key = (node, function, index)
@@ -235,19 +272,15 @@ class Timing:
             return 0
         seen = seen | {key}
         if isinstance(node, ast.Name):
-            return max(
-                (self.indexed(value, index, function, seen) for value in self.bindings_for(function).get(node.id, [])),
-                default=0,
+            return combined(
+                self.indexed(value, index, function, seen) for value in self.bindings_for(function).get(node.id, [])
             )
         if isinstance(node, ast.Call) and (helper := self.functions.get(qualified(node.func))):
             seen = seen | self.arguments(node, helper, function, seen)
-            return max(
-                (
-                    self.indexed(cast("ast.AST", item.value), index, helper, seen)
-                    for item in statements(helper)
-                    if isinstance(item, ast.Return)
-                ),
-                default=0,
+            return combined(
+                self.indexed(cast("ast.AST", item.value), index, helper, seen)
+                for item in statements(helper)
+                if isinstance(item, ast.Return)
             )
         if (
             isinstance(node, (ast.Tuple, ast.List))
@@ -257,25 +290,31 @@ class Timing:
             return self.value(node.elts[index], function, seen)
         return self.value(node, function, seen)
 
-    def bounds(self, function: ast.AST) -> list[int]:
-        return [
-            node.lineno
-            for node in statements(function)
-            if isinstance(node, (ast.Assert, ast.Call))
-            and (
-                isinstance(node, ast.Call)
-                and qualified(node.func).rsplit(".", 1)[-1]
-                in {"assertLess", "assertLessEqual", "assertGreater", "assertGreaterEqual"}
-                and any(self.value(arg, function) == 2 for arg in node.args)
-                or isinstance(node, ast.Assert)
-                and any(
-                    isinstance(compare, ast.Compare)
-                    and any(isinstance(op, BOUNDS) for op in compare.ops)
-                    and any(self.value(value, function) == 2 for value in [compare.left, *compare.comparators])
-                    for compare in ast.walk(node.test)
-                )
-            )
-        ]
+    def comparisons(self, node: ast.AST, function: ast.AST) -> Iterator[list[int]]:
+        if isinstance(node, ast.Call) and qualified(node.func).rsplit(".", 1)[-1] in {
+            "assertLess",
+            "assertLessEqual",
+            "assertGreater",
+            "assertGreaterEqual",
+        }:
+            yield [self.value(arg, function) for arg in node.args]
+        if isinstance(node, ast.Assert):
+            for compare in ast.walk(node.test):
+                if isinstance(compare, ast.Compare) and any(isinstance(op, BOUNDS) for op in compare.ops):
+                    values = [self.value(value, function) for value in [compare.left, *compare.comparators]]
+                    yield from (values[index : index + 2] for index in range(len(values) - 1))
+
+    def bounds(self, function: ast.AST) -> list[tuple[int, bool]]:
+        result: list[tuple[int, bool]] = []
+        for node in statements(function):
+            if not isinstance(node, (ast.Assert, ast.Call)):
+                continue
+            groups = list(self.comparisons(node, function))
+            if any(value & 2 for group in groups for value in group):
+                result.append((node.lineno, False))
+            if any(fixed_processor(group[:2] if isinstance(node, ast.Call) else group) for group in groups):
+                result.append((node.lineno, True))
+        return result
 
 
 def marked(nodes: Iterable[ast.AST]) -> bool:
@@ -316,13 +355,13 @@ def imported_helpers(
     return helpers
 
 
-def discover(tree: ast.Module, root: Path, modules: ModuleCache) -> list[tuple[str, int, bool]]:
+def discover(tree: ast.Module, root: Path, modules: ModuleCache) -> list[tuple[str, int, bool, bool]]:
     imports, _, aliases, every = indexed(tree)
     timing = Timing(every, imported_helpers(imports, root, modules), aliases)
 
     def walk(
         scope: ast.Module | ast.ClassDef | FunctionNode, prefix: str = "", inherited: bool = False
-    ) -> Iterator[tuple[str, int, bool]]:
+    ) -> Iterator[tuple[str, int, bool, bool]]:
         assignments = [node for node in scope.body if isinstance(node, ast.Assign)]
         inherited = inherited or marked(
             [
@@ -336,8 +375,8 @@ def discover(tree: ast.Module, root: Path, modules: ModuleCache) -> list[tuple[s
             if isinstance(node, ast.ClassDef):
                 yield from walk(node, f"{prefix}{node.name}.", inherited or marked(node.decorator_list))
             elif isinstance(node, FUNCTIONS) and node.name.startswith("test_"):
-                for line in timing.bounds(node):
-                    yield f"{prefix}{node.name}", line, inherited or marked(node.decorator_list)
+                for line, processor in timing.bounds(node):
+                    yield f"{prefix}{node.name}", line, inherited or marked(node.decorator_list), processor
 
     return list(walk(tree))
 
@@ -358,10 +397,16 @@ def main(argv: list[str] | None = None) -> int:
         except (SyntaxError, UnicodeError) as error:
             problems.append(f"{path.relative_to(args.root)}: cannot parse: {error}")
             continue
-        for name, line, has_marker in discover(tree, args.root, modules):
+        for name, line, has_marker, processor in discover(tree, args.root, modules):
             count += 1
-            if not has_marker:
-                problems.append(f"{path.relative_to(args.root)}:{line}: {name} requires pytest.mark.wall_clock")
+            relative = path.relative_to(args.root).as_posix()
+            if processor:
+                if (relative, name) not in KNOWN_PROCESSOR_BOUNDS:
+                    problems.append(
+                        f"{relative}:{line}: {name} asserts fixed processor time; measure growth between two sizes instead"
+                    )
+            elif not has_marker:
+                problems.append(f"{relative}:{line}: {name} requires pytest.mark.wall_clock")
     print(f"Wall clock markers: {len(files)} files, {count} elapsed bounds, {len(problems)} problems")
     for problem in problems:
         print(f"::error::{problem}")

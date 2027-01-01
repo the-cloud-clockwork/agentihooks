@@ -321,20 +321,20 @@ class Queue:
             changed += [job for job, answer in zip(some, answers) if answer]
         return changed
 
-    def demote(self, head: str) -> list[str]:
-        """Mark every job of the head ranked in the queue class with LAG, half a class band, and move its pending
-        ones that far back now, so they lease after every unmarked queue class job and still before the next class,
-        in enqueue order among themselves; a leased or finished job carries the mark into a requeue or a retry. A job
-        already marked or ranked in another class is left as it is, so a repeat moves nothing. The head's pending,
-        leased and done sets are read in one pipeline and the jobs marked in another, neither opening a transaction;
-        return the jobs marked now."""
+    def demote(self, head: str, within: int = queue_steps.QUEUE) -> list[str]:
+        """Mark every job of the head ranked in the class within, the queue class unless another is named, with LAG,
+        half a class band, and move its pending ones that far back now, so they lease after every unmarked job of
+        that class and still before the next class, in enqueue order among themselves; a leased or finished job
+        carries the mark into a requeue or a retry. A job already marked or ranked in another class is left as it is,
+        so a repeat moves nothing. The head's pending, leased and done sets are read in one pipeline and the jobs
+        marked in another, neither opening a transaction; return the jobs marked now."""
         pipe = self.client.pipeline(transaction=False)
         for state in ("pending", "leased", "done"):
             pipe.smembers(_head(head, state))
         jobs = sorted(set[str]().union(*pipe.execute()))
         pipe = self.client.pipeline(transaction=False)
         for job in jobs:
-            self._demote(keys=[_job(job), _key("pending")], args=[job], client=pipe)
+            self._demote(keys=[_job(job), _key("pending")], args=[job, within], client=pipe)
         with self.joined.holds.taken(self.turn, "demote"):
             answers = pipe.execute()
         return [job for job, marked in zip(jobs, answers) if marked]

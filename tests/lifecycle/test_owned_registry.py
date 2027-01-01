@@ -12,7 +12,7 @@ import pytest
 
 from hooks.lifecycle import run
 from hooks.lifecycle.liveness import Snapshot
-from scripts import owned_exec, owned_launches, platform_compat
+from scripts import owned_exec, owned_home, owned_launches, platform_compat
 
 
 @pytest.mark.feature("owned-resource-provenance")
@@ -22,7 +22,7 @@ def test_default_registry_ignores_disposable_configuration_and_private_home(
     account = tmp_path / "account"
     private = tmp_path / "private"
     monkeypatch.delenv("AGENTIHOOKS_OWNED_REGISTRY_HOME")
-    monkeypatch.setattr(owned_launches, "account_home", lambda: account, raising=False)
+    monkeypatch.setattr(owned_home, "account_home", lambda: account)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: private))
     monkeypatch.setenv("HOME", str(private))
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "temporary-config"))

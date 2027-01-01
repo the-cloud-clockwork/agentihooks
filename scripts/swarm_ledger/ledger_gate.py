@@ -45,6 +45,15 @@ def orchestrator(members: dict[str, dict[str, Any]]) -> str | None:
     return master or next(iter(found), None)
 
 
+def about_crew(target: str) -> bool:
+    return target == "chat" or target.startswith("notes/")
+
+
+def mentioned(event: dict[str, Any]) -> str | None:
+    mention = MENTION_RE.match(event.get("note_text", event.get("text", "")))
+    return ports.swarm().naming.resolve_name(mention.group(1)) if mention else None
+
+
 def owner(
     event: dict[str, Any],
     members: dict[str, dict[str, Any]],
@@ -52,14 +61,12 @@ def owner(
     live: Collection[str] | None = None,
 ) -> str | None:
     """The member who owes the operator a reaction to event; a claimant outside the live set falls back to the
-    orchestrator, as operator mail does, and no live set keeps every crew member eligible."""
+    orchestrator, as operator mail does, and no live set keeps every crew member eligible. What this reads of the
+    crew is what `gate_read.needed` asks the database for."""
     boss = orchestrator(members)
     target = event.get("target", "")
-    if target == "chat" or target.startswith("notes/"):
-        resolve_name = ports.swarm().naming.resolve_name
-
-        mention = MENTION_RE.match(event.get("note_text", event.get("text", "")))
-        named = resolve_name(mention.group(1)) if mention else None
+    if about_crew(target):
+        named = mentioned(event)
         return named if named in members else boss
     claimer = next((t.get("claimed_by") for t in tasks if f"tasks/{t.get('id')}" == target), None)
     if claimer in members and (live is None or claimer in live):

@@ -5,8 +5,9 @@ ArgoCD can notice a new chart up to four minutes late, so batches are published 
 minutes apart.
 
 The worker hives follow a chart of their own, 0.2.0-dev.BATCHTIME, which carries the newest green hive image and is
-published at most once in three hours, since each one drains and restarts every hive. Its base version keeps it out of
-the range the services follow.
+published at most once in three hours. Its base version keeps it out of the range the services follow. A published chart
+restarts no hive that names its exact version, so the chart of one named green commit can be asked for by hand at any
+time; the three hours count from the last chart nobody asked for.
 
 The CI lab follows the lab tags of the swarm image, for its scheduler, and of its worker image. They move together to
 the newest green commit whose worker image holds its lab code, at most once in three hours, since each move restarts
@@ -87,12 +88,17 @@ class Batch:
     def digests(self) -> tuple[str, str]:
         return self.swarm, self.worker
 
+    @property
+    def paced(self) -> datetime:
+        return self.time
+
 
 @dataclass(frozen=True)
 class HiveBatch:
     commit: str
     image: str
     time: datetime
+    timed: datetime | None = None
 
     @property
     def version(self) -> str:
@@ -101,6 +107,11 @@ class HiveBatch:
     @property
     def digests(self) -> tuple[str, ...]:
         return (self.image,)
+
+    @property
+    def paced(self) -> datetime:
+        """When the window began: the time of the last timed chart, which one asked for by hand carries on."""
+        return self.timed or self.time
 
 
 @dataclass(frozen=True)
@@ -173,7 +184,8 @@ def last_hive_batch() -> HiveBatch | None:
     if (found := _last_notes(HIVE_VERSION)) is None:
         return None
     notes, time = found
-    return HiveBatch(notes["commit"], notes["hive-digest"], time)
+    timed = notes.get("timed-batch")
+    return HiveBatch(notes["commit"], notes["hive-digest"], time, datetime.fromisoformat(timed) if timed else None)
 
 
 def newest_pair(repository: str, history: list[str], last: Batch | None) -> str | None:
@@ -204,14 +216,14 @@ def held(last: Batch | HiveBatch | None, candidate: Batch | HiveBatch, window: t
         return None
     if last.digests == candidate.digests:
         return f"it carries the digests of {last.version}"
-    if candidate.time - last.time < window:
+    if candidate.time - last.paced < window:
         return f"{last.version} is younger than {int(window.total_seconds() // 60)} minutes"
     return None
 
 
 def due(last: Batch | HiveBatch | None, candidate: Batch | HiveBatch, window: timedelta = WINDOW) -> datetime | None:
     """When a held candidate is published, or None when it carries nothing new."""
-    return None if last is None or last.digests == candidate.digests else last.time + window
+    return None if last is None or last.digests == candidate.digests else last.paced + window
 
 
 def write_tags(chart: Path, swarm: str, worker: str) -> None:
@@ -244,11 +256,17 @@ def package_hive(batch: HiveBatch, chart: Path, destination: Path) -> Path:
     if count != 1:
         raise SystemExit(f"{values} names the hive dev image {count} times, not once")
     values.write_text(text)
-    return _pack(batch, {"hive-digest": batch.image}, chart, destination)
+    timed = {"timed-batch": batch.timed.isoformat()} if batch.timed else {}
+    return _pack(batch, {"hive-digest": batch.image, **timed}, chart, destination)
 
 
 def _history() -> list[str]:
     return _run("git", "log", f"--max-count={HISTORY}", "--format=%H").split()
+
+
+def _after(history: list[str], last: HiveBatch | LabMove | None) -> list[str]:
+    """The commits newer than the last one's own."""
+    return history[: history.index(last.commit)] if last and last.commit in history else history
 
 
 def _push(commit: str, pack: Callable[[Path, Path], Path]) -> None:
@@ -281,8 +299,31 @@ def publish_hive(repository: str, now: datetime) -> Outcome:
     batch = HiveBatch(commit, digest(HIVE, f"dev-{commit}"), now)
     if reason := held(last, batch, HIVE_WINDOW):
         return Outcome(f"No hive chart published: {reason}", due(last, batch, HIVE_WINDOW))
-    _push(commit, lambda chart, destination: package_hive(batch, chart, destination))
-    return Outcome(f"Published hive chart {batch.version} from {commit}: hive {batch.image}")
+    return _send_hive(last, batch)
+
+
+def _send_hive(last: HiveBatch | None, batch: HiveBatch) -> Outcome:
+    """Publish the chart unless a run beside this one published a hive chart since the last one was read."""
+    if last_hive_batch() != last:
+        return Outcome("No hive chart published: another run published one meanwhile", batch.time + PAUSE)
+    _push(batch.commit, lambda chart, destination: package_hive(batch, chart, destination))
+    return Outcome(f"Published hive chart {batch.version} from {batch.commit}: hive {batch.image}")
+
+
+def publish_asked_hive(repository: str, commit: str, now: datetime) -> Outcome:
+    """Publish the hive chart of one commit asked for by hand, outside the window, or fail with the reason."""
+    last, history = last_hive_batch(), _history()
+    if last and last.commit not in history or commit not in _after(history, last):
+        raise SystemExit(f"No hive chart published: {commit!r} is no commit of dev after the last hive chart's own")
+    if newest_hive(repository, [commit], last) is None:
+        raise SystemExit(f"No hive chart published: {commit} has no green short set or no hive image")
+    batch = HiveBatch(commit, digest(HIVE, f"dev-{commit}"), now, last.paced if last else None)
+    if reason := held(last, batch, window=timedelta()):
+        raise SystemExit(f"No hive chart published: {reason}")
+    outcome = _send_hive(last, batch)
+    if outcome.due:
+        raise SystemExit(outcome.text)
+    return outcome
 
 
 def _attempt(call: Callable[[], T]) -> T | None:
@@ -364,8 +405,7 @@ def newest_lab(repository: str, history: list[str], last: LabMove | None) -> tup
 def _repairs(history: list[str], last: LabMove) -> set[str]:
     """The commits after the last move whose message carries the repair line."""
     marked = _run("git", "log", f"--max-count={HISTORY}", "--format=%H", f"--grep=^{LAB_REPAIR}$").split()
-    newer = history[: history.index(last.commit)] if last.commit in history else history
-    return set(marked) & set(newer)
+    return set(marked) & set(_after(history, last))
 
 
 def _tag_lab(name: str, commit: str, now: datetime) -> None:
@@ -400,7 +440,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("publish")
-    actions.add_parser("publish-hive")
+    actions.add_parser("publish-hive").add_argument("--commit")
     actions.add_parser("move-lab")
     actions.add_parser("follow").add_argument("--head", required=True)
     actions.add_parser("release-tags").add_argument("version")
@@ -412,8 +452,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.action == "follow":
         follow(repository, args.head, now=lambda: datetime.now(UTC), sleep=time.sleep)
         return 0
-    send = {"publish": publish, "publish-hive": publish_hive, "move-lab": move_lab}[args.action]
-    outcome = send(repository, datetime.now(UTC)).text
+    now = datetime.now(UTC)
+    if args.action == "publish-hive" and args.commit is not None:
+        outcome = publish_asked_hive(repository, args.commit, now).text
+    else:
+        send = {"publish": publish, "publish-hive": publish_hive, "move-lab": move_lab}[args.action]
+        outcome = send(repository, now).text
     print(outcome)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(summary).open("a") as output:

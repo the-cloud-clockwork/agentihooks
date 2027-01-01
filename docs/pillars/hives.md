@@ -6788,6 +6788,17 @@ chart and image are one version. A hive follows it with the chart range `>=0.2.0
 with `*`. The worker and the hook Jobs run `workers.devImage` instead of `workers.image.tag`. Never set it in an
 overlay: a release chart that is given one fails the render with `workers.devImage belongs to a dev hive chart`.
 
+A repair a hive waits for need not wait for the three hours. Ask for the chart of its commit by hand:
+
+```bash
+gh workflow run swarm-dev-images.yml --ref dev -f commit=FULL_SHA
+```
+
+The run ends red and publishes nothing when the commit has no green short set or no hive image, is not newer than the
+commit of the last hive chart or carries its image, or when another run published a hive chart meanwhile. It waits its turn in a hosted lane. The three hours go on counting from the last
+timed chart. A hive that names its exact chart version stays as it is until that version is changed; one that follows
+the range takes a chart asked for by hand as it takes any other.
+
 The dev hive image reports the next patch as a development version, such as `2.17.1582.dev77`. A hub admits it until
 the hub itself runs a newer release than that.
 

@@ -24,7 +24,7 @@ from scripts import ci_test_plan, gate_attempt
 from scripts.swarm import ci_only_sources, done_gate, github_reads, merge_queue, store
 from scripts.swarm.ci_only_sources import EVENTS, Held
 from scripts.swarm.store import SwarmError
-from scripts.tick.deadline import Deadline
+from scripts.tick.deadline import Deadline, nearest
 
 ALLOWED = ("tests/", "changelog.d/", "feature-map.d/")
 ARTIFACT = re.compile(r"proof-reports-leg-(\d+)-attempt-(\d+)$")
@@ -43,6 +43,7 @@ CHECKOUT_HEAD = re.compile(r"\[command\][^\n]*git log -1 --format=%H\r?\n[^\n]*?
 SEEN = "a session or a service may load it"
 UNSHOWN = "no changed test, script or job of the landing shows it"
 LEFT_OUT = "left out, no dev run can start it"
+LASTING = re.compile(r"repos/[^/]+/[^/]+/commits(?:/[0-9a-f]{40}\?|\?sha=[0-9a-f]{40}&)")
 CHECKED = (*ci_only_sources.CI_SCRIPTS, *done_gate.PROSE)
 JUDGE = sha256(
     b"".join(Path(source).read_bytes() for source in (__file__, done_gate.__file__)) + ci_only_sources.JUDGE.encode()
@@ -138,6 +139,11 @@ def _owns(task: dict[str, Any], message: str) -> bool:
     return done_gate.names_task({"id": task["id"]}, message, "")
 
 
+def _born(task: dict[str, Any]) -> Any:
+    """When the task was added, in milliseconds, as the ledger's event or the task itself says; 0 when neither does."""
+    return task.get("_history_since") or task.get("added_at") or 0
+
+
 def _history(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]) -> str:
     """The list of the commits up to the landed one, since the task or its issue began."""
     root = f"repos/{repo}"
@@ -146,7 +152,7 @@ def _history(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], An
     if issue:
         since = read(f"{root}/issues/{issue[1]}")["created_at"]
         history += f"&since={quote(since, safe='')}"
-    elif type(born := task.get("_history_since")) is int and born > 0:
+    elif type(born := _born(task)) is int and born > 0:
         since = datetime.fromtimestamp(born // 1000, UTC).isoformat()
         history += f"&since={quote(since, safe='')}"
     return history
@@ -225,19 +231,46 @@ def remembered(kind: str, asked: tuple[object, ...], ask: Callable[[], Any]) -> 
     return found
 
 
+def lasting(task: dict[str, Any], read: Callable[[str], Any]) -> Callable[[str], Any]:
+    """``read``, asking GitHub once for each page of a commit or of the history up to one, which never change, so a
+    judge whose time ended goes on behind the pages it read. Of a history page only the commits that may name the task
+    or its issue are kept, and the others as rows that name nothing."""
+    issue = str(task.get("issue_url") or "").rpartition("/")[2]
+    names = (task["id"], *([f"#{issue}"] if issue else []))
+
+    def files(path: str) -> list[dict[str, str]] | None:
+        parts = ("filename", "status", "previous_filename")
+        return [{part: row[part] for part in parts if row.get(part)} for row in read(path)["files"]] or None
+
+    def history(path: str) -> dict[str, Any]:
+        rows = [(row["sha"], row["commit"]["message"]) for row in read(path)]
+        return {"count": len(rows), "named": [row for row in rows if any(name in row[1] for name in names)]}
+
+    def asked(path: str) -> Any:
+        if not LASTING.match(path):
+            return read(path)
+        if "/commits/" in path:
+            return {"files": remembered("files", (path,), lambda: files(path)) or []}
+        kept = remembered("history", (path, *names), lambda: history(path))
+        named = [{"sha": sha, "commit": {"message": message}} for sha, message in kept["named"]]
+        return named + [{"sha": "", "commit": {"message": ""}}] * (kept["count"] - len(named))
+
+    return asked
+
+
 def _landed_change(
     task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]
 ) -> tuple[set[str], ci_only_sources.Placed] | Held:
     """``_changed``, asked of GitHub once for each landing, task, issue and start of its history."""
 
     def ask() -> dict[str, Any]:
-        found = _changed(task, repo, sha, read)
+        found = _changed(task, repo, sha, lasting(task, read))
         if isinstance(found, Held):
             return {"held": found}
         tests, placed = found
         return {"tests": sorted(tests), "placed": {path: sorted(steps) for path, steps in placed.items()}}
 
-    asked = (repo, sha, task["id"], task.get("issue_url") or "", task.get("_history_since") or 0)
+    asked = (repo, sha, task["id"], task.get("issue_url") or "", _born(task))
     answer = remembered("changed", asked, ask)
     if "held" in answer:
         return Held(*answer["held"])
@@ -258,11 +291,16 @@ def _recorded_rounds(
         deadline.live()
         if not ci_test_plan.recorded_run(run, repo) or not gate_attempt.answered(run) or run["updated_at"] > before:
             continue
+        lacks = "no-record", (repo, run["id"], run.get("run_attempt"))
+        if remembered(*lacks, lambda: None):
+            continue
         artifacts = _pages(f"{root}/runs/{run['id']}/artifacts", "artifacts", read)
         live = {item["name"]: item for item in artifacts if not item["expired"]}
         kept = [live[name] for name in (ci_test_plan.PACKED, "dep-manifest") if name in live]
         if kept and ci_test_plan.COVERAGE <= live.keys():
             yield run, kept[0]["id"]
+        else:
+            remembered(*lacks, lambda: True)
 
 
 def _record(
@@ -312,11 +350,21 @@ def _affected(
     support = changed - tests.keys()
     if not support:
         return tests
-    found = _record(repo, run["created_at"], read, deadline)
-    if found is None:
+
+    def ask() -> dict[str, list[str]] | None:
+        found = _record(repo, run["created_at"], read, deadline)
+        return None if found is None else _consumers(support, found[1])
+
+    used: dict[str, list[str]] | None = remembered("consumers", (repo, run["created_at"], sorted(support)), ask)
+    if used is None:
         return None
-    _, manifest = found
+    return {**tests, **{path: set(consumers) for path, consumers in used.items()}}
+
+
+def _consumers(support: set[str], manifest: dict[str, Any]) -> dict[str, list[str]] | None:
+    """The tests that use each changed file by the record of a full round, None when one has none."""
     units = [unit.partition("::")[0] for unit in manifest["units"]]
+    used: dict[str, list[str]] = {}
     for path in support:
         consumers = {
             node if path.startswith(done_gate.RULES) else node.partition("::")[0]
@@ -325,8 +373,23 @@ def _affected(
         }
         if not consumers:
             return None
-        tests[path] = consumers
-    return tests
+        used[path] = sorted(consumers)
+    return used
+
+
+def _report(repo: str, artifact: int, leg: int, deadline: Deadline) -> dict[str, Any]:
+    """What the test report of a finished run says it selected and counted, read once."""
+
+    def ask() -> dict[str, Any]:
+        content = merge_queue.READER.download(
+            f"repos/{repo}/actions/artifacts/{artifact}/zip", deadline=deadline.child(30)
+        )
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            record = json.loads(archive.read(f"focused-leg-{leg}.json"))
+        told = {name: record[name] for name in ("attempt", "leg", "paths")}
+        return {**told, "items": bool(record.get("items")), "counts": record.get("counts")}
+
+    return remembered("report", (repo, artifact), ask)
 
 
 def _selected(path: str, selected: str) -> bool:
@@ -353,6 +416,16 @@ def _log(repo: str, job: int, deadline: Deadline) -> str:
     return github_reads.job_log(path, fetch)
 
 
+def _attempt_jobs(repo: str, run: dict[str, Any], read: Callable[[str], Any]) -> list[dict[str, Any]]:
+    """The jobs of one attempt of a finished run, read once."""
+    path = f"repos/{repo}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs"
+
+    def ask() -> list[dict[str, Any]]:
+        return [{part: job.get(part) for part in ("id", "name", "conclusion")} for job in _pages(path, "jobs", read)]
+
+    return remembered("attempt-jobs", (path,), ask)
+
+
 def _executed(
     repo: str,
     run: dict[str, Any],
@@ -364,7 +437,7 @@ def _executed(
 ) -> bool:
     root = f"repos/{repo}/actions"
     artifacts = _pages(f"{root}/runs/{run['id']}/artifacts", "artifacts", read)
-    jobs = _pages(f"{root}/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", "jobs", read)
+    jobs = _attempt_jobs(repo, run, read)
     candidates = {test for consumers in tests.values() for test in consumers}
     selected: set[str] = set()
     covered: set[str] = set()
@@ -375,9 +448,7 @@ def _executed(
         if not found or artifact.get("expired") or int(found[2]) != run["run_attempt"]:
             continue
         leg = int(found[1])
-        content = merge_queue.READER.download(f"{root}/artifacts/{artifact['id']}/zip", deadline=deadline.child(30))
-        with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            record = json.loads(archive.read(f"focused-leg-{leg}.json"))
+        record = _report(repo, artifact["id"], leg, deadline)
         if record["attempt"] != run["run_attempt"] or record["leg"] != leg or not record["items"]:
             continue
         chosen = {path for path in candidates if any(_selected(path, entry) for entry in record["paths"])}
@@ -443,16 +514,7 @@ def _proof_selected(
     found = ARTIFACT.fullmatch(artifact["name"])
     if found is None:
         return False
-
-    def ask() -> dict[str, Any]:
-        content = merge_queue.READER.download(
-            f"repos/{repo}/actions/artifacts/{artifact['id']}/zip", deadline=deadline.child(30)
-        )
-        with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            record = json.loads(archive.read(f"focused-leg-{found[1]}.json"))
-        return {name: record[name] for name in ("attempt", "leg", "paths")}
-
-    record = remembered("selected", (repo, artifact["id"]), ask)
+    record = _report(repo, artifact["id"], int(found[1]), deadline)
     return (
         record["attempt"] == run["run_attempt"]
         and record["leg"] == int(found[1])
@@ -573,8 +635,9 @@ def _shows(step: ci_only_sources.Step, jobs: list[dict[str, Any]]) -> bool:
 def _unrun(repo: str, sha: str, placed: ci_only_sources.Placed, read: Callable[[str], Any]) -> set[str]:
     """The scripts and changed jobs no green job on dev ran since the commit. A run may be red for another job. Each
     workflow gives one run in turn, so one with many runs that skip the job does not hold up the others."""
-    left = {path for path, steps in placed.items() if steps}
-    workflows = sorted({step.workflow for steps in placed.values() for step in steps})
+    shown = {path: ("ran", (repo, sha, path, sorted(steps))) for path, steps in placed.items()}
+    left = {path for path, steps in placed.items() if steps and not remembered(*shown[path], lambda: None)}
+    workflows = sorted({step.workflow for path in left for step in placed[path]})
     runs = [itertools.islice(_finished_runs(repo, sha, workflow, read), RUNS) for workflow in workflows]
     for found in itertools.chain.from_iterable(itertools.zip_longest(*runs)):
         if not left:
@@ -585,7 +648,10 @@ def _unrun(repo: str, sha: str, placed: ci_only_sources.Placed, read: Callable[[
         waiting = {path: [step for step in placed[path] if step.workflow == workflow] for path in left}
         if any(waiting.values()):
             jobs = _ran_jobs(repo, run, read)
-            left -= {path for path, steps in waiting.items() if any(_shows(step, jobs) for step in steps)}
+            ran = {path for path, steps in waiting.items() if any(_shows(step, jobs) for step in steps)}
+            for path in ran:
+                remembered(*shown[path], lambda: True)
+            left -= ran
     return left
 
 
@@ -597,8 +663,9 @@ def scripts_shown(
     task: dict[str, Any], repo: str, sha: str, paths: Iterable[str], read: Callable[[str], Any]
 ) -> str | Held:
     """Empty when a green job on dev ran each of these landed files, else the run they need or the file that needs a
-    session check. Raises a timeout when GitHub did not show it in PROOF_S."""
-    read = _within(Deadline.after(PROOF_S), read)
+    session check. Raises a timeout when GitHub did not show it in PROOF_S, or in the time
+    the caller is held to."""
+    read = _within(nearest(Deadline.after(PROOF_S)), read)
     scripts: set[str] = set()
     for path in paths:
         if not path.endswith(ci_only_sources.SCRIPTS):
@@ -712,9 +779,15 @@ class _Sources:
     def tests(self, path: str) -> bool | None:
         if not path.startswith("tests/") or not path.endswith(".py") or PurePosixPath(path).name == "conftest.py":
             return None
-        tree = self.alone(path) or self.read(path)
-        if tree is None:
-            return None
+
+        def ask() -> bool | None:
+            tree = self.alone(path) or self.read(path)
+            return None if tree is None else self._holds_tests(tree)
+
+        return remembered("holds-tests", (self.repo, self.sha, path), ask)
+
+    @staticmethod
+    def _holds_tests(tree: ast.Module) -> bool:
         return any(
             isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             and (node.name.startswith("test_") or node.name == "runTest")
@@ -1042,14 +1115,15 @@ def _missing(
 
 def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | None:
     """Empty when dev runs show the whole landing, else the run it needs, the file that needs a session check or that
-    the proof did not end in PROOF_S; None when GitHub did not answer."""
+    the proof did not end in PROOF_S, or in the time the caller is held to; None when GitHub did not answer."""
     from scripts.swarm import fresh_proof
 
     link = fresh_proof.COMMIT_RE.match(task.get("pr_url") or "")
     if link is None:
         return None
     repo, sha = link.groups()
-    deadline = Deadline.after(PROOF_S)
+    deadline = nearest(Deadline.after(PROOF_S))
+    began, allowed = deadline.clock(), deadline.remaining
     looked: list[str] = []
     spared: list[str] = []
     missing: set[str] = set()
@@ -1077,11 +1151,9 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | No
         if not deadline.expired:
             return None
         refusal = (
-            f"tasks/{task['id']} stays open: GitHub did not show in {PROOF_S} seconds what its landing changed and "
+            f"tasks/{task['id']} stays open: GitHub did not show in {allowed:.0f} seconds what its landing changed and "
             "which dev runs passed, run the same command again, it goes on from the answers that were kept"
         )
     refusal = "; ".join((refusal, *looked))
-    logging.getLogger(__name__).warning(
-        "%s (%.0f seconds)", refusal, PROOF_S - (deadline.expires_at - deadline.clock())
-    )
+    logging.getLogger(__name__).warning("%s (%.0f seconds)", refusal, deadline.clock() - began)
     return refusal

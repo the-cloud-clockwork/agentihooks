@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Any, NamedTuple, TypedDict, TypeGuard, TypeVar, cast
 from uuid import uuid4
 
-from scripts.platform_compat import account_home, file_lock
+from scripts.owned_home import state_home
+from scripts.platform_compat import file_lock
 
 Child = TypeVar("Child")
 JOB_SECONDS = 6 * 3600
@@ -141,16 +142,6 @@ POLICIES = {
         ends=True,
     ),
 }
-
-
-def state_home(home: Path | None = None) -> Path:
-    if home is not None:
-        return home
-    value = os.environ.get("AGENTIHOOKS_OWNED_REGISTRY_HOME")
-    root = Path(value) if value is not None else account_home() / ".agentihooks"
-    if not root.is_absolute():
-        raise ValueError("ownership registry needs an absolute home")
-    return root
 
 
 def boot_id(proc: Path) -> str:

@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/search_router_unit_path.py:scripts.feature_checks.search_router_unit_path.x_own_path:4b8c299e76f7f815432654be220a502cbbf11350d1524bf13bf1d900b97bdd4d": {
+    "reader": "standards_reader",
+    "reason": "The name of the made up dead folder is free: the check takes the folder back from the same call and looks for exactly that one."
+  }
+}

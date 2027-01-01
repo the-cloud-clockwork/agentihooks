@@ -11,7 +11,7 @@ import os
 import sys
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from pathlib import Path
 from time import monotonic
@@ -41,7 +41,7 @@ from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import ASSIST, MANUAL, AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_alerts, ledger_kinds, merge_hold
-from scripts.tick.deadline import Deadline
+from scripts.tick.deadline import Deadline, held_to
 
 AWAITING = "merge"
 FIX = claim_order.FIX
@@ -119,6 +119,7 @@ ADVANCES = "advances"
 DEPENDENTS = "dependents"
 PARTS = (NAMED, UNNAMED, MERGED, UNMERGEABLE, ADVANCES, DEPENDENTS)
 LANDING_SHARE = 1 / 3
+CLOSING_SHARE = LANDING_SHARE / 4
 
 
 def awaiting(task):
@@ -309,6 +310,7 @@ class Pass:
     journal: Callable = queue_record.Journal
     room: Room = field(default_factory=Room)
     draft: Callable[[str, bool], None] = merge_release.set_draft
+    proof_ends: Deadline | None = None
 
 
 @dataclass
@@ -374,6 +376,7 @@ class _Landings:
         self.key = cast(RedisStore, run.store).key(run.slug, "merge_landings")
         raw = self.redis.get(self.key)
         self.waiting: list[str] = json.loads(raw) if raw else []
+        self.cut_key = cast(RedisStore, run.store).key(run.slug, "merge_landings_cut")
 
     def _save(self) -> None:
         if self.waiting:
@@ -387,15 +390,23 @@ class _Landings:
             self._save()
 
     def turns(self, share: Deadline) -> Iterator[str]:
-        """Each next landing until the share is spent, its turn given up before it is asked about."""
+        """Each next landing until the share is spent, its turn given up before it is asked about. The one the share
+        ended on goes behind all others of the next pass."""
+        if cut := self.redis.get(self.cut_key):
+            self.waiting.sort(key=lambda task_id: task_id == cut)
+            self._save()
+            self.redis.delete(self.cut_key)
         while self.waiting and not share.expired:
             task_id = self.waiting.pop(0)
             self._save()
             yield task_id
+            if share.expired:
+                self.redis.set(self.cut_key, task_id)
 
 
 def _bounded_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts, deadline: Deadline) -> list[str]:
     share = deadline.remaining * LANDING_SHARE
+    proofs = Deadline(deadline.expires_at - deadline.remaining * CLOSING_SHARE, deadline.clock)
     landings = _Landings(run)
     store = cast(RedisStore, run.store)
     key = store.key(run.slug, "merge_remaining")
@@ -420,7 +431,8 @@ def _bounded_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts, 
             try:
                 if stage == "rows":
                     with fresh_proof.kept_only(rows[task_id].get("awaiting") == fresh_proof.FRESH):
-                        actions += _merge_row(run, rows, task_id, dict(rows[task_id]), closed, parts)
+                        held = replace(run, proof_ends=proofs.child(share))
+                        actions += _merge_row(held, rows, task_id, dict(rows[task_id]), closed, parts)
                 else:
                     actions += _dependents(run, {task_id: rows[task_id]}, closed, parts)
             except fresh_proof.Unasked:
@@ -429,7 +441,8 @@ def _bounded_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts, 
                 actions.append(parts.refused(task_id, str(exc)))
         state[stage] = []
     store.redis.delete(key)
-    return actions + _ask_landings(run, rows, parts, landings.turns(deadline.child(share)), closed)
+    proofs = proofs.child(share)
+    return actions + _ask_landings(replace(run, proof_ends=proofs), rows, parts, landings.turns(proofs), closed)
 
 
 def _ask_landings(
@@ -547,8 +560,9 @@ def _close_fresh(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, A
     unnamed = not row.get(fresh_proof.FIELD)
     if row.get("state") not in ("open", "pr") or (unnamed and name_wait.asked(store, run.slug, row)):
         return []
-    if refused := fresh_proof.require(store.redis, run.slug, row):
-        return name_wait.ask(store, run.slug, row) if unnamed and fresh_proof.NAMELESS in refused else []
+    with held_to(run.proof_ends):
+        if refused := fresh_proof.require(store.redis, run.slug, row):
+            return name_wait.ask(store, run.slug, row) if unnamed and fresh_proof.NAMELESS in refused else []
     task_id, url = row["id"], row.get("pr_url", "")
     fields = {"state": "done", "pr_url": url, "awaiting": ""}
     live = run.ledger.update_task(
@@ -699,7 +713,8 @@ def _close_merged(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, 
     if (intent.Verdicts(run.slug, intent.NAME).read(task_id) or {}).get("verdict") == intent.FAIL:
         return []
     try:
-        waiting = fresh_proof.require_landed(run.store.redis, run.slug, row)
+        with held_to(run.proof_ends):
+            waiting = fresh_proof.require_landed(run.store.redis, run.slug, row)
     except SwarmError as exc:
         return [f"task {task_id} stays open, {exc}"]
     if waiting:
@@ -927,7 +942,8 @@ def _finish(
     if row.get("split") and done_gate.refusal(row, url, run.github):
         return _hold(run, row, url, SPLIT)
     try:
-        waiting = fresh_proof.require_landed(run.store.redis, run.slug, {**row, "pr_url": url})
+        with held_to(run.proof_ends):
+            waiting = fresh_proof.require_landed(run.store.redis, run.slug, {**row, "pr_url": url})
     except SwarmError as exc:
         return [f"task {task_id} stays open, {exc}"]
     if waiting:

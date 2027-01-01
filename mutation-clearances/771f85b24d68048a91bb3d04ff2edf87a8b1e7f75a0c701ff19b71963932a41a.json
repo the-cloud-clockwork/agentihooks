@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/lab_parameter_source.py:scripts.feature_checks.lab_parameter_source.x_listed:ff81cf3f09024042b9bd9f0cb55194e02e09b1058ac477cefb29dfdca24ef386": {
+    "reader": "standards_reader",
+    "reason": "Two cases of one or of two seconds both fit one unit of sixty seconds, so the same unsplit list is planned."
+  }
+}

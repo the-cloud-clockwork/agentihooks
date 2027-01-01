@@ -16,6 +16,7 @@ SOFT_S = 10.0
 HARD_S = 20.0
 GRACE_S = 5.0
 SLOW_STEP_S = 1.0
+LONG_PROMPT_S = 3.0
 _UNSET = object()
 
 
@@ -59,6 +60,7 @@ class PromptBudget:
         self.skipped: list[str] = []
         self.times: dict[str, float] = {}
         self.running = ""
+        self._first: float | None = None
         self._armed = False
         self._installed = False
 
@@ -71,6 +73,8 @@ class PromptBudget:
             self.skipped.append(name)
             return None
         began = self._clock()
+        if self._first is None:
+            self._first = began - self._start
         self.running = name
         try:
             self._arm(self.left(self.hard))
@@ -116,15 +120,17 @@ class PromptBudget:
 
     def report(self) -> None:
         slow = {name: round(took, 2) for name, took in list(self.times.items()) if took >= SLOW_STEP_S}
-        log(
-            "prompt hook budget",
-            {
-                "elapsed_s": round(self.hard - self.left(self.hard), 2),
-                "cut": self.cut,
-                "skipped": self.skipped,
-                "slow": slow,
-            },
-        )
+        elapsed = self.hard - self.left(self.hard)
+        fields: dict[str, Any] = {
+            "elapsed_s": round(elapsed, 2),
+            "cut": self.cut,
+            "skipped": self.skipped,
+            "slow": slow,
+        }
+        if elapsed >= LONG_PROMPT_S:
+            fields["before_s"] = round(elapsed if self._first is None else self._first, 2)
+            fields["cpu_s"] = round(time.process_time(), 2)
+        log("prompt hook budget", fields)
 
     def _install(self) -> Any:
         try:

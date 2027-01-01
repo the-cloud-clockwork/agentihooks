@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/lab_parameter_source.py:scripts.feature_checks.lab_parameter_source.x_listed:1039e9de335fe7c30fd82b78ee09d1891def6ee3ff117b8cfaa176aab2540428": {
+    "reader": "standards_reader",
+    "reason": "The made up blob of the test file stands in one dict that gives both the current and the former blobs, so the two stay equal whatever its text."
+  }
+}

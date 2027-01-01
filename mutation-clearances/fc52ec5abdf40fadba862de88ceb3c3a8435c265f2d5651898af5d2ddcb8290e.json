@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/lab_green_gate.py:scripts.feature_checks.lab_green_gate.x_kept:3eece3f322bdb5f65a35e60d2a69f8fc7d8b47c67b8799dbd3f44f70faed238b": {
+    "reader": "standards_reader",
+    "reason": "typing.cast returns its second argument unchanged and never reads its type argument at run time."
+  }
+}

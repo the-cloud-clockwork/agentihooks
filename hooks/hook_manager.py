@@ -51,6 +51,7 @@ class BlockAction(Exception):
 
 _OTEL_SECRET_DETECTED = "agentihooks.guardrail.secret_detected"
 _UNSET = "<unset>"
+_CONFIRM_WAIT_S = 0.9
 _QUESTION_CHECK_FAILED = "The question tool is off: the operator presence check failed. Keep working without it."
 
 
@@ -648,7 +649,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("signals", _prompt_signals, payload, session_id, typed)
     for name, step in (("gate_lifts", _arm_gate_lifts), ("front_lease", swarm_gates.tell)) if typed else ():
         run(name, step, payload)
-    run("confirm_inbox", _confirm_inbox, session_id)
+    run("confirm_inbox", _confirm_inbox_in_time, session_id)
     run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""), None, session_id, his)
     run("swarm_ledger", _swarm_ledger, payload)
     run("trace_flush", _request_trace_flush, payload, "prompt")
@@ -950,6 +951,16 @@ def _confirm_inbox(session_id: str) -> None:
         confirm_shown(session_id)
     except Exception as e:
         log("inbox confirmation failed", {"error": str(e)})
+
+
+def _confirm_inbox_in_time(session_id: str) -> None:
+    """Confirm as the stop does, but hold the prompt for _CONFIRM_WAIT_S at most. A slower confirm goes on beside the
+    later steps, and the next tool call or stop confirms what the end of this process cuts."""
+    from hooks.connectors.attempt import attempt
+
+    found = attempt(partial(_confirm_inbox, session_id), _CONFIRM_WAIT_S)
+    if found.fault:
+        log("inbox confirmation left behind by the prompt", {"fault": found.fault, "error": found.detail})
 
 
 def _start_documentation_session(payload: dict) -> None:
@@ -1556,6 +1567,18 @@ def _fit_pretool(blocks: list[tuple[str, str]]) -> str:
     return fit(blocks, budget_chars(), sep="\n\n")
 
 
+def _review_rewrite(
+    payload: dict[str, Any], patch: tuple[dict[str, Any], str, str | None] | None
+) -> tuple[dict[str, Any], str, str | None] | None:
+    from hooks.context.progress_email_review import pretool
+
+    updated = {**payload, "tool_input": {**payload.get("tool_input", {}), **(patch[0] if patch else {})}}
+    reading = pretool(updated)
+    if reading is None:
+        return patch
+    return {**(patch[0] if patch else {}), **reading}, patch[1] if patch else "", patch[2] if patch else None
+
+
 def on_pre_tool_use(payload: dict[str, Any]) -> None:
     """Handle PreToolUse event.
 
@@ -1936,7 +1959,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
 
     _pretool_context = _fit_pretool(_pretool_blocks)
     _claim_pretool(payload, _pretool_context, _can_inject_pretool, _quota_policy_ctx)
-
+    _input_patch = _review_rewrite(payload, _input_patch)
     _cond_decision = _conditions.decision if _conditions is not None else None
     _rewritten = bool(_input_patch) or (_conditions is not None and _conditions.rewrite is not None)
     if _rewritten or _cond_decision in ("allow", "ask"):

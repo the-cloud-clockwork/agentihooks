@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
-from scripts.ci_lab import retired_checks
+from scripts.ci_lab import github_gate, retired_checks
 from scripts.ci_lab.beside import LOGGER_NAME
 from scripts.ci_lab.outcomes import DROPPED
 from scripts.ci_lab.reconciliation import FRESH_MS
@@ -24,7 +24,8 @@ if TYPE_CHECKING:
     from scripts.ci_lab.scheduler import Scheduler
     from scripts.inbox.record_store import Commands
 
-__all__ = ["again", "field", "hold", "hold_green", "named", "waits_behind"]
+__all__ = ["again", "field", "gave", "hold", "hold_green", "keeps", "named", "waits", "waits_behind"]
+GAVE = f"{PREFIX}dev-gave"
 
 
 def field(repo: str) -> str:
@@ -121,3 +122,46 @@ def waits_behind(names: Iterable[str], name: str, repo: str) -> bool:
     held = set(names)
     first = min((each for each in held if each.startswith(_green(repo))), default=field(repo))
     return name != first and first in held
+
+
+def _decided(state: State) -> bool:
+    """Whether every unit the required check of a grade folds has ended."""
+    return all(state.units[ref].outcome for ref in github_gate.deciding(state))
+
+
+def waits(engine: Scheduler, origins: Mapping[str, Mapping[str, Any]], request: GradeRequest, name: str) -> bool:
+    """Whether a waiting push to dev under the field name waits for the live grade that holds the dev place: while
+    that grade grades another head, except that the field of a head a gate waits for, named by a gate run or green,
+    waits only until the required check of that grade has ended."""
+    from scripts.ci_lab import scheduler as s
+
+    run = engine.client.get(f"{s.LANES}{request.repo}|{s.DEV}|{int(Priority.PROMOTION)}")
+    origin = origins.get(run)
+    if origin is None or origin["head"] == request.head:
+        return False
+    if not name.startswith(_beside(request.repo)):
+        return True
+    state = engine.grade(run)
+    return state is None or not _decided(state)
+
+
+def keeps(engine: Scheduler, state: State) -> bool:
+    """Keep a dev grade as it is when another head takes the dev place, and say so: the grade of a head a gate run
+    named, not replaced, whose required check has ended while a unit of it is still open. Its jobs take the lag of
+    the dev push class, so they lease behind every other job of that class, and its start is remembered for `gave`."""
+    whole = state.tier == Priority.PROMOTION and state.lane == "dev" and not state.ref and not state.superseded
+    unended = any(slot.job and not slot.outcome for slot in state.units.values())
+    kept = whole and unended and named(engine.client, state.repo, state.head) and _decided(state)
+    if kept:
+        engine.queue.demote(state.head, int(Priority.PROMOTION))
+        engine.client.hset(GAVE, state.run, str(state.started_ms))
+    return kept
+
+
+def gave(client: Commands, live: Collection[str], before_ms: int) -> list[str]:
+    """Return the live dev grades that gave the dev place away and started at before_ms or earlier, and forget the
+    ones no longer live, so a pass reads no grade document to find them."""
+    held = client.hgetall(GAVE)
+    for run in sorted(held.keys() - set(live)):
+        client.hdel(GAVE, run)
+    return sorted(run for run, started in held.items() if run in live and int(started) <= before_ms)

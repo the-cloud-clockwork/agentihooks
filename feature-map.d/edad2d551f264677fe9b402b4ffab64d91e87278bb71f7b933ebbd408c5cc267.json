@@ -8,6 +8,8 @@
   "tests": [
     "tests/swarm/test_lab_parameter_source_check.py::test_the_parameter_source_check_passes_on_the_planner",
     "tests/swarm/test_lab_parameter_source_check.py::test_the_parameter_source_check_fails_once_units_name_the_cases_of_the_older_list",
-    "tests/swarm/test_lab_parameter_source_check.py::test_the_parameter_source_check_fails_once_the_source_leaves_the_key"
+    "tests/swarm/test_lab_parameter_source_check.py::test_the_parameter_source_check_fails_once_the_source_leaves_the_key",
+    "tests/swarm/test_lab_parameter_source_check.py::test_the_parameter_source_check_fails_once_an_unchanged_test_file_keeps_the_units_of_the_older_list",
+    "tests/swarm/test_lab_parameter_source_check.py::test_the_parameter_source_check_passes_on_a_file_split_over_three_units"
   ]
 }

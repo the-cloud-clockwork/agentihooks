@@ -71,6 +71,8 @@
     "tests/test_dep_names_added.py::test_method_kind_changes_keep_the_general_method_rule",
     "tests/test_dep_names_added.py::test_a_worker_returned_module_supplies_method_context_without_another_read",
     "tests/swarm/test_added_method_narrow_check.py::test_registered_added_method_check_observes_precise_selection",
-    "tests/swarm/test_added_method_narrow_check.py::test_added_method_check_rejects_missing_or_excessive_selection"
+    "tests/swarm/test_added_method_narrow_check.py::test_added_method_check_rejects_missing_or_excessive_selection",
+    "tests/test_dep_names_added.py::test_an_added_method_is_not_looked_up_by_the_timeout_hooks_every_test_runs",
+    "tests/test_dep_names_added.py::test_a_top_level_edit_of_a_target_reaches_no_path_resolver_every_test_runs"
   ]
 }

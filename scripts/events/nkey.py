@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 OPERATOR = 14 << 3
 ACCOUNT = 0
@@ -70,7 +69,7 @@ def _private(seed: str) -> Ed25519PrivateKey:
 
 def from_raw(prefix: int, raw: bytes) -> KeyPair:
     seed = _encode(bytes([SEED | prefix >> 5, (prefix & 31) << 3]) + raw)
-    public = _private(seed).public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    public = _private(seed).public_key().public_bytes_raw()
     return KeyPair(seed, _encode(bytes([prefix]) + public))
 
 

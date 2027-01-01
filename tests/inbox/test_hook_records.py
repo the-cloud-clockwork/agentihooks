@@ -4,6 +4,7 @@ import os
 import ssl
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -76,6 +77,28 @@ def test_a_hook_reads_both_buckets_over_the_one_bus_it_opened(
     connected.assert_called_once_with(CONFIG)
     assert (brief._bus, brief._url, brief._login) == (bus, "url", "login")
     assert (brief.records.bucket, brief.logins.records.bucket) == (BUCKET, LOGIN_BUCKET)
+    assert remembered == []
+
+
+@pytest.mark.feature("confirm-never-holds-prompt")
+def test_two_steps_that_open_the_store_at_once_share_one_connection(
+    monkeypatch: pytest.MonkeyPatch, remembered: list[str]
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", "nats://hub:4222")
+    monkeypatch.setattr(hook_records, "_recently", Mock(return_value=False))
+    made: list[Any] = []
+
+    def connected(config: BusConfig) -> Any:
+        made.append(Mock(_config=config))
+        time.sleep(0.2)
+        return made[-1]
+
+    monkeypatch.setattr(hook_records, "_connected", connected)
+    with ThreadPoolExecutor(2) as pool:
+        first, second = pool.map(lambda _: hook_records.open_briefly(), range(2))
+    assert first is second
+    assert len(made) == 1
     assert remembered == []
 
 

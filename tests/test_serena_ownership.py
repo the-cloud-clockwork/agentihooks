@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import owned_launches
+from scripts import owned_exec, owned_launches
 
 pytestmark = pytest.mark.xdist_group("mcp-sdk")
 
@@ -38,5 +38,5 @@ def test_serena_sdk_transport_reserves_the_exact_owner_and_wraps_the_original_co
     assert transport.env is not None
     assert transport.env["AGENTIHOOKS_OWNED_LAUNCH"] == record["id"]
     assert transport.env["SERENA_TEST_SETTING"] == "retained"
-    assert transport.cwd == (str(root) if root else None)
+    assert transport.cwd == str(Path(owned_exec.__file__).resolve().parent.parent)
     assert transport.keep_alive is False

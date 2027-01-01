@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/hive_unit_path.py:scripts.feature_checks.hive_unit_path.x_own_path:85513dceb976c291a8b9d193c76fb50e76c8be956eb67e3adf0bb459c8314cd0": {
+    "reader": "standards_reader",
+    "reason": "The binary's folder is not one the check looks at: it asks only for the tool folder, the guard folder and /mnt, which the changed text leaves as they are."
+  }
+}

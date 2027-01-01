@@ -14,7 +14,11 @@ ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 60
 OVERSIZED, SMALL = 700 * 2**20, 3 * 2**20
 CACHE = ".serena/cache/python/document_symbols.pkl"
-RECORD = f"from pathlib import Path; Path('kept').write_text(str(Path({CACHE!r}).exists()))"
+RECORD = (
+    "import sys; from pathlib import Path; "
+    "project = Path(sys.argv[sys.argv.index('--project') + 1]); "
+    f"(project / 'kept').write_text(str((project / {CACHE!r}).exists()))"
+)
 
 
 async def kept(root: Path, size: int) -> bool:
