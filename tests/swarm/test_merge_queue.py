@@ -1,6 +1,6 @@
 import json
 import subprocess
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -583,11 +583,19 @@ def test_queue_requires_checks_on_its_observed_head(head):
         merge_queue.operate("queue", URL, run)
 
 
-def dev_moved(head=AUTHORED, changed=(), conclusion="success", jobs=None, log="", refuse=""):
+def dev_moved(
+    head: dict[str, Any] = AUTHORED,
+    changed: Iterable[dict[str, Any]] = (),
+    conclusion: str | None = "success",
+    jobs: list[dict[str, Any]] | None = None,
+    log: str = "",
+    refuse: str = "",
+) -> tuple[Callable[..., subprocess.CompletedProcess[str]], list[list[str]]]:
     calls = []
     test_count = [{"id": 31, "name": "test-count (3.11)", "conclusion": "success"}]
 
-    def run(command, **kwargs):
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert kwargs.pop("env")["GH_TELEMETRY"] == "disabled"
         calls.append(command)
         assert kwargs == {"capture_output": True, "text": True, "timeout": 20}
         path, queued = command[2], any(f"query={merge_queue.QUEUE}" in call for call in calls)
@@ -747,7 +755,8 @@ def test_queue_reports_rest_transport_failure(error):
 def test_a_rest_read_runs_the_adapter_download_tool_from_the_working_folder() -> None:
     calls: list[tuple[list[str], dict[str, object]]] = []
 
-    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        assert kwargs.pop("env")["GH_TELEMETRY"] == "disabled"
         calls.append((command, kwargs))
         return subprocess.CompletedProcess(command, 0, b'{"id": 5}', b"")
 
