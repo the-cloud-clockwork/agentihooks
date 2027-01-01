@@ -34,9 +34,7 @@ def test_the_release_waits_for_the_job_that_started_it() -> None:
 
 @pytest.mark.feature("release-run-of-its-own")
 def test_a_release_proves_the_gate_run_it_is_given() -> None:
-    names = (
-        "^(refuses a gate run |refuses a release |compares the workflow files with the commit)"
-    )
+    names = "^(refuses a gate run |refuses a release |compares the workflow files with the commit)"
     result = subprocess.run(
         [
             "node",
