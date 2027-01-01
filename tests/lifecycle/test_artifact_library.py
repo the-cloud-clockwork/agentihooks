@@ -8,6 +8,7 @@ from scripts.lifecycle import artifact_library as library
 pytestmark = pytest.mark.feature("durable-html-pages")
 
 
+@pytest.mark.feature("durable-html-pages")
 def test_missing_configuration_keeps_the_local_contract(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ANTON_ARTIFACTS_INTERNAL_URL", raising=False)
     monkeypatch.delenv("ANTON_ARTIFACTS_SSH_KEY", raising=False)
@@ -18,12 +19,14 @@ def test_missing_configuration_keeps_the_local_contract(monkeypatch: pytest.Monk
     publish.assert_not_called()
 
 
+@pytest.mark.feature("durable-html-pages")
 def test_browser_domain_is_never_an_agent_destination(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ANTON_ARTIFACTS_INTERNAL_URL", "https://artifacts.homeofanton.com")
     with pytest.raises(ValueError):
         library.connection()
 
 
+@pytest.mark.feature("durable-html-pages")
 def test_page_export_keeps_relative_assets_private_to_its_folder(tmp_path: Path) -> None:
     root = tmp_path / "page"
     root.mkdir()
@@ -39,6 +42,7 @@ def test_page_export_keeps_relative_assets_private_to_its_folder(tmp_path: Path)
     assert b"b3V0c2lkZQ==" not in body and b"cHJpdmF0ZQ==" not in body
 
 
+@pytest.mark.feature("durable-html-pages")
 def test_transport_failure_returns_the_retained_page(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(library, "configured", lambda: True)
     monkeypatch.setattr(library, "publish", Mock(side_effect=OSError))

@@ -70,13 +70,21 @@ def request(method: str, target: str, data: bytes = b"") -> bytes:
         raise ValueError("Invalid signer")
     stamp, nonce = str(int(time.time())), secrets.token_hex(16)
     message = "\n".join((NAMESPACE, signer, stamp, nonce, method, target, hashlib.sha256(data).hexdigest())).encode()
+    key = os.environ["ANTON_ARTIFACTS_SSH_KEY"]
+    subprocess.run(
+        ["ssh-keygen", "-y", "-P", "", "-f", key],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=True,
+        timeout=5,
+    )
     signature = subprocess.run(
         ["ssh-keygen", "-Y", "sign", "-q", "-n", NAMESPACE, "-f", os.environ["ANTON_ARTIFACTS_SSH_KEY"]],
         input=message,
         capture_output=True,
         check=True,
         timeout=8,
-        start_new_session=True,
         env={**os.environ, "SSH_ASKPASS_REQUIRE": "never"},
     ).stdout
     proof = ".".join((signer, stamp, nonce, base64.b64encode(signature).decode()))
