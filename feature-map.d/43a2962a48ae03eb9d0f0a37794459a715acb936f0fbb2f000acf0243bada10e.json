@@ -5,6 +5,8 @@
   "seam": "scripts.seat_brief.main, scripts.gates.first_read mark and FirstRead.decide through the package post Bash condition",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-read-paged-brief",
   "tests": [
+    "tests/hooks/test_first_read_conditions.py::test_a_variable_line_brief_that_fits_the_budget_takes_one_saved_read",
+    "tests/hooks/test_first_read_conditions.py::test_variable_page_lengths_fit_at_every_start",
     "tests/hooks/test_first_read_conditions.py::test_truncated_codex_brief_saves_the_whole_brief_and_names_it",
     "tests/hooks/test_first_read_conditions.py::test_paging_at_the_named_length_fits_the_output_cap_and_unlocks",
     "tests/hooks/test_first_read_conditions.py::test_page_length_follows_the_codex_tool_output_token_limit",

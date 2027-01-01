@@ -266,7 +266,55 @@ def test_page_length_follows_the_codex_tool_output_token_limit(
 
 @pytest.mark.feature("first-read-codex-saved-brief")
 def test_page_length_counts_the_newline_of_the_longest_line() -> None:
-    assert first_read.page_lines("Seat eng-1@proof.\n" + "z" * 149) == 200
+    assert first_read.page_lines("Seat eng-1@proof.\n" + ("z" * 149 + "\n") * 201) == 200
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_a_variable_line_brief_that_fits_the_budget_takes_one_saved_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    lines = [
+        "Seat eng-1@proof.",
+        "Handoff:",
+        "h" * 1800,
+        *["h" * 240 for _ in range(29)],
+        "Culture:",
+        "c" * 1800,
+        *["c" * 240 for _ in range(26)],
+        "Latest recap:",
+        "none",
+        "Canon notes:",
+        "λ" * 900,
+        *["n" * 240 for _ in range(30)],
+        "Learned notes:",
+        "none",
+    ]
+    text = "\n".join(lines) + "\n"
+    monkeypatch.setattr(first_read, "_codex_output_tokens", lambda: 10000)
+    saved = _codex_brief(monkeypatch, text=text)
+    budget = 10000 * first_read.CODEX_BYTES_PER_TOKEN * 3 // 4
+    assert len(text.encode()) <= budget
+    size = first_read.page_lines(saved.read_text())
+    assert size == len(lines)
+    assert not first_read.marker_path("one").exists()
+    command = f"sed -n '1,{size}p' {saved}"
+    assert _decide("Bash", {"command": command}).allowed
+    _shell(command, text)
+    assert first_read.marker_path("one").read_text() == "1"
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+@pytest.mark.parametrize("lengths", [(1000, 10, 10, 1000, 10), (10, 1000, 1000, 10, 10), (149, 149, 149)])
+def test_variable_page_lengths_fit_at_every_start(monkeypatch: pytest.MonkeyPatch, lengths: tuple[int, ...]) -> None:
+    monkeypatch.setattr(first_read, "_codex_output_tokens", lambda: 1000)
+    lines = ["λ" * length for length in lengths] * 20
+    content = "\n".join(lines) + "\n"
+    size = first_read.page_lines(content)
+    budget = 1000 * first_read.CODEX_BYTES_PER_TOKEN * 3 // 4
+    for start in range(len(lines)):
+        assert len(("\n".join(lines[start : start + size]) + "\n").encode()) <= budget
+    assert any(
+        len(("\n".join(lines[start : start + size + 1]) + "\n").encode()) > budget
+        for start in range(len(lines) - size)
+    )
 
 
 @pytest.mark.feature("first-read-codex-saved-brief")
