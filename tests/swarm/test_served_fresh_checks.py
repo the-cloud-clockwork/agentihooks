@@ -87,8 +87,11 @@ def test_a_check_only_the_service_knows_waits_for_its_receipt_and_closes_on_it(
 
 @pytest.mark.feature("fresh-check-judged-by-service")
 @pytest.mark.parametrize("status", [200, 404])
-def test_a_check_neither_knows_is_refused_with_the_same_words(service: Service, status: int) -> None:
+def test_a_check_neither_knows_is_refused_with_the_same_words(
+    service: Service, monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
     service.status = status
+    monkeypatch.setattr(fresh_proof, "_read", lambda path: {"type": "file"})
     store = redis()
     refusal = fresh_proof.require(store, "s", fix(fresh_check=NOWHERE))
     assert refusal.startswith(REFUSED) and f"{NOWHERE} is not in this build yet" in refusal

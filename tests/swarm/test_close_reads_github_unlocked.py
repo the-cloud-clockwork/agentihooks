@@ -34,12 +34,12 @@ class Closing:
         next(task for task in document["tasks"] if task["id"] == "t2").update(fields)
         self.repository.import_document(LARGE, document, replace=True)
 
-    def close(self) -> dict[str, Any]:
+    def close(self, link: str = COMMIT) -> dict[str, Any]:
         guard = resources.resource_revision(self.repository.read(LARGE, "tasks/t2"), "tasks/t2")
         op = {"op": "task_update", "id": uuid.uuid4().hex, "by": "swarm", "item": "tasks/t2"}
         payload = {
             "operation_id": uuid.uuid4().hex,
-            "ops": [{**op, "fields": {"state": "done", "pr_url": COMMIT}}],
+            "ops": [{**op, "fields": {"state": "done", "pr_url": link}}],
             "guards": {"tasks/t2": guard},
         }
         return mutations.apply(services(self.repository, []), LARGE, "", payload)
