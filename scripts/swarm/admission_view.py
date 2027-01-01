@@ -197,7 +197,7 @@ class Narrow:
         from scripts.swarm import offer_quota, swarm_priority
 
         store = self._store()
-        fields = (*WAITING_FIELDS, "requires_harness", "profile", "ordered")
+        fields = (*WAITING_FIELDS, "requires_harness", "profile", "ordered", "title")
         focused = self._focused(slug, fields)
         opened = self._rows(slug, store.handoff_envelope_tasks(slug), HANDOFF_ROWS, states=("open",), fields=fields)
         envelopes = store.handoff_envelopes(slug, [row["id"] for row in opened])

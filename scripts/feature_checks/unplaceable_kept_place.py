@@ -60,7 +60,7 @@ def status_holds() -> bool:
         "hive": "closed",
     }
     view = readiness.view_of(store.config(slug), {"tasks": [task], "phases": []}, ())
-    hives = [{"id": "other", "heartbeat_at": at, "excluded": []}]
+    hives: list[dict[str, Any]] = [{"id": "other", "heartbeat_at": at, "excluded": []}]
     with patch.object(registry, "hives", return_value=hives):
         answer = swarm_priority.handoffs(store, view, at, focused=frozenset({"urgent"}))
     swarm_priority.publish(store, slug, answer, at)

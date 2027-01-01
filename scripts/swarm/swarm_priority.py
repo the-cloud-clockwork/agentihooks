@@ -64,28 +64,33 @@ def handoffs(
             continue
         result.append({"task": row["id"], "lane": row["lane"], "at": at})
     ranked = sorted(result, key=lambda row: (not row.get("focused"), row["at"], row["task"]))
-    return _with_a_hive(store, view, ranked, now_ms)
+    ordered = [row for row in candidates if orders.marked(row) is not None]
+    return _with_a_hive(store, view, ranked, now_ms, ordered)
 
 
-def _with_a_hive(store: Any, view: readiness.Snapshot, ranked: list[dict[str, Any]], now_ms: int) -> PlacementAnswer:
+def _with_a_hive(
+    store: Any, view: readiness.Snapshot, ranked: list[dict[str, Any]], now_ms: int, ordered: list[dict[str, Any]]
+) -> PlacementAnswer:
     from scripts.hive import registry
 
-    hives = [hive for hive in registry.hives(store.redis) if registry.live(hive, now_ms)] if ranked else []
+    hives = [hive for hive in registry.hives(store.redis) if registry.live(hive, now_ms)] if ranked or ordered else []
     if not hives:
         return PlacementAnswer(ranked, [])
-    kept: list[dict[str, Any]] = []
+    tasks = {row["task"]: view.rows[row["task"]] for row in ranked}
+    tasks.update({task["id"]: task for task in ordered})
+    reasons = {
+        task_id: [readiness.unplaceable(task, hive["id"], hive, hive["excluded"]) for hive in hives]
+        for task_id, task in tasks.items()
+    }
+    kept = [row for row in ranked if not all(reasons[row["task"]])]
     rejected: list[dict[str, str]] = []
-    for row in ranked:
-        task = view.rows[row["task"]]
-        reasons = [readiness.unplaceable(task, hive["id"], hive, hive["excluded"]) for hive in hives]
-        if not all(reasons):
-            kept.append(row)
-        elif row.get("focused") and orders.marked(task) is not None:
-            why = "; ".join(f"{hive['id']}: {reason}" for hive, reason in zip(hives, reasons, strict=True))
+    for task in ordered:
+        if all(reasons[task["id"]]):
+            why = "; ".join(f"{hive['id']}: {reason}" for hive, reason in zip(hives, reasons[task["id"]], strict=True))
             rejected.append(
                 {
-                    "task": row["task"],
-                    "title": task.get("title") or row["task"],
+                    "task": task["id"],
+                    "title": task.get("title") or task["id"],
                     "reason": f"No live machine may take this ordered task: {why}",
                 }
             )
@@ -109,8 +114,9 @@ def placement_status(store: Any, slug: str, now_ms: int) -> dict[str, Any]:
             return {"state": "old", "tasks": []}
         rows = answer["unplaceable"]
         if not isinstance(rows, list) or not all(
-            isinstance(row, dict) and all(isinstance(row.get(key), str) for key in ("task", "title", "reason"))
-            for row in rows
+            isinstance(row, dict)
+            and all(isinstance(cast(dict[str, Any], row).get(key), str) for key in ("task", "title", "reason"))
+            for row in cast(list[Any], rows)
         ):
             return {"state": "unreadable", "tasks": []}
     except (ValueError, KeyError, TypeError):
