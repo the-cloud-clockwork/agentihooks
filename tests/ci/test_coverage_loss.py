@@ -369,6 +369,24 @@ def test_coverage_matrix_runs_the_persisted_selection_and_budget() -> None:
 
 
 @pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_coverage_parallel_limit_keeps_every_planned_part(tmp_path: Path) -> None:
+    suite = tmp_path / "tests"
+    suite.mkdir()
+    durations = {}
+    for index in range(20):
+        name = f"tests/test_{index}.py"
+        (tmp_path / name).write_text("def test_one(): pass\n")
+        durations[f"{name}::test_one"] = 620.0
+    legs = module().head_legs(tmp_path, durations)
+    assert len(legs) == 20
+    assert {path for leg in legs for path in leg["paths"]} == {node.partition("::")[0] for node in durations}
+    jobs = yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]
+    for name, limit in (("coverage-loss-head", 6), ("coverage-loss-docker", 1)):
+        assert jobs[name]["strategy"]["max-parallel"] == limit
+        assert jobs[name]["strategy"]["fail-fast"] is False
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
 def test_stamp_keeps_the_dynamic_expected_count(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     proof = module()
     monkeypatch.setattr(proof, "git", lambda *args, **kwargs: "measured-head")

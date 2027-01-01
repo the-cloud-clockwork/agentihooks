@@ -6,6 +6,7 @@
   "seam": "tests.coverage_loss.judge and measurements; Proofs coverage-loss jobs",
   "semgrep_rule": "coverage-loss-shared-grader",
   "tests": [
+    "tests/ci/test_coverage_loss.py::test_coverage_parallel_limit_keeps_every_planned_part",
     "tests/ci/test_coverage_loss.py::test_planning_works_with_only_the_declared_planner_dependencies",
     "tests/ci/test_coverage_loss.py::test_measured_legs_keep_every_file_and_route_docker",
     "tests/ci/test_coverage_loss.py::test_coverage_matrix_runs_the_persisted_selection_and_budget",

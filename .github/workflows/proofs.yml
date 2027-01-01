@@ -809,6 +809,7 @@ jobs:
     if: inputs.proof == 'coverage-loss' && needs.coverage-loss-plan.outputs.authoritative == 'true' && needs.coverage-loss-plan.outputs.scope == 'selected'
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix: ${{ fromJSON(needs.coverage-loss-plan.outputs.matrix).batch }}
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
@@ -825,6 +826,7 @@ jobs:
     if: inputs.proof == 'coverage-loss' && needs.coverage-loss-plan.outputs.authoritative == 'true' && needs.coverage-loss-plan.outputs.scope == 'selected' && fromJSON(needs.coverage-loss-plan.outputs.matrix).standard.include[0].leg != ''
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix: ${{ fromJSON(needs.coverage-loss-plan.outputs.matrix).standard }}
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
