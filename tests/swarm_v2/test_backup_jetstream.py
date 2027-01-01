@@ -711,6 +711,7 @@ async def _restore_before_minute(store: archive.ObjectStore, set_id: str, url: s
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
+@pytest.mark.wall_clock
 @pytest.mark.timeout(90)
 def test_twelve_thousand_repeated_ids_restore_under_a_minute_with_every_saved_record(
     source: str, target: str, store: archive.ObjectStore
