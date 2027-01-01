@@ -102,6 +102,8 @@ async function gateOf(github, context, api, repository) {
     [gradedHead(run) === head, `graded ${gradedHead(run)}`],
   ].filter(([holds]) => !holds).map(([, why]) => why);
   if (wrong.length) throw new Error(`The gate run ${gate} cannot release ${head}: it ${wrong.join(', ')}`);
+  if (!(await runJobs(github, api, run.id)).some(job => job.run_id === run.id && job.name === READY &&
+      job.status === 'completed' && job.conclusion === 'success')) throw new Error(`The gate run ${gate} is not ready to release`);
   return { ...context, sha: run.head_sha, runId: run.id };
 }
 
@@ -161,11 +163,9 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
   const sent = context.payload.inputs.head;
   const refused = await refusal(github, api, sent, context.sha);
   if (refused) throw new Error(`The graded head ${sent} ${refused}`);
-  if (sent !== context.sha) {
-    const promoted = await supersededBy(github, api, sent, (await github.rest.repos.getCommit({ ...api, ref: 'main' })).data);
-    if (promoted && promoted !== sent) throw new Error(`The graded head ${sent} is not ahead of the promoted revision ${promoted}`);
-    context = { ...context, sha: sent };
-  }
+  const held = await supersededBy(github, api, sent, (await github.rest.repos.getCommit({ ...api, ref: 'main' })).data);
+  if (held && held !== sent) throw new Error(`The graded head ${sent} is not ahead of the promoted revision ${held}`);
+  context = { ...context, sha: sent };
   const triggering = context;
   const newer = await newerGreenGrade(github, triggering, api);
   if (newer) {

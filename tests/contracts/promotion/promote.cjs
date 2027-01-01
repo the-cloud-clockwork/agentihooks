@@ -89,7 +89,7 @@ function fixture(options = {}) {
     repos: {
       createCommitStatus: async args => { grades.push(args); },
       getCommit: async ({ ref }) => ({ data: ref === context.sha ? commit(context.sha, 'tree') :
-        ref === 'main' && options.mainMoves && ++mainReads > 1 ? commit('moved', 'old', `Promote green dev to main (#8)\n\nGraded dev revision: ${options.mainMoves}\n`) :
+        ref === 'main' && options.mainMoves && ++mainReads > 2 ? commit('moved', 'old', `Promote green dev to main (#8)\n\nGraded dev revision: ${options.mainMoves}\n`) :
         ref === 'main' ? commit('main', options.already ? 'tree' : 'old', options.promoted ? `Promote green dev to main (#6)\n\nGraded dev revision: ${options.promoted}\n` : '') : commit('rebased', options.wrongTree ? 'wrong' : 'tree') }),
       listCommitStatusesForRef: async args => ({ data: servedPage(statuses, args) }),
       compareCommits: async args => { if (args.head === 'dev') return { data: { status: 'ahead' } }; refs.push(['compare', args]); return { data: { status: options.orders?.[args.base] || options.order || 'ahead' } }; },
@@ -245,6 +245,16 @@ for (const gate of [undefined, '', 'latest', '42; x']) {
   });
 }
 
+test('a gate that was not ready releases nothing and closes no other promotion', async () => {
+  for (const end of [promote, promote.closeAbandoned]) {
+    const f = fixture();
+    f.jobs[0].conclusion = 'failure';
+    await assert.rejects(end({ ...f, app: 'promotion-app' }), /The gate run 42 is not ready to release/);
+    assert.deepEqual(f.writes, []);
+    assert.deepEqual(f.refs, []);
+  }
+});
+
 test('compares the workflow files with the commit its gate ran on, never with the release run', async () => {
   const f = fixture();
   f.context.sha = 'a later tip of dev';
@@ -306,7 +316,7 @@ test('logs every unsettled job beyond one hundred without another jobs request',
   assert.ok(polls[0].includes('Gate — Required queued'));
   for (let id = 0; id < 110; id++) assert.ok(polls[0].includes(`extra-${id} queued`));
   assert.equal(polls[1], 'Promotion grade poll: unsettled jobs=none');
-  assert.equal(f.pages.filter(args => args.run_id === 42).length, 2);
+  assert.equal(f.pages.filter(args => args.run_id === 42).length, 3);
 });
 
 test('holds a green lab gate until the original grade completes', async () => {
@@ -721,7 +731,7 @@ test('closes its snapshot when a newer grade becomes ready before merge', async 
   assert.equal(f.outputs.main, undefined);
 });
 
-test('one release serves a batch and an older green grade completing afterwards skips', async () => {
+test('one release serves a batch and an older green grade released afterwards is refused', async () => {
   const latest = fixture({ context: { sha: newer, runId: 43 } });
   const older = batchFixture();
   let main = { sha: 'main', commit: { tree: { sha: 'old' }, message: '' } };
@@ -730,9 +740,8 @@ test('one release serves a batch and an older green grade completing afterwards 
     f.github.rest.repos.getCommit = async args => args.ref === 'main' ? { data: main } : get(args);
     f.github.rest.repos.compareCommits = async ({ base, head }) => {
       if (head === 'dev') return { data: { status: 'ahead' } };
-      assert.equal(base, older.context.sha);
-      assert.equal(head, latest.context.sha);
-      return { data: { status: 'ahead' } };
+      assert.notEqual(base, head);
+      return { data: { status: head === newer ? 'ahead' : 'behind' } };
     };
   }
   const merge = latest.github.rest.pulls.merge;
@@ -743,15 +752,13 @@ test('one release serves a batch and an older green grade completing afterwards 
     return result;
   };
   await promote(latest);
-  await promote(older);
+  await assert.rejects(promote(older), new RegExp(`is not ahead of the promoted revision ${newer}`));
   assert.notEqual(latest.context.sha, older.context.sha);
   assert.notEqual(latest.context.runId, older.context.runId);
   assert.equal(latest.outputs.graded, newer);
-  assert.equal(older.outputs.graded, older.context.sha);
   assert.equal([...latest.writes, ...older.writes].filter(([kind]) => kind === 'merge').length, 1);
   assert.equal(latest.outputs.main, 'rebased');
-  assert.equal(older.outputs.main, undefined);
-  assert.equal(older.outputs.superseded, newer);
+  assert.deepEqual(older.outputs, {});
 });
 
 for (const options of [
@@ -778,13 +785,12 @@ test('promotes a revision that descends from the last promotion', async () => {
 });
 
 for (const order of ['behind', 'identical', 'diverged']) {
-  test(`ends superseded when the graded revision is ${order} the last promotion`, async () => {
+  test(`refuses a graded revision that is ${order} the last promotion`, async () => {
     const f = fixture({ promoted: last, order });
-    await promote(f);
+    await assert.rejects(promote(f), new RegExp(`is not ahead of the promoted revision ${last}`));
     assert.deepEqual(f.writes, []);
     assert.deepEqual(f.refs.map(([kind]) => kind), ['compare']);
-    assert.equal(f.outputs.superseded, last);
-    assert.equal(f.outputs.main, undefined);
+    assert.deepEqual(f.outputs, {});
   });
 }
 
@@ -792,7 +798,7 @@ test('ends superseded when main takes a newer promotion during the wait', async 
   const f = fixture({ promoted: last, mainMoves: newer, orders: { [last]: 'ahead', [newer]: 'behind' } });
   await promote(f);
   assert.deepEqual(f.writes, [['create', f.writes[0][1]], ['update', { owner: 'owner', repo: 'repo', pull_number: 7, state: 'closed' }]]);
-  assert.deepEqual(f.refs.map(([kind, args]) => kind === 'compare' ? args.base : kind), [last, 'commit', 'create', newer, 'delete']);
+  assert.deepEqual(f.refs.map(([kind, args]) => kind === 'compare' ? args.base : kind), [last, last, 'commit', 'create', newer, 'delete']);
   assert.equal(f.outputs.superseded, newer);
   assert.equal(f.outputs.main, undefined);
 });
@@ -987,6 +993,9 @@ function cleanupFixture(open, options = {}) {
   github.paginate = async (method, args) => {
     const round = roundOf(method, args, github.rest.actions);
     if (round) return round;
+    if (method === github.rest.actions.listJobsForWorkflowRun) {
+      return [{ name: 'Promotion ready', run_id: args.run_id, status: 'completed', conclusion: 'success' }];
+    }
     assert.equal(method, github.rest.pulls.list);
     assert.deepEqual(args, { owner: 'owner', repo: 'repo', state: 'open', base: 'main', per_page: 100 });
     return pulls.filter(pull => pull.state === 'open');
@@ -1162,12 +1171,12 @@ function graded(f, { head = green, order = 'ahead', files = 'same', short = 'suc
   f.github.rest.repos.compareCommits = async args => args.head === 'dev' ? { data: { status: order } } : compare(args);
   const paginate = f.github.paginate;
   f.github.paginate = async (method, args) => {
-    if (method === f.github.rest.actions.listWorkflowRuns && args.workflow_id === 'dev-push.yml') {
-      assert.deepEqual([args.branch, args.event, args.head_sha], ['dev', 'push', head]);
-      return [{ id: 50, head_sha: head, event: 'push', head_branch: 'dev' }];
+    if (method === f.github.rest.actions.listWorkflowRuns && args.workflow_id === 'dev-push.yml' && args.head_sha === head) {
+      assert.deepEqual([args.branch, args.event], ['dev', 'push']);
+      return [{ id: 51, head_sha: head, event: 'push', head_branch: 'dev' }];
     }
-    if (method === f.github.rest.actions.listJobsForWorkflowRun && args.run_id === 50) {
-      return [{ name: 'Short set', run_id: 50, status: 'completed', conclusion: short }];
+    if (method === f.github.rest.actions.listJobsForWorkflowRun && args.run_id === 51) {
+      return [{ name: 'Short set', run_id: 51, status: 'completed', conclusion: short }];
     }
     return paginate(method, args);
   };

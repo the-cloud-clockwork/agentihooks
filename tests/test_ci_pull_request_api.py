@@ -28,6 +28,7 @@ LOCAL_ONLY = {
         "reserve",
         "start",
         "start_mutation",
+        "start_release",
         "graded_all",
     },
     ROOT / "scripts/ci_stats_seed.py": {"api"},

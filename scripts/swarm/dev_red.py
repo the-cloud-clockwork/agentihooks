@@ -45,8 +45,8 @@ PROMOTE_JOB = "promote"
 RED_JQ = '.jobs[] | select(.conclusion | IN("success", "skipped", "neutral") | not) | .name'
 RELEASES = f"repos/{{owner}}/{{repo}}/actions/workflows/{RELEASE}/runs?branch=dev&event=workflow_dispatch&per_page=100"
 RELEASE_JQ = (
-    '.workflow_runs[] | select((.display_title // "") | test("^Release of [0-9a-f]{40} from gate [0-9]+$")) '
-    "| {id, status, conclusion, html_url, run_started_at, head_sha, display_title} | @json"
+    '.workflow_runs[] | ((.display_title // "") | capture("^Release of (?<head>[0-9a-f]{40}) from gate [0-9]+$")) as $of '
+    "| {id, status, conclusion, html_url, run_started_at, head_sha: $of.head, display_title} | @json"
 )
 READ_ERRORS = (subprocess.SubprocessError, OSError, ValueError, KeyError)
 
@@ -94,8 +94,8 @@ def released(red: Iterable[str], promoted: bool) -> bool:
     return promoted and releasable(red)
 
 
-def release_of(repo_dir: str, gate: int, run: Callable[..., Any] = subprocess.run) -> dict[str, Any] | None:
-    """The newest release run of a gate run, which its title names."""
+def releases(repo_dir: str, run: Callable[..., Any] = subprocess.run) -> list[dict[str, Any]]:
+    """The newest release runs, each named by its title after the commit and the gate run it releases."""
     output = github_reads.rest(
         "swarm.dev_red",
         ["api", RELEASES, "--jq", RELEASE_JQ],
@@ -107,7 +107,12 @@ def release_of(repo_dir: str, gate: int, run: Callable[..., Any] = subprocess.ru
         timeout=60,
     ).stdout
     found = [json.loads(line) for line in output.splitlines()]
-    own = [release for release in found if str(release.get("display_title")).endswith(f" from gate {gate}")]
+    return [release for release in found if " from gate " in str(release.get("display_title"))]
+
+
+def release_of(repo_dir: str, gate: int, run: Callable[..., Any] = subprocess.run) -> dict[str, Any] | None:
+    """The newest release run of a gate run."""
+    own = [release for release in releases(repo_dir, run) if release["display_title"].endswith(f" from gate {gate}")]
     return max(own, key=lambda release: release["id"], default=None)
 
 
