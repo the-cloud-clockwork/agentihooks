@@ -4,7 +4,7 @@ changes nothing, asked over a bus and records in memory. A seat without a consum
 import json
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SWARM, SESSION, PRIVATE = "probe", "session", "private words"
 DUE = 2_000_000_000.0
@@ -46,7 +46,7 @@ class _Server:
         """Everything a read could have changed."""
         events = self.bus.events
         consumers = {name: self.positions(held) for name, held in events._consumers.items()}
-        states = {name: len(state._history) for name, state in self.bus._buckets.items()}
+        states = {name: (len(state._history), dict(state._current)) for name, state in self.bus._buckets.items()}
         return len(events.entries), consumers, states, self.provisioned
 
 
@@ -99,12 +99,13 @@ def read_only() -> bool:
         mail.send(seat, Message(name, "sender", PRIVATE))
     reader.confirm(reader.fetch(2, 0)[0])
     before = server.holds(), records._revision
-    with patch.object(inspection, "open_bus", server.opened), patch.object(inspection, "Answering", lambda *_: records):
+    held = Mock(return_value=records)
+    with patch.multiple(inspection, open_bus=server.opened, Answering=held):
         found, again, empty = (inspection.read(address, environ) for address in (seat, seat, bare))
     after = server.holds(), records._revision
     server.bus.close()
     taken, acked = before[0][1][durable_name(SWARM, seat)]
-    consumer = found["consumer"] or {}
+    consumer = cast(dict[str, Any], found["consumer"] or {})
     return (
         before == after
         and found == again

@@ -2,6 +2,7 @@
 PATH and passes on why it built no name, played in a throwaway repository with a stand in command that fails."""
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -20,8 +21,9 @@ def _refused(launcher: Path, repository: Path) -> str:
 
     task: dict[str, Any] = {"id": "probe"}
     agent = AgentRecord(naming.build("engineer", "a1b2c3", 1), "eng", "probe")
+    path = os.pathsep.join([str(Path(shutil.which("git") or "git").parent), os.defpath])
     with (
-        patch.dict(os.environ, {"PATH": os.defpath, "WORKTREE_ROOT": str(repository.parent / "worktrees")}),
+        patch.dict(os.environ, {"PATH": path, "WORKTREE_ROOT": str(repository.parent / "worktrees")}),
         patch.object(sys, "argv", [str(launcher)]),
         patch.multiple(
             publish,

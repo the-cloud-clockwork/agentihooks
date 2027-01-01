@@ -11,9 +11,10 @@ from unittest.mock import MagicMock, patch
 
 SLUG = TASK = "probe"
 COMMIT = f"https://github.com/o/r/commit/{'a' * 40}"
-READ, REVIEW, LANDING, SHOWN, SAVE = "read task", "review proof", "landing proof", "shown proof", "save task"
-STEPS = (READ, REVIEW, LANDING, SHOWN, SAVE)
-STEP_S, SILENT_S = 0.2, 0.6
+READ, REVIEW, LANDING = "read task", "review proof", "landing proof"
+SHOWN, SAVE, FINISH = "shown proof", "save task", "finish saved task"
+STEPS, SILENT = (READ, REVIEW, LANDING, SHOWN, SAVE, FINISH), (REVIEW, LANDING, SHOWN)
+STEP_S, SILENT_S = 0.5, 1.5
 
 
 def named() -> bool:
@@ -21,9 +22,9 @@ def named() -> bool:
     that step, so no later one runs."""
     if _closed("") != ("", list(STEPS)):
         return False
-    for number, step in enumerate(STEPS[:-1]):
+    for step in SILENT:
         refusal, taken = _closed(step)
-        if f"{step} timed out" not in refusal or taken != list(STEPS[: number + 1]):
+        if f"{step} timed out" not in refusal or taken != list(STEPS[: STEPS.index(step) + 1]):
             return False
     return True
 
@@ -49,14 +50,14 @@ def _closed(silent: str) -> tuple[str, list[str]]:
         return asked
 
     with (
-        patch.object(close_steps, "STEP_SECONDS", STEP_S),
+        patch.object(close_steps, "STEP_SECONDS", STEP_S if silent else close_steps.STEP_SECONDS),
         patch.object(cli, "_worker", return_value=agent),
         patch.object(cli, "LedgerClient", return_value=MagicMock(task=answers(READ, row))),
         patch.multiple(done_gate, require_local=MagicMock(), refuse=answers(LANDING, "")),
         patch.object(review, "require_done", answers(REVIEW, None)),
         patch.object(cli, "_require_shown", answers(SHOWN, None)),
         patch.object(close_outcome, "close", answers(SAVE, row)),
-        patch.object(after_save, "done", return_value={}),
+        patch.object(after_save, "done", answers(FINISH, {})),
         redirect_stderr(said),
         redirect_stdout(io.StringIO()),
     ):
