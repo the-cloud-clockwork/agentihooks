@@ -157,6 +157,19 @@ def test_the_image_carries_every_package_the_dashboard_checker_installs() -> Non
     assert ("COPY", f"{' '.join(sorted(locks))} /opt/ci-lab/.github/ci-tools/") in _instructions()
 
 
+@pytest.mark.feature("lab-worker-image-holds-the-pinned-github-client")
+def test_the_image_carries_the_github_client_at_the_pin_of_the_swarm_image() -> None:
+    [pin] = [line for line in (ROOT / "Dockerfile").read_text().splitlines() if "/gh_" in line and "ADD" in line]
+    _, checksum, url, _ = pin.split()
+    archive = url.rsplit("/", 1)[1].removesuffix(".tar.gz")
+    assert ("ADD", f"{checksum} {url} /opt/ci-lab/gh.tar.gz") in _instructions()
+    (root,) = _runs_as("root")
+    unpack = f"tar -xzf /opt/ci-lab/gh.tar.gz -C /usr/local/bin --strip-components=2 --no-same-owner {archive}/bin/gh"
+    assert unpack in root
+    version = archive.split("_")[1]
+    assert f'"${{unit[@]}}" gh version | grep -F "gh version {version} "' in SMOKE.read_text().splitlines()
+
+
 def test_the_image_runs_the_lab_worker_as_the_runner_user() -> None:
     instructions = _instructions()
     assert instructions[-1] == ("ENTRYPOINT", '["/usr/bin/tini", "--", "agentihooks", "ci-lab-worker"]')
