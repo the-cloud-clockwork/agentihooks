@@ -10,9 +10,9 @@ from scripts.swarm.store import SwarmError
 
 def observes() -> bool:
     head, base = "a" * 40, "b" * 40
-    url = f"http://scheduler-probe:9108/grades/{head}"
+    url = f"https://scheduler-probe:9108/grades/{head}"
     grade: dict[str, Any] = {
-        "repo": "example/repo",
+        "repo": "github.com/example/repo",
         "head": head,
         "base": base,
         "grader": base,
@@ -22,8 +22,8 @@ def observes() -> bool:
         patch.dict(
             os.environ,
             {
-                "CI_LAB_URL": "http://scheduler-probe:8800",
-                "AGENTIHOOKS_LAB_REMOTE": "http://remote-probe:8790/repo.git",
+                "CI_LAB_URL": "https://scheduler-probe:8800",
+                "AGENTIHOOKS_LAB_REMOTE": "https://remote-probe:8790/repo.git",
             },
         ),
         patch.object(lint_landing, "promoted", return_value=base),

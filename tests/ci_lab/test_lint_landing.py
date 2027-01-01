@@ -465,6 +465,7 @@ def test_a_malformed_grade_is_refused_instead_of_treated_as_unreachable(reposito
 @pytest.mark.feature("landing-grade-service-address")
 @pytest.mark.parametrize("status", [401, 403, 404, 500])
 def test_an_http_grade_refusal_is_not_an_unreachable_service(repository: tuple[Path, str], status: int) -> None:
+    from email.message import Message
     from urllib.error import HTTPError
 
     root, base = repository
@@ -475,7 +476,7 @@ def test_an_http_grade_refusal_is_not_an_unreachable_service(repository: tuple[P
         patch("scripts.ci_lab.lint_landing.promoted", return_value=base),
         patch.dict("os.environ", {"CI_LAB_URL": "http://scheduler:8800"}),
         patch(
-            "scripts.swarm.publish.urllib.request.urlopen", side_effect=HTTPError(url, status, "refused", None, None)
+            "scripts.swarm.publish.urllib.request.urlopen", side_effect=HTTPError(url, status, "refused", Message(), None)
         ),
         pytest.raises(SwarmError, match="could not be read"),
     ):
