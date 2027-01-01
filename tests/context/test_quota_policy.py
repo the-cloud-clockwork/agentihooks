@@ -1162,7 +1162,7 @@ class TestOrderWholeOnce:
 
     @pytest.mark.feature("quota-order-whole-once")
     @pytest.mark.parametrize("before", [True, False])
-    def test_a_sub_agent_gets_the_whole_order_after_its_parent(
+    def test_a_sub_agent_gets_no_seat_order_after_its_parent(
         self, capsys: pytest.CaptureFixture[str], before: bool
     ) -> None:
         assert STEP in _call(capsys)
