@@ -2,6 +2,32 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1604 · 2027-01-01
+
+### 2027-01-01 · 2e872ec73a9a · direct commit · @agentihooks hive
+
+**fix: name the block read and mark the cut test, as the review asked (t-first-prompt-never-waits-for-refocus, Refs #17994)**
+
+This change cleans up a test left over from code review feedback: the block that reads back the initial state now has a clear name instead of being anonymous, making it easier to spot in test output when something fails, and the test that was previously cut for refactoring is now explicitly marked so it's clear it's intentionally skipped rather than broken. These are small readability and maintenance fixes with no behavioral impact on the application itself, just on test clarity for future contributors.
+
+### 2027-01-01 · 8c87585a65a6 · direct commit · @agentihooks hive
+
+**fix: a prompt waits at most one second for the swarm intent block (t-first-prompt-never-waits-for-refocus, Closes #17994)**
+
+This fix ensures that when a prompt starts up, it won't hang indefinitely waiting for the swarm's "intent" signal if that signal is delayed or never arrives—now it waits at most one second before moving on. Previously, the very first prompt could stall forever if the refocus event it depended on was missed or slow, leaving the interface stuck. Capping the wait at one second keeps startup responsive and predictable, preventing a frozen first impression while still giving the swarm a brief window to provide its intent when available.
+
+### 2027-01-01 · b4c2602ac12f · direct commit · @agentihooks hive
+
+**test: a slow read of the intent block never holds the prompt, changelog (t-first-prompt-never-waits-for-refocus, Refs #17994)**
+
+This change adds a small test safeguard confirming that when the intent block is read slowly, it never causes the initial prompt to stall or wait for refocus. It's a lightweight regression check tied to changelog t-first-prompt-never-waits-for-refocus, ensuring this specific startup behavior stays reliable as the codebase evolves, without altering any actual runtime logic—just locking in the expected timing guarantee with a test assertion.
+
+### 2027-01-01 · ea79e6435f14 · direct commit · @agentihooks hive
+
+**test: a slow read of the intent block never holds the prompt (t-first-prompt-never-waits-for-refocus, Refs #17994)**
+
+This change adds test coverage confirming that a slow read of the intent block never causes the first prompt to hang or wait on a refocus event. The tests simulate delayed reads and verify the prompt still renders promptly regardless of timing. This matters because it guards against a regression where slow or stalled reads could block users from seeing the prompt, ensuring the interface stays responsive even under degraded conditions like slow I/O or delayed focus signals.
+
 ## v2.17.1603 · 2027-01-01
 
 ### 2027-01-01 · 45b3619f15fa · direct commit · @agentihooks hive
