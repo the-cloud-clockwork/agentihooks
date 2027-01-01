@@ -56,7 +56,6 @@ def inspected(pane_id: str, environ: dict[str, str]) -> dict[str, Any] | None:
 
 
 def left_agents(store: RedisStore, slug: str) -> list[dict[str, Any]]:
-    """The agents that left this swarm, the newest last."""
     rows = [json.loads(raw) for raw in store.redis.lrange(store.key(slug, "history"), 0, -1)]
     return [row for row in rows if row.get("execution_id")]
 
@@ -71,7 +70,6 @@ def screen_ended(name: str, info: dict[str, Any], table: dict[int, Process]) -> 
 
 
 def launch_owners(slug: str, panes: dict[str, str], launched: list[herdr_panes.PaneRecord]) -> dict[str, str]:
-    """The agent this machine launched in each of these panes, by pane, where the pane still holds that terminal."""
     return {
         row.pane_id: naming.plain(row.owner_session)
         for row in launched
@@ -90,7 +88,6 @@ def departed(
     table: dict[int, Process],
     environ: dict[str, str],
 ) -> list[dict[str, Any]]:
-    """The rows of these unclaimed panes, terminal by pane, whose agent left the swarm."""
     bindings = BindingStore(store)
     viewed = bindings.viewer_executions(slug, panes)
     named = launch_owners(slug, panes, launched)
@@ -105,7 +102,9 @@ def departed(
         if agent is None or not current.isdisjoint({agent["execution_id"], naming.plain(agent["name"])}):
             continue
         record = bindings.get(slug, agent["execution_id"])
-        if record is not None and record.state not in {EXITED, FAILED}:
+        if record is not None and (
+            record.state not in {EXITED, FAILED} or record.host_id not in {"", socket.gethostname()}
+        ):
             continue
         info = inspected(pane, environ)
         if info is None or not screen_ended(agent["name"], info, table):
@@ -134,12 +133,13 @@ def recorded(
     table: dict[int, Process],
     environ: dict[str, str],
 ) -> list[dict[str, Any]]:
-    """The rows of the panes an agent or transport record of any swarm claims."""
     bindings = BindingStore(store)
+    terminals = {pane: row.get("terminal_id", "") for pane, row in panes.items()}
     rows: list[dict[str, Any]] = []
     for slug in store.slugs():
         agents = {agent.execution_id: agent for agent in store.agents(slug)}
-        for record in bindings.viewer_records(slug, {pane: row.get("terminal_id", "") for pane, row in panes.items()}):
+        launches = launch_owners(slug, terminals, launched)
+        for record in bindings.viewer_records(slug, terminals):
             agents.setdefault(
                 record.execution_id,
                 AgentRecord(
@@ -154,12 +154,9 @@ def recorded(
             if not agent.execution_id:
                 continue
             owned = {
-                row.pane_id: row.terminal_id
-                for row in launched
-                if row.kind == "init-agent"
-                and row.owner_swarm == slug
-                and naming.plain(row.owner_session) == naming.plain(agent.name)
-                and row.pane_id == agent.pane_id
+                pane: terminals[pane]
+                for pane, owner in launches.items()
+                if owner == naming.plain(agent.name) and pane == agent.pane_id
             }
             if live_binding.managed(agent):
                 record = bindings.get(slug, agent.execution_id)

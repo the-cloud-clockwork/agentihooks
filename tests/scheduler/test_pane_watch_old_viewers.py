@@ -148,6 +148,11 @@ def live_server(machine: Machine) -> None:
     machine.keep(replace(TRANSPORT, state=CONNECTED, host_id="another-machine"))
 
 
+def ended_elsewhere(machine: Machine) -> None:
+    machine.left()
+    machine.keep(replace(TRANSPORT, state=EXITED, host_id="another-machine"))
+
+
 def harness_of_someone(machine: Machine) -> None:
     machine.left()
     machine.foreground = [{"name": "claude", "pid": 9, "argv": ["claude"]}]
@@ -183,6 +188,7 @@ def command_pane(machine: Machine) -> None:
         live_execution,
         live_name,
         live_server,
+        ended_elsewhere,
         harness_of_someone,
         program_of_someone,
         viewer_of_another_agent,
@@ -220,9 +226,7 @@ def test_a_screen_taken_over_before_the_close_stays(viewed: Machine) -> None:
 
 
 @pytest.mark.feature("dead-pane-watch-forgotten-transport")
-def test_the_history_is_read_only_for_a_screen_that_carries_a_record(
-    machine: Machine, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_screen_without_any_record_reads_no_history(machine: Machine, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pane_probe, "left_agents", Mock(side_effect=AssertionError("history read")))
     assert pane_probe.observe({}, machine.store)[0]["owned"] is False
 

@@ -221,7 +221,6 @@ class BindingStore:
         return {pane: terminal for pane, (owner, terminal) in sorted(rows.items()) if owner == execution_id}
 
     def viewer_executions(self, slug: str, panes: dict[str, str]) -> dict[str, str]:
-        """The execution each of these panes was opened to view, by pane, where the pane still holds that terminal."""
         if not panes:
             return {}
         found: dict[str, str] = {}
