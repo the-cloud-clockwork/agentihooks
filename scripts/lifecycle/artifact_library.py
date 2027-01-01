@@ -113,7 +113,7 @@ IMAGE_MAP = """(()=>{
 
 
 def dynamic_images(root: Path, text: str) -> dict[str, str]:
-    result = {}
+    result: dict[str, str] = {}
     for folder in ("images", "assets"):
         if not re.search(rf"""["']{folder}/["']\s*\+""", text):
             continue
