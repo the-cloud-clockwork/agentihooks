@@ -15,6 +15,7 @@ from scripts.swarm_ledger import plan_read
 from scripts.swarm_ledger.repository.sqlite import DATABASE
 from tests.swarm_ledger import legacy_page
 
+PROMPT_WAIT_S = refocus.PROMPT_WAIT_S
 OBLIGATIONS = (
     "Master obligations: Troubleshoot with read only diagnostics, plan with the operator, "
     "configure the swarm, the ledger and the operator's environment with him through the agentihooks commands "
@@ -44,6 +45,7 @@ def ledger_dir(tmp_path, monkeypatch):
     legacy_page.store(folder, "rig", LEDGER)
     monkeypatch.setenv("LEDGER_DIR", str(folder))
     monkeypatch.setattr(refocus, "STATE_DIR", tmp_path / "refocus-state")
+    monkeypatch.setattr(refocus, "PROMPT_WAIT_S", 30)
     monkeypatch.delenv("AGENTIHOOKS_TARGET", raising=False)
     monkeypatch.delenv("AGENTIHOOKS_REFOCUS_MAX_CHARS", raising=False)
     return folder
@@ -263,6 +265,7 @@ def test_a_slow_read_leaves_the_block_to_the_next_tool_call(
     compacted: bool,
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", task_id)
+    monkeypatch.setattr(refocus, "PROMPT_WAIT_S", PROMPT_WAIT_S)
     if compacted:
         assert "SWARM REFOCUS" in refocus.refocus_context("s1", "tool")
         refocus.mark_compacted("s1")
