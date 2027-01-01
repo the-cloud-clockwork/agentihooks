@@ -30,6 +30,7 @@ def process_memory() -> dict[str, int]:
         "resident_bytes": int(fields["VmHWM"].split()[0]) * 1024,
     }
 
+
 def record_memory(name: str | None, output: Path) -> None:
     record = {"name": name, **process_memory()}
     with output.open("a") as stream:
