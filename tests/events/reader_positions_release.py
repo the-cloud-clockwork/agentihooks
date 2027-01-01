@@ -13,6 +13,7 @@ RELEASE_COMMIT = "a36eeba23a9dbabf2a3ac8ff0c1b4d3fb9e7ffad"
 
 
 @pytest.mark.feature("handled-reader-positions")
+@pytest.mark.timeout(300)
 def test_released_swarm_reopens_at_its_saved_reader_position(tmp_path: Path) -> None:
     from tests.events.nats_server import running
 
@@ -124,7 +125,14 @@ def probe(source: Path) -> None:
         {"AGENTIHOOKS_AGENT_NAME": "engineer@323133-32331", "AGENTIHOOKS_SWARM_TASK": "t-handled-positions-one-place"},
         store.slugs(),
     )
-    new_ledger.create(proof, {"title": "Reader positions release proof"}, size="swarm")
+    new_ledger.create(
+        proof,
+        {
+            "title": "Reader positions release proof",
+            "phases": [{"title": "Reader resume", "description": "Observe the saved reader floor"}],
+        },
+        size="swarm",
+    )
     assert not storage.shared()
     command(
         proof,
