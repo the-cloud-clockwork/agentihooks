@@ -33,7 +33,7 @@ class _Store:
             self.kept.append(body["data"])
             return self._reply({"version": len(self.kept)})
         if "/metadata/" in request.full_url:
-            versions = {str(number): {} for number in range(1, len(self.kept) + 1)}
+            versions: dict[str, dict[str, str]] = {str(number): {} for number in range(1, len(self.kept) + 1)}
             return self._reply({"current_version": len(self.kept), "versions": versions})
         number = int(request.full_url.partition("?version=")[2] or len(self.kept))
         if number == self.lost:
