@@ -39,7 +39,7 @@ _HELD: ContextVar[Deadline | None] = ContextVar("held_deadline", default=None)
 @contextmanager
 def held_to(deadline: Deadline | None) -> Generator[None]:
     """End every limit ``nearest`` gives inside at this deadline at the latest; None changes nothing."""
-    token = _HELD.set(deadline or _HELD.get())
+    token = _HELD.set(nearest(deadline) if deadline else _HELD.get())
     try:
         yield
     finally:

@@ -801,7 +801,7 @@ def test_the_merge_pass_closes_a_waiting_fix_that_landed_where_no_session_loads_
     report(store.redis, "one", "o/bundle")
     ledger = Ledger()
     row = {**fix(fresh_check=""), "state": "pr", "awaiting": fresh_proof.FRESH}
-    run: Any = SimpleNamespace(store=store, slug="s", ledger=ledger)
+    run: Any = SimpleNamespace(store=store, slug="s", ledger=ledger, proof_ends=None)
     closed: set[str] = set()
     ready._close_fresh(run, {"t1": row}, row, closed)
     assert closed == {"t1"}
@@ -1083,7 +1083,7 @@ def test_the_ready_pass_closes_a_waiting_fix_only_once_its_receipt_passes(monkey
     monkeypatch.setattr(linked_issues, "settle", lambda url, finished, rows: [])
     store = RedisStore(redis())
     ledger = Ledger()
-    run: Any = SimpleNamespace(store=store, slug="s", ledger=ledger)
+    run: Any = SimpleNamespace(store=store, slug="s", ledger=ledger, proof_ends=None)
     row = {**fix(), "state": "open", "awaiting": fresh_proof.FRESH, "group_members": ["t2"]}
     rows = {"t1": row, "t2": {"id": "t2", "state": "pr"}}
     assert ready._close_fresh(run, rows, row, set()) == []

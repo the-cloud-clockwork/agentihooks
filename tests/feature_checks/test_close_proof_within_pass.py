@@ -113,7 +113,7 @@ def test_the_proof_of_a_merged_pull_request_is_held_to_the_pass_too(
     monkeypatch.setattr(fresh_proof, "require_landed", landed)
     run = ready.Pass(play.memory, "sw", play, lambda url: None, lambda url: None, 0)
     row = {"id": "merged", "state": "pr", "kind": "code", "pr_url": f"https://github.com/o/r/commit/{LANDED[SLOW]}"}
-    play.rows["merged"] = row
+    play.rows["merged"] = dict(row)
     limit = Deadline(play.clock[0] + 20, lambda: play.clock[0])
     with patch.object(ready.intent, "Verdicts", MagicMock(return_value=MagicMock(read=lambda task_id: None))):
         for held in (None, limit):
@@ -140,6 +140,8 @@ def test_the_limit_in_force_ends_with_its_block() -> None:
     with limits.held_to(short):
         assert limits.nearest(own) is short
         with limits.held_to(None):
+            assert limits.nearest(own) is short
+        with limits.held_to(own):
             assert limits.nearest(own) is short
         assert limits.nearest(closer := Deadline.after(1)) is closer
     assert limits.nearest(own) is own

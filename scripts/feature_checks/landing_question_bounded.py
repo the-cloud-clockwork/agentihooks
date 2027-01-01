@@ -12,8 +12,8 @@ class Store:
         self.redis = self
         self.values: dict[str, str] = {}
 
-    def key(self, slug: str, suffix: str) -> str:
-        return f"{slug}:{suffix}"
+    def key(self, slug: str, *suffix: str) -> str:
+        return ":".join((slug, *suffix))
 
     def delete(self, key: str) -> None:
         self.values.pop(key, None)

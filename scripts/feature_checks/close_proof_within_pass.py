@@ -100,18 +100,19 @@ class Play:
         from scripts.swarm import fresh_proof, github_reads, linked_issues, merge_queue, name_wait, tests_only_proof
         from scripts.swarm import store as stores
 
+        doubles: list[tuple[Any, str, Any]] = [
+            (stores, "shared_client", lambda: self.kept),
+            (github_reads, "rest", self.rest),
+            (github_reads, "job_log", self.job_log),
+            (merge_queue.run_wait, "backing_off", _no),
+            (merge_queue, "Deadline", timed(self.clock)),
+            (tests_only_proof, "Deadline", timed(self.clock)),
+            (fresh_proof, "_unloaded", _no),
+            (linked_issues, "settle", _nothing),
+            (name_wait, "ask", _nothing),
+        ]
         with ExitStack() as stack:
-            for target, name, value in (
-                (stores, "shared_client", lambda: self.kept),
-                (github_reads, "rest", self.rest),
-                (github_reads, "job_log", self.job_log),
-                (merge_queue.run_wait, "backing_off", lambda: False),
-                (merge_queue, "Deadline", timed(self.clock)),
-                (tests_only_proof, "Deadline", timed(self.clock)),
-                (fresh_proof, "_unloaded", lambda *_: False),
-                (linked_issues, "settle", lambda *_: []),
-                (name_wait, "ask", lambda *_: []),
-            ):
+            for target, name, value in doubles:
                 stack.enter_context(patch.object(target, name, value))
             yield
 
@@ -133,6 +134,14 @@ class Play:
 
 def _unread(url: str) -> None:
     return None
+
+
+def _no(*_: object) -> bool:
+    return False
+
+
+def _nothing(*_: object) -> list[str]:
+    return []
 
 
 def holds() -> bool:
