@@ -17,6 +17,7 @@
     "tests/swarm/test_progress_email_reading_session.py::test_typed_reviewer_and_proof_fields_do_not_make_a_helper",
     "tests/swarm/test_progress_email_reading_session.py::test_a_changed_command_name_does_not_change_the_hook_identity",
     "tests/swarm/test_progress_email_reading_session.py::test_a_changed_name_without_a_receipt_is_still_the_writing_session",
+    "tests/swarm/test_progress_email_reading_session.py::test_a_changed_name_without_any_reading_session_is_unproven",
     "tests/swarm/test_progress_email_reading_session.py::test_a_compound_command_cannot_hide_a_changed_writer_name",
     "tests/swarm/test_progress_email_reading_session.py::test_codex_thread_identity_does_not_require_a_target_variable",
     "tests/swarm/test_progress_email_reading_session.py::test_helper_receipt_expires_on_the_store_clock",

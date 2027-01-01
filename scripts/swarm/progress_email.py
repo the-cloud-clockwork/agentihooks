@@ -210,7 +210,7 @@ def review_save(record: Record, given: dict[str, Any], now: float, reviewer: str
     )
     reading = proof.get("agent_id") or proof.get("session") or given.get("_writing_session", "")
     writing = held.get("session") if held else ""
-    if reading and writing:
+    if writing:
         record["review"]["writing_session"] = writing
         record["review"]["reading_session"] = reading
 
