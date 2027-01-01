@@ -679,7 +679,9 @@ def test_deadline_bounds_follow_module_aliases_in_test_helpers(tmp_path: Path, i
 
 @pytest.mark.feature("prepush-processor-time-bounds")
 @pytest.mark.parametrize("clock", ["process_time", "process_time_ns", "thread_time", "thread_time_ns"])
-@pytest.mark.parametrize("form", ["fixed", "growth", "ratio", "marked", "alias", "helper", "unittest"])
+@pytest.mark.parametrize(
+    "form", ["fixed", "direct", "growth", "ratio", "marked", "alias", "helper", "unittest", "unittest_growth"]
+)
 def test_processor_time_bounds_name_fixed_allowances_and_accept_growth(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], clock: str, form: str
 ) -> None:
@@ -690,12 +692,14 @@ def test_processor_time_bounds_name_fixed_allowances_and_accept_growth(
     body = "    small = measure(10)\n    large = measure(20)\n"
     assertions = {
         "fixed": "    assert large < 1\n",
+        "direct": f"    assert time.{clock}() < 1\n",
         "growth": "    assert large < small * 3\n",
         "ratio": "    assert large / small < 3\n",
         "marked": "    assert large < 1\n",
         "alias": "    assert large < 1\n",
         "helper": "    assert large < 1\n",
         "unittest": "    self.assertLess(large, 1)\n",
+        "unittest_growth": '    self.assertLess(large, small * 3, "growth")\n',
     }
     source = prefix + measure + "def test_processor():\n" + body + assertions[form]
     if form == "marked":
@@ -706,7 +710,7 @@ def test_processor_time_bounds_name_fixed_allowances_and_accept_growth(
         helper = tmp_path / "processor_helper.py"
         helper.write_text(prefix + measure)
         source = "from processor_helper import measure\ndef test_processor():\n" + body + assertions[form]
-    if form == "unittest":
+    if form.startswith("unittest"):
         source = (
             prefix
             + measure
@@ -716,7 +720,7 @@ def test_processor_time_bounds_name_fixed_allowances_and_accept_growth(
     target = tmp_path / "tests/test_processor.py"
     target.parent.mkdir()
     target.write_text(source)
-    fixed = form not in {"growth", "ratio"}
+    fixed = form not in {"growth", "ratio", "unittest_growth"}
     assert main(["--root", str(tmp_path)]) == int(fixed)
     output = capsys.readouterr().out
     if fixed:

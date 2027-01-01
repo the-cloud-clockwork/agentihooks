@@ -102,10 +102,13 @@ def arithmetic(node: ast.BinOp, left: int, right: int) -> int:
             result = (result & ~1) | 2
         if left & 12 == right & 12 == 4:
             result = (result & ~4) | 8
-    if isinstance(node.op, ast.Div) and left & 8 and right & 8:
+    if isinstance(node.op, ast.Div) and left & 12 and right & 12:
         result &= ~12
     return result
 
+
+def fixed_processor(values: Iterable[int]) -> bool:
+    return {bool(value & 12) for value in values} == {False, True}
 
 class Timing:
     def __init__(
@@ -302,7 +305,7 @@ class Timing:
             groups = list(self.comparisons(node, function))
             if any(value & 2 for group in groups for value in group):
                 result.append((node.lineno, False))
-            if any(any(value & 8 for value in group) and any(not value & 12 for value in group) for group in groups):
+            if any(fixed_processor(group[:2] if isinstance(node, ast.Call) else group) for group in groups):
                 result.append((node.lineno, True))
         return result
 
