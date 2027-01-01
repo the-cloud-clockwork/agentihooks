@@ -48,9 +48,12 @@ figure adds up every token the session spent since it started, call after call. 
 grows, never falls after a compaction and passes 600 thousand without one: it says what the
 session cost, not how full it is.
 
-A running Codex session most likely keeps the limit its config file held when it started:
-each turn uses the configuration the session stored at its start, and no try has shown
-otherwise yet. A changed limit reaches it with its next start.
+A running Codex session keeps the limit its config file held when it started, within a
+turn. Measured on Codex 0.180.0 on 1 January 2027: a session started with 400 thousand, its
+config file was changed to 20 thousand while it ran, and each of its next three model calls,
+all above 20 thousand tokens, named the limit 400000 in the trace of Codex and made no
+compaction. A later prompt in the same open session was not measured. A changed limit
+reaches a session with its next start.
 
 ## What a session really runs with
 
@@ -208,6 +211,11 @@ itself. The command prints, within 24 thousand characters:
 | The orders | every prompt the operator typed, word for word, newest kept when they pass 8 thousand characters; the older ones are named with their file, and one prompt longer than that is cut with a line that names the file |
 | The state | the JSON without its orders and instruction list, with its last five rows under `compactions`. The first line names the last compaction that happened and how many prepared ones no compaction followed. When the print would pass its size, rows of the longest list are left out, the oldest of `tasks` and `background` first, and a line says how many of which key and names the file |
 | The instruction files | In Claude Code, the files the harness loaded again after this compaction are only named. A `CLAUDE.md` or `AGENTS.md` it did not load again is printed, a rule bound to paths is named. Codex puts its start context back after a compaction, the `AGENTS.md` chain included, so there nothing is printed |
+
+In Codex a brief call that caps its own output below what the brief holds does not open the
+gate: it is refused with the number of tokens the brief needs, so an agent cannot open the
+gate on a brief it cut to a few lines. A call with no cap, or with room for the whole
+brief, opens it at once.
 
 Reading, the inbox (`agentihooks msg`), a seat handoff and `agentihooks seat brief` pass the
 closed gate. A seat reads its seat brief first, which its own gate asks for. A sub agent is

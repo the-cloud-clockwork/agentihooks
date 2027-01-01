@@ -1,7 +1,8 @@
-"""A read of GitHub's gate run that raised is no verdict: the lab reads the run again at its next pass and names the
+"""A read of GitHub's gate run that raised is no verdict: the lab reads the run again after a pause and names the
 error in its log, since one failed read completed the required gate of a promotion red for good."""
 
 from concurrent.futures import wait
+from itertools import count
 from typing import cast
 
 import pytest
@@ -26,7 +27,8 @@ def test_a_read_of_the_gate_run_that_raised_is_read_again_and_is_never_a_verdict
             raise answer
         return answer
 
-    background = github_gate.Background(cast("github_gate.Reader", reader), clock=lambda: 0.0)
+    passes = count(0.0, 15.0)
+    background = github_gate.Background(cast("github_gate.Reader", reader), clock=lambda: next(passes))
     assert background(*KEY) is None
     wait([background.pending[KEY][1]])
     assert background(*KEY) is None

@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from scripts.profiles import solo, solo_documents, solo_links
+from tests.codex_status_line import ORDERED
 
 SETTINGS = {
     "permissions": {"allow": ["Bash(git status)", "Read(//srv/x)"], "defaultMode": "plan"},
@@ -122,6 +123,45 @@ def test_unlink_keeps_what_was_added_after_the_link(repo: Path, owned: Path) -> 
         "permissions": {"allow": ["Bash(git status)", "Bash(ls)"], "defaultMode": "default"},
         "env": {"SOLO_VALUE": "changed here"},
     }
+
+
+LINE = ".codex/config.toml"
+HIS = '# mine\n[tui]\nstatus_line = ["thread-name", "model"] # his\nstatus_line_use_colors = true\n'
+
+
+@pytest.mark.feature("codex-status-line-mandatory")
+@pytest.mark.parametrize("own", [False, True])
+def test_a_project_gets_the_ordered_status_line_whatever_the_profile_names(repo: Path, agent: Path, own: bool) -> None:
+    layer = repo / "profiles/set/.codex/config.overrides.toml"
+    layer.write_text('[tui]\nstatus_line = ["model"]\ntheme = "his"\n' if own else "")
+    solo.link(agent, _profile(repo), target="codex")
+    assert tomllib.loads((agent / LINE).read_text())["tui"] == {
+        "status_line": ORDERED,
+        **({"theme": "his"} if own else {}),
+    }
+
+
+@pytest.mark.feature("codex-status-line-mandatory")
+def test_a_project_with_another_status_line_gets_the_ordered_one_and_its_own_back(repo: Path, agent: Path) -> None:
+    _write(agent / LINE, HIS)
+    solo.link(agent, _profile(repo), target="codex")
+    solo.init_here(agent)
+    text = (agent / LINE).read_text()
+    assert text.startswith("# mine\n")
+    assert tomllib.loads(text)["tui"] == {"status_line": ORDERED, "status_line_use_colors": True}
+    solo.unlink(agent, "set")
+    assert (agent / LINE).read_text() == HIS
+
+
+@pytest.mark.feature("codex-status-line-mandatory")
+@pytest.mark.parametrize("before", ["", HIS])
+def test_unlink_gives_the_old_status_line_back_beside_a_later_edit(repo: Path, agent: Path, before: str) -> None:
+    _write(agent / LINE, before)
+    solo.link(agent, _profile(repo), target="codex")
+    with (agent / LINE).open("a") as config:
+        config.write("\n[later]\nkey = 1\n")
+    solo.unlink(agent, "set")
+    assert tomllib.loads((agent / LINE).read_text()) == {**tomllib.loads(before), "later": {"key": 1}}
 
 
 def test_only_a_file_the_link_made_is_ignored_by_git(repo: Path, agent: Path) -> None:

@@ -2868,7 +2868,6 @@ jobs:
             k8s/values-overlays/agentihooks-swarm-nats/users.yaml
             k8s/values-overlays/agentihooks-swarm-nats/trust.yaml
             k8s/charts/arc-runners-oss/values-oss.yaml
-            k8s/charts/arc-runners-oss/values-oss-batch.yaml
         run: |
           set -euo pipefail
           paths=$(jq -cen --arg paths "$SELECTED_PATHS" '

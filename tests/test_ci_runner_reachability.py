@@ -166,7 +166,6 @@ def test_the_run_fails_on_one_reachable_or_one_dead_required_endpoint_and_prints
         ("anton-oss", "anton-oss-light-x7k2p-runner-abcde", "self-hosted", False),
         ("anton-oss", "anton-oss-batch-x7k2p-runner-abcde", "self-hosted", False),
         ("anton-oss-light", "anton-oss-light-x7k2p-runner-abcde", "self-hosted", True),
-        ("anton-oss-batch", "anton-oss-batch-x7k2p-runner-abcde", "self-hosted", True),
         ("anton-oss", "anton-oss-queue-x7k2p-runner-abcde", "self-hosted", False),
         ("anton-oss-queue", "anton-oss-queue-x7k2p-runner-abcde", "self-hosted", True),
         ("anton-oss-light", "GitHub Actions 12", "github-hosted", False),
@@ -175,6 +174,12 @@ def test_the_run_fails_on_one_reachable_or_one_dead_required_endpoint_and_prints
 )
 def test_the_proof_runs_only_on_the_named_self_hosted_pool(pool, name, environment, expected):
     assert reach.on_pool(pool, name, environment) is expected
+
+
+def test_the_old_batch_set_is_no_pool_to_prove(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        reach.main(["--pool", "anton-oss-batch"])
+    assert "invalid choice: 'anton-oss-batch'" in capsys.readouterr().err
 
 
 def test_main_refuses_a_hosted_runner_before_probing(monkeypatch, capsys):

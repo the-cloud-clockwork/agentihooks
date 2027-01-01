@@ -1,0 +1,10 @@
+{
+  "id": "lab-gate-of-main-catches-a-planted-fault",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/cut-lab-posts-gate-required",
+  "behaviour": "A fault planted in the tree of a promotion head is caught at the gate to main by the CI lab. The lab takes the promotion pull request of the tcc-main-ci App in, grades lint, type gate and test count itself and reads the jobs it leaves to GitHub from the gate run of the promoted dev revision. When the import order check of the repository's own linter fails on the planted file, the lab's lint check ends failure and shows the linter's text with the rule I001, and the check it posts as Gate — Required ends failure though every job read from GitHub is green. The same head without the plant ends both green, so the plant alone decides the verdict. The lint check is posted under the lab's deciding name, the gate's text shows each result read from GitHub, a red job of that gate run turns the gate red while the lab's own checks stay green, and the jobs are read from the run of the promoted revision, never from a run of the snapshot.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double with scripts.ci_lab.scheduler.MirrorExpander on a file git mirror, scripts.ci_lab.github_gate.Reader over a played GitHub API, scripts.ci_lab.leases.Leases and a recording poster",
+  "tests": [
+    "tests/ci_lab/test_promotion_gate.py::test_a_lint_fault_planted_on_a_promotion_head_turns_the_gate_the_lab_posts_red_and_its_lint_check_names_it"
+  ]
+}

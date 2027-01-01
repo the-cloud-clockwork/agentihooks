@@ -2617,60 +2617,10 @@ def _is_legacy_mcp(name: str, config: object) -> bool:
     return name == "serena" and config.get("command") == "serena" and args[:1] == ["start-mcp-server"]
 
 
-def _merge_mcp_to_user_scope(servers: dict) -> None:
-    """Merge *servers* into the top-level mcpServers of ~/.claude.json.
+def _merge_mcp_to_user_scope(servers: dict[str, Any]) -> None:
+    from scripts.targets.claude_mcp import merge
 
-    A name already present that agentihooks never installed belongs to the
-    operator. Overwriting it destroys their config with no backup, and — worse —
-    the reconcile that follows would then record the name in the managed ledger,
-    so the next profile that drops the name deletes the operator's server
-    outright. Such names are left alone and remembered as foreign.
-    """
-    from scripts.targets._common import drop_if_credentialed, is_shipped, sanitize_env_and_headers
-
-    existing: dict = load_json(_CLAUDE_JSON) if _CLAUDE_JSON.exists() else {}
-    existing_servers: dict = existing.get("mcpServers", {})
-    ours = set(_load_state().get("managed_mcp_servers", []))
-    added, updated, skipped, claimed = [], [], [], []
-    for name, config in servers.items():
-        if isinstance(config, dict):
-            if drop_if_credentialed(name, config, str(_CLAUDE_JSON)):
-                continue
-            config = sanitize_env_and_headers(name, config, str(_CLAUDE_JSON))
-        if name in existing_servers:
-            # An identical config is ours by construction — it is what this
-            # profile chain writes. Treating it as the operator's is how a
-            # machine that predates the ledger marks every server foreign,
-            # leaving the ledger permanently empty and prune with nothing to
-            # sweep.
-            if (
-                name not in ours
-                and not is_shipped(name, existing_servers[name], config, CLAUDE_HOME)
-                and not _is_legacy_mcp(name, existing_servers[name])
-            ):
-                skipped.append(name)
-                continue
-            if existing_servers[name] != config:
-                updated.append(name)
-        else:
-            added.append(name)
-        existing_servers[name] = config
-        claimed.append(name)
-    existing["mcpServers"] = existing_servers
-    save_json(_CLAUDE_JSON, existing)
-    _state_mark_foreign_mcp(set(skipped))
-    _state_claim_mcp(set(claimed))
-    if added:
-        _cprint(f"  [OK] Added user-scope MCP servers  : {', '.join(added)}")
-    if updated:
-        _cprint(f"  [OK] Updated user-scope MCP servers: {', '.join(updated)}")
-    if skipped:
-        _cprint(
-            f"  [!!] Kept your existing MCP server(s), not overwritten: {', '.join(sorted(skipped))}\n"
-            f"       A profile defines the same name. Rename one to let the profile's version apply."
-        )
-    if not added and not updated and not skipped:
-        _cprint(f"  [--] User-scope MCP servers unchanged: {', '.join(servers.keys())}")
+    merge(servers)
 
 
 def _remove_mcp_from_user_scope(servers: dict) -> None:
@@ -3842,7 +3792,9 @@ def _collect_all_managed_mcp_servers() -> dict:
         except (json.JSONDecodeError, OSError):
             pass
 
-    return merged
+    from scripts.targets.mcp_platform import servers_for_host
+
+    return servers_for_host(merged)
 
 
 @_sync_lock()

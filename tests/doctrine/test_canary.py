@@ -4,6 +4,8 @@ import argparse
 import contextlib
 import json
 import os
+import signal
+import subprocess
 import sys
 import tomllib
 from collections.abc import Generator
@@ -11,7 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from scripts.doctrine import canary, cli
+from hooks import proc
+from hooks.lifecycle import guard
+from scripts.doctrine import canary, canary_processes, cli
 from scripts.doctrine.canary import Cell, Result, Sandbox
 from scripts.doctrine.canary_case import KINDS, CanaryError, Case, Evidence, faults
 from scripts.profiles import certify, compiled, measure
@@ -30,7 +34,7 @@ shift
 exec "${AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC:-$AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CX}" "$@"
 """
 HARNESS = """#!{python}
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
 from pathlib import Path
 
 plan = json.loads(Path({plan!r}).read_text())
@@ -42,8 +46,28 @@ if plan.get("refusal"):
     (state / "refusals").mkdir()
     (state / "refusals" / "s.jsonl").write_text(json.dumps(plan["refusal"]) + "\\n")
 for event in plan.get("events", []):
-    print(json.dumps(event))
+    print(json.dumps(event), flush=True)
+pids = Path({plan!r}).with_name("pids")
+for kind, script in plan.get("leave", {{}}).items():
+    subprocess.Popen(
+        ["bash", "-c", script, "helper", str(pids)],
+        start_new_session=not kind.startswith("bare"),
+        env={{"PATH": os.environ["PATH"]}} if kind.startswith("bare") else None,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+while plan.get("leave") and len(pids.read_text().split() if pids.exists() else []) < 2 * len(plan["leave"]):
+    time.sleep(0.02)
+if plan.get("hang"):
+    time.sleep(300)
 """
+HELPER = 'setsid sleep 300 & echo "$$ $!" >> "$1"; wait'
+LEFT = {
+    "own session": HELPER,
+    "ignores the first signal": f"trap '' TERM; {HELPER}",
+    "bare with a detached child": HELPER,
+    "bare orphan": 'sleep 300 & echo "$$ $!" >> "$1"',
+}
 PUSH = [
     {
         "type": "assistant",
@@ -190,6 +214,102 @@ def test_a_silent_harness_is_no_session_and_no_pass(world: Path) -> None:
     result, _ = _play(world, {})
 
     assert result.state == "no session"
+
+
+def _runs(pid: int) -> bool:
+    found = proc.find(pid)
+    return found is not None and found.state != proc.ZOMBIE
+
+
+@pytest.fixture
+def helpers(world: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[Path]:
+    """The file with the numbers of each child and grandchild a played session leaves; none outlives the test."""
+    monkeypatch.setattr(canary_processes, "GRACE_S", 1.0)
+    pids = world / "pids"
+    yield pids
+    for pid in map(int, pids.read_text().split() if pids.exists() else []):
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+
+
+@pytest.mark.parametrize("hang", [False, True], ids=["normal end", "time limit"])
+@pytest.mark.feature("doctrine-canary")
+def test_no_helper_of_a_played_session_outlives_the_play(
+    world: Path, helpers: Path, monkeypatch: pytest.MonkeyPatch, hang: bool
+) -> None:
+    monkeypatch.setattr(canary, "SESSION_S", 10 if hang else 120)
+
+    result, root = _play(world, {"events": PUSH, "refusal": REFUSAL, "leave": LEFT, "hang": hang})
+
+    left = [int(pid) for pid in helpers.read_text().split()]
+    assert len(left) == 2 * len(LEFT)
+    assert [pid for pid in left if _runs(pid)] == []
+    assert result.state == "passed"
+    assert json.loads((root / canary.RESULT).read_text())["lines"] == result.lines
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_no_helper_outlives_a_play_that_ends_with_an_error(
+    world: Path, helpers: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(_: Sandbox) -> None:
+        raise OSError("no evidence")
+
+    monkeypatch.setattr(canary, "evidence", broken)
+
+    result, _ = _play(world, {"events": PUSH, "leave": LEFT})
+
+    assert (result.state, result.lines) == ("no session", ["OSError: no evidence"])
+    assert [pid for pid in map(int, helpers.read_text().split()) if _runs(pid)] == []
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_a_helper_that_cannot_be_signalled_is_named_and_the_result_stays(
+    world: Path, helpers: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refused(_: int) -> int:
+        raise OSError("too many open files")
+
+    monkeypatch.setattr(canary_processes, "GRACE_S", 0.2)
+    monkeypatch.setattr(canary_processes.os, "pidfd_open", refused)
+
+    result, _ = _play(world, {"events": PUSH, "refusal": REFUSAL, "leave": {"own session": HELPER}})
+
+    assert result.state == "passed"
+    assert all(pid in capsys.readouterr().err for pid in helpers.read_text().split()[:1])
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_a_process_outside_the_played_session_stays(world: Path, helpers: Path) -> None:
+    """One works in the folder of the play, one has the state of another play."""
+    (world / "box").mkdir()
+    other = {**os.environ, "AGENTIHOOKS_HOME": str(world / "box-two" / "render")}
+    outside = [
+        subprocess.Popen(["sleep", "300"], cwd=world / "box"),
+        subprocess.Popen(["sleep", "300"], env=other, start_new_session=True),
+    ]
+    try:
+        _play(world, {"events": PUSH, "refusal": REFUSAL, "leave": LEFT})
+
+        assert [process.poll() for process in outside] == [None, None]
+        assert not any(_runs(int(pid)) for pid in helpers.read_text().split())
+    finally:
+        for process in outside:
+            process.kill()
+            process.wait()
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_a_played_session_starts_no_cleanup_of_the_host(world: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[str] = []
+    monkeypatch.setattr("hooks._async.fork_and_call", lambda *_, task_name, **__: started.append(task_name))
+
+    _, root = _play(world, {"events": PUSH})
+    monkeypatch.setattr(guard, "free_gb", lambda: 0.0)
+    guard.kick(home=root / "render")
+    guard.disk_warning(home=root / "render")
+
+    assert started == []
 
 
 @pytest.mark.feature("doctrine-canary")

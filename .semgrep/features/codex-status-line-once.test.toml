@@ -1,0 +1,11 @@
+[tui]
+# ruleid: feature-codex-status-line-once
+status_line = ["model", "used-tokens"]
+# ok: feature-codex-status-line-once
+status_line_use_colors = true
+
+[other]
+# ruleid: feature-codex-status-line-once
+tui = { "status_line" = ["model"] }
+# ok: feature-codex-status-line-once
+# status_line = ["model"]

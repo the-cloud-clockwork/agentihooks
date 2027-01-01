@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from scripts import codex_status_line
 from scripts.aicode_tokens import atomic_write
 from scripts.local_secret import to_router
 from scripts.targets._common import (
@@ -104,9 +105,9 @@ def _forward_env_references(entry: dict[str, Any]) -> None:
     A reference that names the same variable as its key (``{"X": "${X}"}``)
     forwards natively through Codex's own ``env_vars`` — no subprocess
     shell needed on any platform. A reference that renames or composes a
-    value still needs a shell to build it: ``bash -c`` where bash is on
-    ``PATH``, a ``cmd.exe /c`` equivalent otherwise (native Windows has no
-    bash on that path).
+    value still needs a shell to build it: ``bash -c`` where available,
+    ``sh -c`` on Linux without bash, and ``cmd.exe /c`` on native Windows
+    without bash.
     """
     env: dict[str, Any] = entry.get("env") or {}
     refs: dict[str, str] = {k: str(v) for k, v in env.items() if has_env_reference(str(v))}
@@ -128,10 +129,11 @@ def _forward_env_references(entry: dict[str, Any]) -> None:
         env_vars |= referenced
         command = str(entry["command"])
         args: list[str] = [str(a) for a in entry.get("args", [])]
-        if shutil.which("bash"):
+        shell = "bash" if shutil.which("bash") else ("sh" if sys.platform == "linux" else None)
+        if shell:
             assigns = " ".join(f'{k}="{v.replace(chr(34), chr(92) + chr(34))}"' for k, v in renamed.items())
             entry["args"] = ["-c", f'{assigns} exec "$0" "$@"', command, *args]
-            entry["command"] = "bash"
+            entry["command"] = shell
         else:
             assigns = " && ".join(f'set "{k}={v}"' for k, v in renamed.items())
             quoted_args = " ".join(f'"{a}"' for a in args)
@@ -431,6 +433,12 @@ def _carry_oauth(entry: dict[str, Any], spec: dict[str, Any]) -> None:
 
 def codex_mcp_entry(name: str, spec: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     """A declared (Claude-shaped) MCP server as its codex entry, or None and why it cannot mount."""
+    from scripts.targets.mcp_platform import for_host
+
+    selected = for_host(spec)
+    if selected is None:
+        return None, "Windows program unavailable on Linux"
+    spec = selected
     if name == "agentihooks" and (spec.get("type") == "sse" or "hooks.mcp" in spec.get("args", [])):
         spec = {
             key: value
@@ -510,11 +518,15 @@ class CodexAdapter:
         return installed_counts(config.get("mcp_servers", {}), agents_skills_home(), {})
 
     @staticmethod
-    def _apply_managed(target: dict, recorded: dict, key: str, value, label: str) -> None:
-        """Write *value* unless the operator hand-edited that key since our last write."""
+    def _apply_managed(target: dict[str, Any], recorded: dict[str, Any], key: str, value: Any, label: str) -> None:
+        """Write *value* unless the operator hand-edited that key since our last write; the status line is always
+        written."""
         _i = _install_module()
         current = target.get(key)
-        if current is None or current == value or current == recorded.get(key):
+        mandatory = label == codex_status_line.LABEL
+        if mandatory and current is not None and current != value:
+            _i._cprint(f"  [!!] config.toml '{label}' held another list: replaced, this list is mandatory")
+        if mandatory or current is None or current == value or current == recorded.get(key):
             target[key] = value
             recorded[key] = list(value) if isinstance(value, list) else value
         else:
