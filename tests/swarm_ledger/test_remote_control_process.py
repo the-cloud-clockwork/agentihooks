@@ -45,6 +45,15 @@ def sample():
 threading.Thread(target=sample, daemon=True).start()
 server.serve_forever()
 """
+READY = "Path(sys.argv[3]).write_text("
+SLOW_LOADS = """
+class SlowLoads:
+    def find_spec(self, name, path=None, target=None):
+        if name.startswith('scripts.'):
+            print(f'{name} was still to load after ready', flush=True)
+            time.sleep(6)
+sys.meta_path.insert(0, SlowLoads())
+"""
 
 
 def wait_ready(ready, process, deadline):
@@ -69,10 +78,21 @@ def test_readiness_wait_returns_only_a_complete_reply(tmp_path):
 @pytest.fixture
 def remote_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     with served(tmp_path) as (client, url):
-        yield from _remote_server(tmp_path, monkeypatch, RedisStore(client), url)
+        yield from _remote_server(tmp_path, monkeypatch, RedisStore(client), url, BOOT)
 
 
-def _remote_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, saved: RedisStore, url: str) -> Iterator[Any]:
+@pytest.fixture
+def slow_loading_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """A server on which every module still to load once it said ready takes longer than a request may."""
+    assert READY in BOOT
+    with served(tmp_path) as (client, url):
+        boot = BOOT.replace(READY, SLOW_LOADS + READY)
+        yield from _remote_server(tmp_path, monkeypatch, RedisStore(client), url, boot)
+
+
+def _remote_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, saved: RedisStore, url: str, boot: str
+) -> Iterator[Any]:
     saved.create(SwarmConfig("sw", str(ROOT), 0, 0, state="running"))
     commands.bind(saved, "sw", "home")
     commands.publish(saved, "sw", {"tasks": {}, "agents": []}, {})
@@ -81,7 +101,7 @@ def _remote_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, saved: Redis
     env = {**os.environ, "PATH": "", "PYTHONPATH": str(ROOT), **child_environ(tmp_path / "home", url)}
     log = (tmp_path / "server.log").open("w")
     process = subprocess.Popen(
-        [sys.executable, "-c", BOOT, str(ROOT), str(tmp_path / "ledger"), str(ready)], env=env, stdout=log, stderr=log
+        [sys.executable, "-c", boot, str(ROOT), str(tmp_path / "ledger"), str(ready)], env=env, stdout=log, stderr=log
     )
     try:
         found = wait_ready(ready, process, time.monotonic() + 10)
@@ -123,3 +143,9 @@ def test_tool_free_server_controls_the_swarm_through_its_owning_tick(remote_serv
     assert acknowledged["commands"][0]["id"] == pending["commands"][0]["id"]
     assert acknowledged["commands"][0]["state"] == "acknowledged"
     assert acknowledged["quota"] == commands.view(saved, "sw")["quota"]
+
+
+def test_a_server_that_said_ready_answers_without_loading_code(slow_loading_server: Any) -> None:
+    _, request, _ = slow_loading_server
+    assert request("PUT", {"action": "pause"})["commands"][0]["state"] == "pending"
+    assert request("GET")["commands"][0]["state"] == "pending"
