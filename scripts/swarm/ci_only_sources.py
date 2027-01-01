@@ -290,7 +290,9 @@ def _path_bindings(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> dict[st
         child, node = node, parents[node]
         if isinstance(child, ast.comprehension):
             return {}
-        for generator in reversed(getattr(node, "generators", ())):
+        if not isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            continue
+        for generator in reversed(node.generators):
             for name in ast.walk(generator.target):
                 if not isinstance(name, ast.Name) or name.id in seen:
                     continue
