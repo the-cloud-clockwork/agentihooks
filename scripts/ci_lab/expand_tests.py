@@ -298,7 +298,11 @@ def unlisted_test_hashes(manifest: Mapping[str, Any], tree: Mapping[str, bytes])
 
 
 def _whole_units(
-    manifest: Mapping[str, Any], tree: Mapping[str, bytes], paths: Iterable[str], toolchain: Toolchain
+    manifest: Mapping[str, Any],
+    tree: Mapping[str, bytes],
+    paths: Iterable[str],
+    toolchain: Toolchain,
+    collection: str = "",
 ) -> tuple[Unit, ...]:
     """Return one test unit per test module among the paths that holds a test without a LEFT_OUT marker, its member the
     module's path, keyed as a broad test over the tree, the files the manifest's `UNLISTED` notes say the module opened
@@ -314,7 +318,14 @@ def _whole_units(
     return tuple(
         Unit(
             KIND,
-            test_key(TestInputs({path: keys[path]}, {}, PYTEST_INVOCATION, toolchain)),
+            test_key(
+                TestInputs(
+                    {path: _digest((keys[path], collection)) if collection else keys[path]},
+                    {},
+                    PYTEST_INVOCATION,
+                    toolchain,
+                )
+            ),
             (path,),
             payload,
             hashlib.sha256(payload.encode()).hexdigest(),
@@ -422,14 +433,21 @@ def units(
     """Return one test unit per batch of the manifest's tests without a LEFT_OUT marker, keyed by its tests'
     fingerprints over the tree, the blob ids of the files they opened outside the manifest, the pytest invocation and
     the toolchain. Given the blob ids of the manifest's own commit as former, a listed module whose blob changed since
-    then runs whole, since the manifest no longer names its tests, and one the tree lacks makes no unit. With join,
-    small files share a unit."""
-    whole: tuple[Unit, ...] = ()
-    if former is not None:
-        listed = {module_of(test) for test in manifest["tests"]}.intersection(tree)
-        changed = {path for path in listed if blobs.get(path) != former.get(path)}
-        whole = _whole_units(manifest, tree, changed, toolchain)
-        tests = {test: record for test, record in manifest["tests"].items() if module_of(test) in listed - changed}
+    then runs whole, since the manifest no longer names its tests, and one the tree lacks makes no unit. Parameterized
+    modules run whole, keyed also by the tracked blob identities because collection inputs may be unrecorded. With
+    join, small unchanged nonparameterized files share a unit."""
+    listed = {module_of(test) for test in manifest["tests"]}.intersection(tree)
+    parameterized = {module_of(test) for test in manifest["tests"] if "[" in dep_manifest.node(test)} & listed
+    changed = {path for path in listed if blobs.get(path) != former.get(path)} if former is not None else set()
+    whole = _whole_units(manifest, tree, changed - parameterized, toolchain)
+    if parameterized:
+        whole += _whole_units(manifest, tree, parameterized, toolchain, _digest(blobs))
+    if former is not None or parameterized:
+        tests = {
+            test: record
+            for test, record in manifest["tests"].items()
+            if module_of(test) in listed - changed - parameterized
+        }
         manifest = {**manifest, "tests": tests}
     manifest = without_left_out_tests(manifest, tree)
     keys = fingerprints(manifest, tree)
