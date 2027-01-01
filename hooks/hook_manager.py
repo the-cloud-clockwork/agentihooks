@@ -51,6 +51,7 @@ class BlockAction(Exception):
 
 _OTEL_SECRET_DETECTED = "agentihooks.guardrail.secret_detected"
 _UNSET = "<unset>"
+_CONFIRM_WAIT_S = 0.9
 _QUESTION_CHECK_FAILED = "The question tool is off: the operator presence check failed. Keep working without it."
 
 
@@ -648,7 +649,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("signals", _prompt_signals, payload, session_id, typed)
     for name, step in (("gate_lifts", _arm_gate_lifts), ("front_lease", swarm_gates.tell)) if typed else ():
         run(name, step, payload)
-    run("confirm_inbox", _confirm_inbox, session_id)
+    run("confirm_inbox", _confirm_inbox_in_time, session_id)
     run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""), None, session_id, his)
     run("swarm_ledger", _swarm_ledger, payload)
     run("trace_flush", _request_trace_flush, payload, "prompt")
@@ -950,6 +951,16 @@ def _confirm_inbox(session_id: str) -> None:
         confirm_shown(session_id)
     except Exception as e:
         log("inbox confirmation failed", {"error": str(e)})
+
+
+def _confirm_inbox_in_time(session_id: str) -> None:
+    """Confirm as the stop does, but hold the prompt for _CONFIRM_WAIT_S at most. A slower confirm goes on beside the
+    later steps, and the next tool call or stop confirms what the end of this process cuts."""
+    from hooks.connectors.attempt import attempt
+
+    found = attempt(partial(_confirm_inbox, session_id), _CONFIRM_WAIT_S)
+    if found.fault:
+        log("inbox confirmation left behind by the prompt", {"fault": found.fault, "error": found.detail})
 
 
 def _start_documentation_session(payload: dict) -> None:

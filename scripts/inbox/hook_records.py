@@ -14,7 +14,7 @@ from collections.abc import Coroutine
 from concurrent.futures import Future
 from dataclasses import replace
 from functools import lru_cache
-from threading import Thread
+from threading import Lock, Thread
 from typing import TYPE_CHECKING, Any
 
 from scripts.events.tls_first import opened, recently
@@ -33,6 +33,7 @@ ANSWER_S = 1.0
 SILENT_S = 15.0
 BELIEVED_S = 2.0
 _unanswered: set[str] = set()
+_opening = Lock()
 
 
 def _recently(what: str, life_s: float = SILENT_S) -> bool:
@@ -169,11 +170,12 @@ def open_briefly() -> Brief:
         raise NoSettings(NO_NATS)
     url = environ.get(URL_ENV) or ""
     login = f"{url} {environ.get(CREDENTIALS_ENV) or ''}"
-    if url in _unanswered or _recently(url):
-        raise StoreGone(f"nats did not answer a hook less than {SILENT_S:.0f} s ago")
-    if _recently(login):
-        raise StoreGone(f"nats refused this session's login less than {SILENT_S:.0f} s ago")
-    return _opened(url, login, os.getpid())
+    with _opening:
+        if url in _unanswered or _recently(url):
+            raise StoreGone(f"nats did not answer a hook less than {SILENT_S:.0f} s ago")
+        if _recently(login):
+            raise StoreGone(f"nats refused this session's login less than {SILENT_S:.0f} s ago")
+        return _opened(url, login, os.getpid())
 
 
 def follow() -> StoreClient:
