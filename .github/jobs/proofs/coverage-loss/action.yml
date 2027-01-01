@@ -34,7 +34,6 @@ runs:
         path: ~/dev-durations
         key: durations-merged-${{ github.sha }}
         restore-keys: durations-merged-
-        lookup-only: true
     - name: Record the one durations list every leg splits on
       if: fromJSON(inputs.context).mode == 'plan'
       shell: bash -e {0}
@@ -44,15 +43,6 @@ runs:
         mkdir -p coverage-loss
         [[ -n "$DURATIONS_KEY" ]] || echo '::warning::No gate kept its durations, so the proof judges the committed ones.'
         printf '%s\n' "$DURATIONS_KEY" > coverage-loss/durations-key
-    - name: Restore the recorded timings for the planner
-      if: fromJSON(inputs.context).mode == 'plan' && steps.durations.outputs.cache-matched-key != ''
-      uses: actions/cache/restore@v4
-      env:
-        SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
-      with:
-        path: ~/dev-durations
-        key: ${{ steps.durations.outputs.cache-matched-key }}
-        fail-on-cache-miss: true
     - name: Prepare the gate's measured base and the landing scope
       id: plan
       if: fromJSON(inputs.context).mode == 'plan'

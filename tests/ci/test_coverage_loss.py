@@ -269,7 +269,7 @@ def test_the_proof_and_the_gate_take_their_durations_from_the_same_list() -> Non
     kept = next(step for step in gate if step.get("name") == "Take the times an earlier gate kept")
     lookup = restoring(proof_steps("coverage-loss"))
     assert lookup["uses"] == kept["uses"]
-    assert lookup["with"] == {**kept["with"], "key": "durations-merged-${{ github.sha }}", "lookup-only": True}
+    assert lookup["with"] == {**kept["with"], "key": "durations-merged-${{ github.sha }}"}
     assert lookup["if"] == "fromJSON(inputs.context).mode == 'plan'"
 
 
