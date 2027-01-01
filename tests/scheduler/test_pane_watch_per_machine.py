@@ -11,8 +11,6 @@ from scripts.swarm.health.findings import Finding
 from scripts.swarm.store import RedisStore
 from tests.store_double import StoreDouble, StoreServer
 
-pytestmark = pytest.mark.feature("pane-watch-findings-per-machine")
-
 KEY = "swarm:pane-watch"
 AWAY: dict[str, Any] = {"kind": "dead-pane-machine", "machine": "local", "outcome": "unreachable"}
 ENDED: dict[str, Any] = {
@@ -55,6 +53,7 @@ def read(server: StoreServer, at: int, slug: str = "swarm") -> dict[str, Finding
 
 
 @pytest.mark.parametrize("order", [("desk", "pod"), ("pod", "desk")])
+@pytest.mark.feature("pane-watch-findings-per-machine")
 def test_two_machines_keep_their_findings_in_either_order(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: StoreServer, order: tuple[str, str]
 ) -> None:
@@ -69,6 +68,7 @@ def test_two_machines_keep_their_findings_in_either_order(
     assert set(read(server, 1000, "other")) == {"dead-pane-machine"}
 
 
+@pytest.mark.feature("pane-watch-findings-per-machine")
 def test_local_of_two_machines_is_two_machines_under_one_kind(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: StoreServer
 ) -> None:
@@ -80,6 +80,7 @@ def test_local_of_two_machines_is_two_machines_under_one_kind(
 
 
 @pytest.mark.parametrize("order", [("desk", "pod"), ("pod", "desk")])
+@pytest.mark.feature("pane-watch-findings-per-machine")
 def test_a_pane_two_machines_saw_counts_once_and_names_both(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: StoreServer, order: tuple[str, str]
 ) -> None:
@@ -90,6 +91,7 @@ def test_a_pane_two_machines_saw_counts_once_and_names_both(
     assert (found.measure, found.evidence) == (1, ("pod/departed seen by desk, pod",))
 
 
+@pytest.mark.feature("pane-watch-findings-per-machine")
 def test_a_machine_that_stops_writing_drops_out_alone(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: StoreServer
 ) -> None:
@@ -101,6 +103,7 @@ def test_a_machine_that_stops_writing_drops_out_alone(
     assert "desk" not in StoreDouble(server).get(KEY)
 
 
+@pytest.mark.feature("pane-watch-findings-per-machine")
 def test_a_machine_without_findings_clears_only_its_own(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: StoreServer
 ) -> None:
@@ -111,6 +114,7 @@ def test_a_machine_without_findings_clears_only_its_own(
 
 
 @pytest.mark.parametrize("former", ['{"at": 1000, "findings": []}', "not json", "[]", '{"machines": {"old": {}}}'])
+@pytest.mark.feature("pane-watch-findings-per-machine")
 def test_a_former_or_broken_record_raises_nothing_and_is_replaced(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: StoreServer, former: str
 ) -> None:
@@ -120,6 +124,7 @@ def test_a_former_or_broken_record_raises_nothing_and_is_replaced(
     assert set(read(server, 1000)) == {"dead-pane-ended"}
 
 
+@pytest.mark.feature("pane-watch-findings-per-machine")
 def test_a_write_between_read_and_store_is_kept(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: StoreServer
 ) -> None:
@@ -138,6 +143,7 @@ def test_a_write_between_read_and_store_is_kept(
     assert set(read(server, 1000)) == {"dead-pane-machine", "dead-pane-ended"}
 
 
+@pytest.mark.feature("pane-watch-findings-per-machine")
 def test_the_registered_check_passes_and_fails_once_the_last_writer_wins(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import pane_watch_machines_stand_together as probe
     from scripts.feature_checks.register import Register
