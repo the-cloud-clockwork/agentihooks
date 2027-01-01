@@ -19,7 +19,7 @@ def matches(receipt: dict[str, Any], tree: str, inputs: dict[str, Any]) -> bool:
     hives = receipt.get("hives")
     if receipt.get("tree") != tree or not inputs or receipt.get("inputs") != inputs or not isinstance(hives, dict):
         return False
-    if set(hives) != set(inputs):
+    if set(cast(dict[str, object], hives)) != set(inputs):
         return False
     return all(
         isinstance(images, list)
