@@ -17,7 +17,7 @@ NO_STORE = {
     "test_hook_hold_failure.py", "test_hook_records.py", "test_inbox_backlog.py",
     "test_inbox_idle_look.py", "test_inbox_push_loop.py", "test_listing_diagnostic_routing.py",
     "test_note_age.py", "test_record_client.py", "test_record_copies.py", "test_records_wait.py", "test_seat_mail_stores_check.py",
-    "test_store_calls.py", "test_swarm_without_redis_check.py",
+    "test_store_calls.py", "test_swarm_without_redis_check.py", "test_unnamed_session_address.py",
 }  # fmt: skip
 
 
