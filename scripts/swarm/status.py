@@ -63,6 +63,7 @@ from scripts.swarm import (
     stale_nudge,
     stall_watch,
     swarm_lanes,
+    swarm_priority,
     tick_master,
     timing,
 )
@@ -212,6 +213,21 @@ def quiet_claims(
     return quiet_gate.quiet_minutes(store.redis, slug, here, {task["id"]: task for task in tasks}, at)
 
 
+def ordered_placement_findings(store: Any, slug: str) -> list[health.Finding]:
+    return [
+        health.Finding(
+            "ordered task has no machine",
+            row["task"],
+            f"{row['title']}: {row['reason']}",
+            ("the saved placement answer",),
+            "no live machine allows the ordered task",
+            1,
+            evidence_identity=(row["task"], row["reason"]),
+        )
+        for row in swarm_priority.placement_status(store, slug, now_ms())["tasks"]
+    ]
+
+
 def gather_findings(
     store: Any,
     slug: str,
@@ -272,6 +288,7 @@ def gather_findings(
         lambda: urgent_hold.findings(store, slug),
         lambda: focus_unclaimed.findings(store, slug),
         lambda: order_waiting.findings(store, slug),
+        lambda: ordered_placement_findings(store, slug),
         lambda: ordering_dependencies.findings(store, slug),  # pyright: ignore[reportUnknownArgumentType]
         lambda: placement_waits.findings(store, slug, now_ms()),
         lambda: master_hive_findings.findings(store, slug, config, now_ms()),
@@ -632,6 +649,7 @@ def status_report(
         "peer": store.peer(slug),
         "plan_shape": shape_report(tasks, config.max_eng),
         "ordering_dependencies": ordering_dependencies.read(store, slug),
+        "ordered_placement": swarm_priority.placement_status(store, slug, now_ms()),
         "compact_limit": compact_limit(config),
         "done_today": done_today(tasks, events, local_midnight_ms()),
         "doctor": doctor_report(store, slug),
