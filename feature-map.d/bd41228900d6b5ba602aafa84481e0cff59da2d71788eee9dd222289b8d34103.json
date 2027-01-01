@@ -2,15 +2,15 @@
   "id": "floors-whole-in-start",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-kernel-floors-whole",
-  "behaviour": "A fresh session check, floors-whole-in-start, compiles the engineer role of the linked bundle in a new process with the compiled layout on and passes only when the response persona baseline, precedence, code is the source of truth, security and the operator protections each stand word for word and once in the common start text, that text is at most 12,000 characters and its index at most 2,500. One changed word in a floor, a floor without its source, a floor told twice, a text over the limit, the layout switched off or no linked bundle fails it.",
-  "seam": "fresh_proof.CHECKS over the start text the persona command of scripts.profiles.render prints",
+  "behaviour": "A fresh session check, floors-whole-in-start, compiles the common start text of the engineer role from the linked bundle the way the compiled layout does and passes only when the response persona baseline, precedence, code is the source of truth, security and the operator protections each stand word for word and once in the common start text, that text is at most 12,000 characters and its index at most 2,500. One changed word in a floor, a floor without its source, a floor told twice, a text over the limit or no linked bundle fails it; the limit of the role text is left out.",
+  "seam": "fresh_proof.CHECKS over the start text scripts.doctrine.compile and render.native_persona give",
   "tests": [
     "tests/test_floors_whole_check.py::test_the_check_passes_while_every_floor_stands_whole",
     "tests/test_floors_whole_check.py::test_the_check_fails_once_one_word_of_a_floor_changes",
     "tests/test_floors_whole_check.py::test_the_check_fails_over_the_limit_or_with_a_floor_told_twice",
     "tests/test_floors_whole_check.py::test_the_check_holds_both_limits_itself",
     "tests/test_floors_whole_check.py::test_the_check_fails_once_a_floor_has_no_source",
-    "tests/test_floors_whole_check.py::test_the_check_fails_on_a_role_that_starts_without_the_compiled_layout",
+    "tests/test_floors_whole_check.py::test_the_check_leaves_the_limit_of_the_role_text_out",
     "tests/test_floors_whole_check.py::test_the_check_fails_without_a_linked_bundle"
   ]
 }

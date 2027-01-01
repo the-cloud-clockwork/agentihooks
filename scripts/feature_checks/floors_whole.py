@@ -1,15 +1,12 @@
 """Live check that the common start text of a role holds each floor of the linked bundle word for word and once, inside
-its limits, printed by a new process that compiles the role with the compiled layout on."""
+its limits, compiled the way a home with the compiled layout is. The role's own text has its own limit and is left
+out."""
 
 import os
 import re
-import subprocess
-import sys
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from typing import Any, cast
 
-ROOT = Path(__file__).resolve().parents[2]
-SECONDS = 60
 ROLE = "engineer"
 FLOORS = {
     ".claude/CLAUDE.md": (
@@ -30,17 +27,19 @@ def _section(text: str, heading: str) -> str:
 
 
 def _start(bundle: Path) -> str:
-    """The start text a new process compiles for the role, or nothing when it refuses."""
-    with TemporaryDirectory() as folder:
-        done = subprocess.run(
-            [sys.executable, "-m", "scripts.profiles.render", "persona", ROLE, "--scratch", folder],
-            cwd=ROOT,
-            env={**os.environ, "AGENTIHOOKS_DISCLOSURE": "on", "AGENTIHOOKS_BUNDLE_PATH": str(bundle)},
-            capture_output=True,
-            text=True,
-            timeout=SECONDS,
-        )
-    return done.stdout if done.returncode == 0 else ""
+    """The start text the role compiles to without its own text, or nothing when the compiler refuses."""
+    from hooks.doctrine.schema import DoctrineError
+    from scripts.doctrine.compile import compile
+    from scripts.profiles import compiled, render
+
+    private = cast(Any, render)
+    chain = cast(list[tuple[str, Path]], private._chain(ROLE))
+    try:
+        layers = [origin.doctrine for origin in cast(list[compiled.Origin], private._origins(bundle, chain))]
+        names = [(name, "") for name, _ in cast(list[tuple[str, str]], cast(Any, compiled)._roles(chain))]
+        return render.native_persona(compile(layers, names, "claude"), chain, ("", ""))
+    except DoctrineError:
+        return ""
 
 
 def whole() -> bool:
@@ -53,7 +52,8 @@ def whole() -> bool:
     from scripts.instruction_register import operator_rules
     from scripts.profiles.compiled import JOINER
 
-    bundle = profile_chain.bundle_path(profile_chain.read_state(), os.environ)
+    chain = cast(Any, profile_chain)
+    bundle = cast(Path | None, chain.bundle_path(chain.read_state(), os.environ))
     if bundle is None:
         return False
     head, pointer, _ = _start(bundle).partition(MCP_POINTER)

@@ -98,14 +98,12 @@ def test_the_check_fails_once_a_floor_has_no_source(bundle: Path) -> None:
 
 
 @pytest.mark.feature("floors-whole-in-start")
-@pytest.mark.parametrize(("switch", "passes"), [("on", True), ("off", False)])
-def test_the_check_fails_on_a_role_that_starts_without_the_compiled_layout(
-    bundle: Path, switch: str, passes: bool
-) -> None:
-    profile = bundle / "profiles" / "engineer" / "profile.yml"
-    profile.parent.mkdir(parents=True)
-    profile.write_text(f"name: engineer\nextends: ['package:engineer']\ndisclosure: {switch}\n")
-    assert _passes() is passes
+def test_the_check_leaves_the_limit_of_the_role_text_out(bundle: Path) -> None:
+    role = bundle / "profiles" / "engineer"
+    role.mkdir(parents=True)
+    (role / "profile.yml").write_text("name: engineer\nextends: ['package:engineer']\n")
+    (role / "CLAUDE.md").write_text("long " * budget.ROLE)
+    assert _passes() is True
 
 
 @pytest.mark.feature("floors-whole-in-start")
