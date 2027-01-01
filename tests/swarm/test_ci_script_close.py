@@ -91,6 +91,7 @@ def smoke(sources: dict[str, str]) -> GitHub:
 def probe(sources: dict[str, str]) -> GitHub:
     return GitHub(sources, "check.yml", "check", STEP)
 
+
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
 def test_an_unrelated_folder_word_does_not_parse_the_source(
     small: dict[str, str], monkeypatch: pytest.MonkeyPatch
