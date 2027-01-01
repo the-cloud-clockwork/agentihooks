@@ -283,6 +283,7 @@ def test_a_slow_read_leaves_the_block_to_the_next_tool_call(
     assert "SWARM REFOCUS" not in _prompt(capsys)
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("refocus-never-holds-prompt")
 def test_a_refocus_the_prompt_budget_cuts_stays_due(bound: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     answers = _held_once(monkeypatch, "_read_ledger", 30)

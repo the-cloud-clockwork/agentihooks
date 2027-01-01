@@ -85,7 +85,7 @@ def refocus_context(session_id: str, event: str, environ: Mapping[str, str] | No
         if not _due(state, event):
             state["last"] = event
             return ""
-    block = _in_time(partial(_block, env, *binding)) if event == "prompt" else _block(env, *binding)
+    block = _in_time(partial(_read_block, env, *binding)) if event == "prompt" else _read_block(env, *binding)
     if not block:
         return ""
     with _session_state(session_id) as state:
@@ -94,7 +94,7 @@ def refocus_context(session_id: str, event: str, environ: Mapping[str, str] | No
     return block if due else ""
 
 
-def _block(env: Mapping[str, str], slug: str, task_id: str) -> str:
+def _read_block(env: Mapping[str, str], slug: str, task_id: str) -> str:
     ledger = _read_ledger(_ledger_dir(env), slug, task_id)
     if not ledger:
         return ""
