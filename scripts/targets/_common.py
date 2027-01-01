@@ -18,10 +18,10 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
+from scripts.targets import homes
 from scripts.targets.homes import agents_skills_home as agents_skills_home
-from scripts.targets.homes import install_module as _install_module
 
 if TYPE_CHECKING:
     from scripts.doctrine.compile import Compiled
@@ -291,8 +291,11 @@ def _command_is_wrapper(command: str, wrapper: Path) -> bool:
     return False
 
 
+_install_module: Callable[[], ModuleType | Any] = homes.install_module
+
+
 def install_module() -> ModuleType:
-    return _install_module()
+    return cast(ModuleType, _install_module())
 
 
 TRANSLATED_COMMANDS_MANIFEST = ".agentihooks-copilot-commands.json"
