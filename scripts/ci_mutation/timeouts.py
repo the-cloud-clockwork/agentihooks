@@ -99,6 +99,20 @@ class SpinWatch:
                 os.close(child)
 
 
+def record_resident_results(
+    engine: Any, memory: KillMemory, register_result: Callable[..., None]
+) -> Callable[..., None]:
+    def recorded(self: SourceFileMutationData, *, pid: int, exit_code: int) -> None:
+        peak = getattr(engine.os, "resident_peaks", {}).pop(pid, 0)
+        if peak > 0:
+            record = {"name": self.key_by_pid[pid], "resident_tree_bytes": peak}
+            with (memory.folder.parent / "mutation-memory.jsonl").open("a") as stream:
+                stream.write(json.dumps(record) + "\n")
+        register_result(self, pid=pid, exit_code=exit_code)
+
+    return recorded
+
+
 @contextmanager
 def retry_timeouts(
     engine: Any,
@@ -108,6 +122,7 @@ def retry_timeouts(
     run_unit: Callable[..., int],
 ) -> Generator[Callable[[int, int], int | None]]:
     register_pid = SourceFileMutationData.register_pid
+    register_result = SourceFileMutationData.register_result
     stop_children = SourceFileMutationData.stop_children
     records: dict[int, tuple[str, str | None]] = {}
     watch = SpinWatch(engine)
@@ -155,6 +170,7 @@ def retry_timeouts(
         return replacement
 
     SourceFileMutationData.register_pid = remember
+    SourceFileMutationData.register_result = record_resident_results(engine, memory, register_result)
     SourceFileMutationData.stop_children = stop
     execute_pytest = engine.PytestRunner.execute_pytest
     engine.PytestRunner.execute_pytest = watch.wrap(watch_memory_errors(execute_pytest))
@@ -169,6 +185,7 @@ def retry_timeouts(
             engine.status_by_exit_code[MEMORY_EXIT] = previous_status
         engine.PytestRunner.execute_pytest = execute_pytest
         SourceFileMutationData.register_pid = register_pid
+        SourceFileMutationData.register_result = register_result
         SourceFileMutationData.stop_children = stop_children
         for pid in engine.os.retries:
             engine.os.kill(pid, signal.SIGTERM)

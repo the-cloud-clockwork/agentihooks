@@ -1856,8 +1856,10 @@ def test_local_selection_caps_mutation_and_stats_workers(
     assert output == ("" if ci else "Local mutation worker cap: 2 (mutation and stats)\n")
 
 
-def test_mutmut_wait_skips_a_child_a_test_left_and_returns_the_forked_mutant(monkeypatch):
-    from scripts.ci_mutation import selection
+def test_mutmut_wait_skips_a_child_a_test_left_and_returns_the_forked_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.ci_mutation import memory, selection
+
+    monkeypatch.setattr(memory, "ResidentWatch", lambda amount: None)
 
     forks = [12, 0]
     exits = [(11, 0), (12, 7 << 8)]

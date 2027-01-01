@@ -115,6 +115,7 @@ def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     )
     monkeypatch.setattr(selection, "os", real_os)
     monkeypatch.setattr(memory, "signal_process", real_os.kill)
+    monkeypatch.setattr(memory, "ResidentWatch", lambda amount: None)
     monkeypatch.setattr(SourceFileMutationData, "save", lambda self: None)
     data = SourceFileMutationData(path="scripts/sample.py")
     data.exit_code_by_key[name] = None

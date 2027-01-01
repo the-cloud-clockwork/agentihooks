@@ -63,15 +63,16 @@ def process_children(pid: int) -> set[int]:
 
 
 class ResidentWatch:
-    def __init__(self, amount: int) -> None:
+    def __init__(self, amount: int | None) -> None:
         import select
         from time import monotonic
 
-        if amount <= 0:
+        if amount is not None and amount <= 0:
             raise ValueError("Resident memory allowance must be positive")
         self.amount = amount
         self.members: dict[int, dict[int, int]] = {}
         self.exhausted: set[int] = set()
+        self.peaks: dict[int, int] = {}
         self.poll = select.poll()
         self.next_sample = monotonic()
         self.page_size = os.sysconf("SC_PAGE_SIZE")
@@ -81,6 +82,7 @@ class ResidentWatch:
 
         descriptor = os.pidfd_open(pid)
         self.members[pid] = {pid: descriptor}
+        self.peaks[pid] = 0
         self.poll.register(descriptor, select.POLLIN)
 
     def resident_bytes(self, root: int) -> int:
@@ -117,7 +119,9 @@ class ResidentWatch:
             return
         self.next_sample = now + RESIDENT_INTERVAL
         for root in self.members:
-            if self.resident_bytes(root) > self.amount:
+            resident = self.resident_bytes(root)
+            self.peaks[root] = max(resident, self.peaks[root])
+            if self.amount is not None and resident > self.amount:
                 self.exhausted.add(root)
                 self.kill(root, 9)
 

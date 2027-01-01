@@ -93,6 +93,17 @@ def test_tree_records_merge_with_process_peaks_without_losing_either(tmp_path: P
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
+def test_combined_verdict_retains_the_largest_memory_of_every_slice() -> None:
+    from scripts.ci_mutation.merge import combined_grade
+
+    rows = [
+        {"status": "survived", "memory": {"resident_bytes": 20, "resident_tree_bytes": 40}},
+        {"status": "killed", "memory": {"resident_bytes": 30, "resident_tree_bytes": 35}},
+    ]
+    assert combined_grade(rows) == {"status": "killed", "memory": {"resident_bytes": 30, "resident_tree_bytes": 40}}
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
 def test_kept_records_retain_tree_peaks_and_accept_older_unmeasured_rows(tmp_path: Path) -> None:
     from scripts.ci_mutation import kept
 
@@ -167,7 +178,7 @@ def test_ordinary_cleanup_signals_its_owned_child_through_a_handle(tmp_path: Pat
         tmp_path,
         """
 import signal
-children = selection.forked_children()
+children = selection.forked_children(observe_resident=False)
 pid = children.fork()
 if pid == 0:
     time.sleep(5)
@@ -253,7 +264,7 @@ def test_a_real_mutation_shard_retains_neighbors_after_greedy_mutants(
         "    assert found == 2\n"
     )
     (tmp_path / "tests/test_neighbor.py").write_text(
-        "from scripts.neighbor import value\n\ndef test_value():\n    assert value(1) == 2\n"
+        "import time\nfrom scripts.neighbor import value\n\ndef test_value():\n    time.sleep(0.25)\n    assert value(1) == 2\n"
     )
     report = run_gate(tmp_path, {"scripts/greedy.py": {2}, "scripts/neighbor.py": {2}}, tmp_path / "evidence", 90)
     results = {row["path"]: row for row in report["files"]}
@@ -261,6 +272,10 @@ def test_a_real_mutation_shard_retains_neighbors_after_greedy_mutants(
     assert results["scripts/greedy.py"]["counts"] == {"memory limit": 2}, report
     assert report["failed"] is True
     assert report["not_mutated"] == [], report
+    measured = [row["memory"] for part in report["graded"] for row in part["rows"]]
+    assert len(measured) == 4
+    assert all(peak["resident_tree_bytes"] > 0 for peak in measured)
+    assert all(peak["virtual_bytes"] >= peak["resident_bytes"] > 0 for peak in measured)
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
@@ -269,9 +284,9 @@ def test_child_exit_events_do_not_add_a_resident_sample_delay(tmp_path: Path) ->
         tmp_path,
         """
 from statistics import median
-def batch(bounded):
+def batch(bounded, observe=True):
     start = time.monotonic()
-    children = selection.forked_children(resident_limit=limit if bounded else None)
+    children = selection.forked_children(resident_limit=limit if bounded else None, observe_resident=observe)
     for _ in range(3):
         if children.fork() == 0:
             time.sleep(0.03)
@@ -279,15 +294,17 @@ def batch(bounded):
     statuses = [os.waitstatus_to_exitcode(children.wait()[1]) for _ in range(3)]
     assert statuses == [0, 0, 0]
     return time.monotonic() - start
-plain, bounded = [], []
+plain, observed, bounded = [], [], []
 for _ in range(5):
-    plain.append(batch(False))
+    plain.append(batch(False, False))
+    observed.append(batch(False))
     bounded.append(batch(True))
-print(json.dumps({'plain_seconds': median(plain), 'bounded_seconds': median(bounded)}))
+print(json.dumps({'plain_seconds': median(plain), 'observed_seconds': median(observed), 'bounded_seconds': median(bounded)}))
 """,
     )
     if reports := os.environ.get("PROOF_REPORT_DIR"):
         folder = Path(reports)
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "mutation-resident-timing.json").write_text(json.dumps(result) + "\n")
+    assert result["observed_seconds"] <= result["plain_seconds"] + 0.05
     assert result["bounded_seconds"] <= result["plain_seconds"] + 0.05

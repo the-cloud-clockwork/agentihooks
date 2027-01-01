@@ -604,6 +604,18 @@ def wait_resident_stats(processes: list[tuple[Any, Path]], watch: Any) -> set[in
     return limited
 
 
+def resident_stats_result(process: Any, output: Path, watch: Any, limited: set[int]) -> dict[str, Any]:
+    from scripts.ci_mutation.memory import MEMORY_EXIT
+
+    code = MEMORY_EXIT if process.pid in limited else process.exitcode
+    result: dict[str, Any] = json.loads(output.read_text()) if code == 0 else {"status": code}
+    if watch is not None:
+        assert process.pid is not None
+        if (peak := watch.peaks.pop(process.pid, 0)) > 0:
+            result["memory"] = {**result.get("memory", {}), "resident_tree_bytes": peak}
+    return result
+
+
 def run_stats_buckets(
     runner: Any,
     test_runner: Any,
@@ -611,11 +623,12 @@ def run_stats_buckets(
     work: Path,
     *,
     resident_limit: int | None = None,
+    observe_resident: bool = True,
 ) -> list[dict[str, Any]]:
-    from scripts.ci_mutation.memory import MEMORY_EXIT, RESIDENT_BYTES, ResidentWatch
+    from scripts.ci_mutation.memory import RESIDENT_BYTES, ResidentWatch
 
     allowance = RESIDENT_BYTES if resident_limit is None else resident_limit
-    watch = ResidentWatch(allowance) if allowance is not None else None
+    watch = ResidentWatch(allowance) if observe_resident or allowance is not None else None
     context = multiprocessing.get_context("fork")
     processes = []
     for index, tests in enumerate(shards):
@@ -631,8 +644,7 @@ def run_stats_buckets(
     results = []
     for process, output in processes:
         process.join()
-        code = MEMORY_EXIT if process.pid in limited else process.exitcode
-        results.append(json.loads(output.read_text()) if code == 0 else {"status": code})
+        results.append(resident_stats_result(process, output, watch, limited))
     if limited:
         print("memory limit in clean statistics", flush=True)
     if failed := [result["status"] for result in results if result["status"] != 0]:
@@ -827,12 +839,14 @@ class ForkedChildren(ModuleType):
         retry: Callable[[int, int], int | None] | None,
         memory_limit: int | None,
         resident_limit: int | None,
+        observe_resident: bool,
     ) -> None:
         from scripts.ci_mutation.memory import RESIDENT_BYTES, ResidentWatch, signal_process
 
         super().__init__(os.__name__)
         allowance = RESIDENT_BYTES if resident_limit is None else resident_limit
-        self.watch = ResidentWatch(allowance) if allowance is not None else None
+        self.watch = ResidentWatch(allowance) if observe_resident or allowance is not None else None
+        self.resident_peaks: dict[int, int] = self.watch.peaks if self.watch is not None else {}
         self.retry = retry
         self.memory_limit = memory_limit
         self.signal_process = signal_process
@@ -871,7 +885,11 @@ class ForkedChildren(ModuleType):
                     status = MEMORY_EXIT << 8
             if pid in self.retries:
                 self.pids.discard(pid)
-                return self.retries.pop(pid), status
+                original = self.retries.pop(pid)
+                self.resident_peaks[original] = max(
+                    self.resident_peaks.get(original, 0), self.resident_peaks.pop(pid, 0)
+                )
+                return original, status
             if pid in self.pids:
                 self.pids.discard(pid)
                 replacement = self.retry(pid, status) if self.retry is not None else None
@@ -893,8 +911,9 @@ def forked_children(
     *,
     memory_limit: int | None = None,
     resident_limit: int | None = None,
+    observe_resident: bool = True,
 ) -> ModuleType:
-    return ForkedChildren(retry, memory_limit, resident_limit)
+    return ForkedChildren(retry, memory_limit, resident_limit, observe_resident)
 
 
 def keep_node_ids() -> None:

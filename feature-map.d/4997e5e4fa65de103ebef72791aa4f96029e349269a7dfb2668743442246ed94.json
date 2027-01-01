@@ -9,6 +9,7 @@
     "tests/test_ci_mutation_resident.py::test_unlimited_clean_statistics_retain_the_sampled_tree_peak",
     "tests/test_ci_mutation_resident.py::test_tree_records_merge_with_process_peaks_without_losing_either",
     "tests/test_ci_mutation_resident.py::test_kept_records_retain_tree_peaks_and_accept_older_unmeasured_rows",
+    "tests/test_ci_mutation_resident.py::test_combined_verdict_retains_the_largest_memory_of_every_slice",
     "tests/test_ci_mutation_resident.py::test_a_greedy_resident_tree_ends_alone_and_retains_every_neighbor",
     "tests/test_ci_mutation_resident.py::test_the_resident_boundary_accepts_an_untouched_large_address_reservation",
     "tests/test_ci_mutation_resident.py::test_a_replacement_fork_receives_the_same_resident_boundary",
