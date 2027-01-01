@@ -542,12 +542,12 @@ def _start_index_rows(rows: Sequence[tuple[str, str]]) -> list[str]:
         stem, separator, number = doc_id.partition("#")
         numbered = separator and re.fullmatch(r"(?:preamble|\d+(?:\.\d+)*)", number)
         groups.setdefault(stem + "#" if numbered else doc_id, []).append((doc_id, description))
-    lines = []
+    lines: list[str] = []
     for group, members in groups.items():
         if group.endswith("#"):
             lines.append(f"- {group}")
             lines.extend(
-                f"  - {doc_id.partition('#')[2]} — {description or doc_id.partition('#')[2]}"
+                f"  - {doc_id.partition('#')[2]} — {_summary(description) or doc_id.partition('#')[2]}"
                 for doc_id, description in members
             )
         else:

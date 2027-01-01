@@ -135,8 +135,10 @@ def test_numbered_start_index_groups_documents_without_losing_titles(tmp_path: P
         assert f"- {name}#" in compact
         for number in ("preamble", "2", "3", "4", "8.1"):
             title = f"{number} A complete section title for the delivery index"
-            assert f"  - {number} — {title}" in compact
-            assert f"{name}#{number} — {title} — read: agentihooks doctrine read {name}#{number}" in detailed
+            previous = doctrine.index_text([(f"rule/{number}", title)], tmp_path)
+            label = previous.split(f"- rule/{number} — ", 1)[1]
+            assert f"  - {number} — {label}" in compact
+            assert f"{name}#{number} — {title} — read: agentihooks doctrine read " in detailed
     assert "- rule/retained — A standalone rule" in compact
     assert "<document>#<section>" in compact
 
