@@ -5,6 +5,7 @@
   "behaviour": "Mutant memory measurements survive real process execution. Clean resident and virtual peaks survive in the existing uploaded statistics part without a separate artifact. A parent watcher samples the mutant and observed descendants every two hundred milliseconds, ends a tree above 1024 MiB alone and preserves its neighbors and retry identity. The same resident setting governs clean buckets; enabling it invalidates unlimited cached clean statistics. A large untouched virtual reservation remains healthy. Child exit events avoid a sampling delay. Burst overshoot and undiscovered detached children are outside the sampled guarantee. Memory outcomes override other slices, fail grading even on untouched lines and remain ineligible for kept results, including wrapped MemoryError. Failure text names every limited mutant and its sampled tree peak.",
   "seam": "scripts.ci_mutation.memory.ResidentWatch and MemoryFailures, selection.forked_children and run_stats_buckets, report.collect_results and merge.combined_grade",
   "tests": [
+    "tests/test_ci_mutation_resident.py::test_a_process_that_ends_during_sampling_does_not_end_the_shard",
     "tests/test_ci_mutation_resident.py::test_the_production_allowance_is_shared_by_mutant_and_clean_forks",
     "tests/test_ci_mutation_report.py::test_memory_limit_text_names_the_mutant_and_its_tree_peak",
     "tests/test_ci_mutation_stats_cache.py::test_enabling_the_memory_policy_recollects_unlimited_clean_statistics",

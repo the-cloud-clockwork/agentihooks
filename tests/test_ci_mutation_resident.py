@@ -61,6 +61,36 @@ def test_the_production_allowance_is_shared_by_mutant_and_clean_forks(
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
+@pytest.mark.parametrize("stage", ["tasks", "children", "resident"])
+@pytest.mark.parametrize("ended", [FileNotFoundError, ProcessLookupError])
+def test_a_process_that_ends_during_sampling_does_not_end_the_shard(
+    monkeypatch: pytest.MonkeyPatch, stage: str, ended: type[OSError]
+) -> None:
+    from scripts.ci_mutation import memory
+
+    def tasks(path: Path) -> object:
+        if stage == "tasks":
+            raise ended("process ended")
+        return iter([path / "43"])
+
+    def read(path: Path, *args: object, **kwargs: object) -> str:
+        if stage == "children" or path.name == "statm":
+            raise ended("process ended")
+        return ""
+
+    monkeypatch.setattr(Path, "iterdir", tasks)
+    monkeypatch.setattr(Path, "read_text", read)
+    if stage == "resident":
+        watch = memory.ResidentWatch(None)
+        watch.members[42] = {42: 43}
+        watch.peaks[42] = 0
+        monkeypatch.setattr(memory, "process_exited", lambda descriptor: False)
+        assert watch.resident_bytes(42) == 0
+    else:
+        assert memory.process_children(42) == set()
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
 def test_an_unset_figure_still_records_the_sampled_tree_peak(tmp_path: Path) -> None:
     result = resident_program(
         tmp_path,
