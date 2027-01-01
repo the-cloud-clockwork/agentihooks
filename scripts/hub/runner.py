@@ -28,6 +28,7 @@ from scripts.hive import auth, buckets
 from scripts.hive.account_slots import REQUEST_TIMEOUT_MS
 from scripts.hub import exits, lease, master_grants, readers, registry, slots
 from scripts.hub.admission import Admission
+from scripts.hub.claims_first import CLAIMS
 from scripts.hub.free_hub import FreeHub
 from scripts.hub.registry import Reactor, Registry
 from scripts.hub.split_loops import SplitLoops
@@ -239,6 +240,9 @@ class HubRunner:
                 self._turns[name].release()
 
     def _hold(self, name: str) -> bool:
+        """The lease check of a loop, made before each of its steps; it waits for a claim this hub answers itself."""
+        if not self.stopped.is_set():
+            CLAIMS.give_way()
         with self._turns[name]:
             return self._acquire(name)
 
