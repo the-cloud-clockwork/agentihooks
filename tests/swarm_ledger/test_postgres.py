@@ -466,7 +466,8 @@ def test_the_repository_sets_its_schema_up_once_under_the_writer_lock(opened):
     statements = [sql for sql, _ in raw.log]
     assert statements[0] == "SELECT pg_advisory_xact_lock(1279607879)"
     assert statements[1] == "SET LOCAL statement_timeout = 0"
-    assert statements[2:] == [
+    assert statements[2] == "SET LOCAL max_parallel_maintenance_workers = 0"
+    assert statements[3:] == [
         *postgres.ddl(
             sqlite.SCHEMA
             + postgres.OUTBOX_SCHEMA

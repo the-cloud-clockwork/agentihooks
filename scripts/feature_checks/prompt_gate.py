@@ -25,7 +25,7 @@ def bounded_timing() -> bool:
             "rev": 2,
             "members": {
                 me: {"handled_rev": 1, "tools_since_progress": 7},
-                peer: {"role": "member", "claims": [], "progress": FORBIDDEN},
+                peer: {"role": "member", "claims": ["tasks/t1"], "progress": FORBIDDEN},
             },
             "events": events,
         },
@@ -54,7 +54,7 @@ def bounded_timing() -> bool:
             return (
                 found is not None
                 and found["_meta"]["members"][me]["tools_since_progress"] == 7
-                and found["_meta"]["members"][peer] == {"role": "member", "claims": []}
+                and found["_meta"]["members"][peer] == {"role": "member", "claims": ["tasks/t1"]}
                 and found["_meta"]["events"] == events[1:]
             )
     except (AssertionError, KeyError, TypeError, ValueError):

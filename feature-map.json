@@ -80,7 +80,7 @@
       "id": "ledger-hook-member-event-projection",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/bug-prompt-hook-slow",
-      "behaviour": "Prompt and tool ledger gates read current member progress, ownership roles and claims, policy and only newer operator events in one snapshot. Handled event payloads and unrelated member progress stay in the database; new typed orders and acknowledgements remain immediately visible with identical routing and stop decisions.",
+      "behaviour": "Prompt and tool ledger gates read current member progress, ownership roles and claims, policy and only newer operator events in one snapshot. Handled event payloads and unrelated member progress stay in the database; of the crew only the orchestrator, members with claims, mentioned names and claimants of targeted tasks are read, through indexes, and nobody but the caller when no order is unhandled; new typed orders and acknowledgements remain immediately visible with identical routing and stop decisions.",
       "seam": "ledger_hook.gate_state through storage.read_gate and the shared SQLite/Postgres snapshot reader; PromptBudget.report metadata only completion log",
       "tests": [
         "tests/swarm/test_prompt_gate_check.py::test_fresh_prompt_gate_check_is_registered_and_passes",
@@ -90,7 +90,14 @@
         "tests/swarm_ledger/test_gate_read.py::test_gate_projection_preserves_nested_legacy_claims",
         "tests/swarm_ledger/test_gate_read.py::test_gate_does_not_decode_handled_events_or_other_members_progress",
         "tests/swarm_ledger/test_gate_read.py::test_gate_projection_matches_routing_for_every_member",
-        "tests/swarm_ledger/test_gate_read.py::test_gate_projection_reads_new_orders_and_acknowledgements_without_a_cache"
+        "tests/swarm_ledger/test_gate_read.py::test_gate_projection_reads_new_orders_and_acknowledgements_without_a_cache",
+        "tests/swarm_ledger/test_gate_crew.py::test_every_owner_and_refusal_equals_the_answer_over_the_whole_crew",
+        "tests/swarm_ledger/test_gate_crew.py::test_twelve_thousand_departed_members_cost_the_gate_no_more_than_four_hundred",
+        "tests/swarm_ledger/test_gate_crew.py::test_a_member_with_nothing_unhandled_reads_no_other_member",
+        "tests/swarm_ledger/test_gate_crew.py::test_a_store_without_the_crew_index_still_reads_the_whole_crew",
+        "tests/swarm/test_gate_crew_check.py::test_the_check_is_registered_and_holds",
+        "tests/swarm/test_gate_crew_check.py::test_the_check_fails_when_the_gate_reads_the_whole_crew",
+        "tests/swarm/test_gate_crew_check.py::test_the_check_fails_when_the_gate_reads_nothing"
       ]
     },
     {
