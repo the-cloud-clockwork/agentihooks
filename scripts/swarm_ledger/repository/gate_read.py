@@ -22,7 +22,7 @@ AND (SELECT r.value FROM fields r
      WHERE r.slug=m.slug AND r.path=substr(m.path, 1, length(m.path)-1) || ',"role"]')='"orchestrator"'
 ORDER BY m.position LIMIT ?
 """
-FIRST_LEADS, ALL_LEADS = 50, 2**31
+LEADS_READ = (1, 50, 2**31)
 OWNERS = """
 SELECT m.key, r.kind, r.value, c.kind, c.value, v.position, v.kind, v.value
 FROM fields m
@@ -36,7 +36,7 @@ IN_CREW_ORDER = " ORDER BY m.position, v.position"
 def lead(connection: Any, slug: str) -> str | None:
     """The orchestrator of the whole crew, read from the first members on until the one it picks is known."""
     picked: str | None = None
-    for limit in (FIRST_LEADS, ALL_LEADS):
+    for limit in LEADS_READ:
         names = [json.loads(key) for (key,) in connection.execute(LEADS, (slug, limit))]
         picked = ledger_gate.orchestrator({name: {"role": "orchestrator"} for name in names})
         if picked is None or len(names) < limit or ports.swarm().naming.lane_of(picked) == "master":
