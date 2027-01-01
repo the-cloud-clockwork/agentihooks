@@ -19,7 +19,7 @@ from scripts.swarm_v2.herdr.hive_agents import identity
 
 
 def watching(monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, dict[str, Any]]:
-    proof = importlib.import_module("scripts.feature_checks.registered.hive_herdr_both_pods")
+    proof = importlib.import_module("scripts.feature_checks.hive_herdr_pod")
     hive = names.fresh(set())
     slug = naming.swarm_name("a1b2c3")
     agents = [
@@ -81,7 +81,7 @@ def watching(monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, dict[str, Any
 @pytest.mark.feature("hive-herdr-fresh-inventory")
 def test_fresh_check_requires_the_helper_and_both_worker_agent_inventories(monkeypatch: pytest.MonkeyPatch) -> None:
     proof, state = watching(monkeypatch)
-    assert proof.check()
+    assert proof.live()
     assert len(state["commands"]) == 3
     for command in state["commands"]:
         assert "StrictHostKeyChecking=yes" in command
@@ -116,7 +116,7 @@ def test_fresh_check_rejects_an_unavailable_or_incomplete_helper(monkeypatch: py
         )
     else:
         monkeypatch.setenv("HIVE_HERDR_PROOF_TARGET", f"ssh://worker@{state['hive']}-0:2222")
-    assert not proof.check()
+    assert not proof.live()
 
 
 @pytest.mark.feature("hive-herdr-fresh-inventory")
@@ -130,12 +130,12 @@ def test_fresh_check_reports_missing_live_proof_instead_of_passing(
     else:
         state["agents"].pop()
     with pytest.raises(CannotTell):
-        proof.check()
+        proof.live()
 
 
 @pytest.mark.feature("hive-herdr-fresh-inventory")
 def test_shipped_contract_passes_without_live_settings_or_external_tools(monkeypatch: pytest.MonkeyPatch) -> None:
-    proof = importlib.import_module("scripts.feature_checks.registered.hive_herdr_pod_contract")
+    proof = importlib.import_module("scripts.feature_checks.hive_herdr_pod")
     for key in ("HIVE", "TARGET", "IDENTITY_FILE", "KNOWN_HOSTS_FILE"):
         monkeypatch.delenv(f"HIVE_HERDR_PROOF_{key}", raising=False)
     monkeypatch.setattr(proof, "run", Mock(side_effect=AssertionError("external command")))
@@ -157,7 +157,7 @@ def test_shipped_contract_passes_without_live_settings_or_external_tools(monkeyp
 def test_shipped_contract_rejects_lost_pod_and_worker_guarantees(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, file: str, before: str, after: str
 ) -> None:
-    proof = importlib.import_module("scripts.feature_checks.registered.hive_herdr_pod_contract")
+    proof = importlib.import_module("scripts.feature_checks.hive_herdr_pod")
     chart = tmp_path / "chart"
     shutil.copytree(proof.CHART, chart)
     source = chart / file
@@ -170,7 +170,7 @@ def test_shipped_contract_rejects_lost_pod_and_worker_guarantees(
 
 @pytest.mark.feature("hive-herdr-fresh-inventory")
 def test_shipped_contract_rejects_a_failed_worker_dropping_its_viewer(monkeypatch: pytest.MonkeyPatch) -> None:
-    proof = importlib.import_module("scripts.feature_checks.registered.hive_herdr_pod_contract")
+    proof = importlib.import_module("scripts.feature_checks.hive_herdr_pod")
     collect = proof.hive_agents.collect
 
     def lose_held(*args: Any, **kwargs: Any) -> Any:
