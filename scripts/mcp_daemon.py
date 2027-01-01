@@ -977,6 +977,7 @@ def main(action: str, python: str, cwd: str) -> int:
 
     if action in ("start", "restart"):
         state = ensure_running(transport, python, cwd, restart=(action == "restart"))
+        state = await_start(state) if not state.running and state.starting else state
         if state.running:
             print(f"Daemon running ({state.backend}, {state.transport}, {state.detail}).")
             return 0
