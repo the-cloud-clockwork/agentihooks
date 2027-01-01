@@ -1,8 +1,8 @@
 from typing import Any, cast
 
 from scripts.targets._common import (
-    _install_module,
     drop_if_credentialed,
+    install_module,
     is_shipped,
     sanitize_env_and_headers,
 )
@@ -10,7 +10,7 @@ from scripts.targets.mcp_platform import declaration, for_host
 
 
 def merge(servers: dict[str, Any]) -> None:
-    installer = cast(Any, _install_module())
+    installer = cast(Any, install_module())
     path = installer._CLAUDE_JSON
     home = installer.CLAUDE_HOME
     existing: dict[str, Any] = installer.load_json(path) if path.exists() else {}
