@@ -423,6 +423,17 @@ async def test_two_callers_at_once_see_their_own_content_on_every_operation(home
 
 
 @pytest.mark.feature("mcp-disclosure-caller-isolation")
+def test_the_doctrine_tools_ask_who_calls_at_each_call_and_keep_no_earlier_answerer(
+    home: Path, other: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.mcp import _library, doctrine
+
+    for root in (home, other):
+        monkeypatch.setattr(_library, "caller_root", lambda root=root: root)
+        assert doctrine.answer("", lambda read: {"read": str(read)}).get("read") == str(root)
+
+
+@pytest.mark.feature("mcp-disclosure-caller-isolation")
 async def test_a_caller_that_names_no_home_sees_no_content(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     async with caller(_server(), None) as client:
