@@ -535,7 +535,6 @@ def test_the_outage_rules_proof_job_of_this_repository_closes_on_its_own_run(
 
 
 def verdict(text: str, **results: str) -> str:
-    """How the job landing of a proofs workflow ends on dev, where the type gate refuses, beside these results."""
     step = yaml.safe_load(text)["jobs"]["landing"]["steps"][0]
     passed = {name: "true" if name.endswith("ADMITTED") else "success" for name in step["env"]}
     values = {**passed, "TYPE": "failure", "ON_DEV": "true", **results}
@@ -548,8 +547,6 @@ def verdict(text: str, **results: str) -> str:
 def test_a_task_that_changed_the_landing_proof_closes_on_its_dev_run(
     github: GitHub, dev: dict[str, str], half: str
 ) -> None:
-    """Task t-landing-proof-second-job, run 53153492988: the verdict and one test half changed, and the half runs on
-    dev."""
     before = dev[WORKFLOW]
     for key in ("landing", "landing-session-tests"):
         before = before.replace(f"\n  {key}:\n", f"\n  {key}:\n    name: {key}\n")
