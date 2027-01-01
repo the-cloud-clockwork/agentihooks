@@ -835,7 +835,6 @@ def test_codex_render_links_the_bundle_codex_skills(world):
     from scripts.profiles import render
 
     skill = _write(world["bundle"] / ".codex" / "skills" / "bundle-codex" / "SKILL.md", "---\nname: b\n---\n")
-
     assert copied(_codex_skills(render.render_codex("rb-role"))["bundle-codex"], skill.parent)
 
 
@@ -1172,12 +1171,9 @@ def test_codex_render_links_into_the_claude_profile(world):
     assert out == (render.rendered_root() / "rb-role" / "codex").resolve()
     assert os.readlink(out / "AGENTS.md") == str(claude / "CLAUDE.md")
     assert render.binding.inspect(out, "rb-role", "codex")["profile"] == "rb-role"
-    assert (
-        {"bundle-skill", "role-skill"}
-        <= (held := _codex_skills(out)).keys()
-        == {p.name for p in (claude / "skills").iterdir()}
-    )
-    assert all(copied(folder, claude / "skills" / name) for name, folder in held.items())
+    held, source = _codex_skills(out), claude / "skills"
+    assert held.keys() == {p.name for p in source.iterdir()} >= {"bundle-skill", "role-skill"}
+    assert all(copied(folder, source / name) for name, folder in held.items())
     assert sorted(p.name for p in out.iterdir() if not p.is_symlink()) == sorted(
         [".profile-binding.json", render.STAMP, "agents", "config.toml", "skills"]
     )
