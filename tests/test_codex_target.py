@@ -1108,15 +1108,15 @@ class TestMcp:
         entry = tomllib.loads((codex_home() / "config.toml").read_text())["mcp_servers"]["loc"]
         assert entry == {"command": "/py", "env": {"MODE": "prod"}}
 
-    def test_env_reference_resolved_by_bash_wrapper(self, adapter):
+    def test_env_reference_resolved_by_bash_wrapper(self, adapter: CodexAdapter) -> None:
         import tomllib
 
         adapter.register_mcp(
-            {"pw": {"command": "cmd.exe", "args": ["/c", "npx"], "env": {"TOKEN": "${SRC_TOKEN}", "WSLENV": "TOKEN"}}}
+            {"pw": {"command": "npx", "args": ["server"], "env": {"TOKEN": "${SRC_TOKEN}", "WSLENV": "TOKEN"}}}
         )
         entry = tomllib.loads((codex_home() / "config.toml").read_text())["mcp_servers"]["pw"]
         assert entry["command"] == "bash"
-        assert entry["args"] == ["-c", 'TOKEN="${SRC_TOKEN}" exec "$0" "$@"', "cmd.exe", "/c", "npx"]
+        assert entry["args"] == ["-c", 'TOKEN="${SRC_TOKEN}" exec "$0" "$@"', "npx", "server"]
         assert entry["env_vars"] == ["SRC_TOKEN"]
         assert entry["env"] == {"WSLENV": "TOKEN"}
 

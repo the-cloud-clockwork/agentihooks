@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 
 from scripts.targets._common import (
     _install_module,
@@ -10,13 +10,16 @@ from scripts.targets.mcp_platform import declaration, for_host
 
 
 def merge(servers: dict[str, Any]) -> None:
-    installer = _install_module()
+    installer = cast(Any, _install_module())
     path = installer._CLAUDE_JSON
     home = installer.CLAUDE_HOME
-    existing = installer.load_json(path) if path.exists() else {}
-    current = existing.get("mcpServers", {})
-    ours = set(installer._load_state().get("managed_mcp_servers", []))
-    added, updated, skipped, claimed = [], [], [], []
+    existing: dict[str, Any] = installer.load_json(path) if path.exists() else {}
+    current: dict[str, Any] = existing.get("mcpServers", {})
+    ours: set[str] = set(installer._load_state().get("managed_mcp_servers", []))
+    added: list[str] = []
+    updated: list[str] = []
+    skipped: list[str] = []
+    claimed: list[str] = []
     for name, source in servers.items():
         previous = current.get(name)
         owned = name in ours or is_shipped(name, previous, declaration(source), home)
