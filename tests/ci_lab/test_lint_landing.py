@@ -194,3 +194,67 @@ def test_the_historical_dead_code_rule_refuses_the_pair_but_the_split_ends_green
     write(reduced, "hooks/config.py", constants + module_hook + "another_unused = True\n")
     git(reduced, "add", ".")
     assert old.main(["--base", str(base), "--head", str(reduced)]) == 1
+
+
+@pytest.mark.feature("lab-lint-rule-landing")
+def test_data_only_and_another_workflow_job_leave_the_landing_unasked(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    write(root, "tests/DEAD_CODE_ALLOWLIST.json", "{}")
+    write(root, ".github/workflows/test.yml", WORKFLOW + "  docs:\n    steps:\n      - run: echo updated\n")
+    commit(root, "Data and unrelated workflow change")
+    assert lint_landing.changed(root, base) == ()
+    with patch("scripts.swarm.publish.lab_grades", side_effect=AssertionError("unrelated landing asked the lab")):
+        lint_landing.check(root, "fixture")
+
+
+@pytest.mark.feature("lab-lint-rule-landing")
+def test_a_green_lint_permits_a_changed_rule_despite_another_failed_check(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
+    head = commit(root, "Compatible checker")
+    with (
+        patch("scripts.ci_lab.lint_landing.promoted", return_value=base),
+        patch.dict("os.environ", {"CI_LAB_URL": "http://lab:8800"}),
+        patch("scripts.swarm.publish.lab_grades", return_value=[grade(head, base)]),
+        patch("scripts.ci_lab.lint_landing.request", side_effect=AssertionError("existing grade requested again")),
+    ):
+        lint_landing.check(root, "fixture")
+
+
+@pytest.mark.feature("lab-lint-rule-landing")
+def test_missing_evidence_requests_the_exact_promoted_base_without_a_relay(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
+    head = commit(root, "Checker needing a grade")
+    with (
+        patch("scripts.ci_lab.lint_landing.promoted", return_value=base),
+        patch.dict("os.environ", {"CI_LAB_URL": "http://lab:8800"}),
+        patch("scripts.swarm.publish.lab_grades", return_value=[]),
+        patch("scripts.ci_lab.lint_landing.request") as requested,
+        pytest.raises(SwarmError, match="pending"),
+    ):
+        lint_landing.check(root, "fixture")
+    requested.assert_called_once_with(root, head, base)
+
+
+@pytest.mark.feature("lab-lint-rule-landing")
+def test_grade_request_has_a_unique_ref_and_no_branch_push_option(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    head = git(root, "rev-parse", "HEAD")
+    with (
+        patch("scripts.ci_lab.remote.checkout.carry", return_value=True),
+        patch("scripts.swarm.git_https.run", return_value=subprocess.CompletedProcess([], 0, "", "")) as pushed,
+    ):
+        lint_landing.request(root, head, base)
+    args = pushed.call_args.args[0]
+    assert f"base={base}" in args
+    assert f"{head}:refs/grade/lint-landing/{base}/{head}" in args
+    assert all(not str(arg).startswith("branch=") for arg in args)
+
+
+@pytest.mark.feature("lab-lint-rule-landing")
+def test_nonlint_tool_metadata_and_project_version_are_not_rule_changes(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    write(root, "pyproject.toml", '[project]\nversion = "1.2.3"\n[tool.pytest.ini_options]\naddopts = "-q"\n')
+    commit(root, "Unrelated project metadata")
+    assert lint_landing.changed(root, base) == ()

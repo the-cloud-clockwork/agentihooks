@@ -14,6 +14,11 @@
     "tests/ci_lab/test_lint_landing.py::test_a_rebased_head_cannot_reuse_the_previous_heads_green",
     "tests/ci_lab/test_lint_landing.py::test_rule_configuration_and_workflow_changes_are_detected",
     "tests/ci_lab/test_lint_landing.py::test_the_historical_dead_code_rule_refuses_the_pair_but_the_split_ends_green",
-    "tests/swarm/test_landing.py::test_changed_lint_is_checked_after_rebase_before_any_landing_push"
+    "tests/swarm/test_landing.py::test_changed_lint_is_checked_after_rebase_before_any_landing_push",
+    "tests/ci_lab/test_lint_landing.py::test_data_only_and_another_workflow_job_leave_the_landing_unasked",
+    "tests/ci_lab/test_lint_landing.py::test_a_green_lint_permits_a_changed_rule_despite_another_failed_check",
+    "tests/ci_lab/test_lint_landing.py::test_missing_evidence_requests_the_exact_promoted_base_without_a_relay",
+    "tests/ci_lab/test_lint_landing.py::test_grade_request_has_a_unique_ref_and_no_branch_push_option",
+    "tests/ci_lab/test_lint_landing.py::test_nonlint_tool_metadata_and_project_version_are_not_rule_changes"
   ]
 }
