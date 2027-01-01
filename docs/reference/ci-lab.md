@@ -6866,6 +6866,7 @@ Every failure raises `CannotRun` from `venv_for` and writes no marker:
 
 | Message | Raised when | Left behind | Next call with the digest |
 |---|---|---|---|
+| `the brain lock of <tree> is not held by this worker image` | The tree's brain lock does not match the image cache marker | No build commands, environment or cache copy | Refuses until the worker image carries that lock |
 | `uv is not installed, so a venv cannot be built` | `shutil.which` finds no `uv` on the caller's `PATH`, before any sandbox run | No run folder, log or venv; `venv_for` has already created `root` and `root/<digest>.lock` | Raises the same until `uv` is on that `PATH`; a `PATH` in `Build.whitelist` does not help |
 | `uv venv for <tree> ended with code <n>; its log is <log>` | `uv venv` exits non zero | That command's run folder and `log.txt` under `root/builds` | Builds again from `uv venv --clear` |
 | `uv pip install for <tree> ended with code <n>; its log is <log>` | `uv pip install` exits non zero: a package cannot be resolved, fetched or built, or a build hook fails | Only that command's run folder and log, since the `uv venv` folder was removed when it passed, and an unmarked venv | Builds again; `--clear` replaces the unmarked venv |
