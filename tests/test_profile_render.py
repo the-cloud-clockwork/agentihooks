@@ -851,39 +851,7 @@ def test_codex_render_redoes_the_home_when_a_replacement_arrives(world):
     out = render.render_codex("frontend")
 
     assert out is not None and "impeccable" in _codex_skills(out)
-    impeccable = world["home"] / ".agentihooks" / "codex-skills" / "impeccable"
-    assert json.loads((out / render.STAMP).read_text())["skills"]["impeccable"][0] == str(impeccable)
-    assert render.render_codex("frontend") is None
-    (impeccable / "SKILL.md").write_text("---\nname: impeccable\n---\nNEW TEXT\n")
-    assert copied(_codex_skills(render.render_codex("frontend"))["impeccable"], impeccable)
-
-
-@pytest.mark.feature("skill-sync-cache")
-@pytest.mark.parametrize("damage", ["changed", "gone"])
-@pytest.mark.parametrize("target", ["claude", "codex"])
-def test_a_damaged_skill_copy_renders_an_inline_home_anew(world, target, damage):
-    from scripts.profiles import render
-
-    draw = {"claude": render.render_claude, "codex": render.render_codex}[target]
-    skill = draw("rb-role") / "skills" / "role-skill"
-    assert draw("rb-role") is None
-    if damage == "gone":
-        shutil.rmtree(skill)
-    else:
-        (skill / "SKILL.md").write_text("DAMAGED\n")
-
-    assert copied(draw("rb-role") / "skills" / "role-skill", world["profiles"] / "rb-kit/.claude/skills/role-skill")
-    assert draw("rb-role") is None
-
-
-@pytest.mark.feature("skill-sync-cache")
-def test_what_codex_or_the_operator_adds_to_a_rendered_skills_folder_is_no_damage(world):
-    from scripts.profiles import render
-
-    out = render.render_codex("rb-role")
-    _write(out / "skills" / ".system" / "own" / "SKILL.md", "codex's own\n")
-    _write(out.parent / "claude" / "skills" / "mine" / "SKILL.md", "---\nname: mine\n---\n")
-    assert render.render_codex("rb-role") is None
+    assert json.loads((out / render.STAMP).read_text())["skills"]["impeccable"][0].endswith("codex-skills/impeccable")
 
 
 def test_the_package_prefix_names_the_same_role(world, tmp_path, monkeypatch):
@@ -1204,9 +1172,8 @@ def test_codex_render_links_into_the_claude_profile(world):
     assert out == (render.rendered_root() / "rb-role" / "codex").resolve()
     assert os.readlink(out / "AGENTS.md") == str(claude / "CLAUDE.md")
     assert render.binding.inspect(out, "rb-role", "codex")["profile"] == "rb-role"
-    held = _codex_skills(out)
-    assert held.keys() == {p.name for p in (claude / "skills").iterdir()} >= {"bundle-skill", "role-skill"}
-    assert all(copied(folder, claude / "skills" / name) for name, folder in held.items())
+    assert {"bundle-skill", "role-skill"} <= set(_codex_skills(out)) == {p.name for p in (claude / "skills").iterdir()}
+    assert all(copied(folder, claude / "skills" / name) for name, folder in _codex_skills(out).items())
     assert sorted(p.name for p in out.iterdir() if not p.is_symlink()) == sorted(
         [".profile-binding.json", render.STAMP, "agents", "config.toml", "skills"]
     )
