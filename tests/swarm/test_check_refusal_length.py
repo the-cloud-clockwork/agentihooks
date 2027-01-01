@@ -22,6 +22,7 @@ TASK = {"id": "t-check-refusal-names-command", "title": "The refusal names the c
 @pytest.fixture
 def many(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fresh_proof, "CHECKS", dict.fromkeys([*MANY, *CLOSE], lambda: True))
+    monkeypatch.setattr(fresh_proof, "_read", lambda path: {"type": "file"})
 
 
 def refused(**fields: Any) -> str:

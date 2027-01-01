@@ -15,11 +15,16 @@ _fixture = env, landed
 NEW = "only-in-landed-commit"
 
 
-def registrations(monkeypatch: pytest.MonkeyPatch, name: str, status: str = "added") -> list[str]:
+def registrations(monkeypatch: pytest.MonkeyPatch, name: str, status: str = "added", on_dev: bool = False) -> list[str]:
     asked: list[str] = []
+    monkeypatch.setattr(fresh_proof, "ON_DEV", {}, raising=False)
 
     def read(path: str) -> Any:
         asked.append(path)
+        if "/contents/" in path:
+            if on_dev:
+                return {"type": "file"}
+            raise SwarmError("gh: Not Found (HTTP 404)")
         if "/commits?" in path:
             return []
         if "/commits/" in path:
