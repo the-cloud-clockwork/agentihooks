@@ -7,27 +7,31 @@ from pathlib import Path
 from hooks import config
 
 
-def marker_path() -> Path:
-    return config.AGENTIHOOKS_HOME / "classifier" / "api-down"
+API_DOWN = "api-down"
+START_LATE = "start-late"
 
 
-def is_down(ttl_s: float) -> bool:
+def marker_path(name: str = API_DOWN) -> Path:
+    return config.AGENTIHOOKS_HOME / "classifier" / name
+
+
+def is_down(ttl_s: float, name: str = API_DOWN) -> bool:
     try:
-        marked = marker_path().stat().st_mtime
+        marked = marker_path(name).stat().st_mtime
     except FileNotFoundError:
         return False
     return time.time() - marked < ttl_s
 
 
-def mark_down(failures: list | None = None) -> None:
-    path = marker_path()
+def mark_down(failures: list | None = None, name: str = API_DOWN) -> None:
+    path = marker_path(name)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(failures or []))
 
 
-def failures() -> list:
+def failures(name: str = API_DOWN) -> list:
     try:
-        return json.loads(marker_path().read_text())
+        return json.loads(marker_path(name).read_text())
     except (OSError, ValueError):
         return []
 

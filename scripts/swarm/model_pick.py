@@ -2,6 +2,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from hooks.classifier import ClassifierUnavailable, decide, definitions, runner
+from hooks.classifier.settings import GATEWAY_ALONE
 from scripts.swarm import default_models
 from scripts.swarm.effort_range import DEFAULT as DEFAULT_RANGE
 from scripts.swarm.effort_range import EFFORTS, clamp
@@ -132,6 +133,7 @@ def pick(
             harness,
             decider=decide,
             environ=environ,
+            asking={**GATEWAY_ALONE, "rule": f"band floor {chosen.model} at {chosen.effort}"},
         )
     except (ClassifierUnavailable, definitions.DefinitionError):
         return chosen
