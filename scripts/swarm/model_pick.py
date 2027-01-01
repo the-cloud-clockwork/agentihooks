@@ -1,4 +1,5 @@
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
 from hooks.classifier import ClassifierUnavailable, decide, definitions, runner
@@ -131,9 +132,8 @@ def pick(
             },
             {"difficulty": difficulty, "rank": rank, **{key: described(o) for key, o in zip(KEYS, options)}},
             harness,
-            decider=decide,
+            decider=partial(decide, **GATEWAY_ALONE, rule=f"band floor {chosen.model} at {chosen.effort}"),
             environ=environ,
-            asking={**GATEWAY_ALONE, "rule": f"band floor {chosen.model} at {chosen.effort}"},
         )
     except (ClassifierUnavailable, definitions.DefinitionError):
         return chosen

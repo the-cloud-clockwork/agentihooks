@@ -9,7 +9,7 @@ from typing import Protocol
 
 from hooks.classifier import decision_log, down_cache
 from hooks.classifier.api import DecisionsApiBackend
-from hooks.classifier.errors import BackendFailure, ClassifierRequestError, ClassifierUnavailable
+from hooks.classifier.errors import BackendFailure, ClassifierError, ClassifierRequestError, ClassifierUnavailable
 from hooks.classifier.fallbacks import cli_backends
 from hooks.classifier.questions import validate
 from hooks.classifier.result import DecisionRequest, DecisionResult
@@ -57,12 +57,12 @@ def _decide_by(backend: Backend, request: DecisionRequest, deadline: float) -> D
     left = deadline - time.monotonic()
     if left <= 0:
         raise BackendFailure(f"{backend.name}: not asked, the limit was used up")
-    outcomes: SimpleQueue[DecisionResult | Exception] = SimpleQueue()
+    outcomes: SimpleQueue[DecisionResult | ClassifierError] = SimpleQueue()
 
     def ask() -> None:
         try:
             outcomes.put(backend.decide(request))
-        except Exception as failure:
+        except ClassifierError as failure:
             outcomes.put(failure)
 
     Thread(target=ask, daemon=True).start()
@@ -70,7 +70,7 @@ def _decide_by(backend: Backend, request: DecisionRequest, deadline: float) -> D
         outcome = outcomes.get(timeout=left)
     except Empty:
         raise BackendFailure(f"{backend.name}: timeout") from None
-    if isinstance(outcome, Exception):
+    if isinstance(outcome, ClassifierError):
         raise outcome
     return outcome
 

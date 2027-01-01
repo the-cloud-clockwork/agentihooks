@@ -6,7 +6,6 @@ from pathlib import Path
 
 from hooks import config
 
-
 API_DOWN = "api-down"
 START_LATE = "start-late"
 

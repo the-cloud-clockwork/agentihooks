@@ -2,6 +2,7 @@
 
 from collections.abc import Collection
 from dataclasses import asdict, dataclass, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from hooks.classifier import ClassifierUnavailable, decide, definitions, runner
@@ -109,9 +110,10 @@ def needs_ci_push(task: dict) -> bool:
 
 def classify(slug: str, task: dict, environ: dict) -> ProfileDecision:
     params = {"id": task.get("id"), "title": task.get("title", "")}
-    asking = {**GATEWAY_ALONE, "rule": f"{CLASSIFIED_LANE} lane default profile {DEFAULT_PROFILES[CLASSIFIED_LANE]}"}
+    rule = f"{CLASSIFIED_LANE} lane default profile {DEFAULT_PROFILES[CLASSIFIED_LANE]}"
+    decider = partial(decide, **GATEWAY_ALONE, rule=rule)
     try:
-        output = runner.run(PURPOSE, state(slug, task), params, decider=decide, environ=environ, asking=asking)
+        output = runner.run(PURPOSE, state(slug, task), params, decider=decider, environ=environ)
     except ClassifierUnavailable as exc:
         return ProfileDecision(
             DEFAULT_PROFILES[CLASSIFIED_LANE],
