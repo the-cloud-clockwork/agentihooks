@@ -76,3 +76,11 @@ def test_the_required_check_names_the_gates_that_stand_beside_it() -> None:
     required = grade(Priority.PULL_REQUEST, {}, Flags(mutation="true"))
     assert github_gate.beside(required) == frozenset()
     assert github_gate.beside_line(required) == ""
+
+
+@pytest.mark.feature("lab-required-mutation-beside")
+def test_the_gate_the_lab_posts_on_a_promotion_head_says_that_mutation_is_not_graded_there() -> None:
+    release = grade(Priority.PULL_REQUEST, {}, Flags(mutation="true"))
+    assert github_gate.beside_line(release) == ""
+    release.posts_gate = True
+    assert github_gate.beside_line(release) == "\nMutation is not graded here, only in a run of its own."
