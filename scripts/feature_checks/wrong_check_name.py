@@ -20,7 +20,7 @@ def holds() -> bool:
 
     with (
         patch.object(fresh_proof, "served", return_value=frozenset()),
-        patch.object(fresh_proof, "ON_DEV", {}),
+        patch.dict(fresh_proof.ON_DEV, clear=True),
         patch.object(fresh_proof, "_read", side_effect=read),
     ):
         newer, wrong = (short_check_refusal.refusal(name) for name in (NEWER, WRONG))

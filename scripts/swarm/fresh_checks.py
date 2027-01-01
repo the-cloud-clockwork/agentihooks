@@ -2597,7 +2597,9 @@ def fix_check_asks_service() -> bool:
     answer.__enter__.return_value.read.return_value = json.dumps({"data": ["probe-served"]})
     kept = Mock(hget=Mock(return_value=None))
     hosted = patch.dict(os.environ, {hosted_probe.HOSTED_ENV: "https://probe.invalid"})
-    with hosted, patch.object(ledger_link, "urlopen", return_value=answer), patch.dict(fresh_proof.SERVED, clear=True):
+    service = patch.object(ledger_link, "urlopen", return_value=answer)
+    github = patch.object(fresh_proof, "_read", return_value={"type": "file"})
+    with hosted, service, github, patch.dict(fresh_proof.SERVED, clear=True):
         waits, refused = (
             fresh_proof.require(kept, "probe", {"id": "t1", "change": "fix", fresh_proof.FIELD: name})
             for name in ("probe-served", "probe-unknown")
