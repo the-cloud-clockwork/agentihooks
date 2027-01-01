@@ -4,6 +4,8 @@ import subprocess
 from pathlib import Path
 from typing import Any, cast
 
+from scripts.ci_prepush import hive_pins
+
 REPO = "the-cloud-clockwork/agentihooks-bundle"
 CORE = "the-cloud-clockwork/antoncore"
 MARKER = "HIVE_PROFILE_RECEIPT "
@@ -13,9 +15,11 @@ def needed(remote: str, landing: bool) -> bool:
     return landing and remote.lower().rstrip("/").removesuffix(".git").endswith("/agentihooks-bundle")
 
 
-def matches(receipt: dict[str, Any], tree: str, core: str) -> bool:
+def matches(receipt: dict[str, Any], tree: str, inputs: dict[str, Any]) -> bool:
     hives = receipt.get("hives")
-    if receipt.get("tree") != tree or receipt.get("antoncore") != core or not isinstance(hives, dict) or not hives:
+    if receipt.get("tree") != tree or not inputs or receipt.get("inputs") != inputs or not isinstance(hives, dict):
+        return False
+    if set(hives) != set(inputs):
         return False
     return all(
         isinstance(images, list)
@@ -33,6 +37,7 @@ def verify(root: Path) -> bool:
     tree = command(root, "git", "rev-parse", "HEAD^{tree}")
     branch = command(root, "git", "branch", "--show-current")
     core = command(root, "gh", "api", f"repos/{CORE}/commits/main", "--jq", ".sha")
+    inputs = hive_pins.current(root, core)
     runs = json.loads(
         command(
             root,
@@ -66,7 +71,7 @@ def verify(root: Path) -> bool:
                     receipt = json.loads(line.split(MARKER, 1)[1])
                 except json.JSONDecodeError:
                     continue
-                if isinstance(receipt, dict) and matches(cast(dict[str, Any], receipt), tree, core):
+                if isinstance(receipt, dict) and matches(cast(dict[str, Any], receipt), tree, inputs):
                     names = cast(dict[str, object], receipt["hives"])
                     print(f"Pinned hive profiles passed: {', '.join(sorted(names))}")
                     return True
