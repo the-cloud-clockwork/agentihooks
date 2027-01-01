@@ -52,8 +52,10 @@ def test_a_healthy_swarm_that_answers_late_comes_with_the_next_round(
         for swarm in ("rig", "other"):
             hub.for_swarm(swarm)
             assert old.events.publish(subject(swarm, "execution", "started"), event(swarm))
-        first = read_swarms(hub)
-        read.set()
+        try:
+            first = read_swarms(hub)
+        finally:
+            read.set()
         assert (first, read_swarms(hub)) == ({"other"}, {"rig"})
 
 
@@ -83,7 +85,6 @@ def test_one_unreadable_swarm_leaves_healthy_events_within_the_round(
         return found
 
     with closing(started(signer)) as hub:
-        hub.for_swarm("other")
         found = round_within(hub, 1)
         for _ in range(10):
             if found:
@@ -139,6 +140,7 @@ def test_a_listing_slower_than_an_opening_ends_no_round(
         return ["rig", "other"]
 
     built_by(monkeypatch, hang)
+    monkeypatch.setattr(nats, "SWARM_RETRY_S", 60)
     healthy = {"other"} if silent else {"rig", "other"}
     with closing(started(signer)) as hub:
         for swarm in healthy:
@@ -186,6 +188,7 @@ def test_a_choice_of_swarms_slower_than_an_opening_ends_no_round(
 
     old.for_swarm("ended")
     built = built_by(monkeypatch, hang)
+    monkeypatch.setattr(nats, "SWARM_RETRY_S", 60)
     healthy = {"other"} if silent else {"rig", "other"}
     with closing(started(signer)) as hub:
 
