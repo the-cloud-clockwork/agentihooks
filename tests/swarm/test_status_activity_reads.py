@@ -1,9 +1,14 @@
+from unittest.mock import patch
+
+import pytest
+
 from scripts.swarm import status
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_v2 import accounts
 
 
-def test_status_batches_account_discovery_without_losing_findings():
+@pytest.mark.feature("red-dev-status-read-count")
+def test_status_batches_account_discovery_without_losing_findings() -> None:
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
@@ -22,7 +27,8 @@ def test_status_batches_account_discovery_without_losing_findings():
 
     alone = []
     redis.server.on_alone = lambda *command: alone.append(command)
-    report = status.status_report(store, "sw", {"tasks": []})
+    with patch.object(status.swarm_priority, "placement_status", wraps=status.swarm_priority.placement_status) as placement:
+        report = status.status_report(store, "sw", {"tasks": []})
     redis.server.on_alone = None
 
     assert report["account_reconciliation"]["findings"] == [
@@ -38,4 +44,7 @@ def test_status_batches_account_discovery_without_losing_findings():
         for account, holder in holders.items()
     ]
     assert redis.hget(accounts.account_key("foreign"), foreign.holder) == accounts.encode(foreign)
+    print(f"Status standalone reads: {len(alone)}; placement reads: {placement.call_count}")
     assert 0 < len(alone) < 100
+    assert placement.call_count == 1
+    assert report["ordered_placement"] == {"state": "absent", "tasks": []}

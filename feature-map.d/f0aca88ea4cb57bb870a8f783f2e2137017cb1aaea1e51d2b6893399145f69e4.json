@@ -1,0 +1,10 @@
+{
+  "id": "red-dev-status-read-count",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-red-dev-status-read-count",
+  "behaviour": "Swarm status shares one saved placement answer between findings and the report while keeping standalone store reads below one hundred.",
+  "seam": "status_report placement findings and ordered placement output",
+  "tests": [
+    "tests/swarm/test_status_activity_reads.py::test_status_batches_account_discovery_without_losing_findings"
+  ]
+}
