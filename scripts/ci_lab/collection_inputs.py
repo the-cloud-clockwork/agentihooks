@@ -1,8 +1,10 @@
 import ast
 import hashlib
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import PurePosixPath
+
+from scripts.ci_lab.units import Unit
 
 
 class NamedInputs:
@@ -40,3 +42,12 @@ class NamedInputs:
                             self.cache[name] = hashlib.sha256(json.dumps(members, sort_keys=True).encode()).hexdigest()
                         found[name + "/"] = self.cache[name]
         return found
+
+
+def cached_cases(units: Sequence[Unit], verdicts: Callable[[str, str], object | None]) -> set[str]:
+    return {
+        test
+        for unit in units
+        if verdicts(unit.kind, unit.key) is not None
+        for test in (json.loads(unit.manifest).get("tests") if unit.manifest else None) or unit.members
+    }
