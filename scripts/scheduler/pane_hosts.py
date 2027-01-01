@@ -109,7 +109,8 @@ class Hosts:
             "--session",
             entry.get("session") or "default",
         ]
-        return run([*ssh(entry["target"]), shlex.join(argv)], self.environ, incoming)
+        searched = 'PATH="$PATH:$HOME/.local/bin"'
+        return run([*ssh(entry["target"]), f"{searched} {shlex.join(argv)}"], self.environ, incoming)
 
     def observe(self, machine_id: str) -> list[dict[str, Any]]:
         if machine_id == "local":
