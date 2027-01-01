@@ -262,6 +262,8 @@ def test_nonlint_tool_metadata_and_project_version_are_not_rule_changes(reposito
 
 @pytest.mark.feature("lab-lint-rule-landing")
 def test_registered_fresh_check_observes_the_landing_refusal_and_unasked_source() -> None:
+    from scripts.feature_checks import lint_rule_landing as probe
     from scripts.feature_checks.registered.lab_lint_rule_landing import check
 
+    assert check is probe.refuses
     assert check()
