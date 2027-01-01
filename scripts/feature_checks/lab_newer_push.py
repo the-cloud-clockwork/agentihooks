@@ -40,7 +40,8 @@ def _held_again(outcome: str) -> bool:
     grade = {"run": "grade", "class": "promotion", "lane": "dev", "conclusion": "success", "superseded": False}
     state = SimpleNamespace(repo=repo, units={"mutant": Slot("mutant", "1", [], outcome=outcome)})
     client = proof._lab_client(proof._LabRecords())
-    engine = cast(Any, SimpleNamespace(client=client, grades_of=lambda _: [grade], grade=lambda _: state))
+    grades, read = {head: [grade]}, {"grade": state}
+    engine = cast(Any, SimpleNamespace(client=client, grades_of=grades.get, grade=read.get))
     push = GradeRequest(repo, head, "", Priority.PROMOTION, "app", False)
     named_heads.hold(engine, push, "dev", 1)
     gate = GradeRequest(repo, head, "", Priority.PULL_REQUEST, "app", False, gate=True)
