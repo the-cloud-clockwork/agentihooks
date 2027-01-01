@@ -282,6 +282,7 @@ def test_workspace_scopes_mutmut_and_preserves_the_pytest_config(tmp_path: Path)
         "docker/swarm-node",
         ".agentihooks/conditions",
         "deploy/helm/agentihooks-swarm/ci",
+        "deploy/helm/agentihooks-swarm/templates",
         "deploy/worker",
     ):
         (root / name).mkdir(parents=True)
@@ -313,6 +314,7 @@ def test_workspace_scopes_mutmut_and_preserves_the_pytest_config(tmp_path: Path)
         "docker/swarm-node/",
         ".agentihooks/conditions/",
         "deploy/helm/agentihooks-swarm/ci/",
+        "deploy/helm/agentihooks-swarm/templates/",
         "deploy/worker/",
         ".test_durations",
         "Swarm-v2.md",
@@ -348,6 +350,7 @@ def test_workspace_scopes_mutmut_and_preserves_the_pytest_config(tmp_path: Path)
         "docker/swarm-node",
         ".agentihooks/conditions",
         "deploy/helm/agentihooks-swarm/ci",
+        "deploy/helm/agentihooks-swarm/templates",
         "deploy/worker",
     ):
         assert (work / name / "asset.txt").read_text() == name
