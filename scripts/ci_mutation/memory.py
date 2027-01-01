@@ -8,7 +8,7 @@ from typing import Any, cast
 MEMORY_EXIT = 38
 
 
-RESIDENT_BYTES: int | None = None
+RESIDENT_BYTES: int | None = 1024 * 1024**2
 RESIDENT_INTERVAL = 0.2
 
 
@@ -52,12 +52,12 @@ def process_children(pid: int) -> set[int]:
     children: set[int] = set()
     try:
         tasks = list((Path("/proc") / str(pid) / "task").iterdir())
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return children
     for task in tasks:
         try:
             children.update(int(child) for child in (task / "children").read_text().split())
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             continue
     return children
 
@@ -103,7 +103,7 @@ class ResidentWatch:
                 pending.append(child)
             try:
                 pages = (Path("/proc") / str(pid) / "statm").read_text().split()
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 continue
             total += int(pages[1]) * self.page_size
         for pid, descriptor in list(members.items()):

@@ -31,6 +31,7 @@
   "scripts/doctrine/canary.py:_serena:subprocess.Popen:1": "serena-server",
   "scripts/drills/scheduled_backup.py:fire:subprocess.Popen:1": "bounded-child",
   "scripts/feature_checks/forked_process_bus.py:own_connection:os.fork:1": "proof-server",
+  "scripts/feature_checks/mutant_tree_limit.py:_probe:os.fork:1": "bounded-child",
   "scripts/feature_checks/launch_text_left_out.py:left_out:subprocess.Popen:1": "proof-server",
   "scripts/feature_checks/mcp_caller_by_address.py:read:subprocess.Popen:1": "bounded-child",
   "scripts/feature_checks/mcp_changed_code.py:copied:subprocess.Popen:1": "proof-server",
