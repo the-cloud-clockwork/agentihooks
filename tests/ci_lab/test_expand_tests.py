@@ -809,6 +809,19 @@ def test_a_parameterized_file_unit_rekeys_on_unrecorded_collection_data() -> Non
     assert old[0].key != current[0].key
 
 
+@pytest.mark.feature("lab-stale-test-names")
+def test_a_parameterized_file_runs_once_instead_of_its_old_split_batches() -> None:
+    path = "tests/test_parameters.py"
+    tests = [f"{path}::test_value[{value}]" for value in (1, 2)]
+    manifest = {"units": [], **_manifest(*tests)}
+    tree = {path: b"def test_value():\n    pass\n"}
+    durations = dict.fromkeys(tests, 90.0)
+
+    found = expand_tests.units(manifest, tree, {path: "same-module"}, durations, TOOLCHAIN, join=True)
+
+    assert [unit.members for unit in found] == [(path,)]
+
+
 @pytest.mark.feature("lab-scheduler-test-units")
 @pytest.mark.parametrize(
     ("path", "rekeyed"),
