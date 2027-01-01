@@ -30,6 +30,7 @@ from scripts.claude_config import claude_json as claude_json_path
 from scripts.cli_delegates import add_read_commands, delegated_cli
 from scripts.cli_help import USAGE as _USAGE_TEXT
 from scripts.cli_parser import ArgumentParser
+from scripts.codex_authority import install_snapshot as _snapshot_codex_authority
 from scripts.profiles import binding, bundles, native
 from scripts.routing import envs as _routing_envs
 from scripts.targets import DEFAULT_TARGET, SUPPORTED_TARGETS, get_adapter, resolve_target
@@ -2175,12 +2176,6 @@ def install_global(args: argparse.Namespace) -> None:
         _drop_old_connectors()
 
 
-def _snapshot_codex_authority(state: dict[str, Any]) -> None:
-    from scripts import codex_authority
-
-    state[codex_authority.FIELD] = codex_authority.snapshot(_get_bundle_path())
-
-
 def _install_global_inner(args: argparse.Namespace) -> None:
     # Target adapter — every target-specific write (settings schema, feature
     # dirs, persona file, MCP registration) goes through this seam. Unknown /
@@ -2360,14 +2355,12 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     # --- 12b. Target-specific ledger reconcile + snapshot ---
     adapter.post_install_reconcile(profile_chain, persisted_profile)
 
-    # --- Track version in state.json ---
     state = _load_state()
     state["version"] = _get_version()
     state["installed_at"] = datetime.now(timezone.utc).isoformat()
-    _snapshot_codex_authority(state)
+    _snapshot_codex_authority(state, _get_bundle_path())
     _save_state(state)
 
-    # --- Done ---
     print()
     print(f"{_GREEN}{_BOLD}Installation complete.{_RESET}")
     print()

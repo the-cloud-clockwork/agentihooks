@@ -22,6 +22,10 @@ def snapshot(bundle: Path | None) -> str:
     return _selection(bundle / BUNDLE_FILE, "authority") if bundle is not None else ""
 
 
+def install_snapshot(state: dict[str, Any], bundle: Path | None) -> None:
+    state[FIELD] = snapshot(bundle)
+
+
 def configured() -> str:
     return _selection(registry.home() / "state.json", FIELD)
 

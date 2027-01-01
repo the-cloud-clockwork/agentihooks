@@ -83,13 +83,13 @@ def test_install_snapshots_one_bundle_identity_and_replaces_the_old_selection(
     state = {"unrelated": True, FIELD: OTHER}
     monkeypatch.setattr(install, "STATE_JSON", tmp_path / "installed.json")
     monkeypatch.setattr(install, "_get_bundle_path", lambda: bundle)
-    install._snapshot_codex_authority(state)
+    install._snapshot_codex_authority(state, bundle)
     assert state == {"unrelated": True, FIELD: OWN}
     selection.write_text(json.dumps({"authority": OTHER}))
     assert state[FIELD] == OWN
-    install._snapshot_codex_authority(state)
+    install._snapshot_codex_authority(state, bundle)
     assert state[FIELD] == OTHER
     selection.write_text(json.dumps({"authority": [OWN, OTHER]}))
-    install._snapshot_codex_authority(state)
+    install._snapshot_codex_authority(state, bundle)
     assert state[FIELD] == ""
     assert authority.snapshot(None) == ""
