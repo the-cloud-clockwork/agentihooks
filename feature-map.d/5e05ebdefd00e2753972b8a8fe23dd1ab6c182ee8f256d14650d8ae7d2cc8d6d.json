@@ -1,0 +1,13 @@
+{
+  "id": "front-door-skills-by-role",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-front-door-skills-by-role",
+  "behaviour": "A front door skill of a doctrine sidecar that names roles is listed only in the compiled homes of those roles, one without roles in every compiled home. Roles join across layers, and a layer that names the skill without roles opens it to all. A skill left out reads on request as skill/<name>. A skill the profile names itself and a home with the switch off do not follow these roles.",
+  "seam": "scripts.profiles.render.render skills folder and binding record of a master, a cicd and an engineer home, and scripts.profiles.doctrine.read",
+  "tests": [
+    "tests/profiles/test_front_door_skill_roles.py::test_a_skill_with_roles_is_listed_only_in_the_homes_of_those_roles",
+    "tests/profiles/test_front_door_skill_roles.py::test_the_roles_of_a_skill_join_across_layers_and_a_layer_without_roles_opens_it",
+    "tests/profiles/test_front_door_skill_roles.py::test_a_skill_the_profile_names_itself_stays_whatever_roles_the_sidecar_gives",
+    "tests/profiles/test_front_door_skill_roles.py::test_an_inline_home_lists_the_skill_for_every_role"
+  ]
+}
