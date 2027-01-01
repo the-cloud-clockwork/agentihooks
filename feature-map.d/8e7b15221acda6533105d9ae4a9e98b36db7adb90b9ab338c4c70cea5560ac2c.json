@@ -2,7 +2,7 @@
   "id": "doctrine-document-coverage",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-doctrine-document-coverage",
-  "behaviour": "With a bundle present the doctrine gate reports uncovered numbered document sections, hard for CI and soft for unfinished Development and Delivery, including complete CI omission. Absent documents and package only installs keep their behavior, and the package declares the existing Delivery source.",
+  "behaviour": "With a bundle present the doctrine gate reports uncovered numbered document sections, hard for CI and soft for unfinished Development and Delivery. A document the package declares, of which no other layer describes a section, gives notes only; once one of its sections is described, every one left out is a fault again. A document the bundle declares itself stays hard when none of its CI sections is described, and a wrong section is refused either way. Absent documents and package only installs keep their behavior, and the package declares the existing Delivery source.",
   "seam": "hooks.doctrine.gate.check over declared documents and their numbered sections",
   "tests": [
     "tests/doctrine/test_document_coverage.py::test_a_document_with_every_section_covered_has_no_coverage_finding",
@@ -11,6 +11,12 @@
     "tests/doctrine/test_document_coverage.py::test_a_legacy_document_without_explicit_sections_keeps_its_behavior",
     "tests/doctrine/test_document_coverage.py::test_a_bundle_without_any_ci_sections_has_hard_coverage_findings",
     "tests/doctrine/test_document_coverage.py::test_the_package_declares_the_existing_delivery_document",
-    "tests/feature_checks/test_doctrine_drift_gate.py::test_the_fresh_command_detects_a_planted_document_coverage_omission"
+    "tests/feature_checks/test_doctrine_drift_gate.py::test_the_fresh_command_detects_a_planted_document_coverage_omission",
+    "tests/doctrine/test_document_coverage.py::test_a_bundle_that_describes_no_packaged_ci_section_has_eleven_notes_and_no_fault",
+    "tests/doctrine/test_document_coverage.py::test_a_bundle_that_describes_one_packaged_ci_section_is_asked_for_every_other",
+    "tests/doctrine/test_document_coverage.py::test_a_bundle_with_a_ci_entry_no_heading_holds_is_refused",
+    "tests/doctrine/test_document_coverage.py::test_a_bundle_that_names_a_missing_document_is_refused",
+    "tests/feature_checks/test_doctrine_own_bundle.py::test_the_registered_check_passes_a_bundle_without_ci_entries_in_a_new_process",
+    "tests/feature_checks/test_doctrine_own_bundle.py::test_the_check_fails_once_the_clean_bundle_is_refused_or_the_stale_entry_passes"
   ]
 }
