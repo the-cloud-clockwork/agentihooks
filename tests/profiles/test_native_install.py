@@ -81,6 +81,27 @@ def test_an_inline_chain_installs_copies_and_whole_manifestos(machine: Any, targ
         assert (Path.home() / ".claude" / "rules" / "python-files.md").is_file()
 
 
+@pytest.mark.feature("skill-sync-cache")
+@pytest.mark.parametrize("disclosed", [True, False])
+@pytest.mark.parametrize("target", TARGETS)
+def test_an_install_takes_back_the_links_of_earlier_versions_and_their_dead_records(
+    machine: Any, doctrine_world: dict[str, Path], tmp_path: Path, target: str, disclosed: bool
+) -> None:
+    source = _write(tmp_path / "role" / "swarm-old" / "SKILL.md", "OLD\n").parent
+    link = _skills(target) / "swarm-old"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(source)
+    for path in (link, tmp_path / "ended-home" / "skills" / "swarm-old"):
+        machine._state_record_link(path, source, "skills")
+    if disclosed:
+        disclose(doctrine_world["profiles"])
+
+    _install(machine, target)
+
+    assert not link.is_symlink() and (source / "SKILL.md").is_file()
+    assert not [row for row in machine._state_links().values() if row["kind"] == "skills"]
+
+
 @pytest.mark.feature("profile-native-install")
 @pytest.mark.parametrize("target", TARGETS)
 def test_a_disclosed_chain_installs_its_compiled_output(
