@@ -2,6 +2,7 @@
 file, promotion workflow and scripts."""
 
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -15,5 +16,5 @@ def one() -> bool:
     from scripts import ci_wiring
 
     delivery = ROOT / ci_wiring.DELIVERY
-    block = (yaml.safe_load(delivery.read_text(encoding="utf-8")) or {}) if delivery.is_file() else {}
+    block: dict[str, Any] = (yaml.safe_load(delivery.read_text(encoding="utf-8")) or {}) if delivery.is_file() else {}
     return len(ci_wiring.promotion_producers(ROOT, block.get("lab"))) == 1
