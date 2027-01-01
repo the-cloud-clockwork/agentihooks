@@ -14,7 +14,9 @@ def closes() -> bool:
         if "/actions/workflows/semgrep.yml/" in path:
             return {"workflow_runs": []}
         if f"/actions/runs/{tests_only_close.RUN['id']}/jobs?" in path:
-            return {"jobs": [{"id": 8, "name": "tests leg 1", "conclusion": "success", "steps": []}]}
+            return {
+                "jobs": [{"id": 8, "name": "tests leg 1", "conclusion": "success", "steps": list[dict[str, Any]]()}]
+            }
         return original(path, changed, runtime)
 
     for folder in done_gate.RULES:
