@@ -273,7 +273,7 @@ def test_an_inline_install_copies_a_moved_skill_and_keeps_personal_files(
 
 @pytest.mark.feature("skill-sync-cache")
 def test_a_forced_reinstall_takes_the_claude_copies_and_keeps_the_record_of_the_rest(
-    tiny: Callable[[], None], skills: Path, layer: Path, tmp_path: Path
+    tiny: Callable[[], None], skills: Path, layer: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts import reinstall_snapshot
     from scripts.profiles import skills_cache
@@ -286,12 +286,19 @@ def test_a_forced_reinstall_takes_the_claude_copies_and_keeps_the_record_of_the_
     listed = reinstall_snapshot.targets(install.CLAUDE_HOME, install.AGENTIHOOKS_STATE_DIR)
     assert skills / "deploy" in listed and skills / "mine" not in listed
 
-    install._clean_state_dir()
+    held: list[tuple[bool, bool, list[str]]] = []
 
-    assert not (skills / "deploy").exists() and (skills / "mine").is_dir()
-    assert list(json.loads(install.STATE_JSON.read_text())["managed_skills"]) == [str(shared / "deploy")]
+    def installed(_args: argparse.Namespace) -> None:
+        record = json.loads(install.STATE_JSON.read_text())["managed_skills"]
+        held.append(((skills / "deploy").exists(), (skills / "mine").is_dir(), list(record)))
+
+    with monkeypatch.context() as patched:
+        patched.setattr(install, "install_global", installed)
+        patched.setattr(install, "_update_bashrc_block", lambda: None)
+        install.cmd_init_unified(argparse.Namespace(profile="tiny", force=True))
+    assert held == [(False, True, [str(shared / "deploy")])]
     tiny()
-    assert _text(skills / "deploy")
+    assert _text(skills / "deploy") and _text(shared / "deploy")
 
 
 @pytest.mark.feature("skill-sync-cache")

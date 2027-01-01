@@ -108,7 +108,15 @@ _CLAUDE_SUBDIR = ".claude"
 _USER_BUNDLE_ENV = "AGENTIHOOKS_USER_BUNDLE_PATH"
 _SHARED_BUNDLE_ENV = "AGENTIHOOKS_SHARED_BUNDLE_PATH"
 _BUNDLE_LABELS = {"root": "bundle", "shared": "shared bundle", "user": "user bundle"}
-_IDENTITY_STATE_KEYS = ("bundle", "shared_bundle", "user_bundle", "linked_profiles", "herdr", "connectors")
+_IDENTITY_STATE_KEYS = (
+    "bundle",
+    "shared_bundle",
+    "user_bundle",
+    "linked_profiles",
+    "herdr",
+    "connectors",
+    skills_cache.KEY,
+)
 _CLAUDE_MD_NAME = "CLAUDE.md"
 _MCP_JSON_NAME = ".mcp.json"
 
@@ -1114,8 +1122,7 @@ def _link_profile_link(
 
 
 def _sweep_symlinks_into(target_root: Path) -> None:
-    """Remove any symlinks under ~/.claude/{rules,agents,commands,skills} whose target sits under *target_root*, and
-    every skill copied from there.
+    """Remove any symlinks under ~/.claude/{rules,agents,commands,skills} whose target sits under *target_root*.
 
     Uses ``os.readlink`` on the raw target string so dangling symlinks (whose
     target was deleted along with the linked profile) are still detected and
@@ -1159,8 +1166,7 @@ def _sweep_symlinks_into(target_root: Path) -> None:
             link.unlink()
             swept.append(link)
             _cprint(f"  [RM] Removed orphan symlink: {subdir}/{link.name}")
-    _state_forget_links(swept)
-    skills_cache.release_source(target_root)
+    _state_forget_links([*swept, *skills_cache.release_source(target_root)])
 
 
 def _link_profile_unlink(
@@ -1375,8 +1381,6 @@ def _clean_state_dir() -> None:
 
     from scripts.reinstall_snapshot import STATE_DIRS, STATE_FILES, STATE_GLOBS
 
-    # The copies other harnesses hold stay, and so must their record: without it they would count as the operator's.
-    copies = {str(path): row for path, row in skills_cache.rows().items()}
     for name in STATE_FILES:
         target = state_dir / name
         if target.exists():
@@ -1400,8 +1404,6 @@ def _clean_state_dir() -> None:
                 removed += 1
             except Exception:
                 pass
-    if copies:
-        _save_state({skills_cache.KEY: copies})
 
     print(f"  {_GREEN}[OK] Clean install: reset {removed} items (install state + session caches){_RESET}")
     print(f"  {_DIM}[--] Preserved: enforcements, brain data, logs, .env, .venv{_RESET}")
@@ -1415,8 +1417,8 @@ def _clean_claude_home() -> int:
     managed-link ledger decides link-by-link; the directories themselves are
     never removed.
     """
-    removed = 0
     claude_dir = CLAUDE_HOME
+    removed = len(skills_cache.release(folder=claude_dir / skills_cache.KIND))
     for subdir in ("rules", "skills", "agents", "commands"):
         target = claude_dir / subdir
         if target.is_symlink():
@@ -1430,7 +1432,6 @@ def _clean_claude_home() -> int:
                     pass
         elif target.is_dir():
             removed += _remove_agentihooks_symlinks(target, subdir.rstrip("s"))
-    removed += len(skills_cache.release(folder=claude_dir / skills_cache.KIND))
 
     settings = claude_dir / "settings.json"
     if settings.exists() or settings.is_symlink():
@@ -1503,11 +1504,11 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
 
     _kept_state: dict = {}
     if getattr(args, "force", False):
-        _kept_state = _load_state()
+        _kept_state = {**_load_state(), skills_cache.KEY: skills_cache.outside(CLAUDE_HOME)}
         _clean_state_dir()
         _identity = {k: _kept_state[k] for k in _IDENTITY_STATE_KEYS if _kept_state.get(k)}
         if _identity:
-            _save_state({**_load_state(), **_identity})
+            _save_state(_identity)
     bundle_path = getattr(args, "bundle", None)
 
     # Global mode

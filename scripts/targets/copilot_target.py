@@ -494,7 +494,7 @@ class CopilotAdapter:
             self._pending_rules = list(collected.values())
             _i._cprint(f"  [OK] {len(self._pending_rules)} rule(s) queued for copilot-instructions.md compilation")
 
-    def _translate_commands_to_skills(self, layers: list[tuple[str, Path]], filter_fn) -> None:
+    def _translate_commands_to_skills(self, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
         """commands/*.md → ~/.agents/skills/<name>/SKILL.md.
 
         Copilot has no prompt-file mechanism (github/copilot-cli#1113), so a
