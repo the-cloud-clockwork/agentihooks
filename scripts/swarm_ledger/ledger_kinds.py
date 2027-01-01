@@ -13,6 +13,7 @@ CONTRACT_FLAGS = ("push", "after", "feature", "regression")
 REGRESSION_PHASE = re.compile(r"\bregressions?\b", re.IGNORECASE)
 FLAG_VALUES = ("yes", "no")
 REFUTED = "refuted"
+FRESH = "fresh"
 PROOF_KEYS = (
     "command",
     "output",
@@ -108,13 +109,22 @@ def refuted(task: dict[str, Any]) -> bool:
     return bool(str((task.get("proof") or {}).get(REFUTED, "")).strip())
 
 
+def needs(task: dict[str, Any]) -> tuple[str, ...]:
+    """The proof fields the close of a task of this kind and contract takes."""
+    return ("command", "output") if after(task) else NEEDS.get(kind(task), ())
+
+
+def proves_running(task: dict[str, Any]) -> bool:
+    """Whether the proof of a task is a command run on the running services."""
+    return "command" in needs(task)
+
+
 def unmet(task: dict[str, Any]) -> list[str]:
     """The proof fields a task still lacks before it may be marked done; empty when its contract is met."""
     proof = task.get("proof") or {}
     if kind(task) == "troubleshoot" and refuted(task):
         return [] if LINK_RE.match(str(proof.get("evidence", "")).strip()) else ["evidence"]
-    needs = ("command", "output") if after(task) else NEEDS.get(kind(task), ())
-    missing = [key for key in needs if not str(proof.get(key, "")).strip()]
+    missing = [key for key in needs(task) if not str(proof.get(key, "")).strip()]
     if kind(task) == "troubleshoot" and not any(str(proof.get(k, "")).strip() for k in ("fix", "filed")):
         missing.append("fix or filed")
     if kind(task) == "research" and "finding" not in missing and not LINK_RE.match(proof["finding"].strip()):
