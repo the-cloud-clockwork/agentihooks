@@ -11,7 +11,7 @@ import yaml
 
 PLANNER = "scripts/ci_mutation/plan.py"
 PLANNER_NAME = "BATCH_RUNNERS"
-BATCH_VALUES = "k8s/charts/arc-runners-oss/values-oss.yaml"
+RUNNER_VALUES = "k8s/charts/arc-runners-oss/values-oss.yaml"
 
 
 def planner_ceiling(root: Path) -> int | None:
@@ -29,7 +29,7 @@ def planner_ceiling(root: Path) -> int | None:
 
 def chart_ceiling(root: Path) -> int:
     """Return maxRunners of the antoncore standard runner scale set."""
-    return yaml.safe_load((root / BATCH_VALUES).read_text())["gha-runner-scale-set"]["maxRunners"]
+    return yaml.safe_load((root / RUNNER_VALUES).read_text())["gha-runner-scale-set"]["maxRunners"]
 
 
 def problems(agentihooks: Path, antoncore: Path) -> list[str]:
@@ -41,7 +41,7 @@ def problems(agentihooks: Path, antoncore: Path) -> list[str]:
     if ours <= theirs:
         return []
     return [
-        f"{PLANNER} {PLANNER_NAME} is {ours} but antoncore {BATCH_VALUES} maxRunners is {theirs}; "
+        f"{PLANNER} {PLANNER_NAME} is {ours} but antoncore {RUNNER_VALUES} maxRunners is {theirs}; "
         "the planner may not ask for more runners than the chart gives."
     ]
 
@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::error::{line}")
     if not found:
         print(
-            f"{PLANNER} {PLANNER_NAME} {planner_ceiling(args.agentihooks)} fits antoncore {BATCH_VALUES} "
+            f"{PLANNER} {PLANNER_NAME} {planner_ceiling(args.agentihooks)} fits antoncore {RUNNER_VALUES} "
             f"maxRunners {chart_ceiling(args.antoncore)}."
         )
     return 1 if found else 0

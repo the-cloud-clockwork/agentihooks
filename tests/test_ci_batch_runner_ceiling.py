@@ -21,7 +21,7 @@ def _agentihooks(tmp_path: Path, body: str) -> Path:
 
 
 def _antoncore(tmp_path: Path, runners: int) -> Path:
-    values = tmp_path / "antoncore" / ceiling.BATCH_VALUES
+    values = tmp_path / "antoncore" / ceiling.RUNNER_VALUES
     values.parent.mkdir(parents=True)
     values.write_text(
         yaml.safe_dump({"gha-runner-scale-set": {"runnerScaleSetName": "anton-oss", "maxRunners": runners}})
@@ -36,7 +36,7 @@ def _run(capsys: pytest.CaptureFixture[str], agentihooks: Path, antoncore: Path)
 
 @pytest.mark.feature("mutation-planner-batch-runner-pool")
 def test_the_ceiling_is_read_from_the_standard_runner_chart() -> None:
-    assert ceiling.BATCH_VALUES == "k8s/charts/arc-runners-oss/values-oss.yaml"
+    assert ceiling.RUNNER_VALUES == "k8s/charts/arc-runners-oss/values-oss.yaml"
 
 
 def test_the_reader_finds_the_planner_constant_in_this_head() -> None:
@@ -47,14 +47,14 @@ def test_equal_ceilings_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str])
     agentihooks = _agentihooks(tmp_path, "WORKERS = 4\nsettings.BATCH_RUNNERS = 9\nBATCH_RUNNERS = 40\n")
     status, lines = _run(capsys, agentihooks, _antoncore(tmp_path, 40))
     assert status == 0
-    assert lines == [f"{ceiling.PLANNER} BATCH_RUNNERS 40 fits antoncore {ceiling.BATCH_VALUES} maxRunners 40."]
+    assert lines == [f"{ceiling.PLANNER} BATCH_RUNNERS 40 fits antoncore {ceiling.RUNNER_VALUES} maxRunners 40."]
 
 
 @pytest.mark.feature("mutation-planner-batch-runner-pool")
 def test_a_planner_below_the_chart_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     status, lines = _run(capsys, _agentihooks(tmp_path, "BATCH_RUNNERS = 12\n"), _antoncore(tmp_path, 13))
     assert status == 0
-    assert lines == [f"{ceiling.PLANNER} BATCH_RUNNERS 12 fits antoncore {ceiling.BATCH_VALUES} maxRunners 13."]
+    assert lines == [f"{ceiling.PLANNER} BATCH_RUNNERS 12 fits antoncore {ceiling.RUNNER_VALUES} maxRunners 13."]
 
 
 @pytest.mark.parametrize("missing", ["--agentihooks", "--antoncore"])
@@ -75,7 +75,7 @@ def test_a_planner_above_the_chart_fails(
     status, lines = _run(capsys, agentihooks, _antoncore(tmp_path, theirs))
     assert status == 1
     assert lines == [
-        f"::error::{ceiling.PLANNER} BATCH_RUNNERS is {ours} but antoncore {ceiling.BATCH_VALUES} maxRunners is"
+        f"::error::{ceiling.PLANNER} BATCH_RUNNERS is {ours} but antoncore {ceiling.RUNNER_VALUES} maxRunners is"
         f" {theirs}; the planner may not ask for more runners than the chart gives."
     ]
 
@@ -89,11 +89,11 @@ def test_a_planner_without_a_literal_ceiling_fails(
     assert lines == [f"::error::{ceiling.PLANNER} defines no integer literal BATCH_RUNNERS."]
 
 
-def test_lint_grades_the_planner_ceiling_against_the_antoncore_dev_batch_chart() -> None:
+def test_lint_grades_the_planner_ceiling_against_the_antoncore_dev_standard_chart() -> None:
     steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["lint-actions"]["steps"]
     checkout = next(s for s in steps if s.get("env", {}).get("REPOSITORY") == "the-cloud-clockwork/antoncore")
     assert checkout["env"]["REF"] == "dev"
-    assert ceiling.BATCH_VALUES in checkout["env"]["SELECTED_PATHS"].split()
+    assert ceiling.RUNNER_VALUES in checkout["env"]["SELECTED_PATHS"].split()
     check = next(s for s in steps if "scripts.ci_batch_runner_ceiling" in s.get("run", ""))
     assert check["if"] == "${{ !cancelled() }}"
     assert steps.index(checkout) < steps.index(check)

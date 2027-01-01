@@ -15,12 +15,10 @@ from typing import Any, cast
 
 ACTORS = ".github/workflows/trusted-actors.json"
 LOADER = "the-cloud-clockwork/agentihooks/.github/workflows/runner-trust.yml@dev"
-POOLS = ("anton-oss", "anton-oss-light", "anton-oss-batch")
+POOLS = ("anton-oss", "anton-oss-light")
 # The only org shared workflow known to place its job on the runner named by its runs_on input.
 SHARED = "the-cloud-clockwork/.github/.github/workflows/semgrep-reusable.yml@main"
 QUEUE_POOLS = {"anton-oss": "anton-oss-queue"}
-DOCKER_POOLS = {"anton-oss-batch": "anton-oss"}
-DOCKER_OUTPUT = "needs.mutation-plan.outputs.docker"
 GUARD = (
     "github.event_name != 'pull_request_target' && "
     "(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && "
@@ -47,7 +45,7 @@ PROTECTED = ("refs/heads/dev", "refs/heads/main")
 CLASS_POOLS = {
     "light": "anton-oss-light",
     "standard": "anton-oss",
-    "batch": "anton-oss-batch",
+    "batch": "anton-oss",
     "queue": "anton-oss",
 }
 ACTOR_EVENTS = frozenset({"push", "workflow_dispatch", "schedule", "release", "repository_dispatch"})
@@ -278,9 +276,7 @@ def _hosted(runner: object) -> bool:
     )
 
 
-def selector(
-    policy: dict[str, Any], pool: str, queue: bool = False, *, trusted_reruns: bool = False, docker: bool = False
-) -> str:
+def selector(policy: dict[str, Any], pool: str, queue: bool = False, *, trusted_reruns: bool = False) -> str:
     members = json.dumps(policy["actors"], separators=(",", ":"))
     queue_actor = policy["queue_actor"]
     condition = (
@@ -296,8 +292,6 @@ def selector(
             f"(github.triggering_actor == '{queue_actor}' || contains(fromJSON('{members}'), github.triggering_actor))",
         )
     label = f"(github.event_name == 'merge_group' && '{QUEUE_POOLS[pool]}' || '{pool}')" if queue else f"'{pool}'"
-    if docker:
-        label = f"({DOCKER_OUTPUT} == 'true' && '{DOCKER_POOLS[pool]}' || '{pool}')"
     return "${{ " + condition + " && " + label + " || 'ubuntu-latest' }}"
 
 
@@ -310,10 +304,9 @@ def selectors(policy: object, pool: str) -> set[str]:
     if not isinstance(policy, dict):
         return set()
     return {
-        _compact(selector(cast(dict[str, Any], policy), pool, queue, trusted_reruns=reruns, docker=docker))
+        _compact(selector(cast(dict[str, Any], policy), pool, queue, trusted_reruns=reruns))
         for queue in (False, pool in QUEUE_POOLS)
         for reruns in (False, True)
-        for docker in (False, pool in DOCKER_POOLS and not queue)
     }
 
 
