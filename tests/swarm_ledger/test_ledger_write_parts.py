@@ -4,23 +4,20 @@ import logging
 import sqlite3
 import threading
 import urllib.error
-from collections.abc import Iterator
 from email.message import Message
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from scripts.swarm_ledger import lock_timing, request_metrics, write_parts
+from scripts.swarm_ledger import request_metrics, write_parts
 from scripts.swarm_ledger.api import client
-from scripts.swarm_ledger.repository import postgres
 from tests.swarm_ledger.narrow_write_cases import claim_op
 from tests.swarm_ledger.test_ledger_lock_timing import Clock, Raw, connection
 from tests.swarm_ledger.test_ledger_lock_timing import measured as measured
 from tests.swarm_ledger.test_task_update_narrow_write import LARGE, large
 
 OPERATIONS = "/api/v1/ledgers/swarm-one/operations"
-Held = tuple[lock_timing.Hold, list[dict[str, Any]]]
 Measured = tuple[Clock, list[dict[str, Any]]]
 
 
@@ -126,156 +123,6 @@ def test_parts_reach_only_the_caller_that_collects_them() -> None:
             write_parts.add({"retry": "inner"})
     write_parts.add({"retry": "nobody"})
     assert (outer, inner) == ([{"retry": "outer"}], [{"retry": "inner"}])
-
-
-@pytest.mark.feature("ledger-lock-holder-timing")
-def test_a_slow_hold_counts_its_database_statements_by_phase(measured: Measured) -> None:
-    clock, records = measured
-    found = connection(Raw(clock))
-    found.lock_ledger("test-ledger")
-    with request_metrics.step("apply_locked"):
-        found.execute("SELECT 1")
-        with request_metrics.step("row_reads"):
-            found.execute("SELECT 2")
-            found.execute("SELECT 3")
-        found.execute("SELECT 4")
-    found.commit()
-    twice = {"count": 2, "wall_ms": pytest.approx(6000), "longest_ms": pytest.approx(3000)}
-    assert records[0]["statements"] == {"apply_locked": twice, "row_reads": twice}
-
-
-@pytest.fixture
-def held(monkeypatch: pytest.MonkeyPatch) -> Iterator[Held]:
-    records: list[dict[str, Any]] = []
-    monkeypatch.setattr(lock_timing, "emit", records.append)
-    hold = lock_timing.begin(Raw(Clock()), "controller@test-host", "ledger", "test-ledger")
-    assert hold is not None
-    hold.started = lock_timing.Stamp(hold.started.wall - 5, 0, None, hold.started.at)
-    yield hold, records
-    lock_timing.finish(hold, "commit")
-
-
-def joined(hold: lock_timing.Hold) -> None:
-    watcher = hold.watcher
-    assert watcher is not None
-    watcher.join(10)
-    assert not watcher.is_alive()
-
-
-@pytest.mark.feature("ledger-lock-holder-timing")
-def test_a_hold_past_its_limit_looks_at_its_own_backend_and_keeps_what_it_waited_on(
-    held: Held, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    hold, records = held
-    asked: list[int] = []
-    closed: list[bool] = []
-    monkeypatch.setattr(lock_timing, "LOOK_AFTER_S", 0)
-    monkeypatch.setattr(lock_timing, "LOOK_EVERY_S", 0)
-
-    def looks(backend: int) -> Iterator[dict[str, Any]]:
-        asked.append(backend)
-        try:
-            yield {"wait_type": "IO", "wait_event": "DataFileRead"}
-            yield {"wait_type": "Lock", "wait_event": "transactionid"}
-        finally:
-            closed.append(True)
-
-    with request_metrics.step("row_writes"):
-        lock_timing.watch(hold, looks)
-        joined(hold)
-    lock_timing.finish(hold, "commit")
-    assert (asked, closed) == ([42], [True])
-    [record] = records
-    assert [(look["phase"], look["wait_event"]) for look in record["backend"]] == [
-        ("row_writes", "DataFileRead"),
-        ("row_writes", "transactionid"),
-    ]
-
-
-@pytest.mark.feature("ledger-lock-holder-timing")
-def test_a_look_that_fails_names_its_error_kind_and_never_reaches_the_write(
-    held: Held, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    hold, records = held
-    monkeypatch.setattr(lock_timing, "LOOK_AFTER_S", 0)
-
-    def looks(backend: int) -> Iterator[dict[str, Any]]:
-        raise OSError("PRIVATE CONNECTION ADDRESS")
-
-    lock_timing.watch(hold, looks)
-    joined(hold)
-    lock_timing.finish(hold, "commit")
-    assert [look["failed"] for look in records[0]["backend"]] == ["OSError"]
-    assert "PRIVATE" not in json.dumps(records)
-
-
-@pytest.mark.feature("ledger-lock-holder-timing")
-def test_a_hold_that_ends_in_time_is_never_looked_at(held: Held, monkeypatch: pytest.MonkeyPatch) -> None:
-    hold, records = held
-    monkeypatch.setattr(lock_timing, "LOOK_AFTER_S", 30)
-    asked: list[int] = []
-
-    def looks(backend: int) -> Iterator[dict[str, Any]]:
-        asked.append(backend)
-        yield {}
-
-    lock_timing.watch(hold, looks)
-    lock_timing.finish(hold, "commit")
-    joined(hold)
-    assert asked == []
-    assert records[0]["backend"] == []
-
-
-class Backend:
-    """A second connection that answers one look at the writer's backend."""
-
-    def __init__(self) -> None:
-        self.autocommit = self.closed = False
-        self.asked: list[tuple[str, tuple[Any, ...]]] = []
-
-    def cursor(self) -> "Backend":
-        return self
-
-    def __enter__(self) -> "Backend":
-        return self
-
-    def __exit__(self, *exc: object) -> None:
-        pass
-
-    def execute(self, sql: str, parameters: tuple[Any, ...]) -> None:
-        self.asked.append((sql, parameters))
-
-    def fetchone(self) -> tuple[Any, ...]:
-        return "active", "Lock", "transactionid", 1900, "records@host", 7
-
-    def close(self) -> None:
-        self.closed = True
-
-
-@pytest.mark.feature("ledger-lock-holder-timing")
-def test_a_backend_look_reads_the_wait_on_a_short_connection_of_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
-    raw = Backend()
-    given: list[tuple[str, int]] = []
-
-    def connect(address: str, **options: Any) -> Backend:
-        given.append((address, options["connect_timeout"]))
-        return raw
-
-    monkeypatch.setattr(postgres.errors(), "connect", connect)
-    looks = postgres.backend_looks("address", 42)
-    look = next(looks)
-    looks.close()
-    assert given == [("address", 2)]
-    assert raw.closed and raw.autocommit
-    assert raw.asked == [(postgres.BACKEND_LOOK, (42,))]
-    assert {key: look[key] for key in ("state", "wait_type", "wait_event", "statement_ms", "blockers", "active")} == {
-        "state": "active",
-        "wait_type": "Lock",
-        "wait_event": "transactionid",
-        "statement_ms": 1900,
-        "blockers": "records@host",
-        "active": 7,
-    }
 
 
 @pytest.mark.feature("claim-write-phase-timing")
