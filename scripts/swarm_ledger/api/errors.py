@@ -1,4 +1,5 @@
 import logging
+from typing import Any, cast
 
 from ..ledger_tasks import TaskUpdateRefusal
 
@@ -25,12 +26,12 @@ class APIError(ValueError):
         return {"error": error}
 
 
-def error_reply(exc: OSError | ValueError, logger: logging.Logger) -> tuple[int, dict]:
+def error_reply(exc: OSError | ValueError, logger: logging.Logger) -> tuple[int, dict[str, Any]]:
     if isinstance(exc, APIError):
-        return exc.status, exc.envelope()
+        return exc.status, cast(Any, exc).envelope()
     if isinstance(exc, TaskUpdateRefusal):
         error = APIError(409, "operation_refused", f"{exc}; held by {exc.holder}")
     else:
         logger.exception("Ledger API storage failure")
         error = APIError(500, "storage_error", "Resource could not be read or written")
-    return error.status, error.envelope()
+    return error.status, cast(Any, error).envelope()
