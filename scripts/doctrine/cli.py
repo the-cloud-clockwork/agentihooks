@@ -9,8 +9,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+from hooks.doctrine import slicer
+from hooks.mcp._library import LIBRARY
 from scripts.doctrine import canary
 from scripts.doctrine.reload import reload
+from scripts.mcp_serving import doctrine as serving
 from scripts.profiles import doctrine, doctrine_check, measure
 from scripts.profiles.sidecar import DoctrineError
 
@@ -79,6 +82,14 @@ def _home(args: argparse.Namespace) -> Path:
     return home
 
 
+def _read(home: Path, identifier: str, depth: int | None) -> str:
+    row = serving.resolve(LIBRARY.home(home), identifier)
+    group, _, number = row.source.partition("#")
+    if row.section and row.section != number:
+        return slicer.slice(doctrine.read(home, group), row.section, 0 if depth is None else depth)
+    return doctrine.read(home, row.source, depth)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
@@ -90,9 +101,7 @@ def main(argv: list[str] | None = None) -> int:
             return canary.main(args)
         if args.command == "lookup":
             return doctrine_check.lookup(_home(args), " ".join(args.words), args.limit)
-        text = (
-            doctrine.read(_home(args), args.id, args.depth) if args.command == "read" else doctrine.index(_home(args))
-        )
+        text = _read(_home(args), args.id, args.depth) if args.command == "read" else doctrine.index(_home(args))
     except (ValueError, OSError, measure.MeasureError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

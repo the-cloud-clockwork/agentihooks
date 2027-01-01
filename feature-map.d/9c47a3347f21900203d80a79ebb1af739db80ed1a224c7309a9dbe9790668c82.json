@@ -11,6 +11,7 @@
     "tests/doctrine/test_cli_addresses.py::test_unknown_address_names_the_nearest_document",
     "tests/doctrine/test_cli_addresses.py::test_registered_address_check_runs_without_test_packages",
     "tests/doctrine/test_cli_addresses.py::test_a_printed_child_inside_a_stored_section_reads_the_child",
-    "tests/doctrine/test_cli_addresses.py::test_default_read_preserves_a_stored_section_with_children"
+    "tests/doctrine/test_cli_addresses.py::test_default_read_preserves_a_stored_section_with_children",
+    "tests/doctrine/test_cli_addresses.py::test_address_check_refuses_a_command_that_rejects_addresses"
   ]
 }
