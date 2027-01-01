@@ -2,7 +2,7 @@
   "id": "lab-stale-test-names",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-own-setup-faults",
-  "behaviour": "A CI lab test batch is named from a manifest older than the graded head. A listed test module that changed since the manifest runs whole, one the head no longer holds makes no unit, a batch whose attempt ran no test is retried on its whole modules and is no flake when its names were stale, a whole module without tests is green, and a module that fails stays red. A parameterized test module runs its current cases even when only a separate parameter source changes, including collection data absent from the execution record, without adding collection writes. Parameterized modules use one whole-file unit rather than duplicate former split batches, keyed by recorded case fingerprints plus data files and folders named by the source for unrecorded collection inputs; unchanged nonparameterized files keep their time based batching. Small parameterized files retain joining, and unrelated document changes preserve their keys. Merge group cache coverage uses the original cases retained in a file unit manifest.",
+  "behaviour": "A CI lab test batch is named from a manifest older than the graded head. A listed test module that changed since the manifest runs whole, one the head no longer holds makes no unit, a batch whose attempt ran no test is retried on its whole modules and is no flake when its names were stale, a whole module without tests is green, and a module that fails stays red. A parameterized test module runs its current cases even when only a separate parameter source changes, including collection data absent from the execution record, without adding collection writes. Parameterized modules keep the original batch splits and joining while selecting current files through disjoint deterministic partitions in the existing recorder, keyed by recorded case fingerprints plus data files and folders named by the source for unrecorded collection inputs; unchanged nonparameterized files keep their time based batching. Small parameterized files retain joining, and unrelated document changes preserve their keys. Merge group cache coverage uses the original cases retained in a file unit manifest. Every current eligible case belongs to exactly one partition, with no separate collection run or output stream, and an empty partition is green in one attempt.",
   "seam": "scripts.ci_lab.expand_tests.units, scripts.ci_lab.run_tests.run and scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture",
   "tests": [
     "tests/ci_lab/test_stale_selection.py::test_a_listed_module_changed_since_the_manifest_runs_whole_and_a_gone_one_makes_no_unit",
@@ -19,6 +19,7 @@
     "tests/ci_lab/test_expand_tests.py::test_parameterized_file_units_join_small_files_and_reuse_after_unrelated_document_changes",
     "tests/ci_lab/test_collection_inputs.py::test_named_collection_inputs_follow_folder_contents_and_ignore_unrelated_files",
     "tests/ci_lab/test_parameter_unit_cache.py::test_cached_parameter_units_cover_their_manifest_cases",
-    "tests/ci_lab/test_parameter_unit_cache.py::test_cached_whole_units_without_manifest_cases_keep_their_module_coverage"
+    "tests/ci_lab/test_parameter_unit_cache.py::test_cached_whole_units_without_manifest_cases_keep_their_module_coverage",
+    "tests/ci_lab/test_batch_record.py::test_current_file_partitions_cover_eligible_cases_once_without_collection_outputs"
   ]
 }

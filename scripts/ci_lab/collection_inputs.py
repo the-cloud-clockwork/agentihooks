@@ -51,3 +51,7 @@ def cached_cases(units: Sequence[Unit], verdicts: Callable[[str, str], object | 
         if verdicts(unit.kind, unit.key) is not None
         for test in (json.loads(unit.manifest).get("tests") if unit.manifest else None) or unit.members
     }
+
+
+def partition_of(test: str, count: int) -> int:
+    return int.from_bytes(hashlib.sha256(test.encode(errors="surrogateescape")).digest()[:8], "big") % count

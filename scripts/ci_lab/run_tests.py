@@ -168,7 +168,9 @@ def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab)
     argv = [*command, *COVERAGE, *outputs, *durations, *recorded]
     box = Sandbox(lab.root, tree, lab.ports, _environment(tree, viewed, folder, lab.whitelist), (tree,))
     selection = folder / "selection.txt"
-    selection.write_bytes("\n".join(_nodes(batch)).encode(errors="surrogateescape"))
+    selection.write_bytes(
+        "\n".join([*_nodes(batch), *batch_record.shard_options(batch)]).encode(errors="surrogateescape")
+    )
     outcome = box.run([*argv, f"@{selection}"], lab.timeout, lab.net)
     _add_native_stacks(folder, outcome.log)
     shutil.rmtree(viewed)
@@ -237,7 +239,7 @@ def run(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab) -> V
     longer holds ends pytest before its first test; when they lack such a name, that run counts as the first attempt."""
     attempts = [_attempt(batch, tree, venv, slots, lab)]
     named = chosen = batch
-    if attempts[0].code and not _durations(attempts[0]):
+    if attempts[0].code and not _durations(attempts[0]) and any("::" in member for member in batch):
         chosen = tuple(dict.fromkeys(map(module_of, batch)))
     if not _green(attempts[0], batch):
         attempts.append(_attempt(chosen, tree, venv, slots, lab))

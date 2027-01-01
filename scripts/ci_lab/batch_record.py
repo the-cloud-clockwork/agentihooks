@@ -6,13 +6,18 @@ it imports only the standard library and pytest.
 """
 
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
 __all__ = ["OPTION", "Record", "pytest_addoption", "pytest_configure"]
+
+import hashlib
+
+SHARD_OPTION = "--ci-lab-test-shard"
+SHARD_TAG = "@ci-lab-shard-"
 
 OPTION = "--batch-record"
 
@@ -49,8 +54,43 @@ class Record:
         self.path.write_text(json.dumps({"collected": self.reported, "unfinished": unfinished}))
 
 
+def shard_options(members: Sequence[str]) -> list[str]:
+    found: list[str] = []
+    for member in members:
+        path, tagged, suffix = member.rpartition(SHARD_TAG)
+        if tagged and "::" not in member:
+            index, count = suffix.split("-")
+            found.append(f"{SHARD_OPTION}={path}:{index}:{count}")
+    return found
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    rules: dict[str, tuple[int, int]] = {}
+    for option in config.getoption(SHARD_OPTION):
+        path, index, count = option.rsplit(":", 2)
+        rules[path] = int(index), int(count)
+    if not rules:
+        return
+    kept: list[pytest.Item] = []
+    left: list[pytest.Item] = []
+    for item in items:
+        rule = rules.get(item.nodeid.partition("::")[0])
+        selected = (
+            rule is None
+            or int.from_bytes(hashlib.sha256(item.nodeid.encode(errors="surrogateescape")).digest()[:8], "big")
+            % rule[1]
+            == rule[0]
+        )
+        (kept if selected else left).append(item)
+    items[:] = kept
+    if left:
+        config.hook.pytest_deselected(items=left)
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(OPTION, help="file the controller writes the record of a lab test batch to")
+    parser.addoption(SHARD_OPTION, action="append", default=[], help="current test file, partition index and count")
 
 
 def pytest_configure(config: pytest.Config) -> None:

@@ -12,6 +12,7 @@ import pytest
 
 from scripts import dep_manifest
 from scripts.ci_lab import digests, expand_tests, pass_times, scheduler
+from scripts.ci_lab.batch_record import shard_options
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.objects import LocalObjects, manifest_folder
 from scripts.ci_lab.units import Priority, Unit
@@ -766,30 +767,47 @@ def test_a_parameter_source_change_runs_every_current_case_of_an_unchanged_modul
     )
     (tmp_path / "tests").mkdir()
     (tmp_path / path).write_text(source)
-    (tmp_path / data).write_text("[1]")
-    command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
+    (tmp_path / data).write_text("[1, 2]")
+    command = [
+        sys.executable,
+        "-m",
+        "pytest",
+        "--collect-only",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "-p",
+        "scripts.ci_lab.batch_record",
+    ]
     environment = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST_")}
+    environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
 
     def collected(*members: str) -> set[str]:
-        ran = subprocess.run([*command, *members], cwd=tmp_path, env=environment, capture_output=True, text=True)
-        assert ran.returncode == 0, ran.stdout + ran.stderr
+        options = [*(expand_tests.module_of(member) for member in members), *shard_options(members)]
+        ran = subprocess.run([*command, *options], cwd=tmp_path, env=environment, capture_output=True, text=True)
+        assert ran.returncode in (0, 5), ran.stdout + ran.stderr
         return {line for line in ran.stdout.splitlines() if "::" in line}
 
     former_cases = collected(path)
     manifest = {"units": [], **_manifest(*former_cases)}
     for record in manifest["tests"].values():
         record["files"] = [data] if recorded else []
-    (tmp_path / data).write_text("[1, 2, 3, 4]")
-    tree = {path: source.encode(), data: b"[1, 2, 3, 4]"}
+    (tmp_path / data).write_text("[1, 2, 3, 4, 5]")
+    tree = {path: source.encode(), data: b"[1, 2, 3, 4, 5]"}
     former = {path: "same-module", data: "old-data"}
     blobs = {**former, data: "new-data"}
 
-    found = expand_tests.units(manifest, tree, blobs, {}, TOOLCHAIN, former)
+    found = expand_tests.units(manifest, tree, blobs, dict.fromkeys(former_cases, 90.0), TOOLCHAIN, former)
 
     current = collected(path)
-    selected = set().union(*(collected(*unit.members) for unit in found))
+    selected = [collected(*unit.members) for unit in found]
+    assert len(found) == 2
     assert len(current - former_cases) == 3
-    assert selected == current
+    assert set().union(*selected) == current
+    assert sum(map(len, selected)) == len(current)
+    for unit, cases in zip(found, selected, strict=True):
+        assert set(json.loads(unit.manifest)["tests"]) <= cases
 
 
 @pytest.mark.feature("lab-stale-test-names")
