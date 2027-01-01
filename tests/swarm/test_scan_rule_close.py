@@ -211,3 +211,70 @@ def test_scan_own_rule_test_is_a_proof(
         assert result == ""
     else:
         assert RULE in result and fresh_proof.NAMELESS not in result
+
+
+@pytest.mark.feature("tests-only-scan-rules")
+def test_reading_a_rule_report_without_running_the_scanner_is_refused(supervision: dict[str, Any]) -> None:
+    assert RULE in close()
+
+
+@pytest.mark.feature("tests-only-scan-rules")
+@pytest.mark.parametrize("scanner", [True, False])
+@pytest.mark.parametrize("conclusion", ["success", "failure"])
+def test_the_current_copied_rule_test_requires_scanning(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, scanner: bool, conclusion: str
+) -> None:
+    from pathlib import Path
+
+    import yaml
+
+    text = Path(".github/workflows/semgrep.yml").read_text()
+    body = yaml.safe_load(text)
+    step = next(
+        entry
+        for entry in body["jobs"]["feature-tests"]["steps"]
+        if "semgrep test --json --strict rules" in str(entry.get("run") or "")
+    )
+    if not scanner:
+        text = text.replace("semgrep test --json --strict rules", "cat rules")
+    proof["files"] = [{"filename": RULE}, {"filename": EXAMPLE}]
+    proof["run"].update(path=".github/workflows/proofs.yml", event="workflow_dispatch", conclusion=conclusion)
+    proof["log"] = f"[command]/usr/bin/git log -1 --format=%H\n{SHA}\n"
+    original_read = fresh_proof._read
+    original_download = merge_queue.GitHubSourceControl.download
+
+    def read(path: str) -> Any:
+        if "/actions/workflows/" in path:
+            return {"workflow_runs": [proof["run"]] if "/proofs.yml/" in path else []}
+        if "/jobs?" in path:
+            return {
+                "jobs": [
+                    {
+                        "id": 8,
+                        "name": "semgrep / feature-tests",
+                        "conclusion": conclusion,
+                        "steps": [{"name": step["name"], "conclusion": conclusion}],
+                    }
+                ]
+            }
+        return original_read(path)
+
+    def download(reader: Any, path: str, *, deadline: Any) -> bytes:
+        if "/tarball/" not in path:
+            return original_download(reader, path, deadline=deadline)
+        return tests_only_close.archive(
+            {
+                ".github/workflows/semgrep.yml": text,
+                ".github/workflows/proofs.yml": "on: workflow_dispatch\njobs:\n  semgrep:\n    uses: ./.github/workflows/semgrep.yml\n",
+                RULE: "rules:\n  - id: close-probe\n    languages: [python]\n    message: probe\n    severity: ERROR\n    pattern: bad()\n",
+                EXAMPLE: "# ruleid: close-probe\nbad()\n# ok: close-probe\ngood()\n",
+            }
+        )
+
+    monkeypatch.setattr(fresh_proof, "_read", read)
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", download)
+    result = close()
+    if scanner and conclusion == "success":
+        assert result == ""
+    else:
+        assert RULE in result

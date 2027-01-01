@@ -16,6 +16,8 @@
     "tests/swarm/test_scan_rule_close.py::test_rule_run_must_hold_landing",
     "tests/swarm/test_scan_rule_close.py::test_registered_scan_close_check",
     "tests/swarm/test_scan_rule_close.py::test_only_the_named_rule_consumer_can_prove_the_rule",
-    "tests/swarm/test_scan_rule_close.py::test_scan_own_rule_test_is_a_proof"
+    "tests/swarm/test_scan_rule_close.py::test_scan_own_rule_test_is_a_proof",
+    "tests/swarm/test_scan_rule_close.py::test_reading_a_rule_report_without_running_the_scanner_is_refused",
+    "tests/swarm/test_scan_rule_close.py::test_the_current_copied_rule_test_requires_scanning"
   ]
 }
