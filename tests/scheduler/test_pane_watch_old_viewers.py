@@ -14,7 +14,6 @@ from scripts.swarm import naming
 from scripts.swarm.store import AgentRecord, RedisStore
 from tests.store_double import StoreDouble
 
-pytestmark = pytest.mark.feature("dead-pane-watch-forgotten-transport")
 NAME = naming.build("engineer", "a1b2c3", 1)
 SHELL = [{"name": "bash", "pid": 1, "argv": ["/bin/bash"]}]
 ATTACH = ["python", "-P", "-m", "scripts.codex_session", "attach", "--slug", "swarm", "--agent"]
@@ -90,6 +89,7 @@ def watched(root: Path) -> list[dict[str, Any]]:
 
 
 @pytest.mark.parametrize("foreground", [SHELL, viewer_of(NAME)], ids=["ended-viewer", "hung-viewer"])
+@pytest.mark.feature("dead-pane-watch-forgotten-transport")
 def test_a_viewer_whose_agent_record_is_gone_is_closed_after_its_lines_and_reason_are_saved(
     viewed: Machine, tmp_path: Path, foreground: list[dict[str, Any]]
 ) -> None:
@@ -103,6 +103,7 @@ def test_a_viewer_whose_agent_record_is_gone_is_closed_after_its_lines_and_reaso
     assert pending["reason"] == "agent left the swarm: handed off"
 
 
+@pytest.mark.feature("dead-pane-watch-forgotten-transport")
 def test_the_launch_record_of_this_machine_names_a_departed_agent(machine: Machine, tmp_path: Path) -> None:
     machine.launched = [LAUNCH]
     machine.left()
@@ -111,6 +112,7 @@ def test_the_launch_record_of_this_machine_names_a_departed_agent(machine: Machi
 
 
 @pytest.mark.parametrize("state", [EXITED, FAILED])
+@pytest.mark.feature("dead-pane-watch-forgotten-transport")
 def test_a_launched_screen_is_closed_while_its_ended_transport_record_still_stands(
     machine: Machine, tmp_path: Path, state: str
 ) -> None:
@@ -188,6 +190,7 @@ def command_pane(machine: Machine) -> None:
         command_pane,
     ],
 )
+@pytest.mark.feature("dead-pane-watch-forgotten-transport")
 def test_any_other_screen_is_named_and_neither_read_nor_closed(viewed: Machine, tmp_path: Path, arrange: Any) -> None:
     arrange(viewed)
     (row,) = watched(tmp_path)
@@ -195,6 +198,7 @@ def test_any_other_screen_is_named_and_neither_read_nor_closed(viewed: Machine, 
     assert viewed.read == [] and viewed.closed == []
 
 
+@pytest.mark.feature("dead-pane-watch-forgotten-transport")
 def test_a_screen_taken_over_before_the_close_stays(viewed: Machine) -> None:
     viewed.left()
     expected = pane_probe.observe({}, viewed.store)[0]
@@ -204,6 +208,7 @@ def test_a_screen_taken_over_before_the_close_stays(viewed: Machine) -> None:
     assert viewed.closed == []
 
 
+@pytest.mark.feature("dead-pane-watch-forgotten-transport")
 def test_the_history_is_read_only_for_a_screen_that_carries_a_record(
     machine: Machine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -211,6 +216,7 @@ def test_the_history_is_read_only_for_a_screen_that_carries_a_record(
     assert pane_probe.observe({}, machine.store)[0]["owned"] is False
 
 
+@pytest.mark.feature("dead-pane-watch-forgotten-transport")
 def test_the_registered_check_passes_and_fails_without_the_match(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import pane_watch_closes_forgotten_viewers as probe
     from scripts.feature_checks.register import Register
