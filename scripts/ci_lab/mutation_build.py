@@ -150,12 +150,15 @@ def contents(store: Path, files: Mapping[str, str]) -> dict[str, bytes]:
     return {path: found[blob] for path, blob in files.items()}
 
 
-def _running(manifest: Mapping[str, Any], paths: Iterable[str]) -> dict[str, Any]:
-    """Return the manifest with only the tests that ran a unit of one of the files, the only ones whose fingerprints
-    enter a mutant unit."""
+def _running(manifest: Mapping[str, Any], paths: Iterable[str], files: Iterable[str] = ()) -> dict[str, Any]:
     prefixes = tuple(f"{path}::" for path in paths)
     units = {index for index, name in enumerate(manifest["units"]) if name.startswith(prefixes)}
-    tests = {test: record for test, record in manifest["tests"].items() if not units.isdisjoint(record["units"])}
+    selected = frozenset(files)
+    tests = {
+        test: record
+        for test, record in manifest["tests"].items()
+        if test.partition("::")[0] in selected or not units.isdisjoint(record["units"])
+    }
     return {**manifest, "tests": tests}
 
 
@@ -170,8 +173,14 @@ def mutants(
     changes = scope.changes_since(root, since, reading)
     if not changes:
         return [], []
+    unmeasured = {
+        test
+        for path in changes
+        if path.startswith("tests/") and not any(unit.startswith(f"{path}::") for unit in manifest["units"])
+        for test in scope.select_tests(root, Path(path))
+    }
     with pass_times.part("fingerprints"):
-        ran = _running(manifest, changes)
+        ran = _running(manifest, changes, unmeasured)
         keys = expand_tests.fingerprints(ran, contents)
     with pass_times.part("covering"):
         covering = expand_mutation.covering(root, ran, keys, changes)
@@ -179,6 +188,7 @@ def mutants(
     with pass_times.part("unlisted tests"):
         keyed = expand_tests.unlisted_test_hashes(manifest, contents)
     keyed.update({path: expand_mutation.file_digest(root / path) for path in changed})
+    keyed.update({test: key for test, key in keys.items() if test.partition("::")[0] in unmeasured})
     with pass_times.part("mutant units"):
         named = expand_mutation.mutant_units(root, changes, covering, keyed, timeout=executors.UNIT_TIMEOUT_S)
     if not named:
@@ -187,6 +197,7 @@ def mutants(
     tests = {test.partition("::")[0] for name in owners for test in covering.get(name, {})}
     tests.update(expand_tests.unlisted_modules(manifest, contents))
     tests.update(changed)
+    tests.update(unmeasured)
     return sorted(path for path in tests if (root / path).is_file()), list(named)
 
 
