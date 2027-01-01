@@ -34,7 +34,10 @@ NON_GATING: dict[str, str] = {
 def test_promotion_requires_all_push_checks_and_never_runs_for_a_red_grade():
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     promote = workflow["jobs"]["promote"]
-    assert promote["uses"] == "./.github/workflows/promote.yml"
+    assert "uses" not in promote
+    start = promote["steps"][-1]
+    assert start["run"] == ('python -m scripts.ci_gate_dispatch start-release --head "$HEAD" --gate "$GITHUB_RUN_ID"')
+    assert start["env"]["HEAD"] == "${{ inputs.head || github.sha }}"
     graded = {"gate-required", "promotion-ready", "refresh-durations", "coverage-baseline", "flake-budget"}
     assert graded <= set(promote["needs"])
     assert "needs.gate-required.result == 'success'" in promote["if"]
@@ -220,8 +223,15 @@ def test_a_superseded_revision_sonar_never_graded_is_not_promoted():
 
 def test_promotion_reuses_the_release_environment_and_never_dispatches_or_publishes_to_pypi() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/promote.yml").read_text())
-    assert "workflow_call" in workflow.get("on", workflow.get(True))
+    on = workflow.get("on", workflow.get(True))
+    assert list(on) == ["workflow_dispatch"]
+    assert {name: given["required"] for name, given in on["workflow_dispatch"]["inputs"].items()} == {
+        "head": True,
+        "gate": True,
+    }
+    assert workflow["run-name"] == "Release of ${{ inputs.head }} from gate ${{ inputs.gate }}"
     job = workflow["jobs"]["promote"]
+    assert job["if"] == "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
     assert job["environment"] == "release"
     assert job["timeout-minutes"] == 40
     assert ci_budget.BUDGETS["promote"] == 10 * 60
