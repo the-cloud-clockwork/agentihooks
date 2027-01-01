@@ -6,6 +6,8 @@ argument-hint: "--spec FILE --repository PATH"
 
 # Create HTML Artifact
 
+One artifact has one bookmark. Before publishing, find the existing artifact by name and repository. For a revision, pass `--update SLUG` to the renderer or use `python3 -m scripts.lifecycle.artifact_library --upload FILE --update SLUG`. Keep using that slug after a rename or move. Never create a second card, change a title to evade a conflict, or delete an artifact to publish a revision. If the match is ambiguous, keep the local copy until the target is known. Only a genuinely new document gets a new card.
+
 Read [reference/specification.md](reference/specification.md) for the existing JSON contract. Choose supported panels, units, sources and a supported conclusion. Use the actual installed skill directory supplied by the harness.
 
 Render the specification with `python3 "$SKILL_DIR/scripts/render.py" --spec "$SPEC" --repository "$REPOSITORY"`. The renderer keeps the page permanently and returns its file, title, UTC date and machine local address. An optional `--output FILE` also writes a requested local copy. Every page stays under `~/.agentihooks/html-pages`, grouped by repository, independently of scratch and worktree cleanup.

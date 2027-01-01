@@ -14,6 +14,7 @@
     "tests/lifecycle/test_artifact_library.py::test_a_missing_address_keeps_the_local_page",
     "tests/lifecycle/test_artifact_library.py::test_only_the_loopback_tunnel_is_reached_without_a_certificate",
     "tests/lifecycle/test_artifact_library.py::test_every_other_origin_is_refused",
+    "tests/lifecycle/test_artifact_library.py::test_rerender_keeps_the_same_source_and_targets_updates",
     "tests/lifecycle/test_html_pages.py::test_bookmark_survives_source_removal_and_server_restart",
     "tests/lifecycle/test_html_pages.py::test_fresh_agent_finds_repository_and_seat_learning",
     "tests/lifecycle/test_html_pages.py::test_render_cli_keeps_pages_with_or_without_an_output_path",

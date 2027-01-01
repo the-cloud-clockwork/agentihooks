@@ -12,6 +12,7 @@ import ssl
 import subprocess
 import sys
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlencode, urlsplit
@@ -178,8 +179,16 @@ def publish(page: html_pages.Page) -> dict[str, Any]:
     path = Path(page["file"])
     repo = Path(page["repository"]).name
     source = page["source"]
-    identity = page["id"] if "/.render-" in source else hashlib.sha256((repo + "\n" + source).encode()).hexdigest()
-    params = {"name": page["title"][:256], "filename": path.name, "source": "page-" + identity}
+    title = page["title"][:256]
+    temporary = "/.render-" in source
+    logical_name = " ".join(unicodedata.normalize("NFKC", title).casefold().split())
+    origin = "render:" + logical_name if temporary else source
+    identity = hashlib.sha256((repo + "\n" + origin).encode()).hexdigest()
+    params = {"name": title, "filename": path.name, "source": "page-" + identity}
+    if temporary:
+        params["legacy_source"] = "page-" + page["id"]
+    if page.get("update_slug"):
+        params["slug"] = page["update_slug"]
     params.update(repository=repo, seat=page["seat"], generated=page["date"], producer="create-html-artifact")
     return json.loads(request("POST", "/files?" + urlencode(params), inline_assets(path)))
 
@@ -210,6 +219,7 @@ def main() -> int:
     parser.add_argument("--parent")
     parser.add_argument("--name")
     parser.add_argument("--version", type=int)
+    parser.add_argument("--update", metavar="SLUG", help="Append a version to an existing artifact")
     parser.add_argument("--metadata", type=json.loads)
     parser.add_argument("--repository", type=Path)
     args = parser.parse_args()
@@ -220,6 +230,8 @@ def main() -> int:
             private_address()
         except ValueError as missing:
             parser.exit(2, f"{missing}\n")
+    if args.update and not args.upload:
+        parser.error("--update requires --upload FILE")
     if args.sync:
         pages = html_pages.list_pages(args.repository)
         results = [save_remote(p) for p in reversed(pages)]
@@ -233,6 +245,8 @@ def main() -> int:
             "name": args.name or args.upload.name,
             "parent": args.parent or "inputs",
         }
+        if args.update:
+            params["slug"] = args.update
         result = request("POST", "/files?" + urlencode(params), args.upload.read_bytes())
     elif args.get:
         if not args.output:
