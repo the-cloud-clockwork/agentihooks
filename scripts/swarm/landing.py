@@ -15,7 +15,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from hooks.context import blocker_window, swarm_heartbeat
+from hooks.context import blocker_window, landing_stop, swarm_heartbeat
 from hooks.hook_manager import BlockAction, _check_shell_guards  # pyright: ignore[reportPrivateUsage]
 from scripts import ci_prepush, type_gate
 from scripts.ci_lab import lint_landing
@@ -65,7 +65,14 @@ def land(
         held()
         judge(root, slug)
 
+    unstopped(root)
     return onto_dev(root, publish.gate_python(primary), slug, guard=guard)
+
+
+def unstopped(root: Path) -> None:
+    """Raise the running stop of landings that holds this landing, before the fetch and rebase change the worktree."""
+    if held := landing_stop.checked(_payload(root)):
+        raise SwarmError(held)
 
 
 def command(store: Any, slug: str, agent: AgentRecord, worker: Callable[[], AgentRecord], repo: str) -> None:
