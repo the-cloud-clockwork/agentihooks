@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from scripts.events import nkey
+from scripts.events.bus import StateRefused
 from scripts.events.nats import Refusals
 from scripts.inbox import record_store, records
 from scripts.inbox.records import Record, Records, Step
@@ -92,6 +93,15 @@ def test_a_part_the_claims_do_not_allow_is_refused_before_it_is_sent(monkeypatch
     step.put("mine.one", b"x")
     with pytest.raises(NotPermitted, match=r'publish to "\$kv\.proof\.part\.one"'):
         found.commit(step)
+    assert connection.sent == []
+
+
+@pytest.mark.feature("denied-record-write-sends-nothing")
+def test_a_load_with_a_record_the_claims_do_not_allow_sends_none_of_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    connection = Connection()
+    found = store(monkeypatch, connection, credentials({"allow": [f"{PREFIX}mine.*"]}))
+    with pytest.raises(StateRefused, match=r'publish to "\$kv\.proof\.pending"'):
+        found.load({"mine.one": records.Write(b"x", 0, {}), "pending": records.Write(b"x", 0, {})})
     assert connection.sent == []
 
 

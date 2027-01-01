@@ -3,10 +3,11 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-claim-ledger-write-nine-seconds",
   "behaviour": "A record write whose subject the login's own claims do not allow raises the storage error for a missing right, logs one line that names the record and sends nothing, so the close of a fix from a hive no longer holds the ledger lock for the five seconds of a write the server never answers. A write the claims allow, or one of a login without claims this client can read, is sent as before.",
-  "seam": "scripts.inbox.records.Records.commit",
+  "seam": "scripts.inbox.records.Records.commit and Records.load",
   "tests": [
     "tests/inbox/test_denied_record_write.py::test_a_write_the_claims_do_not_allow_is_refused_before_it_is_sent",
     "tests/inbox/test_denied_record_write.py::test_a_part_the_claims_do_not_allow_is_refused_before_it_is_sent",
+    "tests/inbox/test_denied_record_write.py::test_a_load_with_a_record_the_claims_do_not_allow_sends_none_of_them",
     "tests/inbox/test_denied_record_write.py::test_a_write_the_claims_allow_is_sent"
   ]
 }

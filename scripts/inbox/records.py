@@ -748,6 +748,7 @@ class Records:
 
     def load(self, writes: Mapping[str, Write]) -> None:
         """Store records whatever is held under their names, for a bucket no step uses yet."""
+        self._refuse_denied([*writes])
         for some in batched(writes.items(), BATCH_LIMIT):
             self._send([self._message(Step(self), key, write, "") for key, write in some], secrets.token_hex(16))
 
