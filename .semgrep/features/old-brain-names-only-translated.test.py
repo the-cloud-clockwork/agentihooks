@@ -8,6 +8,7 @@ def from_import():
     # ruleid: feature-old-brain-names-only-translated
     from hooks.config import BRAIN_URL
 
+    # ruleid: feature-old-brain-names-only-translated
     return BRAIN_URL
 
 
@@ -15,6 +16,7 @@ def from_import_renamed():
     # ruleid: feature-old-brain-names-only-translated
     from hooks.config import BRAIN_SOURCE_PATH as place
 
+    # ruleid: feature-old-brain-names-only-translated
     return place
 
 
