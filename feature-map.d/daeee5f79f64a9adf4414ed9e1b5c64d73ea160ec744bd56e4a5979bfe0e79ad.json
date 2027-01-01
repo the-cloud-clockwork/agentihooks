@@ -1,0 +1,31 @@
+{
+  "id": "compaction-first-install",
+  "origin": "operator",
+  "operator_words": "about compacion everything that istall agentihooks must install those settings out of the box in any new machine not jst this oen\n\nweneed to test this more any codex and claude code agent that uses agentihooks that is NOT swarm will need to have these settings once agentihooks init is ran",
+  "ordered_at": "2027-01-01",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-compaction-handoff-pair",
+  "behaviour": "A first install of agentihooks on a machine with no setting, no bundle and no profile writes the compaction limit for Claude Code and for Codex: the window of 633000 as a setting and as a variable, automatic compaction on, idle compaction off, the Codex limit of 600000, and the hooks at the session start, the prompt, the tool call and the event before a compaction, which the compaction gate needs. python -m scripts.feature_checks.compaction_first_install reads a home an install wrote into and names each piece that is missing or wrong; with --gate it runs the installed hooks with that home as theirs and names a tool call that is not refused after a compaction, still refused after the brief or refused before any compaction. With no root it writes into an empty home through the settings renderer and each adapter and reads that. The gate run installs the built wheel into an empty home once for each harness and reads both with the gate.",
+  "seam": "scripts.feature_checks.compaction_first_install faults, gate, held, check and main, scripts.native_settings.native_settings, the write_settings of the Claude Code and Codex adapters, the step First install into an empty home of the install-smoke job in the Tests workflow",
+  "semgrep_rule": "feature-compaction-first-install",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.compaction_first_install"
+  ],
+  "tests": [
+    "tests/context/test_compaction_first_install.py::test_what_a_first_install_wrote_for_both_harnesses_reads_clean",
+    "tests/context/test_compaction_first_install.py::test_each_piece_a_claude_code_install_misses_is_named",
+    "tests/context/test_compaction_first_install.py::test_a_wrong_value_of_a_claude_code_install_is_named",
+    "tests/context/test_compaction_first_install.py::test_the_limit_asked_for_decides_what_reads_clean",
+    "tests/context/test_compaction_first_install.py::test_each_piece_a_codex_install_misses_is_named",
+    "tests/context/test_compaction_first_install.py::test_a_codex_hook_event_that_is_not_wired_is_named",
+    "tests/context/test_compaction_first_install.py::test_a_codex_hook_whose_wrapper_is_gone_counts_as_not_wired",
+    "tests/context/test_compaction_first_install.py::test_a_home_nothing_was_installed_into_is_one_fault_not_a_crash",
+    "tests/context/test_compaction_first_install.py::test_the_gate_of_an_install_closes_after_a_compaction_and_opens_on_the_brief",
+    "tests/context/test_compaction_first_install.py::test_a_gate_that_does_not_hold_is_named",
+    "tests/context/test_compaction_first_install.py::test_the_hooks_of_the_gate_run_with_the_root_as_their_home_and_no_setting_of_this_machine",
+    "tests/context/test_compaction_first_install.py::test_the_command_prints_each_fault_and_fails_on_one",
+    "tests/context/test_compaction_first_install.py::test_what_this_code_writes_into_an_empty_home_reads_clean",
+    "tests/context/test_compaction_first_install.py::test_the_gate_run_installs_the_built_wheel_into_an_empty_home_for_each_harness"
+  ]
+}

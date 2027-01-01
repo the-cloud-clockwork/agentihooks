@@ -1,0 +1,29 @@
+rules:
+  - id: feature-compaction-first-install
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2027-01-01, every install writes the compaction limit out of the box, on any machine. Never take the
+      limit out of a settings document and never turn automatic compaction off: scripts.compaction_limit.apply is
+      the one place that writes them.
+    pattern-either:
+      - pattern: $DOC.pop("autoCompactWindow", ...)
+      - pattern: $DOC.pop("model_auto_compact_token_limit", ...)
+      - pattern: del $DOC["autoCompactWindow"]
+      - pattern: del $DOC["model_auto_compact_token_limit"]
+      - pattern: $ENV["DISABLE_COMPACT"] = $VALUE
+      - pattern: |
+          {..., "DISABLE_COMPACT": $VALUE, ...}
+      - patterns:
+          - pattern-either:
+              - pattern: $ENV["DISABLE_AUTO_COMPACT"] = $VALUE
+              - pattern: |
+                  {..., "DISABLE_AUTO_COMPACT": $VALUE, ...}
+          - metavariable-regex:
+              metavariable: $VALUE
+              regex: ^(?!["']0["']$)
+    paths:
+      include:
+        - /scripts/
+        - /hooks/
+        - '*.test.py'
