@@ -1,4 +1,5 @@
 import json
+import os
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -6,6 +7,8 @@ from typing import cast
 
 from hooks.config import AGENTIHOOKS_HOME
 from scripts.aicode_tokens import atomic_write
+
+WINDOW_VARIABLE = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 
 
 def _snapshot_path(session_id: str) -> Path:
@@ -48,7 +51,24 @@ def record_context_usage(session_id: str, context_window: Mapping[str, object], 
     }
     if isinstance(cost_usd, (int, float)):
         snapshot["cost_usd"] = float(cost_usd)
+    if (window := window_in(os.environ)) is not None:
+        snapshot["harness_window"] = window
     atomic_write(path, json.dumps(snapshot).encode(), 0o600)
+
+
+def window_in(environ: Mapping[str, str]) -> int | None:
+    value = environ.get(WINDOW_VARIABLE, "")
+    return int(value) if value.isascii() and value.isdecimal() and int(value) > 0 else None
+
+
+def harness_window(session_id: str) -> int | None:
+    if not session_id:
+        return None
+    try:
+        found = json.loads(_snapshot_path(session_id).read_text(encoding="utf-8")).get("harness_window")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return found if isinstance(found, int) else None
 
 
 def used_tokens(session_id: str) -> int | None:

@@ -77,7 +77,7 @@ Paths you will need again, one line each on why.
 | `profile` | The profile home, its chain and its overlays | Know which profile and rules you run under |
 | `instructions` | Every instruction file the harness loaded, with the reason of its last load | A file whose reason is not `compact` was not loaded again: read it when you need it |
 | `orders` | Every prompt the operator typed, word for word, with its time | His words outrank the summary |
-| `numbers` | The context size when the JSON was written, the limit, the count of compactions that happened and the counts of schedules, live sub agents and open inbox items | Know how often this session compacted and how much it holds |
+| `numbers` | The context size when the JSON was written, the limit the install wrote, the window the harness of this session really runs with, the count of compactions that happened and the counts of schedules, live sub agents and open inbox items | Know how often this session compacted and how much it holds |
 | `compactions` | Each compaction the harness prepared, with the time, the trigger and the size at its event before a compaction; `confirmed_at` and `context_tokens_at_cut` once the session start after it showed that it happened, then the calls refused after it, the size after it, when the brief opened the gate and, from the session record of Claude Code, `pre_tokens`, `post_tokens` and `prepared_ahead` | A row without `confirmed_at` did not happen in this session: the harness prepares a compaction ahead of the cut and a session can end before it, and `not_in_record` marks one the session record does not hold, such as a sub agent's |
 | `files` | Where this pair lies | Update the Markdown there |
 | `schedules` | The session crons of the harness and the crons, timers, stopwatches and workflow schedules this session owns in the agentihooks scheduler | A session cron ends with its process: set it again when it is gone. What to do when each fires stands in your Markdown |
@@ -405,6 +405,7 @@ def _write_state(own: tuple[str, Path, Path], payload: Mapping[str, Any], mark: 
             numbers={
                 "context_tokens": tokens,
                 "compact_at": limit,
+                "harness_window": context_usage.window_in(os.environ),
                 "compactions": sum(map(happened, compactions)),
                 "markdown_written_at": written.isoformat(timespec="seconds") if written else None,
                 **counts,

@@ -384,6 +384,17 @@ def test_the_command_lists_each_open_session_with_the_window_it_really_runs_with
 
 
 @pytest.mark.feature("compaction-handoff")
+def test_the_feature_check_holds_the_window_a_session_runs_with(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import compaction_handoff as feature
+
+    monkeypatch.setenv(context_usage.WINDOW_VARIABLE, "633000")
+    assert feature.window_held() is True
+    assert feature.window_held in feature.PARTS
+    monkeypatch.setattr(context_usage, "window_in", lambda _environ: None)
+    assert feature.window_held() is False
+
+
+@pytest.mark.feature("compaction-handoff")
 def test_the_gate_switch_is_shipped_and_the_docs_name_the_command() -> None:
     shipped = json.loads((ROOT / "profiles/_base/env.defaults.json").read_text())
     assert shipped[VARIABLE] == "true"

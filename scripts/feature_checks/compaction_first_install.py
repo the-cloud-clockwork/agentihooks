@@ -1,23 +1,179 @@
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tomllib
+from collections.abc import Callable
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
+SOURCE = Path(__file__).resolve().parents[2]
 TARGETS = ("claude", "codex")
 WIRED = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PreCompact")
+HOOKS = {"claude": ".claude/settings.json", "codex": ".codex/hooks.json"}
+STRIPPED = ("AGENTIHOOKS_", "CLAUDE", "CODEX")
+SESSION = "f1257000-0000-4000-8000-00000000c0de"
+BRIEF = "agentihooks compaction brief"
+PROBE = (
+    "import sys; from scripts.feature_checks import compaction_first_install as feature; sys.exit(not feature.held())"
+)
+
+
+def _commands(hooks: object, event: str) -> list[str]:
+    groups = hooks.get(event) if isinstance(hooks, dict) else None
+    return [
+        str(hook.get("command") or "")
+        for group in groups or []
+        if isinstance(group, dict)
+        for hook in group.get("hooks") or []
+        if isinstance(hook, dict)
+    ]
+
+
+def _read(read: dict[str, tuple[object, object]], hooks: object, runs: Callable[[str], bool]) -> list[str]:
+    values = [
+        f"{name} is {value!r}, not {wanted!r}"
+        for name, (value, wanted) in read.items()
+        if value != wanted or type(value) is not type(wanted)
+    ]
+    return values + [
+        f"no agentihooks hook runs at {event}" for event in WIRED if not any(map(runs, _commands(hooks, event)))
+    ]
+
+
+def _claude(root: Path, limit: int) -> list[str]:
+    from scripts import compaction_limit
+
+    window = limit * 1000 + compaction_limit.RESERVE
+    doc = json.loads((root / HOOKS["claude"]).read_text())
+    env = doc.get("env") or {}
+    read: dict[str, tuple[object, object]] = {
+        "autoCompactWindow": (doc.get("autoCompactWindow"), window),
+        "env CLAUDE_CODE_AUTO_COMPACT_WINDOW": (env.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW"), str(window)),
+        "env DISABLE_AUTO_COMPACT": (env.get("DISABLE_AUTO_COMPACT"), "0"),
+        "idleCompaction": (doc.get("idleCompaction"), False),
+    }
+    return _read(read, doc.get("hooks"), lambda command: command.endswith(" -m hooks"))
+
+
+def _wrapper(command: str) -> bool:
+    path = Path(command.strip('"'))
+    return path.is_file() and "-m hooks" in path.read_text()
+
+
+def _codex(root: Path, limit: int) -> list[str]:
+    doc = tomllib.loads((root / ".codex/config.toml").read_text())
+    read: dict[str, tuple[object, object]] = {
+        "model_auto_compact_token_limit": (doc.get("model_auto_compact_token_limit"), limit * 1000),
+        "features.hooks": ((doc.get("features") or {}).get("hooks"), True),
+    }
+    return _read(read, json.loads((root / HOOKS["codex"]).read_text()).get("hooks"), _wrapper)
+
+
+READERS = {"claude": _claude, "codex": _codex}
 
 
 def faults(root: Path, target: str, limit: int) -> list[str]:
-    raise NotImplementedError
+    try:
+        found = READERS[target](root, limit)
+    except (OSError, ValueError) as error:
+        found = [f"the install cannot be read: {error}"]
+    return [f"{target}: {fault}" for fault in found]
+
+
+def _hook(root: Path, command: str, **event: object) -> str:
+    kept = {name: value for name, value in os.environ.items() if not name.startswith(STRIPPED)}
+    payload = json.dumps({"session_id": SESSION, "cwd": str(root), "transcript_path": "", **event})
+    done = subprocess.run(
+        ["bash", "-c", command],
+        input=payload,
+        env={**kept, "HOME": str(root)},
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    return done.stdout + done.stderr
 
 
 def gate(root: Path, target: str) -> list[str]:
-    raise NotImplementedError
+    hooks = json.loads((root / HOOKS[target]).read_text()).get("hooks")
+    start, tool = (_commands(hooks, event)[0] for event in ("SessionStart", "PreToolUse"))
+
+    def refused(command: str) -> bool:
+        event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}}
+        return BRIEF in _hook(root, tool, **event)
+
+    _hook(root, start, hook_event_name="SessionStart", source="startup")
+    before = refused("git status")
+    _hook(root, start, hook_event_name="SessionStart", source="compact")
+    closed = refused("git status")
+    refused(BRIEF)
+    found = {
+        "a tool call is refused before any compaction": before,
+        "a tool call is not refused after a compaction": not closed,
+        "a tool call is still refused after the brief": refused("git status"),
+    }
+    return [f"{target}: {fault}" for fault, holds in found.items() if holds]
+
+
+def held() -> bool:
+    from hooks import config
+    from scripts.native_settings import native_settings
+    from scripts.targets import get_adapter
+    from scripts.targets._common import _install_module
+
+    root, limit = Path.home(), config.DEFAULT_AUTO_COMPACT_AT
+    default = _install_module().PROFILES_DIR / "default"
+    for target in TARGETS:
+        native = native_settings(target, [("default", default)] if default.is_dir() else [], None, lambda _line: None)
+        get_adapter(target).write_settings(native)
+    clean = [fault for target in TARGETS for fault in faults(root, target, limit)]
+    settings = root / HOOKS["claude"]
+    settings.write_text(json.dumps({**json.loads(settings.read_text()), "idleCompaction": True}))
+    return not clean and len(faults(root, "claude", limit)) == 1
 
 
 def check() -> bool:
-    raise NotImplementedError
+    kept = {name: value for name, value in os.environ.items() if not name.startswith(STRIPPED)}
+    with TemporaryDirectory() as home:
+        environ = {**kept, "HOME": home, "PYTHONPATH": str(SOURCE), "AGENTIHOOKS_MCP_SUPERVISOR": "none"}
+        done = subprocess.run(
+            [sys.executable, "-c", PROBE], cwd=SOURCE, env=environ, capture_output=True, timeout=120, check=False
+        )
+        return done.returncode == 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    raise NotImplementedError
+    parser = argparse.ArgumentParser(
+        prog="python -m scripts.feature_checks.compaction_first_install",
+        description="Read what an install wrote below a home: the compaction limit, idle compaction off and the "
+        "hooks of the compaction gate. With no root, write into an empty home with this code and read that.",
+    )
+    parser.add_argument("--root", type=Path, help="The home an install wrote into; it holds .claude and .codex.")
+    parser.add_argument("--target", action="append", choices=TARGETS, help="The harness to read; both when left out.")
+    parser.add_argument(
+        "--limit", type=int, help="The limit in thousands of tokens; the one of this machine when left out."
+    )
+    parser.add_argument(
+        "--gate",
+        action="store_true",
+        help="Run the installed hooks with the root as their home: a tool call is refused after a compaction until "
+        "the brief. Only for a root no session works in.",
+    )
+    args = parser.parse_args(argv)
+    if args.root is None:
+        return int(not check())
+    from hooks import config
+
+    limit = config.AUTO_COMPACT_AT if args.limit is None else args.limit
+    failed = False
+    for target in args.target or TARGETS:
+        found = faults(args.root, target, limit) or (gate(args.root, target) if args.gate else [])
+        failed = failed or bool(found)
+        print("\n".join(found) if found else f"{target}: reads clean")
+    return int(failed)
 
 
 if __name__ == "__main__":

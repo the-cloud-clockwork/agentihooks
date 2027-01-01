@@ -34,6 +34,48 @@ session. At the cut it swaps the summary in and keeps what was said since word f
 session that ends or hands over between the two never compacts: a seat that runs past 520
 thousand before its handover pays for one summary it never uses.
 
+## What a session really runs with
+
+A session takes its limit when it starts. The statusline of Claude Code records the window
+its own harness runs with, read from `CLAUDE_CODE_AUTO_COMPACT_WINDOW` of that process alone,
+in the context snapshot of the session, and the JSON of the pair names it as
+`harness_window` under `numbers`, beside `compact_at`, the limit the install wrote.
+
+```bash
+agentihooks compaction sessions          # one line for each open session of this machine
+agentihooks compaction sessions --json
+```
+
+| Column | Holds |
+|---|---|
+| `in use` | the tokens the session holds, from its statusline |
+| `compacts at` | the window its harness runs with less 33 thousand; `unknown` until its statusline was drawn once by this code, and for Codex, which names none |
+| `installed` | the limit the install wrote |
+| state | `as installed`, `holds another limit until its next start` or `no window recorded yet` |
+
+A session that reads `holds another limit until its next start` was started before the
+limit it shows was changed: ending it and resuming it gives it the installed one. Inside a
+Claude Code session `/autocompact` with no value prints the same window. A swarm or quick
+swarm seat is listed too and hands over before either limit.
+
+## A first install
+
+Every install writes the limit, on any machine, with no setting, no bundle and no profile.
+`python -m scripts.feature_checks.compaction_first_install --root HOME` reads what an
+install wrote below a home and prints each piece that is missing or wrong: for Claude Code
+the window as a setting and as a variable, automatic compaction on, idle compaction off;
+for Codex the limit and its hooks switched on; for both the hooks at the session start,
+the prompt, the tool call and the event before a compaction. `--target` reads one harness
+and `--limit` another limit than the one of the machine. `--gate` also runs the installed
+hooks with that home as theirs and proves that a tool call is refused after a compaction
+until the brief; it is only for a home no session works in. With no root the command
+writes into an empty home through the settings renderer and each adapter and reads that,
+which is the fresh session check `compaction-first-install`.
+
+The gate run proves it on the built wheel: the `install-smoke` job runs
+`agentihooks init --target claude` and `agentihooks init --target codex`, each into an
+empty home, and reads both with `--limit 600 --gate`.
+
 ## The pair
 
 Every session that is not a sub agent keeps a compaction handoff, two files in its scratch

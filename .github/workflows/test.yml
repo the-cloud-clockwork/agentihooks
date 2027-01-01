@@ -319,6 +319,18 @@ jobs:
           "$RUNNER_TEMP/install-smoke-venv/bin/python" -m pip show mcp fastmcp
           env -u PYTHONPATH -u PYTHONHOME "$RUNNER_TEMP/install-smoke-venv/bin/agentihooks" --help > /dev/null
 
+      - name: First install into an empty home
+        working-directory: ${{ runner.temp }}
+        env:
+          AGENTIHOOKS_MCP_SUPERVISOR: none
+        run: |
+          for target in claude codex; do
+            root="$RUNNER_TEMP/first-install-$target"
+            mkdir "$root"
+            env -u PYTHONPATH -u PYTHONHOME -u CLAUDE_CONFIG_DIR -u CODEX_HOME HOME="$root" "$RUNNER_TEMP/install-smoke-venv/bin/agentihooks" init --target "$target" --herdr no < /dev/null
+            env -u PYTHONPATH -u PYTHONHOME -u CLAUDE_CONFIG_DIR -u CODEX_HOME HOME="$root" "$RUNNER_TEMP/install-smoke-venv/bin/python" -I -m scripts.feature_checks.compaction_first_install --root "$root" --target "$target" --limit 600 --gate
+          done
+
   ledger-load:
     needs: [admission]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') }}
