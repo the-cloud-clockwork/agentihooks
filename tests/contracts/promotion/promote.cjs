@@ -34,7 +34,7 @@ function fixture(options = {}) {
   const infos = [];
   const context = {
     repo: { owner: 'owner', repo: 'repo' }, eventName: 'workflow_dispatch', ref: 'refs/heads/dev',
-    sha: GRADED, payload: { repository: { full_name: 'owner/repo' } },
+    actor: 'tcc-main-ci[bot]', sha: GRADED, payload: { repository: { full_name: 'owner/repo' } },
     serverUrl: 'https://github.com', runId: 42,
     ...options.context,
   };
@@ -244,6 +244,15 @@ for (const gate of [undefined, '', 'latest', '42; x']) {
     assert.deepEqual(f.writes, []);
   });
 }
+
+test('refuses a release somebody started by hand', async () => {
+  for (const end of [promote, promote.closeAbandoned]) {
+    const f = fixture({ context: { actor: 'someone' } });
+    await assert.rejects(end({ ...f, app: 'promotion-app' }), /The release was started by someone/);
+    assert.deepEqual(f.writes, []);
+    assert.deepEqual(f.outputs, {});
+  }
+});
 
 test('a gate that was not ready releases nothing and closes no other promotion', async () => {
   for (const end of [promote, promote.closeAbandoned]) {
@@ -1003,6 +1012,7 @@ function cleanupFixture(open, options = {}) {
   const summary = { addHeading() { return this; }, addTable(rows) { tables.push(rows); return this; }, async write() {} };
   const context = {
     repo: { owner: 'owner', repo: 'repo' }, eventName: 'workflow_dispatch', ref: 'refs/heads/dev', sha: current,
+    actor: 'tcc-main-ci[bot]',
     payload: { repository: { full_name: 'owner/repo' } }, serverUrl: 'https://github.com', runId: 42, ...options.context,
   };
   context.payload = { ...context.payload, inputs: { head: context.sha, gate: '41', ...context.payload.inputs } };

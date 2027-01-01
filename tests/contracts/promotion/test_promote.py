@@ -35,7 +35,7 @@ def test_the_release_waits_for_the_job_that_started_it() -> None:
 @pytest.mark.feature("release-run-of-its-own")
 def test_a_release_proves_the_gate_run_it_is_given() -> None:
     names = (
-        "^(refuses a gate run |refuses a release that names no gate run|compares the workflow files with the commit)"
+        "^(refuses a gate run |refuses a release |compares the workflow files with the commit)"
     )
     result = subprocess.run(
         [
@@ -49,7 +49,7 @@ def test_a_release_proves_the_gate_run_it_is_given() -> None:
         text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert re.search(r"^# pass 11$", result.stdout, re.MULTILINE), result.stdout
+    assert re.search(r"^# pass 12$", result.stdout, re.MULTILINE), result.stdout
 
 
 @pytest.mark.feature("promotion-changing-grade-poll-diagnostics")
