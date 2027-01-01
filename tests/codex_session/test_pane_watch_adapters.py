@@ -111,7 +111,8 @@ def test_remote_watch_uses_the_installed_package_command(monkeypatch: pytest.Mon
     backend.catalog = {"machine": {"target": "ssh://worker@automation:2222", "session": "named session"}}
     incoming = None if action == "probe" else '{"pane": "w1:p1"}'
     assert backend._remote("machine", action, incoming) == "[]"
-    assert called.call_args.args[0][-1] == f"agentihooks-pane-probe {action} --session 'named session'"
+    path_prefix = 'PATH="$PATH:$HOME/.local/bin"'
+    assert called.call_args.args[0][-1] == f"{path_prefix} agentihooks-pane-probe {action} --session 'named session'"
     assert called.call_args.args[2] == incoming
 
 
