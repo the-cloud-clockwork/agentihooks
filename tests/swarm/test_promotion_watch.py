@@ -814,6 +814,32 @@ def test_a_gate_whose_release_still_runs_is_read_again_later(store: RedisStore, 
     assert ledger.tasks[0]["state"] == "done"
 
 
+@pytest.mark.feature("release-run-of-its-own")
+def test_a_release_that_ends_red_after_a_newer_gate_was_judged_files_its_task_once(store: RedisStore) -> None:
+    ledger = Ledger()
+    red_gate = {**RED, "id": 902}
+    release = release_rows([GREEN], None, "in_progress")[0]
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        body: list[dict[str, Any]] = [red_gate]
+        if "/promote.yml/" in argv[2]:
+            body = [release]
+        elif f"/runs/{release['id']}/jobs" in argv[2]:
+            body = [{"name": "promote", "conclusion": "failure"}]
+        elif "/jobs" in argv[2]:
+            body = [{"name": "lint", "conclusion": "failure"}]
+        return subprocess.CompletedProcess(argv, 0, "\n".join(json.dumps(item) for item in body), "")
+
+    refresh(store, ledger, run)
+    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: lint"]
+    assert refresh(store, ledger, run, NOW * 2) == []
+    release.update(status="completed", conclusion="failure")
+    refresh(store, ledger, run, NOW * 3)
+    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: lint", "Promotion red: promote"]
+    assert refresh(store, ledger, run, NOW * 4) == []
+    assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "902"
+
+
 def test_only_the_promote_job_and_its_called_jobs_decide_whether_a_green_run_clears(store):
     ledger = Ledger([{"id": "promo-900-0", "title": "Promotion red: helm-kind", "state": "open"}])
     refresh(store, ledger, gh([GREEN], [*PROMOTED, {"name": "promote smoke", "conclusion": "skipped"}]))
