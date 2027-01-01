@@ -110,6 +110,7 @@ def arithmetic(node: ast.BinOp, left: int, right: int) -> int:
 def fixed_processor(values: Iterable[int]) -> bool:
     return {bool(value & 12) for value in values} == {False, True}
 
+
 class Timing:
     def __init__(
         self,
@@ -298,7 +299,7 @@ class Timing:
                     yield [self.value(value, function) for value in [compare.left, *compare.comparators]]
 
     def bounds(self, function: ast.AST) -> list[tuple[int, bool]]:
-        result = []
+        result: list[tuple[int, bool]] = []
         for node in statements(function):
             if not isinstance(node, (ast.Assert, ast.Call)):
                 continue
