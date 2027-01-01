@@ -1586,6 +1586,8 @@ Any user brings up the operator terminal setup and the herdr hive sync with thes
 3. `agentihooks deps ensure`, through a bundle `deps.json` entry whose check and install run `agentihooks swarm-terminal install --check` and `agentihooks swarm-terminal install`, or that install command by hand. It schedules both jobs on this machine's agentihooks scheduler and starts the scheduler supervisor.
 4. `agentihooks swarm-terminal install --check` exits 0 once both jobs are scheduled. The setup job places the files within fifteen minutes; run `agentihooks swarm-terminal setup` once by hand to place them at once. A refusal shows as a ledger alert naming its cause.
 
+Every two minutes the same scheduler runs the screen watch. It has no key agent, so it reads the pods of a hive with `kubectl exec`, found by the label of the saved herdr machine, and needs the right to list pods and to run a command in them. Every other machine, and every close or reopen of a screen, goes through ssh with a key that works without an agent. A notice to the master that cannot be sent is recorded as the finding `dead-pane-notice` and sent again on a later pass; `agentihooks swarm-terminal pane-history` prints the incidents of the last day.
+
 For hive ownership configuration, targeted questions and follow ups, worker browser limits and G10 evidence, see [Two masters across two hives](../swarm-v2/two-hive-proof.md).
 
 For the startup log and exit reason a refused worker Pod leaves after removal, see [Refused worker startup diagnostics](../swarm-v2/startup-diagnostics.md).

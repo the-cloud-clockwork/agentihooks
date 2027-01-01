@@ -69,6 +69,16 @@ class Watch:
         notices[key] = True
         self._save()
 
+    def _untold(self, machine: str, row: dict[str, Any], at: float, error: Exception) -> None:
+        reason = f"the master was not told; {type(error).__name__}: {error}"
+        self._event(machine, row, at, "dead-pane-notice", reason, "tell the master", "failed")
+
+    def _tell(self, machine: str, row: dict[str, Any], at: float, key: str, reason: str) -> None:
+        try:
+            self._notice(key, row["slug"], reason)
+        except Exception as error:
+            self._untold(machine, row, at, error)
+
     def _pane(self, machine: str, row: dict[str, Any], at: float) -> None:
         if row.get("present") and row.get("pane") and not row.get("owned"):
             self._event(
@@ -89,9 +99,11 @@ class Watch:
             attempts[key] = recent
             if len(recent) >= ATTEMPTS:
                 self._event(machine, row, at, kind, reason, "retry limit", "suppressed")
-                self._notice(
+                self._tell(
+                    machine,
+                    row,
+                    at,
                     key,
-                    row["slug"],
                     f"The viewer of {row['agent']} on {machine} failed three repairs in one hour; its evidence is kept.",
                 )
                 return
@@ -160,10 +172,17 @@ class Watch:
             outages[machine] = at
             self._save()
         else:
-            for slug in self.backend.slugs():
-                self._notice(
+            try:
+                slugs = self.backend.slugs()
+            except Exception as error:
+                self._untold(machine, {}, at, error)
+                return
+            for slug in slugs:
+                self._tell(
+                    machine,
+                    {"slug": slug},
+                    at,
                     f"address/{machine}/{slug}",
-                    slug,
                     f"The machine {machine} has not answered for five minutes and has no verified current hive address; its panes were left unchanged.",
                 )
 
