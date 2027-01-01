@@ -18,6 +18,7 @@ from scripts.inbox.record_store import Answering
 from scripts.storage.errors import NotPermitted
 from scripts.swarm import cli, fresh_proof
 from scripts.swarm.store import RedisStore
+from scripts.swarm_v2.accounts import stored_accounts
 from tests.hive.test_nats_grant import _signed, _user_creds
 from tests.hive.test_nats_grant import signer as signer
 from tests.swarm.test_status_member_reads import swarm
@@ -55,7 +56,7 @@ def hive(signer: nats_grant.Signer, state_admin: bool, monkeypatch: pytest.Monke
         everything.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
         admin = StoreClient(lambda: everything)
         monkeypatch.setattr("tests.store_double.StoreDouble", lambda: admin)
-        swarm(monkeypatch, 3)
+        stored_accounts(swarm(monkeypatch, 3))
         monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
         monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", "https://hive.invalid")
         monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
