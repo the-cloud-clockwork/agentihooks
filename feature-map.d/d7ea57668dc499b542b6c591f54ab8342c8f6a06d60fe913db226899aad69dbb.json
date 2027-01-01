@@ -12,6 +12,11 @@
     "tests/profiles/test_platform_servers.py::test_rendered_profile_servers_follow_the_host",
     "tests/profiles/test_platform_servers.py::test_installed_servers_follow_the_host",
     "tests/profiles/test_platform_servers.py::test_reinstall_removes_managed_windows_servers",
-    "tests/profiles/test_platform_servers.py::test_linux_install_removes_an_identical_legacy_windows_entry"
+    "tests/profiles/test_platform_servers.py::test_linux_install_removes_an_identical_legacy_windows_entry",
+    "tests/feature_checks/test_linux_tool_servers_native.py::test_the_registered_check_passes_when_a_windows_server_is_left_out",
+    "tests/feature_checks/test_linux_tool_servers_native.py::test_the_registered_check_fails_on_a_planted_windows_program",
+    "tests/feature_checks/test_linux_tool_servers_native.py::test_the_registered_check_fails_when_linux_has_no_browser",
+    "tests/feature_checks/test_linux_tool_servers_native.py::test_a_windows_command_in_either_home_fails_the_check",
+    "tests/feature_checks/test_linux_tool_servers_native.py::test_windows_passes_by_saying_so"
   ]
 }

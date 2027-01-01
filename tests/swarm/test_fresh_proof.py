@@ -175,6 +175,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.deployment.test_swarm_chart_backup import backup_render
     from tests.feature_checks.test_landed_change_checks import with_development_sections
     from tests.feature_checks.test_landed_fix_checks import EXPERTS, with_browser_table, with_send_script
+    from tests.feature_checks.test_linux_tool_servers_native import BROWSER, WINDOWS, with_tool_servers
     from tests.scheduler.test_holder_check import dispatched
     from tests.swarm.test_chart_old_volume import ASKS
     from tests.swarm.test_chart_refuses_redis import helm as published_chart
@@ -214,6 +215,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "bundle/manifestos").mkdir()
     (tmp_path / "bundle/manifestos/ANTON-PLATFORM-SETUP.md").write_text(RUNNER_TABLE)
     with_plain_profile(tmp_path / "bundle")
+    with_tool_servers(tmp_path / "bundle", {"playwright-cmd": BROWSER, "windows-only": WINDOWS})
     with_worn_overlay(tmp_path / "bundle")
     with_send_script(tmp_path / "bundle")
     with_browser_table(tmp_path / "bundle")
