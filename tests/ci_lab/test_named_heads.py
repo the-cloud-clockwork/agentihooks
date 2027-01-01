@@ -1,7 +1,7 @@
 import json
 from dataclasses import replace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -119,15 +119,19 @@ def test_a_second_whole_grade_with_every_result_holds_the_head_no_third_time() -
 
 
 @pytest.mark.feature("lab-named-head-keeps-mutation")
-def test_only_a_start_from_the_named_field_replaces_a_grade_that_lost_mutation_units() -> None:
+def test_only_a_start_from_the_named_field_replaces_a_grade_that_lost_mutation_units(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     lost, name = _units(outcome="dropped"), named_heads.field(REPO)
-    lost.posted = {}
     replace_frame = Mock(return_value={"test:one": "job"})
     assert named_heads.again(_engine(state=lost), f"{REPO}|dev|3", "whole", replace_frame) is None
     assert named_heads.again(_engine(), name, "whole", replace_frame) is None
     replace_frame.assert_not_called()
-    assert named_heads.again(_engine(state=lost), name, "whole", replace_frame) == {"test:one": "job"}
+    with patch.object(named_heads.retired_checks, "cancel", return_value=["cannot end unit of whole"]) as cancel:
+        assert named_heads.again(_engine(state=lost), name, "whole", replace_frame) == {"test:one": "job"}
+    cancel.assert_called_once()
     replace_frame.assert_called_once_with(lost)
+    assert caplog.messages == ["cannot end unit of whole"]
 
 
 @pytest.mark.feature("lab-named-head-keeps-mutation")

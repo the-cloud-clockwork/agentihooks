@@ -4,11 +4,13 @@ unit, and by the time the gate run starts a newer push has often replaced the pu
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from scripts.ci_lab import retired_checks
+from scripts.ci_lab.beside import LOGGER_NAME
 from scripts.ci_lab.outcomes import DROPPED
 from scripts.ci_lab.reconciliation import FRESH_MS
 from scripts.ci_lab.store import PREFIX
@@ -48,7 +50,10 @@ def again(engine: Scheduler, name: str, run: str, replace: Callable[[State], dic
     state = engine.grade(run)
     if state is None or name != field(state.repo) or not _overtaken(state):
         return None
-    retired_checks.cancel(engine, run, "a gate run named the head after its mutation units were dropped")
+    for refused in retired_checks.cancel(
+        engine, run, "a gate run named the head after its mutation units were dropped"
+    ):
+        logging.getLogger(LOGGER_NAME).warning(refused)
     return replace(state)
 
 
