@@ -19,11 +19,11 @@ from scripts.swarm.store import SwarmError
 WORKFLOW = ".github/workflows/test.yml"
 REGISTRY = ".github/input-keys.json"
 CONFIG = "pyproject.toml"
-REFERENCED = re.compile(r"[.\w/-]+\.(?:toml|lock|sh|yaml|yml)")
+RULE_SUFFIXES = frozenset({".toml", ".lock", ".sh", ".yaml", ".yml"})
 
 
 def _tree(root: Path, ref: str) -> dict[str, str]:
-    files = {}
+    files: dict[str, str] = {}
     for entry in publish.git(root, "ls-tree", "-rz", ref).split("\0"):
         if entry:
             metadata, path = entry.split("\t", 1)
@@ -34,7 +34,7 @@ def _tree(root: Path, ref: str) -> dict[str, str]:
 
 
 def _imports(node: ast.AST, module: str, package: bool) -> set[str]:
-    found = set()
+    found: set[str] = set()
     for part in ast.walk(node):
         if isinstance(part, ast.Import):
             found.update(alias.name for alias in part.names)
@@ -52,7 +52,7 @@ def _closure(root: Path, files: Mapping[str, str], modules: set[str]) -> tuple[s
     paths: set[str] = set()
     data: set[str] = set()
     while pending:
-        batch = {}
+        batch: dict[str, str] = {}
         for module in pending - seen:
             seen.add(module)
             source = module.replace(".", "/")
@@ -98,8 +98,8 @@ def _rules(root: Path, ref: str) -> tuple[set[str], set[str], dict[str, Any]]:
         if path in (WORKFLOW, REGISTRY, CONFIG) or path.startswith(".github/workflows/")
     }
     source = contents(root, selected)
-    workflow = yaml.safe_load(source.get(WORKFLOW, b"")) or {}
-    lint = workflow.get("jobs", {}).get("lint")
+    workflow: dict[str, Any] = yaml.safe_load(source.get(WORKFLOW, b"")) or {}
+    lint: dict[str, Any] | None = workflow.get("jobs", {}).get("lint")
     policy: dict[str, Any] = {
         WORKFLOW: {"lint": lint, "env": workflow.get("env"), "defaults": workflow.get("defaults")},
         CONFIG: tomllib.loads(source.get(CONFIG, b"").decode()).get("tool", {}).get("ruff", {}),
@@ -108,7 +108,7 @@ def _rules(root: Path, ref: str) -> tuple[set[str], set[str], dict[str, Any]]:
         return set(), set(), policy
     registry = json.loads(source.get(REGISTRY, b"{}"))
     policy[REGISTRY] = {key: value for key, value in registry.items() if key.startswith("lint/")}
-    reusable = {
+    reusable: dict[str, dict[str, Any]] = {
         Path(path).name: yaml.safe_load(text) or {}
         for path, text in source.items()
         if path.startswith(".github/workflows/")
@@ -119,7 +119,8 @@ def _rules(root: Path, ref: str) -> tuple[set[str], set[str], dict[str, Any]]:
     gates = static_gates.discover(json.dumps({"jobs": {"lint": lint}}), registry, reusable)
     modules = {module for gate in gates for module in gate.modules}
     paths, data = _closure(root, files, modules)
-    mentioned = set(REFERENCED.findall(json.dumps(lint))) & files.keys()
+    command = json.dumps(lint)
+    mentioned = {path for path in files if Path(path).suffix in RULE_SUFFIXES and path in command}
     pins = re.findall(r"(?:^|\s)([A-Za-z0-9][\w.-]*)(?:\[[^]]+\])?==[^\s]+", str(lint))
     installed = {re.sub(r"[-_.]+", "-", name.lower()) for name in pins}
     locks = contents(root, {path: files[path] for path in mentioned if path.endswith(".lock")})
@@ -142,7 +143,7 @@ def changed(root: Path, promoted: str, previous: str = "origin/dev") -> tuple[st
 
 
 def verdict(grades: Sequence[Mapping[str, Any]], repo: str, head: str, base: str) -> str:
-    conclusions = set()
+    conclusions: set[str | None] = set()
     for grade in grades:
         if (
             stack.repo_key(str(grade.get("repo", ""))) != stack.repo_key(repo)
