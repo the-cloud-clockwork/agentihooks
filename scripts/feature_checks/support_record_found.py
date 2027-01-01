@@ -33,6 +33,7 @@ class GitHub:
     listings: int = 0
     opened: list[int] = field(default_factory=list[int])
     downloaded: list[int] = field(default_factory=list[int])
+    runs: list[dict[str, Any]] = field(init=False)
 
     def __post_init__(self) -> None:
         self.runs = [
@@ -53,7 +54,7 @@ class GitHub:
             self.listings += 1
             return {"workflow_runs": self._listed(asked)}
         for run in self.runs:
-            if asked.startswith(f"actions/runs/{run['id']}/artifacts?"):
+            if urlsplit(asked).path == f"actions/runs/{run['id']}/artifacts":
                 self.opened.append(run["id"])
                 names = ["dep-manifest", *ci_test_plan.COVERAGE] if run["record"] else []
                 return {"artifacts": [{"id": run["id"], "name": name, "expired": False} for name in names]}
@@ -100,7 +101,7 @@ def refusal(github: GitHub) -> str | None:
     }
     with (
         patch.object(store, "shared_client", return_value=None),
-        patch.object(github_reads, "job_log", lambda *_: tests_only_close.RAN),
+        patch.object(github_reads, "job_log", return_value=tests_only_close.RAN),
         patch.object(merge_queue.GitHubSourceControl, "download", download),
     ):
         answer = tests_only_proof.require(task, github.read)
