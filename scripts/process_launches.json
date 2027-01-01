@@ -41,6 +41,7 @@
   "scripts/feature_checks/profile_homes_side_by_side.py:both_end_well:subprocess.Popen:1": "proof-server",
   "scripts/feature_checks/profile_homes_side_by_side.py:both_end_well:subprocess.Popen:2": "proof-server",
   "scripts/feature_checks/server_reload.py:serving:subprocess.Popen:1": "proof-server",
+  "scripts/feature_checks/timed_out_test_ending.py:worker:subprocess.Popen:1": "bounded-child",
   "scripts/feature_checks/words_outside_a_swarm.py:shared:subprocess.Popen:1": "proof-server",
   "scripts/gates/push_stop.py:gate_refusal:subprocess.Popen:1": "bounded-child",
   "scripts/gates/push_stop.py:push:subprocess.Popen:1": "bounded-child",

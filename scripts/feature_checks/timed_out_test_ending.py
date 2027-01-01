@@ -1,0 +1,63 @@
+"""Live check that a test which passes its time limit with a child still held ends with that child gone, on the installed
+ending. It runs in a process and session of its own, with stand ins for pytest, which a session's machine may lack."""
+
+import os
+import subprocess
+import sys
+import time
+from importlib import import_module
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+ROOT = Path(__file__).resolve().parents[2]
+LIMIT_S, OUTLIVED_S, GIVE_UP_S = 1, 10, 50
+RED = 1
+HELD, OUTLIVED = "held", "outlived"
+CHILD = f"import time; time.sleep({OUTLIVED_S}); print({OUTLIVED!r})"
+
+
+def ended(root: Path = ROOT) -> bool:
+    """Whether the worker of this tree ends red with its report, and its output closes before the held child speaks."""
+    with TemporaryDirectory() as folder:
+        done = subprocess.run(
+            [sys.executable, "-m", __name__],
+            cwd=root,
+            env={"PATH": os.defpath, "CI_LEG_EVIDENCE": folder},
+            capture_output=True,
+            text=True,
+            timeout=GIVE_UP_S,
+        )
+        reports = [path.read_text() for path in Path(folder).glob("timeout-*.txt")]
+    told = [f"Timeout: probe ran past its {LIMIT_S} second limit\n"]
+    return (done.returncode, done.stdout, reports) == (RED, f"{HELD}\n", told)
+
+
+def _stand_ins() -> dict[str, Any]:
+    pytest = MagicMock()
+    pytest.hookimpl = lambda **_: lambda hook: hook
+    timeout = SimpleNamespace(timeout_timer=lambda *_: os._exit(RED))
+    return {"pytest": pytest, "_pytest": MagicMock(), "_pytest.faulthandler": MagicMock(), "pytest_timeout": timeout}
+
+
+def worker() -> None:
+    """Play one test that holds a child past its limit. The ending waits until the child is there."""
+    os.setsid()
+    held = Event()
+    plugins = SimpleNamespace(get_plugin=lambda _: held.wait(OUTLIVED_S) and None)
+    config = SimpleNamespace(workerinput={"testrunuid": "probe", "workerid": "gw0"}, pluginmanager=plugins)
+    with patch.dict(sys.modules, _stand_ins()):
+        ending = import_module("scripts.ci_leg_evidence")
+        item = SimpleNamespace(nodeid="probe", config=config)
+        ending.pytest_timeout_set_timer(item, SimpleNamespace(timeout=LIMIT_S, method="thread"))
+        with subprocess.Popen([sys.executable, "-c", CHILD]):
+            print(HELD, flush=True)
+            held.set()
+            time.sleep(OUTLIVED_S)
+
+
+if __name__ == "__main__":
+    worker()
