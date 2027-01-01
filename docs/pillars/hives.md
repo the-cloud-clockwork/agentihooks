@@ -6794,8 +6794,8 @@ A repair a hive waits for need not wait for the three hours. Ask for the chart o
 gh workflow run swarm-dev-images.yml --ref dev -f commit=FULL_SHA
 ```
 
-The run ends red and publishes nothing when the commit has no green short set or no hive image, or is not newer than
-the commit of the last hive chart. It waits its turn in a hosted lane. The three hours go on counting from the last
+The run ends red and publishes nothing when the commit has no green short set or no hive image, is not newer than the
+commit of the last hive chart or carries its image, or when another run published a hive chart meanwhile. It waits its turn in a hosted lane. The three hours go on counting from the last
 timed chart. A hive that names its exact chart version stays as it is until that version is changed; one that follows
 the range takes a chart asked for by hand as it takes any other.
 

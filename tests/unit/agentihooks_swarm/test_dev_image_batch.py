@@ -187,8 +187,9 @@ def test_inside_the_three_hours_only_a_commit_asked_for_by_hand_is_published(
         ("", set(), {NEW, OLD}, OLD, "no commit of dev after"),
         (MIDDLE, set(), {NEW, MIDDLE}, MIDDLE, "no commit of dev after"),
         (OLD, set(), {NEW, OLD}, MIDDLE, "no commit of dev after"),
+        (NEW, set(), {NEW}, "d" * 40, "no commit of dev after"),
     ],
-    ids=["red", "no-image", "short-name", "empty", "published", "older"],
+    ids=["red", "no-image", "short-name", "empty", "published", "older", "last-out-of-sight"],
 )
 def test_a_commit_asked_for_by_hand_is_refused_unless_it_is_green_built_and_new(
     monkeypatch: pytest.MonkeyPatch, commit: str, red: set[str], built: set[str], last: str, reason: str

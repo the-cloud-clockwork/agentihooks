@@ -312,13 +312,13 @@ def _send_hive(last: HiveBatch | None, batch: HiveBatch) -> Outcome:
 
 def publish_asked_hive(repository: str, commit: str, now: datetime) -> Outcome:
     """Publish the hive chart of one commit asked for by hand, outside the window, or fail with the reason."""
-    last = last_hive_batch()
-    if commit not in _after(_history(), last):
+    last, history = last_hive_batch(), _history()
+    if last and last.commit not in history or commit not in _after(history, last):
         raise SystemExit(f"No hive chart published: {commit!r} is no commit of dev after the last hive chart's own")
     if newest_hive(repository, [commit], last) is None:
         raise SystemExit(f"No hive chart published: {commit} has no green short set or no hive image")
     batch = HiveBatch(commit, digest(HIVE, f"dev-{commit}"), now, last.paced if last else None)
-    if reason := held(last, batch, timedelta()):
+    if reason := held(last, batch, window=timedelta()):
         raise SystemExit(f"No hive chart published: {reason}")
     outcome = _send_hive(last, batch)
     if outcome.due:
