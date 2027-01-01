@@ -19,7 +19,7 @@ removed the bootstrap path, so a base without the allowlist and a dev without
 the grader both fail.
 [Pull request 9794](https://github.com/the-cloud-clockwork/agentihooks/pull/9794)
 added the gate to the `Tick equivalence` workflow, beside the catalogue check; that workflow
-runs once a day on the batch pool since 24 December 2026, and on dispatch (see
+runs once a day since 24 December 2026, on the standard pool, and on dispatch (see
 [The tick equivalence run](#the-tick-equivalence-run)).
 
 ## What it measures
@@ -259,7 +259,7 @@ without the grader, and it alone feeds `Gate — Required`.
 
 #### When it runs
 
-Once a day at 05:13 UTC, on the batch pool: it grades the
+Once a day at 05:13 UTC, on the standard pool: it grades the
 newest `dev` head against the released `main` and blocks neither. GitHub fires
 the schedule from `main`, so a change to the workflow file takes effect there
 once a release carries it.
