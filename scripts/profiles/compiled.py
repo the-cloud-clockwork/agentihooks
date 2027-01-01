@@ -122,6 +122,19 @@ def _roles(dirs: Dirs, kernel_files: Collection[Path] = ()) -> list[tuple[str, s
     return found
 
 
+def front_skills(found: Sequence[Origin], dirs: Dirs) -> list[str]:
+    """The front door skills the layers list for this chain: one that names roles only when the chain holds one of them,
+    by the names the compiler matches the roles of a section against."""
+    held = {name for name, _ in _roles(dirs)}
+    doors = [origin.doctrine.front_door for origin in found]
+    return [
+        skill
+        for door in doors
+        for skill in door.skills
+        if not (roles := door.skill_roles.get(skill)) or held.intersection(roles)
+    ]
+
+
 def build(found: Sequence[Origin], dirs: Dirs) -> Compiled:
     layers = [origin.doctrine for origin in found]
     entries = {key: entry for layer in layers for key, entry in layer.kernel.items()}

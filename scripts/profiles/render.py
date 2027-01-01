@@ -258,11 +258,11 @@ def _disclosed(dirs: list[tuple[str, Path]], on: bool = False) -> doctrine.Discl
     found = doctrine.declared(dirs, on)
     if found is None:
         return None
-    doors = [origin.doctrine.front_door.skills for origin in _origins(_bundle(), dirs)] if on else []
+    doors = compiled.front_skills(_origins(_bundle(), dirs), dirs) if on else []
     worn = _overlays(dirs)
     folders = [path / ".claude" / "skills" for name, path in dirs if name in worn]
     shipped = [manifest.parent.name for folder in folders for manifest in sorted(folder.glob("*/SKILL.md"))]
-    named = [*found.skills, *(skill for door in doors for skill in door), *shipped]
+    named = [*found.skills, *doors, *shipped]
     return replace(found, skills=tuple(dict.fromkeys(named)))
 
 

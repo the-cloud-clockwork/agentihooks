@@ -52,6 +52,11 @@ A profile holds either a value or the mapping of `start` and `skills`; a mapping
 a home built that way with the switch off prints a warning that names `disclosure: on`. Skills named by a mapping
 elsewhere in the chain still stand in the front door of a compiled home; its `start` list has no effect there.
 
+A `front_door` skill of a `doctrine.yaml` stands in every compiled home. With `roles`, as in
+`{name: audit-ci, roles: [cicd, master]}`, it stands only in the homes of those profiles; the others read it on
+request. Name the profile, `cicd`, not the swarm lane `ci`. Roles join across layers, and a layer that names the
+skill without roles opens it to all.
+
 | Part of the home | What it holds |
 |---|---|
 | `CLAUDE.md`, and the Codex `AGENTS.md` that links to it | The kernel, at most 12,000 characters, and the role, at most 4,000. With its markers and the binding canary the file holds at most 16,000 characters; a longer one refuses the render |
