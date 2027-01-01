@@ -575,6 +575,13 @@ def _refresh(
             return []
         found = jobs(repo, last["id"], run)
         red_names = [j["name"] for j in found if j["conclusion"] not in CLEAN]
+        if dev_red.releasable(red_names) and (release := dev_red.release_of(repo, last["id"], run)):
+            if release["status"] != "completed":
+                return []
+            found = [*found, *jobs(repo, release["id"], run)]
+            red_names = [j["name"] for j in found if j["conclusion"] not in CLEAN]
+            if release["conclusion"] in FAILED:
+                last = {**last, "conclusion": "failure", "html_url": release["html_url"]}
         released = dev_red.released(red_names, promoted(found))
         failed = [] if released else failed_jobs(found)
         named = {j["name"]: j for j in found}
@@ -637,7 +644,9 @@ def _untaken(
     read = key(slug, "untaken-read")
     with contextlib.suppress(*dev_red.READ_ERRORS):
         repo = release_wait.named_repository(config)
-        listed = _read(repo, GATE_RUNS, UNTAKEN_RUNS_JQ, run, pages=())
+        gates = _read(repo, GATE_RUNS, UNTAKEN_RUNS_JQ, run, pages=())
+        releases = _read(repo, dev_red.RELEASES, dev_red.RELEASE_JQ, run, pages=())
+        listed = list({last["id"]: last for last in [*gates, *releases]}.values())
         if stale := redis.smembers(read) - {str(r["id"]) for r in listed}:
             redis.srem(read, *stale)
         for last in listed:

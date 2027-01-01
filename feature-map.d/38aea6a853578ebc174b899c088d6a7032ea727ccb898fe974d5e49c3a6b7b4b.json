@@ -1,0 +1,15 @@
+{
+  "id": "release-run-of-its-own",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-three-measured-savings",
+  "behaviour": "The release of a green gate runs in a workflow run of its own behind the release lock, so the next gate starts once the grading ended. The gate starts one release, names itself and the graded commit to it, and starts none again while that release is open or passed. The release refuses a gate run of another workflow, event, branch, repository or starter, one that graded another commit and one that was not ready, and compares the workflow files with the commit its gate ran on. A red release raises the promotion alert and files its task, and a gate whose release still runs is read again later.",
+  "seam": "scripts.ci_gate_dispatch.start_release and promoted, gateOf in .github/scripts/promote.cjs, scripts.swarm.promotion_watch.refresh",
+  "tests": [
+    "tests/test_ci_gate_dispatch.py::test_a_green_gate_starts_one_release_and_waits_until_it_is_listed",
+    "tests/test_ci_gate_dispatch.py::test_a_gate_with_an_open_or_passed_release_starts_no_second_one",
+    "tests/test_ci_gate_dispatch.py::test_a_release_github_never_lists_ends_the_start_red",
+    "tests/contracts/promotion/test_promote.py::test_a_release_proves_the_gate_run_it_is_given",
+    "tests/swarm/test_promotion_watch.py::test_a_red_release_of_a_green_gate_raises_the_alert_and_files_its_task",
+    "tests/swarm/test_promotion_watch.py::test_a_gate_whose_release_still_runs_is_read_again_later"
+  ]
+}

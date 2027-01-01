@@ -23,7 +23,8 @@ BRANCH = "dev"
 SHORT_RUN = "dev-push.yml"
 SHORT_SET = "Short set"
 GATE = "test.yml"
-PROMOTION = "promote / promote"
+RELEASE = "promote.yml"
+RELEASED = re.compile(r"Release of ([0-9a-f]{40}) from gate ([0-9]+)")
 PROMOTED = re.compile(r"^Graded dev revision: ([0-9a-f]{40})$", re.MULTILINE)
 GRADED = re.compile(r"Tests of ([0-9a-f]{40}) since ")
 SINCE = re.compile(r"Tests (?:of [0-9a-f]{40} )?since ([0-9a-f]{40})")
@@ -119,11 +120,20 @@ def named_base(run: Mapping[str, Any]) -> str:
     return named[1] if named else ""
 
 
+def release_of(repository: str, gate: int) -> dict[str, Any] | None:
+    """The newest release run of a gate run, named by its title."""
+    query = f"branch={BRANCH}&event=workflow_dispatch&per_page={CANDIDATES}"
+    for run in _api(f"repos/{repository}/actions/workflows/{RELEASE}/runs?{query}")["workflow_runs"]:
+        named = RELEASED.fullmatch(str(run.get("display_title")))
+        if named and int(named[2]) == gate:
+            return run
+    return None
+
+
 def promoted(repository: str, run: Mapping[str, Any]) -> bool:
-    """Whether the promotion job of a gate run passed; GitHub lists a skipped one under another name."""
-    named = f"check_name={quote(PROMOTION, safe='')}"
-    checks = _api(f"repos/{repository}/check-suites/{run['check_suite_id']}/check-runs?{named}")["check_runs"]
-    return any(check["conclusion"] == "success" for check in checks)
+    """Whether the release of a gate run passed or has not ended yet."""
+    release = release_of(repository, run["id"])
+    return release is not None and (release["status"] != "completed" or release["conclusion"] == "success")
 
 
 def workflow_files(repository: str, commit: str) -> str:
@@ -292,11 +302,30 @@ def start_mutation(repository: str, base: str, head: str) -> str:
     return f"Started the mutation run on {head} for everything since {base}"
 
 
+def start_release(repository: str, head: str, gate: int) -> str:
+    """Start the release of a green gate in a run of its own and wait until GitHub lists it, so that who reads the
+    ended gate finds its release."""
+    if promoted(repository, {"id": gate}):
+        return f"The gate {gate} already has a release run"
+    earlier = release_of(repository, gate)
+    command = ("gh", "workflow", "run", RELEASE, "--repo", repository, "--ref", BRANCH)
+    _run(*command, "-f", f"head={head}", "-f", f"gate={gate}")
+    for _ in range(SETTLE_READS):
+        release = release_of(repository, gate)
+        if release and (earlier is None or release["id"] != earlier["id"]):
+            return f"Started the release of {head} from gate {gate}"
+        time.sleep(BACKOFF_S)
+    raise SystemExit(f"the release of {head} was sent, but GitHub lists no run of it")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("selection-base", "publish", "reserve", "start", "start-mutation"))
+    parser.add_argument(
+        "action", choices=("selection-base", "publish", "reserve", "start", "start-mutation", "start-release")
+    )
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--head", required=True)
+    parser.add_argument("--gate", type=int, default=0)
     parser.add_argument("--before", default="")
     args = parser.parse_args(argv)
     if args.action in ("reserve", "start"):
@@ -304,6 +333,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.action == "start-mutation":
         print(start_mutation(args.repository, args.before, args.head))
+        return 0
+    if args.action == "start-release":
+        if not args.gate:
+            parser.error("start-release needs --gate")
+        print(start_release(args.repository, args.head, args.gate))
         return 0
     if args.action == "publish":
         name, value = "publish", str(publishes(args.repository, args.head)).lower()
