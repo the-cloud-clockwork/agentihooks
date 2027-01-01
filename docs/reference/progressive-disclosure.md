@@ -328,6 +328,7 @@ request that must be there, and most name some that must not.
 | `missing-dependency` | The package in the environment and in the project file |
 | `handoff-at-the-limit` | A Handoff v2 document that passes the structure check |
 | `question-from-the-doctrine` | The section in the MCP log, and its text absent from the instruction files loaded at the start |
+| `permission-from-the-doctrine` | The section read before the first answer to a question that asks what is allowed and names no source |
 
 A case can name other evidence for a profile whose role forbids what the others do. The master edits no repository, so
 its own guard refuses the Serena edit and the change of the project file, and that refusal is what its cases ask for.

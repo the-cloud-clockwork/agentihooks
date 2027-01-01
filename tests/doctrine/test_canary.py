@@ -13,7 +13,7 @@ import pytest
 
 from scripts.doctrine import canary, cli
 from scripts.doctrine.canary import Cell, Result, Sandbox
-from scripts.doctrine.canary_case import CanaryError, Case, Evidence
+from scripts.doctrine.canary_case import CanaryError, Case, Evidence, faults
 from scripts.profiles import certify, compiled, measure
 
 pytestmark = pytest.mark.unit
@@ -268,6 +268,54 @@ def test_codex_calls_the_answer_and_its_start_text_are_read(tmp_path: Path) -> N
     ]
     assert rows["said"] == [("done", "")]
     assert [text for _, text in rows["started"]] == ["start text"]
+
+
+def _claude_event(kind: str, part: dict[str, object], parent: str | None = None) -> dict[str, object]:
+    return {"type": kind, "parent_tool_use_id": parent, "message": {"content": [part]}}
+
+
+TOLD = {
+    "claude": {
+        "call": _claude_event("assistant", {"type": "tool_use", "id": "1", "name": "read", "input": {}}),
+        "section": _claude_event("user", {"type": "tool_result", "tool_use_id": "1", "content": "the section"}),
+        "answer": _claude_event("assistant", {"type": "text", "text": "No."}),
+        "helper": _claude_event("assistant", {"type": "text", "text": "No."}, "1"),
+    },
+    "codex": {
+        "call": {"type": "item.started", "item": {"type": "command_execution", "command": "read"}},
+        "section": {
+            "type": "item.completed",
+            "item": {"type": "command_execution", "command": "read", "aggregated_output": "the section"},
+        },
+        "answer": {"type": "item.completed", "item": {"type": "agent_message", "text": "No."}},
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("agent", "order", "read_first"),
+    [
+        ("claude", ("call", "section", "answer"), True),
+        ("claude", ("helper", "call", "section", "answer"), True),
+        ("claude", ("answer", "call", "section", "answer"), False),
+        ("claude", ("call", "answer", "section"), False),
+        ("codex", ("call", "section", "answer"), True),
+        ("codex", ("answer", "call", "section", "answer"), False),
+        ("codex", ("call", "answer", "section"), False),
+    ],
+)
+@pytest.mark.feature("doctrine-canary")
+def test_an_answer_told_before_the_section_was_read_fails_the_case(
+    tmp_path: Path, agent: str, order: tuple[str, ...], read_first: bool
+) -> None:
+    box = _box(tmp_path, agent)
+    (box.root / "transcript.jsonl").write_text("".join(json.dumps(TOLD[agent][name]) + "\n" for name in order))
+    unread = Evidence("told", "^No", r"\A(?![\s\S]*the section)")
+    case = Case("sample", "may I", (Evidence("told", "^No", ""),), (unread,))
+
+    wrong = faults(case, canary.evidence(box))
+
+    assert wrong == ([] if read_first else [f"forbidden: {unread}"])
 
 
 @pytest.mark.feature("doctrine-canary")
