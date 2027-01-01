@@ -224,7 +224,7 @@ Two paths run `ensure` without you typing it:
 
 | Path | When | Limit |
 |------|------|-------|
-| `agentihooks init` (`cmd_init_unified`) | Once, after it installs settings | Runs to completion, printing each install result |
+| `agentihooks init` (`cmd_init_unified`) | After it installs the settings of each harness. A later harness reuses the result when every dependency was satisfied, nothing was installed and the inputs are unchanged | Runs to completion, printing each install result |
 | SessionStart hook | At every session start on every target, Claude and Codex included | One second, then the check's process group is killed |
 
 The `agenti` launcher (`cmd_claude`) no longer runs `ensure` — a launch never

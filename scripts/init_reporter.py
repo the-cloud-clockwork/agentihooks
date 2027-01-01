@@ -146,7 +146,7 @@ def previous_install(installer: ModuleType, state: dict, target: str) -> dict:
 
 def run_init(args: Namespace, installer: ModuleType) -> None:
     """Run init under the reinstall lock; a forced init whose first target does not install puts the old install back."""
-    from scripts import reinstall_snapshot
+    from scripts import deps_preflight, reinstall_snapshot
 
     claude_home = installer.CLAUDE_HOME if getattr(args, "force", False) else None
     steps = _run_init(args, installer)
@@ -155,7 +155,8 @@ def run_init(args: Namespace, installer: ModuleType) -> None:
         next(steps, None)
 
     try:
-        reinstall_snapshot.run(installer.AGENTIHOOKS_STATE_DIR, go_on, claude_home, after=go_on)
+        with deps_preflight.one_install():
+            reinstall_snapshot.run(installer.AGENTIHOOKS_STATE_DIR, go_on, claude_home, after=go_on)
     except reinstall_snapshot.LockBusy as busy:
         raise SystemExit(f"agentihooks init: {busy}; it waited {reinstall_snapshot.LOCK_WAIT_S}s") from None
 
