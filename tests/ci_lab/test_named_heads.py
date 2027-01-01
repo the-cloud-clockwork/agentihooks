@@ -8,10 +8,12 @@ import pytest
 from scripts.ci_lab import named_heads
 from scripts.ci_lab.beside import LOGGER_NAME
 from scripts.ci_lab.grade_state import Slot
+from scripts.ci_lab.inbox import Head
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.reconciliation import FRESH_MS
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.waiting_heads import WAITING
+from scripts.ci_lab.webhooks import HeadEvent
 from tests.ci_lab.test_scheduler import fake_redis
 
 REPO = "https://github.com/acme/widgets"
@@ -157,3 +159,24 @@ def test_only_the_other_heads_of_the_same_repository_wait_behind_a_named_one() -
     assert not named_heads.waits_behind([push, named], named, REPO)
     assert not named_heads.waits_behind([push], push, REPO)
     assert not named_heads.waits_behind([push, named], "other|dev|3", "other")
+
+
+def _green(repo: str) -> Head:
+    return Head(HeadEvent("gate", repo, HEAD, BASE, "app", "green"), "", asked_ms=5)
+
+
+@pytest.mark.feature("lab-green-gate-head-graded-whole")
+def test_a_green_head_is_held_with_the_reason_its_gate_gave() -> None:
+    assert named_heads.hold_green(_engine(), _green(REPO), 9) == [f"received {HEAD} on dev, its gate ended green"]
+
+
+@pytest.mark.feature("lab-green-gate-head-graded-whole")
+def test_a_green_head_goes_before_the_heads_of_its_own_repository_only() -> None:
+    client = fake_redis()
+    engine = Mock(grades_of=Mock(return_value=[]), client=client)
+    named_heads.hold(engine, PUSH, "dev", 9)
+    named_heads.hold_green(engine, _green(REPO), 9)
+    waiting = [name.decode() if isinstance(name, bytes) else name for name in client.hgetall(WAITING)]
+    assert len(waiting) == 1
+    assert named_heads.waits_behind(waiting, f"{REPO}|dev|3", REPO)
+    assert not named_heads.waits_behind(waiting, "other|dev|3", "other")

@@ -111,6 +111,17 @@ def test_a_green_end_an_untrusted_actor_sent_keeps_no_place(lab: Callable[..., R
 
 
 @pytest.mark.feature("lab-green-gate-head-graded-whole")
+def test_a_push_read_in_one_pass_behind_a_green_end_is_graded(lab: Callable[..., Run]) -> None:
+    run = lab({head: plan({"lint": (unit(number),)}) for number, head in enumerate((HEAD_A, HEAD_B), start=1)})
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    _ended(run, HEAD_A)
+    _pushed(run, HEAD_B)
+    run.tick(1100)
+    assert _drained(run) == [HEAD_A, HEAD_B]
+
+
+@pytest.mark.feature("lab-green-gate-head-graded-whole")
 def test_the_green_end_of_a_gate_is_read_in_the_pass_on_the_commit_its_run_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
