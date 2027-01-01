@@ -112,7 +112,12 @@ def test_a_recorder_is_looked_for_only_where_a_start_detaches(
 ) -> None:
     source(tmp_path, f"import subprocess\ndef go():\n    subprocess.Popen(['child']{session})\n")
     looked: list[object] = []
-    monkeypatch.setattr(inventory().Starts, "records", lambda _, node: bool(looked.append(node)))
+
+    def records(_: object, node: object) -> bool:
+        looked.append(node)
+        return False
+
+    monkeypatch.setattr(inventory().Starts, "records", records)
     [site] = inventory().collect(tmp_path)
     assert len(looked) == looks and site.unrecorded is bool(looks)
 
