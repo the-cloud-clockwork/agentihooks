@@ -139,7 +139,7 @@ def test_the_image_carries_the_script_that_picks_what_only_the_base_needs() -> N
 @pytest.mark.feature("lab-installs-ci-tool-packages-offline")
 def test_the_image_carries_every_package_the_dashboard_checker_installs() -> None:
     steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["lint-actions"]["steps"]
-    [line] = [row for step in steps for row in str(step.get("run", "")).splitlines() if "/columns-venv.status" in row]
+    [line] = [row for step in steps for row in str(step.get("run", "")).splitlines() if "(python -m venv" in row]
     pins = {word.lower() for word in line.partition(";")[0].split() if "==" in word}
     (install,) = _runs_as("runner")
     download = next(step for step in install.split(";") if "pip download" in step)
