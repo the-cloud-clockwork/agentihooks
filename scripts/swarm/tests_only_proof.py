@@ -408,21 +408,21 @@ def _holds(repo: str, sha: str, run: dict[str, Any], read: Callable[[str], Any])
 
 
 def _proof_reports(repo: str, run: dict[str, Any], read: Callable[[str], Any]) -> list[dict[str, Any]]:
-    """The test reports of a finished run, listed once for each attempt."""
+    """The test reports of a finished run, kept for each attempt once GitHub lists any."""
 
-    def ask() -> list[dict[str, Any]]:
+    def ask() -> list[dict[str, Any]] | None:
         answer = read(f"repos/{repo}/actions/runs/{run['id']}/artifacts?per_page=100&page=1")
         if answer.get("total_count", len(answer["artifacts"])) > 100:
-            return []
+            return None
         return [
             {"id": artifact["id"], "name": artifact["name"]}
             for artifact in answer["artifacts"]
             if (found := ARTIFACT.fullmatch(artifact["name"]))
             and not artifact.get("expired")
             and int(found[2]) == run["run_attempt"]
-        ]
+        ] or None
 
-    return remembered("reports", (repo, run["id"], run["run_attempt"]), ask)
+    return remembered("reports", (repo, run["id"], run["run_attempt"]), ask) or []
 
 
 def _proof_selected(

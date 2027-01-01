@@ -7,6 +7,7 @@ import json
 import logging
 import zipfile
 from dataclasses import dataclass, field
+from hashlib import sha256
 from typing import Any
 from unittest.mock import patch
 
@@ -16,6 +17,7 @@ from scripts.feature_checks.source_answer_kept import REPO, Memory
 from scripts.feature_checks.tests_only_close import LANDED, RAN, REPORT, RUN, SUMMED, TASK, TEST
 
 READ_S, ARCHIVE_S = 1.5, 25.0
+FILLER = "".join(sha256(str(number).encode()).hexdigest() for number in range(200))
 NEWEST = 400
 RUNS = [{**RUN, "id": number, "head_sha": f"{number:040x}"} for number in range(NEWEST, NEWEST - 20, -1)]
 
@@ -28,6 +30,7 @@ class Search:
     log: str = RAN
     expired: bool = False
     broken: bool = False
+    unlisted: bool = False
     clock: list[float] = field(default_factory=lambda: [0.0])
     store: Memory = field(default_factory=Memory)
     asked: list[str] = field(default_factory=list[str])
@@ -41,6 +44,8 @@ class Search:
             return {"status": "ahead"}
         if "/jobs?" in path:
             return {"jobs": [{"id": 8, "name": "tests leg 1", "conclusion": "success"}]}
+        if "/artifacts?" in path and self.unlisted:
+            return {"artifacts": []}
         if "/artifacts?" in path:
             number = int(path.split("/runs/")[1].split("/")[0])
             return {
@@ -57,7 +62,7 @@ class Search:
         self.clock[0] += ARCHIVE_S if "/tarball/" in path else READ_S
         deadline.live()
         if "/tarball/" in path:
-            return tests_only_close.archive({TEST: "def test_probe():\n    pass\n"})
+            return tests_only_close.archive({TEST: "def test_probe():\n    pass\n", "data.txt": FILLER})
         if self.broken:
             return b"no report"
         number, leg = divmod(int(path.split("/artifacts/")[1].split("/")[0]), 10)

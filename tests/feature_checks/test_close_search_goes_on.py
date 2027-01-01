@@ -61,6 +61,15 @@ def test_an_unreadable_report_is_read_again() -> None:
 
 
 @pytest.mark.feature("close-search-goes-on")
+def test_reports_listed_late_are_found_by_a_later_try() -> None:
+    search = Search(unlisted=True)
+    assert search.close()
+    search.unlisted = False
+    search.close()
+    assert search.close() == ""
+
+
+@pytest.mark.feature("close-search-goes-on")
 @pytest.mark.parametrize("cause", ["not-executed", "expired-since"])
 def test_a_kept_report_proves_no_execution(cause: str) -> None:
     search = Search(log="" if cause == "not-executed" else RAN)
