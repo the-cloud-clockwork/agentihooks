@@ -11,9 +11,11 @@ import pytest
 from scripts.events import nkey
 from scripts.events.bus import StateRefused
 from scripts.events.nats import Refusals
+from scripts.events.nats_names import publish_rights
 from scripts.inbox import record_store, records
 from scripts.inbox.records import Record, Records, Step
 from scripts.storage.errors import NotPermitted
+from tests.store_double import StoreServer
 
 pytestmark = pytest.mark.unit
 
@@ -122,3 +124,21 @@ def test_a_write_the_claims_allow_is_sent(monkeypatch: pytest.MonkeyPatch, pub: 
     connection = Connection()
     put(store(monkeypatch, connection, None if pub is None else credentials(pub)), "mine.one")
     assert connection.sent == [f"{PREFIX}mine.one"]
+
+
+@pytest.mark.feature("denied-record-write-sends-nothing")
+def test_a_denied_batch_preserves_allowed_records_and_later_writes(monkeypatch: pytest.MonkeyPatch) -> None:
+    found = StoreServer().records()
+    prefix = f"$KV.{found.bucket}."
+    monkeypatch.setattr(found, "_rights", publish_rights(credentials({"allow": [f"{prefix}mine.*"]})))
+    found.run(lambda step: step.put("mine.one", b"kept"))
+    step = Step(found)
+    step.put("mine.one", b"changed")
+    step.put("pending", b"refused")
+    with pytest.raises(NotPermitted, match="permissions violation"):
+        found.commit(step)
+    kept = found.many(["mine.one", "pending"])
+    assert kept["mine.one"].value == b"kept"
+    assert kept["pending"].value is None
+    found.run(lambda step: step.put("mine.two", b"after"))
+    assert found.many(["mine.two"])["mine.two"].value == b"after"
