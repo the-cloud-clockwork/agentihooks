@@ -241,8 +241,7 @@ class HubRunner:
 
     def _hold(self, name: str) -> bool:
         """The lease check of a loop, made before each of its steps; it waits for a claim this hub answers itself."""
-        if not self.stopped.is_set():
-            CLAIMS.give_way()
+        CLAIMS.give_way(self.stopped.is_set)
         with self._turns[name]:
             return self._acquire(name)
 
@@ -273,6 +272,7 @@ class HubRunner:
         with self._lock:
             self.stopped.set()
             self._holding.clear()
+        CLAIMS.wake()
         deadline = monotonic() + IDLE_S
         current = threading.current_thread()
         for loop in self._loops.values():

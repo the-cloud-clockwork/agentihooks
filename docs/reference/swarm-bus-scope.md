@@ -467,8 +467,9 @@ once. It then ends its loops and waits at most 10 seconds for the answers to the
 closes the bus. One it could not answer in time is counted in `hub: <n> asks it took are not answered`.
 
 While a hub answers a claim itself, its loops wait at their lease check and its copy of the ledgers waits before each
-swarm, at most 4 seconds a check (`GIVE_WAY_S` in `scripts.hub.claims_first`). All its threads share one interpreter, and
-the one fresh hub of a roll would otherwise start every loop beside the claim. A hub that hands its claims to another
+swarm, at most 8 seconds in one go (`GIVE_WAY_S` in `scripts.hub.claims_first`), and then run at least as long as they
+gave way. All its threads share one interpreter, and the one fresh hub of a roll would otherwise start every loop beside
+the claim. A hub that hands its claims to another
 hub holds no loop back.
 
 The hive has stopped waiting by the time the hub drops a request. Its own call has already raised

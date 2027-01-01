@@ -111,14 +111,14 @@ def test_a_stopping_hub_answers_the_ask_it_took_and_leaves_every_new_one_to_the_
             began = time.monotonic()
             beside = threading.Thread(target=lambda n=number: later.append(ask(client, f"later-{n}")), daemon=True)
             beside.start()
-            beside.join(2)
+            beside.join(WAIT_S)
             took.append(time.monotonic() - began)
         threading.Timer(0.3, leaving.ends.set).start()
 
     threading.Timer(1.0, first.start).start()
     try:
         run_until_stopped(monkeypatch, opened(), leaving, another_hub_joins_and_is_asked)
-        first.join(3)
+        first.join(WAIT_S)
         assert answers == ["leaving"]
         assert later == ["staying"] * 12
         assert leaving.taken == 1
@@ -133,7 +133,7 @@ def test_an_ask_that_outlasts_the_bound_ends_with_the_hub(
     monkeypatch: pytest.MonkeyPatch, opened: Callable[[], Any], signer: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(runner, "ANSWER_S", 0.2)
-    leaving, client = Named("leaving"), member(signer)
+    leaving, client = Named("leaving"), cast(Any, member(signer))
 
     def unanswered() -> None:
         with pytest.raises(TimeoutError):
