@@ -2586,7 +2586,12 @@ class MirrorExpander:
                 return suite + expand_tests.missing_units(manifest, contents, suite, toolchain)
         group = self._group(mirror, request)
         verdicts = self.verdicts if self.reader is None else self.reader(suite)
-        cached = {test for unit in suite if verdicts(unit.kind, unit.key) is not None for test in unit.members}
+        cached = {
+            test
+            for unit in suite
+            if verdicts(unit.kind, unit.key) is not None
+            for test in (json.loads(unit.manifest).get("tests") if unit.manifest else None) or unit.members
+        }
         limit = interaction.entry_limit(lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")))
         chosen = interaction.decide(group, manifest, cached, limit)
         changed = (path for entry in group.entries for path, _, _ in entry)
