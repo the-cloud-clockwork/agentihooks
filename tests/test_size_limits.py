@@ -1,3 +1,4 @@
+import ast
 import os
 import re
 import subprocess
@@ -390,6 +391,55 @@ def test_a_short_file_newer_than_the_interpreter_cannot_grade(tmp_path: Path) ->
     tree = _tree(tmp_path, {"mod.py": "try:\n    pass\nexcept ValueError, TypeError:\n    pass\n"})
     with pytest.raises(SyntaxError):
         size_limits.measure(tree)
+
+
+@pytest.mark.feature("merge-queue-grades-size-limits-on-the-combined-tree")
+def test_the_parser_preserves_definitions_in_every_statement_container() -> None:
+    source = """@decorator(lambda: 0)
+def outer(value: int = 1) -> None:
+    if value:
+        def repeated():
+            pass
+    else:
+        async def repeated():
+            pass
+    try:
+        class Nested:
+            def method(self):
+                pass
+    except Exception:
+        def rescued():
+            pass
+    with lock:
+        def guarded():
+            pass
+    match value:
+        case _:
+            def matched():
+                pass
+"""
+    assert size_limits.functions(source) == {
+        2: ("outer", 21),
+        4: ("outer.repeated", 2),
+        7: ("outer.repeated#2", 2),
+        11: ("outer.Nested.method", 2),
+        14: ("outer.rescued", 2),
+        17: ("outer.guarded", 2),
+        21: ("outer.matched", 2),
+    }
+
+
+@pytest.mark.feature("merge-queue-grades-size-limits-on-the-combined-tree")
+def test_the_parser_does_not_walk_expression_subtrees(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = ast.iter_child_nodes
+
+    def statement_children(node: ast.AST) -> Iterator[ast.AST]:
+        assert not isinstance(node, ast.expr)
+        return real(node)
+
+    monkeypatch.setattr(ast, "iter_child_nodes", statement_children)
+    source = "@decorator(lambda: 0)\ndef method(value: int = 1) -> int:\n    return sum(x * x for x in range(value))\n"
+    assert size_limits.functions(source) == {2: ("method", 2)}
 
 
 def test_a_short_file_is_not_parsed_unless_ruff_reports_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
