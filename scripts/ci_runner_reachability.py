@@ -3,6 +3,7 @@ import http.client
 import ipaddress
 import json
 import os
+import re
 import socket
 import ssl
 import sys
@@ -11,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-POOLS = ("anton-oss", "anton-oss-light", "anton-oss-batch", "anton-oss-queue")
+POOLS = ("anton-oss", "anton-oss-light", "anton-oss-queue")
 BLOCKED = "blocked"
 WALL = "wall"
 REQUIRED = "required"
@@ -197,9 +198,8 @@ def probe(target: Target, reach: Connect = connect, ask: Request = request) -> O
 
 
 def on_pool(pool: str, runner_name: str, environment: str) -> bool:
-    rest = runner_name.removeprefix(f"{pool}-")
-    longer = [other.removeprefix(f"{pool}-") for other in POOLS if other.startswith(f"{pool}-")]
-    return environment == "self-hosted" and rest != runner_name and not any(rest.startswith(f"{o}-") for o in longer)
+    own = re.fullmatch(rf"{re.escape(pool)}-[a-z0-9]+-runner-[a-z0-9]+", runner_name)
+    return environment == "self-hosted" and own is not None
 
 
 def run(pool: str, targets: Iterable[Target], reach: Connect = connect, ask: Request = request) -> int:
