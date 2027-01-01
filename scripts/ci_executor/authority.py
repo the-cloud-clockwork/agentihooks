@@ -75,7 +75,10 @@ def lab_flakes_allowed(name: str, job: Mapping[Any, Any]) -> bool:
         return False
     steps = _steps(job)
     checkout = [step for step in steps if str(step.get("uses", "")).startswith("actions/checkout@")]
-    if len(checkout) != 1 or checkout[0].get("with") != {"ref": "${{ github.sha }}", "persist-credentials": False}:
+    if len(checkout) != 1 or checkout[0].get("with") != {
+        "ref": "${{ github.ref == 'refs/heads/dev' && github.event.inputs.head || github.sha }}",
+        "persist-credentials": False,
+    }:
         return False
     exports = [
         step

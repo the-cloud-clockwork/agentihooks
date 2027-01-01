@@ -279,7 +279,9 @@ def test_the_job_exports_lab_flakes_only_from_the_trusted_default_branch() -> No
     workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/test.yml").read_text())
     job = workflow["jobs"]["flake-budget"]
     checkout = job["steps"][0]
-    assert checkout["with"]["ref"] == "${{ github.sha }}"
+    assert checkout["with"]["ref"] == (
+        "${{ github.ref == 'refs/heads/dev' && github.event.inputs.head || github.sha }}"
+    )
     assert checkout["with"]["persist-credentials"] is False
     steps = {step.get("name", step.get("uses")): step for step in job["steps"]}
     export = steps["Export lab flake reports"]

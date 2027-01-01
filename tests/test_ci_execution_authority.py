@@ -261,7 +261,13 @@ def _lab_flake_job() -> dict[str, Any]:
         "runs-on": "anton-oss-light",
         "permissions": {"contents": "read"},
         "steps": [
-            {"uses": "actions/checkout@v4", "with": {"ref": "${{ github.sha }}", "persist-credentials": False}},
+            {
+                "uses": "actions/checkout@v4",
+                "with": {
+                    "ref": "${{ github.ref == 'refs/heads/dev' && github.event.inputs.head || github.sha }}",
+                    "persist-credentials": False,
+                },
+            },
             {
                 "if": guard,
                 "run": "agentihooks ci lab flakes",
