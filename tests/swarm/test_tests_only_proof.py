@@ -9,6 +9,7 @@ import pytest
 
 from scripts.feature_checks.close_search_bounded import timed
 from scripts.swarm import fresh_proof, github_reads, merge_queue
+from scripts.swarm.store import SwarmError
 
 SHA = "a" * 40
 LATER = "b" * 40
@@ -95,6 +96,10 @@ def _read(state: dict[str, Any], path: str) -> Any:
         return [{"sha": SHA, "commit": {"message": "task t1"}}, *state["earlier"]]
     if "/git/trees/" in path:
         return {"tree": [], "truncated": False}
+    if "/contents/" in path:
+        if state.get("contents"):
+            raise SwarmError(state["contents"])
+        return {"type": "file"}
     if path == f"{ROOT}issues/42":
         return {"created_at": "2026-12-24T00:00:00Z"}
     if "/compare/" in path:
