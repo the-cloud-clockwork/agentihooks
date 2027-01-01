@@ -37,6 +37,11 @@ def _short_only(push: dict[Any, Any], short: dict[Any, Any], gate: dict[Any, Any
     )
 
 
+def _starts_release(job: dict[str, Any]) -> bool:
+    steps: list[dict[str, Any]] = job.get("steps", [])
+    return any("ci_gate_dispatch start-release" in str(step.get("run")) for step in steps)
+
+
 def _gate_promotes(workflows: dict[str, dict[Any, Any]]) -> bool:
     callers = {
         (name, job)
@@ -48,7 +53,7 @@ def _gate_promotes(workflows: dict[str, dict[Any, Any]]) -> bool:
         (name, job)
         for name, workflow in workflows.items()
         for job, body in workflow["jobs"].items()
-        if any("ci_gate_dispatch start-release" in step.get("run", "") for step in body.get("steps") or [])
+        if _starts_release(body)
     }
     if (
         callers

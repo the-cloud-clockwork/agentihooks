@@ -1203,7 +1203,7 @@ for (const [why, options, said] of [
 
 test('refuses a sent head that is not a full commit', async () => {
   const f = graded(sent({}, 'dev'), { head: 'dev' });
-  await assert.rejects(promote(f), /is not a full commit/);
+  await assert.rejects(promote(f), /cannot release dev: it graded 9{40}$/);
   assert.deepEqual(f.writes, []);
 });
 
