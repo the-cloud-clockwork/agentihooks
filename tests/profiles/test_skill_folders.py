@@ -84,24 +84,42 @@ def test_a_codex_or_copilot_home_reads_the_checked_folder(source: Path, target: 
     home = (render.render_codex if target == "codex" else render.render_copilot)("engineer")
     assert home is not None
     folder = home / "skills" / "eng-skill"
-    assert folder.resolve() == home.parent / "claude" / "skills" / "eng-skill"
+    assert folder.is_symlink() is (target == "copilot")
     assert _whole(folder.resolve())
+
+
+@pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.feature("skill-sync-cache")
+def test_no_link_is_left_for_the_files_of_a_skill_in_a_rendered_home(
+    source: Path, doctrine_world: dict[str, Path], target: str
+) -> None:
+    from scripts.profiles import render
+
+    _write(doctrine_world["package"] / "skills" / "pkg-skill" / "notes.md", "NOTES\n")
+    home = (render.render_codex if target == "codex" else render.render_claude)("engineer")
+    assert home is not None
+    links = [path.relative_to(home / "skills") for path in (home / "skills").rglob("*") if path.is_symlink()]
+    assert links == [Path("eng-skill", "run")]
+    assert (home / "skills" / "pkg-skill" / "notes.md").read_text() == "NOTES\n"
+    assert not (home / "skills" / "pkg-skill" / "SKILL.md").exists()
 
 
 @pytest.mark.parametrize("target", ["claude", "codex", "copilot"])
 @pytest.mark.parametrize("kind", ["changed", "missing", "mode", "extra", "gone"])
 @pytest.mark.feature("profile-skill-folders")
-def test_the_dependency_check_repairs_a_damaged_folder_of_the_installed_home(
+def test_the_next_install_writes_a_damaged_folder_again_and_the_check_reports_it(
     machine: Any, source: Path, target: str, kind: str
 ) -> None:
-    from scripts import skill_links
+    from scripts import deps_preflight
 
     _install(machine, target)
     folder = _skills(target) / "eng-skill"
     assert _whole(folder)
 
     _damage(folder, kind)
-    skill_links.repair()
+    assert [dep.id for dep in deps_preflight.unsatisfied() if dep.kind == "skill"] == ["skill:eng-skill"]
+    _install(machine, target)
+    assert not [dep for dep in deps_preflight.unsatisfied() if dep.kind == "skill"]
 
     assert _whole(folder)
     kept = list((Path.home() / ".agentihooks" / "set-aside").glob("*-eng-skill"))
@@ -109,15 +127,19 @@ def test_the_dependency_check_repairs_a_damaged_folder_of_the_installed_home(
 
 
 @pytest.mark.feature("profile-skill-folders")
-def test_a_repair_leaves_a_folder_whose_source_is_gone(machine: Any, source: Path) -> None:
-    from scripts import skill_links
-
+def test_a_changed_folder_whose_source_is_gone_is_set_aside(
+    machine: Any, source: Path, doctrine_world: dict[str, Path]
+) -> None:
     _install(machine, "claude")
     folder = _skills("claude") / "eng-skill"
     _damage(folder, "extra")
+    manifest = doctrine_world["profiles"] / "engineer" / "profile.yml"
+    manifest.write_text(manifest.read_text().replace(", eng-skill]", "]"))
     shutil.rmtree(source)
-    skill_links.repair()
-    assert (folder / "extra.md").is_file() and (folder / "SKILL.md").is_file()
+    _install(machine, "claude")
+    assert not folder.exists()
+    kept = list((Path.home() / ".agentihooks" / "set-aside").glob("*-eng-skill"))
+    assert [(path / "extra.md").is_file() for path in kept] == [True]
 
 
 @pytest.mark.feature("profile-skill-folders")

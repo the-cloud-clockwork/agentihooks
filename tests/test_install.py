@@ -11,6 +11,7 @@ import pytest
 # Add scripts/ to path so we can import install directly
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 import install  # noqa: I001
+from tests.skill_copies import copied
 
 
 class TestClaudeRouting:
@@ -2364,26 +2365,26 @@ class TestSkillFolderWithoutSkillFile:
         monkeypatch.setattr(installer, "_tiny_profile", lambda tmp_path: tmp_path / "profiles")
         home = installer._run(tmp_path, monkeypatch, "claude")
         out = capsys.readouterr().out
-        assert (home / ".claude" / "skills" / "kept").is_symlink()
+        assert copied(home / ".claude" / "skills" / "kept")
         assert not (home / ".claude" / "skills" / "moved").exists()
         assert not (home / ".claude" / "skills" / "README.md").exists()
-        assert "Linked profile skill 'kept'" in out
+        assert "1 skill folder(s) written" in out
         assert out.count("moved") == 1
         assert "Skipped skill folder with no SKILL.md" in out
 
-    def test_reinstall_drops_the_link_of_a_folder_whose_skill_file_moved(self, tmp_path, monkeypatch, capsys):
+    def test_reinstall_drops_the_copy_of_a_folder_whose_skill_file_moved(self, tmp_path, monkeypatch, capsys):
         installer = TestInstallGlobalHonoursTarget()
         installer._tiny_profile(tmp_path)
         skills = self._skills(tmp_path)
         monkeypatch.setattr(installer, "_tiny_profile", lambda tmp_path: tmp_path / "profiles")
         (skills / "moved" / "SKILL.md").write_text("---\nname: moved\ndescription: moved\n---\n")
         home = installer._run(tmp_path, monkeypatch, "claude")
-        assert (home / ".claude" / "skills" / "moved").is_symlink()
+        assert copied(home / ".claude" / "skills" / "moved")
         (skills / "moved" / "SKILL.md").unlink()
         capsys.readouterr()
         installer._run(tmp_path, monkeypatch, "claude")
         out = capsys.readouterr().out
-        assert not (home / ".claude" / "skills" / "moved").is_symlink()
+        assert not (home / ".claude" / "skills" / "moved").exists()
         assert out.count("Skipped skill folder with no SKILL.md") == 1
 
 

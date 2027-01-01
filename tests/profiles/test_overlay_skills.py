@@ -8,6 +8,7 @@ import pytest
 
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
+from tests.skill_copies import copied
 from tests.test_profile_render import _commit, _write
 from tests.test_profile_render import world as world
 
@@ -82,5 +83,5 @@ def test_an_overlay_with_a_skill_leaves_an_inline_chain_inline(tuned: dict[str, 
     home = render.render_claude("engineer", overlays=[OVERLAY])
     assert home is not None
     assert not (home / doctrine.DIR).exists()
-    assert (home / "skills" / "tune").is_symlink()
+    assert copied(home / "skills" / "tune")
     assert "Available skills" not in (home / "CLAUDE.md").read_text()

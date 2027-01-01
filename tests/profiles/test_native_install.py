@@ -17,6 +17,7 @@ from scripts import herdr_setup
 from scripts.profiles import bundles
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
+from tests.skill_copies import copied
 from tests.test_profile_render import _commit, _write
 from tests.test_profile_render import world as world
 
@@ -68,13 +69,13 @@ def _undisclose(world: dict[str, Path]) -> None:
 
 @pytest.mark.feature("profile-native-install-inline")
 @pytest.mark.parametrize("target", TARGETS)
-def test_an_inline_chain_installs_links_and_whole_manifestos(machine: Any, target: str) -> None:
+def test_an_inline_chain_installs_copies_and_whole_manifestos(machine: Any, target: str) -> None:
     _install(machine, target)
 
     persona = _persona(target).read_text()
     assert all(marker in persona for marker in ("INTRO MARKER", "TWO MARKER", "FIVE MARKER", "FLEET MARKER"))
     assert "# Doctrine on demand" not in persona
-    assert all((_skills(target) / name).is_symlink() for name in (*FRONT, "pkg-skill", "bundle-skill"))
+    assert all(copied(_skills(target) / name) for name in (*FRONT, "pkg-skill", "bundle-skill"))
     assert not (_persona(target).parent / "doctrine").exists()
     if target == "claude":
         assert (Path.home() / ".claude" / "rules" / "python-files.md").is_file()
@@ -175,7 +176,7 @@ def test_removing_the_key_returns_to_the_inline_install(
 
     assert _persona(target).read_bytes().rstrip() == before.rstrip()
     assert not (_persona(target).parent / "doctrine").exists()
-    assert all((_skills(target) / name).is_symlink() for name in (*FRONT, "pkg-skill", "bundle-skill"))
+    assert all(copied(_skills(target) / name) for name in (*FRONT, "pkg-skill", "bundle-skill"))
 
 
 @pytest.mark.feature("profile-native-install")
