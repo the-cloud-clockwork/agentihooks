@@ -6,7 +6,7 @@ import os
 from collections.abc import Callable
 from contextlib import ExitStack
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock, patch
 
 from scripts.swarm import naming
@@ -82,7 +82,7 @@ def _written(connectors: str, writer: bool) -> list[tuple[str, str, str]]:
         ):
             stack.enter_context(patch.object(target, name, value))
         try:
-            hook_manager.on_stop({"session_id": session, "last_assistant_message": WORDS})
+            cast(Any, hook_manager).on_stop({"session_id": session, "last_assistant_message": WORDS})
         except _Handed:
             hook_manager.on_subagent_stop({"agent_id": helper, "last_assistant_message": WORDS})
     return written

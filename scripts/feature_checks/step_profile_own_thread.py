@@ -1,4 +1,4 @@
-"""Live check that the profile of a tick step counts the calls of the step and none of a thread that is busy beside it,
+"""Live check that the profile of a tick step counts the calls of the step and none of a thread that works beside it,
 asked of the installed timing with its line read here."""
 
 import io
@@ -6,12 +6,11 @@ import json
 import os
 import threading
 import time
-from collections.abc import Generator
-from contextlib import contextmanager, redirect_stderr
+from contextlib import redirect_stderr
 from unittest.mock import patch
 
 STEP, CALLS = "probe step", 3
-LIMIT_S = 10.0
+LIMIT_S = 5.0
 
 
 def _counted() -> None:
@@ -19,43 +18,32 @@ def _counted() -> None:
 
 
 def _beside() -> None:
-    pass
-
-
-@contextmanager
-def _busy() -> Generator[threading.Event]:
-    """A thread that calls ``_beside`` until the block ends; the event is set again after each round of calls."""
-    stop, turned = threading.Event(), threading.Event()
-
-    def work() -> None:
-        while not stop.is_set():
-            _beside()
-            turned.set()
-
-    thread = threading.Thread(target=work, daemon=True)
-    thread.start()
-    try:
-        yield turned
-    finally:
-        stop.set()
-        thread.join(LIMIT_S)
+    time.sleep(0.002)
 
 
 def own() -> bool:
-    """Whether the line names the three calls of the step while the other thread kept calling, and not that thread."""
+    """Whether the line names the three calls of the step and not the call another thread made while the step ran."""
     from scripts.swarm import timing
 
+    begun, answered = threading.Event(), threading.Event()
+
+    def other() -> None:
+        if begun.wait(LIMIT_S):
+            _beside()
+            answered.set()
+
+    def work() -> bool:
+        for _ in range(CALLS):
+            _counted()
+        begun.set()
+        return answered.wait(LIMIT_S)
+
     said = io.StringIO()
-    with _busy() as turned:
-
-        def work() -> bool:
-            for _ in range(CALLS):
-                _counted()
-            turned.clear()
-            return turned.wait(LIMIT_S)
-
-        with patch.dict(os.environ, {timing.PROFILE_STEPS_ENV: STEP}), redirect_stderr(said):
-            ran_beside = timing.within(LIMIT_S, work, name=STEP)
+    thread = threading.Thread(target=other, daemon=True)
+    thread.start()
+    with patch.dict(os.environ, {timing.PROFILE_STEPS_ENV: STEP}), redirect_stderr(said):
+        ran_beside = timing.within(2 * LIMIT_S, work, name=STEP)
+    thread.join(LIMIT_S)
     (named,) = [json.loads(line) for line in said.getvalue().splitlines() if STEP in line]
     shown = [entry.split(" callers: ")[0] for part in ("top_cumulative", "top_own") for entry in named[part]]
     counted = any(f"({_counted.__name__}) calls={CALLS} " in entry for entry in shown)
