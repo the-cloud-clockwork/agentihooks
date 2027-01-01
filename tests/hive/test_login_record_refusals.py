@@ -10,7 +10,7 @@ import pytest
 from scripts.events import nats, record_names
 from scripts.events.config import BusConfig
 from scripts.feature_checks import login_records_asked
-from scripts.hive import auth, nats_grant
+from scripts.hive import auth, nats_grant, scope
 from scripts.hive import cli as hive_cli
 from scripts.inbox import records
 from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
@@ -57,6 +57,9 @@ def hive(signer: nats_grant.Signer, state_admin: bool, monkeypatch: pytest.Monke
         monkeypatch.setattr("tests.store_double.StoreDouble", lambda: admin)
         swarm(monkeypatch, 3)
         monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
+        monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", "https://hive.invalid")
+        monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
+        assert scope.member() == "m1"
         asked: list[str] = []
         publish = used._nc.publish
 
