@@ -55,7 +55,7 @@ def _probe(folder: Path) -> bool:
     with (
         patch.object(landing, "_check"),
         patch.object(lint_landing, "promoted", return_value=base),
-        patch.dict(os.environ, {"CI_LAB_URL": "http://lint-probe:8800", "GIT_CONFIG_GLOBAL": os.devnull}),
+        patch.dict(os.environ, {"CI_LAB_URL": "https://lint-probe:8800", "GIT_CONFIG_GLOBAL": os.devnull}),
         patch.object(landing.publish, "lab_grades", return_value=[grade]) as grades,
     ):
         try:
