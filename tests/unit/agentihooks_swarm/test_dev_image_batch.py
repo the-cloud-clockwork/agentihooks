@@ -13,7 +13,7 @@ from scripts import swarm_dev_images as images
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 NOW = datetime(2026, 12, 24, 12, 0, 0, tzinfo=UTC)
-OLD, NEW = "a" * 40, "b" * 40
+OLD, NEW, MIDDLE = "a" * 40, "b" * 40, "c" * 40
 ONE, TWO, THREE = ("sha256:" + digit * 64 for digit in "123")
 
 
@@ -141,6 +141,136 @@ def test_a_hive_batch_takes_the_newest_green_commit_with_its_own_hive_image(monk
     history = [red, no_image, NEW, OLD]
     assert images.newest_hive("o/r", history, None) == NEW
     assert images.newest_hive("o/r", history, images.HiveBatch(NEW, ONE, NOW)) is None
+
+
+class _HiveCharts:
+    """The published hive charts of a dev whose newest commit is NEW, and the ones a run adds."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, last: images.HiveBatch | None) -> None:
+        self.last = last
+        self.red: set[str] = set()
+        self.built = {NEW, MIDDLE, OLD}
+        self.pushed: list[images.HiveBatch] = []
+        monkeypatch.setattr(images, "_history", lambda: [NEW, MIDDLE, OLD])
+        monkeypatch.setattr(images, "tags", lambda name: {f"dev-{commit}" for commit in self.built})
+        monkeypatch.setattr(images, "digest", lambda name, tag: f"sha256:{tag.removeprefix('dev-')}")
+        monkeypatch.setattr(images, "graded", lambda repository, commit: commit not in self.red)
+        monkeypatch.setattr(images, "last_hive_batch", lambda: self.last)
+        monkeypatch.setattr(images, "package_hive", self.package)
+        monkeypatch.setattr(images, "_push", lambda commit, pack: pack(Path(), Path()))
+
+    def package(self, batch: images.HiveBatch, chart: Path, destination: Path) -> Path:
+        self.pushed.append(batch)
+        self.last = batch
+        return destination
+
+
+@pytest.mark.feature("hive-chart-asked-for-by-hand")
+@pytest.mark.parametrize(("asked", "published"), [([], []), (["--commit", MIDDLE], [MIDDLE])], ids=["timed", "by-hand"])
+def test_inside_the_three_hours_only_a_commit_asked_for_by_hand_is_published(
+    monkeypatch: pytest.MonkeyPatch, asked: list[str], published: list[str]
+) -> None:
+    charts = _HiveCharts(monkeypatch, images.HiveBatch(OLD, ONE, datetime.now(UTC) - timedelta(hours=1)))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    assert images.main(["publish-hive", *asked]) == 0
+    assert [batch.commit for batch in charts.pushed] == published
+
+
+@pytest.mark.feature("hive-chart-asked-for-by-hand")
+@pytest.mark.parametrize(
+    ("commit", "red", "built", "last", "reason"),
+    [
+        (NEW, {NEW}, {NEW, OLD}, OLD, "no green short set"),
+        (NEW, set(), {OLD}, OLD, "no hive image"),
+        (NEW[:7], set(), {NEW, OLD}, OLD, "no commit of dev after"),
+        ("", set(), {NEW, OLD}, OLD, "no commit of dev after"),
+        (MIDDLE, set(), {NEW, MIDDLE}, MIDDLE, "no commit of dev after"),
+        (OLD, set(), {NEW, OLD}, MIDDLE, "no commit of dev after"),
+    ],
+    ids=["red", "no-image", "short-name", "empty", "published", "older"],
+)
+def test_a_commit_asked_for_by_hand_is_refused_unless_it_is_green_built_and_new(
+    monkeypatch: pytest.MonkeyPatch, commit: str, red: set[str], built: set[str], last: str, reason: str
+) -> None:
+    charts = _HiveCharts(monkeypatch, images.HiveBatch(last, ONE, NOW - timedelta(days=1)))
+    charts.red, charts.built = red, built
+    with pytest.raises(SystemExit, match=reason):
+        images.publish_asked_hive("o/r", commit, NOW)
+    assert charts.pushed == []
+
+
+@pytest.mark.feature("hive-chart-asked-for-by-hand")
+def test_an_image_asked_for_by_hand_that_the_last_chart_carries_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    charts = _HiveCharts(monkeypatch, images.HiveBatch(OLD, f"sha256:{NEW}", NOW - timedelta(hours=1)))
+    with pytest.raises(SystemExit, match="it carries the digests of"):
+        images.publish_asked_hive("o/r", NEW, NOW)
+    assert charts.pushed == []
+
+
+@pytest.mark.feature("hive-chart-asked-for-by-hand")
+def test_the_first_hive_chart_can_be_asked_for_by_hand(monkeypatch: pytest.MonkeyPatch) -> None:
+    charts = _HiveCharts(monkeypatch, None)
+    images.publish_asked_hive("o/r", NEW, NOW)
+    assert charts.pushed == [images.HiveBatch(NEW, f"sha256:{NEW}", NOW)]
+
+
+@pytest.mark.feature("hive-chart-asked-for-by-hand")
+def test_a_chart_asked_for_by_hand_does_not_move_the_timed_pace(monkeypatch: pytest.MonkeyPatch) -> None:
+    timed = NOW - timedelta(hours=2)
+    charts = _HiveCharts(monkeypatch, images.HiveBatch(OLD, ONE, timed))
+    images.publish_asked_hive("o/r", MIDDLE, NOW)
+    due = timed + images.HIVE_WINDOW
+    assert images.publish_hive("o/r", due - timedelta(seconds=1)).due == due
+    assert images.publish_hive("o/r", due).due is None
+    assert [(batch.commit, batch.time) for batch in charts.pushed] == [(MIDDLE, NOW), (NEW, due)]
+    assert charts.pushed[1].paced == due
+
+
+@pytest.mark.feature("hive-chart-asked-for-by-hand")
+def test_a_chart_published_beside_the_run_is_not_published_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    before = images.HiveBatch(OLD, ONE, NOW - timedelta(days=1))
+    other = images.HiveBatch(NEW, f"sha256:{NEW}", NOW)
+    charts = _HiveCharts(monkeypatch, before)
+    reads = [before, other, before, other]
+    monkeypatch.setattr(images, "last_hive_batch", lambda: reads.pop(0))
+    assert images.publish_hive("o/r", NOW).due == NOW + images.PAUSE
+    with pytest.raises(SystemExit, match="another run published"):
+        images.publish_asked_hive("o/r", NEW, NOW)
+    assert charts.pushed == []
+
+
+@pytest.mark.feature("hive-chart-asked-for-by-hand")
+def test_the_chart_asked_for_by_hand_says_when_the_timed_pace_began(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chart = tmp_path / "chart"
+    shutil.copytree(ROOT / images.SOURCE, chart)
+    monkeypatch.setattr(images, "_run", lambda *command: "")
+    batch = images.HiveBatch(NEW, ONE, NOW, NOW - timedelta(hours=1))
+    images.package_hive(batch, chart, tmp_path)
+    monkeypatch.setattr(images, "tags", lambda name: {batch.version})
+    monkeypatch.setattr(images, "_run", lambda *command: (chart / "Chart.yaml").read_text())
+    assert images.last_hive_batch() == batch
+    assert batch.paced == NOW - timedelta(hours=1)
+
+
+@pytest.mark.feature("hive-chart-asked-for-by-hand")
+def test_a_hand_dispatch_runs_on_dev_alone_and_only_publishes_the_named_hive_chart() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/swarm-dev-images.yml").read_text())
+    assert workflow[True]["push"] == {"branches": ["dev"]}
+    [(name, asked)] = workflow[True]["workflow_dispatch"]["inputs"].items()
+    assert (name, asked["required"], asked["type"]) == ("commit", True, "string")
+    [job] = workflow["jobs"].values()
+    assert job["if"] == "github.event_name == 'push' || github.ref == 'refs/heads/dev'"
+    runs = {step["run"].split("python -m ", 1)[1].strip(): step for step in job["steps"] if "run" in step}
+    by_hand = 'scripts.swarm_dev_images publish-hive --commit "$COMMIT"'
+    assert by_hand in runs
+    for command, step in runs.items():
+        event = "workflow_dispatch" if command == by_hand else "push"
+        assert f"github.event_name == '{event}'" in step["if"], command
+    assert runs[by_hand]["env"]["COMMIT"] == "${{ inputs.commit }}"
+    assert "inputs." not in runs[by_hand]["run"]
 
 
 class _LabRegistry:
@@ -437,11 +567,10 @@ def test_an_image_that_never_comes_ends_the_follow_before_the_job_is_cut(monkeyp
 @pytest.mark.feature("dev-chart-published-on-quiet-dev")
 def test_the_one_publisher_job_follows_a_quiet_dev_last() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/swarm-dev-images.yml").read_text())
-    assert workflow["concurrency"] == {
-        "group": "swarm-dev-images-${{ github.ref }}",
-        "queue": "single",
-        "cancel-in-progress": False,
-    }
+    pushed = "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && "
+    assert workflow["concurrency"]["group"].startswith(f"{pushed}format('swarm-dev-images-{{0}}', github.ref) || ")
+    assert workflow["concurrency"]["queue"] == f"{pushed}'single' || 'max' }}}}"
+    assert workflow["concurrency"]["cancel-in-progress"] is False
     [job] = workflow["jobs"].values()
     assert 'python -m scripts.swarm_dev_images follow --head "$GITHUB_SHA"' in job["steps"][-1]["run"]
     assert timedelta(minutes=job["timeout-minutes"]) > images.HIVE_WINDOW + timedelta(hours=1)

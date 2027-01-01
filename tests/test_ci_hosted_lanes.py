@@ -43,6 +43,7 @@ LANE_USERS = {
     "protected-execution-proof.yml",
     "test-leaks.yml",
     "swarm-node-image.yml",
+    "swarm-dev-images.yml",
     "hive-worker.yml",
     "lost-runner.yml",
     "ci-lab-image.yml",
