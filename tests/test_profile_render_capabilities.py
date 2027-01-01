@@ -1,8 +1,12 @@
 import json
+from pathlib import Path
+from typing import Any
 
 import pytest
 
-from tests.test_profile_render import _write, overlays, world  # noqa: F401
+from tests.test_profile_render import _write
+from tests.test_profile_render import overlays as overlays
+from tests.test_profile_render import world as world
 
 HEADED = "name: ov-a\nkind: overlay\nwears: [engineer]\nrequired_capabilities: [headed]\n"
 
@@ -45,7 +49,9 @@ def test_capability_overlay_refuses_invalid_requirement(world, overlays, monkeyp
 
 
 @pytest.mark.parametrize("target", ["claude", "codex"])
-def test_headed_overlay_keeps_the_vm_browser(world, overlays, monkeypatch, target):  # noqa: F811
+def test_headed_overlay_keeps_the_vm_browser(
+    world: dict[str, Any], overlays: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
     from scripts.profiles import render
 
     _write(
@@ -53,7 +59,7 @@ def test_headed_overlay_keeps_the_vm_browser(world, overlays, monkeypatch, targe
         "name: headed\nkind: overlay\nwears: [engineer]\nrequired_capabilities: [headed]\n",
     )
     headed = {"command": "playwright-mcp", "args": ["--cdp-endpoint", "http://127.0.0.1:9222"]}
-    extension = {"command": "cmd.exe", "args": ["/c", "playwright-mcp", "--extension"]}
+    extension = {"command": "playwright-mcp", "args": ["--extension"]}
     _write(overlays / "headed" / ".claude" / ".mcp.json", json.dumps({"mcpServers": {"playwright-headed": headed}}))
     _write(
         overlays / "rb-eng" / ".claude" / ".mcp.json",
