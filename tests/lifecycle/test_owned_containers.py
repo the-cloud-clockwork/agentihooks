@@ -59,8 +59,8 @@ def docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Docker:
     return Docker(tmp_path, monkeypatch)
 
 
-def switch_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(owned_launches.POLICIES, "container", replace(owned_launches.POLICIES["container"], ends=False))
+def switch_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(owned_launches.POLICIES, "container", replace(owned_launches.POLICIES["container"], ends=True))
 
 
 @pytest.mark.feature("owned-containers")
@@ -73,7 +73,10 @@ def switch_off(monkeypatch: pytest.MonkeyPatch) -> None:
         ("", "owner uncertain"),
     ],
 )
-def test_a_container_with_a_living_or_unclear_starter_is_kept(docker: Docker, owner: str, reason: str) -> None:
+def test_a_container_with_a_living_or_unclear_starter_is_kept(
+    docker: Docker, monkeypatch: pytest.MonkeyPatch, owner: str, reason: str
+) -> None:
+    switch_on(monkeypatch)
     process(docker.proc, 101, 1001)
     docker.listed = [f"{ONE} running {owner}"]
     docker.reasons(0)
@@ -84,9 +87,8 @@ def test_a_container_with_a_living_or_unclear_starter_is_kept(docker: Docker, ow
 @pytest.mark.feature("owned-containers")
 @pytest.mark.parametrize("owner", ["boot-one:101:1001", "boot-zero:101:1001"])
 def test_a_container_without_its_starter_is_named_after_three_days_and_kept_while_its_kind_is_off(
-    docker: Docker, monkeypatch: pytest.MonkeyPatch, owner: str
+    docker: Docker, owner: str
 ) -> None:
-    switch_off(monkeypatch)
     docker.listed = [f"{ONE} running {owner}", f"{TWO} exited {owner}"]
     assert docker.reasons(100) == [("keep", "owner gone, confirmation grace remains")] * 2
     assert docker.reasons(GRACE) == [("keep", "owner gone, confirmation grace remains")] * 2
@@ -98,7 +100,10 @@ def test_a_container_without_its_starter_is_named_after_three_days_and_kept_whil
 
 
 @pytest.mark.feature("owned-containers")
-def test_a_switched_on_kind_asks_a_running_container_first_and_removes_an_ended_one(docker: Docker) -> None:
+def test_a_switched_on_kind_asks_a_running_container_first_and_removes_an_ended_one(
+    docker: Docker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    switch_on(monkeypatch)
     docker.listed = [f"{ONE} running boot-one:101:1001", f"{TWO} exited boot-one:101:1001"]
     docker.sweep(100)
     assert [row["action"] for row in docker.sweep(GRACE + 200, act=False)] == ["would stop", "would remove"]
