@@ -18,6 +18,7 @@ from typing import Any
 from hooks.context import blocker_window, swarm_heartbeat
 from hooks.hook_manager import BlockAction, _check_shell_guards  # pyright: ignore[reportPrivateUsage]
 from scripts import ci_prepush, type_gate
+from scripts.ci_lab import lint_landing
 from scripts.ci_prepush import type_proof
 from scripts.gates import entry as gate_entry
 from scripts.swarm import expert_commands, expert_launch, expert_lineage, git_https, publish, publish_queue, stack
@@ -109,6 +110,8 @@ def onto_dev(
         if asked:
             _ungraded(root)
         (guard or judge)(root, slug)
+        with _timed(took, "lint"):
+            lint_landing.check(root, slug)
         with _timed(took, "push"):
             pushed = git_https.run(["git", "push", "origin", f"{head}:dev"], cwd=root)
         if pushed.returncode:
