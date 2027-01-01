@@ -162,7 +162,7 @@ def test_the_check_fails_once_its_behaviour_is_taken_back(
     assert fresh_proof.CHECKS[name] is check
     assert check() is True
     taken_back(monkeypatch)
-    assert check() is True
+    assert check() is False
 
 
 @pytest.mark.feature("hub-hive-lab-landed-checks")
@@ -180,4 +180,4 @@ def test_the_name_check_fails_once_the_chart_asks_the_search_domains_first(
     chart = tmp_path / hive_whole_names.CHART
     chart.parent.mkdir(parents=True)
     chart.write_text(text.replace(DNS, instead))
-    assert check() is True
+    assert check() is False
