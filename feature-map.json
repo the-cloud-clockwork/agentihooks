@@ -17,7 +17,10 @@
         "tests/test_codex_authority.py::test_install_snapshots_one_bundle_identity_and_replaces_the_old_selection",
         "tests/test_codex_refresh_concurrency.py::test_two_named_machines_with_true_flags_submit_the_shared_key_once",
         "tests/feature_checks/test_codex_single_renewer.py::test_fresh_check_requires_one_installed_identity_and_denies_the_foreign_true_flag",
-        "tests/feature_checks/test_codex_single_renewer.py::test_fresh_check_refuses_missing_or_multiple_authority_names"
+        "tests/feature_checks/test_codex_single_renewer.py::test_fresh_check_refuses_missing_or_multiple_authority_names",
+        "tests/hive/test_codex_identity.py::test_a_legacy_machine_uses_the_canonical_record_name_from_its_beat_without_a_store_read_at_start",
+        "tests/feature_checks/test_codex_single_renewer.py::test_fresh_check_refuses_the_legacy_two_field_record_with_no_local_machine_name",
+        "tests/feature_checks/test_codex_single_renewer.py::test_fresh_check_reads_actual_rights_and_refuses_a_selected_denial_or_foreign_allowance"
       ]
     },
     {
