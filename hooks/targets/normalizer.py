@@ -450,23 +450,27 @@ def _codex_workdir(transcript: str, command: str) -> str:
     return (workdirs.pop() or "") if len(workdirs) == 1 else ""
 
 
-def _codex_agent_id(session_id: str, transcript: str) -> str:
-    path = transcript or codex_rollout_path(session_id)
+def _codex_caller(payload: dict[str, Any]) -> None:
+    if payload.get("agent_id"):
+        return
+    session_id = str(payload.get("session_id") or "")
+    path = str(payload.get("transcript_path") or "") or codex_rollout_path(session_id)
     if not session_id or not path:
-        return ""
+        return
     try:
         with Path(path).open(encoding="utf-8") as stream:
             record = json.loads(stream.readline(1_048_576))
     except (OSError, ValueError, UnicodeError):
-        return ""
+        return
     if not isinstance(record, dict) or record.get("type") != "session_meta":
-        return ""
+        return
     metadata = record.get("payload")
     if not isinstance(metadata, dict):
-        return ""
+        return
     source = metadata.get("source")
     child = isinstance(source, dict) and "subagent" in source
-    return session_id if metadata.get("parent_thread_id") or child else ""
+    if metadata.get("parent_thread_id") or child:
+        payload["agent_id"] = session_id
 
 
 def normalize_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -475,10 +479,7 @@ def normalize_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if not is_codex():
         return payload
 
-    if not payload.get("agent_id"):
-        agent_id = _codex_agent_id(str(payload.get("session_id") or ""), str(payload.get("transcript_path") or ""))
-        if agent_id:
-            payload["agent_id"] = agent_id
+    _codex_caller(payload)
 
     if payload.get("tool_name"):
         name, args = _codex_tool_call(str(payload["tool_name"]), payload.get("tool_input"))
