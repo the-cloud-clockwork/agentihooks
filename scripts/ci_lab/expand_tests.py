@@ -422,12 +422,12 @@ def units(
     join: bool = False,
 ) -> tuple[Unit, ...]:
     """Return recorded batches, collecting parameterized files through current-case partitions of the same count."""
-    manifest = without_left_out_tests(manifest, tree)
     listed = {module_of(test) for test in manifest["tests"]}.intersection(tree)
-    parameterized = {module_of(test) for test in manifest["tests"] if "[" in dep_manifest.node(test)} & listed
     changed: set[str] = (
         {path for path in listed if blobs.get(path) != former.get(path)} if former is not None else set()
     )
+    manifest = without_left_out_tests(manifest, tree)
+    parameterized = {module_of(test) for test in manifest["tests"] if "[" in dep_manifest.node(test)} & listed
     whole = _whole_units(manifest, tree, changed - parameterized, toolchain) if changed - parameterized else ()
     if former is not None:
         tests = {
