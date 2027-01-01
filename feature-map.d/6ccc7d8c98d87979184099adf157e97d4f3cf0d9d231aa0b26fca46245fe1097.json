@@ -1,0 +1,14 @@
+{
+  "id": "close-skips-gone-tests",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-close-skips-files-gone-from-dev",
+  "behaviour": "The close of a fix asks for no dev run of a test file that the task's own commits added first and removed last and that the tree of the landed commit does not list. A test the task first changed or removed stood before and is asked for as before, as is one the landed commit still lists. The tree is read only for a landing with such a test, and a failed or cut listing refuses the close.",
+  "seam": "scripts.swarm.fresh_proof.require over scripts.swarm.tests_only_proof",
+  "tests": [
+    "tests/swarm/test_tests_only_proof.py::test_a_test_the_task_added_and_took_out_again_is_not_asked_for",
+    "tests/swarm/test_tests_only_proof.py::test_an_older_deleted_test_and_one_that_stands_are_asked_for",
+    "tests/swarm/test_tests_only_proof.py::test_an_unreadable_tree_refuses_the_close",
+    "tests/feature_checks/test_close_skips_gone_tests.py::test_the_registered_check_passes_and_asks_neither_github_nor_the_store",
+    "tests/feature_checks/test_close_skips_gone_tests.py::test_the_check_fails_on_a_judge_that_reads_no_history"
+  ]
+}

@@ -279,6 +279,68 @@ def test_renamed_product_file_keeps_the_check(proof: dict[str, Any]) -> None:
     assert "registered fresh session check" in close()
 
 
+GONE = "tests/swarm/test_measure_once.py"
+
+
+def _took_out(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, first: str = "added", tree: dict[str, Any] | None = None
+) -> None:
+    """The landed commit removed a test an earlier own commit touched first; ``tree`` is what GitHub lists, no answer
+    when None."""
+    proof["files"].append({"filename": GONE, "status": "removed"})
+    proof["earlier"] = [{"sha": OLD, "commit": {"message": "measure, task t1"}}]
+
+    def read(path: str) -> Any:
+        if path.startswith(f"{ROOT}commits/{OLD}?"):
+            return {"files": [{"filename": GONE, "status": first}]}
+        if "/git/trees/" in path and tree is None:
+            raise SwarmError("GitHub API: timed out")
+        return tree if "/git/trees/" in path else _read(proof, path)
+
+    monkeypatch.setattr(fresh_proof, "_read", read)
+
+
+def _listed(*paths: str, truncated: bool = False) -> dict[str, Any]:
+    return {"tree": [{"path": path, "type": "blob"} for path in paths], "truncated": truncated}
+
+
+@pytest.mark.feature("close-skips-gone-tests")
+def test_a_test_the_task_added_and_took_out_again_is_not_asked_for(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _took_out(proof, monkeypatch, tree=_listed("tests/swarm/test_example.py"))
+    assert close() == ""
+    proof["log"] = ""
+    refusal = close()
+    assert "executed tests/swarm/test_example.py before" in refusal
+    assert GONE not in refusal
+
+
+@pytest.mark.parametrize(
+    ("first", "tree"),
+    [
+        pytest.param("modified", _listed(), id="it stood on dev before"),
+        pytest.param("removed", _listed(), id="it was deleted before"),
+        pytest.param("added", _listed(GONE), id="it stands at the landed commit"),
+    ],
+)
+@pytest.mark.feature("close-skips-gone-tests")
+def test_an_older_deleted_test_and_one_that_stands_are_asked_for(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, first: str, tree: dict[str, Any]
+) -> None:
+    _took_out(proof, monkeypatch, first, tree)
+    assert GONE in close()
+
+
+@pytest.mark.parametrize("tree", [None, _listed(truncated=True)], ids=["failed", "cut"])
+@pytest.mark.feature("close-skips-gone-tests")
+def test_an_unreadable_tree_refuses_the_close(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tree: dict[str, Any] | None
+) -> None:
+    _took_out(proof, monkeypatch, tree=tree)
+    assert close()
+
+
 @pytest.mark.parametrize(
     "record",
     [
