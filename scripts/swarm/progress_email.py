@@ -208,9 +208,10 @@ def review_save(record: Record, given: dict[str, Any], now: float, reviewer: str
         left_at=given.get("left_at"),
         report_digest=given.get("report_digest", ""),
     )
-    if proof and held and held.get("session"):
+    reading = proof.get("agent_id") or proof.get("session") or given.get("_writing_session", "")
+    if reading and held and held.get("session"):
         record["review"]["writing_session"] = held["session"]
-        record["review"]["reading_session"] = proof.get("agent_id") or proof["session"]
+        record["review"]["reading_session"] = reading
 
 
 def _valid_review(given: Any) -> bool:
@@ -481,9 +482,11 @@ def send_file(store: RedisStore, repo: str, mail: dict[str, Any], report: dict[s
 
 
 def reading_session() -> str:
-    if os.environ.get("AGENTIHOOKS_TARGET") == "codex":
-        return os.environ.get("CODEX_THREAD_ID", "")
-    return os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CLAUDE_SESSION_ID", "")
+    return (
+        os.environ.get("CLAUDE_CODE_SESSION_ID")
+        or os.environ.get("CLAUDE_SESSION_ID")
+        or os.environ.get("CODEX_THREAD_ID", "")
+    )
 
 
 def reading_key(session: str, repo: str, action: str, digest: str) -> str:
