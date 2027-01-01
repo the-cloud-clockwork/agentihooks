@@ -82,7 +82,7 @@ def emptied(repository: Any, slug: str) -> None:
     document["alerts"] = []
     document["_meta"]["api_operations"] = {}
     repository.import_document(slug, document, replace=True)
-    repository.apply_ops(slug, ops=[SETTLE])
+    said(repository, slug)
 
 
 def written_by_both(
