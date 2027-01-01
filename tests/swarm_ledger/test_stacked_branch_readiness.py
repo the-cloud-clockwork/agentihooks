@@ -293,6 +293,7 @@ class Fleet:
 
 @pytest.fixture
 def fleet(branches: Branches, monkeypatch: pytest.MonkeyPatch) -> Fleet:
+    dependency_branches.registered_origins.cache_clear()
     found = Fleet(branches, Path(branches.repository).name, "github.com/fleet/bundle", [])
 
     def no_checkout(repository: str) -> str:
@@ -306,7 +307,10 @@ def fleet(branches: Branches, monkeypatch: pytest.MonkeyPatch) -> Fleet:
 
     def hives(client: str) -> list[dict[str, Any]]:
         found.reads.append(client)
-        return [{"repos": ["/checkouts/bundle", found.bundle, "github.com/fleet/.github"]}, {"repos": None}]
+        return [
+            {"repos": ["/checkouts/bundle", "github.com/Fleet/Bundle", "github.com/fleet/.github"]},
+            {"repos": None},
+        ]
 
     monkeypatch.setattr(stack, "origin_key", no_checkout)
     monkeypatch.setattr(store, "connect", connect)
@@ -391,13 +395,24 @@ def test_the_registered_repositories_are_read_once_in_a_window(fleet: Fleet, mon
 
 
 @pytest.mark.feature("swarm-stacked-start-same-repository")
-def test_an_unreadable_registry_keeps_the_swarms_repository(fleet: Fleet, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_territory_nobody_can_place_keeps_the_dependent_waiting(
+    fleet: Fleet, monkeypatch: pytest.MonkeyPatch
+) -> None:
     def unreadable(client: str) -> list[dict[str, Any]]:
         raise OSError("down")
 
     monkeypatch.setattr(registry, "hives", unreadable)
     work, dependency = undeclared(fleet, {"territory": ["bundle doctrine.yaml"]})
-    assert claimable("shared", work, dependency, fleet.slug)
+    assert not claimable("shared", work, dependency, fleet.slug)
+
+
+@pytest.mark.feature("swarm-stacked-start-same-repository")
+def test_a_branch_mapped_to_another_repository_alone_is_no_branch_of_the_swarms(fleet: Fleet) -> None:
+    work, dependency = undeclared(fleet, {})
+    dependency.pop("branch_repo")
+    dependency["repository_branches"] = {"/checkouts/bundle": "feature"}
+    assert not claimable("shared", work, dependency, fleet.slug)
+    assert fleet.branches.requests == []
 
 
 @pytest.mark.feature("swarm-stacked-start-same-repository")

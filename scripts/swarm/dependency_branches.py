@@ -35,41 +35,44 @@ def _located(repository: str, home: str) -> str:
     return repository_key(repository) or f"{home.rpartition('/')[0]}/{Path(repository).name.lower()}"
 
 
-@lru_cache(maxsize=256)
-def registered_origins(home: str, window: int) -> frozenset[str]:
-    """The repositories the hives registered; none when the store gives no answer."""
+@lru_cache(maxsize=1)
+def registered_origins(window: int) -> frozenset[str] | None:
+    """The repositories the hives registered, or None when the store gives no answer."""
     from scripts.hive import registry
 
     try:
         records = registry.hives(store.connect().redis)
     except (OSError, ValueError, store.SwarmError, *store.store_errors()):
-        return frozenset()
-    return frozenset(name for record in records for name in cast(list[str], record.get("repos") or []))
+        return None
+    return frozenset(name.lower() for record in records for name in cast(list[str], record.get("repos") or []))
 
 
-def _territory_origins(task: dict[str, Any], home: str) -> tuple[str, ...]:
-    """The registered repositories of the swarm's owner that open a territory entry; a name with a leading dot is a
-    folder such as .github."""
+def _territory_origins(task: dict[str, Any], home: str) -> tuple[str, ...] | None:
+    """The registered repositories of the swarm's owner that open a territory entry, or None when nobody can tell; a
+    name with a leading dot is a folder such as .github."""
     territory: list[str] = task.get("territory") or []
     words = [re.split(r"[\s/:]", entry.strip(), maxsplit=1)[0].lower() for entry in territory]
     named = {f"{home.rpartition('/')[0]}/{word}": None for word in words if word and not word.startswith(".")}
     if not named:
         return ()
-    registered = registered_origins(home, int(time.monotonic() // FRESH_SECONDS))
-    return tuple(origin for origin in named if origin in registered)
+    registered = registered_origins(int(time.monotonic() // FRESH_SECONDS))
+    return None if registered is None else tuple(origin for origin in named if origin in registered)
 
 
 def own_origins(task: dict[str, Any], home: str) -> tuple[str, ...]:
     """The repositories a task works in: the declared ones, else those of its recorded branches, else those its
-    territory names, else its issue's, else the swarm's own, ``home``."""
+    territory names, else its issue's, else the swarm's own, ``home``; none when the store cannot tell."""
     if declared := cast(list[str], task.get("repositories") or []):
         return tuple(repository_key(repository) for repository in declared)
     branches: dict[str, str] = task.get("repository_branches") or {}
     recorded = [*branches, task.get("branch_repo") or ""]
     if origins := tuple(dict.fromkeys(_located(repository, home) for repository in recorded if repository)):
         return origins
+    named = _territory_origins(task, home)
+    if named is None:
+        return ()
     repository, found, _ = (task.get("issue_url") or "").partition("/issues/")
-    return _territory_origins(task, home) or (stack.repo_key(repository) if found else home,)
+    return named or (stack.repo_key(repository) if found else home,)
 
 
 def shared_branch(dependency: dict[str, Any], task: dict[str, Any], home: str) -> tuple[str, str] | None:
@@ -79,11 +82,12 @@ def shared_branch(dependency: dict[str, Any], task: dict[str, Any], home: str) -
 
 
 def recorded_branch(dependency: dict[str, Any], origin: str) -> str:
-    for repository, branch in cast(dict[str, str], dependency.get("repository_branches") or {}).items():
+    branches = cast(dict[str, str], dependency.get("repository_branches") or {})
+    for repository, branch in branches.items():
         if _located(repository, origin) == origin:
             return branch
     recorded = dependency.get("branch_repo") or ""
-    if recorded and repository_key(recorded) != origin:
+    if repository_key(recorded) != origin if recorded else branches:
         return ""
     return dependency.get("branch") or ""
 
