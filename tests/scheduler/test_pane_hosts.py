@@ -33,7 +33,7 @@ def test_probe_in_the_users_folder_is_found_with_arguments_and_input_whole(tmp_p
     home = tmp_path / "user home"
     backend = machine(tmp_path, {"user": home / ".local" / "bin"}, "/usr/bin:/bin")
     assert backend.observe("machine") == []
-    row = {"pane": "w1:p1", "last_lines": "it's \"one\"\n$HOME"}
+    row = {"pane": "w1:p1", "last_lines": 'it\'s "one"\n$HOME'}
     backend.act("machine", row, "reopen")
     called = (home / "called").read_text().splitlines()
     assert called == ["user", "reopen", "--session", "named 'session' $HOME"]
