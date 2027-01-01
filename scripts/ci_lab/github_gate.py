@@ -254,7 +254,9 @@ class Background:
         try:
             results = future.result()
         except (FetchRefused, OSError, ValueError, KeyError) as error:
-            results = {**dict.fromkeys(names, "unavailable"), "_error": type(error).__name__}
+            del self.pending[key]
+            print(f"the read of the gate run of {head} raised {error!r}; it is read again at the next pass", flush=True)
+            return None
         if conclusion(results) is not None or now - started >= 30:
             del self.pending[key]
         return results
