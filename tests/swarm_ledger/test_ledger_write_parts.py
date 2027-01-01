@@ -261,8 +261,12 @@ def test_a_part_that_cannot_be_told_never_changes_the_write(
 
 class Backend:
     def __init__(self) -> None:
-        self.autocommit = self.closed = False
+        self.closed = False
+        self.session: dict[str, bool] = {}
         self.asked: list[tuple[str, tuple[Any, ...]]] = []
+
+    def set_session(self, **options: bool) -> None:
+        self.session = options
 
     def cursor(self) -> "Backend":
         return self
@@ -295,7 +299,7 @@ def test_a_backend_look_is_one_query_on_a_short_connection_of_its_own(monkeypatc
     monkeypatch.setattr(postgres.errors(), "connect", connect)
     look = postgres.backend_look("address", 42)
     assert given == [("address", 2)]
-    assert raw.closed and raw.autocommit
+    assert raw.closed and raw.session == {"readonly": True, "autocommit": True}
     assert raw.asked == [(postgres.BACKEND_LOOK, (42,))]
     assert {name: look[name] for name in postgres.LOOKED} == {
         "state": "active",

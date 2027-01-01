@@ -415,7 +415,7 @@ def backend_look(address: str, backend: int) -> dict[str, Any]:
         options="-c statement_timeout=2s",
     )
     try:
-        raw.autocommit = True
+        raw.set_session(readonly=True, autocommit=True)
         opened = time.monotonic()
         with raw.cursor() as cursor:
             cursor.execute(BACKEND_LOOK, (backend,))
