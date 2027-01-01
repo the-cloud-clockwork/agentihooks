@@ -5,6 +5,7 @@
   "behaviour": "Linux installs omit Windows-dependent tool servers and retain a Linux headless browser, while Windows installs retain Windows servers.",
   "seam": "Claude, Codex and Copilot installed MCP configuration and managed server reseeding",
   "tests": [
+    "tests/profiles/test_platform_servers.py::test_a_linux_override_cannot_fall_back_to_windows",
     "tests/profiles/test_platform_servers.py::test_installed_servers_follow_the_host",
     "tests/profiles/test_platform_servers.py::test_reinstall_removes_managed_windows_servers",
     "tests/profiles/test_platform_servers.py::test_linux_install_removes_an_identical_legacy_windows_entry"

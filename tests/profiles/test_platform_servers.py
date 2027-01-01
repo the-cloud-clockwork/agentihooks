@@ -55,6 +55,15 @@ def _sources(world: dict[str, Any], servers: dict[str, Any]) -> None:
 
 
 @pytest.mark.feature("linux-tool-servers")
+def test_a_linux_override_cannot_fall_back_to_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.targets import mcp_platform
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    invalid = BROWSER | {"platform_overrides": {"linux": {"args": ["--headless"]}}}
+    assert mcp_platform.for_host(invalid) is None
+
+
+@pytest.mark.feature("linux-tool-servers")
 @pytest.mark.parametrize("target", TARGETS)
 @pytest.mark.parametrize("host", ["linux", "win32"])
 def test_installed_servers_follow_the_host(
@@ -98,11 +107,14 @@ def test_reinstall_removes_managed_windows_servers(
 def test_linux_install_removes_an_identical_legacy_windows_entry(
     machine: Any, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from scripts.targets import claude_mcp
+
     _sources(world, WINDOWS | LINUX)
     path = Path.home() / ".claude.json"
     foreign = {"type": "http", "url": "http://127.0.0.1:9876/mcp"}
     path.write_text(json.dumps({"mcpServers": WINDOWS | {"foreign": foreign}}))
     monkeypatch.setattr(sys, "platform", "linux")
+    claude_mcp.merge(WINDOWS | LINUX)
     _install(machine, "claude")
     servers = _servers("claude")
     assert not (set(WINDOWS) & servers.keys())
