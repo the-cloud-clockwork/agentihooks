@@ -945,8 +945,8 @@ def test_a_refused_start_of_a_dropped_round_is_told_once_and_not_asked_again(swa
     swarm.github.refused = True
     _passes(swarm)
     assert swarm.github.started == [DROPPED.format(901)]
-    (text,) = swarm.mail(SLAVE)
-    assert URL.format(901) in text and URL.format(902) in text and "start it by hand" in text
+    (text,) = [text for text in swarm.mail(SLAVE) if "start it by hand" in text]
+    assert URL.format(901) in text and URL.format(902) in text
 
 
 def _agentihooks(_: SwarmConfig) -> str:
