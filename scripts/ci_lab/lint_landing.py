@@ -6,6 +6,7 @@ import tomllib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError
 
 import yaml
 
@@ -196,7 +197,7 @@ def check(root: Path, slug: str) -> str | None:
         try:
             grades = publish.lab_grades(url)
         except SwarmError as exc:
-            if not isinstance(exc.__cause__, OSError):
+            if not isinstance(exc.__cause__, OSError) or isinstance(exc.__cause__, HTTPError):
                 raise
             return f"lab grade unknown at {url}: {exc.__cause__}"
         conclusion = verdict(grades, repo, head, base)

@@ -10,6 +10,8 @@
     "tests/ci_lab/test_lint_landing.py::test_a_refused_grade_connection_is_unknown_and_names_its_address",
     "tests/ci_lab/test_lint_landing.py::test_a_malformed_grade_is_refused_instead_of_treated_as_unreachable",
     "tests/swarm/test_landing.py::test_an_unknown_lab_grade_lands_only_with_a_green_github_proof_of_the_current_tree",
-    "tests/swarm/test_landing.py::test_an_unknown_grade_cannot_reuse_a_green_proof_from_before_the_rebase"
+    "tests/swarm/test_landing.py::test_an_unknown_grade_cannot_reuse_a_green_proof_from_before_the_rebase",
+    "tests/ci_lab/test_lint_landing.py::test_an_http_grade_refusal_is_not_an_unreachable_service",
+    "tests/ci_lab/test_lint_landing.py::test_the_registered_offline_check_observes_unknown_red_and_pending_grades"
   ]
 }

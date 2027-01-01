@@ -460,3 +460,30 @@ def test_a_malformed_grade_is_refused_instead_of_treated_as_unreachable(reposito
         pytest.raises(SwarmError, match="could not be read"),
     ):
         lint_landing.check(root, "fixture")
+
+
+@pytest.mark.feature("landing-grade-service-address")
+@pytest.mark.parametrize("status", [401, 403, 404, 500])
+def test_an_http_grade_refusal_is_not_an_unreachable_service(repository: tuple[Path, str], status: int) -> None:
+    from urllib.error import HTTPError
+
+    root, base = repository
+    write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
+    head = commit(root, "Compatible checker")
+    url = f"http://scheduler:9108/grades/{head}"
+    with (
+        patch("scripts.ci_lab.lint_landing.promoted", return_value=base),
+        patch.dict("os.environ", {"CI_LAB_URL": "http://scheduler:8800"}),
+        patch(
+            "scripts.swarm.publish.urllib.request.urlopen", side_effect=HTTPError(url, status, "refused", None, None)
+        ),
+        pytest.raises(SwarmError, match="could not be read"),
+    ):
+        lint_landing.check(root, "fixture")
+
+
+@pytest.mark.feature("landing-grade-service-address")
+def test_the_registered_offline_check_observes_unknown_red_and_pending_grades() -> None:
+    from scripts.feature_checks.registered.landing_grade_unknown import check
+
+    assert check()
