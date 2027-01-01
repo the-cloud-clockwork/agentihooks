@@ -93,12 +93,10 @@ def slow_loading_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iter
 @contextmanager
 def _booting(tmp_path: Path, boot: str) -> Iterator[subprocess.Popen[bytes]]:
     """A server process that loads its code at once and opens its store when its input ends."""
-    env = {**os.environ, "PATH": "", "PYTHONPATH": str(ROOT), "SWARM_HIVE_ID": "home"}
+    env = {**os.environ, "PATH": "", "PYTHONPATH": str(ROOT), **child_environ(tmp_path / "home", "")}
     argv = [sys.executable, "-c", boot, str(ROOT), str(tmp_path / "ledger"), str(tmp_path / "ready.json")]
     with (tmp_path / "server.log").open("w") as log:
-        process = subprocess.Popen(
-            argv, env={**env, **child_environ(tmp_path / "home", "")}, stdin=subprocess.PIPE, stdout=log, stderr=log
-        )
+        process = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=log, stderr=log)
         try:
             yield process
         finally:
@@ -107,12 +105,13 @@ def _booting(tmp_path: Path, boot: str) -> Iterator[subprocess.Popen[bytes]]:
 
 
 def _remote_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, boot: str) -> Iterator[Any]:
+    monkeypatch.setenv("SWARM_HIVE_ID", "home")
     with _booting(tmp_path, boot) as process, served(tmp_path) as (client, url):
         saved = RedisStore(client)
         saved.create(SwarmConfig("sw", str(ROOT), 0, 0, state="running"))
         commands.bind(saved, "sw", "home")
         commands.publish(saved, "sw", {"tasks": {}, "agents": []}, {})
-        monkeypatch.setenv("SWARM_HIVE_ID", "home")
+        # The child reads the saved url once its input ends, so it is saved before.
         child_environ(tmp_path / "home", url)
         assert process.stdin is not None
         process.stdin.close()
