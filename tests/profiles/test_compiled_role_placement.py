@@ -42,7 +42,9 @@ def test_uncompiled_mark_keeps_index_and_record_without_a_role_digest(tmp_path: 
     _source(root, True)
     planned = _plan(root, home, inline)
     document, number = IDENTIFIER.split("#", 1)
-    indexed = f"- {document}#\n  - {number} —" in "\n".join(planned.parts)
+    lines = "\n".join(planned.parts).splitlines()
+    assert f"- {document}#" in lines
+    indexed = any(line.startswith(f"  - {number} —") for line in lines)
     assert indexed == (not inline)
     assert ("Full branch model source." in "\n".join(planned.parts)) == inline
     assert DIGEST not in "\n".join(planned.parts)
