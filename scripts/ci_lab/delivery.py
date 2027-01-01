@@ -42,6 +42,7 @@ LAB_SCHEMA = {
         },
         "check_prefix": {"type": "string", "minLength": 1},
         "gate_required": {"type": "boolean"},
+        "whole_grade_required": {"type": "boolean"},
         LEFT: {"type": "object", "additionalProperties": {"type": "string", "pattern": r"\S"}},
         "retry": {
             "type": "object",
@@ -136,6 +137,12 @@ def posts_gate(git: Callable[..., str], head: str, graded: str) -> bool:
     revision its branch names, and its own delivery.yaml sets lab.gate_required."""
     trees = set(git("rev-parse", f"{head}^{{tree}}", f"{graded}^{{tree}}").split())
     return len(trees) == 1 and bool(lab_block(git("show", f"{head}:{DELIVERY}")).get("gate_required"))
+
+
+def needs_whole_grade(git: Callable[..., str], head: str) -> bool:
+    """Return whether the head's own delivery.yaml makes the lab's whole grade of the promoted revision a need of the
+    gate the lab posts for main."""
+    return bool(lab_block(git("show", f"{head}:{DELIVERY}")).get("whole_grade_required"))
 
 
 def left_to_gate_run(git: Callable[..., str], head: str) -> frozenset[str]:
