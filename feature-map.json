@@ -9,7 +9,12 @@
       "seam": "codex_refresh.main with isolated machine homes and locks, one fake OpenBao store and a synthetic single-use issuer",
       "tests": [
         "tests/test_codex_refresh_concurrency.py::test_two_authority_machines_reuse_one_key_and_keep_the_successful_rotation",
-        "tests/test_codex_refresh_concurrency.py::test_a_disabled_second_authority_makes_no_store_or_grant_request"
+        "tests/test_codex_refresh_concurrency.py::test_a_disabled_second_authority_makes_no_store_or_grant_request",
+        "tests/test_codex_authority.py::test_a_true_flag_on_a_foreign_or_unconfigured_machine_grants_no_right",
+        "tests/test_codex_authority.py::test_only_the_installed_machine_and_true_flag_together_allow_renewal",
+        "tests/test_codex_authority.py::test_missing_or_unreadable_identity_and_state_fail_closed",
+        "tests/test_codex_authority.py::test_the_foreign_machine_command_and_kick_stop_before_store_or_process_access",
+        "tests/test_codex_authority.py::test_install_snapshots_one_bundle_identity_and_replaces_the_old_selection"
       ]
     },
     {
