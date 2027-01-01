@@ -18,7 +18,7 @@ from scripts.swarm_ledger import request_metrics
 from scripts.swarm_ledger.api import resources as api_resources
 from scripts.swarm_ledger.api import routes as api_routes
 from scripts.swarm_ledger.api import task_list
-from scripts.swarm_ledger.api.errors import APIError
+from scripts.swarm_ledger.api.errors import APIError, error_reply
 from scripts.swarm_ledger.api.services import Services
 from scripts.swarm_ledger.api_service import Writes
 from scripts.tick.adapters.writer_client import ACTING, acting, client, decoded, principal, written
@@ -83,13 +83,8 @@ def settled(exchange: Exchange, path: str, route: Callable[[], Any]) -> tuple[in
         if not api_routes.export_path(path):
             resources.bounded(result)
         status = 200
-    except APIError as exc:
-        refused: Any = exc
-        status, result = refused.status, refused.envelope()
-    except (OSError, ValueError):
-        logging.getLogger(__name__).exception("Ledger API storage failure")
-        failed: Any = APIError(500, "storage_error", "Resource could not be read or written")
-        status, result = failed.status, failed.envelope()
+    except (OSError, ValueError) as exc:
+        status, result = error_reply(exc, logging.getLogger(__name__))
     encoded = result if isinstance(result, str) else json.dumps(result)
     return status, encoded.encode()
 
