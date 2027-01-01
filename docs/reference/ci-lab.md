@@ -4728,6 +4728,15 @@ lookup after a push to a grade ref, a wait on a
 lab grade url and [`publish --via lab`](../pillars/swarm.md#publishing-through-the-lab) read a url printed or saved on port 8800 that way, and keep its text. A lab that does not
 answer holds the wait. `tests/swarm/test_lab_grades_port.py` covers this as `lab-grades-on-metrics-port`.
 
+A landing that changes a lint rule reads protected lint grades from `CI_LAB_URL`, the scheduler address.
+It never derives that address from `AGENTIHOOKS_LAB_REMOTE`, which remains the git push destination.
+Set `CI_LAB_URL` in the hive session environment to the scheduler host reachable from that hive;
+the grade route uses port `9108`. If the setting is absent or the service cannot be reached, the landing
+reports `lab grade unknown` with the missing setting or requested address. It proceeds only when GitHub
+holds a green proof of the current candidate tree, checked again after rebase. A readable red lint grade
+still refuses; pending lint still requests its exact protected grade. Explicit `publish --via lab` retains
+its refusal when grades cannot be read.
+
 Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 
 The head's required check names static and unit test coverage separately. Its Details link opens this
