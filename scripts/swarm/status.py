@@ -214,6 +214,7 @@ def quiet_claims(
 
 
 def ordered_placement_findings(store: Any, slug: str) -> list[health.Finding]:
+    placed = swarm_priority.SHOWN.get() or swarm_priority.placement_status(store, slug, now_ms())
     return [
         health.Finding(
             "ordered task has no machine",
@@ -224,7 +225,7 @@ def ordered_placement_findings(store: Any, slug: str) -> list[health.Finding]:
             1,
             evidence_identity=(row["task"], row["reason"]),
         )
-        for row in swarm_priority.placement_status(store, slug, now_ms())["tasks"]
+        for row in placed["tasks"]
     ]
 
 
@@ -601,8 +602,9 @@ def status_report(
     read = agent_reads(store, slug, visible)
     hive_named = hive_names.by_id(store.redis)
     quota_decision = capacity.shown(capacity.read(store, slug), config, plan_cap_floor.open_plans(tasks))
+    placed = swarm_priority.placement_status(store, slug, now_ms())
     if found is None:
-        with launch_check.showing(visible):
+        with launch_check.showing(visible), swarm_priority.showing(placed):
             found = findings(store, slug, config, tasks, events, view, stamps)
     return {
         "config": {
@@ -649,7 +651,7 @@ def status_report(
         "peer": store.peer(slug),
         "plan_shape": shape_report(tasks, config.max_eng),
         "ordering_dependencies": ordering_dependencies.read(store, slug),
-        "ordered_placement": swarm_priority.placement_status(store, slug, now_ms()),
+        "ordered_placement": placed,
         "compact_limit": compact_limit(config),
         "done_today": done_today(tasks, events, local_midnight_ms()),
         "doctor": doctor_report(store, slug),

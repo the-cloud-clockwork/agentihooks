@@ -1,6 +1,8 @@
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, cast
 
@@ -17,6 +19,7 @@ FRESH_MS = 120_000
 HOLD = "swarm_priority.hold"
 REFUSAL = "place-keeper-refusal"
 REFUSAL_MS = 3_600_000
+SHOWN = ContextVar[dict[str, Any] | None]("placement-answer", default=None)
 
 
 class PlacementAnswer(list[dict[str, Any]]):
@@ -122,6 +125,15 @@ def placement_status(store: Any, slug: str, now_ms: int) -> dict[str, Any]:
     except (ValueError, KeyError, TypeError):
         return {"state": "unreadable", "tasks": []}
     return {"state": "fresh", "tasks": rows}
+
+
+@contextmanager
+def showing(placed: dict[str, Any]) -> Iterator[None]:
+    token = SHOWN.set(placed)
+    try:
+        yield
+    finally:
+        SHOWN.reset(token)
 
 
 def refresh(store: Any, view: readiness.Snapshot, now_ms: int) -> None:
