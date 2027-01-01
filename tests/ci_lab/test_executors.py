@@ -630,6 +630,44 @@ def test_static_steps_find_the_project_in_the_head_and_never_the_copy_installed_
     assert not (pod.runs / "venv").exists()
 
 
+class ImportingBox(Box):
+    """Before it answers, starts the unit's python in a folder with a partial copy of the project."""
+
+    def run(self, argv: list[str], timeout: float) -> Outcome:
+        partial = folder(self.logs, "partial", {"scripts/__init__.py": ""})
+        code = "import scripts.alpha; print(scripts.alpha.__file__)"
+        ran = subprocess.run([argv[0], "-c", code], cwd=partial, capture_output=True, text=True)
+        outcome = super().run(argv, timeout)
+        outcome.log.write_text(ran.stdout or ran.stderr)
+        return outcome
+
+
+@pytest.mark.feature("lab-mutation-unit-graded-project-view")
+@pytest.mark.parametrize(("kind", "members", "runs"), [("stats", ("tests/test_alpha.py",), 1), ("mutant", MUTANTS, 2)])
+@pytest.mark.usefixtures("trampolines")
+def test_a_program_of_a_mutation_unit_finds_in_the_head_what_its_partial_copy_of_the_project_lacks(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    mutation_tree: Path,
+    kind: str,
+    members: tuple[str, ...],
+    runs: int,
+) -> None:
+    shared = tmp_path / "shared"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(shared)], check=True)
+    monkeypatch.setattr(executors.venvs, "venv_for", Recorder((shared, False)))
+    box = ImportingBox([(0, {"stats": [REACHING]}), (0, {"rows": []})], tmp_path)
+    monkeypatch.setattr(executors, "Sandbox", box)
+    pod = pod_of(tmp_path, FakeWorktrees({"h1": mutation_tree, "g1": tmp_path / "grader"}))
+    unit = lease(kind, "k1", members, manifest='["tests/test_alpha.py"]')
+
+    executors.mutation(pod, mutation_settings(tmp_path), unit, pod.runs)
+
+    found = [(tmp_path / f"log{run + 1}.txt").read_text() for run in range(runs)]
+    assert found == [f"{mutation_tree / 'scripts/alpha.py'}\n"] * runs
+    assert not (pod.runs / "venv").exists()
+
+
 def test_gate_refuses_a_name_the_grader_workflow_does_not_run(static_trees: FakeWorktrees) -> None:
     with pytest.raises(KeyError):
         executors.gate(static_trees.trees["g1"], "lint/missing")

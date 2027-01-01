@@ -412,11 +412,13 @@ def test_tick_step_imports_stay_isolated_when_mutation_instrumentation_is_hidden
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
-@pytest.mark.parametrize(("folder", "hidden"), [("mutants", False), ("agentihooks", True)])
+@pytest.mark.parametrize(("switch", "hidden"), [("stats", False), ("", False), (None, True)])
 def test_only_the_copy_a_mutation_run_tests_keeps_the_package_its_changed_files_load(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, folder: str, hidden: bool
+    monkeypatch: pytest.MonkeyPatch, switch: str | None, hidden: bool
 ) -> None:
-    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path / folder)
+    monkeypatch.delenv("MUTANT_UNDER_TEST", raising=False)
+    if switch is not None:
+        monkeypatch.setenv("MUTANT_UNDER_TEST", switch)
 
     def needs(package: str) -> Callable[[], bool]:
         return lambda: import_module(package) is not None
