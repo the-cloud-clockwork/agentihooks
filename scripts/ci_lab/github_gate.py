@@ -73,7 +73,7 @@ def verdict(state: State, needs: Mapping[str, Mapping[str, Any]], event: str, fo
 
 
 def beside_line(state: State) -> str:
-    names = ", ".join(sorted(beside(state)))
+    names = ", ".join(sorted(gate for gate in beside(state) if state.gates.get(gate) or gate in state.idle))
     if not names:
         return UNGRADED if state.posts_gate else ""
     return (

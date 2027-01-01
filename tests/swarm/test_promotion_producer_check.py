@@ -18,26 +18,61 @@ READER = (
 POSTER = "const GRADE = 'Gate — Required';\nmodule.exports = github => github.rest.repos.createCommitStatus({});\n"
 
 
-def _checkout(root: Path, flag: bool, script: str) -> Path:
+WORKFLOW = {"on": "workflow_call", "jobs": {}}
+POSTING_WORKFLOW = {**WORKFLOW, "env": {"GRADE": "Gate — Required"}, "run": "github.rest.checks.create({})"}
+
+
+def _checkout(root: Path, delivery: str | None, scripts: dict[str, str], workflow: dict[str, object]) -> Path:
     (root / ".github/workflows").mkdir(parents=True)
     (root / ".github/scripts").mkdir()
-    (root / ".github/workflows/promote.yml").write_text(yaml.safe_dump({"on": "workflow_call", "jobs": {}}))
-    (root / ".github/scripts/promote.cjs").write_text(script)
-    (root / "delivery.yaml").write_text(yaml.safe_dump({"lab": {"authoritative": [], "gate_required": flag}}))
+    (root / ".github/workflows/promote.yml").write_text(yaml.safe_dump(workflow, allow_unicode=True))
+    for name, script in scripts.items():
+        (root / ".github/scripts" / name).write_text(script)
+    if delivery is not None:
+        (root / "delivery.yaml").write_text(delivery)
     return root
 
 
+def _lab(flag: bool) -> str:
+    return yaml.safe_dump({"lab": {"authoritative": [], "gate_required": flag}})
+
+
+@pytest.mark.feature("promotion-gate-producer-count")
+def test_the_producer_check_is_registered_and_holds_on_this_checkout() -> None:
+    assert fresh_proof.CHECKS["promotion-gate-producer-count"] is promotion_producer.one
+    assert promotion_producer.one()
+
+
 @pytest.mark.parametrize(
-    ("flag", "script", "held"),
-    [(True, READER, True), (False, POSTER, True), (True, POSTER, False), (False, READER, False)],
-    ids=["lab-alone", "script-alone", "lab-and-script", "none"],
+    ("delivery", "scripts", "workflow", "held"),
+    [
+        (_lab(True), {"promote.cjs": READER}, WORKFLOW, True),
+        (_lab(False), {"promote.cjs": POSTER}, WORKFLOW, True),
+        (_lab(True), {"promote.cjs": POSTER}, WORKFLOW, False),
+        (_lab(False), {"promote.cjs": READER}, WORKFLOW, False),
+        (_lab(False), {"promote.cjs": POSTER, "release.cjs": POSTER}, WORKFLOW, False),
+        (_lab(False), {"promote.cjs": READER}, POSTING_WORKFLOW, True),
+        (_lab(True), {"promote.cjs": READER}, POSTING_WORKFLOW, False),
+        (None, {"promote.cjs": POSTER}, WORKFLOW, True),
+        (None, {"promote.cjs": READER}, WORKFLOW, False),
+        ("", {"promote.cjs": POSTER}, WORKFLOW, True),
+    ],
+    ids=[
+        "lab-alone",
+        "script-alone",
+        "lab-and-script",
+        "none",
+        "two-scripts",
+        "workflow-alone",
+        "lab-and-workflow",
+        "no-delivery-file-script-alone",
+        "no-delivery-file-none",
+        "empty-delivery-file-script-alone",
+    ],
 )
 @pytest.mark.feature("promotion-gate-producer-count")
 def test_the_producer_check_holds_with_one_producer_and_fails_with_two_or_none(
-    tmp_path: Path, flag: bool, script: str, held: bool
+    tmp_path: Path, delivery: str | None, scripts: dict[str, str], workflow: dict[str, object], held: bool
 ) -> None:
-    check = promotion_producer.one
-    assert fresh_proof.CHECKS["promotion-gate-producer-count"] is check
-    assert check()
-    with patch.object(promotion_producer, "ROOT", _checkout(tmp_path, flag, script)):
-        assert check() is held
+    with patch.object(promotion_producer, "ROOT", _checkout(tmp_path, delivery, scripts, workflow)):
+        assert promotion_producer.one() is held

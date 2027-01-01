@@ -145,3 +145,35 @@ def test_the_required_check_names_a_mutation_gate_that_runs_no_unit_beside_it() 
     assert targets[scheduler.REQUIRED] == ("in_progress", None)
     assert github_gate.beside(state) == {"mutation", "mutation-stats"}
     assert "of its own: mutation, mutation-stats." in github_gate.beside_line(state)
+
+
+@pytest.mark.feature("lab-required-mutation-beside")
+def test_the_line_beside_the_required_check_names_only_the_gates_that_have_a_check() -> None:
+    state = grade(Priority.PROMOTION, {}, gates={"lint": "static", "mutation": "mutant"})
+    state.gates["mutation-stats"] = []
+    assert github_gate.beside(state) == {"mutation", "mutation-stats"}
+    assert scheduler._checks(state).keys() == {scheduler.REQUIRED, "lint", "mutation"}
+    assert "of its own: mutation. Gate" in github_gate.beside_line(state)
+    state.gates["mutation"] = []
+    assert github_gate.beside_line(state) == ""
+    state.posts_gate = True
+    assert github_gate.beside_line(state) == "\nMutation is not graded here, only in a run of its own."
+
+
+@pytest.mark.parametrize("tier", DEV_TIERS)
+@pytest.mark.feature("lab-required-mutation-beside")
+def test_the_plan_of_a_dev_head_names_no_idle_gate(tier: Priority) -> None:
+    plan = scheduler.frame(tier, "t", "g", {"lint": (), "mutation": (), "mutation-stats": ()}, ("lint", "unit"))
+    assert plan.idle == frozenset()
+    assert plan.gates.keys() == {"lint", "mutation", "mutation-stats"}
+
+
+@pytest.mark.parametrize("tier", PULL_TIERS)
+@pytest.mark.feature("lab-required-mutation-beside")
+def test_an_idle_gate_of_a_superseded_pull_request_grade_keeps_its_skipped_check(tier: Priority) -> None:
+    state = grade(tier, {"static": PASSED}, Flags(mutation="true"))
+    state.idle = ["type-gate"]
+    state.superseded = True
+    targets = scheduler._checks(state)
+    assert targets["type-gate"] == ("completed", "skipped")
+    assert {targets[name] for name in (scheduler.REQUIRED, *GATES)} == {("completed", "cancelled")}

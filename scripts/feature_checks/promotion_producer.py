@@ -9,9 +9,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def one() -> bool:
-    """Whether the lab's gate flag or one file that posts the gate stands alone: two producers let a release through
-    without the lab, and none leaves main waiting for a gate nobody posts."""
+    """Whether the lab's gate flag or one file that posts the gate stands alone, as the wiring check demands: exactly
+    one producer posts the gate of the promotion pull request into main. A checkout with no delivery file or an empty
+    one has no lab producer."""
     from scripts import ci_wiring
 
-    delivery = yaml.safe_load((ROOT / ci_wiring.DELIVERY).read_text(encoding="utf-8"))
-    return len(ci_wiring.promotion_producers(ROOT, delivery.get("lab"))) == 1
+    delivery = ROOT / ci_wiring.DELIVERY
+    block = (yaml.safe_load(delivery.read_text(encoding="utf-8")) or {}) if delivery.is_file() else {}
+    return len(ci_wiring.promotion_producers(ROOT, block.get("lab"))) == 1

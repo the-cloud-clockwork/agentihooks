@@ -4415,7 +4415,11 @@ and mutant units leave that check green, units still running do not hold it open
 gate keeps its own check run with its own conclusion. The `required` check names those gates in the
 line `Beside this check, each with a check and a colour of its own`.
 `scripts.ci_lab.github_gate.beside` returns them for a stored grade, a mutation gate that runs no
-unit and shows a skipped check included. Such a grade that holds mutation units alone shows its
+unit and shows a skipped check included. The line of the `required` check that names them
+(`github_gate.beside_line`) names only those that have a check of their own: a gate with units or an
+idle one. The plan of a promotion or backfill head lists no idle gate (`scheduler.frame`); on a pull
+request or hotfix grade an idle gate posts its skipped check once, and a superseded grade leaves it
+skipped while its other checks read cancelled. Such a grade that holds mutation units alone shows its
 `required` check green at once, and one that holds no unit shows it green and no other check. A unit
 a mutation gate shares with another gate still decides the check:
 `scripts.ci_lab.github_gate.deciding` keeps every unit of a gate the verdict reads. A check run
