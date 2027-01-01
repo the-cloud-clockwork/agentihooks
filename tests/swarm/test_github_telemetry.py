@@ -114,6 +114,20 @@ def test_a_call_inherits_the_disabled_helpers_of_its_process_and_keeps_its_optio
     assert observed == [{"timeout": 1.25}]
 
 
+@pytest.mark.feature("service-github-without-detached-helpers")
+def test_a_call_disables_the_helpers_again_after_its_process_lost_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HIVE_GITHUB_AUTH_MODE", raising=False)
+    monkeypatch.delenv("GH_TELEMETRY", raising=False)
+    observed: list[tuple[set[str], str | None]] = []
+
+    def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        observed.append((set(options), os.environ.get("GH_TELEMETRY")))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    github_reads.rest("probe", ["version"], run, timeout=1.25)
+    assert observed == [({"timeout"}, "disabled")]
+
+
 @pytest.mark.parametrize("failure", [subprocess.TimeoutExpired(["gh", "version"], 1.25), CancelledError()])
 @pytest.mark.feature("service-github-without-detached-helpers")
 def test_timeouts_and_cancelled_calls_keep_their_exception_and_time_limit(failure: Exception) -> None:

@@ -383,7 +383,7 @@ def test_workspace_holds_every_repository_file_a_fresh_session_check_names() -> 
 
 
 @pytest.mark.feature("mutation-workspace-holds-fresh-check-files")
-def test_workspace_runs_the_herdr_pod_check_in_both_copy_stages() -> None:
+def test_workspace_runs_the_herdr_pod_check_in_both_copy_stages(tmp_path: Path) -> None:
     import shutil
     import subprocess
     import sys
@@ -391,17 +391,16 @@ def test_workspace_runs_the_herdr_pod_check_in_both_copy_stages() -> None:
     import tomllib
 
     checkout = Path(__file__).resolve().parents[1]
-    with tempfile.TemporaryDirectory(dir=checkout, prefix=".mutation-workspace-") as directory:
+    with tempfile.TemporaryDirectory(dir=tmp_path, prefix="mutation-workspace-") as directory:
         root, work = Path(directory) / "root", Path(directory) / "work"
         root.mkdir()
         work.mkdir()
-        for name in ("hooks", "scripts", "pyproject.toml"):
-            (root / name).symlink_to(checkout / name)
         chart = Path("deploy/helm/agentihooks-swarm")
-        (root / chart).mkdir(parents=True)
-        for name in ("ci", "templates", "values.yaml"):
-            (root / chart / name).symlink_to(checkout / chart / name)
-        assert work.stat().st_dev == checkout.stat().st_dev
+        for name in ("hooks", "scripts", chart / "ci", chart / "templates"):
+            shutil.copytree(checkout / name, root / name, ignore=shutil.ignore_patterns("__pycache__"))
+        for name in ("pyproject.toml", chart / "values.yaml"):
+            shutil.copy2(checkout / name, root / name)
+        assert work.stat().st_dev == root.stat().st_dev
         runner.prepare_workspace(root, work, [], [])
         config = tomllib.loads((work / "pyproject.toml").read_text())["tool"]["mutmut"]
         assert "deploy/helm/agentihooks-swarm/values.yaml" in config["also_copy"]
