@@ -1,8 +1,10 @@
 import importlib
 import json
+import shutil
 import subprocess
 import time
 from dataclasses import replace
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 from unittest.mock import Mock
@@ -129,3 +131,51 @@ def test_fresh_check_reports_missing_live_proof_instead_of_passing(
         state["agents"].pop()
     with pytest.raises(CannotTell):
         proof.check()
+
+
+@pytest.mark.feature("hive-herdr-fresh-inventory")
+def test_shipped_contract_passes_without_live_settings_or_external_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    proof = importlib.import_module("scripts.feature_checks.registered.hive_herdr_pod_contract")
+    for key in ("HIVE", "TARGET", "IDENTITY_FILE", "KNOWN_HOSTS_FILE"):
+        monkeypatch.delenv(f"HIVE_HERDR_PROOF_{key}", raising=False)
+    monkeypatch.setattr(proof, "run", Mock(side_effect=AssertionError("external command")))
+    monkeypatch.setattr(proof, "connect", Mock(side_effect=AssertionError("live store")))
+    assert proof.check()
+
+
+@pytest.mark.feature("hive-herdr-fresh-inventory")
+@pytest.mark.parametrize(
+    ("file", "before", "after"),
+    [
+        ("templates/hive-herdr.yaml", "replicas: 1", "replicas: 2"),
+        ("templates/hive-herdr.yaml", "cpu: 100m", "cpu: 200m"),
+        ("templates/hive-herdr.yaml", "range $ordinal := until $members", "range $ordinal := until 1"),
+        ("templates/worker-hive.yaml", "type: RollingUpdate", "type: OnDelete"),
+        ("templates/worker-hive.yaml", "minAvailable: 1", "minAvailable: 0"),
+    ],
+)
+def test_shipped_contract_rejects_lost_pod_and_worker_guarantees(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, file: str, before: str, after: str
+) -> None:
+    proof = importlib.import_module("scripts.feature_checks.registered.hive_herdr_pod_contract")
+    chart = tmp_path / "chart"
+    shutil.copytree(proof.CHART, chart)
+    source = chart / file
+    original = source.read_text()
+    assert before in original
+    source.write_text(original.replace(before, after))
+    monkeypatch.setattr(proof, "CHART", chart)
+    assert not proof.check()
+
+
+@pytest.mark.feature("hive-herdr-fresh-inventory")
+def test_shipped_contract_rejects_a_failed_worker_dropping_its_viewer(monkeypatch: pytest.MonkeyPatch) -> None:
+    proof = importlib.import_module("scripts.feature_checks.registered.hive_herdr_pod_contract")
+    collect = proof.hive_agents.collect
+
+    def lose_held(*args: Any, **kwargs: Any) -> Any:
+        active, _held = collect(*args, **kwargs)
+        return active, set()
+
+    monkeypatch.setattr(proof.hive_agents, "collect", lose_held)
+    assert not proof.check()
