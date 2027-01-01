@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "docs/reference/hook-modules.md"
 MARKS = {"works", "fails", "unknown"}
 OUTSIDE = {"hooks/secrets.py", "hooks/filters", "hooks/lifecycle/guard.py"}
+PLACE = re.compile(r"\brows? (?:above|below)\b")
 COMMIT = re.compile(r"\[`[0-9a-f]{9}`\]\(https://github\.com/the-cloud-clockwork/agentihooks/commit/[0-9a-f]{40}\)")
 
 
@@ -43,7 +44,7 @@ def conditions(root: Path) -> set[str]:
 
 
 def faults(page: str, found: set[str], scripts: set[str]) -> list[str]:
-    """Return one line per missing, repeated or stale row, bad mark, unproven unknown and unordered injector."""
+    """Return one line per missing, repeated, stale or place-named row, bad mark, unproven unknown and unordered injector."""
     listed = {"Hook modules": found, "Conditions": scripts}
     lines: list[str] = []
     for title, expected in listed.items():
@@ -58,6 +59,8 @@ def faults(page: str, found: set[str], scripts: set[str]) -> list[str]:
             lines.append(f"{name} has the mark {mark}")
         if mark == "unknown" and "Proof:" not in evidence:
             lines.append(f"{name} is unknown and names no proof")
+        if PLACE.search(evidence):
+            lines.append(f"{name} points at another row by its place")
         if effect.startswith("Injects only") and "Kept by" not in evidence:
             lines.append(f"{name} only injects and names no order")
     for row in rows(page, "Deleted"):
