@@ -22,7 +22,7 @@ import os
 import re
 import shlex
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from hooks.targets import codex_home as _codex_home
 from hooks.targets import copilot_home as _copilot_home
@@ -450,26 +450,27 @@ def _codex_workdir(transcript: str, command: str) -> str:
     return (workdirs.pop() or "") if len(workdirs) == 1 else ""
 
 
-def _codex_caller(payload: dict[str, Any]) -> None:
+def _codex_caller(payload: dict[str, Any], transcript: str) -> None:
     if payload.get("agent_id"):
         return
     session_id = str(payload.get("session_id") or "")
-    path = str(payload.get("transcript_path") or "") or codex_rollout_path(session_id)
-    if not session_id or not path:
+    if not session_id or not transcript:
         return
     try:
-        with Path(path).open(encoding="utf-8") as stream:
+        with Path(transcript).open(encoding="utf-8") as stream:
             record = json.loads(stream.readline(1_048_576))
     except (OSError, ValueError, UnicodeError):
         return
-    if not isinstance(record, dict) or record.get("type") != "session_meta":
+    if not isinstance(record, dict):
         return
-    metadata = record.get("payload")
-    if not isinstance(metadata, dict):
+    envelope = cast(dict[str, Any], record)
+    metadata = envelope.get("payload")
+    if envelope.get("type") != "session_meta" or not isinstance(metadata, dict):
         return
-    source = metadata.get("source")
+    fields = cast(dict[str, Any], metadata)
+    source = fields.get("source")
     child = isinstance(source, dict) and "subagent" in source
-    if metadata.get("parent_thread_id") or child:
+    if fields.get("parent_thread_id") or child:
         payload["agent_id"] = session_id
 
 
@@ -479,13 +480,11 @@ def normalize_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if not is_codex():
         return payload
 
-    _codex_caller(payload)
-
+    transcript = str(payload.get("transcript_path") or "") or codex_rollout_path(str(payload.get("session_id") or ""))
     if payload.get("tool_name"):
         name, args = _codex_tool_call(str(payload["tool_name"]), payload.get("tool_input"))
         payload["tool_name"] = name
         if name == "Bash" and not args.get("workdir"):
-            transcript = payload.get("transcript_path") or codex_rollout_path(str(payload.get("session_id")))
             workdir = _codex_workdir(transcript, str(args.get("command")))
             if workdir:
                 args["workdir"] = workdir
@@ -503,13 +502,11 @@ def normalize_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
     # Codex never sends ``transcript_path``; resolve its rollout from the
     # session id so transcript-driven features work the same on both targets.
-    # Only on the events that actually read a transcript — resolving on every
-    # PreToolUse/PostToolUse would charge a filesystem lookup to every tool
-    # call in the turn for consumers that never look at the value.
     if payload.get("hook_event_name", "") in _TRANSCRIPT_EVENTS and not payload.get("transcript_path"):
-        resolved = codex_rollout_path(str(payload.get("session_id", "")))
-        if resolved:
-            payload["transcript_path"] = resolved
+        if transcript:
+            payload["transcript_path"] = transcript
+
+    _codex_caller(payload, transcript)
 
     # Codex SessionEnd carries ``reason`` (currently only "other"); nothing to map.
     # Codex adds ``turn_id`` on turn-scoped events; handlers ignore unknown keys.
