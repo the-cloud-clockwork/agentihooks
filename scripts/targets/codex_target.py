@@ -511,7 +511,7 @@ class CodexAdapter:
         return installed_counts(config.get("mcp_servers", {}), agents_skills_home(), {})
 
     @staticmethod
-    def _apply_managed(target: dict, recorded: dict, key: str, value, label: str) -> None:
+    def _apply_managed(target: dict[str, Any], recorded: dict[str, Any], key: str, value: Any, label: str) -> None:
         """Write *value* unless the operator hand-edited that key since our last write; the status line is always
         written."""
         _i = _install_module()
