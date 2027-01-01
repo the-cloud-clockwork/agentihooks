@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-FEATURE = "timed-out-test-ends-owned-processes"
 
 
 def run_suite(project: Path, limit: int) -> tuple[subprocess.Popen[str], float]:
@@ -64,7 +63,7 @@ def rescue(process: subprocess.Popen[str], project: Path) -> None:
     process.communicate(timeout=10)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("timed-out-test-ends-owned-processes")
 @pytest.mark.timeout(180)
 def test_the_sixty_second_timeout_ends_children_and_releases_the_output_pipe(tmp_path: Path) -> None:
     (tmp_path / "test_cases.py").write_text(
@@ -106,7 +105,7 @@ def test_the_sixty_second_timeout_ends_children_and_releases_the_output_pipe(tmp
         rescue(process, tmp_path)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("timed-out-test-ends-owned-processes")
 @pytest.mark.timeout(60)
 def test_normal_tests_keep_their_shared_fixture_process(tmp_path: Path) -> None:
     (tmp_path / "test_cases.py").write_text(
