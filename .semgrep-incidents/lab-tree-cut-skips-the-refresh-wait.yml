@@ -16,3 +16,16 @@ rules:
       - pattern: $TREES.worktrees.lease(...)
       - pattern: $TREES.worktrees.own(...)
       - pattern: $TREES.worktrees.mirror.fetch(...)
+      - patterns:
+          - pattern-inside: |
+              $MIRROR = $TREES.worktrees.mirror
+              ...
+          - pattern: $MIRROR.fetch(...)
+      - patterns:
+          - pattern-inside: |
+              $WORKTREES = $TREES.worktrees
+              ...
+          - pattern-either:
+              - pattern: $WORKTREES.lease(...)
+              - pattern: $WORKTREES.own(...)
+              - pattern: $WORKTREES.mirror.fetch(...)

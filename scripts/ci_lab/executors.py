@@ -108,25 +108,31 @@ class Trees:
 
     worktrees: Worktrees
     lock: threading.Lock = field(default_factory=threading.Lock)
-    refreshed: Callable[[Path], bool] | None = None
+    watch: Callable[[Path], Callable[[], bool]] | None = None
 
-    def _cut(self, cut: Callable[[], Cut]) -> Cut:
+    def _cut(self, cut: Callable[[], Cut], tries: int | None = None) -> Cut:
         """Run a cut or a fetch under the lock; when the node mirror refuses its revision as unserved, wait outside the
-        lock for the mirror's next refresh and run it again, at most REFRESH_TRIES times, and let the refusal through
-        once no refresh came or none brought the revision."""
-        for _ in range(REFRESH_TRIES):
+        lock for a refresh of the mirror later than the stamp read before that try and run it again, at most tries
+        times, REFRESH_TRIES when none is given, and let the refusal through once no refresh came or none brought the
+        revision."""
+        watch = self.watch
+        for _ in range(REFRESH_TRIES if tries is None else tries):
+            if watch is None:
+                break
+            refreshed = watch(self.worktrees.mirror.node)
             try:
                 with self.lock:
                     return cut()
             except Unserved:
-                if self.refreshed is None or not self.refreshed(self.worktrees.mirror.node):
+                if not refreshed():
                     raise
         with self.lock:
             return cut()
 
-    def hold(self, sha: str) -> bool:
-        """Make the revision present in the pod's store and say whether the store fetched it."""
-        return self._cut(partial(self.worktrees.mirror.fetch, sha))
+    def hold(self, sha: str, tries: int | None = None) -> bool:
+        """Make the revision present in the pod's store and say whether the store fetched it; with no tries the mirror
+        is asked once and no refresh is waited for."""
+        return self._cut(partial(self.worktrees.mirror.fetch, sha), tries)
 
     @contextlib.contextmanager
     def shared(self, *heads: str, sealed: bool = True) -> Generator[tuple[list[Path], list[bool]]]:
@@ -325,19 +331,20 @@ def _masked(text: bytes, secrets: Sequence[str]) -> bytes:
 def _ensure_graded(pod: Pod, lease: Lease) -> None:
     """Fetch the lease's graded commit into the pod's store, asking the scheduler for a git bundle of it outside
     the pod's tree lock when the node mirror does not carry it and no lab remote serves it, then writing the
-    fetched bundle into the store under that lock, as every other write to it."""
+    fetched bundle into the store under that lock, as every other write to it. A commit the mirror refused as
+    unserved and no bundle brought is held through the trees' wait for the mirror's next refresh."""
     mirror = pod.trees.worktrees.mirror
-    with pod.trees.lock:
-        try:
-            mirror.fetch(lease.graded_commit)
-            return
-        except subprocess.CalledProcessError as missing:
-            error = missing
-    if pod.bundler is None:
-        raise error
-    found = pod.bundler(lease.job, lease.token, lease.graded_commit)
+    try:
+        pod.trees.hold(lease.graded_commit, 0)
+        return
+    except subprocess.CalledProcessError as missing:
+        error = missing
+    found = pod.bundler(lease.job, lease.token, lease.graded_commit) if pod.bundler is not None else None
     if found is None:
-        raise error
+        if not isinstance(error, Unserved):
+            raise error
+        pod.trees.hold(lease.graded_commit)
+        return
     with tempfile.NamedTemporaryFile(suffix=".bundle") as handle:
         Path(handle.name).write_bytes(found)
         ref = f"{lease.graded_commit}:refs/lab/{lease.graded_commit}"
@@ -603,7 +610,7 @@ def settings(environ: Mapping[str, str]) -> tuple[Pod, Suite, Mutation]:
     root = Path(allowed[contract.WORK_ROOT])
     node = Path(allowed[contract.GIT_MIRROR])
     mirror = Mirror(node, root / "store", str(node), worktrees.lab(allowed), allowed.get(contract.REPOSITORY, ""))
-    trees = Trees(Worktrees(mirror, root / "trees", 2 * TREES), refreshed=node_refresh.refreshed)
+    trees = Trees(Worktrees(mirror, root / "trees", 2 * TREES), watch=node_refresh.watch)
     ports = PortAllocator(FIRST_PORT, LAST_PORT, PORT_WIDTH)
     prefix = contract.SECRET_PREFIX
     secrets = {name.removeprefix(prefix): value for name, value in allowed.items() if name.startswith(prefix)}

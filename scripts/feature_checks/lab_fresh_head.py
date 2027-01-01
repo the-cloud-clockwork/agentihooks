@@ -1,8 +1,13 @@
 """Live check that a worker of the installed CI lab waits for its node mirror's next refresh before it ends a fresh head
-as unserved, asked of the pod's trees over a mirror that gets the head with a given refresh."""
+as unserved, asked of the pod's trees over a mirror that gets the head with a given refresh, with stand ins for the
+test packages the executors load, since a session's machine may lack them."""
 
+import importlib
+from functools import partial
 from pathlib import Path
 from typing import Any
+
+from scripts.feature_checks import loaded_modules
 
 HEAD = "a" * 40
 NODE = Path("/node")
@@ -30,20 +35,20 @@ class _Worktrees:
 
 
 def _asked(arrives: int, fresh: bool) -> tuple[bool, int, int]:
-    from scripts.ci_lab import executors
-    from scripts.ci_lab.worktrees import Unserved
+    with loaded_modules.lent(loaded_modules.absent()):
+        executors: Any = importlib.import_module("scripts.ci_lab.executors")
+        unserved: Any = importlib.import_module("scripts.ci_lab.worktrees").Unserved
+        found: Any = _Worktrees(arrives)
 
-    found: Any = _Worktrees(arrives)
+        def refreshed(node: Path) -> bool:
+            found.refreshes += int(node == NODE)
+            return fresh
 
-    def refreshed(node: Path) -> bool:
-        found.refreshes += int(node == NODE)
-        return fresh
-
-    try:
-        with executors.Trees(found, refreshed=refreshed).shared(HEAD) as ((tree,), _):
-            cut = tree == NODE / HEAD
-    except Unserved:
-        cut = False
+        try:
+            with executors.Trees(found, watch=lambda node: partial(refreshed, node)).shared(HEAD) as ((tree,), _):
+                cut = tree == NODE / HEAD
+        except unserved:
+            cut = False
     return cut, found.refreshes, found.leases
 
 

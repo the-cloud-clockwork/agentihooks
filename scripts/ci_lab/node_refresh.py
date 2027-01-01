@@ -7,7 +7,7 @@ from pathlib import Path
 
 from scripts.ci_lab.metrics import FETCHED_AT
 
-__all__ = ["POLL_S", "WAIT_S", "refreshed"]
+__all__ = ["POLL_S", "WAIT_S", "watch"]
 
 WAIT_S = 150.0
 POLL_S = 1.0
@@ -20,20 +20,25 @@ def _stamp(node: Path) -> str:
         return ""
 
 
-def refreshed(
+def watch(
     node: Path,
     wait_s: float = WAIT_S,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
-) -> bool:
-    """Wait until the node cache stamps a new refresh of the mirror, at most wait_s, and say whether it did; a mirror
-    with no stamp has no node cache to wait for and answers False at once."""
+) -> Callable[[], bool]:
+    """Read the stamp of the mirror's last refresh now and return the wait for a later one: asked, it waits until the
+    node cache stamps another refresh, at most wait_s, and says whether it did, at once when that refresh came before
+    it was asked; a mirror with no stamp has no node cache to wait for and answers False at once."""
     before = _stamp(node)
-    if not before:
+
+    def refreshed() -> bool:
+        until = clock() + wait_s
+        while before:
+            if _stamp(node) != before:
+                return True
+            if clock() >= until:
+                return False
+            sleep(POLL_S)
         return False
-    until = clock() + wait_s
-    while clock() < until:
-        sleep(POLL_S)
-        if _stamp(node) != before:
-            return True
-    return False
+
+    return refreshed

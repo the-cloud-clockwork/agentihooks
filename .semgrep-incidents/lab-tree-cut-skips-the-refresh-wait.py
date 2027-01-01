@@ -35,6 +35,21 @@ def the_wait_takes_the_cut_as_a_call_to_run(trees: Any, head: str) -> Any:
     return trees._cut(partial(trees.worktrees.lease, head, True))
 
 
-def a_graded_commit_falls_back_to_its_bundle(mirror: Any, sha: str) -> Any:
+def a_graded_commit_is_fetched_through_a_mirror_alias(pod: Any, sha: str) -> Any:
+    mirror = pod.trees.worktrees.mirror
+    with pod.trees.lock:
+        # ruleid: lab-tree-cut-skips-the-refresh-wait
+        return mirror.fetch(sha)
+
+
+def a_unit_cuts_its_tree_through_a_worktrees_alias(pod: Any, head: str) -> Any:
+    worktrees = pod.trees.worktrees
+    with pod.trees.lock:
+        # ruleid: lab-tree-cut-skips-the-refresh-wait
+        return worktrees.lease(head, True)
+
+
+def a_graded_commit_asks_the_mirror_once_through_the_trees(pod: Any, sha: str) -> Any:
+    mirror = pod.trees.worktrees.mirror
     # ok: lab-tree-cut-skips-the-refresh-wait
-    return mirror.fetch(sha)
+    return pod.trees.hold(sha, 0), mirror.store

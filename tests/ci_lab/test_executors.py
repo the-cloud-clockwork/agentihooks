@@ -1699,7 +1699,7 @@ def test_settings_read_the_worker_contract_environment(tmp_path: Path) -> None:
 @pytest.mark.feature("lab-fresh-head-waits-for-mirror")
 def test_the_worker_waits_for_the_refresh_of_the_node_mirror_its_contract_names(tmp_path: Path) -> None:
     pod, _, _ = executors.settings(environ_of(tmp_path))
-    assert pod.trees.refreshed is node_refresh.refreshed
+    assert pod.trees.watch is node_refresh.watch
     assert pod.trees.worktrees.mirror.node == tmp_path / "node"
 
 
