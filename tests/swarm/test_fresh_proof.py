@@ -90,12 +90,18 @@ def test_every_failing_check_is_named_past_one_that_raises() -> None:
 
 
 def with_delivery_sections(
-    home: Path, bundle: Path, told: dict[str, Any] | None = None, declared: tuple[str, ...] = ("0", "4.2")
+    home: Path, bundle: Path, told: dict[str, Any] | None = None, declared: tuple[str, ...] = ("0", "2")
 ) -> Path:
     from tests.feature_checks.test_landed_change_checks import with_development_sections
 
     return with_development_sections(
-        home, bundle, told, declared, manifesto="DELIVERY-REQUIREMENTS-MANIFESTO", document="delivery"
+        home,
+        bundle,
+        told,
+        declared,
+        manifesto="DELIVERY-REQUIREMENTS-MANIFESTO",
+        document="delivery",
+        numbers=("0", "2"),
     )
 
 
@@ -103,10 +109,10 @@ def with_delivery_sections(
 @pytest.mark.parametrize(
     ("told", "declared", "holds"),
     [
-        (None, ("0", "4.2"), True),
-        ({"digest": "", "triggers": ["edit+write"]}, ("0", "4.2"), True),
-        ({"digest": "", "triggers": []}, ("0", "4.2"), False),
-        ({"digest": "d" * 401, "triggers": []}, ("0", "4.2"), False),
+        (None, ("0", "2"), True),
+        ({"digest": "", "triggers": ["edit+write"]}, ("0", "2"), True),
+        ({"digest": "", "triggers": []}, ("0", "2"), False),
+        ({"digest": "d" * 401, "triggers": []}, ("0", "2"), False),
         (None, ("0",), False),
         (None, (), False),
     ],
