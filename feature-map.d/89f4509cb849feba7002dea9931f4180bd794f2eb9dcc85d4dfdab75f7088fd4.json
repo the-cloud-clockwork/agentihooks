@@ -1,0 +1,23 @@
+{
+  "id": "hive-machine-named-login",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-pane-watch-automation-login",
+  "behaviour": "The saved herdr machine of a hive whose address has a named host in the ssh settings, same user and port 22, carries that name, so a login without a key agent gets the configured key. An existing entry of a live hive is renewed once the login by name answers. An entry with a port, of no live hive, or whose named login is refused stays. The one hive per machine rule, the restore and the host key removal see the address behind the name.",
+  "seam": "scripts.hive.machine save, add and forget, and scripts.swarm_v2.herdr.hive_lifecycle.reconcile",
+  "tests": [
+    "tests/hive/test_ssh_names.py::test_a_machine_with_a_named_host_is_saved_under_the_name",
+    "tests/hive/test_ssh_names.py::test_the_name_that_gives_the_login_its_key_is_chosen",
+    "tests/hive/test_ssh_names.py::test_names_of_included_settings_are_read_and_end_with_their_file",
+    "tests/hive/test_ssh_names.py::test_an_address_without_a_named_host_is_saved_as_it_is",
+    "tests/hive/test_ssh_names.py::test_a_second_hive_on_a_named_machine_is_refused",
+    "tests/hive/test_ssh_names.py::test_a_named_entry_of_the_machine_is_not_saved_twice",
+    "tests/hive/test_ssh_names.py::test_removing_a_named_entry_removes_the_host_key_of_its_address",
+    "tests/hive/test_ssh_names.py::test_an_entry_that_holds_the_address_is_renewed_once",
+    "tests/hive/test_ssh_names.py::test_a_disabled_entry_of_a_live_hive_is_renewed",
+    "tests/hive/test_ssh_names.py::test_an_entry_stays_when_it_must",
+    "tests/hive/test_ssh_names.py::test_a_renewal_herdr_refuses_puts_the_entry_back_and_waits",
+    "tests/hive/test_ssh_names.py::test_a_lost_entry_is_not_restored_beside_its_named_twin",
+    "tests/feature_checks/test_hive_machine_named_login.py::test_the_registered_named_login_check_passes_in_a_fresh_process",
+    "tests/feature_checks/test_hive_machine_named_login.py::test_the_named_login_check_refuses_each_fault"
+  ]
+}
