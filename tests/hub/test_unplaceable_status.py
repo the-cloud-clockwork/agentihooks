@@ -16,6 +16,7 @@ _fixtures = rig
 
 
 @pytest.mark.parametrize("producer", ["hub", "tick"])
+@pytest.mark.feature("status-names-unplaceable-order")
 def test_closed_only_machine_is_named_once_without_another_hive_scan(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, producer: str
 ) -> None:
@@ -45,6 +46,7 @@ def test_closed_only_machine_is_named_once_without_another_hive_scan(
     assert saved["tasks"] == []
 
 
+@pytest.mark.feature("status-names-unplaceable-order")
 def test_allowed_machine_without_a_free_place_has_no_impossible_task(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -57,6 +59,7 @@ def test_allowed_machine_without_a_free_place_has_no_impossible_task(
         assert status.ordered_placement_findings(rig.store, SLUG) == []
 
 
+@pytest.mark.feature("status-names-unplaceable-order")
 def test_opening_the_allowed_machine_clears_the_saved_rejection(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -68,6 +71,7 @@ def test_opening_the_allowed_machine_clears_the_saved_rejection(
 
 
 @pytest.mark.parametrize("raw, expected", [(None, "absent"), ('{"at": 0, "tasks": [], "unplaceable": []}', "old")])
+@pytest.mark.feature("status-names-unplaceable-order")
 def test_missing_or_old_answer_says_so_and_raises_no_finding(
     rig: SimpleNamespace, raw: str | None, expected: str
 ) -> None:
