@@ -120,13 +120,15 @@ def test_the_locked_rule_never_asks_dev(closing: Closing) -> None:
 
 
 @pytest.mark.feature("wrong-check-name-refused")
-@pytest.mark.parametrize("on_dev", [True, False])
+@pytest.mark.parametrize("on_dev", [True, False, None])
 def test_a_check_another_commit_put_on_dev_releases_its_agent_to_the_wait(
-    landed: Any, monkeypatch: pytest.MonkeyPatch, on_dev: bool
+    landed: Any, monkeypatch: pytest.MonkeyPatch, on_dev: bool | None
 ) -> None:
     _, rows, _ = landed
     rows.rows["t1"][fresh_proof.FIELD] = NEW
-    registrations(monkeypatch, "different-check", on_dev=on_dev)
+    registrations(monkeypatch, "different-check", on_dev=bool(on_dev))
+    if on_dev is None:
+        monkeypatch.setattr(fresh_proof, "on_dev", lambda check: None)
     assert run("sw", "done", "--commit", COMMIT_ON_DEV) == (0 if on_dev else 1)
     assert held(rows) == (WAITING if on_dev else ("claimed", AGENT, "", ""))
 
