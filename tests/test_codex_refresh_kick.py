@@ -199,10 +199,10 @@ def test_the_kick_returns_in_time_and_only_a_running_refresh_outlives_it(
     exe = tmp_path / "agentihooks"
     exe.write_text(f"#!/bin/sh\n{script}")
     exe.chmod(0o755)
-    started: list[subprocess.Popen[bytes]] = []
+    started: list[subprocess.Popen[Any]] = []
     popen = subprocess.Popen
 
-    def spawn(*args: Any, **settings: Any) -> subprocess.Popen[bytes]:
+    def spawn(*args: Any, **settings: Any) -> subprocess.Popen[Any]:
         started.append(popen(*args, **settings))
         return started[-1]
 

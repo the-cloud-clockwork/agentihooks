@@ -139,7 +139,8 @@ def test_waiting_helper_ticket_failure_starts_no_child_and_keeps_its_failure_con
 ) -> None:
     from hooks.lifecycle import codex_refresh_kick
 
-    monkeypatch.setattr(owned_launches, "prepare_process", Mock(side_effect=error_type("registry unavailable")))
+    for reserve in ("prepare_process", "prepare_job"):
+        monkeypatch.setattr(owned_launches, reserve, Mock(side_effect=error_type("registry unavailable")))
     process = Mock(pid=99999999, returncode=0)
     process.communicate.return_value = ("[]", "")
     spawn = Mock(return_value=process)
