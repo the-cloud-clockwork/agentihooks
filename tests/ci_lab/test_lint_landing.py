@@ -258,3 +258,10 @@ def test_nonlint_tool_metadata_and_project_version_are_not_rule_changes(reposito
     write(root, "pyproject.toml", '[project]\nversion = "1.2.3"\n[tool.pytest.ini_options]\naddopts = "-q"\n')
     commit(root, "Unrelated project metadata")
     assert lint_landing.changed(root, base) == ()
+
+
+@pytest.mark.feature("lab-lint-rule-landing")
+def test_registered_fresh_check_observes_the_landing_refusal_and_unasked_source() -> None:
+    from scripts.feature_checks.registered.lab_lint_rule_landing import check
+
+    assert check()
