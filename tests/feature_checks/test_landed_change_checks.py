@@ -53,9 +53,12 @@ def with_development_sections(
     empty: dict[str, Any] = {"enforcements": [], "assets": {}}
     record["sidecar"]["sections"] |= {f"{key}#{number}": {**empty, **row} for number, row in rows}
     index.write_text(json.dumps(record))
-    sections = {f"dev.{number}": {"digest": "What it holds."} for number in declared}
+    entry = {"document": "dev", "title": "What it is", "level": "request", "digest": "What it holds."}
+    sections = {f"dev.{number}": entry for number in declared}
     bundle.mkdir(parents=True, exist_ok=True)
-    (bundle / "doctrine.yaml").write_text(yaml.safe_dump({"version": 1, "sections": sections}))
+    file = bundle / "doctrine.yaml"
+    held: dict[str, Any] = yaml.safe_load(file.read_text()) if file.is_file() else {"version": 1}
+    file.write_text(yaml.safe_dump({**held, "sections": {**held.get("sections", {}), **sections}}))
     return home
 
 
