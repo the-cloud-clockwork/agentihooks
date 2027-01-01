@@ -4,13 +4,11 @@ pytest-rerunfailures wraps every attempt in its own logstart and logfinish, so a
 at the first logfinish whose attempt logged no rerun report. A worker crash ends its attempt
 without a logfinish, and a scope scheduler requeues the crashed test after every crash until its
 crash count exceeds its reruns, so a crashed test is written once at session end with every
-attempt it took. A test whose first end is its time limit is held back instead and runs exactly once
-more, alone, when every other test of its part is done.
+attempt it took.
 """
 
 import json
 import os
-from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +17,6 @@ from xdist.dsession import get_default_max_worker_restart
 from xdist.scheduler import LoadGroupScheduling, LoadScopeScheduling
 
 WORKER_FILES = pytest.StashKey[dict[str, list[str]]]()
-LAST_RUN = "last run after a time limit: "
 
 
 class RefillingLoadGroupScheduling(LoadGroupScheduling):
@@ -29,36 +26,6 @@ class RefillingLoadGroupScheduling(LoadGroupScheduling):
     # stays held until FlakeLedger.pytest_handlecrashitem runs after that count is recorded.
     # A sharded run's workers collect only their owned files, so a worker gets only units it collected.
     holding = False
-
-    @property
-    def held_back(self) -> dict[str, dict[str, bool]]:
-        return self.__dict__.setdefault("_held_back", {})
-
-    @property
-    def tests_finished(self) -> bool:
-        return not self.held_back and super().tests_finished
-
-    def hold_back(self, nodeid: str) -> None:
-        self.held_back.setdefault(self._split_scope(nodeid), {})[nodeid] = False
-
-    def _run_held_back(self) -> None:
-        wanted = {nodeid for unit in self.held_back.values() for nodeid in unit}
-        able = (node for node in self.nodes if not node.shutting_down and node in self.registered_collections)
-        last = next((node for node in able if self._collected(node).issuperset(wanted)), None)
-        if last is None:
-            return
-        others = [node for node in self.nodes if node is not last]
-        for node in others:
-            if not node.shutting_down:
-                node.shutdown()
-        if any(self._pending_of(self.assigned_work[node]) for node in others):
-            return
-        collection = self.registered_collections[last]
-        for scope, unit in self.held_back.items():
-            self.assigned_work[last].setdefault(scope, {}).update(unit)
-            last.send_runtest_some([collection.index(nodeid) for nodeid in unit])
-        self.held_back.clear()
-        last.shutdown()
 
     def _owned(self):
         return bool(getattr(self.config, "stash", {}).get(WORKER_FILES, None))
@@ -91,15 +58,12 @@ class RefillingLoadGroupScheduling(LoadGroupScheduling):
         for node in self.nodes:
             self._reschedule(node)
 
-    def remove_node(self, node: Any) -> str | None:
+    def remove_node(self, node):
         self.holding = True
         try:
-            crashitem = super().remove_node(node)
+            return super().remove_node(node)
         finally:
             self.holding = False
-        if crashitem is None and self.held_back and not self.workqueue:
-            self._run_held_back()
-        return crashitem
 
     def release(self):
         for node in self.nodes:
@@ -114,16 +78,13 @@ class RefillingLoadGroupScheduling(LoadGroupScheduling):
         self.workqueue.move_to_end(scope, last=False)
         super()._assign_work_unit(node)
 
-    def _reschedule(self, node: Any) -> None:
+    def _reschedule(self, node):
         # A replacement worker still collecting gets its work from schedule() once it has collected.
         if self.holding or node not in self.registered_collections:
             return
-        if self.workqueue or not self.held_back:
-            super()._reschedule(node)
-            while self.workqueue and not node.shutting_down and self._pending_of(self.assigned_work[node]) < 2:
-                self._assign_work_unit(node)
-        if self.held_back and not self.workqueue:
-            self._run_held_back()
+        super()._reschedule(node)
+        while self.workqueue and not node.shutting_down and self._pending_of(self.assigned_work[node]) < 2:
+            self._assign_work_unit(node)
 
 
 def pytest_xdist_make_scheduler(config, log):
@@ -158,7 +119,6 @@ class FlakeLedger:
         self.timeouts: dict[str, int] = {}
         self.crashing = set()
         self.crash_failed = {}
-        self.held_back: set[str] = set()
         self.workers_down = 0
 
     def pytest_testnodedown(self, node, error):
@@ -171,37 +131,15 @@ class FlakeLedger:
         # Past xdist's restart limit the shard stops, so the crash must stay failed.
         self.crashes[crashitem] = self.crashes.get(crashitem, 0) + 1
         self.crashing.add(crashitem)
-        timed_out = str(getattr(report, "longrepr", "")).startswith("Timeout: ")
-        if timed_out:
+        if str(getattr(report, "longrepr", "")).startswith("Timeout: "):
             self.timeouts[crashitem] = self.timeouts.get(crashitem, 0) + 1
         restarts = get_default_max_worker_restart(sched.config)
-        first = self.crashes[crashitem] == 1
-        db = sched.config.failures_db
-        retry = first and db.get_test_reruns(crashitem)
+        retry = self.crashes[crashitem] == 1 and sched.config.failures_db.get_test_reruns(crashitem)
         stopping = restarts is not None and self.workers_down > restarts
         if report.failed and retry and not stopping and isinstance(sched, LoadScopeScheduling):
             report.outcome = "rerun"
         if isinstance(sched, RefillingLoadGroupScheduling):
-            if timed_out and first and crashitem not in self.attempts and not stopping:
-                self.held_back.add(crashitem)
-                sched.hold_back(crashitem)
-                db.set_test_reruns(LAST_RUN + crashitem, 1)
-                report.outcome = "rerun"
-            elif crashitem in self.held_back:
-                from scripts.ci_leg_evidence import drop_queued
-
-                drop_queued(sched, crashitem)
             sched.release()
-
-    @pytest.hookimpl(wrapper=True)
-    def pytest_runtestloop(self, session: pytest.Session) -> Generator[None, object, object]:
-        result = yield
-        for nodeid in sorted(self.held_back - self.crash_failed.keys()):
-            text = f"Timeout: {nodeid} got no run at the end of its part"
-            path = nodeid.split("::", 1)[0]
-            report = pytest.TestReport(nodeid, (path, None, nodeid), {}, "failed", text, "call")
-            session.config.hook.pytest_runtest_logreport(report=report)
-        return result
 
     def pytest_runtest_logreport(self, report):
         if report.outcome == "rerun":
@@ -267,15 +205,6 @@ def pytest_configure(config):
     path = os.environ.get("CI_FLAKES")
     if path and not hasattr(config, "workerinput"):
         config.pluginmanager.register(FlakeLedger(Path(path)), "flake-ledger")
-
-
-@pytest.hookimpl(tryfirst=True)
-def pytest_runtest_protocol(item: pytest.Item) -> None:
-    db = getattr(item.config, "failures_db", None)
-    if db is None or not hasattr(item.config, "workerinput") or not os.environ.get("CI_FLAKES"):
-        return
-    if db.get_test_reruns(LAST_RUN + item.nodeid):
-        item.add_marker(pytest.mark.flaky(reruns=db.get_test_failures(item.nodeid)), append=False)
 
 
 @pytest.hookimpl(trylast=True)
