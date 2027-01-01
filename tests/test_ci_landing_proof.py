@@ -50,6 +50,18 @@ def test_landing_verdict_refuses_every_incomplete_half(failed: str | None, state
 
 
 @pytest.mark.feature("landing-proof")
+@pytest.mark.parametrize("dev", ["true", "false", ""])
+@pytest.mark.parametrize("failed", ["TYPE", "DEAD", "RULES", "TESTS", "ADMITTED", "SESSION_TESTS", "SESSION_ADMITTED"])
+def test_only_a_run_of_dev_itself_needs_no_type_gate(dev: str, failed: str) -> None:
+    step = workflow()["jobs"]["landing"]["steps"][0]
+    assert step["env"]["ON_DEV"] == "${{ github.ref == 'refs/heads/dev' }}"
+    values = {name: "success" for name in ("TYPE", "DEAD", "RULES", "TESTS", "SESSION_TESTS")}
+    values |= {"ADMITTED": "true", "SESSION_ADMITTED": "true", "ON_DEV": dev, failed: "failure"}
+    result = subprocess.run(["bash", "-e", "-c", step["run"]], env={**os.environ, **values}, capture_output=True)
+    assert (result.returncode == 0) == (dev == "true" and failed == "TYPE")
+
+
+@pytest.mark.feature("landing-proof")
 def test_manifest_is_read_before_path_validation_and_cannot_use_dispatch_overrides() -> None:
     action = yaml.safe_load((ROOT / ".github/jobs/proofs/focused-tests/action.yml").read_text())
     steps = action["runs"]["steps"]
