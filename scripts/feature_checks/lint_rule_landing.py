@@ -39,6 +39,7 @@ def _probe(folder: Path) -> bool:
     _git(root, "commit", "-qm", "Protected rule")
     base = _git(root, "rev-parse", "HEAD")
     _git(root, "push", "-q", "origin", "HEAD:dev")
+    _git(root, "update-ref", "refs/remotes/origin/main", base)
     _write(root, "scripts/rule.py", "def measure() -> int:\n    return 0\n")
     _git(root, "add", ".")
     _git(root, "commit", "-qm", "Changed rule")
