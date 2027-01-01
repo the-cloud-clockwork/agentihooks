@@ -860,10 +860,9 @@ def test_an_error_held_before_a_lost_round_is_not_told_again_after_it(swarm: Swa
 
 
 DROPPED = "repos/{{owner}}/{{repo}}/actions/runs/{}/rerun"
-GETS_VERDICT = "dev-push-dropped-round-gets-verdict"
 
 
-@pytest.mark.feature(GETS_VERDICT)
+@pytest.mark.feature("dev-push-dropped-round-gets-verdict")
 def test_the_newest_dropped_round_behind_a_red_one_starts_again_once(swarm: Swarm) -> None:
     swarm.github.round(900, {})
     swarm.github.round(901, {}, conclusion="cancelled")
@@ -877,7 +876,7 @@ def test_the_newest_dropped_round_behind_a_red_one_starts_again_once(swarm: Swar
     assert swarm.github.started == [DROPPED.format(902)]
 
 
-@pytest.mark.feature(GETS_VERDICT)
+@pytest.mark.feature("dev-push-dropped-round-gets-verdict")
 @pytest.mark.parametrize("newer", [{"status": "queued"}, {"status": "in_progress"}, {"conclusion": "success"}])
 def test_a_dropped_round_waits_for_the_verdict_of_a_newer_one(swarm: Swarm, newer: dict[str, str]) -> None:
     swarm.github.round(900, {})
@@ -894,7 +893,7 @@ def test_a_dropped_round_waits_for_the_verdict_of_a_newer_one(swarm: Swarm, newe
         assert swarm.github.started == [DROPPED.format(901)]
 
 
-@pytest.mark.feature(GETS_VERDICT)
+@pytest.mark.feature("dev-push-dropped-round-gets-verdict")
 @pytest.mark.parametrize(
     "ended",
     [{"conclusion": "success"}, {"run_attempt": 2}, {"short": "success"}, {"short": "failure"}],
@@ -909,7 +908,7 @@ def test_a_round_that_was_not_dropped_is_not_started_again(swarm: Swarm, ended: 
     assert swarm.github.started == []
 
 
-@pytest.mark.feature(GETS_VERDICT)
+@pytest.mark.feature("dev-push-dropped-round-gets-verdict")
 def test_a_red_round_whose_short_set_passed_starts_no_dropped_round(swarm: Swarm) -> None:
     swarm.github.round(901, {}, conclusion="cancelled")
     swarm.github.round(902, {7: TEST_LOG})
@@ -918,7 +917,7 @@ def test_a_red_round_whose_short_set_passed_starts_no_dropped_round(swarm: Swarm
     assert swarm.github.started == []
 
 
-@pytest.mark.feature(GETS_VERDICT)
+@pytest.mark.feature("dev-push-dropped-round-gets-verdict")
 @pytest.mark.parametrize(("log", "starts"), [(TEST_LOG, 0), (TYPE_LOG, 1)], ids=["same-error", "another-error"])
 def test_a_dropped_round_between_two_rounds_red_on_one_error_is_not_started_again(
     swarm: Swarm, log: str, starts: int
@@ -931,7 +930,7 @@ def test_a_dropped_round_between_two_rounds_red_on_one_error_is_not_started_agai
     assert swarm.github.started == [DROPPED.format(901)] * starts
 
 
-@pytest.mark.feature(GETS_VERDICT)
+@pytest.mark.feature("dev-push-dropped-round-gets-verdict")
 def test_a_refused_start_of_a_dropped_round_is_said_and_not_asked_again(
     swarm: Swarm, capsys: pytest.CaptureFixture[str]
 ) -> None:
