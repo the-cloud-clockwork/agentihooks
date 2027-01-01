@@ -6,8 +6,9 @@ import pytest
 
 from scripts.ci_lab import checks, outcomes, scheduler
 from scripts.ci_lab.objects import grade_prefix
+from scripts.ci_lab.retry import Policy
 from tests.ci_lab.test_grades_port import _asked
-from tests.ci_lab.test_scheduler import HEAD_A, HEAD_B, Run, pull_plan, restarted, unit
+from tests.ci_lab.test_scheduler import HEAD_A, HEAD_B, Run, pull_plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
 from tests.ci_lab.test_scheduler_snapshot import _listening
 
@@ -115,7 +116,7 @@ def test_a_retained_closed_grade_keeps_its_failed_or_lost_unit_link(
     assert closed.conclusion
     assert closed.superseded == superseded
     assert closed.run not in run.lab.client.smembers(scheduler.LIVE)
-    run = restarted(run, run.lab.poster)
+    run.engine = run.lab.build(0, Policy())
     with _listening(run, [1200]) as (_, metrics):
         base = metrics.removesuffix("/metrics")
         status, response = _asked("GET", f"{base}/grades/{HEAD_A}")
