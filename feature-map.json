@@ -8512,7 +8512,9 @@
         "tests/test_flake_budget.py::test_a_dev_push_keeps_the_flake_history_and_publishes_the_budget",
         "tests/test_flake_budget.py::test_a_restore_that_matched_nothing_saves_a_seed_the_history_prefix_never_restores",
         "tests/test_flake_budget.py::test_the_job_exports_lab_flakes_only_from_the_trusted_default_branch",
-        "tests/test_flake_budget.py::test_the_export_warns_on_failure_and_the_budget_grades_either_source"
+        "tests/test_flake_budget.py::test_the_export_warns_on_failure_and_the_budget_grades_either_source",
+        "tests/test_ci_execution_authority.py::test_only_the_default_branch_budget_export_owns_the_two_lab_keys",
+        "tests/test_ci_execution_authority.py::test_lab_keys_are_refused_outside_the_protected_budget_export"
       ]
     },
     {

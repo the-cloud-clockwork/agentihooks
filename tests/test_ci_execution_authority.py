@@ -274,14 +274,14 @@ def _lab_flake_job() -> dict[str, Any]:
     }
 
 
-@pytest.mark.feature("protected-execution-named-secrets")
+@pytest.mark.feature("flake-budget-job-wiring")
 def test_only_the_default_branch_budget_export_owns_the_two_lab_keys() -> None:
     job = _lab_flake_job()
     assert report.OWN["test.yml/flake-budget"] == frozenset({"CI_LAB_FLAKES_ACCESS_KEY", "CI_LAB_FLAKES_SECRET_KEY"})
     assert report.coverage_problems(report.inventory({"test.yml": {"jobs": {"flake-budget": job}}})) == []
 
 
-@pytest.mark.feature("protected-execution-named-secrets")
+@pytest.mark.feature("flake-budget-job-wiring")
 @pytest.mark.parametrize(
     "damage", ["workflow", "job", "event", "repository", "branch", "actor", "triggering_actor", "checkout", "job-env"]
 )
