@@ -12,6 +12,6 @@
     "tests/ci/test_gate_wait.py::test_the_proof_is_held_until_every_test_part_of_the_gate_ended",
     "tests/ci/test_gate_wait.py::test_an_ended_gate_and_one_held_behind_another_hold_no_proof",
     "tests/ci/test_gate_wait.py::test_the_longest_wait_ends_with_a_warning_and_the_proof_starts",
-    "tests/ci/test_gate_wait.py::test_an_unanswered_read_is_asked_again_and_starts_nothing"
+    "tests/ci/test_gate_wait.py::test_an_unreadable_answer_is_asked_again"
   ]
 }

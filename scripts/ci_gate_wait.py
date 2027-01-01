@@ -40,7 +40,7 @@ def wait(repository: str, minutes: int) -> None:
     while True:
         try:
             found = busy(repository)
-        except subprocess.SubprocessError as error:
+        except (subprocess.SubprocessError, ValueError, KeyError) as error:
             found = [f"GitHub did not name the running gates: {type(error).__name__}"]
         if not found:
             print("::notice title=Gate wait::No full gate on dev has unfinished test parts, so the proof starts.")

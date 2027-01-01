@@ -1,6 +1,5 @@
 """A proof that runs the whole suite waits while a full gate on dev has unfinished test parts."""
 
-import importlib
 import re
 import subprocess
 from pathlib import Path
@@ -10,6 +9,8 @@ from typing import Any
 import pytest
 import yaml
 
+from scripts import ci_gate_wait
+from scripts.ci_budget.rate_limit import MAX_WAIT
 from scripts.ci_lab.expressions import holds
 from tests.test_ci_anton_runners import LIGHT, pool
 
@@ -35,11 +36,10 @@ def starts(job: str, proof: str, tests: str, ref: str, waited: str = "skipped") 
 
 @pytest.fixture
 def waiter(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    module = importlib.import_module("scripts.ci_gate_wait")
     clock = [0.0]
-    monkeypatch.setattr(module.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(module.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
-    return module
+    monkeypatch.setattr(ci_gate_wait.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(ci_gate_wait.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    return ci_gate_wait
 
 
 def parts(*statuses: str) -> list[dict[str, str]]:
@@ -80,7 +80,7 @@ def test_the_wait_takes_no_test_runner_and_ends_before_its_job() -> None:
     assert spec["permissions"] == {"actions": "read", "contents": "read"}
     limit = re.search(r"python -m scripts\.ci_gate_wait --minutes (\d+)", spec["steps"][-1]["run"])
     assert limit is not None
-    assert 30 < int(limit[1]) < spec["timeout-minutes"]
+    assert 30 < int(limit[1]) < spec["timeout-minutes"] - MAX_WAIT / 60
 
 
 @pytest.mark.feature("whole-proofs-wait-for-gate")
@@ -127,10 +127,13 @@ def test_the_longest_wait_ends_with_a_warning_and_the_proof_starts(
 
 
 @pytest.mark.feature("whole-proofs-wait-for-gate")
-def test_an_unanswered_read_is_asked_again_and_starts_nothing(
-    waiter: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    "error", [subprocess.TimeoutExpired("gh", 60), ValueError("no JSON"), KeyError("workflow_runs")]
+)
+def test_an_unreadable_answer_is_asked_again(
+    waiter: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: Exception
 ) -> None:
-    answers: list[Exception | list[Any]] = [subprocess.TimeoutExpired("gh", 60), []]
+    answers: list[Exception | list[Any]] = [error, []]
 
     def read(repository: str) -> list[Any]:
         answer = answers.pop(0)
