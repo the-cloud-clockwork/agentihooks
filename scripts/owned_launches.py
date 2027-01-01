@@ -117,6 +117,7 @@ POLICIES = {
         60,
         "retire",
         "remove verified directory",
+        ends=True,
     ),
     "container": Policy(
         "container",
@@ -126,6 +127,7 @@ POLICIES = {
         30,
         "stop",
         "kill verified container",
+        ends=True,
     ),
     "scheduler-supervisor": Policy(
         "process", "machine service", "unit or store ownership and consumers", 60, 30, "TERM", "KILL", ends=True
