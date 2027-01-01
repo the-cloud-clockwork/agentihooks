@@ -16,7 +16,6 @@ MEMBERS = encode(["_meta", "members"])
 BELOW_MEMBERS = MEMBERS[:-1] + ","
 CREW_BUILT = "SELECT 1 FROM sqlite_master WHERE name='fields_crew'"
 CLAIMING = f"SELECT path FROM fields WHERE slug=? AND path > ? AND path < ? AND {refresh.CLAIMS}"
-# the role is a subquery so that no plan joins the whole table for it
 LEADS = f"""
 SELECT m.key FROM fields m WHERE m.slug=? AND m.{refresh.CREW}
 AND (SELECT r.value FROM fields r
@@ -75,7 +74,6 @@ def ownership(connection: Any, slug: str, names: set[str] | None = None) -> dict
     chosen, wanted = "m.parent=?", [MEMBERS]
     if names is not None:
         wanted = [encode(["_meta", "members", name]) for name in sorted(names)]
-        # a parent condition beside the paths lets SQLite walk the crew index instead
         chosen = f"m.path IN ({','.join('?' * len(wanted))})"
     parameters = (',"role"]', ',"claims"]', slug, *wanted)
     for key, role_kind, role, kind, value, _position, child_kind, child_value in connection.execute(

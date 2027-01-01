@@ -7,7 +7,6 @@ from typing import Any, cast
 
 from .rows import TABLES, children, encode
 
-# an index condition that names the value column would end in place updates of every row of the table
 CREW = f"parent='{encode(['_meta', 'members'])}'"
 CLAIMS = """(parent LIKE '%,"claims"]' OR (key='"claims"' AND kind='value'))"""
 SCHEMA = (
