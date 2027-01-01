@@ -652,6 +652,12 @@ backup named with `--backup NAME SCHEDULE` runs or starts about now. An answer t
 signs in with the system login of the hub signer record, and reads the names of the streams and consumers with a login
 of the swarm account that it signs for itself and that may read nothing else.
 
+A backup name may be the whole connection name or its service user. For a cron job, use `PROGRAM@JOB`, such as
+`records.py@agentihooks-swarm-records-backup`: it also matches that program at a pod named
+`JOB-NUMBER-SUFFIX`, with a numeric job suffix and a generated pod suffix of lowercase letters and digits.
+Another program or a longer job name does not match. A name without `@` gains no pod matching. The schedule still
+refuses a removal when the backup starts about now, even before its connection appears.
+
 The way back: the servers refuse a removed server for five minutes. After that it joins again on its old disk once its
 pod runs, so its disk stays for seven days. A removal without an answer is never sent again: read the group first.
 

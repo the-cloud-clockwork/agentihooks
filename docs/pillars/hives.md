@@ -54,7 +54,10 @@ agentihooks hive install          # user service that runs agentihooks hive run
   retired, so changing the delivered URLs or repairing a lost `hive.env` is `hive remove <id>` (it drains first), then
   `hive add`. Otherwise
   it runs `herdr machine add --label <name> --remote-session default <target>` (300 second timeout) unless
-  `herdr machine list --json` already holds that target or label; it mints a hive member
+  `herdr machine list --json` already holds that target or label. When the ssh settings (`~/.ssh/config`) give the
+  address of a target on port 22 a host name for the same user, the entry is saved with that name, so ssh offers the
+  key set for it, and an entry of a live hive that still holds the address is renewed once the login by name answers;
+  a target with another port stays as it is. Then it mints a hive member
   named after the label, and delivers it: `ssh -o BatchMode=yes <target>` (60 second timeout) writes the member's
   `hive.env` (mode 0600) into `${AGENTIHOOKS_HOME:-$HOME/.agentihooks}/hive.env` on the remote machine. If delivery
   fails, the minted member is revoked and the command exits 1. On success it prints

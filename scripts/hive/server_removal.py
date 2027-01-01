@@ -8,6 +8,7 @@ does not come is a refusal. docs/reference/swarm-bus-scope.md has the way back.
 import asyncio
 import hashlib
 import json
+import re
 import time
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import suppress
@@ -203,14 +204,16 @@ def _held(asked: Asked, reading: Reading) -> Iterator[str]:
 
 
 def _backups(asked: Asked, reading: Reading, signer: nats_grant.Signer, now: float) -> Iterator[str]:
-    signed_in: set[str | None] = {
-        connection.get(key)
-        for listed in reading.connections.values()
-        for connection in _items(listed, "connections")
-        for key in ("name", "authorized_user")
-    }
+    connections = [
+        connection for listed in reading.connections.values() for connection in _items(listed, "connections")
+    ]
+    signed_in = {connection.get(key) for connection in connections for key in ("name", "authorized_user")}
     for backup in asked.backups:
-        if signed_in & {backup.name, nats_trust.service_user(signer.account, backup.name).public}:
+        pod = "@" in backup.name and any(
+            re.fullmatch(rf"{re.escape(backup.name)}-[0-9]+-[a-z0-9]+", connection.get("name") or "")
+            for connection in connections
+        )
+        if pod or signed_in & {backup.name, nats_trust.service_user(signer.account, backup.name).public}:
             yield f"the backup {backup.name} runs"
         elif starting(backup, now):
             yield f"the backup {backup.name} starts about now"
