@@ -137,7 +137,13 @@ def test_an_unknown_class_is_red() -> None:
 
 @pytest.mark.parametrize(
     "cls,label",
-    [("light", "anton-oss"), ("light", "anton-oss-batch"), ("standard", "anton-oss-light"), ("batch", "anton-oss")],
+    [
+        ("light", "anton-oss"),
+        ("light", "anton-oss-batch"),
+        ("standard", "anton-oss-light"),
+        ("standard", "anton-oss-batch"),
+        ("batch", "anton-oss-batch"),
+    ],
 )
 def test_a_routed_runner_must_match_the_job_class(cls, label):
     problems = classes({"b.yml": workflow(routed(label))}, {"b.yml/build": cls})
@@ -218,7 +224,7 @@ def test_reuse_and_required_gate_accept_trusted_light(job):
     assert classes({"test.yml": {"jobs": {job: {"runs-on": runner}}}}, {f"test.yml/{job}": "light"}) == []
 
 
-@pytest.mark.parametrize("label", ["anton-oss-light", "anton-oss", "anton-oss-batch"])
+@pytest.mark.parametrize("label", ["anton-oss-light", "anton-oss"])
 def test_runner_trust_accepts_the_routed_runner(label):
     assert trust({"b.yml": workflow(routed(label))}) == []
 
@@ -268,7 +274,7 @@ def test_a_standard_job_may_send_merge_group_runs_to_the_queue_pool():
     assert trust({"b.yml": workflow(queue_routed())}) == []
 
 
-@pytest.mark.parametrize("cls", ["light", "batch"])
+@pytest.mark.parametrize("cls", ["light"])
 def test_only_the_standard_class_has_a_queue_pool(cls):
     runner = queue_routed(label=ci_runner_classes.LABELS[cls])
     problems = classes({"b.yml": workflow(runner)}, {"b.yml/build": cls})
@@ -313,24 +319,11 @@ def test_every_standard_test_job_names_one_pool_for_every_event() -> None:
     }
 
 
-@pytest.mark.parametrize("reruns", [False, True])
-def test_only_the_batch_class_accepts_the_docker_routed_selector(reruns):
-    runner = ci_runner_trust.selector(POLICY, "anton-oss-batch", trusted_reruns=reruns, docker=True)
-    assert "needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch'" in runner
-    assert classes({"b.yml": workflow(runner)}, {"b.yml/build": "batch"}) == []
-    for cls in ("light", "standard"):
-        assert classes({"b.yml": workflow(runner)}, {"b.yml/build": cls}) == [refused(cls)]
-
-
-@pytest.mark.parametrize(
-    ("before", "after"),
-    [
-        ("&& 'anton-oss' ||", "&& 'anton-heavy' ||"),
-        ("needs.mutation-plan.outputs.docker", "needs.mutation-plan.outputs.runner"),
-        ("== 'true'", "!= 'true'"),
-    ],
-)
-def test_a_changed_docker_routed_selector_is_refused(before, after):
-    runner = ci_runner_trust.selector(POLICY, "anton-oss-batch", docker=True).replace(before, after)
-    assert classes({"b.yml": workflow(runner)}, {"b.yml/build": "batch"}) == [refused("batch")]
+@pytest.mark.parametrize("cls", ["light", "standard", "batch"])
+def test_no_class_accepts_a_docker_routed_selector(cls: str) -> None:
+    runner = routed("anton-oss").replace(
+        "&& 'anton-oss' ||", "&& (needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch') ||"
+    )
+    assert "outputs.docker" in runner
+    assert classes({"b.yml": workflow(runner)}, {"b.yml/build": cls}) == [refused(cls)]
     assert trust({"b.yml": workflow(runner)})

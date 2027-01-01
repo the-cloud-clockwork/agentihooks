@@ -24,7 +24,7 @@ CONTEXT = json.dumps({"job": "test/unit", "minutes": 30, "matrix": {"shard": 1}}
 OBJECT = "A carried job context is a JSON object"
 NAMED = "A carried job context names its workflow and job"
 BOUNDED = "A carried job runs from 1 to 120 minutes"
-LABELS = frozenset({"anton-oss", "anton-oss-light", "anton-oss-batch"})
+LABELS = frozenset({"anton-oss", "anton-oss-light"})
 
 
 def secrets_of(name: str) -> dict[str, str]:
@@ -323,7 +323,7 @@ def test_a_fork_outsider_or_modified_workflow_never_gets_a_home_lab_label(
 
 @pytest.mark.feature("protected-execution-job-carrier")
 @pytest.mark.parametrize(
-    ("pool", "label"), [("light", "anton-oss-light"), ("standard", "anton-oss"), ("batch", "anton-oss-batch")]
+    ("pool", "label"), [("light", "anton-oss-light"), ("standard", "anton-oss"), ("batch", "anton-oss")]
 )
 def test_an_organization_member_gets_the_home_lab_label(pool: str, label: str) -> None:
     assert decide(source(), TRUSTED, pool) == (label, "admitted")
@@ -391,8 +391,8 @@ def test_a_job_naming_a_home_lab_label_directly_is_red(label: str) -> None:
 @pytest.mark.feature("protected-execution-job-carrier")
 def test_the_executor_reaches_only_the_three_class_pools() -> None:
     assert set(ci_runner_trust.CLASS_POOLS.values()) == LABELS
-    assert authority.INSTALLED_POOLS == tuple(sorted(LABELS))
-    assert set(authority.ADMITTED_POOLS) == LABELS - {"anton-oss-batch"}
+    assert set(authority.ADMITTED_POOLS) == LABELS
+    assert set(authority.INSTALLED_POOLS) == LABELS | {"anton-oss-batch"}
 
 
 @pytest.mark.feature("protected-execution-job-carrier")

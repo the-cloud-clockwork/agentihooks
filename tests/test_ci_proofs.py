@@ -880,7 +880,7 @@ def test_a_proof_leg_starts_only_on_the_good_answer_of_the_one_admission(proof: 
 
 
 @pytest.mark.feature("proof-legs-share-one-admission")
-@pytest.mark.parametrize(("job", "home"), [("tests-leg", "anton-oss-batch"), ("tests", "anton-oss-light")])
+@pytest.mark.parametrize(("job", "home"), [("tests-leg", "anton-oss"), ("tests", "anton-oss-light")])
 @pytest.mark.parametrize(
     ("asked", "trusted"),
     [
@@ -999,7 +999,7 @@ def test_a_tests_proof_asks_for_one_admission_and_one_path_needs_no_plan(paths: 
 def test_a_proof_of_one_path_runs_it_as_its_only_leg_in_the_admitted_job() -> None:
     one, docker = _workflow()["jobs"]["tests-one"], _workflow()["jobs"]["tests-docker"]
     assert one["needs"] == "gate-wait"
-    assert one["with"]["pool"] == "batch"
+    assert one["with"]["pool"] == "standard"
     assert one["with"]["command"] == docker["with"]["command"].replace('"leg": null', '"leg": 1')
 
 
