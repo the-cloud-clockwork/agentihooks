@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from urllib.parse import quote
 
@@ -12,12 +13,12 @@ from tests.mcp_homes import write_home
 
 @pytest.fixture
 def home(tmp_path: Path) -> Path:
-    return write_home(
+    root = write_home(
         tmp_path / "home",
         {
-            "CI-MANIFESTO#4.1": "### 4.1 Delivery\nROOT\n",
-            "CI-MANIFESTO#4.1.1": "#### 4.1.1 Children\nCHILD\n",
-            "CI-MANIFESTO#4.2": "### 4.2 Review\nREVIEW\n",
+            "CI-MANIFESTO#4.1": "## 4.1 Delivery\nROOT\n",
+            "CI-MANIFESTO#4.1.1": "### 4.1.1 Children\nCHILD\n",
+            "CI-MANIFESTO#4.2": "## 4.2 Review\nREVIEW\n",
             "shared/security": "# Security\nSECURITY\n",
             "profile/engineer/preamble": "# Engineer\nENGINEER\n",
             "rule/one": "# One rule\nRULE\n",
@@ -25,6 +26,11 @@ def home(tmp_path: Path) -> Path:
             "python": "# Python\nPYTHON\n",
         },
     )
+    index = root / store.DIR / store.INDEX
+    record = json.loads(index.read_text())
+    record["aliases"] = {"ci": "CI-MANIFESTO", "ci-manifesto": "CI-MANIFESTO"}
+    index.write_text(json.dumps(record))
+    return root
 
 
 @pytest.mark.feature("doctrine-command-addresses")
@@ -79,7 +85,7 @@ def test_registered_address_check_runs_without_test_packages() -> None:
 def test_a_printed_child_inside_a_stored_section_reads_the_child(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    root = write_home(tmp_path / "nested", {"CI-MANIFESTO#4.1": "### 4.1 Delivery\nROOT\n#### 4.1.1 Child\nCHILD\n"})
+    root = write_home(tmp_path / "nested", {"CI-MANIFESTO#4.1": "## 4.1 Delivery\nROOT\n### 4.1.1 Child\nCHILD\n"})
     address = next(row.uri for row in serving.entries(LIBRARY.home(root)) if row.section == "4.1.1")
     assert cli.main(["read", address, "--home", str(root)]) == 0
     assert capsys.readouterr().out == serving.render(LIBRARY.home(root), address, depth=0)[0]
@@ -89,7 +95,7 @@ def test_a_printed_child_inside_a_stored_section_reads_the_child(
 def test_default_read_preserves_a_stored_section_with_children(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    text = "### 4.1 Delivery\nROOT\n#### 4.1.1 Child\nCHILD\n"
+    text = "## 4.1 Delivery\nROOT\n### 4.1.1 Child\nCHILD\n"
     root = write_home(tmp_path / "nested", {"CI-MANIFESTO#4.1": text})
     assert cli.main(["read", "CI-MANIFESTO#4.1", "--home", str(root)]) == 0
     assert capsys.readouterr().out == text
