@@ -65,13 +65,14 @@ def land(
         held()
         judge(root, slug)
 
-    unstopped(root)
+    unstopped(root, slug)
     return onto_dev(root, publish.gate_python(primary), slug, guard=guard)
 
 
-def unstopped(root: Path) -> None:
-    """Raise the running stop of landings that holds this landing, before the fetch and rebase change the worktree."""
-    if held := landing_stop.checked(_payload(root)):
+def unstopped(root: Path, slug: str) -> None:
+    """Raise the panic mode or stop of landings that holds this landing, before the fetch and rebase change the
+    worktree."""
+    if held := blocker_window.held_push(str(root), "dev", slug) or landing_stop.checked(_payload(root)):
         raise SwarmError(held)
 
 
