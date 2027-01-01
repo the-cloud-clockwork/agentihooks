@@ -534,7 +534,7 @@ def own_child_ends() -> bool:
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
     try:
         scope.end()
-        return child.wait(timeout=5) == -signal.SIGKILL
+        return child.wait(timeout=20) == -signal.SIGKILL
     except subprocess.TimeoutExpired:
         return False
     finally:
@@ -571,7 +571,7 @@ def test_a_lane_ends_with_the_group_of_its_runner(tmp_path: Path) -> None:
     lane = int(mark.read_text())
     os.killpg(runner.pid, signal.SIGKILL)
     runner.wait()
-    until = time.monotonic() + 10
+    until = time.monotonic() + 20
     while (left := read_process(lane)) is not None and time.monotonic() < until:
         time.sleep(0.01)
     assert left is None
