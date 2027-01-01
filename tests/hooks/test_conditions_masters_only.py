@@ -2,6 +2,7 @@
 swarm or outside one, and every session still reads them."""
 
 import json
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -177,6 +178,20 @@ def test_a_write_after_entering_the_folder_or_split_over_lines_is_refused(
     assert _verdict("Bash", {"command": command}, tmp_path) == conditions.MASTER_ONLY.format(slug="demo")
 
 
+def _assert_judged_at_once(judge: Callable[[str], str | None], part: str, end: str) -> None:
+    """Hold the growth of *judge* between two lengths, which a starved machine slows alike, and its cost to a ceiling."""
+    spent: dict[int, list[float]] = {12_500: [], 50_000: []}
+    for _ in range(5):
+        for length, costs in spent.items():
+            command = part * (length // len(part)) + end
+            started = time.thread_time()
+            judge(command)
+            costs.append(time.thread_time() - started)
+    short, long = (min(costs) for costs in spent.values())
+    assert long < 10 * short, f"four times the length took {long / short:.1f} times the processor time"
+    assert long < 3, f"the long command took {long:.1f} seconds of processor time"
+
+
 @pytest.mark.parametrize(
     ("part", "end", "refused"),
     [
@@ -191,11 +206,27 @@ def test_a_very_long_command_is_judged_at_once(
     part: str, end: str, refused: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _sit(monkeypatch, *REFUSED["engineer"])
-    command = part * (50_000 // len(part)) + end
-    started = time.thread_time()
-    said = conditions.write_guard("Bash", {"command": command}, SID, str(tmp_path))
-    assert time.thread_time() - started < 0.5
+
+    def judge(command: str) -> str | None:
+        return conditions.write_guard("Bash", {"command": command}, SID, str(tmp_path))
+
+    _assert_judged_at_once(judge, part, end)
+    said = judge(part * (50_000 // len(part)) + end)
     assert said == (conditions.MASTER_ONLY.format(slug="demo") if refused else None)
+
+
+@pytest.mark.feature("conditions-only-masters-set")
+def test_a_judge_that_reads_the_rest_of_the_command_at_every_word_is_not_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sit(monkeypatch, *REFUSED["engineer"])
+
+    def slow(command: str) -> str | None:
+        re.findall(r"cd(?=.*~)", command)
+        return conditions.write_guard("Bash", {"command": command}, SID, str(tmp_path))
+
+    with pytest.raises(AssertionError, match="four times the length"):
+        _assert_judged_at_once(slow, "cd .claude && ", "ls")
 
 
 @pytest.mark.parametrize("seat", REFUSED)
