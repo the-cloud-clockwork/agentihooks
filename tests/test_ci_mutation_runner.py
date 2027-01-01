@@ -383,46 +383,50 @@ def test_workspace_holds_every_repository_file_a_fresh_session_check_names() -> 
 
 
 @pytest.mark.feature("mutation-workspace-holds-fresh-check-files")
-def test_workspace_runs_the_herdr_pod_check_in_both_copy_stages(tmp_path: Path) -> None:
+def test_workspace_runs_the_herdr_pod_check_in_both_copy_stages() -> None:
     import shutil
     import subprocess
     import sys
+    import tempfile
     import tomllib
 
     root = Path(__file__).resolve().parents[1]
-    work = tmp_path / "work"
-    work.mkdir()
-    assert work.stat().st_dev == root.stat().st_dev
-    runner.prepare_workspace(root, work, [], [])
-    config = tomllib.loads((work / "pyproject.toml").read_text())["tool"]["mutmut"]
-    assert "deploy/helm/agentihooks-swarm/values.yaml" in config["also_copy"]
-    command = [
-        sys.executable,
-        "-c",
-        "from pathlib import Path; from scripts.feature_checks import hive_herdr_pod; "
-        "assert Path(hive_herdr_pod.__file__).is_relative_to(Path.cwd()); "
-        "assert hive_herdr_pod.check()",
-    ]
-    for baseline in (work, work / "mutants"):
-        if baseline != work:
-            baseline.mkdir()
-            for name in (*config["source_paths"], *config["also_copy"]):
-                source, target = work / name, baseline / name
-                if source.is_dir():
-                    shutil.copytree(source, target, dirs_exist_ok=True, copy_function=runner.link_or_copy)
-                elif source.is_file():
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(source, target)
-        result = subprocess.run(
-            command,
-            cwd=baseline,
-            capture_output=True,
-            text=True,
-            env={**os.environ, "PYTHONPATH": str(baseline), "PYTHONDONTWRITEBYTECODE": "1"},
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        chart = baseline / "deploy/helm/agentihooks-swarm"
-        assert {path.name for path in chart.iterdir()} == {"ci", "templates", "values.yaml"}
+    with tempfile.TemporaryDirectory(dir=root, prefix=".mutation-workspace-") as directory:
+        work = Path(directory)
+        assert work.stat().st_dev == root.stat().st_dev
+        runner.prepare_workspace(root, work, [], [])
+        config = tomllib.loads((work / "pyproject.toml").read_text())["tool"]["mutmut"]
+        assert "deploy/helm/agentihooks-swarm/values.yaml" in config["also_copy"]
+        command = [
+            sys.executable,
+            "-c",
+            "from pathlib import Path; from scripts.feature_checks import hive_herdr_pod; "
+            "assert Path(hive_herdr_pod.__file__).is_relative_to(Path.cwd()); "
+            "assert hive_herdr_pod.check()",
+        ]
+        for baseline in (work, work / "mutants"):
+            if baseline != work:
+                baseline.mkdir()
+                for name in (*config["source_paths"], *config["also_copy"]):
+                    source, target = work / name, baseline / name
+                    if source.is_dir():
+                        shutil.copytree(source, target, dirs_exist_ok=True, copy_function=runner.link_or_copy)
+                    elif source.is_file():
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(source, target)
+            assert (baseline / "scripts/feature_checks/hive_herdr_pod.py").samefile(
+                root / "scripts/feature_checks/hive_herdr_pod.py"
+            )
+            result = subprocess.run(
+                command,
+                cwd=baseline,
+                capture_output=True,
+                text=True,
+                env={**os.environ, "PYTHONPATH": str(baseline), "PYTHONDONTWRITEBYTECODE": "1"},
+            )
+            assert result.returncode == 0, result.stdout + result.stderr
+            chart = baseline / "deploy/helm/agentihooks-swarm"
+            assert {path.name for path in chart.iterdir()} == {"ci", "templates", "values.yaml"}
 
 
 @pytest.mark.parametrize(
