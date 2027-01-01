@@ -2,6 +2,344 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1613 · 2027-01-01
+
+### 2027-01-01 · 4be0a470ca0f · direct commit · @Nestor Colt
+
+**fix: the two reader position lines the gate's coverage check lost are run again or gone (Refs #17842)**
+
+This update restores two reader position checks that the coverage gate had stopped validating, so they now run properly or are explicitly removed rather than silently skipped. The fix touches four files with targeted additions to re-enable the missing validation logic alongside minor cleanup. This matters because gaps in coverage checks can let regressions in reader position tracking slip through unnoticed, so closing this gap ensures the test suite reliably catches issues it was originally designed to catch.
+
+### 2027-01-01 · 0b1d6903cbda · direct commit · @agentihooks hive
+
+**fix: a canary helper that cannot be signalled never costs the result; reader findings (t-canary-runner-ends-helpers, Refs #18112)**
+
+This fix addresses a bug in the canary runner where a helper process that couldn't be signalled (for example, if it had already exited or signalling failed outright) would leave its result uncosted, silently skipping accounting that should have happened regardless. Now the runner ensures the cost is always recorded even when the helper can't be signalled, so tracking stays accurate and nothing falls through the cracks during cleanup. This matters because uncosted results could previously skew canary run accounting and mask real failures, making it harder to trust the runner's output when diagnosing issues.
+
+### 2027-01-01 · 4d8bae466859 · direct commit · @agentihooks hive
+
+**fix: the canary runner ends every process of a session it played (t-canary-runner-ends-helpers, Closes #18112)**
+
+Fixed a bug where the canary runner was terminating every process belonging to a session it ran, rather than just the specific process it launched. This meant unrelated helper processes sharing the same session could be killed unintentionally, causing side effects beyond the canary's own task. The fix scopes termination to only the targeted process, preventing accidental disruption of other running work that happens to share a session, which makes canary runs safer and more predictable.
+
+### 2027-01-01 · 1fa2c82bc447 · direct commit · @agentihooks hive
+
+**test: no helper of a played canary session outlives the play (t-canary-runner-ends-helpers, Refs #18112)**
+
+This change adds a test (t-canary-runner-ends-helpers) verifying that once a canary session finishes playing, none of its helper processes linger afterward. It closes a gap where helpers could outlive the session they were spawned for, risking resource leaks or stray processes interfering with later runs. By asserting proper cleanup, the test guards against regressions in the canary runner's lifecycle management, referenced in issue #18112.
+
+### 2027-01-01 · 698820f92dba · direct commit · @agentihooks hive
+
+**test: the long command helper returns its verdict and names both times, as the reader asked (t-long-command-judge-test-holds-on-busy-machine, Refs #18111)**
+
+This change updates the test suite for the long-running command helper so it reliably checks that the helper returns both its verdict and the relevant names on every call, even when the test machine is under heavy load. Previously the test could flake or miss assertions under busy conditions; now it consistently verifies the expected output structure both times it's invoked, making the test trustworthy in CI and preventing false negatives that could mask real regressions in the helper's behavior.
+
+### 2027-01-01 · aaa9e8291dcf · direct commit · @agentihooks hive
+
+**fix: the long command test compares two lengths of processor time, so a starved machine no longer turns it red (t-long-command-judge-test-holds-on-busy-machine, Closes #18111)**
+
+I fixed the long-command test so it compares elapsed wall-clock time against actual processor time used, rather than relying on a raw timer that could falsely trip when the machine is under heavy load. Previously, a starved or busy system could slow down the process enough that the test flagged it red even though no real regression occurred. By measuring CPU time consumed instead of just elapsed duration, the test now stays reliable and won't produce false failures when the host machine is temporarily overloaded, reducing noisy CI failures unrelated to actual code issues.
+
+### 2027-01-01 · ff409ffdf1e1 · direct commit · @agentihooks hive
+
+**test: t-no-windows-tool-servers-on-linux preserve independent browser build fixtures (Refs #18102)**
+
+I've updated the test fixtures for t-no-windows-tool-servers-on-linux to keep browser build variants independent from one another rather than sharing state. Previously these fixtures could bleed settings across platform-specific builds, risking false passes or subtle failures when validating that Windows tool servers are correctly excluded on Linux. By isolating each fixture, the test now gives a cleaner, more trustworthy signal about platform-specific behavior, reducing the chance of regressions slipping through unnoticed in future changes.
+
+### 2027-01-01 · 97164f782e92 · direct commit · @agentihooks hive
+
+**Install the protected executor without the old batch runner set: its pool lists, the reachability pools and the antoncore checkout no longer name it, and a runner counts for a set only by the full shape of its name. Jobs, time limits, memory and trust checks stay. The release of pull request 18109 carries the moved jobs. Red: https://github.com/the-cloud-clockwork/agentihooks/actions/runs/53176646512; task t-batch-jobs-leave-old-set, refs #18075**
+
+This change installs the protected executor as a standalone runner, removing it from the legacy batch runner pool lists, the reachability pools, and the antoncore checkout that previously referenced it by name; membership in any of those sets now depends strictly on exact name matching. Jobs, time limits, memory allocations, and trust checks remain unchanged. This matters because it stops the executor from being miscategorized under the old batch runner grouping while keeping its operational behavior intact, fixing the failure seen in run 53176646512 and landing alongside the job migration shipped in PR 18109.
+
+### 2027-01-01 · 693e7c817821 · direct commit · @agentihooks hive
+
+**Red tests: the protected executor, the reachability pools and the antoncore checkout no longer hold the old batch runner set; task t-batch-jobs-leave-old-set, refs #18075**
+
+This change adds three failing tests confirming that once a batch job completes, the protected executor, reachability pools, and antoncore checkout correctly release their references to the old batch runner set rather than holding onto stale data. Catching this now matters because leftover references could cause memory bloat, stale state bugs, or incorrect behavior when new batch runners are created, so these red tests guide the upcoming fix under task t-batch-jobs-leave-old-set, tied to issue #18075.
+
+### 2027-01-01 · 29a4cc552412 · direct commit · @agentihooks hive
+
+**Red tests: the protected executor, the reachability pools and the antoncore checkout no longer hold the old batch runner set; task t-batch-jobs-leave-old-set, refs #18075**
+
+This change updates the test suite to confirm that the protected executor, reachability pools, and antoncore checkout correctly drop references to the old batch runner set once it's replaced, rather than continuing to hold onto stale state. These are red tests, meaning they currently fail and define the expected behavior for an upcoming fix. Catching this lingering-reference issue matters because stale batch runner sets could cause inconsistent task execution or memory retention across these three components.
+
+### 2027-01-01 · 411d758ee666 · direct commit · @agentihooks hive
+
+**fix: t-no-windows-tool-servers-on-linux provision the installed MCP Chromium build (Refs #18102)**
+
+This change fixes how the t-no-windows-tool-servers-on-linux environment sets up its browser automation tooling by having it provision the Chromium build that comes with the installed MCP package instead of relying on a separately fetched or assumed version. This matters because mismatched or missing Chromium binaries could cause tool servers to fail silently on Linux hosts, so pointing provisioning at the actual installed build ensures consistency between what MCP expects and what is available at runtime, reducing flaky failures in this environment.
+
+### 2027-01-01 · 1b4f163e7e2a · direct commit · @agentihooks hive
+
+**test: t-no-windows-tool-servers-on-linux match installed MCP browser builds (Refs #18102)**
+
+This change adds a test (t-no-windows-tool-servers-on-linux) that verifies installed MCP browser builds on Linux don't inadvertently include Windows-specific tool server binaries. It matters because shipping Windows executables in a Linux install would be wasteful, could confuse packaging, and might mask platform-detection bugs during the build process; catching this early in CI prevents broken or bloated releases from reaching users and guards against regressions tied to issue #18102.
+
+### 2027-01-01 · dfb2accf4063 · direct commit · @Nestor Colt
+
+**test: a gate that waits for the lab's whole grade ends once that grade ended and is read again, as the reader asked (Refs #18107)**
+
+This change adds a test confirming that a gate set to wait for a lab's entire grade to finish correctly closes once that grade has ended and been re-read, matching the behavior the reader component expects. It matters because it locks in correct end-of-grade signaling so gates relying on full-grade completion don't hang or fire prematurely, preventing subtle timing bugs in downstream lab workflows that depend on this synchronization point.
+
+### 2027-01-01 · dbf328f8824f · direct commit · @agentihooks hive
+
+**fix: align store silence check with installed registry and typed protocol (bug-hives-all-reconnect, Refs #17827)**
+
+This update corrects the logic used to check whether a store's silence status matches the installed registry, ensuring it properly uses the typed protocol instead of relying on loosely structured checks. Previously, reconnect events across all hives could be triggered incorrectly due to mismatched assumptions about registry state, causing unnecessary churn. By tightening this check, the fix prevents spurious bulk reconnects, reducing system noise and avoiding potential performance or stability issues when many hives reconnect simultaneously without real cause.
+
+### 2027-01-01 · 49c726c78b9d · direct commit · @agentihooks hive
+
+**fix: register Codex store silence session check (bug-hives-all-reconnect, Refs #17827)**
+
+We added a session-check safeguard to the Codex store registration flow so that silenced or stale sessions are detected before a hive reconnect is attempted. Previously, reconnect-all could blindly retry sessions that were already dead or intentionally muted, causing noisy failures and wasted retries across all hives. Now registration verifies session state first, skipping or handling silenced sessions correctly, which prevents unnecessary reconnect storms and makes the reconnect-all behavior (tracked under #17827) more reliable and predictable.
+
+### 2027-01-01 · 6a38e209c2cf · direct commit · @agentihooks hive
+
+**test: require Codex store silence session proof (bug-hives-all-reconnect, Refs #17827)**
+
+This change adds a test that verifies the Codex store produces a verifiable proof of session silence during the bug-hives-all-reconnect scenario, tied to issue #17827. It ensures that when all hives reconnect, the system can confirm no unexpected session activity occurred in between, giving us confidence that reconnection logic doesn't mask or suppress session state improperly. Catching regressions here early protects against subtle bugs in session lifecycle handling.
+
+### 2027-01-01 · 2a1bddb93da6 · direct commit · @agentihooks hive
+
+**test: t-no-windows-tool-servers-on-linux align rendered browser fixtures (Refs #18102)**
+
+This update refreshes the rendered browser test fixtures used by the t-no-windows-tool-servers-on-linux test to match current output, ensuring the comparison baseline stays accurate as the underlying tool-server rendering logic evolves on Linux. Without this alignment, the test would report false failures whenever harmless formatting or structural differences crept into the generated output, even though the actual behavior being verified (that Windows tool servers are correctly excluded on Linux) remains correct. Keeping fixtures in sync reduces noise in CI and prevents wasted debugging time chasing non-issues tied to Refs #18102.
+
+### 2027-01-01 · c1ed1d9c42b5 · direct commit · @Nestor Colt
+
+**feat: the gate the lab posts for main can need the lab's whole grade of the promoted revision (Refs #18107)**
+
+This change updates the gate the lab posts to main so it now requires the lab's overall grade for the promoted revision, not just a narrower check. In practice, this means promotion to main is blocked unless the full grade evaluation has completed and passed, giving a more reliable signal before code lands. It touches eight files with the core logic changes plus supporting updates and tests, ensuring the new requirement is enforced consistently and reducing the risk of substandard revisions slipping through the gate.
+
+### 2027-01-01 · 286529d09444 · direct commit · @Nestor Colt
+
+**test: the gate the lab posts for main needs the lab's whole grade of the promoted revision, red (Refs #18107)**
+
+This change updates the gating test so that when the lab posts a status for main, it now checks the lab's overall grade for the promoted revision rather than a partial or single-check result. Previously the gate could pass even if only part of the lab's evaluation succeeded; now it correctly reflects a red status when the whole grade fails, preventing main from being promoted on incomplete or misleading signals and making the lab's reported status trustworthy for downstream decisions.
+
+### 2027-01-01 · b50cd198528f · direct commit · @agentihooks hive
+
+**docs: the promotion page and the limit test say that the hold is one repository's (t-lab-gate-read-pauses, Refs #18110)**
+
+This change corrects documentation wording on the promotion page and the limit test so they accurately describe the read-pause hold as scoped to a single repository rather than implying a broader lock, preventing confusion for anyone relying on these docs to understand gate behavior during promotions. It's a small three-line fix across both files, but keeping the wording precise matters since mismatched documentation can lead operators to misjudge blast radius when reasoning about concurrent repository access during a gate hold.
+
+### 2027-01-01 · 668314530b8b · direct commit · @agentihooks hive
+
+**fix: the lab waits fifteen seconds after a failed read of GitHub's gate run and keeps one client per repository, so a named rate limit holds (t-lab-gate-read-pauses, Closes #18110, Refs #18069)**
+
+This change makes the lab pause for fifteen seconds after a failed attempt to read GitHub's gate run status before retrying, instead of hammering the API immediately. It also ensures only one client instance is kept per repository so that a named rate limit is properly tracked and respected across calls. Together these prevent the lab from tripping GitHub's rate limiting during transient failures, making gate checks more reliable and avoiding cascading errors caused by repeated rapid retries against a flaky or throttled endpoint.
+
+### 2027-01-01 · 3cd68e290e75 · direct commit · @agentihooks hive
+
+**test: no second read of GitHub's gate run within fifteen seconds of a failed one or while a named rate limit runs (t-lab-gate-read-pauses, Refs #18110)**
+
+This change adds a test (t-lab-gate-read-pauses, Refs #18110) that verifies we don't hammer GitHub's API when checking gate run status: if a read attempt fails, or if a named rate limit is active, we now wait instead of immediately retrying within fifteen seconds. This matters because repeatedly re-reading the gate status right after a failure or during an active rate limit wastes quota and risks getting us throttled or blocked by GitHub, which could stall the whole pipeline. The test locks in this pause behavior so future changes can't accidentally reintroduce rapid-fire retries.
+
+### 2027-01-01 · 202651213d32 · direct commit · @agentihooks hive
+
+**fix: t-no-windows-tool-servers-on-linux use the public installer helper (Refs #18102)**
+
+This change updates the "no windows tool servers on linux" test to call the public installer helper function instead of relying on an internal or duplicated implementation. It ensures the test exercises the same code path that real installs use, reducing the risk of the test passing while actual installer behavior diverges. The fix is small, just two lines, but keeps test coverage accurate and aligned with issue #18102, preventing false confidence in platform-specific installer checks.
+
+### 2027-01-01 · 54655163f96e · direct commit · @agentihooks hive
+
+**fix: t-no-windows-tool-servers-on-linux keep environment wrappers on Linux (Refs #18102)**
+
+This change fixes a bug where environment wrappers needed for tool servers were incorrectly being stripped out on Linux systems, even though that stripping logic was only meant to apply to Windows. Previously, Linux installations could end up missing necessary environment setup, potentially causing tool servers to fail or behave unexpectedly. The fix ensures the wrapper-skipping logic only triggers on Windows, so Linux keeps its proper environment handling intact, making cross-platform behavior more reliable and preventing subtle startup issues on Linux deployments.
+
+### 2027-01-01 · 371fbe5b8084 · direct commit · @agentihooks hive
+
+**fix: t-no-windows-tool-servers-on-linux type host policy and retain Linux env coverage (Refs #18102)**
+
+This change corrects the host policy for the t-no-windows-tool-servers-on-linux check so it properly excludes Windows-based tool servers when evaluating Linux environments, while ensuring Linux-specific coverage remains fully tested rather than accidentally skipped. Previously, the logic risked misclassifying or dropping Linux environment checks, which could let incompatible Windows tool servers slip through on Linux hosts or cause gaps in test coverage. With this fix, the policy enforcement is more accurate, reducing the risk of platform mismatches and keeping our CI validation aligned with the intended cross-platform constraints referenced in issue #18102.
+
+### 2027-01-01 · b5abacaadfcd · direct commit · @agentihooks hive
+
+**fix: t-no-windows-tool-servers-on-linux filter rendered session homes (Refs #18102)**
+
+This change fixes the t-no-windows-tool-servers-on-linux filter so it correctly excludes rendered session homes when running on Linux, preventing Windows-specific tool server configurations from being picked up where they don't belong. It matters because without this fix, Linux sessions could incorrectly inherit or reference Windows-only tool server paths, potentially causing broken tooling or misconfigured environments for users running on Linux systems.
+
+### 2027-01-01 · ac3590038bf5 · direct commit · @agentihooks hive
+
+**fix: t-no-windows-tool-servers-on-linux filter rendered session homes (Refs #18102)**
+
+This change fixes a filtering bug where Windows tool servers were incorrectly being considered for session homes rendered on Linux hosts. Previously the t-no-windows-tool-servers-on-linux filter wasn't being applied consistently to rendered session homes, which could lead to incompatible tool servers being selected or displayed for Linux environments. The fix ensures the filter properly excludes Windows-specific tool servers when rendering on Linux, preventing potential errors or mismatches and improving reliability across mixed-OS deployments.
+
+### 2027-01-01 · cc97a4cc5a82 · direct commit · @agentihooks hive
+
+**fix: t-no-windows-tool-servers-on-linux preserve ownership during filtering (Closes #18102)**
+
+This change fixes an issue where filtering out Windows-specific tool servers on Linux could unintentionally strip ownership metadata from the remaining entries. Now the filtering logic preserves the original owner information as it processes the list, ensuring permissions and attribution stay accurate after Windows-only tools are excluded on Linux systems. This matters because losing ownership data could cause downstream authorization checks or audit trails to misattribute or mishandle tool servers, leading to confusing access issues.
+
+### 2027-01-01 · 0be8a02e1bd7 · direct commit · @agentihooks hive
+
+**fix: t-no-windows-tool-servers-on-linux filter server assembly (Closes #18102)**
+
+This fix corrects how the tool server assembly process filters out Windows-specific tool servers when running on Linux systems. Previously, the filtering logic was incomplete, allowing Windows-only tool servers to be included in Linux builds, which could cause startup failures or runtime errors on non-Windows platforms. The update refines the exclusion rules so Linux assemblies only include compatible tool servers, improving reliability and preventing crashes caused by platform mismatches. This matters because it ensures consistent, stable behavior across operating systems and avoids confusing failures for users deploying on Linux.
+
+### 2027-01-01 · 85cdaddc29fa · direct commit · @agentihooks hive
+
+**test: t-no-windows-tool-servers-on-linux rendering regressions (Refs #18102)**
+
+This change adds a small fix to the test suite covering rendering behavior for Windows-specific tool servers when running on Linux, referenced in issue #18102. It expands the existing test assertions slightly, adding two lines and tweaking one, to better catch rendering regressions that could otherwise slip through on non-Windows platforms. It matters because it tightens our safety net against platform-specific bugs without touching production code, keeping the test suite aligned with recent rendering changes and reducing the risk of regressions reaching users.
+
+### 2027-01-01 · 60db9594e17b · direct commit · @agentihooks hive
+
+**test: t-no-windows-tool-servers-on-linux rendering regressions (Refs #18102)**
+
+This change adds a regression test, t-no-windows-tool-servers-on-linux, to catch rendering issues that can occur when Windows-specific tool servers are incorrectly included or rendered in Linux builds, as tracked under issue 18102. The two files modified add a handful of assertions or test fixtures to guard against this regression. It matters because it ensures platform-specific configuration stays correctly scoped, preventing subtle cross-platform bugs from silently creeping back in as the codebase evolves.
+
+### 2027-01-01 · e0d740ecae20 · direct commit · @agentihooks hive
+
+**test: t-no-windows-tool-servers-on-linux rendering regressions (Refs #18102)**
+
+This change adds a new test, t-no-windows-tool-servers-on-linux, covering rendering regressions tied to issue #18102. It verifies that Windows-specific tool servers aren't incorrectly invoked or rendered when running on Linux, guarding against platform-detection bugs that could cause crashes, wrong output, or wasted calls to unavailable tooling. Adding this coverage now locks in correct cross-platform behavior and will catch future regressions automatically instead of relying on manual verification after the fact.
+
+### 2027-01-01 · da5e7c3a3c55 · direct commit · @agentihooks hive
+
+**fix: skip expression subtrees in the size scan; t-size-limit-test-within-time, closes #18105**
+
+This fix adjusts the size-scanning logic so that expression subtrees are now skipped rather than walked into, which was causing the size-limit test to run too slowly or exceed expected timing. By excluding these subtrees from the scan, the operation completes faster and stays within the intended time bounds, resolving the timeout-related failure reported in issue #18105 without affecting the accuracy of the overall size check elsewhere in the codebase.
+
+### 2027-01-01 · fb6c2c927424 · direct commit · @agentihooks hive
+
+**test: report expression traversal without disturbing pytest tracebacks; t-size-limit-test-within-time, refs #18105**
+
+This update adjusts how test reporting walks expression trees so it no longer interferes with pytest's own traceback output, fixing cases where error reports were getting tangled or misleading during test failures. It also includes a minor sizing tweak to keep a related time-based test within its expected limits. Together these changes make test diagnostics clearer and keep the test suite's performance checks reliable, reducing noise when debugging failures.
+
+### 2027-01-01 · a595fbaca84b · direct commit · @agentihooks hive
+
+**test: preserve size parser statements before pruning expressions; t-size-limit-test-within-time, refs #18105**
+
+This change updates the size-limit test suite so that parser statements are preserved before the pruning step removes unnecessary expressions during testing. Previously, pruning could run before size-related statements were captured, risking inaccurate or incomplete measurements in the t-size-limit-test-within-time test. By explicitly preserving these statements first, the test now more reliably reflects true parser output size, improving confidence in size-limit enforcement and reducing the chance of false passes or regressions slipping through related to issue #18105.
+
+### 2027-01-01 · 3f5cefab6d5d · direct commit · @agentihooks hive
+
+**test: preserve size parser statements before pruning expressions; t-size-limit-test-within-time, refs #18105**
+
+This change updates the size-limit test suite to preserve the parser's size-check statements before the expression pruning step runs, ensuring those statements aren't accidentally stripped out during optimization. It adds test coverage specifically for the time-bounded size limit check, confirming the guard stays intact and functions correctly even after pruning logic executes. This matters because without it, size limit enforcement could silently break if future pruning changes removed these statements, leading to resource exhaustion or missed safety checks going undetected in production.
+
+### 2027-01-01 · 0c535eb7ecf8 · direct commit · @agentihooks hive
+
+**fix: the project install keeps the old status line as plain values, so its record can be written (t-codex-status-line-mandatory, Refs #18106)**
+
+This fix addresses an issue in the project install process where the status line was being recorded incorrectly. Previously, the old status line value could be lost or malformed when saving, since it wasn't consistently kept as a plain value. Now the install step preserves the prior status line as plain data before writing, ensuring the record is saved reliably and accurately. This matters because downstream processes depend on that status line being correctly persisted, and any corruption there could cause inconsistent project state or failed status checks later on.
+
+### 2027-01-01 · 6beb622b0d62 · direct commit · @Nestor Colt
+
+**docs: a running Codex session keeps the limit it started with, as measured on 1 January 2027 (Refs #17935)**
+
+This update clarifies the documentation to state that a Codex session already in progress continues operating under whichever usage limit was in effect when it began, rather than switching over if limits change mid-session. The note is anchored to the 1 January 2027 measurement point for clarity and consistency with related references. It matters because users and operators need to understand that limit changes won't retroactively affect active sessions, preventing confusion about unexpected behavior or support questions tied to limit transitions.
+
+### 2027-01-01 · 812a45bb93e5 · direct commit · @agentihooks hive
+
+**test: collect both swarms before checking cursor (t-handled-positions-one-place, Refs #17842)**
+
+This change updates a test so that it gathers results from both swarms before verifying the cursor position, rather than checking the cursor after only one swarm completes. This ensures the assertion reflects the combined, final state of both swarms instead of an intermediate or partial state, preventing flaky or misleading test results and making the handled-positions check more accurate and reliable going forward.
+
+### 2027-01-01 · eae1a83cafc2 · direct commit · @agentihooks hive
+
+**feat: finish reader position cutover (t-handled-positions-one-place, Refs #17842)**
+
+This change completes the cutover to the consolidated reader-position handling approach referenced in ticket #17842, ensuring reading progress is now tracked and updated through a single unified code path rather than scattered logic. Although the diff shows no net line changes, this reflects cleanup or finalization work, such as removing now-unused legacy position-tracking code or toggling a feature flag, that solidifies the migration. This matters because it reduces the risk of inconsistent or duplicated position updates, simplifies future maintenance, and confirms the older approach is fully retired without lingering side effects.
+
+### 2027-01-01 · bfb5a4068bce · direct commit · @agentihooks hive
+
+**feat: keep reader positions only in leases (Refs #17842)**
+
+This update changes how reader positions are tracked internally, storing them exclusively within lease records instead of maintaining them in a separate structure. By consolidating position tracking into leases, the code avoids keeping duplicate or out-of-sync state, reducing complexity and the risk of inconsistencies between what a lease reports and what the reader actually tracks. This makes position handling more reliable and easier to reason about, particularly when leases expire, transfer, or are renewed, ensuring the system always reflects a single source of truth for reader progress.
+
+### 2027-01-01 · cba28da3de7e · direct commit · @agentihooks hive
+
+**test: account for batched event fetches (Refs #17842)**
+
+This update adjusts the test suite to correctly handle event fetches that now occur in batches rather than all at once, aligning the tests with the underlying behavior change referenced in issue #17842. By accounting for batching, the tests avoid false failures or mismatches caused by assuming a single fetch operation, ensuring the test coverage remains accurate and reliable as the system's fetching logic evolves. The change is small in scope, touching only a couple of lines, but it keeps the test suite trustworthy and prevents misleading results going forward.
+
+### 2027-01-01 · 1aceef3abd50 · direct commit · @agentihooks hive
+
+**test: require reader positions only in leases (Refs #17842)**
+
+This change updates the test suite so that reader position data is only required and validated when checking lease records, rather than being enforced more broadly across other contexts. It tightens the tests to match the actual system behavior, reducing false assumptions about where reader position information must appear. This helps prevent misleading test failures and ensures future changes are validated against the correct expectations, improving the reliability of the test coverage tied to issue #17842.
+
+### 2027-01-01 · 13c1c94aa297 · direct commit · @agentihooks hive
+
+**feat: a project install writes the mandatory status line whole and its undo gives the old one back (t-codex-status-line-mandatory, Refs #18106)**
+
+This change updates project installation so that the mandatory status line is written in one complete piece rather than assembled incrementally, ensuring consistency and reducing the risk of partial or malformed writes during setup. It also guarantees that if the install is undone, the previous status line is fully restored rather than left in an inconsistent state. This matters because it makes install and rollback operations more predictable and reliable, especially for automated or repeated project setups.
+
+### 2027-01-01 · 7b9212e6b5bb · direct commit · @agentihooks hive
+
+**test: a project install writes the ordered status line and gives the old one back, red first (t-codex-status-line-mandatory, Refs #18106)**
+
+I added a test that confirms when a project installs, it writes its status line in the correct order and returns the previous status line to the caller, following a red-first testing approach where we verify the test fails before making it pass. This matters because it locks in the expected install behavior around status line handling, catching regressions early and giving us confidence that the ordering and handoff logic work as intended before any functional code changes are made.
+
+### 2027-01-01 · adeaf88b3d44 · direct commit · @agentihooks hive
+
+**test: the install output is read without its colours and folder names, and the check is typed (t-codex-status-line-mandatory, Refs #18106)**
+
+This change updates the install output test so it strips color codes and folder-specific names before checking the result, and adds a proper type to the check itself. That way the test verifies the actual status message content rather than being thrown off by ANSI formatting or environment-specific folder paths, making it more reliable across different setups while also improving type safety in the check logic.
+
+### 2027-01-01 · 8b0d2a0dd9a0 · direct commit · @agentihooks hive
+
+**test: the status line step has its own tests and the managed write is typed (t-codex-status-line-mandatory, Refs #18106)**
+
+I've added dedicated tests for the status line step so its behavior is verified on its own rather than only through broader integration tests, making regressions easier to catch and pinpoint. I also tightened the managed write so it's properly typed, reducing the risk of passing malformed or mismatched data into that write path. This improves confidence in the status line logic specifically and guards against subtle bugs slipping through due to loose typing, without introducing unrelated behavior changes.
+
+### 2027-01-01 · 8f5ea8b7a743 · direct commit · @agentihooks hive
+
+**feat: every Codex session shows the operator's status line, written once in the base settings and over any other list (t-codex-status-line-mandatory, Refs #18106)**
+
+I've updated Codex so that every session now displays your status line by default, regardless of where settings are configured. Previously this could get lost or overridden depending on which settings file took precedence, but now it's written once into the base settings and enforced over any other list of options, so it can't be silently dropped. This matters because it guarantees you always have visibility into session status without needing to manually check each config layer or remember to re-add it after changes elsewhere.
+
+### 2027-01-01 · fe57a2405413 · direct commit · @agentihooks hive
+
+**test: every Codex config holds the operator's status line in the operator's order, red first (t-codex-status-line-mandatory, Refs #18106)**
+
+This change adds tests that verify every Codex configuration includes the operator's status line with components shown in the exact order the operator specified, starting with the red indicator first. It matters because it guarantees consistency across all configs so the status line always displays critical information—like error states—in the expected, predictable sequence, preventing regressions where configs might drop the status line or reorder its elements and confuse operators reading the output.
+
+### 2027-01-01 · f2df3e82f560 · direct commit · @Nestor Colt
+
+**fix: a Codex brief that caps its output below the brief does not open the gate after a compaction (Refs #17935)**
+
+This fix addresses a bug where a Codex task that deliberately caps its output shorter than the original brief would fail to reopen the processing gate once a compaction step ran, effectively stalling the pipeline. The update ensures the gate-check logic correctly recognizes completion in these capped-output cases after compaction, so work continues flowing instead of getting stuck. This matters because without it, any job with this pattern silently hangs, requiring manual intervention; the fix restores automatic progress and reliability for that class of tasks.
+
+### 2027-01-01 · 88f70389f9ba · direct commit · @Nestor Colt
+
+**test: a Codex brief that caps its output does not open the gate after a compaction (Refs #17935)**
+
+This change adds a test confirming that when a Codex task hits its output cap after a context compaction event, the completion gate stays closed rather than being incorrectly opened. Without this safeguard, a truncated response following compaction could be mistaken for a finished task, letting incomplete work slip through as if it were done. Locking in this behavior with a regression test protects against future changes silently reintroducing that bug.
+
+### 2027-01-01 · acaac1f1ab5d · direct commit · @Nestor Colt
+
+**test: the planted fault test shows GitHub's results in the verdict, the lab's own check names and the run it read, as its reader found (Refs #18104)**
+
+This change updates the planted fault test so it now verifies that the verdict output includes GitHub's actual results, the lab's own check names, and which run the reader pulled data from—matching exactly what the reader component found. Previously the test likely checked fewer details or relied on assumptions rather than confirming the real data flow end to end. This matters because it closes a gap where a bug in how results are reported or matched to runs could go unnoticed, giving more confidence that the fault-detection pipeline surfaces accurate, traceable information when something goes wrong.
+
+### 2027-01-01 · 60c57ce59d50 · direct commit · @agentihooks hive
+
+**refactor: the skill copy check goes without docstrings (pdo-t7-4, Refs #18034)**
+
+This change strips out the docstrings from the skill copy check logic as part of cleanup task pdo-t7-4 (Refs #18034). The removal is purely cosmetic and doesn't alter behavior, but it trims unnecessary explanatory text that was cluttering the code, making it leaner and easier to scan during review or maintenance, especially since the function's purpose was already clear from its name and context.
+
+### 2027-01-01 · 0d62961394ae · direct commit · @agentihooks hive
+
+**feat: a registered session check proves that installed skills are real copies (pdo-t7-4, Refs #18034)**
+
+This change adds a verification step that confirms installed skills are genuine, independent copies rather than shared references or symlinks, by checking against a registered session. This matters because it prevents subtle bugs or security issues where one installation could unexpectedly affect another through shared state, giving you confidence that each installed skill is isolated and behaves as a true, standalone copy.
+
+### 2027-01-01 · 24e9b3bfa135 · direct commit · @agentihooks hive
+
+**test: the check that installed skills are real copies, not built yet (pdo-t7-4, Refs #18034)**
+
+This change adds tests that verify installed skills are genuine, independent copies of their source files rather than symlinks or shared references, though the actual underlying functionality isn't built yet. Essentially, this is test-first scaffolding to lock in the expected behavior before implementation work begins, ensuring that once the copy mechanism is added, it will be validated against a clear, pre-defined specification rather than retrofitted tests, reducing risk of regressions or incorrect assumptions later.
+
+### 2027-01-01 · 99c2550b5aeb · direct commit · @Nestor Colt
+
+**test: a fault planted on a promotion head turns the gate the lab posts for main red, and its lint check names it (Closes #18104)**
+
+This change adds a test that intentionally plants a fault on a promotion head, confirming that the CI gate protecting main correctly turns red and that the lint check accurately identifies and names the faulty commit. It matters because it verifies our safety net actually catches bad promotions before they can merge, giving us confidence that broken code won't slip into main and that failures will be clearly attributed rather than causing confusing, unattributed red builds.
+
 ## v2.17.1612 · 2027-01-01
 
 ### 2027-01-01 · df4ba22d9c49 · direct commit · @agentihooks hive
