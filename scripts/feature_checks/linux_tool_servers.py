@@ -9,7 +9,7 @@ import sys
 import tomllib
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 
 from scripts.feature_checks.plain_profile import PROFILE
 
@@ -59,7 +59,8 @@ def native() -> bool:
     if sys.platform != "linux":
         print("not Linux: a Windows program is a native tool server here")
         return True
-    bundle = profile_chain.bundle_path(profile_chain.read_state(), os.environ)
+    chain = cast(Any, profile_chain)
+    bundle = cast(Path | None, chain.bundle_path(chain.read_state(), os.environ))
     return bundle is not None and all(
         servers.get(browser.NAME, {}).get("command")
         and not any(
