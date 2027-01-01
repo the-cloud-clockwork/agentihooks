@@ -14,7 +14,9 @@ def backup_blocks_removal() -> bool:
         ({"authorized_user": f"{name}-29979187-frl7r"}, False),
     ):
         reading = server_removal.Reading(connections={"probe-1": {"connections": [connection]}})
-        reasons = [why for why in server_removal.refusals(asked, reading, signer, 2400) if why.startswith("the backup ")]
+        reasons = [
+            why for why in server_removal.refusals(asked, reading, signer, 2400) if why.startswith("the backup ")
+        ]
         if reasons != ([f"the backup {name} runs"] if runs else []):
             return False
     return True
