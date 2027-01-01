@@ -2,7 +2,7 @@
   "id": "doctrine-index-by-document",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-index-by-document",
-  "behaviour": "The doctrine index of a compiled home writes one row for each document and names every always, role, trigger and request section with the moment it is told, all 146 ids of the master within 2500 characters. Each address reads back through the MCP server, a document declared under another name than its file and both spellings of a rule included; the title and exact tool or path of each section stay in the index resource, the lookup and the trigger table. A rule declared twice gives one name, one rule file and one trigger row, a manifesto the profile excludes is not named, and a kernel entry with path and heading stands word for word and once.",
+  "behaviour": "The doctrine index of a compiled home writes one row for each document and names every always, role, trigger and request section with the moment it is told, all 146 ids of the master within 2500 characters. Each address reads back through the MCP server, a document declared under another name than its file and both spellings of a rule included; the title and exact tool or path of each section stay in the index resource, the lookup and the trigger table. A rule declared twice gives one name, one rule file and one trigger row, a manifesto the profile excludes is not named, and a kernel entry with path and heading stands word for word and once. A whole profile file named by a kernel entry without heading or text appears once in the kernel, leaves role text, and is not diagnosed as duplicating its own request.",
   "seam": "hooks.doctrine.index.build, scripts.doctrine.compile.compile, scripts.profiles.compiled.origins and the MCP server's doctrine_read, doctrine_lookup and doctrine:// resources",
   "tests": [
     "tests/doctrine/test_index_by_document.py::test_one_parser_finds_every_id_of_the_master_within_the_limits",
@@ -21,6 +21,12 @@
     "tests/doctrine/test_index_by_document.py::test_a_floor_taken_by_heading_stands_word_for_word_and_once",
     "tests/doctrine/test_index_by_document.py::test_a_floor_is_found_by_its_title_without_the_number_and_whole_without_a_heading",
     "tests/doctrine/test_index_by_document.py::test_a_floor_whose_heading_is_gone_is_refused_by_name",
-    "tests/doctrine/test_index_by_document.py::test_a_kernel_entry_never_takes_the_text_of_a_manifesto"
+    "tests/doctrine/test_index_by_document.py::test_a_kernel_entry_never_takes_the_text_of_a_manifesto",
+    "tests/doctrine/test_kernel_profile_file.py::test_a_whole_profile_file_moves_from_role_to_kernel",
+    "tests/doctrine/test_kernel_profile_file.py::test_profile_compilation_removes_only_the_kernel_owned_file",
+    "tests/doctrine/test_kernel_profile_file.py::test_partial_or_inline_kernel_entries_keep_the_profile_role",
+    "tests/doctrine/test_kernel_profile_file.py::test_a_kernel_owned_profile_is_not_a_duplicate_of_its_request",
+    "tests/doctrine/test_kernel_profile_file.py::test_a_different_file_with_the_same_words_still_reports_a_duplicate",
+    "tests/doctrine/test_kernel_profile_file.py::test_kernel_ownership_does_not_hide_duplicates_in_other_outputs"
   ]
 }

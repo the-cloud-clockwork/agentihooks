@@ -4,7 +4,7 @@ records one request names."""
 import asyncio
 import json
 from collections.abc import Iterator
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -86,12 +86,20 @@ class Connection:
         return SimpleNamespace(data=b"leader", headers=None, seq=NEWEST)
 
 
+def frozen(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    """Give the record reads a clock of their own. Only their module sees its sleep: a bus client an earlier test left
+    reconnecting in this process would else turn without a pause and move the clock."""
+    found = Clock()
+    scoped = ModuleType("asyncio")
+    vars(scoped).update({**vars(asyncio), "sleep": found.sleep})
+    monkeypatch.setattr(records, "time", found)
+    monkeypatch.setattr(records, "asyncio", scoped)
+    return found
+
+
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
-    found = Clock()
-    monkeypatch.setattr(records, "time", found)
-    monkeypatch.setattr(asyncio, "sleep", found.sleep)
-    return found
+    return frozen(monkeypatch)
 
 
 def client(connection: Connection) -> Records:

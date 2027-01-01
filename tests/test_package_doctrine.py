@@ -1,5 +1,6 @@
 import importlib
 import re
+from importlib.metadata import distribution
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +71,27 @@ class TestPackageContent:
         body = section.partition("\n")[2].strip()
         assert body
         assert "hooks.connectors.contract" in body
+
+    @pytest.mark.parametrize("number", ("3", "13"))
+    @pytest.mark.feature("fastmcp-second-reference")
+    def test_the_second_reference_server_resolves(self, number: str) -> None:
+        text = (PACKAGE / "manifestos" / "FASTMCP-MANIFESTO.md").read_text()
+        body = importlib.import_module("hooks.doctrine.slicer").slice(text, number).partition("\n")[2]
+        brain = distribution("agentibrain")
+        home = dict(row.split(", ", 1) for row in brain.metadata.get_all("Project-URL") or [])["Repository"]
+        repository = home.rsplit("/", 1)[1]
+        assert re.search(rf"\b{re.escape(repository)}\b", body)
+        if number == "3":
+            cited = re.search(rf"References: agentihooks, {re.escape(repository)} `([^`]+)`\.", body)
+            assert cited
+            page = (PACKAGE.parents[1] / "docs" / "reference" / "connectors.md").read_text()
+            told = page[page.index(f"[{repository}]({home}/") :].partition("\n\n")[0]
+            assert f"`{cited[1]}/app/server.py` is the second server" in told
+        else:
+            group = importlib.import_module("hooks.connectors.discovery").GROUP
+            assert f"`{group}`" in body
+            (entry,) = brain.entry_points.select(group=group, name="brain")
+            assert callable(entry.load())
 
     @pytest.mark.feature("package-fastmcp-doctrine")
     def test_scope_digest_and_exact_triggers(self, sidecar: dict[str, Any]) -> None:

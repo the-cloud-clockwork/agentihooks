@@ -1,0 +1,10 @@
+{
+  "id": "fastmcp-second-reference",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t12-3",
+  "behaviour": "Sections 3 and 13 of the package FastMCP manifesto cite the kernel server as the second reference implementation next to agentihooks, and the citation resolves: its repository is the one the installed brain package declares, its folder is the one the connector reference documents, and the brain connector of section 13's entry point group loads from that package.",
+  "seam": "Package doctrine fastmcp.3 and fastmcp.13 through hooks.doctrine.slicer.slice to the agentibrain distribution",
+  "tests": [
+    "tests/test_package_doctrine.py::TestPackageContent::test_the_second_reference_server_resolves"
+  ]
+}

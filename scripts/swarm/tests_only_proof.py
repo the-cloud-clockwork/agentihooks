@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 from scripts import ci_test_plan
 from scripts.swarm import ci_only_sources, done_gate, github_reads, merge_queue, store
-from scripts.swarm.ci_only_sources import Held
+from scripts.swarm.ci_only_sources import EVENTS, Held
 from scripts.swarm.store import SwarmError
 from scripts.tick.deadline import Deadline
 
@@ -28,11 +28,11 @@ OUTCOME = re.compile(r"\b(PASSED|SKIPPED|FAILED|ERROR|XFAIL|XPASS)\s+(tests/[^\s
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 HTTP_STATUS = re.compile(r"\bHTTP(?:/[\d.]+)? (\d{3})\b")
 MATRIX = re.compile(r" \([^()]*\)(?= / |$)")
-EVENTS = ("push", "workflow_dispatch", "schedule")
 RUNS = 100
 PROOF_S = 90
 SEEN = "a session or a service may load it"
 UNSHOWN = "no changed test, script or job of the landing shows it"
+LEFT_OUT = "left out, no dev run can start it"
 CHECKED = (*ci_only_sources.CI_SCRIPTS, *done_gate.PROSE)
 JUDGE = sha256(
     b"".join(Path(source).read_bytes() for source in (__file__, done_gate.__file__)) + ci_only_sources.JUDGE.encode()
@@ -141,6 +141,11 @@ def _placed(repo: str, sha: str, files: _Files, read: Callable[[str], Any]) -> c
     return ci_only_sources.place(repo, sha, files.scripts, read, files.edits)
 
 
+def _left_out(placed: ci_only_sources.Placed) -> list[str]:
+    """The changed jobs no dev run can start."""
+    return sorted(path for path, steps in placed.items() if not steps)
+
+
 def _changed(
     task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]
 ) -> tuple[set[str], ci_only_sources.Placed] | Held:
@@ -167,6 +172,9 @@ def _changed(
         found = _placed(repo, sha, files, read)
     if isinstance(found, Held):
         return found
+    others = files.scripts | {path for path in found if ci_only_sources.is_action(path)}
+    if (idle := _left_out(found)) and not any(steps for path, steps in found.items() if path not in others):
+        return Held(" and ".join(idle), LEFT_OUT)
     if files.loose and not files.tests and not found:
         return Held(min(files.loose), UNSHOWN)
     return files.tests, found
@@ -456,7 +464,7 @@ def _shows(step: ci_only_sources.Step, jobs: list[dict[str, Any]]) -> bool:
 def _unrun(repo: str, sha: str, placed: ci_only_sources.Placed, read: Callable[[str], Any]) -> set[str]:
     """The scripts and changed jobs no green job on dev ran since the commit. A run may be red for another job. Each
     workflow gives one run in turn, so one with many runs that skip the job does not hold up the others."""
-    left = set(placed)
+    left = {path for path, steps in placed.items() if steps}
     workflows = sorted({step.workflow for steps in placed.values() for step in steps})
     runs = [itertools.islice(_finished_runs(repo, sha, workflow, read), RUNS) for workflow in workflows]
     for found in itertools.chain.from_iterable(itertools.zip_longest(*runs)):
@@ -643,20 +651,26 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | No
     repo, sha = link.groups()
     deadline = Deadline.after(PROOF_S)
     looked: list[str] = []
+    spared: list[str] = []
+    missing: set[str] = set()
     bounded = _within(deadline, read)
     try:
         landed = _landed_change(task, repo, sha, bounded)
         if isinstance(landed, Held):
             return landed
         tests, placed = landed
+        if idle := _left_out(placed):
+            spared = [f"{' and '.join(idle)} {LEFT_OUT}"]
         left = _unrun(repo, sha, placed, bounded)
         if not all(path.endswith(ci_only_sources.SCRIPTS) for path in left):
-            return _needs_run(task, sorted(left))
-        if not tests and not left:
-            return ""
-        missing, looked = _missing(repo, sha, tests | left, bounded, deadline)
+            return "; ".join((_needs_run(task, sorted(left)), *spared))
+        if tests or left:
+            missing, looked = _missing(repo, sha, tests | left, bounded, deadline)
         if not missing:
+            if spared:
+                logging.getLogger(__name__).warning("tasks/%s: %s", task["id"], *spared)
             return ""
+        looked += spared
         deadline.live()
         refusal = _needs_run(task, sorted(missing))
     except UNREADABLE:

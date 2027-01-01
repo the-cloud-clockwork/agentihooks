@@ -1,6 +1,6 @@
 """Live check that a fix whose landing changed only tests closes on its commit and a green repeat run, that one of a
-workflow closes on a green run of the job it changed, and that a landing of runtime code waits for a registered check,
-asked of the installed close with GitHub answered from memory."""
+workflow closes on a green run of the job it changed without waiting for one only the merge queue starts, and that a
+landing of runtime code waits for a registered check, asked of the installed close with GitHub answered from memory."""
 
 import base64
 import io
@@ -16,6 +16,10 @@ LANDED, SHARED, LATER = "a" * 40, "b" * 40, "c" * 40
 TEST, CI_ONLY, RUNTIME = "tests/test_probe.py", "ci/check.py", "runtime.py"
 WORKFLOW = ".github/workflows/check.yml"
 CHANGED_JOB = f"job check of {WORKFLOW}"
+QUEUED = (
+    "lost: {if: github.event_name == 'merge_group', steps: []}, "
+    "again: {needs: lost, if: \"!cancelled() && needs.lost.result == 'success'\", steps: []}"
+)
 RAN = f"[gw0] [100%] PASSED {TEST}::test_probe\n"
 SUMMED = 'SUM = "ci/check.py.sha256"\n'
 COMPUTED = "import importlib\n\n\ndef load(name):\n    return importlib.import_module(f'ci.{name}')\n"
@@ -111,7 +115,7 @@ def sources(runtime: str) -> dict[str, str]:
     """The made up repository: one script a workflow starts and one module the package starts."""
     return {
         "pyproject.toml": '[project.scripts]\nprobe = "runtime:load"\n',
-        WORKFLOW: "on: push\njobs: {check: {steps: [{run: python ci/check.py}]}}\n",
+        WORKFLOW: f"on: push\njobs: {{check: {{steps: [{{run: python ci/check.py}}]}}, {QUEUED}}}\n",
         CI_ONLY: "",
         RUNTIME: runtime,
     }
