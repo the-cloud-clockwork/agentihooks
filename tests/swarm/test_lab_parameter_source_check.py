@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from scripts.ci_lab import collection_inputs, expand_tests
+from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.units import Unit
 from scripts.feature_checks import lab_parameter_source
 from scripts.swarm import fresh_proof
@@ -43,11 +44,17 @@ def test_the_parameter_source_check_fails_once_an_unchanged_test_file_keeps_the_
     plan = expand_tests.units
     kept: dict[tuple[float, ...], Sequence[Unit]] = {}
 
-    def keeping(*asked: Any) -> Sequence[Unit]:
-        found = plan(*asked)
-        blobs, durations = asked[2], asked[3]
-        former = asked[5] if len(asked) > 5 else None
-        unchanged = former is not None and former[lab_parameter_source.MODULE] == blobs[lab_parameter_source.MODULE]
+    def keeping(
+        manifest: Mapping[str, Any],
+        tree: Mapping[str, bytes],
+        blobs: Mapping[str, str],
+        durations: Mapping[str, float],
+        toolchain: Toolchain,
+        former: Mapping[str, str] | None = None,
+    ) -> Sequence[Unit]:
+        found = plan(manifest, tree, blobs, durations, toolchain, former)
+        module = lab_parameter_source.MODULE
+        unchanged = former is not None and former[module] == blobs[module]
         return kept.setdefault(tuple(durations.values()), found) if unchanged else found
 
     with patch.object(expand_tests, "units", keeping):
