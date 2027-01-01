@@ -74,7 +74,19 @@ def confirmed_held() -> bool:
     return counted and pair.happened(made["compactions"][-1]) and not pair.happened(prepared["compactions"][-1])
 
 
-PARTS = (held, gate_held, primitives_held, confirmed_held)
+def window_held() -> bool:
+    from hooks.context import context_usage
+    from scripts import compaction_cli
+
+    session = "a11d0000-0000-4000-8000-00000000c0de"
+    os.environ[context_usage.WINDOW_VARIABLE] = "933000"
+    context_usage.record_context_usage(session, {"context_window_size": 1_000_000, "used_percentage": 40.0})
+    found = compaction_cli.row(session, {"pid": os.getpid()})
+    read = (found["tokens"], found["window"], found["compacts_at"], found["installed"], found["state"])
+    return read == (400_000, 933_000, 900_000, 600_000, compaction_cli.OLDER)
+
+
+PARTS = (held, gate_held, primitives_held, confirmed_held, window_held)
 
 
 def check() -> bool:

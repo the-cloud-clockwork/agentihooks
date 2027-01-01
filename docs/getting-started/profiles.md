@@ -24,7 +24,7 @@ A **profile** is a named configuration bundle that controls:
 - Which **agent system prompt** (`CLAUDE.md`) Claude Code loads
 - Which **settings overrides** are applied (permissions, env vars)
 - Which **MCP tool categories** are enabled (via `MCP_CATEGORIES`)
-- Which **skills, agents, commands, and rules** are symlinked
+- Which **skills, agents, commands, and rules** are installed
 - Model selection, turn limits, permission mode, and timeout settings (via `agentihooks claude`)
 
 Profiles are stored under `profiles/<name>/` in the repository or in a linked bundle.
@@ -190,7 +190,7 @@ Either way, the command atomically:
 1. Writes `~/.claude/CLAUDE.md` (marked copy for single profile, marked concatenation for chains)
 2. Updates `MCP_CATEGORIES` in the hook environment
 3. Re-merges settings overrides (sequential deep merge across all chained profiles)
-4. Re-symlinks skills, agents, commands, and rules (3-layer merge, additive across chain)
+4. Installs skills, agents, commands, and rules again (3-layer merge, additive across chain)
 5. Re-merges MCP servers (additive across chain)
 
 The switch takes effect on the next Claude Code session.

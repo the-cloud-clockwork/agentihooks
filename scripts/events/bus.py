@@ -11,6 +11,7 @@ from .envelope import Envelope
 
 SERVE_WAITED_MS: ContextVar[int] = ContextVar("serve_waited_ms", default=0)
 CALLS_UNTIL: ContextVar[float] = ContextVar("calls_until", default=float("inf"))
+AGAIN_UNTIL: ContextVar[float] = ContextVar("again_until", default=float("inf"))
 NO_RESPONDERS = "no responders for"
 
 
@@ -23,6 +24,16 @@ def calls_within(seconds: float) -> Generator[None, None, None]:
         yield
     finally:
         CALLS_UNTIL.reset(token)
+
+
+@contextmanager
+def again_within(seconds: float) -> Generator[None, None, None]:
+    """Has no bus call this thread makes inside asked again once seconds are over; the call itself keeps its limit."""
+    token = AGAIN_UNTIL.set(min(AGAIN_UNTIL.get(), time.monotonic() + seconds))
+    try:
+        yield
+    finally:
+        AGAIN_UNTIL.reset(token)
 
 
 class StateConflict(Exception):

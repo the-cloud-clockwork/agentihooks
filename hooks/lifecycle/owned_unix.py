@@ -7,6 +7,7 @@ from pathlib import Path
 
 ENDED_STATES = frozenset("ZX")
 KERNEL_THREAD = 0x00200000
+LISTENING = 0x00010000
 LISTINGS = 8
 
 
@@ -100,8 +101,17 @@ def cannot_hold(process: Path, server: Path, links: set[str]) -> bool:
         return not process.exists()
 
 
-def held_elsewhere(server: Path, links: set[str]) -> bool | None:
-    seen = {server.name}
+def unix_clients(sockets: set[str], server: Path) -> bool | None:
+    rows = [line.split(maxsplit=7) for line in (server / "net/unix").read_text().splitlines()[1:]]
+    listening = {row[6] for row in rows if row[6] in sockets and int(row[3], 16) & LISTENING}
+    names = {row[7] for row in rows if row[6] in listening and len(row) > 7}
+    if any(len(row) > 7 and row[7] in names and row[6] not in listening for row in rows):
+        return True
+    return False if listening == sockets else None
+
+
+def held_elsewhere(server: Path, links: set[str], inside: frozenset[str] = frozenset()) -> bool | None:
+    seen = {server.name, *inside}
     for _ in range(LISTINGS):
         added = [entry for entry in server.parent.iterdir() if entry.name.isdecimal() and entry.name not in seen]
         if not added:

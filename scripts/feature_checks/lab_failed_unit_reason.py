@@ -33,6 +33,7 @@ def _reported(executors: Any, folder: Path, code: int | None) -> tuple[str, str 
             Path(argv[-1]).write_text(json.dumps({"stats": []}))
         return Outcome(code, log, {"PROBE": VALUE})
 
+    (folder / "built" / "bin").mkdir(parents=True, exist_ok=True)
     trees: Any = Mock()
     trees.lease.return_value = trees.own.return_value = (folder, False)
     trampolines: Any = Mock()
@@ -43,7 +44,7 @@ def _reported(executors: Any, folder: Path, code: int | None) -> tuple[str, str 
     with (
         patch.object(executors, "Sandbox", return_value=Mock(run=run)),
         patch.object(executors, "lockfile_digest", return_value="probe"),
-        patch.object(executors.venvs, "venv_for", return_value=(folder / "venv", False)),
+        patch.object(executors.venvs, "venv_for", return_value=(folder / "built", False)),
     ):
         finished = executors.mutation(pod, settings, lease, folder)
     return finished.outcome, json.loads(finished.report.read_text()).get("reason")

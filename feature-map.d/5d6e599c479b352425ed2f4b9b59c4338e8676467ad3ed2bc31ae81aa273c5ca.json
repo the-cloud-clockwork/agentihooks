@@ -1,0 +1,18 @@
+{
+  "id": "landing-of-own-repository",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landing-match-keeps-repository",
+  "behaviour": "A commit on dev counts as the landing of a task when its message names the task, in any repository, or when it carries the number of the task's issue in the repository of that issue, of the task's recorded branch or of a checkout its branches are recorded for; the same number in another repository counts for nothing, in the search of a block or a park and in the close. The search takes no commit older than the task, whose row keeps the time it was added; an older row without that time is judged by its repository alone.",
+  "seam": "scripts.swarm.stack.landing_link and done_gate.off_dev through done_gate.names_task, the ledger task_add operation, and the fresh session check landing-keeps-repository",
+  "tests": [
+    "tests/swarm/test_landing_repository.py::test_a_number_two_repositories_share_finds_only_the_landing_of_the_own_one",
+    "tests/swarm/test_landing_repository.py::test_a_commit_older_than_the_task_is_no_landing_of_it",
+    "tests/swarm/test_landing_repository.py::test_a_row_without_a_time_takes_the_landing_of_its_repository",
+    "tests/swarm/test_landing_repository.py::test_a_commit_that_names_the_task_counts_in_every_repository",
+    "tests/swarm/test_landing_repository.py::test_a_number_counts_in_every_repository_of_the_branches",
+    "tests/swarm/test_landing_repository.py::test_a_close_takes_a_number_only_from_a_commit_of_the_own_repository",
+    "tests/swarm/test_landing_repository.py::test_a_new_task_keeps_the_time_it_was_added",
+    "tests/swarm/test_landing_repository.py::test_the_registered_check_fails_once_a_number_alone_or_an_old_commit_counts",
+    "tests/swarm/test_landing_repository.py::test_a_recorded_checkout_counts_only_under_the_owner_of_the_task"
+  ]
+}

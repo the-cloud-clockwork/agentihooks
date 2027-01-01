@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from types import ModuleType
 
 from hooks.context import conditions, profile_chain
+from scripts.profiles import skills_cache
 from scripts.targets._common import _install_module
 
 _SLOTS = {
@@ -187,6 +188,7 @@ def _sweep_generated(root: Path, label: str = "user bundle") -> None:
             swept.append(path)
             _i._cprint(f"  [RM] Removed {label} link: {path}")
     _i._state_forget_links(swept)
+    skills_cache.release_source(root)
 
 
 def unlink(user: bool = False, shared: bool = False) -> None:

@@ -1,3 +1,4 @@
+from functools import partial
 from typing import Any
 from unittest.mock import patch
 
@@ -23,7 +24,7 @@ def test_the_registered_check_passes_and_asks_github_nothing() -> None:
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_the_check_fails_when_a_commit_of_another_task_on_the_same_issue_counts() -> None:
-    with patch.object(tests_only_proof, "_owns", done_gate.names_task):
+    with patch.object(tests_only_proof, "_owns", partial(done_gate.names_task, repository="https://github.com/o/r")):
         assert fresh_proof.CHECKS[NAME]() is False
 
 

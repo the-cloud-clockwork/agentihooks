@@ -1,6 +1,8 @@
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, cast
 
@@ -17,6 +19,13 @@ FRESH_MS = 120_000
 HOLD = "swarm_priority.hold"
 REFUSAL = "place-keeper-refusal"
 REFUSAL_MS = 3_600_000
+SHOWN = ContextVar[dict[str, Any] | None]("placement-answer", default=None)
+
+
+class PlacementAnswer(list[dict[str, Any]]):
+    def __init__(self, ranked: list[dict[str, Any]], unplaceable: list[dict[str, str]]) -> None:
+        super().__init__(ranked)
+        self.unplaceable = unplaceable
 
 
 def handoffs(
@@ -57,28 +66,74 @@ def handoffs(
         if lane_places.read(store, view.slug, row["lane"], agents, now_ms, row["id"]).refusal(row["id"]):
             continue
         result.append({"task": row["id"], "lane": row["lane"], "at": at})
-    result = _with_a_hive(store, view, result, now_ms)
-    return sorted(result, key=lambda row: (not row.get("focused"), row["at"], row["task"]))
+    ranked = sorted(result, key=lambda row: (not row.get("focused"), row["at"], row["task"]))
+    ordered = [row for row in candidates if orders.marked(row) is not None]
+    return _with_a_hive(store, view, ranked, now_ms, ordered)
 
 
 def _with_a_hive(
-    store: Any, view: readiness.Snapshot, ranked: list[dict[str, Any]], now_ms: int
-) -> list[dict[str, Any]]:
-    """The ranked tasks at least one live hive may take; all of them while no live hive is on record."""
+    store: Any, view: readiness.Snapshot, ranked: list[dict[str, Any]], now_ms: int, ordered: list[dict[str, Any]]
+) -> PlacementAnswer:
     from scripts.hive import registry
 
-    hives = [hive for hive in registry.hives(store.redis) if registry.live(hive, now_ms)] if ranked else []
+    hives = [hive for hive in registry.hives(store.redis) if registry.live(hive, now_ms)] if ranked or ordered else []
     if not hives:
-        return ranked
-    return [
-        row
-        for row in ranked
-        if any(not readiness.unplaceable(view.rows[row["task"]], hive["id"], hive, hive["excluded"]) for hive in hives)
-    ]
+        return PlacementAnswer(ranked, [])
+    tasks = {row["task"]: view.rows[row["task"]] for row in ranked}
+    tasks.update({task["id"]: task for task in ordered})
+    reasons = {
+        task_id: [readiness.unplaceable(task, hive["id"], hive, hive["excluded"]) for hive in hives]
+        for task_id, task in tasks.items()
+    }
+    kept = [row for row in ranked if not all(reasons[row["task"]])]
+    rejected: list[dict[str, str]] = []
+    for task in ordered:
+        if all(reasons[task["id"]]):
+            why = "; ".join(f"{hive['id']}: {reason}" for hive, reason in zip(hives, reasons[task["id"]], strict=True))
+            rejected.append(
+                {
+                    "task": task["id"],
+                    "title": task.get("title") or task["id"],
+                    "reason": f"No live machine may take this ordered task: {why}",
+                }
+            )
+    return PlacementAnswer(kept, rejected)
 
 
 def publish(store: Any, slug: str, waiting: list[dict[str, Any]], now_ms: int) -> None:
-    store.redis.set(store.key(slug, READY), json.dumps({"at": now_ms, "tasks": waiting}), px=FRESH_MS)
+    rejected = waiting.unplaceable if isinstance(waiting, PlacementAnswer) else []
+    store.redis.set(
+        store.key(slug, READY), json.dumps({"at": now_ms, "tasks": waiting, "unplaceable": rejected}), px=FRESH_MS
+    )
+
+
+def placement_status(store: Any, slug: str, now_ms: int) -> dict[str, Any]:
+    raw = store.redis.get(store.key(slug, READY))
+    if not raw:
+        return {"state": "absent", "tasks": []}
+    try:
+        answer = json.loads(raw)
+        if now_ms - answer["at"] > FRESH_MS:
+            return {"state": "old", "tasks": []}
+        rows = answer["unplaceable"]
+        if not isinstance(rows, list) or not all(
+            isinstance(row, dict)
+            and all(isinstance(cast(dict[str, Any], row).get(key), str) for key in ("task", "title", "reason"))
+            for row in cast(list[Any], rows)
+        ):
+            return {"state": "unreadable", "tasks": []}
+    except (ValueError, KeyError, TypeError):
+        return {"state": "unreadable", "tasks": []}
+    return {"state": "fresh", "tasks": rows}
+
+
+@contextmanager
+def showing(placed: dict[str, Any]) -> Generator[None]:
+    token = SHOWN.set(placed)
+    try:
+        yield
+    finally:
+        SHOWN.reset(token)
 
 
 def refresh(store: Any, view: readiness.Snapshot, now_ms: int) -> None:

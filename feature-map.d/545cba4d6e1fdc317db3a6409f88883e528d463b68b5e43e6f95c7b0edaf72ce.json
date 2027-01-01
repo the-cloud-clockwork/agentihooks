@@ -1,0 +1,31 @@
+{
+  "id": "skill-sync-cache",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t7-4",
+  "behaviour": "Every skill an install or a render puts in place is a real copy, inline chains included: no skill is a link, and a deferred skill keeps its folder without SKILL.md and without links. The cache lists a skill folder in the shape of the library's manifest, refreshes a copy on a hash mismatch, never touches a folder or link nobody recorded and records each copy under managed_skills in state.json. An install takes back the skill links earlier versions left in its folder, the shared one included, and drops the record of a link that is gone. The dependency check reports a damaged copy. Uninstall, a forced reinstall and the unlink of a bundle or a profile take the copies back.",
+  "seam": "scripts.profiles.skills_cache.manifest, sync and verify, scripts.profiles.render.render_claude and render_codex, scripts.install.install_global",
+  "tests": [
+    "tests/profiles/test_skill_folders.py::test_no_link_is_left_for_the_files_of_a_skill_in_a_rendered_home",
+    "tests/profiles/test_skill_folders.py::test_a_damaged_skill_copy_renders_an_inline_home_anew",
+    "tests/profiles/test_skill_folders.py::test_what_codex_or_the_operator_adds_to_a_rendered_skills_folder_is_no_damage",
+    "tests/profiles/test_skill_folders.py::test_new_text_in_a_codex_skill_of_the_bundle_renders_the_codex_home_anew",
+    "tests/profiles/test_native_install.py::test_an_install_takes_back_the_links_of_earlier_versions_and_their_dead_records",
+    "tests/test_skills_cache.py::test_the_manifest_has_the_shape_and_the_hashes_of_the_library",
+    "tests/test_skills_cache.py::test_the_digest_of_a_folder_is_the_one_earlier_installs_recorded",
+    "tests/test_skills_cache.py::test_a_sync_copies_real_folders_and_records_each",
+    "tests/test_skills_cache.py::test_a_stale_copy_is_refreshed_and_a_hand_edited_one_set_aside",
+    "tests/test_skills_cache.py::test_an_operator_folder_and_an_operator_link_stay",
+    "tests/test_skills_cache.py::test_the_highest_layer_that_ships_a_skill_wins_and_a_dropped_skill_leaves",
+    "tests/test_skills_cache.py::test_a_skill_of_a_read_only_bundle_is_copied_replaced_and_taken_back",
+    "tests/test_skills_cache.py::test_a_shared_folder_stays_until_its_last_owner_leaves",
+    "tests/test_skills_cache.py::test_a_recorded_link_becomes_a_copy_and_a_broken_one_leaves",
+    "tests/test_skills_cache.py::test_a_sync_leaves_no_older_link_in_the_shared_folder_and_no_record_of_a_link_that_is_gone",
+    "tests/test_skills_cache.py::test_a_folder_an_earlier_install_recorded_among_the_links_is_still_ours",
+    "tests/test_skills_cache.py::test_verify_names_a_damaged_copy_and_the_dependency_check_reports_it",
+    "tests/test_skills_cache.py::test_an_operator_link_that_points_nowhere_is_no_finding",
+    "tests/test_skills_cache.py::test_an_inline_install_copies_a_moved_skill_and_keeps_personal_files",
+    "tests/test_skills_cache.py::test_a_forced_reinstall_takes_the_claude_copies_and_keeps_the_record_of_the_rest",
+    "tests/test_skills_cache.py::test_the_copies_of_one_source_leave_when_it_is_unlinked",
+    "tests/test_skills_cache.py::test_nothing_links_a_skill_any_more"
+  ]
+}

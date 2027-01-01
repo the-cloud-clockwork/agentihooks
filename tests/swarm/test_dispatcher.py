@@ -891,6 +891,23 @@ def test_only_a_merged_predecessors_successor_on_the_critical_chain_is_guarded()
     assert dispatcher.guarded(doc(tasks, phases=[]), "") == {"b"}
 
 
+@pytest.mark.feature("landed-piece-order-and-stall")
+@pytest.mark.parametrize(
+    ("awaiting", "kind", "guarded"),
+    [("fresh", "code", {"b"}), ("fix", "code", set[str]()), ("fresh", "ops", set[str]())],
+)
+def test_a_landed_predecessors_successor_on_the_critical_chain_is_guarded(
+    awaiting: str, kind: str, guarded: set[str]
+) -> None:
+    landed = {"awaiting": awaiting, "pr_url": f"https://github.com/o/r/commit/{'c' * 40}"}
+    tasks = [
+        task("a", phase="", state="open", **landed),
+        task("b", phase="", kind=kind, depends_on=["a"]),
+        task("c", phase="", depends_on=["b"]),
+    ]
+    assert dispatcher.guarded(doc(tasks, phases=[]), "") == guarded
+
+
 def held_fix_chain(freezes=()):
     from scripts.doctor import loop
 

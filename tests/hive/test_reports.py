@@ -1048,8 +1048,12 @@ def test_hive_report_distinguishes_an_empty_pane_listing_from_an_outage(remote, 
 @pytest.mark.parametrize(
     ("remote", "stamp", "retired"),
     [
-        ({"launched_at": 200}, 100, False),
-        ({"started_at": 200}, 100, False),
+        ({"launched_at": 200}, 199, False),
+        ({"launched_at": 200}, 200, True),
+        ({"launched_at": 200}, 201, True),
+        ({"started_at": 200}, 199, False),
+        ({"started_at": 200}, 200, True),
+        ({"started_at": 200}, 201, True),
         ({"launched_at": 1}, None, False),
         ({"started_at": 1}, None, False),
         ({"launched_at": 200}, 300, True),
@@ -1057,7 +1061,10 @@ def test_hive_report_distinguishes_an_empty_pane_listing_from_an_outage(remote, 
     ],
     indirect=["remote"],
 )
-def test_a_hive_snapshot_from_before_launch_cannot_retire_the_new_worker(remote, stamp, retired):
+@pytest.mark.feature("hive-report-launch-boundaries")
+def test_a_hive_snapshot_from_before_launch_cannot_retire_the_new_worker(
+    remote: SimpleNamespace, stamp: int | None, retired: bool
+) -> None:
     from scripts.tick.steps import agents as agent_steps
 
     agent = remote.agent
@@ -1952,6 +1959,7 @@ LAUNCHED = 5_000
     ],
 )
 @pytest.mark.parametrize("remote", [{"launched_at": LAUNCHED}], indirect=True)
+@pytest.mark.feature("hive-report-launch-boundaries")
 def test_a_paneless_hive_worker_whose_process_or_pod_is_gone_is_retired_and_its_seat_freed(
     remote: SimpleNamespace,
     listed: bool | None,

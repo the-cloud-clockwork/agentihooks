@@ -287,6 +287,7 @@ def test_workspace_scopes_mutmut_and_preserves_the_pytest_config(tmp_path: Path)
     ):
         (root / name).mkdir(parents=True)
         (root / name / "asset.txt").write_text(name)
+    (root / "deploy/helm/agentihooks-swarm/values.yaml").write_text("chart values")
     (root / "Swarm-v2.md").write_text("# plan\n")
     (root / "deploy" / "fixture.yaml").write_text("fixture")
     (root / "tests" / "test_sample.py").write_text('FIXTURE = "deploy/fixture.yaml"\n')
@@ -315,6 +316,7 @@ def test_workspace_scopes_mutmut_and_preserves_the_pytest_config(tmp_path: Path)
         ".agentihooks/conditions/",
         "deploy/helm/agentihooks-swarm/ci/",
         "deploy/helm/agentihooks-swarm/templates/",
+        "deploy/helm/agentihooks-swarm/values.yaml",
         "deploy/worker/",
         ".test_durations",
         "Swarm-v2.md",
@@ -354,6 +356,7 @@ def test_workspace_scopes_mutmut_and_preserves_the_pytest_config(tmp_path: Path)
         "deploy/worker",
     ):
         assert (work / name / "asset.txt").read_text() == name
+    assert (work / "deploy/helm/agentihooks-swarm/values.yaml").read_text() == "chart values"
     assert (work / "Swarm-v2.md").read_text() == "# plan\n"
     assert not (work / "hooks/__pycache__").exists()
     assert not (work / "hooks/old.pyc").exists()
@@ -376,7 +379,61 @@ def test_workspace_holds_every_repository_file_a_fresh_session_check_names() -> 
     files = {name.removeprefix("./") for name in named if (root / name).is_file()}
     copied = tuple(f"{folder}/" for folder in ("hooks", "scripts", "tests", *runner.COPIED))
     assert "deploy/worker/kind-proof.sh" in files
-    assert {name for name in files if not name.startswith(copied)} == set()
+    assert {name for name in files if name not in runner.COPIED and not name.startswith(copied)} == set()
+
+
+@pytest.mark.feature("mutation-workspace-holds-fresh-check-files")
+def test_workspace_runs_the_herdr_pod_check_in_both_copy_stages(tmp_path: Path) -> None:
+    import shutil
+    import subprocess
+    import sys
+    import tempfile
+    import tomllib
+
+    checkout = Path(__file__).resolve().parents[1]
+    with tempfile.TemporaryDirectory(dir=tmp_path, prefix="mutation-workspace-") as directory:
+        root, work = Path(directory) / "root", Path(directory) / "work"
+        root.mkdir()
+        work.mkdir()
+        chart = Path("deploy/helm/agentihooks-swarm")
+        for name in ("hooks", "scripts", chart / "ci", chart / "templates"):
+            shutil.copytree(checkout / name, root / name, ignore=shutil.ignore_patterns("__pycache__"))
+        for name in ("pyproject.toml", chart / "values.yaml"):
+            shutil.copy2(checkout / name, root / name)
+        assert work.stat().st_dev == root.stat().st_dev
+        runner.prepare_workspace(root, work, [], [])
+        config = tomllib.loads((work / "pyproject.toml").read_text())["tool"]["mutmut"]
+        assert "deploy/helm/agentihooks-swarm/values.yaml" in config["also_copy"]
+        command = [
+            sys.executable,
+            "-c",
+            "from pathlib import Path; from scripts.feature_checks import hive_herdr_pod; "
+            "assert Path(hive_herdr_pod.__file__).is_relative_to(Path.cwd()); "
+            "assert hive_herdr_pod.check()",
+        ]
+        for baseline in (work, work / "mutants"):
+            if baseline != work:
+                baseline.mkdir()
+                for name in (*config["source_paths"], *config["also_copy"]):
+                    source, target = work / name, baseline / name
+                    if source.is_dir():
+                        shutil.copytree(source, target, dirs_exist_ok=True, copy_function=runner.link_or_copy)
+                    elif source.is_file():
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(source, target)
+            assert (baseline / "scripts/feature_checks/hive_herdr_pod.py").samefile(
+                root / "scripts/feature_checks/hive_herdr_pod.py"
+            )
+            result = subprocess.run(
+                command,
+                cwd=baseline,
+                capture_output=True,
+                text=True,
+                env={**os.environ, "PYTHONPATH": str(baseline), "PYTHONDONTWRITEBYTECODE": "1"},
+            )
+            assert result.returncode == 0, result.stdout + result.stderr
+            chart = baseline / "deploy/helm/agentihooks-swarm"
+            assert {path.name for path in chart.iterdir()} == {"ci", "templates", "values.yaml"}
 
 
 @pytest.mark.parametrize(

@@ -216,6 +216,21 @@ def test_the_snapshot_before_a_compaction_holds_the_primitives_of_the_session(
 
 
 @pytest.mark.feature("compaction-handoff")
+def test_the_snapshot_names_the_window_the_harness_runs_with_beside_the_installed_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(context_usage.WINDOW_VARIABLE, "933000")
+    compaction_handoff.start(event(tmp_path, source="startup"))
+    compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+    numbers = json.loads(files(tmp_path)[0].read_text())["numbers"]
+    assert (numbers["compact_at"], numbers["harness_window"]) == (600_000, 933_000)
+    monkeypatch.delenv(context_usage.WINDOW_VARIABLE)
+    compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
+    numbers = json.loads(files(tmp_path)[0].read_text())["numbers"]
+    assert (numbers["compact_at"], numbers["harness_window"]) == (600_000, None)
+
+
+@pytest.mark.feature("compaction-handoff")
 def test_the_summary_of_claude_is_pointed_at_the_pair_and_codex_is_told_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -2,17 +2,20 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from typing import Any
 
 from hooks.classifier.api import KEY_VAR
 
-DEFAULT_MODELS = ("liquid-d1", "jev-1.13", "pplx-decider-v1-27b")
+DEFAULT_MODELS = ("liquid-d1", "jev-1.13")
 MODEL_CONTEXT_TOKENS = {
-    "pplx-decider-v1-27b": 262_144,
     "liquid-d1": 32_768,
     "jev-1.13": 32_768,
 }
 TOKENS_PER_SECOND = 7_000
 MAX_TIMEOUT_S = 30.0
+START_LIMIT_S = 2.0
+START_LATE_TTL_S = 10.0
+GATEWAY_ALONE: dict[str, Any] = {"fallbacks": (), "limit_s": START_LIMIT_S}
 
 
 @dataclass(frozen=True)

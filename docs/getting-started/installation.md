@@ -75,7 +75,7 @@ This single command:
 2. Merges settings: base -> profile `.claude/settings.overrides.json` -> OTEL
 3. Substitutes `/app` placeholders with the real repo path and `__PYTHON__` with the resolved venv Python
 4. Writes `~/.claude/settings.json` with hook wiring and tool permissions
-5. Symlinks skills, agents, commands, and rules via 3-layer merge (agentihooks built-in -> bundle global -> profile-specific)
+5. Copies skills and rules and symlinks agents and commands via 3-layer merge (agentihooks built-in -> bundle global -> profile-specific)
 6. Symlinks `~/.claude/CLAUDE.md` to the chosen profile's `CLAUDE.md` (at profile root)
 7. Installs MCPs (agentihooks + bundle `.claude/.mcp.json` + profile `.claude/.mcp.json`)
 8. Reconciles the managed-MCP ledger in `~/.claude.json` — removes servers agentihooks installed on a prior run but that are no longer defined in any profile/bundle source (servers you added by hand are preserved; run `agentihooks prune` to sweep genuine cruft)
@@ -224,7 +224,7 @@ Two paths run `ensure` without you typing it:
 
 | Path | When | Limit |
 |------|------|-------|
-| `agentihooks init` (`cmd_init_unified`) | Once, after it installs settings | Runs to completion, printing each install result |
+| `agentihooks init` (`cmd_init_unified`) | After it installs the settings of each harness. A later harness reuses the result when every dependency was satisfied, nothing was installed and the inputs are unchanged | Runs to completion, printing each install result |
 | SessionStart hook | At every session start on every target, Claude and Codex included | One second, then the check's process group is killed |
 
 The `agenti` launcher (`cmd_claude`) no longer runs `ensure` — a launch never

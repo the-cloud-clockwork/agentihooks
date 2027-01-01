@@ -46,6 +46,7 @@ from scripts.targets._common import (
     build_persona,
     claude_local_entries,
     clear_managed_mcp,
+    copy_skills,
     drop_if_credentialed,
     has_env_reference,
     load_manifest,
@@ -653,8 +654,8 @@ class CodexAdapter:
     def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
         """
         ~/.agents/skills is shared with the copilot target, which writes translated commands there as real directories.
-        Clear any whose name a real skill now claims — the symlinker refuses to replace a non-symlink, so otherwise this
-        skill silently never installs.
+        Clear any whose name a real skill now claims — the skill cache never replaces a folder it did not record, so
+        otherwise this skill silently never installs.
 
         Codex has no auto-loaded rules dir — compile into AGENTS.md.
 
@@ -664,11 +665,9 @@ class CodexAdapter:
         _i = _install_module()
         local = claude_local_entries(subdir, layers, filter_fn)
         if subdir == "skills":
-            dst = codex_skills_home()
             reap_translated_commands(skill_names_in(layers, filter_fn), reason="a real skill now owns the name")
-            for label, src in layers:
-                _i._symlink_dir_contents(src, dst, label=f"codex {label}", filter_fn=filter_fn)
-            self._link_local_skills(local)
+            copy_skills(layers, filter_fn, codex_skills_home(), self.name)
+            self.install_local_skills(layers, filter_fn)
         elif subdir == "commands":
             self._reap_prompts()
             self._write_local_commands(local)
@@ -691,17 +690,13 @@ class CodexAdapter:
         elif subdir == "agents":
             self._write_agents(layers, filter_fn, local)
 
-    @staticmethod
-    def _link_local_skills(local: list[Path]) -> None:
-        names = {p.name for p in local}
+    def install_local_skills(self, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
+        """Copy the skills the operator placed in ~/.claude by hand, under an owner of their own."""
+        from scripts.profiles import skills_cache
 
-        def is_local(path: Path) -> bool:
-            return path.name in names
-
-        _i = _install_module()
-        link: Callable[..., None] = getattr(_i, "_symlink_dir_contents")
-        skills = Path(getattr(_i, "CLAUDE_HOME")) / "skills"
-        link(skills, codex_skills_home(), label="codex local skill", filter_fn=is_local)
+        names = [path.name for path in claude_local_entries("skills", layers, filter_fn)]
+        placed = Path(getattr(_install_module(), "CLAUDE_HOME")) / "skills"
+        skills_cache.sync(names, [placed], codex_skills_home(), f"{self.name}:local")
 
     def _reap_prompts(self) -> None:
         """Remove the prompts an earlier install translated; Codex 0.160 no longer reads ~/.codex/prompts."""

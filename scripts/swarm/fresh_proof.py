@@ -1168,7 +1168,8 @@ def registered_by(task: dict[str, Any]) -> list[str]:
     def ask() -> list[str]:
         return done_gate.registered_checks(task, repo, ref, _read)
 
-    asked = (repo, ref, task["id"], task.get("issue_url") or "", TASK.pattern)
+    numbered = done_gate.numbered_in(task, f"https://github.com/{repo}")
+    asked = (repo, ref, task["id"], task.get("issue_url") or "", numbered, TASK.pattern)
     try:
         return tests_only_proof.remembered("registered", asked, ask) if commit else ask()
     except (KeyError, TypeError) as exc:

@@ -391,7 +391,8 @@ def test_a_job_naming_a_home_lab_label_directly_is_red(label: str) -> None:
 @pytest.mark.feature("protected-execution-job-carrier")
 def test_the_executor_reaches_only_the_three_class_pools() -> None:
     assert set(ci_runner_trust.CLASS_POOLS.values()) == LABELS
-    assert sorted(authority.ADMITTED_POOLS) == sorted(LABELS)
+    assert authority.INSTALLED_POOLS == tuple(sorted(LABELS))
+    assert set(authority.ADMITTED_POOLS) == LABELS - {"anton-oss-batch"}
 
 
 @pytest.mark.feature("protected-execution-job-carrier")

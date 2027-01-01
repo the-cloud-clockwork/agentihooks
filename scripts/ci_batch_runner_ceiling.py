@@ -1,4 +1,4 @@
-"""Hold the measured mutation shard planner's batch runner ceiling within maxRunners of the antoncore batch chart.
+"""Hold the measured mutation shard planner's runner ceiling within maxRunners of the antoncore standard chart.
 
 The planner reads its ceiling from this head by parsing, never importing, so the protected grader's copy can grade it.
 """
@@ -11,7 +11,7 @@ import yaml
 
 PLANNER = "scripts/ci_mutation/plan.py"
 PLANNER_NAME = "BATCH_RUNNERS"
-BATCH_VALUES = "k8s/charts/arc-runners-oss/values-oss-batch.yaml"
+BATCH_VALUES = "k8s/charts/arc-runners-oss/values-oss.yaml"
 
 
 def planner_ceiling(root: Path) -> int | None:
@@ -28,7 +28,7 @@ def planner_ceiling(root: Path) -> int | None:
 
 
 def chart_ceiling(root: Path) -> int:
-    """Return maxRunners of the antoncore batch runner scale set."""
+    """Return maxRunners of the antoncore standard runner scale set."""
     return yaml.safe_load((root / BATCH_VALUES).read_text())["gha-runner-scale-set"]["maxRunners"]
 
 

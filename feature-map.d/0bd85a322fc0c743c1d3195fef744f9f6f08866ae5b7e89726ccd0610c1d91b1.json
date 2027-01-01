@@ -66,6 +66,7 @@
     "tests/swarm/test_fresh_receipt_kept.py::test_the_registered_check_fails_once_a_late_no_replaces_the_pass_or_no_answer_is_written",
     "tests/swarm/test_fresh_proof.py::test_tick_step_imports_stay_isolated_when_mutation_instrumentation_is_hidden",
     "tests/swarm/test_fresh_proof.py::test_a_real_mutation_package_import_is_still_hidden",
-    "tests/swarm/test_fresh_proof.py::test_only_the_copy_a_mutation_run_tests_keeps_the_package_its_changed_files_load"
+    "tests/swarm/test_fresh_proof.py::test_only_the_copy_a_mutation_run_tests_keeps_the_package_its_changed_files_load",
+    "tests/swarm/test_fresh_proof.py::test_a_tree_mutated_in_place_is_read_from_its_commit"
   ]
 }

@@ -42,7 +42,7 @@ __all__ = [
 
 
 def report(result: Result, missed: dict[str, list[int]], covered: dict[str, int], base_covered: dict[str, int]) -> str:
-    out = [f"Graded against the measured base {result.base}."]
+    out = [f"Graded against the measured base {result.base}; a lost line carries its line number on that base."]
     for path, lines in sorted(result.lost.items()):
         out += [f"{path}:{line} ran on base {result.base} and no head test runs it" for line in lines]
     for path, lines in sorted(result.unstable.items()):

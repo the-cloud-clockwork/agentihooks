@@ -17,8 +17,8 @@ from typing import Any, cast
 
 from hooks import config
 from hooks.context import profile_chain
+from hooks.doctrine import loader, slicer
 from hooks.doctrine import schema as doctrine_schema
-from hooks.doctrine import slicer
 from scripts.profiles import sidecar, sources
 from scripts.profiles.sidecar import DoctrineError
 
@@ -325,6 +325,14 @@ def _check_skill(skill: Path) -> None:
     visit(root)
 
 
+def _own_section(key: str, section: doctrine_schema.Section, path: Path) -> Doc:
+    try:
+        text = slicer.slice(path.read_text(), key.removeprefix(f"{section.document}."))
+    except KeyError as exc:
+        raise DoctrineError(f"{key} names no heading of {path.name}") from exc
+    return Doc(key, section.document, section.title or key, text, roles=section.roles or ())
+
+
 def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, list[str]]]:
     """Every doc a chain carries, split into ids, and the manifestos each citation alias names."""
     docs: list[Doc] = []
@@ -337,6 +345,8 @@ def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, list[str]]]:
             docs += _documents(f"profile/{_slug(profile)}", "/", _headed((path / "CLAUDE.md").read_bytes().decode()))
     for name, (_, text) in layers.rules.items():
         docs.append(Doc(f"rule/{Path(name).stem}", f"rule/{Path(name).stem}", describe(text), text))
+    own = {key: item for root in layers.roots for key, item in loader.own_sections(root).items()}
+    docs += [_own_section(key, *item) for key, item in own.items()]
     aliases: dict[str, list[str]] = {}
     for path in layers.manifestos:
         source = path.read_bytes().decode()

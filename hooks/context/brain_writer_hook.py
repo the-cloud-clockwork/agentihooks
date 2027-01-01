@@ -415,14 +415,12 @@ def write_markers(session_id: str, transcript_path: str, last_message: str = "")
     Markers buffered by earlier runs are retried before new ones. HTTP is the only
     transport; any marker that fails to POST stays in the outbox for the next drain.
     """
-    from hooks.config import (
-        BRAIN_WRITER_ENABLED,
-        BRAIN_WRITER_MAX_MARKERS,
-        BRAIN_WRITER_OUTBOX,
-    )
+    from hooks.connectors.host import connector_settings
 
-    if not BRAIN_WRITER_ENABLED:
+    told = connector_settings()
+    if not told["BRAIN_WRITER_ENABLED"]:
         return {"markers": 0, "reason": "disabled"}
+    outbox, max_markers = told["BRAIN_WRITER_OUTBOX"], told["BRAIN_WRITER_MAX_MARKERS"]
 
     from hooks.telemetry import span_ctx
 
@@ -434,17 +432,17 @@ def write_markers(session_id: str, transcript_path: str, last_message: str = "")
             "source": "transcript" if transcript_path else "last_message",
         },
     ) as span:
-        drained = _drain_outbox(BRAIN_WRITER_OUTBOX)
+        drained = _drain_outbox(outbox)
 
         if transcript_path:
             from hooks.context.project_sessions import observe_transcript
 
             observe_transcript(session_id, transcript_path)
-        markers = _parse_transcript_for_markers(transcript_path, BRAIN_WRITER_MAX_MARKERS)
+        markers = _parse_transcript_for_markers(transcript_path, max_markers)
 
         if not markers and last_message:
             now = datetime.now(timezone.utc).isoformat()
-            markers = [{**m, "at": now} for m in _find_markers(last_message)[:BRAIN_WRITER_MAX_MARKERS]]
+            markers = [{**m, "at": now} for m in _find_markers(last_message)[:max_markers]]
         if not markers:
             span.set_attrs({"markers_found": 0, "outbox_drained": drained})
             return {"markers": 0, "drained": drained}
@@ -456,7 +454,7 @@ def write_markers(session_id: str, transcript_path: str, last_message: str = "")
         span.set_attrs({"unattributed_session_events_total": unattributed_session_events_total(scopes)})
 
         http_count, pending = _publish_to_http(markers, session_id)
-        outbox_count = _write_to_outbox(pending, session_id, BRAIN_WRITER_OUTBOX) if pending else 0
+        outbox_count = _write_to_outbox(pending, session_id, outbox) if pending else 0
 
         span.set_attrs(
             {

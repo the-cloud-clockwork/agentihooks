@@ -1,0 +1,17 @@
+{
+  "id": "refused-model-leaves-gateway-up",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-start-not-slowed-by-dead-model",
+  "behaviour": "The decision classifier asks only models the gateway serves by default, and an input too long for all of them goes to the fallback at once. A model that answers 401 or 403 moves the question on to the next model and leaves the gateway up for later questions; the gateway is marked down only when every configured model was asked and failed, as with a key refused for all of them.",
+  "seam": "hooks.classifier.core._ask_api through hooks.classifier.decide, and hooks.classifier.settings.DEFAULT_MODELS",
+  "tests": [
+    "tests/classifier/test_core.py::test_a_refused_model_moves_on_to_the_next_one",
+    "tests/classifier/test_core.py::test_an_input_too_long_for_every_default_model_goes_to_the_fallback_at_once",
+    "tests/classifier/test_core.py::test_a_key_refused_for_every_model_marks_the_down_cache",
+    "tests/classifier/test_core.py::test_failure_of_only_the_large_context_model_leaves_the_api_up",
+    "tests/classifier/test_refused_model_check.py::test_the_registered_check_holds",
+    "tests/classifier/test_refused_model_check.py::test_the_check_refuses_a_mark_set_by_one_refusal",
+    "tests/classifier/test_refused_model_check.py::test_the_check_refuses_a_gateway_that_is_never_marked",
+    "tests/classifier/test_refused_model_check.py::test_the_check_refuses_a_default_model_the_gateway_dropped"
+  ]
+}

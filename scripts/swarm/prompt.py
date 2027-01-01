@@ -733,22 +733,28 @@ def stacked_steps(me: str, led: str, name: str, task: dict[str, Any]) -> list[st
     ]
 
 
-def _in_repo(dep):
-    return f" in repository {dep['repo']}" if dep.get("repo") else ""
+def _in_repo(dep: dict[str, str]) -> str:
+    place = dep.get("repo") or dep.get("work_repo")
+    return f" in repository {place}" if place else ""
 
 
-def _stacked_cut(name, task, local):
+def _stacked_cut(name: str, task: dict[str, Any], local: list[dict[str, str]]) -> str:
     ref = _continue_from(task) or (f"origin/{local[0]['branch']}" if local else "")
     if not ref:
         return (
             "2. Every open dependency branch lives in another repository, so cut your worktree from dev in your own "
             f"repository: wt.sh new {name}, then call {SERENA}"
         )
+    place = local[0].get("work_repo") if local else None
+    checkout = f" in your checkout of {place}" if place else ""
     merges = "".join(
-        f" Merge each other open dependency into it: git merge origin/{dep['branch']}." for dep in local[1:]
+        f" Merge each other open dependency into it: git merge origin/{dep['branch']}."
+        for dep in local[1:]
+        if dep.get("work_repo") == place
     )
     return (
-        f"2. Create your worktree from the dependency branch: wt.sh new {name} --from {ref}, then call {SERENA}{merges}"
+        f"2. Create your worktree from the dependency branch{checkout}: wt.sh new {name} --from {ref}, "
+        f"then call {SERENA}{merges}"
     )
 
 

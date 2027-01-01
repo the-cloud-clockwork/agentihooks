@@ -1,0 +1,19 @@
+{
+  "id": "landing-hold-before-rebase",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-land-reads-hold-before-rebase",
+  "behaviour": "agentihooks swarm <id> land reads panic mode and the stop of landings with its exemptions before it fetches and rebases, so a held landing leaves the worktree, its head and its refs as they were. An exempt agent or task is rebased, checked and pushed, and both are read again right before every push.",
+  "seam": "scripts.swarm.landing.land on a temporary repository whose dev moved, with a stop of landings in the store",
+  "tests": [
+    "tests/swarm/test_landing_hold_first.py::test_a_held_landing_leaves_the_branch_at_its_published_head",
+    "tests/swarm/test_landing_hold_first.py::test_a_landing_panic_mode_holds_leaves_the_branch_at_its_head",
+    "tests/swarm/test_landing_hold_first.py::test_an_exempt_landing_is_rebased_checked_and_pushed_under_the_stop",
+    "tests/swarm/test_landing_hold_first.py::test_a_stop_that_starts_during_the_check_still_holds_the_push",
+    "tests/swarm/test_landing_hold_first_check.py::test_the_check_fails_once_the_hold_is_not_read_first_or_holds_an_exempt_agent"
+  ],
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.landing_hold_first"
+  ]
+}

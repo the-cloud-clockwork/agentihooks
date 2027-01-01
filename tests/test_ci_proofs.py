@@ -45,6 +45,8 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
         "lab-plants-plan",
         "outage-patterns",
         "landing-tests",
+        "landing-session-tests",
+        "gate-wait",
         "tests-one",
         "tests-plan",
         "tests-leg",
@@ -276,8 +278,9 @@ def test_staged_compatibility_admits_only_a_successful_job_named_exactly_tests(
 @pytest.mark.feature("focused-tests-proof-keeps-one-verdict-job-named-tests")
 def test_the_docker_proof_stays_a_single_job() -> None:
     job = _workflow()["jobs"]["tests-docker"]
-    assert job["if"] == "inputs.proof == 'tests-docker'"
-    assert {"strategy", "needs", "continue-on-error"}.isdisjoint(job)
+    assert holds(job["if"], {"inputs.proof": "tests-docker", "needs.gate-wait.result": "skipped"})
+    assert not holds(job["if"], {"inputs.proof": "tests", "needs.gate-wait.result": "skipped"})
+    assert {"strategy", "continue-on-error"}.isdisjoint(job)
 
 
 @pytest.mark.feature("proofs-shallow-checkout-without-base")
@@ -984,7 +987,10 @@ def test_a_tests_proof_asks_for_one_admission_and_one_path_needs_no_plan(paths: 
     asks = [
         name
         for name in names
-        if holds(jobs[name]["if"].replace(several, str(" " in paths).lower()), {"inputs.proof": "tests"})
+        if holds(
+            jobs[name]["if"].replace(several, str(" " in paths).lower()),
+            {"inputs.proof": "tests", "needs.gate-wait.result": "skipped"},
+        )
     ]
     assert asks == admitted
 
@@ -992,7 +998,7 @@ def test_a_tests_proof_asks_for_one_admission_and_one_path_needs_no_plan(paths: 
 @pytest.mark.feature("proof-legs-share-one-admission")
 def test_a_proof_of_one_path_runs_it_as_its_only_leg_in_the_admitted_job() -> None:
     one, docker = _workflow()["jobs"]["tests-one"], _workflow()["jobs"]["tests-docker"]
-    assert "needs" not in one
+    assert one["needs"] == "gate-wait"
     assert one["with"]["pool"] == "batch"
     assert one["with"]["command"] == docker["with"]["command"].replace('"leg": null', '"leg": 1')
 

@@ -1958,7 +1958,7 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `swarm-smoke.yml` | call, dispatch | `test.yml`, `proofs.yml` | keep: gate job by the order of 22 December | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
 | `test.yml` | merge queue, dispatch | `dev-push.yml` starts it on `dev` through `scripts/ci_gate_dispatch.py` | keep: the gate to `main` | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
 | `test-leaks.yml` | every six hours, dispatch | own events | keep: blocks neither `dev` nor `main` | [51461439394](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51461439394) |
-| `tick-equivalence.yml` | daily, call, dispatch | own events on the batch pool, a person or agent | keep: its daily run compares the newest `dev` head with the released `main` and blocks neither | [51009852656](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51009852656) |
+| `tick-equivalence.yml` | daily, call, dispatch | own events on the standard pool, a person or agent | keep: its daily run compares the newest `dev` head with the released `main` and blocks neither | [51009852656](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51009852656) |
 | `vm-release.yml` | push to `dev`, release, twice an hour, dispatch | own events | keep: raises the automation machine to the release | [51533786954](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533786954) |
 | `worker-resources.yml` | push to a task branch that changes it, call, dispatch | own events | keep: measures the resources of a worker | [51372148406](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51372148406) |
 | `writer-lock.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
@@ -2098,6 +2098,8 @@ gh workflow run proofs.yml \
   -f proof=tests \
   -f tests='tests/test_ci_proofs.py'
 ```
+
+A `tests` or `tests-docker` proof with `tests='tests/'` runs the whole suite. Its job `gate-wait` holds it until no full gate on dev has unfinished test parts, for at most 60 minutes, and prints the gate it waits for. It waits on a light runner, so the gate keeps the test runners. Every other selection starts at once.
 
 The `tests` and `tests-docker` proofs fetch one commit by default. After the path check they print the shallow state and the `full_history` input; when a selected test file calls `git show`, `merge-base`, `log`, `rev-list`, `cat-file` or `blame`, they fetch every branch with full history before installing dependencies. That fetch is tried at most three times, five seconds apart and each try bounded at ninety seconds; the log names the try that worked, and a fault that lasts ends the job red with the last error. Add `-f full_history=true` to fetch full history at checkout, for tests that read history through a helper module.
 
@@ -2632,7 +2634,7 @@ Run tests took 55 to 84 seconds per matrix job on a single process. The Tests wo
 
 The unit job now runs Python 3.11 as six shards and Python 3.12, which measures coverage, as twelve shards, one runner each (pytest-split, `--splitting-algorithm least_duration`), each shard still on `-n auto`. Shards are balanced from `.test_durations`; refresh it with `python -m tests.refresh_durations`, which runs the suite five times and stores each test's median. A single `--store-durations` run is too noisy: against two held-out runs it split the shards 4.4 to 9.6 seconds of test time, the five-run median 7.7 to 8.9. A test fails once a tenth of the suite has no stored duration. Locally the four shards take 8.6 to 9.9 seconds each with two workers.
 
-Each unit shard stores the durations it measured (`--store-durations`) and uploads them as the `durations-<python>-<shard>` artifact. `python -m tests.refresh_durations --ci 3` downloads the artifacts of the last three runs that kept them and stores each test's median, so the shards balance on CI times; local times differ from CI per test (a fakeredis inbox test took 1.9 s locally and 8.6 s on CI). Each gate run refreshes them with `--ci-run <passed run> --ci 5`: the median over the run that passed the tree and the newest runs that kept durations, for the tests that run measured, since one run's times carry each shard's runner speed.
+Each unit shard stores the durations it measured (`--store-durations`) and uploads them as the `durations-<python>-<shard>` artifact. `python -m tests.refresh_durations --ci 3` downloads the artifacts of the last three runs that kept them and stores each test's median, so the shards balance on CI times; local times differ from CI per test (a fakeredis inbox test took 1.9 s locally and 8.6 s on CI). Each gate run refreshes them with `--ci-run <passed run> --ci 5`: the median over the run that passed the tree and the newest runs that kept durations, for the tests that run measured or collected, since one run's times carry each shard's runner speed.
 
 Coverage was most of each shard's Run tests time. Only the 3.12 shards measure it now, with `COVERAGE_CORE=sysmon`; the 3.11 shards run without it. Run tests per shard went from 26 to 35 seconds (run 37239540788) to 13 to 18 seconds on 3.11 and 16 to 26 seconds on 3.12 (run 37239888769).
 

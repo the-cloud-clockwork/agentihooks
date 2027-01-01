@@ -14,6 +14,9 @@ from scripts.ci_lab.units import Priority
 
 OUTPUT = "github-gate-results"
 RECOVERY = frozenset({"unit-lost", "unit-rerun"})
+MUTATION_JOBS = frozenset({"mutation", "mutation-plan", "mutation-stats"})
+NOT_DUE = ("kind-due", "helm-kind")
+UNGRADED = "\nMutation is not graded here, only in a run of its own."
 RUNS = "actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"
 
 
@@ -29,18 +32,19 @@ def expected(workflows: Mapping[str, Any], authoritative: Collection[str]) -> tu
 
 
 def conclusion(results: Mapping[str, str]) -> str | None:
-    values = [value for name, value in results.items() if not name.startswith("_")]
-    if not values or "pending" in values:
+    read = {name: value for name, value in results.items() if not name.startswith("_")}
+    if not read or "pending" in read.values():
         return None
-    return "success" if all(value == "success" for value in values) else "failure"
+    due, proof = NOT_DUE
+    if read.get(due) == "success" and read.get(proof) == "skipped":
+        read[proof] = "success"
+    return "success" if all(value == "success" for value in read.values()) else "failure"
 
 
-def concluded(
-    needs: Mapping[str, Mapping[str, Any]],
-    event: str,
-    flags: Flags,
-    fold: Callable[[str, Mapping[str, Mapping[str, Any]], Flags], bool],
-) -> str:
+Fold = Callable[[str, Mapping[str, Mapping[str, Any]], Flags], bool]
+
+
+def concluded(needs: Mapping[str, Mapping[str, Any]], event: str, flags: Flags, fold: Fold) -> str:
     if fold(event, needs, flags):
         return "success"
     granted = {
@@ -48,6 +52,34 @@ def concluded(
         for gate, record in needs.items()
     }
     return "neutral" if fold(event, granted, flags) else "failure"
+
+
+def beside(state: State) -> frozenset[str]:
+    if state.tier < Priority.PROMOTION or state.flags.mutation != "false":
+        return frozenset()
+    return MUTATION_JOBS & (state.gates.keys() | set(state.idle))
+
+
+def deciding(state: State) -> list[str]:
+    left = beside(state)
+    held = {ref for gate, refs in state.gates.items() if gate not in left for ref in refs}
+    dropped = {ref for gate in left for ref in state.gates.get(gate, ())}
+    return [ref for ref in state.units if ref in held or ref not in dropped]
+
+
+def verdict(state: State, needs: Mapping[str, Mapping[str, Any]], event: str, fold: Fold) -> str:
+    left = beside(state)
+    return concluded({gate: record for gate, record in needs.items() if gate not in left}, event, state.flags, fold)
+
+
+def beside_line(state: State) -> str:
+    names = ", ".join(sorted(gate for gate in beside(state) if state.gates.get(gate) or gate in state.idle))
+    if not names:
+        return UNGRADED if state.posts_gate else ""
+    return (
+        f"\nBeside this check, each with a check and a colour of its own: {names}."
+        " Gate — Required neither needs nor reads them."
+    )
 
 
 def text(results: Mapping[str, str]) -> str:

@@ -20,6 +20,7 @@ from scripts.swarm import capacity, freeze, idle, outage, ready, timing, waits
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 from scripts.swarm.ledger_events import Mail, PullRequest
 from scripts.swarm.store import AgentRecord, RedisStore
+from scripts.swarm_ledger import task_dependencies
 
 KIND = "stall"
 SENDER = "swarm"
@@ -137,7 +138,9 @@ def _owner_record(watch: Watch, task: dict[str, Any]) -> AgentRecord | None:
 
 def _waiting(watch: Watch, task: dict[str, Any], rows: dict[str, Any]) -> bool:
     tid, owner = task["id"], task.get("claimed_by")
-    if any(dep != tid and rows.get(dep, {}).get("state") != "done" for dep in task.get("depends_on") or []):
+    if any(
+        dep != tid and not task_dependencies.finished(rows.get(dep, {}), task) for dep in task.get("depends_on") or []
+    ):
         return True
     found = ready.record(watch.store, watch.slug, tid) if ready.awaiting(task) else None
     if (found or {}).get("on", {}).get("kind") == ready.RECOVER:

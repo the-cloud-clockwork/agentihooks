@@ -126,6 +126,25 @@ def test_a_complete_successful_run_is_green_and_names_its_evidence() -> None:
 
 
 @pytest.mark.feature("lab-required-github-results")
+def test_a_chart_proof_the_gate_run_found_not_due_is_green_as_in_its_own_gate() -> None:
+    api = API([run()], [job("install-smoke"), job("kind-due"), job("helm-kind", "skipped")])
+    results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("install-smoke", "kind-due", "helm-kind"))
+    assert results["helm-kind"] == "skipped"
+    assert github_gate.conclusion(results) == "success"
+    assert "helm-kind: skipped" in github_gate.text(results)
+
+
+@pytest.mark.parametrize("due", ["failure", "cancelled", "skipped", None])
+@pytest.mark.feature("lab-required-github-results")
+def test_a_skipped_chart_proof_is_red_unless_the_gate_run_found_it_not_due(due: str | None) -> None:
+    api = API([run()], [job("kind-due", due), job("helm-kind", "skipped")])
+    results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("kind-due", "helm-kind"))
+    assert github_gate.conclusion(results) == "failure"
+    assert github_gate.conclusion({"helm-kind": "skipped"}) == "failure"
+    assert github_gate.conclusion({"kind-due": "success", "install-smoke": "skipped"}) == "failure"
+
+
+@pytest.mark.feature("lab-required-github-results")
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled", "skipped"])
 @pytest.mark.parametrize("protected", [False, True])
 def test_the_full_gate_sonar_display_name_keeps_its_result(result: str, protected: bool) -> None:

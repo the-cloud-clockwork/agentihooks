@@ -46,6 +46,7 @@ def left_tree_lands() -> bool:
             patch.object(landing, "LedgerClient"),
             patch.object(landing.publish, "gate_python", return_value="python"),
             patch.object(landing, "onto_dev", return_value={"head": "probe"}),
+            patch.object(landing, "unstopped"),
             chdir(tree),
             redirect_stdout(StringIO()),
         ):

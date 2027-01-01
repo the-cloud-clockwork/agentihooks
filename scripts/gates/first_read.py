@@ -610,11 +610,17 @@ def _codex_output_tokens() -> int:
 
 
 def page_lines(content: str) -> int:
-    """Lines per sed page of a gate saved brief: three quarters of the Codex tool output budget, its token limit at
-    four bytes per token, over the brief's longest line; a single line longer than that budget cannot fit. The brief
-    must hold at least one line."""
-    longest = max(len(line.encode()) + 1 for line in _lines(content))
-    return max(1, _codex_output_tokens() * CODEX_BYTES_PER_TOKEN * 3 // 4 // longest)
+    lengths = [len(line.encode()) + 1 for line in _lines(content)]
+    budget = _codex_output_tokens() * CODEX_BYTES_PER_TOKEN * 3 // 4
+    size = len(lengths)
+    first = total = 0
+    for last, length in enumerate(lengths):
+        total += length
+        while total > budget:
+            size = min(size, last - first)
+            total -= lengths[first]
+            first += 1
+    return max(1, size)
 
 
 def _refusal(pending: Path | None) -> str:

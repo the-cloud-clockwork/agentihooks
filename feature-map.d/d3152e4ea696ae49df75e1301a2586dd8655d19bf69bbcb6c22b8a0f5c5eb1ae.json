@@ -2,7 +2,7 @@
   "id": "lab-required-github-results",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/cut-lab-posts-gate-required",
-  "behaviour": "A full gate lab verdict reads every delegated job from the GitHub gate run grading the same head. Missing, skipped, cancelled and failed jobs are named and make it red; unfinished results hold it pending. Individual authoritative checks remain independent and the gate producer does not change.",
+  "behaviour": "A full gate lab verdict reads every delegated job from the GitHub gate run grading the same head. Missing, skipped, cancelled and failed jobs are named and make it red, but for the chart proof the gate run itself found not due, which its own gate lets be skipped; unfinished results hold it pending. Individual authoritative checks remain independent and the gate producer does not change.",
   "seam": "scripts.ci_lab.github_gate.Reader and scheduler._checks over the same graded head",
   "tests": [
     "tests/ci_lab/test_github_gate.py::test_the_full_gate_sonar_display_name_keeps_its_result",
@@ -14,6 +14,8 @@
     "tests/ci_lab/test_github_gate.py::test_a_complete_successful_run_is_green_and_names_its_evidence",
     "tests/ci_lab/test_github_gate.py::test_a_different_heads_gate_cannot_satisfy_the_verdict",
     "tests/ci_lab/test_github_gate.py::test_all_matrix_legs_and_reusable_children_contribute_to_the_parent_result",
-    "tests/ci_lab/test_github_gate.py::test_an_unfinished_run_holds_missing_or_running_jobs_pending"
+    "tests/ci_lab/test_github_gate.py::test_an_unfinished_run_holds_missing_or_running_jobs_pending",
+    "tests/ci_lab/test_github_gate.py::test_a_chart_proof_the_gate_run_found_not_due_is_green_as_in_its_own_gate",
+    "tests/ci_lab/test_github_gate.py::test_a_skipped_chart_proof_is_red_unless_the_gate_run_found_it_not_due"
   ]
 }

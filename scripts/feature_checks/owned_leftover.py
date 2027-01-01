@@ -38,10 +38,10 @@ def waited(done: Callable[[], bool]) -> bool:
     return True
 
 
-def start(root: Path, name: str, kind: str = KIND) -> int:
+def start(root: Path, name: str, kind: str = KIND, worker: str = WORKER) -> int:
     ready = root / f"{name}.ready"
     process = subprocess.Popen(
-        [sys.executable, "-c", WORKER, str(ready), name],
+        [sys.executable, "-c", worker, str(ready), name],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -54,10 +54,10 @@ def start(root: Path, name: str, kind: str = KIND) -> int:
     return process.pid
 
 
-def plant(root: Path, name: str, kind: str = KIND) -> int:
+def plant(root: Path, name: str, kind: str = KIND, worker: str = WORKER) -> int:
     code = "import sys; from pathlib import Path; from scripts.feature_checks.owned_leftover import start"
     subprocess.run(
-        [sys.executable, "-c", f"{code}; start(Path(sys.argv[1]), *sys.argv[2:])", str(root), name, kind],
+        [sys.executable, "-c", f"{code}; start(Path(sys.argv[1]), *sys.argv[2:])", str(root), name, kind, worker],
         cwd=ROOT,
         check=True,
         capture_output=True,

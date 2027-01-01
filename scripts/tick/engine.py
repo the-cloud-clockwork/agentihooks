@@ -15,6 +15,7 @@ from typing import Any
 from uuid import uuid4
 from weakref import WeakKeyDictionary
 
+from scripts.events.bus import again_within
 from scripts.swarm import tick_report, timing
 from scripts.swarm.tenure import Tenure, into
 from scripts.tick import pool, registry
@@ -251,7 +252,7 @@ def _record(
 ) -> None:
     def work(ctx: Context) -> Result:
         try:
-            with into(run.tenure):
+            with into(run.tenure), again_within(ctx.deadline.remaining):
                 result = step.run(ctx)
         except BaseException as exc:
             outcome.append(exc)

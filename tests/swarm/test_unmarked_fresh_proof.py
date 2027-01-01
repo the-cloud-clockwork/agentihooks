@@ -182,7 +182,7 @@ def test_done_judges_a_direct_landing_with_the_earlier_commits_that_name_the_tas
 def test_done_leaves_out_an_earlier_commit_of_another_task_that_names_the_same_issue(
     seated: Any, github: GitHub, message: str, state: str
 ) -> None:
-    seated[1].rows["t1"]["issue_url"] = "https://github.com/o/r/issues/42"
+    seated[1].rows["t1"]["issue_url"] = f"https://github.com/{REPO}/issues/42"
     github.landed(SHA, "tests/swarm/test_x.py")
     github.landed(EARLIER, CODE)
     github.landed("c" * 40, "tests/swarm/test_y.py")

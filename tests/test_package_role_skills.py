@@ -13,6 +13,7 @@ from scripts.review.cli import parser as review_parser
 from scripts.seat_brief import build_parser as seat_parser
 from scripts.swarm.cli import build_parser as swarm_parser
 from scripts.swarm_ledger.ledger import build_parser as ledger_parser
+from tests.skill_copies import copied
 from tests.test_package_internal_names import LEAKS
 from tests.test_profile_render import world as render_world
 
@@ -227,7 +228,7 @@ def test_role_home_lists_its_own_role_skill_only(world, role):
     listed = {p.name for p in (out / "skills").iterdir()}
     assert ROLE_SKILLS[role] in listed
     assert listed & set(ROLE_SKILLS.values()) == {ROLE_SKILLS[role]}
-    assert (out / "skills" / ROLE_SKILLS[role]).resolve() == _skill(role).parent
+    assert copied(out / "skills" / ROLE_SKILLS[role], _skill(role).parent)
     assert f"{ROLE_SKILLS[role]} skill" in (ROLES / role / "CLAUDE.md").read_text()
 
 
@@ -378,7 +379,7 @@ def test_rendered_claude_and_codex_masters_carry_the_same_master_pool(world):
 
     assert pools["claude"] == pools["codex"]
     assert [phrase for phrase in MASTER_POOL if phrase not in " ".join(pools["claude"].split())] == []
-    assert skills["claude"].resolve() == skills["codex"].resolve() == _skill("master")
+    assert all(copied(skill.parent, _skill("master").parent) for skill in skills.values())
     skill = " ".join(_section(skills["codex"].read_text(), "## Master pool").split())
     assert [phrase for phrase in MASTER_POOL if phrase not in skill] == []
 

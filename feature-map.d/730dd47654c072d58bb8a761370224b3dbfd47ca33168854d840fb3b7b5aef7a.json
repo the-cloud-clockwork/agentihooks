@@ -1,0 +1,11 @@
+{
+  "id": "lab-worker-image-holds-the-pinned-github-client",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-only-reds-explained",
+  "behaviour": "The CI lab worker image carries the GitHub client at the version and checksum the swarm image pins, so a unit without a network tests the real client.",
+  "seam": "docker/ci-lab/Dockerfile and docker/ci-lab/smoke.sh read against the pin in the swarm image's Dockerfile",
+  "tests": [
+    "tests/test_ci_lab_image.py::test_the_image_carries_the_github_client_at_the_pin_of_the_swarm_image"
+  ],
+  "rules": []
+}

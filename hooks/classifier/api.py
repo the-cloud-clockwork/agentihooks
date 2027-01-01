@@ -24,7 +24,7 @@ def _error_message(error: HTTPError) -> str:
 
 def _http_failure(model: str, error: HTTPError, key: str) -> Exception:
     if error.code in (401, 403):
-        return BackendFailure(f"{model}: HTTP {error.code}, key refused", skip_api=True)
+        return BackendFailure(f"{model}: HTTP {error.code}, key refused")
     if error.code != 400:
         return BackendFailure(f"{model}: HTTP {error.code}")
     message = _error_message(error)

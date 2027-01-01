@@ -1,0 +1,11 @@
+{
+  "id": "bundle-delivery-named",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-8",
+  "behaviour": "A fresh session proves Delivery only when its home holds numbered sections and the linked bundle declares each with a digest or trigger within the budget, including sections available only on demand.",
+  "seam": "scripts.swarm.fresh_proof.CHECKS over the session home and linked bundle doctrine",
+  "tests": [
+    "tests/swarm/test_fresh_proof.py::test_delivery_sections_are_declared_even_when_loaded_on_demand",
+    "tests/swarm/test_fresh_proof.py::test_delivery_check_refuses_a_home_without_its_manifesto"
+  ]
+}

@@ -1,5 +1,6 @@
 import argparse
 import json
+import shutil
 import sys
 import tomllib
 from pathlib import Path
@@ -9,6 +10,7 @@ import pytest
 
 from scripts import install
 from scripts.profiles import bundles, render, sources
+from tests.skill_copies import copied
 
 INSTALLERS = (install, legacy_install)
 
@@ -124,9 +126,9 @@ def test_shared_and_personal_skills_link_and_the_user_skill_wins_a_name_clash(wo
     _install()
 
     skills = world["home"] / ".claude" / "skills"
-    assert (skills / "shared-skill").resolve() == world["root"] / ".claude" / "skills" / "shared-skill"
-    assert (skills / "personal-skill").resolve() == world["user"] / ".claude" / "skills" / "personal-skill"
-    assert (skills / "clash").resolve() == world["user"] / ".claude" / "skills" / "clash"
+    assert copied(skills / "shared-skill", world["root"] / ".claude" / "skills" / "shared-skill")
+    assert copied(skills / "personal-skill", world["user"] / ".claude" / "skills" / "personal-skill")
+    assert copied(skills / "clash", world["user"] / ".claude" / "skills" / "clash")
 
 
 def test_root_and_user_rules_are_copied_and_the_user_rule_wins_a_name_clash(world):
@@ -240,14 +242,14 @@ def test_unlinking_the_user_bundle_removes_its_generated_links_and_leaves_every_
     _install()
     skills = world["home"] / ".claude" / "skills"
     rule = world["home"] / ".claude" / "rules" / "mine.md"
-    assert (skills / "personal-skill").is_symlink()
+    assert copied(skills / "personal-skill")
     assert rule.is_file()
 
     bundles.unlink(user=True)
 
     assert not (skills / "personal-skill").exists() and not (skills / "personal-skill").is_symlink()
     assert not rule.exists()
-    assert (skills / "shared-skill").is_symlink()
+    assert copied(skills / "shared-skill")
     assert (world["user"] / ".claude" / "skills" / "personal-skill" / "SKILL.md").is_file()
     assert (world["user"] / ".claude" / "rules" / "mine.md").read_text() == "USER RULE\n"
     assert (world["root"] / ".claude" / "skills" / "shared-skill" / "SKILL.md").is_file()
@@ -266,21 +268,19 @@ def test_unlinking_the_user_bundle_keeps_a_ledgered_link_that_now_points_elsewhe
     foreign.mkdir()
     root_skill = world["root"] / ".claude" / "skills" / "shared-skill"
     for name, target in (("repointed-to-root", root_skill), ("repointed-to-foreign", foreign)):
-        (skills / name).unlink()
+        shutil.rmtree(skills / name)
         (skills / name).symlink_to(target)
 
     bundles.unlink(user=True)
 
-    assert not (skills / "personal-skill").is_symlink()
+    assert not (skills / "personal-skill").exists()
     assert (skills / "repointed-to-root").resolve() == root_skill
     assert (skills / "repointed-to-foreign").resolve() == foreign
     assert (world["root"] / ".claude" / "skills" / "shared-skill" / "SKILL.md").is_file()
     assert foreign.is_dir()
 
 
-def test_unlinking_the_user_bundle_still_removes_an_unchanged_link_whose_source_is_gone(world):
-    import shutil
-
+def test_unlinking_the_user_bundle_still_removes_an_unchanged_copy_whose_source_is_gone(world):
     _skill(world["root"], "shared-skill", "root")
     _skill(world["user"], "personal-skill", "user")
     _skill(world["user"], "vanished-skill", "user")
@@ -288,15 +288,15 @@ def test_unlinking_the_user_bundle_still_removes_an_unchanged_link_whose_source_
     _install()
     skills = world["home"] / ".claude" / "skills"
     shutil.rmtree(world["user"] / ".claude" / "skills" / "vanished-skill")
-    dangling = skills / "vanished-skill"
-    assert dangling.is_symlink() and not dangling.exists()
+    assert copied(skills / "vanished-skill")
 
     bundles.unlink(user=True)
 
-    assert not dangling.is_symlink()
-    assert not (skills / "personal-skill").is_symlink()
-    assert (skills / "shared-skill").is_symlink()
-    assert "vanished-skill" not in {Path(link).name for link in install._state_links()}
+    assert not (skills / "vanished-skill").exists()
+    assert not (skills / "personal-skill").exists()
+    assert copied(skills / "shared-skill")
+    held = {Path(path).name for path in install._load_state()["managed_skills"]}
+    assert "shared-skill" in held and held.isdisjoint({"vanished-skill", "personal-skill"})
 
 
 def test_unlinking_the_user_bundle_drops_its_directive_block_on_the_next_install(world):
@@ -333,20 +333,18 @@ def test_a_machine_with_no_user_bundle_installs_exactly_as_before(world, target)
     assert "user_bundle" not in json.loads(install.STATE_JSON.read_text())
 
 
-def test_skill_link_repair_resolves_a_dangling_link_to_the_user_bundle_copy(world):
-    from scripts import skill_links
-
+def test_an_install_replaces_a_dangling_link_with_the_user_bundle_copy(world):
     _skill(world["user"], "personal-skill", "user")
     _link_both(world)
     _install()
     link = world["home"] / ".claude" / "skills" / "personal-skill"
-    link.unlink()
+    shutil.rmtree(link)
     link.symlink_to(world["user"] / ".claude" / "skills" / "gone")
     install._state_record_links([(link, world["user"] / ".claude" / "skills" / "gone", "skills")])
 
-    skill_links.repair()
+    _install()
 
-    assert link.resolve() == world["user"] / ".claude" / "skills" / "personal-skill"
+    assert copied(link, world["user"] / ".claude" / "skills" / "personal-skill")
 
 
 def _isolate_stamp(monkeypatch) -> None:
@@ -498,7 +496,6 @@ def deps_state(world, real_root_manifest, tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(home))
     monkeypatch.setattr(tool_deps, "SOURCE", tmp_path)
     monkeypatch.setattr(deps_preflight, "refresh_codex_wrapper", lambda caller: None)
-    monkeypatch.setattr("scripts.skill_links.repair", lambda: None)
     return deps_preflight
 
 

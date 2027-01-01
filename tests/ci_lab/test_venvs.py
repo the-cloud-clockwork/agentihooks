@@ -1,5 +1,6 @@
 import ast
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -186,6 +187,60 @@ def test_a_built_venv_is_reused_for_its_digest_only(tmp_path: Path, uv: Uv) -> N
     assert other == tmp_path / "venvs" / OTHER
     assert (built, rebuilt, fresh) == (True, False, True)
     assert [_call(seen) for seen in uv.seen()] == [*_built(tree, first), *_built(other_tree, other)]
+
+
+@pytest.mark.feature("lab-env-carries-brain-package")
+def test_a_prepared_environment_installs_the_hash_locked_brain_once(
+    tmp_path: Path, uv: Uv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree = _tree(tmp_path)
+    lock = tree / "scripts/packaging/brain.lock"
+    lock.parent.mkdir(parents=True)
+    lock.write_bytes((Path(__file__).resolve().parents[2] / "scripts/packaging/brain.lock").read_bytes())
+    source = tmp_path / "brain-image"
+    source.mkdir()
+    marker = hashlib.sha256(lock.read_bytes()).hexdigest()
+    (source / venvs.MARKER).write_text(marker)
+    (source / uv_cache.MARKER).write_text(marker)
+    (source / "archive").write_text("verified archive")
+    monkeypatch.setattr(venvs, "BRAIN_CACHE", source, raising=False)
+    root, baked = tmp_path / "venvs", _baked(tmp_path, None)
+    environment, built = venvs.venv_for(DIGEST, tree, root, _build(), baked)
+    again, rebuilt = venvs.venv_for(DIGEST, tree, root, _build(), baked)
+    assert (built, again, rebuilt) == (True, environment, False)
+    cache = uv_cache.cache_for(source, root / "brain")
+    assert (cache / "archive").read_text() == "verified archive"
+    assert uv.seen()[-1]["argv"] == [
+        "pip",
+        "install",
+        "--python",
+        str(environment / "bin/python"),
+        "--offline",
+        "--cache-dir",
+        str(cache),
+        "--no-deps",
+        "--require-hashes",
+        "-r",
+        "scripts/packaging/brain.lock",
+    ]
+    assert len(uv.seen()) == 3
+
+
+@pytest.mark.feature("lab-env-carries-brain-package")
+def test_a_brain_lock_the_image_does_not_hold_refuses_before_preparation(
+    tmp_path: Path, uv: Uv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree = _tree(tmp_path)
+    lock = tree / "scripts/packaging/brain.lock"
+    lock.parent.mkdir(parents=True)
+    lock.write_text("a newer pinned brain archive\n")
+    source = tmp_path / "brain-image"
+    source.mkdir()
+    (source / venvs.MARKER).write_text("another lock")
+    monkeypatch.setattr(venvs, "BRAIN_CACHE", source, raising=False)
+    with pytest.raises(sandbox.CannotRun, match="brain lock.*image"):
+        venvs.venv_for(DIGEST, tree, tmp_path / "venvs", _build(), _baked(tmp_path, None))
+    assert uv.seen() == []
 
 
 @pytest.mark.feature("lab-venv-build-sandbox")

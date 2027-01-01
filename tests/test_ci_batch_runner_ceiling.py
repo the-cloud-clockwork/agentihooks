@@ -24,7 +24,7 @@ def _antoncore(tmp_path: Path, runners: int) -> Path:
     values = tmp_path / "antoncore" / ceiling.BATCH_VALUES
     values.parent.mkdir(parents=True)
     values.write_text(
-        yaml.safe_dump({"gha-runner-scale-set": {"runnerScaleSetName": "anton-oss-batch", "maxRunners": runners}})
+        yaml.safe_dump({"gha-runner-scale-set": {"runnerScaleSetName": "anton-oss", "maxRunners": runners}})
     )
     return tmp_path / "antoncore"
 
@@ -32,6 +32,11 @@ def _antoncore(tmp_path: Path, runners: int) -> Path:
 def _run(capsys: pytest.CaptureFixture[str], agentihooks: Path, antoncore: Path) -> tuple[int, list[str]]:
     status = ceiling.main(["--agentihooks", str(agentihooks), "--antoncore", str(antoncore)])
     return status, capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.feature("mutation-planner-batch-runner-pool")
+def test_the_ceiling_is_read_from_the_standard_runner_chart() -> None:
+    assert ceiling.BATCH_VALUES == "k8s/charts/arc-runners-oss/values-oss.yaml"
 
 
 def test_the_reader_finds_the_planner_constant_in_this_head() -> None:

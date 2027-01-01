@@ -24,5 +24,5 @@
 
 - Slice related work into one complete delivery of at most the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap of unique changed files; a small one lands at once and never waits to reach a size.
 - No code groups tasks or holds a task for a sibling in flight: write related work as one task. Record its intended files where they are known. Planners set no rank.
-- In a repository with a merge queue, refresh the observed head before queue mutation, including retries and direct squash.
-- Keep related work above the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap whole: record its measured changed file count and send it to the master, whose checked decision for the observed head admits it. Work in another repository ships as that repository's own delivery.
+
+Read before you slice related work above the file cap or for a merge queue: `doctrine://role.planner.1`.

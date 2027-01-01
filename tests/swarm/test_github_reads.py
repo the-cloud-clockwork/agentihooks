@@ -648,6 +648,7 @@ def test_a_process_holding_the_app_key_runs_gh_on_its_own_cached_app_token(app_k
     first, second = (options for _, options in calls)
     assert first["env"]["GH_TOKEN"] == second["env"]["GH_TOKEN"] == "minted"
     assert first["env"]["GH_REPO"] == "o/r"
+    assert first["env"]["GH_TELEMETRY"] == second["env"]["GH_TELEMETRY"] == "disabled"
     assert "GH_REPO" not in second["env"]
     assert first["text"] is True
     assert post.call_count == 1
@@ -713,12 +714,12 @@ def test_a_call_the_process_cannot_sign_runs_through_the_wrapper_unchanged(
     assert calls == [
         (["gh", "api", "repos/o/r/pulls/1"], {"text": True}),
         (["gh", "api", "rate_limit"], {}),
-        (["gh", "api", "rate_limit"], {"env": {}}),
+        (["gh", "api", "rate_limit"], {"env": {"GH_TELEMETRY": "disabled"}}),
     ]
     assert [call.args for call in signed.call_args_list] == [
         (["gh", "api", "repos/o/r/pulls/1"], os.environ),
         (["gh", "api", "rate_limit"], os.environ),
-        (["gh", "api", "rate_limit"], {}),
+        (["gh", "api", "rate_limit"], {"GH_TELEMETRY": "disabled"}),
     ]
 
 

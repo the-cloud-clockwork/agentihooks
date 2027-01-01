@@ -319,6 +319,18 @@ jobs:
           "$RUNNER_TEMP/install-smoke-venv/bin/python" -m pip show mcp fastmcp
           env -u PYTHONPATH -u PYTHONHOME "$RUNNER_TEMP/install-smoke-venv/bin/agentihooks" --help > /dev/null
 
+      - name: First install into an empty home
+        working-directory: ${{ runner.temp }}
+        env:
+          AGENTIHOOKS_MCP_SUPERVISOR: none
+        run: |
+          for target in claude codex; do
+            root="$RUNNER_TEMP/first-install-$target"
+            mkdir "$root"
+            env -u PYTHONPATH -u PYTHONHOME -u CLAUDE_CONFIG_DIR -u CODEX_HOME HOME="$root" "$RUNNER_TEMP/install-smoke-venv/bin/agentihooks" init --target "$target" --herdr no < /dev/null
+            env -u PYTHONPATH -u PYTHONHOME -u CLAUDE_CONFIG_DIR -u CODEX_HOME HOME="$root" "$RUNNER_TEMP/install-smoke-venv/bin/python" -I -m scripts.feature_checks.compaction_first_install --root "$root" --target "$target" --limit 600 --gate
+          done
+
   ledger-load:
     needs: [admission]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') }}
@@ -391,7 +403,7 @@ jobs:
   tick-scale:
     needs: admission
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -2855,6 +2867,7 @@ jobs:
             k8s/values-overlays/agentihooks-swarm-nats/values.yaml
             k8s/values-overlays/agentihooks-swarm-nats/users.yaml
             k8s/values-overlays/agentihooks-swarm-nats/trust.yaml
+            k8s/charts/arc-runners-oss/values-oss.yaml
             k8s/charts/arc-runners-oss/values-oss-batch.yaml
         run: |
           set -euo pipefail
@@ -2942,7 +2955,7 @@ jobs:
           cd "$RUNNER_TEMP/grader"
           python -m scripts.ci_hive_nats_grants --agentihooks "$GITHUB_WORKSPACE" --antoncore "$GITHUB_WORKSPACE/.antoncore"
 
-      - name: Hold the mutation planner's batch runner ceiling within the antoncore batch runner chart
+      - name: Hold the mutation planner's runner ceiling within the antoncore standard runner chart
         if: ${{ !cancelled() }}
         run: |
           if [[ ! -f "$RUNNER_TEMP/grader/scripts/ci_batch_runner_ceiling.py" ]]; then

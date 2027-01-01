@@ -251,9 +251,9 @@ def test_a_public_job_naming_a_lab_store_credential_is_refused(setting: str) -> 
 
 @pytest.mark.feature("protected-execution-named-secrets")
 def test_the_trusted_guard_admits_only_home_lab_pools() -> None:
-    pools = sorted(set(ci_runner_trust.CLASS_POOLS.values()))
-    assert "anton-oss-queue" not in pools
+    pools = ["anton-oss", "anton-oss-light"]
     assert list(authority.ADMITTED_POOLS) == pools
+    assert set(pools) < set(ci_runner_trust.CLASS_POOLS.values())
     assert ci_runner_trust.HOSTED not in authority.ADMITTED_POOLS
     listed = re.fullmatch(r"contains\(fromJSON\('(.*)'\), needs\.admission\.outputs\.runner\)", authority.TRUSTED)
     assert listed is not None
@@ -267,7 +267,10 @@ def test_the_trusted_guard_admits_only_home_lab_pools() -> None:
 @pytest.mark.parametrize(
     ("pools", "held"),
     [
+        (["anton-oss", "anton-oss-light"], True),
         (["anton-oss", "anton-oss-batch", "anton-oss-light"], True),
+        (["anton-oss", "anton-oss-batch"], False),
+        (["anton-oss", "anton-oss-light", "ubuntu-latest"], False),
         (["anton-oss", "anton-oss-batch", "anton-oss-light", "anton-oss-queue"], False),
         (["anton-oss", "anton-oss-batch", "anton-oss-light", "ubuntu-latest"], False),
         (["anton-oss", "anton-oss-queue"], False),

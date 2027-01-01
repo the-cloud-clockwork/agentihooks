@@ -14,11 +14,27 @@ import json
 import math
 import sys
 from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence, Set
+from ctypes import CDLL, get_errno
 from dataclasses import asdict, dataclass
 from functools import partial
 from gc import freeze
-from os import _exit, chdir, close, environ, fork, getcwd, pipe, wait, waitpid, waitstatus_to_exitcode
+from os import (
+    _exit,
+    chdir,
+    close,
+    environ,
+    fork,
+    getcwd,
+    getpid,
+    getppid,
+    pipe,
+    setsid,
+    wait,
+    waitpid,
+    waitstatus_to_exitcode,
+)
 from pathlib import Path
+from signal import SIGKILL
 from tempfile import TemporaryDirectory
 from time import monotonic, process_time
 from traceback import print_exc
@@ -31,7 +47,7 @@ from mutmut.utils.format_utils import get_mutant_name
 from scripts.ci_lab.module_walk import KeptInputs
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation.killers import KillMemory
-from scripts.ci_mutation.selection import LIGHT_MAIN, plain_copies
+from scripts.ci_mutation.selection import LIGHT_BOOTSTRAP, LIGHT_MAIN, bootstrapped, plain_copies
 from scripts.ci_mutation.stats_cache import (
     Batches,
     collect_cached_stats,  # pyright: ignore[reportUnknownVariableType]
@@ -51,6 +67,7 @@ NO_TESTS = "no tests"
 SUSPICIOUS = "suspicious"
 STATUSES = {0: "survived", 1: "killed"}
 CRASHED = 3
+PR_SET_PDEATHSIG = 1
 NOTHING_COLLECTED = int(pytest.ExitCode.NO_TESTS_COLLECTED)
 HITS: set[str] = set()
 PACKAGE = "scripts"
@@ -82,7 +99,8 @@ def install(modules: MutableMapping[str, ModuleType]) -> ModuleType:
 def trampoline(tree: Path, path: str, changed: Set[int]) -> list[str]:
     """Rewrite path under tree with every mutant of each function whose lines meet changed behind trampolines, leave
     its other functions as they stand and return the full names of the mutants written, applying no ignore pattern
-    and reading no mutmut config."""
+    and reading no mutmut config. The file carries the bootstrap the GitHub gate writes, so a program a test starts
+    loads it without that config too."""
     from mutmut.mutation.file_mutation import combine_mutations_to_source
 
     from scripts.ci_lab.expand_mutation import changed_functions
@@ -95,7 +113,7 @@ def trampoline(tree: Path, path: str, changed: Set[int]) -> list[str]:
     code, names = combine_mutations_to_source(wrapper.module, selected)
     if any(function.decorators for function in functions):
         code = plain_copies(code)
-    target.write_text(code)
+    target.write_text(bootstrapped(code, LIGHT_BOOTSTRAP))
     return [get_mutant_name(Path(path), name) for name in names]
 
 
@@ -144,10 +162,23 @@ class Recorder:
             self.tests.setdefault(function, set()).add(report.nodeid)
 
 
-def leave(work: Callable[[], int]) -> NoReturn:
-    """End this forked child with the code work returns, or as crashed when work raises."""
+def lead(parent: int) -> None:
+    """Give this child forked by parent a session of its own, as a GitHub test worker has, so a test that ends the
+    processes of its session spares the runner's and finds its own. It leaves the group a stopped unit is killed by,
+    so it asks to be killed once parent ends, and ends here when parent is gone already."""
+    setsid()
+    if CDLL(None, use_errno=True).prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) != 0:
+        raise OSError(get_errno(), "prctl refused PR_SET_PDEATHSIG")
+    if getppid() != parent:
+        raise ProcessLookupError(f"the process {parent} that forked this child ended")
+
+
+def leave(work: Callable[[], int], parent: int) -> NoReturn:
+    """End this child forked by parent, which leads its own session, with the code work returns, or as crashed when
+    work raises."""
     code = CRASHED
     try:
+        lead(parent)
         code = work()
     except Exception:
         print_exc()
@@ -198,9 +229,10 @@ class WarmLoop:
 
     def fork(self, session: pytest.Session, items: Mapping[str, pytest.Item], name: str) -> int:
         """Start the child that grades name and return its pid; the child never returns into the session."""
+        parent = getpid()
         pid = fork()
         if not pid:
-            leave(partial(self.child, session, items, name))
+            leave(partial(self.child, session, items, name), parent)
         return pid
 
     def child(self, session: pytest.Session, items: Mapping[str, pytest.Item], name: str) -> int:
@@ -265,6 +297,7 @@ def trace_lanes(trace: Trace, batches: list[list[str]], folder: Path, ended: IO[
     the batch's index. Tell ended the index of each batch that ends, with the exit code of a child that left no
     records, and at last null. After a red batch or a lost child no other starts, and the ones beside it still end."""
     freeze()
+    parent = getpid()
     waiting = list(enumerate(batches))
     running: dict[int, int] = {}
 
@@ -279,7 +312,7 @@ def trace_lanes(trace: Trace, batches: list[list[str]], folder: Path, ended: IO[
             index, paths = waiting.pop(0)
             pid = fork()
             if not pid:
-                leave(partial(answered, index, paths))
+                leave(partial(answered, index, paths), parent)
             running[pid] = index
         pid, status = wait()
         if pid not in running:
@@ -303,9 +336,10 @@ def side_by_side(trace: Trace, batches: list[list[str]]) -> Iterator[tuple[int, 
     with TemporaryDirectory() as name:
         folder = Path(name)
         source, sink = pipe()
+        parent = getpid()
         pid = fork()
         if not pid:
-            leave(partial(trace_lanes, trace, batches, folder, open(sink, "w")))
+            leave(partial(trace_lanes, trace, batches, folder, open(sink, "w")), parent)
         close(sink)
         with open(source) as ended:
             for line in ended:
