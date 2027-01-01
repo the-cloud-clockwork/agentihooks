@@ -306,7 +306,7 @@ def read_at(monkeypatch: pytest.MonkeyPatch, now: float) -> None:
 
 
 @pytest.mark.feature("owned-resource-provenance")
-def test_client_absence_requires_fresh_server_evidence(
+def test_a_server_that_wrote_a_report_needs_a_fresh_one(
     machine: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     proc, home = machine
@@ -315,7 +315,7 @@ def test_client_absence_requires_fresh_server_evidence(
     from hooks.lifecycle.owned_clients import clients
 
     read_at(monkeypatch, 1000)
-    assert clients(record, snapshot(proc), home, proc) is None
+    assert clients(record, snapshot(proc), home, proc) is False
     owned().publish_clients(record_id, 101, 0, home=home, proc=proc, now=999)
     assert owned().clients(record, snapshot(proc), home, proc) is False
     read_at(monkeypatch, 2000)

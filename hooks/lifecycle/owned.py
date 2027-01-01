@@ -33,6 +33,7 @@ __all__ = ["POLICIES", "approve_audit", "publish_clients", "read_records", "reco
 
 DAY_SECONDS = 86400
 GONE = "resource gone"
+AGENT = "live agent or uncertain descendant in resource tree"
 NEVER_CLAIMED = "launch never claimed"
 EARLIER_BOOT = "started before this boot"
 ENDED = {NEVER_CLAIMED, EARLIER_BOOT, FOLDER_GONE}
@@ -174,8 +175,9 @@ def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tu
     owner = observation(record.get("owner"), proc, uptime=snap.uptime)
     if owner != "gone":
         return False, "owner alive" if owner == "alive" else "owner uncertain"
-    if protected_agent(target["pid"], snap, proc):
-        return False, "live agent or uncertain descendant in resource tree"
+    judged = record["kind"] == "codex-app-server" and record.get("client_mode") is None
+    if target["pid"] in snap.sessions if judged else protected_agent(target["pid"], snap, proc):
+        return False, AGENT
     connected = clients(record, snap, home, proc)
     if connected is not False:
         return False, "client connected" if connected is True else "client state uncertain"
@@ -258,7 +260,7 @@ def update_observation(record: dict[str, Any], why: str, snap: Snapshot, home: P
         record["orphaned_at"] = snap.uptime
         changed = True
     elif (
-        why in {"owner alive", "owner uncertain", "client connected", "client state uncertain"}
+        why in {AGENT, "owner alive", "owner uncertain", "client connected", "client state uncertain"}
         and "orphaned_at" in record
     ):
         record.pop("orphaned_at")

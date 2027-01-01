@@ -9,6 +9,7 @@
     "tests/lifecycle/test_owned_session_servers.py::test_what_the_kernel_shows_of_a_server_without_a_report",
     "tests/lifecycle/test_owned_session_servers.py::test_an_agent_below_the_server_during_the_grace_starts_it_again",
     "tests/lifecycle/test_owned_session_servers.py::test_the_registered_check_passes",
-    "tests/lifecycle/test_owned_session_servers.py::test_the_check_fails_when_the_sweep_misjudges_the_clients"
+    "tests/lifecycle/test_owned_session_servers.py::test_the_check_fails_when_the_sweep_misjudges_the_clients",
+    "tests/lifecycle/test_owned_http_real.py::test_a_session_holds_its_server_between_two_calls"
   ]
 }

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import signal
 import socket
@@ -14,12 +15,13 @@ from tempfile import TemporaryDirectory
 from typing import Any, cast
 
 import pytest
+from fastmcp.client.transports import StreamableHttpTransport
 
 from hooks.lifecycle import owned_unix
 from hooks.lifecycle.liveness import take_snapshot
 from hooks.lifecycle.owned_clients import clients
 from hooks.proc import find
-from scripts import owned_launches
+from scripts import mcp_client, owned_launches
 from scripts.profiles import certify
 
 pytestmark = pytest.mark.xdist_group(name="mcp-sdk")
@@ -137,13 +139,27 @@ def descriptor_evidence(pid: int) -> dict[str, Any]:
 
 @pytest.mark.feature("owned-resource-provenance")
 @pytest.mark.parametrize("stateless", [True, False])
-def test_real_idle_http_observation_distinguishes_stateless_from_missing_session_evidence(
+def test_real_idle_http_server_is_told_idle_with_and_without_sessions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stateless: bool
 ) -> None:
     with serving(tmp_path, monkeypatch, stateless=stateless) as (record, port, server, registry):
-        expected = False if stateless else None
-        assert observe(record, registry, expected) is expected, descriptor_evidence(server.pid)
+        assert observe(record, registry, False) is False, descriptor_evidence(server.pid)
         assert port > 0 and server.poll() is None
+
+
+@pytest.mark.feature("owned-server-without-report-ended")
+def test_a_session_holds_its_server_between_two_calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with serving(tmp_path, monkeypatch, stateless=False) as (record, port, server, registry):
+
+        async def session() -> list[bool | None]:
+            async with mcp_client.connect(StreamableHttpTransport(f"http://127.0.0.1:{port}/mcp")) as client:
+                await client.list_tools()
+                looks = [await asyncio.to_thread(seen, record, registry)]
+                await asyncio.sleep(7)
+                return [*looks, await asyncio.to_thread(seen, record, registry)]
+
+        assert asyncio.run(session()) == [True, True], descriptor_evidence(server.pid)
+        assert observe(record, registry, False) is False, descriptor_evidence(server.pid)
 
 
 @pytest.mark.feature("owned-resource-provenance")
