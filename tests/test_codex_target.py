@@ -234,7 +234,6 @@ class TestConfigToml:
         assert adapter._load_toml(config)["tui"]["status_line"] == ["model", "used-tokens"]
 
 
-@pytest.mark.feature("codex-notify-names-the-python-in-use")
 class TestNotify:
     SHIM = ["-m", "hooks.targets.notify_shim"]
 
@@ -245,12 +244,14 @@ class TestNotify:
         adapter.write_settings({})
         return list(adapter._load_toml(config)["notify"])
 
+    @pytest.mark.feature("codex-notify-names-the-python-in-use")
     def test_a_notice_of_an_older_install_names_the_python_in_use(
         self, adapter: CodexAdapter, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(install, "_detect_venv", lambda: Path("/now/bin/python"))
         assert self._written_over(adapter, ["/removed/bin/python", *self.SHIM]) == ["/now/bin/python", *self.SHIM]
 
+    @pytest.mark.feature("codex-notify-names-the-python-in-use")
     @pytest.mark.parametrize(
         "his",
         [
