@@ -195,3 +195,27 @@ def test_claude_helper_consumes_only_the_hook_issued_reference(lab: MailLab) -> 
 @pytest.mark.feature("progress-email-review-gate")
 def test_forged_receipt_reference_does_not_make_a_helper(lab: MailLab) -> None:
     assert "the writer cannot review the mail" in lab.errors(lab.save("writer-thread", proof="typed"))
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_a_helper_that_holds_the_send_lock_cannot_review_itself(lab: MailLab) -> None:
+    lab.monkeypatch.setenv("CODEX_THREAD_ID", "child")
+    assert progress_email.main(["unlock", "repo"]) == 0
+    assert progress_email.main(["lock", "repo"]) == 0
+    lab.hook()
+    assert "the writer cannot review the mail" in lab.errors(lab.save())
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_fresh_check_plays_the_installed_command_without_sending_mail() -> None:
+    from scripts.feature_checks.registered.progress_email_reading_session import check
+
+    assert check()
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_fresh_check_refuses_a_bridge_that_loses_the_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks.registered.progress_email_reading_session import check
+
+    monkeypatch.setattr(progress_email, "take_reading", lambda *args: {})
+    assert not check()

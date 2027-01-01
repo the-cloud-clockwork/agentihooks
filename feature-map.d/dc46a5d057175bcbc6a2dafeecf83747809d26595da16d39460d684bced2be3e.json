@@ -1,7 +1,7 @@
 {
   "id": "progress-email-review-gate",
   "origin": "inventory",
-  "behaviour": "The progress-email record keeps a review field, set only by agentihooks progress-email review-save and read back by review, the same on every computer: the digest, facts and verdict a read-only agent's fact check of one rendered mail gave, never trusting a caller's own digest. What is no proper review (not a dict, a missing key, facts not a list) never replaces the one stored.",
+  "behaviour": "The progress-email record keeps a review field, set only by agentihooks progress-email review-save and read back by review, the same on every computer: the digest, facts and verdict a read-only agent's fact check of one rendered mail gave, never trusting a caller's own digest. What is no proper review (not a dict, a missing key, facts not a list) never replaces the one stored. A hook-issued reading-session receipt binds the harness helper identity to the repository and canonical mail and report digests for one use within two minutes. An independent helper is accepted, the writing session and typed helper names are refused, and another seat or its helper stays accepted. Harnesses without helper identity retain the seat rule. The fresh check progress-email-reading-session plays the installed command without sending mail.",
   "seam": "agentihooks progress-email review-save|review <repo>",
   "tests": [
     "tests/swarm/test_progress_email.py::test_a_review_saved_on_one_computer_is_the_one_another_reads",
@@ -25,6 +25,9 @@
     "tests/swarm/test_progress_email_reading_session.py::test_claude_helper_consumes_only_the_hook_issued_reference",
     "tests/swarm/test_progress_email_reading_session.py::test_forged_receipt_reference_does_not_make_a_helper",
     "tests/hooks/test_progress_email_review.py::test_only_an_actual_unambiguous_review_command_can_issue_proof",
-    "tests/hooks/test_progress_email_review.py::test_other_tools_do_not_issue_proof"
+    "tests/hooks/test_progress_email_review.py::test_other_tools_do_not_issue_proof",
+    "tests/swarm/test_progress_email_reading_session.py::test_fresh_check_plays_the_installed_command_without_sending_mail",
+    "tests/swarm/test_progress_email_reading_session.py::test_a_helper_that_holds_the_send_lock_cannot_review_itself",
+    "tests/swarm/test_progress_email_reading_session.py::test_fresh_check_refuses_a_bridge_that_loses_the_helper"
   ]
 }
