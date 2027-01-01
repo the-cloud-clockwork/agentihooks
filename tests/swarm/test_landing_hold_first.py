@@ -9,10 +9,10 @@ import pytest
 
 from hooks.context import blocker_window
 from hooks.hook_manager import BlockAction
-from scripts.swarm import landing, landing_stop, publish
+from scripts.swarm import landing, landing_stop, panic, publish
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from tests.swarm.test_landing import Bench, bench, git
-from tests.swarm.test_landing_stop import LATE, SLUG, TASK, clock, late, stop, store
+from tests.swarm.test_landing_stop import LATE, NOW, SLUG, TASK, clock, late, stop, store
 
 __all__ = ["bench", "clock", "late", "store"]
 
@@ -55,6 +55,21 @@ def test_a_held_landing_leaves_the_branch_at_its_published_head(
 
     assert git(bench.root, "show-ref", "--head") == refs
     assert git(bench.root, "rev-parse", "HEAD") == git(bench.remote, "rev-parse", "engineer-test")
+    assert (bench.dev(), bench.checks(), looks) == (theirs, [], [])
+
+
+@pytest.mark.feature("landing-hold-before-rebase")
+def test_a_landing_panic_mode_holds_leaves_the_branch_at_its_head(
+    store: RedisStore, bench: Bench, late: None, looks: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(bench.root)
+    refs, theirs = git(bench.root, "show-ref", "--head"), bench.move("theirs.txt")
+    panic.engage(store, SLUG, "pressed", False, (), NOW)
+
+    with pytest.raises(SwarmError, match="panic mode holds"):
+        land(bench)
+
+    assert git(bench.root, "show-ref", "--head") == refs
     assert (bench.dev(), bench.checks(), looks) == (theirs, [], [])
 
 
