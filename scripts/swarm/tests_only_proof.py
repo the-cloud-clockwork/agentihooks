@@ -34,6 +34,8 @@ HTTP_STATUS = re.compile(r"\bHTTP(?:/[\d.]+)? (\d{3})\b")
 MATRIX = re.compile(r" \([^()]*\)(?= / |$)")
 RUNS = 100
 PROOF_S = 90
+COMPLETE_RULE_TEST = "8e880bfefd4bf4c2b5ccc0ebc74df8b937a3eb91a75ae4b39a3ba382b4c7473a"
+CHECKOUT_HEAD = re.compile(r"\[command\][^\n]*git log -1 --format=%H\r?\n[^\n]*?([0-9a-f]{40})(?:\r?\n|$)")
 SEEN = "a session or a service may load it"
 UNSHOWN = "no changed test, script or job of the landing shows it"
 LEFT_OUT = "left out, no dev run can start it"
@@ -510,6 +512,7 @@ def _ran_jobs(repo: str, run: dict[str, Any], read: Callable[[str], Any]) -> lis
     def ask() -> list[dict[str, Any]]:
         return [
             {
+                "id": job.get("id"),
                 "name": job["name"],
                 "conclusion": job["conclusion"],
                 "steps": [step for step in job.get("steps", []) if step["conclusion"] == "success"],
@@ -584,6 +587,45 @@ def scripts_shown(
         return placed
     left = _unrun(repo, sha, placed, read)
     return _needs_run(task, sorted(left)) if left else ""
+
+
+def _first_subprocess_call(node: ast.FunctionDef) -> ast.Call | None:
+    if not node.body or not isinstance(node.body[0], ast.Expr):
+        return None
+    call = node.body[0].value
+    if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+        return None
+    target = call.func.value
+    if isinstance(target, ast.Name) and target.id == "subprocess" and call.func.attr == "run":
+        return call
+    return None
+
+
+def _scanner_call(tree: ast.Module, name: str) -> ast.Call | None:
+    imported = any(
+        isinstance(node, ast.Import) and any(alias.name == "subprocess" and not alias.asname for alias in node.names)
+        for node in tree.body
+    )
+    if not imported:
+        return None
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == name.partition("[")[0]:
+            return _first_subprocess_call(node)
+    return None
+
+
+def _scanner_words(call: ast.Call) -> list[str] | None:
+    checked = any(
+        kw.arg == "check" and isinstance(kw.value, ast.Constant) and kw.value.value is True for kw in call.keywords
+    )
+    try:
+        value = ast.literal_eval(call.args[0])
+    except (ValueError, TypeError, IndexError):
+        return None
+    if not checked or not isinstance(value, list):
+        return None
+    words = cast(list[Any], value)
+    return cast(list[str], words) if all(isinstance(word, str) for word in words) else None
 
 
 class _Sources:
@@ -667,6 +709,15 @@ class _Sources:
                     return True
         return False
 
+    def scanner(self, case: str, path: str) -> bool:
+        file, _, name = case.partition("::")
+        tree = self.read(file)
+        if tree is None or "::" in name:
+            return False
+        call = _scanner_call(tree, name)
+        words = _scanner_words(call) if call is not None else None
+        return words is not None and _scan_command(shlex.join(words), _scan_target(path, self.files or {}))
+
 
 def _why(error: Exception) -> str:
     """Why a read gave nothing. The text of the error itself may hold a signed address or a header, so it stays out."""
@@ -683,6 +734,15 @@ def _why(error: Exception) -> str:
     return f"its content was not usable ({type(error).__name__})"
 
 
+def _rule_consumers(affected: dict[str, set[str]], sources: _Sources) -> dict[str, set[str]]:
+    return {
+        path: {case for case in consumers if sources.scanner(case, path)}
+        if path.startswith(done_gate.RULES)
+        else consumers
+        for path, consumers in affected.items()
+    }
+
+
 def _judged(
     run: dict[str, Any], changed: set[str], sources: "_Sources", read: Callable[[str], Any]
 ) -> tuple[set[str] | None, str]:
@@ -692,6 +752,7 @@ def _judged(
     affected = _affected(repo, changed, run, read, deadline, kinds)
     if affected is None:
         return None, "no readable record of a full test run tells which tests use the changed files"
+    affected = _rule_consumers(affected, sources)
     unread = f", and its source archive was not read, {sources.unread}" if sources.unread else ""
     missing: set[str] = set()
     executed: set[str] = set()
@@ -715,16 +776,15 @@ def _scan_document(content: bytes) -> dict[Any, Any]:
     return cast(dict[Any, Any], body) if isinstance(body, dict) else {}
 
 
-def _scan_checkout(job: dict[str, Any]) -> bool:
+def _scan_checkout(job: dict[str, Any]) -> bool | None:
     taken: list[dict[str, Any]] = [
         step.get("with") or {}
         for step in job.get("steps", [])
         if str(step.get("uses") or "").startswith("actions/checkout@")
     ]
-    return all(
-        not entry.get("repository") and ci_only_sources.OWN_REF.fullmatch(str(entry.get("ref") or ""))
-        for entry in taken
-    )
+    if any(entry.get("repository") for entry in taken):
+        return None
+    return all(bool(ci_only_sources.OWN_REF.fullmatch(str(entry.get("ref") or ""))) for entry in taken)
 
 
 def _scan_target(path: str, files: dict[str, bytes]) -> str:
@@ -755,10 +815,20 @@ def _scan_command(command: str, rule: str) -> bool:
     )
 
 
+def _copied_targets(command: str, rules: set[str], files: dict[str, bytes]) -> set[str]:
+    for folder in done_gate.RULES:
+        normalized = command.replace(folder.rstrip("/"), "__RULE_FOLDER__")
+        if sha256(normalized.encode()).hexdigest() == COMPLETE_RULE_TEST:
+            return {path for path in rules if path.startswith(folder) and _scan_target(path, files)}
+    return set()
+
+
 def _scan_targets(step: dict[str, Any], rules: set[str], files: dict[str, bytes]) -> set[str]:
     lines = str(step.get("run") or "").strip().splitlines()
-    if len(lines) != 1 or str(step.get("working-directory") or ".") not in (".", "./"):
+    if str(step.get("working-directory") or ".") not in (".", "./"):
         return set()
+    if len(lines) != 1:
+        return _copied_targets(str(step.get("run") or ""), rules, files)
     return {path for path in rules if _scan_command(lines[0], _scan_target(path, files))}
 
 
@@ -768,22 +838,43 @@ def _scan_steps(
     rules: set[str],
     files: dict[str, bytes],
     below: tuple[str, ...] = (),
-) -> Generator[tuple[str, ci_only_sources.Step]]:
+) -> Generator[tuple[str, ci_only_sources.Step, bool]]:
     if workflow in below or len(below) >= 10:
         return
     for key, job in workflows.get(workflow, {}).get("jobs", {}).items():
-        if job.get("continue-on-error") or not _scan_checkout(job):
+        own = _scan_checkout(job)
+        if job.get("continue-on-error") or own is None:
             continue
         name = str(job.get("name") or key)
         called = str(job.get("uses") or "").removeprefix("./")
         if called in workflows:
-            for path, step in _scan_steps(workflows, called, rules, files, (*below, workflow)):
-                yield path, ci_only_sources.Step(workflow, name + " / " + step.job, step.name)
+            for path, step, held in _scan_steps(workflows, called, rules, files, (*below, workflow)):
+                yield path, ci_only_sources.Step(workflow, name + " / " + step.job, step.name), own and held
         for step in job.get("steps", []):
             if step.get("continue-on-error") or not step.get("name"):
                 continue
             for path in _scan_targets(step, rules, files):
-                yield path, ci_only_sources.Step(workflow, name, str(step["name"]))
+                yield path, ci_only_sources.Step(workflow, name, str(step["name"])), own
+
+
+def _scan_job_shown(
+    repo: str,
+    run: dict[str, Any],
+    step: ci_only_sources.Step,
+    own: bool,
+    jobs: list[dict[str, Any]],
+    deadline: Deadline,
+) -> bool:
+    for job in jobs:
+        if not _ran(step, job):
+            continue
+        if own:
+            return True
+        if job.get("id"):
+            log = ANSI.sub("", _log(repo, job["id"], deadline))
+            if CHECKOUT_HEAD.findall(log) == [run["head_sha"]]:
+                return True
+    return False
 
 
 def _scan_shown(run: dict[str, Any], rules: set[str], sources: _Sources, read: Callable[[str], Any]) -> set[str]:
@@ -801,7 +892,7 @@ def _scan_shown(run: dict[str, Any], rules: set[str], sources: _Sources, read: C
     if not steps:
         return set()
     jobs = _ran_jobs(sources.repo, run, read)
-    return {path for path, step in steps if _shows(step, jobs)}
+    return {path for path, step, own in steps if _scan_job_shown(sources.repo, run, step, own, jobs, sources.deadline)}
 
 
 def _scan_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
