@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 
 from scripts.ci_lab import queue
+from scripts.feature_checks import lab_cold_load
 from scripts.swarm import fresh_proof
 
 
@@ -15,6 +16,7 @@ def _full(jobs: queue.Queue) -> dict[str, int]:
 @pytest.mark.feature("lab-pending-slots-cold-read")
 def test_the_cold_check_rejects_full_reads_missing_slots_and_wrong_order() -> None:
     check = fresh_proof.CHECKS["lab-pending-slots-cold-read"]
+    assert check is lab_cold_load.counted
     assert check()
     with patch.object(queue.Queue, "pending_slots", _full):
         assert not check()
