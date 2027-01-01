@@ -131,6 +131,7 @@ def _remote_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, boot: str) -
         yield saved, request, f"http://127.0.0.1:{found['port']}"
 
 
+@pytest.mark.feature("remote-control-test-server-ready-answers")
 def test_tool_free_server_controls_the_swarm_through_its_owning_tick(remote_server, monkeypatch):
     saved, request, _ = remote_server
     pending = request("PUT", {"action": "pause"})
@@ -153,6 +154,7 @@ def test_tool_free_server_controls_the_swarm_through_its_owning_tick(remote_serv
     assert acknowledged["quota"] == commands.view(saved, "sw")["quota"]
 
 
+@pytest.mark.feature("remote-control-test-server-ready-answers")
 def test_a_server_that_said_ready_answers_without_loading_code(slow_loading_server: Any) -> None:
     _, request, _ = slow_loading_server
     assert request("PUT", {"action": "pause"})["commands"][0]["state"] == "pending"
