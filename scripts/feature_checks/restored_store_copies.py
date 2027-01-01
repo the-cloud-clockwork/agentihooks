@@ -22,15 +22,20 @@ REPEATED, MANY = "probe-id", 3000
 
 class _Server:
     """The replica count each stream was last given, on a cluster of so many servers with so many of them up. The first
-    ``late`` writes to a new stream find nobody who listens."""
+    ``late`` writes to a new stream find nobody who listens. A repeated id is stored once for as long as its stream has a
+    duplicate window, which is ``own`` when that is set; a window of zero is left out of the answer, as the real one
+    does."""
 
     add_consumer: Any = None
 
-    def __init__(self, servers: int, up: int, late: int) -> None:
+    def __init__(self, servers: int, up: int, late: int = 0, own: float = 0) -> None:
         self.servers, self.up, self.late = servers, up, late
         self.unheard = 0
         self.counts: dict[str, int] = {}
         self.landed = 0
+        self.own = own
+        self.window: float | None = None
+        self.stored: list[tuple[int, str]] = []
 
     async def streams_info(self, offset: int) -> list[Any]:
         return []
@@ -41,9 +46,10 @@ class _Server:
         if num_replicas > self.servers:
             raise APIError(code=500, err_code=NOT_CLUSTERED, description="not clustered")
         self.counts[stream.name], self.landed, self.unheard = num_replicas, 0, self.late
+        self.window, self.stored = self.own or stream.duplicate_window or None, []
         peers = [SimpleNamespace(offline=number >= self.up) for number in range(1, num_replicas)]
         return SimpleNamespace(
-            config=SimpleNamespace(num_replicas=num_replicas, duplicate_window=stream.duplicate_window),
+            config=SimpleNamespace(num_replicas=num_replicas, duplicate_window=self.window),
             state=SimpleNamespace(last_seq=0),
             cluster=SimpleNamespace(replicas=peers) if self.servers > 1 else None,
         )
@@ -57,7 +63,11 @@ class _Server:
             raise NoStreamResponseError
         if Header.EXPECTED_STREAM in (headers or {}):
             raise APIError(code=400, err_code=OTHER_STREAM, description="expected stream does not match")
+        name = (headers or {}).get(Header.MSG_ID, "")
+        if self.window and (first := next((seq for seq, stored in self.stored if name and stored == name), 0)):
+            return SimpleNamespace(seq=first)
         self.landed += 1
+        self.stored.append((self.landed, name))
         return SimpleNamespace(seq=self.landed)
 
     async def update_stream(self, stream: Any) -> None:
@@ -68,34 +78,6 @@ class _Server:
 
     async def delete_stream(self, name: str) -> None:
         del self.counts[name]
-
-
-class _Repeating(_Server):
-    """A server that stores a repeated id once for as long as its stream has a duplicate window, leaves a window of zero
-    out of its answer as the real one does, and gives every stream ``own`` when that is set."""
-
-    def __init__(self, own: float = 0) -> None:
-        super().__init__(*THREE, late=0)
-        self.own = own
-        self.window: float | None = None
-        self.seen: dict[str, int] = {}
-        self.stored: list[tuple[int, str]] = []
-
-    async def add_stream(self, stream: Any, num_replicas: int) -> Any:
-        created = await super().add_stream(stream, num_replicas)
-        self.window = created.config.duplicate_window = self.own or stream.duplicate_window or None
-        return created
-
-    async def publish(self, subject: str, data: bytes, timeout: float, headers: dict[str, str] | None) -> Any:
-        from nats.js.api import Header
-
-        name = (headers or {}).get(Header.MSG_ID, "")
-        if self.window and name in self.seen:
-            return SimpleNamespace(seq=self.seen[name])
-        answer = await super().publish(subject, data, timeout, headers)
-        self.seen[name] = answer.seq
-        self.stored.append((answer.seq, name))
-        return answer
 
 
 def _parts(stores: dict[str, str], headers: dict[str, str], count: int) -> dict[str, bytes]:
@@ -153,7 +135,7 @@ def _all_land() -> bool:
         pauses.append(delay)
         await turn(0)
 
-    stand_in = _Repeating()
+    stand_in = _Server(*THREE)
     with patch.object(asyncio, "sleep", noted):
         try:
             _played(stand_in, _repeats())
@@ -166,11 +148,9 @@ def _window_refused() -> bool:
     from scripts.swarm_v2.backup_jetstream import Refused, Shifted
 
     try:
-        _played(_Repeating(own=120.0), _repeats())
-    except Refused as error:
+        _played(_Server(*THREE, own=120.0), _repeats())
+    except (Refused, Shifted) as error:
         return str(error).startswith(f"{PLAIN}: ") and "duplicate detection" in str(error)
-    except Shifted:
-        return False
     return False
 
 
