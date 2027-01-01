@@ -9,8 +9,6 @@ from scripts.swarm_ledger import ledger_tasks
 from tests.swarm.test_park_landed import git
 from tests.swarm_ledger.test_task_add_regression import added, gate
 
-pytestmark = pytest.mark.feature("landing-of-own-repository")
-
 _fixture = gate
 
 AGENT = AgentRecord(naming.build("engineer", "a1b2c3", 1), "eng", "t-own")
@@ -69,6 +67,7 @@ def found(row: dict[str, Any], checkouts: dict[str, Path]) -> str:
     return stack.landing_link(row, AGENT, str(checkouts[SWARM]))
 
 
+@pytest.mark.feature("landing-of-own-repository")
 def test_a_number_two_repositories_share_finds_only_the_landing_of_the_own_one(
     checkouts: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -80,6 +79,7 @@ def test_a_number_two_repositories_share_finds_only_the_landing_of_the_own_one(
 
 
 @pytest.mark.parametrize("message", ["A reused issue, refs #834", "An earlier task t-own"])
+@pytest.mark.feature("landing-of-own-repository")
 def test_a_commit_older_than_the_task_is_no_landing_of_it(
     checkouts: dict[str, Path], monkeypatch: pytest.MonkeyPatch, message: str
 ) -> None:
@@ -89,6 +89,7 @@ def test_a_commit_older_than_the_task_is_no_landing_of_it(
     assert found(task(added_at=(BEFORE - 1) * 1000), checkouts) == f"{SITE}/{BUNDLE}/commit/{old}"
 
 
+@pytest.mark.feature("landing-of-own-repository")
 def test_a_row_without_a_time_takes_the_landing_of_its_repository(
     checkouts: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -99,6 +100,7 @@ def test_a_row_without_a_time_takes_the_landing_of_its_repository(
     assert found(row, checkouts) == f"{SITE}/{BUNDLE}/commit/{own}"
 
 
+@pytest.mark.feature("landing-of-own-repository")
 def test_a_commit_that_names_the_task_counts_in_every_repository(
     checkouts: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -116,6 +118,7 @@ def test_a_commit_that_names_the_task_counts_in_every_repository(
     ],
     ids=["several-repositories", "branch", "branch-over-ssh"],
 )
+@pytest.mark.feature("landing-of-own-repository")
 def test_a_number_counts_in_every_repository_of_the_branches(
     checkouts: dict[str, Path], monkeypatch: pytest.MonkeyPatch, fields: dict[str, Any]
 ) -> None:
@@ -133,6 +136,7 @@ def test_a_number_counts_in_every_repository_of_the_branches(
         ("bundle", "Proof budget (#834)", False),
     ],
 )
+@pytest.mark.feature("landing-of-own-repository")
 def test_a_close_takes_a_number_only_from_a_commit_of_the_own_repository(
     repository: str, message: str, proves: bool
 ) -> None:
@@ -143,12 +147,14 @@ def test_a_close_takes_a_number_only_from_a_commit_of_the_own_repository(
     assert (done_gate.off_dev(task(), link, landed) == "") is proves
 
 
+@pytest.mark.feature("landing-of-own-repository")
 def test_a_new_task_keeps_the_time_it_was_added() -> None:
     row = added("p2")
     assert type(row["added_at"]) is int and row["added_at"] > ADDED_MS
     assert "added_at" not in ledger_tasks.UPDATABLE
 
 
+@pytest.mark.feature("landing-of-own-repository")
 def test_the_registered_check_fails_once_a_number_alone_or_an_old_commit_counts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
