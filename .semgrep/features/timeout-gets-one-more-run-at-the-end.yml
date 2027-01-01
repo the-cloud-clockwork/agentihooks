@@ -3,16 +3,17 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      FlakeLedger.pytest_sessionfinish must call the timeout retry step before writing its ledger
-      record, or a test dropped for a confirmed time limit never runs again.
+      FlakeLedger.pytest_handlecrashitem must hold a test back on its first time limit, so it runs
+      once more when the other tests of its part are done; without it one slow run of one test
+      turns the part red.
     patterns:
       - pattern: |
-          def pytest_sessionfinish(...):
+          def pytest_handlecrashitem(...):
               ...
       - pattern-not: |
-          def pytest_sessionfinish(...):
+          def pytest_handlecrashitem(...):
               ...
-              self._retry_timeouts_once(...)
+              $SCHED.hold_back(...)
               ...
     paths:
       include:

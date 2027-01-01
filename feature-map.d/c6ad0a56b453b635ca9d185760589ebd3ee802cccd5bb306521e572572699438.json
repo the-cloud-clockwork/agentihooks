@@ -2,13 +2,17 @@
   "id": "timeout-gets-one-more-run-at-the-end",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/cut-lab-posts-gate-required",
-  "behaviour": "A test whose only failures in a sharded loadgroup run were its own time limit gets exactly one more run, serial, after every other test of its part is done, at the same limit; it passes there and the part is green, or it fails there (a second time limit or a wrong result) and the part stays red. A changed test gets the same one extra run for a time limit, never for a wrong result.",
-  "seam": "FlakeLedger.pytest_sessionfinish of a sharded loadgroup pytest run, against the live unit job's --timeout",
+  "behaviour": "In a split unit part a test whose first end is its own time limit is held back and gets exactly one more run, alone, when no other worker of the part has a test left, at the same limit and in the same session, so its processor record and its coverage are kept. It passes there and the part is green with a flake record of two attempts and one time limit, or it fails there by a second time limit, a wrong result or a crash and the part is red with no third run. A changed test gets the same one run for a time limit and none for a wrong result. A part that stops before that run reports the test failed.",
+  "seam": "FlakeLedger.pytest_handlecrashitem and RefillingLoadGroupScheduling.hold_back through real loadgroup runs of pytest with a time limit in a temporary folder, and the scheduler over fake workers",
   "semgrep_rule": "feature-timeout-gets-one-more-run-at-the-end",
   "tests": [
-    "tests/test_flake_ledger.py::test_a_timed_out_test_runs_once_more_at_the_end_and_the_part_is_green",
+    "tests/test_flake_ledger.py::test_a_timed_out_test_runs_once_more_when_the_other_tests_are_done_and_the_part_is_green",
+    "tests/test_flake_ledger.py::test_the_run_at_the_end_is_measured_like_every_other_run",
     "tests/test_flake_ledger.py::test_a_timed_out_test_that_times_out_again_stays_red",
-    "tests/test_flake_ledger.py::test_a_changed_tests_ordinary_failure_still_fails_after_one_attempt",
-    "tests/test_flake_ledger.py::test_a_changed_test_that_times_out_once_still_gets_the_extra_run_and_is_green"
+    "tests/test_flake_ledger.py::test_a_wrong_result_or_a_crash_in_the_run_at_the_end_stays_red_with_no_third_run",
+    "tests/test_flake_ledger.py::test_a_changed_tests_wrong_result_still_fails_after_one_attempt",
+    "tests/test_flake_ledger.py::test_a_changed_test_past_its_time_limit_gets_the_one_run_at_the_end_and_no_more",
+    "tests/test_flake_ledger.py::test_a_part_that_stops_before_the_run_at_the_end_reports_the_timed_out_test_failed",
+    "tests/test_flake_ledger.py::test_a_held_back_test_waits_for_every_other_worker_and_goes_to_one_that_collected_it"
   ]
 }

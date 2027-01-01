@@ -1,16 +1,19 @@
-class DroppedForever:
+class FinalAtOnce:
     # ruleid: feature-timeout-gets-one-more-run-at-the-end
-    def pytest_sessionfinish(self):
-        for nodeid, crashes in self.crashes.items():
-            failed = self.crash_failed.get(nodeid, True)
-            self._write(nodeid, self.attempts[nodeid], failed, self.errors[nodeid])
+    def pytest_handlecrashitem(self, crashitem, report, sched):
+        self.crashes[crashitem] = self.crashes.get(crashitem, 0) + 1
+        if str(report.longrepr).startswith("Timeout: "):
+            self.timeouts[crashitem] = self.timeouts.get(crashitem, 0) + 1
+        sched.release()
 
 
-class RetriedOnce:
+class HeldBack:
     # ok: feature-timeout-gets-one-more-run-at-the-end
-    def pytest_sessionfinish(self, session=None):
-        if session is not None:
-            self._retry_timeouts_once(session)
-        for nodeid, crashes in self.crashes.items():
-            failed = self.crash_failed.get(nodeid, True)
-            self._write(nodeid, self.attempts[nodeid], failed, self.errors[nodeid])
+    def pytest_handlecrashitem(self, crashitem, report, sched):
+        self.crashes[crashitem] = self.crashes.get(crashitem, 0) + 1
+        if str(report.longrepr).startswith("Timeout: "):
+            self.timeouts[crashitem] = self.timeouts.get(crashitem, 0) + 1
+            if self.crashes[crashitem] == 1:
+                sched.hold_back(crashitem)
+                report.outcome = "rerun"
+        sched.release()
