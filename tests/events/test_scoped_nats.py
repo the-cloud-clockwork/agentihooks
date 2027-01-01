@@ -1,4 +1,5 @@
 import importlib
+from concurrent.futures import Future
 from dataclasses import replace
 from time import monotonic
 from typing import Any, cast
@@ -511,7 +512,7 @@ def test_every_slot_request_reports_queue_wait_and_shared_running_handlers(
     with monkeypatch.context() as patch:
         patch.setattr(hub, "_nc", SimpleNamespace(max_payload=100, subscribe=AsyncMock(), flush=AsyncMock()))
         patch.setattr(hub, "_loop", SimpleNamespace(run=asyncio.run))
-        patch.setattr(hub, "_serving", SimpleNamespace(submit=lambda *call: queued.append(call)))
+        patch.setattr(hub, "_serving", SimpleNamespace(submit=lambda *call: queued.append(call) or Future()))
         patch.setattr(nats, "time", SimpleNamespace(monotonic_ns=lambda: 20_000_000_000))
         hub.serve("exits.rig.m1", "exits", held)
         exit_callback = hub._nc.subscribe.await_args.kwargs["cb"]
