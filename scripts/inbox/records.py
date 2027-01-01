@@ -231,6 +231,8 @@ class Records:
         self._clock = (0.0, Moment())
         self._api = nkey.api_name(bus._config.credentials)
         self._direct = publishes(bus._config.credentials, f"{self._api}.DIRECT.GET.{self._stream}")
+        self._info_subject = f"{self._api}.STREAM.INFO.{self._stream}"
+        self._readable = publishes(bus._config.credentials, self._info_subject)
         self._consumers = self._api == nkey.DEFAULT_API
         self._believed_s = believed_s if self._direct else 0.0
         self._needed, self._asked_at = -1, -math.inf
@@ -617,9 +619,12 @@ class Records:
 
     def now_ms(self) -> int:
         """The server's clock, so an end means the same moment on every host. Its distance from the boot clock, which no
-        correction of this host's time moves, is measured each CLOCK_S and after the host slept."""
+        correction of this host's time moves, is measured each CLOCK_S and after the host slept. A login whose own claims
+        do not let it ask is refused here, without a request."""
         apart, measured = self._clock
         if not measured.within(CLOCK_S):
+            if not self._readable:
+                raise StateRefused(f'nats: permissions violation for publish to "{self._info_subject.lower()}"')
             measured = Moment.now()
             served = self._run(self._served_at())
             apart = served - (measured.boot_s + boot_s()) / 2
@@ -630,7 +635,7 @@ class Records:
         return datetime.fromisoformat((await self._info())["ts"]).timestamp()
 
     async def _info(self) -> dict[str, Any]:
-        return await nats_batch.info(self._bus._nc, f"{self._api}.STREAM.INFO.{self._stream}", timeout=COMMIT_S)
+        return await nats_batch.info(self._bus._nc, self._info_subject, timeout=COMMIT_S)
 
     def stored(self, begin: int, *, root: str = "", count: int | None = None) -> tuple[dict[str, int], int]:
         """The names of at most count records with their sequences, in the order they were stored from begin on,
