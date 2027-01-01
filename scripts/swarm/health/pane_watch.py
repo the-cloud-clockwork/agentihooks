@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from scripts.swarm.health.findings import Finding
 
@@ -17,14 +17,11 @@ def fresh(raw: str | None, now: float) -> dict[str, dict[str, Any]]:
     """What each machine's watch wrote at most STALE_S seconds ago, by machine; a broken entry leaves out only its own
     machine. A record in the former shape, which one machine wrote whole, is that of the unnamed machine."""
     try:
-        saved: Any = json.loads(raw or "{}")
-    except ValueError:
+        saved: dict[str, Any] = json.loads(raw or "{}")
+        machines: dict[str, Any] = saved.get("machines", {UNNAMED: saved})
+        return {machine: record for machine, record in machines.items() if _is_fresh(record, now)}
+    except (AttributeError, ValueError):
         return {}
-    machines: Any = saved.get("machines", {UNNAMED: saved}) if isinstance(saved, dict) else None
-    if not isinstance(machines, dict):
-        return {}
-    found = cast(dict[str, Any], machines)
-    return {machine: record for machine, record in found.items() if _is_fresh(record, now)}
 
 
 def _is_fresh(record: Any, now: float) -> bool:
