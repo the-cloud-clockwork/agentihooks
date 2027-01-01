@@ -150,7 +150,8 @@ def test_a_detached_start_without_a_record_fails_the_inventory(
 @pytest.mark.feature("owned-script-jobs")
 def test_a_start_covered_elsewhere_names_how_and_still_exists() -> None:
     root = Path(__file__).resolve().parents[2]
-    keys = {site.key for site in process_launch_inventory.collect(root)}
+    files = {key.partition(":")[0] for key in process_launch_inventory.COVERED}
+    keys = {site.key for name in files for site in process_launch_inventory.python_starts(root, name)}
     assert process_launch_inventory.COVERED
     for key, how in process_launch_inventory.COVERED.items():
         assert key in keys and how

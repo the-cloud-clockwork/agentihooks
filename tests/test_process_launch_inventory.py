@@ -98,6 +98,45 @@ def test_a_source_that_names_no_start_is_not_parsed(tmp_path: Path, monkeypatch:
 
 
 @pytest.mark.feature("owned-launch-inventory")
+def test_one_named_file_is_scanned_alone(tmp_path: Path) -> None:
+    source(tmp_path, "import subprocess\nsubprocess.Popen(['child'])\n")
+    (tmp_path / "scripts" / "broken.py").write_text("subprocess.Popen(\n")
+    [site] = inventory().python_starts(tmp_path, "scripts/example.py")
+    assert site.key == "scripts/example.py:<module>:subprocess.Popen:1"
+
+
+@pytest.mark.feature("owned-launch-inventory")
+@pytest.mark.parametrize(("session", "looks"), [("", 0), (", start_new_session=True", 1)])
+def test_a_recorder_is_looked_for_only_where_a_start_detaches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, session: str, looks: int
+) -> None:
+    source(tmp_path, f"import subprocess\ndef go():\n    subprocess.Popen(['child']{session})\n")
+    looked: list[object] = []
+    monkeypatch.setattr(inventory().Starts, "records", lambda _, node: bool(looked.append(node)))
+    [site] = inventory().collect(tmp_path)
+    assert len(looked) == looks and site.unrecorded is bool(looks)
+
+
+@pytest.mark.feature("owned-launch-inventory")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "value = f'{Popen([1])}'\n",
+        "value = lambda: Popen([1])\n",
+        "value = [Popen([1]) for _ in range(2)]\n",
+        "value = {'one': (1, Popen([1]))}['one']\n",
+        "value = Popen([1]).stdout\n",
+        "@Popen([1])\ndef go(): pass\n",
+        "def go(value=Popen([1])): pass\n",
+        "match 1:\n    case 1 if Popen([1]):\n        pass\n",
+    ],
+)
+def test_a_start_inside_any_expression_is_found(tmp_path: Path, text: str) -> None:
+    source(tmp_path, "from subprocess import Popen\n" + text)
+    assert len(inventory().collect(tmp_path)) == 1
+
+
+@pytest.mark.feature("owned-launch-inventory")
 @pytest.mark.parametrize("start", ["python -m child &\n", "docker run image\n", "tmux new-session -d\n"])
 def test_shell_background_container_and_session_starts_require_classification(tmp_path: Path, start: str) -> None:
     source(tmp_path, "#!/usr/bin/env bash\nset -euo pipefail\n" + start, ".sh")
