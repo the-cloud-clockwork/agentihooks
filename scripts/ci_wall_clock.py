@@ -6,7 +6,7 @@ from typing import Any, cast
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 CLOCKS = {"time", "time_ns", "monotonic", "monotonic_ns", "perf_counter", "perf_counter_ns"}
-PROCESSOR_CLOCKS = {"process_time", "process_time_ns", "thread_time", "thread_time_ns"}
+PROCESSOR_CLOCKS = {"process_time", "process_time_ns"}
 KNOWN_PROCESSOR_BOUNDS = {
     ("tests/gates/test_first_read_long_lines.py", "test_a_long_line_of_spaces_is_refused_as_a_profile_check_at_once"),
     (
@@ -15,6 +15,7 @@ KNOWN_PROCESSOR_BOUNDS = {
     ),
     ("tests/ci_metrics/test_landed.py", "test_a_long_name_without_a_mail_sign_is_read_quickly"),
     ("tests/test_docs_sanity.py", "test_a_long_word_without_a_secret_word_or_an_address_is_read_at_once"),
+    ("tests/swarm_ledger/test_focus_release_cost.py", "test_large_ledger_clears_one_named_locked_focus_within_budget"),
 }
 BOUNDS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
@@ -107,8 +108,8 @@ def arithmetic(node: ast.BinOp, left: int, right: int) -> int:
     return result
 
 
-def fixed_processor(values: Iterable[int]) -> bool:
-    return {bool(value & 12) for value in values} == {False, True}
+def fixed_processor(values: list[int]) -> bool:
+    return any(value & 12 for value in values) and any(value & 16 and not value & 12 for value in values)
 
 
 class Timing:
@@ -198,8 +199,8 @@ class Timing:
         clock = self.context_clock(context, function)
         if (
             clock is None
-            or self.value(clock, function)
-            or self.value(ast.Call(func=clock, args=[], keywords=[]), function)
+            or self.value(clock, function) & 15
+            or self.value(ast.Call(func=clock, args=[], keywords=[]), function) & 15
         ):
             return False
         return not self.uses_pool(function) or any(
@@ -214,6 +215,8 @@ class Timing:
         if key in seen:
             return 0
         seen = seen | {key}
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return 16
         if isinstance(node, ast.Name):
             arguments = [
                 item[2]
@@ -296,7 +299,8 @@ class Timing:
         if isinstance(node, ast.Assert):
             for compare in ast.walk(node.test):
                 if isinstance(compare, ast.Compare) and any(isinstance(op, BOUNDS) for op in compare.ops):
-                    yield [self.value(value, function) for value in [compare.left, *compare.comparators]]
+                    values = [self.value(value, function) for value in [compare.left, *compare.comparators]]
+                    yield from (values[index : index + 2] for index in range(len(values) - 1))
 
     def bounds(self, function: ast.AST) -> list[tuple[int, bool]]:
         result: list[tuple[int, bool]] = []

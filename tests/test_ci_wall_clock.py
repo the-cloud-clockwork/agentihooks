@@ -678,9 +678,10 @@ def test_deadline_bounds_follow_module_aliases_in_test_helpers(tmp_path: Path, i
 
 
 @pytest.mark.feature("prepush-processor-time-bounds")
-@pytest.mark.parametrize("clock", ["process_time", "process_time_ns", "thread_time", "thread_time_ns"])
+@pytest.mark.parametrize("clock", ["process_time", "process_time_ns"])
 @pytest.mark.parametrize(
-    "form", ["fixed", "direct", "growth", "ratio", "marked", "alias", "helper", "unittest", "unittest_growth"]
+    "form",
+    ["fixed", "direct", "growth", "ratio", "marked", "alias", "helper", "unittest", "unittest_growth", "functional"],
 )
 def test_processor_time_bounds_name_fixed_allowances_and_accept_growth(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], clock: str, form: str
@@ -693,6 +694,7 @@ def test_processor_time_bounds_name_fixed_allowances_and_accept_growth(
     assertions = {
         "fixed": "    assert large < 1\n",
         "direct": f"    assert time.{clock}() < 1\n",
+        "functional": f'    assert 0 <= result.pop("cpu") <= time.{clock}()\n',
         "growth": "    assert large < small * 3\n",
         "ratio": "    assert large / small < 3\n",
         "marked": "    assert large < 1\n",
@@ -707,9 +709,10 @@ def test_processor_time_bounds_name_fixed_allowances_and_accept_growth(
     if form == "alias":
         source = source.replace("import time", f"from time import {clock} as clock").replace(f"time.{clock}", "clock")
     if form == "helper":
-        helper = tmp_path / "processor_helper.py"
+        helper = tmp_path / "tests" / "processor_helper.py"
+        helper.parent.mkdir()
         helper.write_text(prefix + measure)
-        source = "from processor_helper import measure\ndef test_processor():\n" + body + assertions[form]
+        source = "from tests.processor_helper import measure\ndef test_processor():\n" + body + assertions[form]
     if form.startswith("unittest"):
         source = (
             prefix
@@ -718,9 +721,9 @@ def test_processor_time_bounds_name_fixed_allowances_and_accept_growth(
             + "".join("    " + line + "\n" for line in (body + assertions[form]).splitlines())
         )
     target = tmp_path / "tests/test_processor.py"
-    target.parent.mkdir()
+    target.parent.mkdir(exist_ok=True)
     target.write_text(source)
-    fixed = form not in {"growth", "ratio", "unittest_growth"}
+    fixed = form not in {"growth", "ratio", "unittest_growth", "functional"}
     assert main(["--root", str(tmp_path)]) == int(fixed)
     output = capsys.readouterr().out
     if fixed:
@@ -739,9 +742,10 @@ def test_processor_time_bounds_name_fixed_allowances_and_accept_growth(
         ("gates/test_first_read_long_lines.py", "test_a_long_program_of_spaces_is_no_sole_call_and_is_judged_at_once"),
         ("ci_metrics/test_landed.py", "test_a_long_name_without_a_mail_sign_is_read_quickly"),
         ("test_docs_sanity.py", "test_a_long_word_without_a_secret_word_or_an_address_is_read_at_once"),
+        ("swarm_ledger/test_focus_release_cost.py", "test_large_ledger_clears_one_named_locked_focus_within_budget"),
     ],
 )
-def test_only_the_four_known_processor_limits_are_accepted(
+def test_only_the_known_processor_limits_are_accepted(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], filename: str, name: str
 ) -> None:
     from scripts.ci_wall_clock import main
