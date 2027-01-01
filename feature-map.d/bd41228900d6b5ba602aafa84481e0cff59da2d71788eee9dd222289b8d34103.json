@@ -8,6 +8,7 @@
     "tests/test_floors_whole_check.py::test_the_check_passes_while_every_floor_stands_whole",
     "tests/test_floors_whole_check.py::test_the_check_fails_once_one_word_of_a_floor_changes",
     "tests/test_floors_whole_check.py::test_the_check_fails_over_the_limit_or_with_a_floor_told_twice",
+    "tests/test_floors_whole_check.py::test_the_check_holds_both_limits_itself",
     "tests/test_floors_whole_check.py::test_the_check_fails_once_a_floor_has_no_source",
     "tests/test_floors_whole_check.py::test_the_check_fails_on_a_role_that_starts_without_the_compiled_layout",
     "tests/test_floors_whole_check.py::test_the_check_fails_without_a_linked_bundle"

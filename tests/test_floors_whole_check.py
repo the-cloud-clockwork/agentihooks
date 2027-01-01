@@ -6,6 +6,9 @@ from typing import Any
 import pytest
 import yaml
 
+from hooks.doctrine import budget, index
+from scripts.doctrine.compile import MCP_POINTER
+from scripts.feature_checks import floors_whole
 from scripts.swarm import fresh_proof
 from tests.test_bundle_rules_guard import loaded_bundle
 
@@ -68,6 +71,21 @@ def test_the_check_fails_over_the_limit_or_with_a_floor_told_twice(bundle: Path,
     assert _passes() is True
     with_whole_floors(bundle, **{"shared/short": entry})
     assert _passes() is False
+
+
+@pytest.mark.feature("floors-whole-in-start")
+@pytest.mark.parametrize(
+    ("kernel", "named", "passes"),
+    [(0, 0, True), (budget.KERNEL, 0, False), (0, index.LIMIT, False)],
+)
+def test_the_check_holds_both_limits_itself(
+    bundle: Path, monkeypatch: pytest.MonkeyPatch, kernel: int, named: int, passes: bool
+) -> None:
+    start = floors_whole._start(bundle)
+    grown = start.replace("## Security\n", f"{'x' * kernel}\n\n## Security\n", 1)
+    grown = grown.replace(f"\n\n{MCP_POINTER}", f"{'x' * named}\n\n{MCP_POINTER}", 1)
+    monkeypatch.setattr(floors_whole, "_start", lambda bundle: grown)
+    assert _passes() is passes
 
 
 @pytest.mark.feature("floors-whole-in-start")
