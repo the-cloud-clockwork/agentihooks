@@ -793,8 +793,7 @@ def test_a_part_that_stops_before_the_run_at_the_end_reports_the_timed_out_test_
     extra = ("--max-worker-restart", "1")
     result, records = _run_timeout(tmp_path, "test_slow_once", "test_crashes", workers="1", extra=extra)
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "maximum crashed workers reached: 1" in result.stdout
-    assert (tmp_path / "slow-once").read_text() == "1"
+    assert (tmp_path / "crashes").read_text() == (tmp_path / "slow-once").read_text() == "1"
     assert "FAILED test_probes.py::test_slow_once - Timeout" in result.stdout
     assert "got no run at the end of its part" in result.stdout
     record = next(record for record in records if record["test"] == "test_probes.py::test_slow_once")
