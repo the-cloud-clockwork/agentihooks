@@ -182,6 +182,31 @@ def warning(text: str, out: Path) -> None:
             )
 
 
+def select_part(root: Path, folder: Path, shard: int) -> None:
+    saved = json.loads((folder / "plan.json").read_text())
+    if saved["head"] != git("rev-parse", "HEAD", cwd=root).strip():
+        raise Unmeasured("the test checkout differs from the planned head")
+    leg = saved["legs"][shard - 1]
+    if (
+        leg["leg"] != shard
+        or not leg["paths"]
+        or any(not (root / path.partition("::")[0]).is_file() for path in leg["paths"])
+    ):
+        raise Unmeasured("the planned test selection is missing")
+    with Path(os.environ["GITHUB_ENV"]).open("a") as stream:
+        stream.write(f"TEST_PATHS={' '.join(leg['paths'])}\n")
+
+
+def stamp(root: Path, shard: int, plan: Path | None, out: Path) -> None:
+    saved = json.loads(plan.read_text()) if plan else {}
+    shards = saved.get("shards", SHARDS)
+    head = git("rev-parse", "HEAD", cwd=root).strip()
+    if plan and (saved["head"] != head or len(saved["legs"]) != shards or not 1 <= shard <= shards):
+        raise Unmeasured("the completed part differs from the planned head or partition")
+    value = {"head": head, "shard": shard, "shards": shards, "complete": True}
+    (out / "measurement.json").write_text(json.dumps(value))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="warn about lost lines in the files a landing changed")
     parser.add_argument("mode", choices=("plan", "select", "stamp", "report"))
@@ -196,32 +221,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     if args.mode == "select":
-        saved = json.loads((args.out / "plan.json").read_text())
-        if saved["head"] != git("rev-parse", "HEAD", cwd=args.head).strip():
-            raise Unmeasured("the test checkout differs from the planned head")
-        leg = saved["legs"][args.shard - 1]
-        if leg["leg"] != args.shard or not leg["paths"] or any(
-            not (args.head / path.partition("::")[0]).is_file() for path in leg["paths"]
-        ):
-            raise Unmeasured("the planned test selection is missing")
-        with Path(os.environ["GITHUB_ENV"]).open("a") as stream:
-            stream.write(f"TEST_PATHS={' '.join(leg['paths'])}\n")
+        select_part(args.head, args.out, args.shard)
     elif args.mode == "stamp":
-        saved = json.loads(args.plan.read_text()) if args.plan else {}
-        shards = saved.get("shards", SHARDS)
-        if args.plan and (
-            saved["head"] != git("rev-parse", "HEAD", cwd=args.head).strip()
-            or len(saved["legs"]) != shards
-            or not 1 <= args.shard <= shards
-        ):
-            raise Unmeasured("the completed part differs from the planned head or partition")
-        value = {
-            "head": git("rev-parse", "HEAD", cwd=args.head).strip(),
-            "shard": args.shard,
-            "shards": shards,
-            "complete": True,
-        }
-        (args.out / "measurement.json").write_text(json.dumps(value))
+        stamp(args.head, args.shard, args.plan, args.out)
     elif args.mode == "plan":
         value = plan(args.head, args.landing, args.before, args.repository, args.out)
         selected = not value["reason"] and bool(value["paths"])
