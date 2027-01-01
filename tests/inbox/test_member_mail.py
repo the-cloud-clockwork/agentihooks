@@ -193,7 +193,7 @@ def test_an_item_timer_orders_the_admitting_hive_to_wake_a_hub_admitted_legacy_c
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from scripts.events.config import BusConfig
-    from scripts.events.memory import open_bus
+    from scripts.events.factory import open_bus
     from scripts.hub.inbox_wake import InboxWake
     from scripts.hub.registry import Registry
     from scripts.hub.runner import HubRunner
@@ -209,6 +209,7 @@ def test_an_item_timer_orders_the_admitting_hive_to_wake_a_hub_admitted_legacy_c
     def clock() -> int:
         return item.created_at + 1
 
+    monkeypatch.setattr("scripts.inbox.bus.time.time_ns", lambda: clock() * 1_000_000)
     adapter = InboxWake(bus, store=store, herdr=herdr, ledger=FakeLedger(), clock=clock, environ={})
     timers = Timers(bus, clock)
     hub = HubRunner(
