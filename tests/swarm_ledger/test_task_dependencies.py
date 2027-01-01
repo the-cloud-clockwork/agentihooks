@@ -1,5 +1,8 @@
+from typing import Any
+
 import pytest
 
+from scripts.swarm import fresh_proof
 from scripts.swarm_ledger import ledger_kinds, ledger_tasks, task_dependencies
 from scripts.swarm_ledger.ledger_core import Context
 from tests.swarm_ledger.test_stacked_branch_readiness import Branches, branches
@@ -206,3 +209,95 @@ def test_dependency_guard_preserves_nonclaim_updates(state, by, fields):
     assert ctx.refused == []
     assert ctx.dirty
     assert all(work[key] == value for key, value in fields.items())
+
+
+COMMIT = f"https://github.com/o/r/commit/{'c' * 40}"
+PULL = "https://github.com/o/r/pull/3"
+LANDED: dict[str, Any] = {"id": "dep", "state": "open", "claimed_by": "", "awaiting": "fresh", "pr_url": COMMIT}
+AFTER_MERGE = {"contract": {"after": "yes"}}
+
+
+def waiting(**fields: Any) -> dict[str, Any]:
+    return {
+        "id": "work",
+        "title": "Dependent work",
+        "description": "word " * 40 + "\nProof: the stored outcome passes.",
+        "lane": "eng",
+        "state": "open",
+        "claimed_by": "",
+        "depends_on": ["dep"],
+        **fields,
+    }
+
+
+def claimed(work: dict[str, Any], dependency: dict[str, Any]) -> bool:
+    """Whether the ledger takes a claim on ``work``, after checking that the offer rule answers the same."""
+    offered = task_dependencies.ready(work, {"work": work, "dep": dependency})
+    live, ctx = claim({"tasks": [work, dependency]})
+    assert offered == ctx.dirty == (live["state"] == "claimed")
+    return offered
+
+
+def test_the_ledger_and_the_fresh_proof_name_the_fresh_wait_alike() -> None:
+    assert ledger_kinds.FRESH == fresh_proof.FRESH
+
+
+@pytest.mark.feature("landed-task-frees-waiters")
+@pytest.mark.parametrize("named", ["depends_on", "parked_on"])
+@pytest.mark.parametrize("kind", ["code", "ci", "research", "troubleshoot"])
+@pytest.mark.parametrize(
+    "landing",
+    [{}, {"pr_url": PULL}, {"state": "pr", "claimed_by": "engineer-last", "pr_url": PULL}],
+    ids=["commit", "pull request", "merged outside the pass"],
+)
+def test_a_landed_piece_that_waits_for_its_fresh_check_frees_its_waiter(
+    landing: dict[str, Any], kind: str, named: str
+) -> None:
+    lists = {"depends_on": [], named: ["dep"]}
+    assert claimed(waiting(kind=kind, **lists), {**LANDED, **landing})
+
+
+@pytest.mark.feature("landed-task-frees-waiters")
+def test_a_waiter_with_its_own_pull_request_is_freed_by_a_landed_piece() -> None:
+    assert claimed(waiting(pr_url="https://github.com/o/r/pull/9"), dict(LANDED))
+
+
+@pytest.mark.feature("landed-task-frees-waiters")
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"awaiting": "fix"},
+        {"awaiting": ""},
+        {"awaiting": "verify"},
+        {"awaiting": "live"},
+        {"pr_url": ""},
+        {"state": "blocked"},
+        {"proof": {"refuted": "the cause", "evidence": COMMIT}},
+    ],
+    ids=["red", "reopened", "after merge proof", "live proof", "reopened without a link", "blocked", "refuted"],
+)
+def test_a_reopened_or_refuted_piece_holds_its_waiter_again(change: dict[str, Any]) -> None:
+    assert not claimed(waiting(), {**LANDED, **change})
+
+
+@pytest.mark.feature("landed-task-frees-waiters")
+@pytest.mark.parametrize(
+    "proof",
+    [{"kind": "tune"}, {"kind": "ops"}, AFTER_MERGE, {"kind": "ci", **AFTER_MERGE}],
+    ids=["tune", "ops", "code after merge", "ci after merge"],
+)
+@pytest.mark.parametrize("state", ["open", "pr"])
+def test_a_waiter_that_proves_the_running_services_waits_until_the_piece_is_done(
+    state: str, proof: dict[str, Any], published_remote: Branches
+) -> None:
+    work = waiting(**proof, repositories=[published_remote.repository])
+    landed = {**LANDED, "state": state, "branch": "feature", "branch_repo": published_remote.origin}
+    assert not claimed(work, landed)
+    assert claimed(work, {**landed, "state": "done", "awaiting": ""})
+
+
+@pytest.mark.feature("landed-task-frees-waiters")
+def test_another_unfinished_piece_still_holds_a_waiter_of_a_landed_one() -> None:
+    work = waiting(depends_on=["dep", "other"])
+    rows = {"work": work, "dep": LANDED, "other": {"id": "other", "state": "open"}}
+    assert not task_dependencies.ready(work, rows)
