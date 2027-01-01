@@ -284,6 +284,59 @@ def test_a_backup_that_starts_about_now_speaks_against_it(minute: int, starts: b
 
 
 @pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
+@pytest.mark.parametrize(
+    ("name", "seen"),
+    [
+        ("records.py@agentihooks-swarm-records-backup", True),
+        ("records.py@agentihooks-swarm-records-backup-29979187-frl7r", True),
+        ("other.py@agentihooks-swarm-records-backup-29979187-frl7r", False),
+        ("records.py@agentihooks-swarm-records-backup-extra-29979187-frl7r", False),
+        ("records.py@agentihooks-swarm-records-backupmore-29979187-frl7r", False),
+        ("recordsXpy@agentihooks-swarm-records-backup-29979187-frl7r", False),
+        ("records.py@agentihooks-swarm-records-backup-29979187", False),
+        ("records.py@agentihooks-swarm-records-backup-29979187-frl7r-extra", False),
+    ],
+)
+def test_a_records_backup_pod_is_seen_only_for_its_program_and_cron_job(name: str, seen: bool) -> None:
+    backup = server_removal.Backup("records.py@agentihooks-swarm-records-backup", "7 * * * *")
+    reading = level()
+    reading.connections[KEPT[0]]["connections"].append({"name": name, "authorized_user": "hub"})
+    assert refused(reading, Asked(GONE, KEPT, (backup,)), now=NOON + 40 * 60) == (
+        [f"the backup {backup.name} runs"] if seen else []
+    )
+
+
+@pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
+@pytest.mark.parametrize(
+    ("backup", "connection"),
+    [
+        ("records-backup", {"name": "records-backup-29979187-frl7r"}),
+        (
+            "records.py@agentihooks-swarm-records-backup",
+            {"authorized_user": "records.py@agentihooks-swarm-records-backup-29979187-frl7r"},
+        ),
+        ("records.py@agentihooks-swarm-records-backup", {}),
+    ],
+)
+def test_backup_pod_matching_does_not_extend_plain_names_or_service_users(
+    backup: str, connection: dict[str, str]
+) -> None:
+    reading = level()
+    reading.connections[KEPT[0]]["connections"].append(connection)
+    asked = Asked(GONE, KEPT, (server_removal.Backup(backup, "7 * * * *"),))
+    assert refused(reading, asked, now=NOON + 40 * 60) == []
+
+
+@pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
+def test_the_records_backup_fresh_check_detects_a_missing_connection_match(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks.registered.records_backup_blocks_removal import check
+
+    assert check()
+    monkeypatch.setattr(server_removal, "_backups", lambda *args: iter(()))
+    assert not check()
+
+
+@pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
 def test_a_schedule_that_cannot_be_read_is_an_error() -> None:
     with pytest.raises(auth.HiveError, match="the schedule of the backup b is not one of five fields: hourly"):
         server_removal.starting(Backup("b", "hourly"), NOON)

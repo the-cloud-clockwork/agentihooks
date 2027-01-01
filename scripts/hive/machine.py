@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from scripts.hive import auth, hive_state, names, registry
+from scripts.hive import auth, hive_state, names, registry, ssh_names
 from scripts.hive.placement import YES
 
 if TYPE_CHECKING:
@@ -22,6 +22,7 @@ LIST = ("herdr", "machine", "list", "--json")
 POD = re.compile(r"(?P<hive>.+)-[01]")
 HERDR_TIMEOUT_S = 300
 SSH_TIMEOUT_S = 60
+STRICT_LOGIN = ("ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes")
 # The remote shell resolves its own home; a worker hive's sshd sets AGENTIHOOKS_HOME.
 DELIVER = (
     'umask 077 && home="${AGENTIHOOKS_HOME:-$HOME/.agentihooks}" && mkdir -p "$home" '
@@ -105,6 +106,39 @@ def endpoint(target: str) -> str | None:
     return f"{name}:{port}" if port not in (None, 22) else parsed.hostname
 
 
+def ssh_config() -> Path:
+    return Path.home() / ".ssh" / "config"
+
+
+def _parts(target: str) -> tuple[str | None, str, int | None]:
+    """The user, host and port of an SSH target; an unreadable one has no host."""
+    try:
+        parsed = urlsplit(target if "://" in target else f"ssh://{target}")
+        return parsed.username, parsed.hostname or "", parsed.port
+    except ValueError:
+        return None, "", None
+
+
+def named_target(target: str, config: Path) -> str:
+    """The target under the name the ssh settings give its address, since ssh offers a named host's key only for the
+    name. A target with a port of its own, such as a cluster hive's, stays."""
+    user, address, port = _parts(target)
+    if not address or ":" in address or port not in (None, ssh_names.PORT):
+        return target
+    found = ssh_names.name_of(address, user, config)
+    return found.join(target.rsplit(address, 1)) if found else target
+
+
+def addressed_target(target: str, config: Path) -> str:
+    """The target with the address and port behind a host name of the ssh settings."""
+    _, name, port = _parts(target)
+    found = ssh_names.behind(name, config) if name else None
+    if found is None:
+        return target
+    address = f"[{found.address}]" if ":" in found.address else found.address
+    return f"ssh://{address}:{port or found.port}"
+
+
 def terminal_target(value: object) -> str:
     if not isinstance(value, str):
         return ""
@@ -177,9 +211,11 @@ def add(
 
 
 def _one_per_machine(listed: list[dict], target: str, label: str) -> None:
-    machine = host(target)
+    config = ssh_config()
+    machine = host(addressed_target(target, config))
     for saved in listed:
-        if saved.get("label") != label and endpoint(saved.get("target") or "") == machine:
+        held = addressed_target(saved.get("target") or "", config)
+        if saved.get("label") != label and endpoint(held) == machine:
             raise auth.HiveError(
                 f"{machine} already runs hive {saved.get('label')}; one machine runs one hive, "
                 "so grow it with more max agents"
@@ -237,13 +273,31 @@ def check_ui(redis: "StoreClient", local_id: str) -> None:
 
 def _keep(listed: list[dict], target: str, label: str, run: Callable[..., subprocess.CompletedProcess]) -> None:
     check_entry_label(label)
-    if not any(saved.get("target") == target or saved.get("label") == label for saved in listed):
-        run_checked(
-            run,
-            ["herdr", "machine", "add", "--label", label, "--remote-session", REMOTE_SESSION, target],
-            None,
-            HERDR_TIMEOUT_S,
-        )
+    named = named_target(target, ssh_config())
+    if not any(saved.get("target") in (target, named) or saved.get("label") == label for saved in listed):
+        _add_entry(named, label, REMOTE_SESSION, run)
+
+
+def _add_entry(target: str, label: str, session: str, run: Callable[..., subprocess.CompletedProcess[str]]) -> None:
+    command = ["herdr", "machine", "add", "--label", label, "--remote-session", session, target]
+    run_checked(run, command, None, HERDR_TIMEOUT_S)
+
+
+def renew(saved: dict[str, Any], config: Path, run: Callable[..., subprocess.CompletedProcess[str]]) -> str | None:
+    """Saves a machine again under the name of its address once the login by name answers, and returns the new target.
+    An entry herdr refuses under the name is put back as it was."""
+    held, label, session = saved["target"], saved["label"], saved.get("session") or REMOTE_SESSION
+    named = named_target(held, config)
+    if named == held:
+        return None
+    run_checked(run, [*STRICT_LOGIN, named, "herdr status server"], None, SSH_TIMEOUT_S)
+    run_checked(run, ["herdr", "machine", "remove", saved["id"]], None, HERDR_TIMEOUT_S)
+    try:
+        _add_entry(named, label, session, run)
+    except auth.HiveError:
+        _add_entry(held, label, session, run)
+        raise
+    return named
 
 
 def _listed(run: Callable[..., subprocess.CompletedProcess]) -> list[dict[str, Any]]:
@@ -288,11 +342,12 @@ def forget(
     found = [machine for machine in _listed(run) if machine.get("label") == label]
     if not found:
         return [f"herdr holds no machine {label}"]
+    config = known_hosts.with_name("config")
+    hosts = [known_host(addressed_target(machine["target"], config)) for machine in found]
     if dry_run:
-        return [f"would remove herdr machine {label} and the host key of {known_host(m['target'])}" for m in found]
+        return [f"would remove herdr machine {label} and the host key of {host}" for host in hosts]
     done = []
-    for machine in found:
-        host = known_host(machine["target"])
+    for machine, host in zip(found, hosts, strict=True):
         trusted = known_hosts.is_file()
         if trusted:
             run_checked(run, ["ssh-keygen", "-R", host, "-f", str(known_hosts)], None, SSH_TIMEOUT_S)

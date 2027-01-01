@@ -70,7 +70,7 @@ def _hosts(line: str) -> list[str]:
 
 
 def host_keys(known_hosts: Path, target: str) -> tuple[str, ...]:
-    host = machine.known_host(target)
+    host = machine.known_host(machine.addressed_target(target, known_hosts.with_name("config")))
     return tuple(line for line in _lines(known_hosts) if host in _hosts(line))
 
 
@@ -84,7 +84,9 @@ def record(
     for label in saved.keys() & retired.keys():
         del saved[label]
     for label in (known & targets.keys()) - retired.keys():
-        saved[label] = SavedMachine(targets[label], host_keys(known_hosts, targets[label]), None)
+        before, target = saved.get(label), targets[label]
+        failed_at = before.failed_at if before and before.target == target else None
+        saved[label] = SavedMachine(target, host_keys(known_hosts, target), failed_at)
 
 
 def trust(known_hosts: Path, keys: tuple[str, ...]) -> None:
@@ -143,13 +145,14 @@ def restore(
     run: Callable[..., subprocess.CompletedProcess[str]],
     now_ms: int,
 ) -> list[str]:
-    held = {machine.endpoint(target) for target in targets.values()}
+    config = known_hosts.with_name("config")
+    held = {machine.endpoint(machine.addressed_target(target, config)) for target in targets.values()}
     lines: list[str] = []
     for label in sorted((live.keys() & saved.keys()) - targets.keys() - retired.keys()):
         if machine.pod_hive(label) and names.valid(machine.pod_hive(label) or ""):
             continue
         entry = saved[label]
-        endpoint = machine.endpoint(entry.target)
+        endpoint = machine.endpoint(machine.addressed_target(entry.target, config))
         if live[label].get("draining") == "yes" or endpoint in held or waiting(entry, now_ms):
             continue
         if machine.pod_hive(label) != live[label].get("name") and replaced(label, targets, live):
@@ -164,7 +167,35 @@ def restore(
             lines.append(f"could not restore herdr machine {label}: {failed}")
             continue
         targets[label] = entry.target
+        saved[label] = replace(entry, failed_at=None)
         lines.append(f"restored herdr machine {label} from {entry.target}")
+    return lines
+
+
+def renew(
+    listed: dict[str, dict[str, Any]],
+    labels: set[str],
+    targets: dict[str, str],
+    saved: dict[str, SavedMachine],
+    known_hosts: Path,
+    run: Callable[..., subprocess.CompletedProcess[str]],
+    now_ms: int,
+) -> list[str]:
+    """Saves the labelled machines that hold an address again under the name the ssh settings give it."""
+    lines: list[str] = []
+    for label in sorted(labels):
+        if waiting(saved[label], now_ms):
+            continue
+        try:
+            named = machine.renew(listed[label], known_hosts.with_name("config"), run)
+        except HiveError as failed:
+            saved[label] = replace(saved[label], failed_at=now_ms)
+            lines.append(f"could not renew herdr machine {label}: {failed}")
+            continue
+        if named:
+            targets[label] = named
+            saved[label] = replace(saved[label], target=named, failed_at=None)
+            lines.append(f"renewed herdr machine {label} as {named}")
     return lines
 
 
@@ -200,5 +231,7 @@ def reconcile(
             if why and label not in live:
                 lines.extend(machine.switch(entry, False, run, why))
                 outages.pop(label, None)
+    renewable = (live.keys() & listed.keys()) - retired.keys()
+    lines.extend(renew(listed, renewable, targets, saved, known_hosts, run, now_ms))
     lines.extend(restore(live, targets, retired, saved, known_hosts, run, now_ms))
     return lines

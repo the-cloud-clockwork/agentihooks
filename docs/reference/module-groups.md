@@ -418,7 +418,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive command line and credentials
 
-- `scripts/hive`: `account_push`, `agent_hives`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `code_names`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `own_bus`, `owned_machines`, `root_bus`, `scope`, `server`, `server_removal`, `setup`
+- `scripts/hive`: `account_push`, `agent_hives`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `code_names`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `own_bus`, `owned_machines`, `root_bus`, `scope`, `server`, `server_removal`, `setup`, `ssh_names`
 
 ### Hive create and remove
 
