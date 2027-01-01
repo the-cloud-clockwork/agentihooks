@@ -108,15 +108,7 @@ _CLAUDE_SUBDIR = ".claude"
 _USER_BUNDLE_ENV = "AGENTIHOOKS_USER_BUNDLE_PATH"
 _SHARED_BUNDLE_ENV = "AGENTIHOOKS_SHARED_BUNDLE_PATH"
 _BUNDLE_LABELS = {"root": "bundle", "shared": "shared bundle", "user": "user bundle"}
-_IDENTITY_STATE_KEYS = (
-    "bundle",
-    "shared_bundle",
-    "user_bundle",
-    "linked_profiles",
-    "herdr",
-    "connectors",
-    skills_cache.KEY,
-)
+_IDENTITY_STATE_KEYS = ("bundle", "shared_bundle", "user_bundle", "linked_profiles", "herdr", "connectors")
 _CLAUDE_MD_NAME = "CLAUDE.md"
 _MCP_JSON_NAME = ".mcp.json"
 
@@ -1506,7 +1498,7 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
     if getattr(args, "force", False):
         _kept_state = {**_load_state(), skills_cache.KEY: skills_cache.outside(CLAUDE_HOME)}
         _clean_state_dir()
-        _identity = {k: _kept_state[k] for k in _IDENTITY_STATE_KEYS if _kept_state.get(k)}
+        _identity = {k: _kept_state[k] for k in (*_IDENTITY_STATE_KEYS, skills_cache.KEY) if _kept_state.get(k)}
         if _identity:
             _save_state(_identity)
     bundle_path = getattr(args, "bundle", None)
