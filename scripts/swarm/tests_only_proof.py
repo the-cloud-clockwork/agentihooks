@@ -716,7 +716,7 @@ def _scan_document(content: bytes) -> dict[Any, Any]:
 
 
 def _scan_checkout(job: dict[str, Any]) -> bool:
-    taken = [
+    taken: list[dict[str, Any]] = [
         step.get("with") or {}
         for step in job.get("steps", [])
         if str(step.get("uses") or "").startswith("actions/checkout@")
