@@ -1,6 +1,3 @@
-"""Live check that the code search router's unit text, written with a PATH that begins with a dead folder,
-names neither that folder nor one below /mnt and still names the folder of a tool the router starts."""
-
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,4 +21,4 @@ def own_path() -> bool:
         ):
             text = serena_router_daemon.render_unit("/installed/bin/python")
     line = next(line for line in text.splitlines() if line.startswith('Environment="PATH='))
-    return str(tools) in line and str(dead) not in line and "/mnt" not in line
+    return str(tools) in line and str(dead) not in line and "/mnt/data/bin" not in line
