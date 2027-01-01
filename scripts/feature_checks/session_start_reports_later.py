@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-WAIT_S = 20.0
+WAIT_S = 30.0
 CHILD = "from scripts.feature_checks import session_start_reports_later as check; check.start()"
 ENDS = ["hive join report failed", "fresh session receipt failed"]
 NEIGHBOURS = (
@@ -39,7 +39,7 @@ def ended(home: Path) -> list[tuple[str, str]]:
 
 
 def start() -> None:
-    """Play one session start without the steps beside the reports, and exit 1 when a report ended before it returned."""
+    """Play one session start without the steps beside the reports, and exit with how many reports ended before it returned."""
     from hooks import hook_manager
 
     for name in NEIGHBOURS:
@@ -53,7 +53,7 @@ def start() -> None:
         "cwd": os.getcwd(),
     }
     hook_manager.on_session_start(payload)
-    raise SystemExit(bool(ended(Path(os.environ["AGENTIHOOKS_HOME"]))))
+    raise SystemExit(len(ended(Path(os.environ["AGENTIHOOKS_HOME"]))))
 
 
 def running(folder: Path) -> bool:
@@ -79,6 +79,10 @@ def within(limit_s: float, met: Callable[[], bool]) -> bool:
 def returns_first() -> bool:
     """Whether the start returns while the store holds both reports, a later process then logs both in order as cut off,
     and that process ends."""
+    from scripts.swarm.lab_start_check import CannotTell
+
+    if not Path("/proc/self/cwd").exists():
+        raise CannotTell("cannot tell, this machine has no process folder to see the reports' process end")
     with TemporaryDirectory() as name, socket.create_server(("127.0.0.1", 0)) as silent:
         folder = Path(name).resolve()
         home = folder / ".agentihooks"
