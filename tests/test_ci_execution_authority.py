@@ -268,7 +268,7 @@ def test_the_trusted_guard_admits_only_home_lab_pools() -> None:
     ("pools", "held"),
     [
         (["anton-oss", "anton-oss-light"], True),
-        (["anton-oss", "anton-oss-batch", "anton-oss-light"], True),
+        (["anton-oss", "anton-oss-batch", "anton-oss-light"], False),
         (["anton-oss", "anton-oss-batch"], False),
         (["anton-oss", "anton-oss-light", "ubuntu-latest"], False),
         (["anton-oss", "anton-oss-batch", "anton-oss-light", "anton-oss-queue"], False),
