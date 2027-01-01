@@ -2,13 +2,14 @@
   "id": "lab-required-mutation-beside",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-only-reds-explained",
-  "behaviour": "The required check of a promotion or backfill grade of the CI lab reads no mutation gate while its mutation flag is false, as GitHub's Gate Required reads none since the ruling of 24 December 2026: failed statistics and mutant units leave it green and running ones do not hold it open, each mutation gate keeps its own check and colour, and a pull request or hotfix grade still requires them.",
+  "behaviour": "The required check of a promotion or backfill grade of the CI lab reads no mutation gate while its mutation flag is false, as GitHub's Gate Required reads none since the ruling of 24 December 2026: failed statistics and mutant units leave it green and running ones do not hold it open, each mutation gate keeps its own check and colour, and a pull request or hotfix grade still requires them. The gate the lab posts on a promotion head says that mutation is not graded there.",
   "seam": "scripts.ci_lab.scheduler._checks over a stored grade and scripts.ci_lab.github_gate.beside",
   "tests": [
     "tests/ci_lab/test_required_mutation_beside.py::test_a_dev_head_whose_only_red_units_are_mutation_units_has_a_green_required_check",
     "tests/ci_lab/test_required_mutation_beside.py::test_the_required_check_of_a_dev_head_does_not_wait_for_its_mutation_units",
     "tests/ci_lab/test_required_mutation_beside.py::test_a_failed_unit_of_another_gate_still_turns_the_required_check_of_a_dev_head_red",
     "tests/ci_lab/test_required_mutation_beside.py::test_a_pull_request_grade_still_requires_its_mutation_gates",
-    "tests/ci_lab/test_required_mutation_beside.py::test_the_required_check_names_the_gates_that_stand_beside_it"
+    "tests/ci_lab/test_required_mutation_beside.py::test_the_required_check_names_the_gates_that_stand_beside_it",
+    "tests/ci_lab/test_required_mutation_beside.py::test_the_gate_the_lab_posts_on_a_promotion_head_says_that_mutation_is_not_graded_there"
   ]
 }
