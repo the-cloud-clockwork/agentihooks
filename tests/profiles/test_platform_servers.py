@@ -12,7 +12,7 @@ from tests.profiles.test_native_install import machine as machine
 from tests.test_profile_render import _commit
 from tests.test_profile_render import world as world
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("linux-tool-servers")]
+pytestmark = pytest.mark.unit
 
 TARGETS = ("claude", "codex", "copilot")
 WINDOWS = {
@@ -54,6 +54,7 @@ def _sources(world: dict[str, Any], servers: dict[str, Any]) -> None:
     _commit(bundle, "platform servers")
 
 
+@pytest.mark.feature("linux-tool-servers")
 @pytest.mark.parametrize("target", TARGETS)
 @pytest.mark.parametrize("host", ["linux", "win32"])
 def test_installed_servers_follow_the_host(
@@ -72,6 +73,7 @@ def test_installed_servers_follow_the_host(
     assert "platform_overrides" not in browser
 
 
+@pytest.mark.feature("linux-tool-servers")
 @pytest.mark.parametrize("target", TARGETS)
 def test_reinstall_removes_managed_windows_servers(
     machine: Any, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, target: str
@@ -92,6 +94,7 @@ def test_reinstall_removes_managed_windows_servers(
         assert not (set(WINDOWS) & machine._collect_all_managed_mcp_servers().keys())
 
 
+@pytest.mark.feature("linux-tool-servers")
 def test_linux_install_removes_an_identical_legacy_windows_entry(
     machine: Any, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
