@@ -143,7 +143,9 @@ def test_the_dependents_of_a_landing_closed_after_its_question_are_told_in_the_n
     if cut:
 
         def broken(url: str, finished: list[str], view: Any) -> list[str]:
-            raise OSError("GitHub is gone")
+            if SLOW[0] in finished:
+                raise OSError("GitHub is gone")
+            return []
 
         with monkeypatch.context() as patched:
             patched.setattr(linked_issues, "settle", broken)
