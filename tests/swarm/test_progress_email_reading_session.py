@@ -13,7 +13,7 @@ from scripts.swarm import progress_email, store
 from scripts.swarm.store import RedisStore
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("progress-email-review-gate")]
+pytestmark = pytest.mark.unit
 
 
 @dataclass
@@ -100,6 +100,7 @@ def lab(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> MailLab:
     return result
 
 
+@pytest.mark.feature("progress-email-review-gate")
 def test_helper_review_uses_the_harness_reading_session(lab: MailLab) -> None:
     lab.hook()
     review = lab.save()
@@ -107,16 +108,19 @@ def test_helper_review_uses_the_harness_reading_session(lab: MailLab) -> None:
     assert lab.errors(review) == []
 
 
+@pytest.mark.feature("progress-email-review-gate")
 def test_rendering_session_cannot_review_its_own_mail(lab: MailLab) -> None:
     lab.hook("", session="writer-thread")
     assert "the writer cannot review the mail" in lab.errors(lab.save("writer-thread"))
 
 
+@pytest.mark.feature("progress-email-review-gate")
 def test_typed_reviewer_and_proof_fields_do_not_make_a_helper(lab: MailLab) -> None:
     review = lab.save("writer-thread", extra={"reviewer": "child", "_reading": {"agent_id": "child"}})
     assert "the writer cannot review the mail" in lab.errors(review)
 
 
+@pytest.mark.feature("progress-email-review-gate")
 def test_a_changed_command_name_does_not_change_the_hook_identity(lab: MailLab) -> None:
     lab.hook("", session="writer-thread")
     lab.monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "invented-reader")
@@ -124,30 +128,35 @@ def test_a_changed_command_name_does_not_change_the_hook_identity(lab: MailLab) 
 
 
 @pytest.mark.parametrize("delay", [120.001, -1.0])
+@pytest.mark.feature("progress-email-review-gate")
 def test_helper_receipt_expires_on_the_store_clock(lab: MailLab, delay: float) -> None:
     lab.hook()
     lab.now += delay
     assert "the writer cannot review the mail" in lab.errors(lab.save())
 
 
+@pytest.mark.feature("progress-email-review-gate")
 def test_helper_receipt_is_consumed_once(lab: MailLab) -> None:
     lab.hook()
     assert lab.errors(lab.save()) == []
     assert "the writer cannot review the mail" in lab.errors(lab.save())
 
 
+@pytest.mark.feature("progress-email-review-gate")
 def test_another_thread_cannot_use_the_helper_receipt(lab: MailLab) -> None:
     lab.hook()
     assert "the writer cannot review the mail" in lab.errors(lab.save("other-thread"))
     assert lab.errors(lab.save()) == []
 
 
+@pytest.mark.feature("progress-email-review-gate")
 def test_changed_mail_cannot_use_the_helper_receipt(lab: MailLab) -> None:
     lab.hook()
     lab.mail.write_text(json.dumps({"subject": "changed", "html": "changed", "text": "changed"}))
     assert "the writer cannot review the mail" in lab.errors(lab.save())
 
 
+@pytest.mark.feature("progress-email-review-gate")
 def test_missing_helper_identity_retains_the_seat_rule(lab: MailLab) -> None:
     lab.hook("", session="writer-thread")
     assert "the writer cannot review the mail" in lab.errors(lab.save("writer-thread"))
@@ -156,6 +165,7 @@ def test_missing_helper_identity_retains_the_seat_rule(lab: MailLab) -> None:
     assert lab.errors(lab.save("front-thread")) == []
 
 
+@pytest.mark.feature("progress-email-review-gate")
 def test_another_seats_helper_can_save_its_review(lab: MailLab) -> None:
     lab.monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "front-door")
     lab.hook("front-child")
@@ -164,6 +174,7 @@ def test_another_seats_helper_can_save_its_review(lab: MailLab) -> None:
     assert lab.errors(review) == []
 
 
+@pytest.mark.feature("progress-email-review-gate")
 def test_claude_helper_consumes_only_the_hook_issued_reference(lab: MailLab) -> None:
     lab.monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
     lab.monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "writer-thread")
@@ -177,5 +188,6 @@ def test_claude_helper_consumes_only_the_hook_issued_reference(lab: MailLab) -> 
     assert "the writer cannot review the mail" in lab.errors(lab.save("writer-thread", proof=proof))
 
 
+@pytest.mark.feature("progress-email-review-gate")
 def test_forged_receipt_reference_does_not_make_a_helper(lab: MailLab) -> None:
     assert "the writer cannot review the mail" in lab.errors(lab.save("writer-thread", proof="typed"))
