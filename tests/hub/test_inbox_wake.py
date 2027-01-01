@@ -77,7 +77,9 @@ def steps(rig, item):
 
 
 @pytest.mark.feature("inbox-wake-timer-ladder")
-def test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without_tick(rig):
+@pytest.mark.feature("inbox-wake")
+@pytest.mark.feature("inbox-escalation")
+def test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without_tick(rig: SimpleNamespace) -> None:
     item, _ = send(rig)
     advance(rig, 1000)
     assert steps(rig, item) == ["woken"]
@@ -332,7 +334,8 @@ def test_production_reactors_drive_wakes_through_hub_delivery(rig):
 
 
 @pytest.mark.feature("events-outage-hold-hub-agents")
-def test_outage_time_is_excluded_before_timer_retry(rig):
+@pytest.mark.feature("inbox-outage-hold")
+def test_outage_time_is_excluded_before_timer_retry(rig: SimpleNamespace) -> None:
     from scripts.swarm import outage
 
     item, _ = send(rig)
@@ -376,7 +379,8 @@ def test_the_hub_wake_reads_the_outage_the_tick_shared_from_another_home(
 
 
 @pytest.mark.feature("inbox-wake-seat-binding")
-def test_unoccupied_seat_waits_for_binding_before_wake_and_escalation(rig):
+@pytest.mark.feature("inbox-seats")
+def test_unoccupied_seat_waits_for_binding_before_wake_and_escalation(rig: SimpleNamespace) -> None:
     item, _ = send(rig, "eng-1@sw")
     advance(rig, 1000)
     advance(rig, 1000 + W)
@@ -748,7 +752,8 @@ def test_partial_outage_keeps_the_remaining_window_instead_of_restarting_it(rig)
 
 
 @pytest.mark.feature("inbox-wake-seat-binding")
-def test_seat_binding_mid_window_uses_the_binding_clock(rig):
+@pytest.mark.feature("inbox-seats")
+def test_seat_binding_mid_window_uses_the_binding_clock(rig: SimpleNamespace) -> None:
     item, _ = send(rig, "eng-1@sw")
     advance(rig, 1000)
     rig.inbox.seats.occupy("eng-1@sw", "worker", at=1000 + W // 2)

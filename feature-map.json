@@ -7690,23 +7690,25 @@
       "id": "inbox-wake",
       "origin": "inventory",
       "behaviour": "An idle Codex pane with a pending item gets exactly one typed wake; a busy pane, a Claude pane with its inbox channel and the master pane are never typed into.",
-      "seam": "The swarm tick wake pass in scripts.inbox",
+      "seam": "InboxWake item timer callbacks through wake_item, with compatibility wake passes in scripts.inbox",
       "tests": [
         "tests/inbox/test_wake.py::test_an_idle_pane_with_a_pending_item_gets_exactly_one_prompt",
         "tests/inbox/test_wake.py::test_a_pane_that_is_not_idle_is_never_typed_into_and_escalates_after_one_window",
         "tests/inbox/test_wake.py::test_a_claude_pane_takes_its_items_through_the_inbox_channel_never_a_typed_wake",
-        "tests/inbox/test_wake.py::test_a_tick_with_pending_items_never_types_into_the_master_pane"
+        "tests/inbox/test_wake.py::test_a_tick_with_pending_items_never_types_into_the_master_pane",
+        "tests/hub/test_inbox_wake.py::test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without_tick"
       ]
     },
     {
       "id": "inbox-wake-admitted-hive",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2710",
-      "behaviour": "An idle hub admitted legacy Codex pane with a pending item is woken by a nudge command order to the hive that admitted it, from the tick wake pass and from the waker, and nothing is typed into the local herdr.",
-      "seam": "The wake target choice in scripts.inbox.wake",
+      "behaviour": "An idle hub admitted legacy Codex pane with a pending item is woken by a nudge command order to the hive that admitted it, from an item timer or the compatibility tick wake pass and waker, and nothing is typed into the local herdr.",
+      "seam": "InboxWake expiry callbacks and the wake target choice in scripts.inbox.wake",
       "tests": [
         "tests/inbox/test_member_mail.py::test_the_wake_pass_orders_the_admitting_hive_to_wake_a_hub_admitted_legacy_codex_pane",
-        "tests/inbox/test_member_mail.py::test_the_waker_orders_the_admitting_hive_to_wake_a_hub_admitted_legacy_codex_pane"
+        "tests/inbox/test_member_mail.py::test_the_waker_orders_the_admitting_hive_to_wake_a_hub_admitted_legacy_codex_pane",
+        "tests/inbox/test_member_mail.py::test_an_item_timer_orders_the_admitting_hive_to_wake_a_hub_admitted_legacy_codex_pane"
       ]
     },
     {
@@ -7741,12 +7743,13 @@
       "id": "inbox-escalation",
       "origin": "inventory",
       "behaviour": "An unread item is retried three times, then goes to the master seat, then to the operator one window later; an item for the master goes straight to the operator and an unread notice for information is never escalated.",
-      "seam": "The swarm tick escalation ladder in scripts.inbox",
+      "seam": "InboxWake persisted item deadlines through wake_item and the compatibility escalation ladder in scripts.inbox",
       "tests": [
         "tests/inbox/test_wake.py::test_retries_stop_at_three_then_the_master_gets_an_item",
         "tests/inbox/test_wake.py::test_the_operator_notification_follows_the_next_window",
         "tests/inbox/test_wake.py::test_an_item_for_the_master_skips_straight_to_the_operator",
-        "tests/inbox/test_wake.py::test_an_unread_fyi_is_never_escalated"
+        "tests/inbox/test_wake.py::test_an_unread_fyi_is_never_escalated",
+        "tests/hub/test_inbox_wake.py::test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without_tick"
       ]
     },
     {
@@ -7811,10 +7814,11 @@
       "id": "inbox-outage-hold",
       "origin": "inventory",
       "behaviour": "A Redis or provider outage pauses the wake and escalation ladder, which resumes where it stopped once the outage ends.",
-      "seam": "The wake ladder outage hold in scripts.inbox",
+      "seam": "InboxWake timer deadlines excluding shared outage time and the compatibility wake ladder outage hold in scripts.inbox",
       "tests": [
         "tests/inbox/test_wake_outage.py::test_the_ladder_pauses_for_an_outage_and_resumes_where_it_stopped",
-        "tests/inbox/test_wake_outage.py::test_escalation_to_the_master_and_operator_waits_out_the_outage"
+        "tests/inbox/test_wake_outage.py::test_escalation_to_the_master_and_operator_waits_out_the_outage",
+        "tests/hub/test_inbox_wake.py::test_outage_time_is_excluded_before_timer_retry"
       ]
     },
     {
@@ -7863,11 +7867,13 @@
       "id": "inbox-seats",
       "origin": "inventory",
       "behaviour": "An item sent to a seat reaches whichever agent occupies it, a successor gets its predecessor's pending items, and only the occupant reads, replies and closes it.",
-      "seam": "The seat addresses of the inbox store",
+      "seam": "InboxStore seat addresses and InboxWake timer deadlines fenced by the seat binding clock",
       "tests": [
         "tests/inbox/test_seats.py::test_an_item_sent_to_a_seat_is_delivered_to_whichever_agent_occupies_it",
         "tests/inbox/test_seats.py::test_a_successor_gets_its_predecessors_pending_items",
-        "tests/inbox/test_seats.py::test_only_the_occupant_reads_replies_and_closes_a_seat_item"
+        "tests/inbox/test_seats.py::test_only_the_occupant_reads_replies_and_closes_a_seat_item",
+        "tests/hub/test_inbox_wake.py::test_unoccupied_seat_waits_for_binding_before_wake_and_escalation",
+        "tests/hub/test_inbox_wake.py::test_seat_binding_mid_window_uses_the_binding_clock"
       ]
     },
     {

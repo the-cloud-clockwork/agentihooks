@@ -184,6 +184,46 @@ def test_the_waker_orders_the_admitting_hive_to_wake_a_hub_admitted_legacy_codex
     assert [(order.action, order.slug, order.name) for order in hive_wakes(redis)] == [("nudge", "sw", admitted.name)]
 
 
+@pytest.mark.feature("inbox-wake-admitted-hive")
+def test_an_item_timer_orders_the_admitting_hive_to_wake_a_hub_admitted_legacy_codex_pane(
+    redis: Any,
+    store: RedisStore,
+    agent: AgentRecord,
+    mail: tuple[InboxStore, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.events.config import BusConfig
+    from scripts.events.memory import open_bus
+    from scripts.hub.inbox_wake import InboxWake
+    from scripts.hub.registry import Registry
+    from scripts.hub.runner import HubRunner
+    from scripts.hub.timers import Timers
+    from scripts.inbox.bus import Message, SeatInbox
+
+    _, item = mail
+    admitted = remote_codex(redis, agent, admitted=True)
+    idle.beat(redis, "sw", admitted.name, idle.IDLE, item.created_at)
+    monkeypatch.setattr(store, "agents", lambda slug: [admitted])
+    bus, herdr = open_bus(BusConfig()), FakeHerdr({})
+
+    def clock() -> int:
+        return item.created_at + 1
+
+    adapter = InboxWake(bus, store=store, herdr=herdr, ledger=FakeLedger(), clock=clock, environ={})
+    timers = Timers(bus, clock)
+    hub = HubRunner(
+        bus,
+        Registry([adapter.reactor(), adapter.expiry_reactor(), timers.reactor()]),
+        "admitted-timer-proof",
+        clock=clock,
+    )
+    SeatInbox(bus, "sw").send(item.address, Message(item.id, item.sender, item.text))
+    for _ in range(6):
+        hub.run_once(timeout_ms=0)
+    assert herdr.prompts == []
+    assert [(order.action, order.slug, order.name) for order in hive_wakes(redis)] == [("nudge", "sw", admitted.name)]
+
+
 def test_the_exit_sweep_moves_a_gone_member_agents_mail_to_its_seat(store, agent, mail):
     member, item = mail
     store.put_agent("sw", replace(agent, state="finished"))
