@@ -1,0 +1,17 @@
+{
+  "id": "init-checks-dependencies-once",
+  "origin": "operator",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-init-checks-dependencies-once",
+  "behaviour": "One agentihooks init runs the full forced dependency check once for all its harnesses. A later pass records a reuse when every entry was satisfied, nothing was installed or removed and the manifests, tools, interpreter, Claude settings and MCP servers are unchanged; otherwise it checks in full. A new init and a forced check outside an init always run.",
+  "seam": "scripts.init_reporter.run_init and scripts.deps_preflight.ensure over the dependency check journal",
+  "tests": [
+    "tests/test_init_checks_dependencies_once.py::test_one_init_checks_once_for_every_harness",
+    "tests/test_init_checks_dependencies_once.py::test_the_next_init_checks_again",
+    "tests/test_init_checks_dependencies_once.py::test_a_forced_check_outside_an_init_always_runs",
+    "tests/test_init_checks_dependencies_once.py::test_an_input_changed_between_the_passes_is_checked_again",
+    "tests/test_init_checks_dependencies_once.py::test_a_session_writing_its_own_state_keeps_the_result",
+    "tests/test_init_checks_dependencies_once.py::test_an_unsatisfied_entry_is_checked_again",
+    "tests/test_init_checks_dependencies_once.py::test_an_entry_the_first_pass_installed_is_checked_again",
+    "tests/test_init_checks_dependencies_once.py::test_a_declared_python_package_the_first_pass_installed_is_checked_again"
+  ]
+}
