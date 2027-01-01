@@ -2,6 +2,38 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1601 · 2027-01-01
+
+### 2027-01-01 · dc3ab409389d · direct commit · @agentihooks hive
+
+**fix: encode the check fixture without a private import (t-close-check-unreachable-job, Refs #17983)**
+
+This change fixes a test fixture used to close unreachable check jobs by encoding it directly instead of relying on a private import that was previously pulled in from elsewhere. The private import was fragile and risked breaking if internal module structures changed, so removing that dependency makes the fixture more stable and self-contained. It's a small, low-risk cleanup that reduces coupling to internal implementation details while keeping the test's behavior exactly the same.
+
+### 2027-01-01 · 020a3b6823eb · direct commit · @agentihooks hive
+
+**fix: register the unreachable CI job closure proof (t-close-check-unreachable-job, Closes #17983)**
+
+This change registers the formal closure proof for the unreachable CI job check (t-close-check-unreachable-job), resolving issue #17983. It adds the missing proof artifact so the verification pipeline can confirm that the "unreachable job" check is properly closed out and accounted for in the test suite. Without this registration, the CI system lacked formal confirmation that this specific check was complete, leaving a gap in the proof coverage that this fix now closes.
+
+### 2027-01-01 · 0c30e73b1f26 · direct commit · @agentihooks hive
+
+**test: require a dedicated unreachable job close check (t-close-check-unreachable-job, Refs #17983)**
+
+This update adds a focused test requirement to verify that close checks correctly handle unreachable jobs, tagged t-close-check-unreachable-job and tied to issue #17983. The change ensures that when a job becomes unreachable, the system's close-check logic behaves correctly and doesn't leave tasks in an inconsistent state. With such a minimal diff, the test suite now explicitly covers this edge case, reducing the risk of regressions in how job closures are validated going forward.
+
+### 2027-01-01 · 068159b48453 · direct commit · @agentihooks hive
+
+**test: require a dedicated unreachable job close check (t-close-check-unreachable-job, Refs #17983)**
+
+This change adds a dedicated test (t-close-check-unreachable-job) that verifies the close operation correctly identifies and handles jobs that have become unreachable, referencing issue #17983. It strengthens test coverage around an edge case in job closing logic, ensuring the system behaves predictably when a job can no longer be reached, which helps catch regressions and confirms correctness before this scenario surfaces in production.
+
+### 2027-01-01 · e411339f8406 · direct commit · @agentihooks hive
+
+**test: require a dedicated unreachable job close check (t-close-check-unreachable-job, Refs #17983)**
+
+This update adds a dedicated test that verifies unreachable jobs are properly detected and closed when nodes can't be reached. It ensures the close-check logic correctly identifies jobs stuck on unreachable hosts and handles them as expected, rather than relying on broader existing tests to catch this edge case. Adding explicit coverage here reduces the risk of regressions in how the system manages jobs affected by node connectivity issues, referenced in issue #17983.
+
 ## v2.17.1600 · 2027-01-01
 
 ### 2027-01-01 · 9c8636301f5a · direct commit · @agentihooks hive
