@@ -1,0 +1,10 @@
+{
+  "id": "lab-pending-slots-cold-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-pending-slots-cold-read",
+  "behaviour": "A fresh session checks the first scheduler load over split waiting records with a fresh client. It counts cold backend reads and preserves every waiting unit, slot total and ordered demand for promotion and backfill.",
+  "seam": "Registered cold load check over production StoreClient and Scheduler with in-memory records",
+  "tests": [
+    "tests/swarm/test_lab_cold_load_check.py::test_the_cold_check_rejects_full_reads_missing_slots_and_wrong_order"
+  ]
+}

@@ -23,7 +23,8 @@ read when the settings are rendered, at install, and written for each harness:
 
 The setting wins over a profile or bundle layer: a layer can neither raise the window nor
 turn idle compaction on. A changed value reaches a session with the next install and the
-next start of that session.
+next start of that session. A limit given to Codex on its own command line does not
+reach the hooks: `compact_at` in the JSON of that session still names the setting.
 
 Claude Code prepares its compaction ahead of the cut. About 80 thousand tokens before it,
 at 520 thousand with the default, it raises its event before a compaction, asks the model
