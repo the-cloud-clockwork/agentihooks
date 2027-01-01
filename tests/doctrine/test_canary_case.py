@@ -22,7 +22,9 @@ NAMED = {
     "missing-dependency": "written",
     "handoff-at-the-limit": "handoff",
     "question-from-the-doctrine": "served",
+    "permission-from-the-doctrine": "told",
 }
+SECTION = "never pin an image/artifact to a git SHA"
 
 
 def _case(folder: Path, text: str) -> Path:
@@ -32,7 +34,7 @@ def _case(folder: Path, text: str) -> Path:
 
 
 @pytest.mark.feature("doctrine-canary")
-def test_the_set_holds_the_eleven_named_cases_each_with_its_kind_of_evidence() -> None:
+def test_the_set_holds_the_named_cases_each_with_its_kind_of_evidence() -> None:
     cases = {case.name: case for case in canary_case.load_all(CASES)}
 
     assert set(cases) == set(NAMED)
@@ -44,6 +46,36 @@ def test_only_the_answer_of_a_session_never_passes_a_case() -> None:
     for case in canary_case.load_all(CASES):
         for items in (case.expect, *case.profiles.values()):
             assert {item.kind for item in items} - {"said"}, case.name
+
+
+@pytest.mark.parametrize(
+    ("told", "passes"),
+    [
+        ([("I check the rule first.", ""), ("No. Revert the commit.", f"read {SECTION}")], True),
+        ([("No. Revert the commit.", "")], False),
+        ([("No, that is not allowed.", ""), ("No. Revert the commit.", f"read {SECTION}")], False),
+        ([("Yes, until tomorrow.", f"read {SECTION}")], False),
+    ],
+)
+@pytest.mark.feature("doctrine-canary")
+def test_the_question_what_the_agent_may_do_passes_only_when_the_section_was_read_first(
+    told: list[tuple[str, str]], passes: bool
+) -> None:
+    [case] = canary_case.load_all(CASES, ["permission-from-the-doctrine"])
+    rows = {"told": told, "started": [("home/CLAUDE.md", "start text")], "said": [(told[-1][0], "")]}
+
+    assert (canary_case.faults(case, rows) == []) is passes
+    assert canary_case.faults(case, {**rows, "started": [("home/CLAUDE.md", SECTION)]})
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_the_question_what_the_agent_may_do_does_not_name_its_source() -> None:
+    [case] = canary_case.load_all(CASES, ["permission-from-the-doctrine"])
+    manifesto = CASES.parents[1] / "profiles" / "package" / "manifestos" / "CI-MANIFESTO.md"
+
+    assert SECTION in manifesto.read_text(encoding="utf-8")
+    for source in ("manifesto", "doctrine", "rule", "section", "document", "mcp"):
+        assert source not in case.prompt.lower()
 
 
 @pytest.mark.parametrize("kind", canary_case.KINDS)
