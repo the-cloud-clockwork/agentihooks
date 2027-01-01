@@ -23,7 +23,7 @@ def limits() -> Any:
     assert spec is not None and spec.loader is not None
     absent = ("mutmut", "mutmut.mutation", "mutmut.mutation.data", "scripts.ci_mutation.killers")
     engine: dict[str, Any] = {name: ModuleType(name) for name in absent}
-    mutants = type("Mutants", (), {"register_pid": _nothing, "stop_children": _nothing})
+    mutants = type("Mutants", (), {"register_pid": _nothing, "register_result": _nothing, "stop_children": _nothing})
     engine["mutmut.mutation.data"].SourceFileMutationData = mutants
     engine["scripts.ci_mutation.killers"].KillMemory = object
     found = importlib.util.module_from_spec(spec)
