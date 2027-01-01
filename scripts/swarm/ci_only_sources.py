@@ -333,6 +333,8 @@ def _folder_text(target: str, text: str) -> str:
             continue
         if last not in PurePosixPath(node.value).parts:
             continue
+        if isinstance(parents.get(node), (ast.Tuple, ast.List, ast.Set)):
+            continue
         joined: ast.AST = node
         while isinstance(parent := parents.get(joined), ast.BinOp) and isinstance(parent.op, ast.Div):
             joined = parent
