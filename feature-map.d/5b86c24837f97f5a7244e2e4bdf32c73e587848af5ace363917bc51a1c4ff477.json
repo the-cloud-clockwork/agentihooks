@@ -1,0 +1,14 @@
+{
+  "id": "supervision-clock-played-in-its-module",
+  "origin": "regression",
+  "behaviour": "A test of the worker supervisor plays its clock in the supervisor module alone, so another thread of the same test worker cannot use up the few values it gives. A test that replaces the clock of the whole process through the supervisor is refused by an outage rule over every test file in the full gate and over the changed test files in the type proof of a branch.",
+  "seam": "the rule supervision-clock-replaced-process-wide, the gates job of .github/workflows/semgrep.yml and the branch-own-rules job of .github/workflows/proofs.yml",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-supervision-tests-own-clock",
+  "rules": [
+    "supervision-clock-replaced-process-wide"
+  ],
+  "tests": [
+    "tests/test_ci_semgrep.py::test_the_supervision_clock_rule_reaches_every_test_file",
+    "tests/test_own_clock.py::test_play_keeps_short_readings_in_one_module"
+  ]
+}

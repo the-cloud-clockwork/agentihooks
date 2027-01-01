@@ -1,0 +1,18 @@
+{
+  "id": "pane-watch-findings-per-machine",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-pane-watch-findings-per-machine",
+  "behaviour": "The screen watch of each machine keeps its findings beside those of the others in the one shared record. The health reading joins all that are at most 300 seconds old by kind, counts each pane or machine once and names the machines that saw it, the same in any order of writing. A machine that stops writing drops out alone, and a record in the former shape raises no error.",
+  "seam": "scripts.scheduler.pane_hosts.once and scripts.swarm.health.pane_watch.findings",
+  "tests": [
+    "tests/scheduler/test_pane_watch_per_machine.py::test_two_machines_keep_their_findings_in_either_order",
+    "tests/scheduler/test_pane_watch_per_machine.py::test_local_of_two_machines_is_two_machines_under_one_kind",
+    "tests/scheduler/test_pane_watch_per_machine.py::test_a_pane_two_machines_saw_counts_once_and_names_both",
+    "tests/scheduler/test_pane_watch_per_machine.py::test_a_machine_that_stops_writing_drops_out_alone",
+    "tests/scheduler/test_pane_watch_per_machine.py::test_a_machine_without_findings_clears_only_its_own",
+    "tests/scheduler/test_pane_watch_per_machine.py::test_a_former_or_broken_record_raises_nothing_and_is_replaced",
+    "tests/scheduler/test_pane_watch_per_machine.py::test_a_broken_entry_of_one_machine_hides_no_other",
+    "tests/scheduler/test_pane_watch_per_machine.py::test_a_write_between_read_and_store_is_kept",
+    "tests/scheduler/test_pane_watch_per_machine.py::test_the_registered_check_passes_and_fails_once_the_last_writer_wins"
+  ]
+}

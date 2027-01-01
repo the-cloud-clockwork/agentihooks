@@ -31,7 +31,7 @@ from scripts.swarm_v2.launch import DistributedLaunch, LaunchTerms
 from scripts.swarm_v2.runtime import observe
 from scripts.swarm_v2.runtime.base import LOCAL, SpawnRequest
 from scripts.swarm_v2.runtime.routed import RoutedRuntime
-from tests import sv2_hdr03_cases
+from tests import own_clock, sv2_hdr03_cases
 
 pytestmark = pytest.mark.unit
 
@@ -322,7 +322,9 @@ def test_ordinary_swarm_cannot_opt_into_proof_placement(proof_controller, monkey
     assert loop._hive_lane("master", {}, True) is True
 
 
-def test_proof_engineer_worker_launch_records_a_real_checkpoint(proof_controller, tmp_path, monkeypatch):
+def test_proof_engineer_worker_launch_records_a_real_checkpoint(
+    proof_controller: tuple[RedisStore, Pods, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.swarm_v2 import supervision_protocol, supervision_runtime
     from scripts.swarm_v2.checkpoints import capture, runtime
     from scripts.swarm_v2.supervision import Launch
@@ -359,7 +361,7 @@ def test_proof_engineer_worker_launch_records_a_real_checkpoint(proof_controller
     monkeypatch.setattr(supervision_runtime.trees, "cleanup", lambda *_: None)
 
     elapsed = [0]
-    monkeypatch.setattr(supervision_runtime.time, "monotonic", lambda: elapsed[0])
+    own_clock.play(monkeypatch, supervision_runtime, monotonic=lambda: elapsed[0])
 
     def export():
         elapsed[0] += 1

@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -8,7 +9,10 @@ import pytest
 from scripts.feature_checks import pane_watch_reads_hive_pods as probe
 from scripts.feature_checks.pane_watch_finds_user_probe import executable
 from scripts.scheduler import pane_hosts, pane_watch
+from scripts.swarm.health.pane_watch import findings
+from scripts.swarm.store import RedisStore
 from tests.codex_session.test_dead_pane_watch import Herdr, pane, watch
+from tests.store_double import StoreDouble, StoreServer
 
 LOST = """#!/bin/sh
 echo 'the cluster is away' >&2
@@ -137,14 +141,14 @@ def test_an_unreachable_machine_whose_notice_fails_leaves_the_next_machine_watch
 
 @pytest.mark.feature("pane-watch-pass-survives-notice")
 def test_findings_are_stored_when_no_notice_can_be_sent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    store = Mock()
+    store = RedisStore(StoreDouble(StoreServer()))
     monkeypatch.setattr(pane_hosts, "Hosts", lambda environ: probe.untold())
     monkeypatch.setattr(pane_hosts.publications, "connect", lambda environ: store)
     (tmp_path / "state.json").write_text(json.dumps({"outages": {"first": 0, "second": 0}}))
     monkeypatch.setattr(pane_hosts, "root", lambda environ: tmp_path)
     assert pane_hosts.once({}) == 0
-    saved = json.loads(store.redis.set.call_args.args[1])
-    assert {finding["kind"] for finding in saved["findings"]} == {"dead-pane-machine", "dead-pane-notice"}
+    found = findings(store.redis, "swarm", int(time.time() * 1000))
+    assert {finding.kind for finding in found} == {"dead-pane-machine", "dead-pane-notice"}
 
 
 @pytest.mark.feature("pane-watch-reads-hive-pods")

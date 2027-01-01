@@ -1,13 +1,18 @@
 from __future__ import annotations
 
 import itertools
+import os
+import shutil
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from scripts import serena_router_daemon as daemon
+from scripts.feature_checks import search_router_unit_path
+from scripts.swarm import fresh_proof
 
 
 def test_unit_renders_python_port_and_checkout(monkeypatch, tmp_path):
@@ -19,7 +24,7 @@ def test_unit_renders_python_port_and_checkout(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENTIHOOKS_SERENA_ROUTER_PORT", "9911")
     unit = daemon.render_unit("/opt/py/bin/python3")
     assert f"--port 9911 --serena {shim}" in unit
-    assert f'Environment="PATH={shim.parent}:/usr/bin:/mnt/c/Program Files/x"' in unit
+    assert "/mnt/c" not in unit
     assert f"WorkingDirectory={daemon.REPO_ROOT}" in unit
     assert "Environment=SERENA_USAGE_REPORTING=false" in unit
     assert "__" not in unit
@@ -32,6 +37,69 @@ def test_unit_passes_the_bundle_context_when_the_bundle_ships_one(monkeypatch, t
     monkeypatch.setattr(daemon, "bundle_context", lambda: None)
     unit = daemon.render_unit("/py")
     assert "--context" not in unit and "__" not in unit
+
+
+def _program(folder: Path, name: str) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_text("#!/bin/sh\n")
+    (folder / name).chmod(0o755)
+    return folder
+
+
+def _path(unit: str) -> list[str]:
+    line = next(line for line in unit.splitlines() if line.startswith('Environment="PATH='))
+    return line.removeprefix('Environment="PATH=').removesuffix('"').replace("%%", "%").split(os.pathsep)
+
+
+@pytest.mark.feature("search-router-unit-own-path")
+def test_the_unit_is_the_same_from_a_session_whose_path_holds_dead_folders(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    guard = _program(Path.home() / ".agentihooks/profiles/.homes/engineer/ended/claude/rm-guard", "git")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    clean = daemon.render_unit("/opt/py/bin/python3")
+    monkeypatch.setenv("PATH", f"{guard}:{tmp_path / 'dead'}:/mnt/data/bin:/usr/bin:/bin")
+    assert daemon.render_unit("/opt/py/bin/python3") == clean
+    assert _path(clean)[0] == "/opt/py/bin"
+
+
+@pytest.mark.parametrize("name", ["git", "uv", "uvx", "node", "npm"])
+@pytest.mark.feature("search-router-unit-own-path")
+def test_a_program_the_router_needs_is_found_in_the_folder_it_had(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    monkeypatch.setattr("scripts.dependency_environment.SYSTEM_FOLDERS", (str(tmp_path / "system"),))
+    tools = _program(tmp_path / "100%tools", name)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'dead'}:{tools}")
+    unit = daemon.render_unit("/opt/py/bin/python3")
+    assert "100%%tools" in unit
+    assert str(tmp_path / "dead") not in _path(unit)
+    assert shutil.which(name, path=os.pathsep.join(_path(unit))) == str(tools / name)
+
+
+@pytest.mark.feature("search-router-unit-own-path")
+def test_a_start_leaves_the_unit_of_an_answering_router_alone(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def systemctl(*args: str) -> subprocess.CompletedProcess[str]:
+        raise AssertionError(f"an answering router was touched with systemctl {args}")
+
+    unit = tmp_path / daemon.UNIT_NAME
+    unit.write_text("written by older code\n")
+    _start_wait(monkeypatch, tmp_path, iter([True]))
+    monkeypatch.setattr(daemon.mcp_daemon, "_systemctl_usable", lambda: True)
+    monkeypatch.setattr(daemon, "_unit_path", lambda: unit)
+    monkeypatch.setattr(daemon, "_systemctl", systemctl)
+    assert daemon.start("/opt/py/bin/python3") == 0
+    assert unit.read_text() == "written by older code\n"
+
+
+@pytest.mark.feature("search-router-unit-own-path")
+def test_the_registered_check_fails_on_a_unit_that_copies_the_path() -> None:
+    assert fresh_proof.CHECKS["search-router-unit-own-path"] is search_router_unit_path.own_path
+    assert search_router_unit_path.own_path()
+    with patch.object(daemon, "render_unit", lambda python: f'Environment="PATH={os.environ["PATH"]}"\n'):
+        assert not search_router_unit_path.own_path()
+    with patch.object(daemon, "render_unit", lambda python: 'Environment="PATH=/usr/bin"\n'):
+        assert not search_router_unit_path.own_path()
 
 
 def test_release_reports_failure_when_router_is_down(monkeypatch):

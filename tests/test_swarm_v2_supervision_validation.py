@@ -8,6 +8,7 @@ from scripts.swarm_v2 import supervision as config
 from scripts.swarm_v2 import supervision_agent as agent
 from scripts.swarm_v2 import supervision_processes as trees
 from scripts.swarm_v2 import supervision_protocol as protocol
+from tests import own_clock
 
 
 @pytest.mark.parametrize("value", [None, [], "tool", [""], ["tool\0"], [1], [True]])
@@ -163,7 +164,7 @@ def test_authority_accepts_case_preserving_scope_names():
     assert config.checked_authority(authority) == authority
 
 
-def test_cleanup_stops_observing_at_the_deadline(monkeypatch):
+def test_cleanup_stops_observing_at_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     child = {2: object()}
 
     def living(root):
@@ -172,8 +173,8 @@ def test_cleanup_stops_observing_at_the_deadline(monkeypatch):
 
     monkeypatch.setattr(trees, "living", living)
     monkeypatch.setattr(trees, "send", lambda *_: None)
-    monkeypatch.setattr(trees.time, "monotonic", Mock(side_effect=[0, 1]))
+    own_clock.play(monkeypatch, trees, monotonic=Mock(side_effect=[0, 1]))
     observe = Mock()
-    monkeypatch.setattr(trees.time, "sleep", Mock(side_effect=AssertionError("sleep after deadline")))
+    own_clock.play(monkeypatch, trees, sleep=Mock(side_effect=AssertionError("sleep after deadline")))
     assert not trees.cleanup(1, 1, observe)
     observe.assert_called_once_with()
