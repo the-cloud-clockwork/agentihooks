@@ -1,0 +1,15 @@
+{
+  "id": "pane-watch-reads-hive-pods",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-operator-terminal-watch-reaches",
+  "behaviour": "The screen watch reads a saved machine whose label names a running pod of a hive through kubectl, with the probe command and the saved session, so a service without a key agent sees the panes of a hive. A machine outside the cluster, a hive machine without its running pod and every close or reopen stay on ssh. A cluster that cannot be read leaves ssh, and its error is named beside the refusal of ssh.",
+  "seam": "scripts.scheduler.pane_hosts.Hosts.observe",
+  "tests": [
+    "tests/scheduler/test_pane_hosts_pods.py::test_a_hive_pod_is_read_through_the_cluster_where_ssh_has_no_login",
+    "tests/scheduler/test_pane_hosts_pods.py::test_a_machine_outside_the_cluster_is_read_through_ssh_and_asks_no_cluster",
+    "tests/scheduler/test_pane_hosts_pods.py::test_a_hive_machine_without_its_running_pod_stays_on_ssh",
+    "tests/scheduler/test_pane_hosts_pods.py::test_an_unread_cluster_leaves_ssh_and_is_named_when_ssh_is_refused_too",
+    "tests/scheduler/test_pane_hosts_pods.py::test_an_action_in_a_hive_pod_never_goes_through_the_cluster",
+    "tests/scheduler/test_pane_hosts_pods.py::test_the_registered_check_passes_and_refuses_each_fault"
+  ]
+}
