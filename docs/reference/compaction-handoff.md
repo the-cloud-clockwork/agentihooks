@@ -22,8 +22,9 @@ read when the settings are rendered, at install, and written for each harness:
 | Codex | `model_auto_compact_token_limit`, the limit itself. Codex lowers it to 90 percent of the window of its model | 600000 |
 
 The setting wins over a profile or bundle layer: a layer can neither raise the window nor
-turn idle compaction on. A changed value reaches a session with the next install and the
-next start of that session. A limit given to Codex on its own command line does not
+turn idle compaction on. A changed value reaches a new session with the next install. A running
+Claude Code session reloads its settings file: on 1 January 2027 three sessions started
+before the limit was installed reported the new window from their own harness. A limit given to Codex on its own command line does not
 reach the hooks: `compact_at` in the JSON of that session still names the setting.
 
 Claude Code prepares its compaction ahead of the cut. About 80 thousand tokens before it,
@@ -36,7 +37,7 @@ thousand before its handover pays for one summary it never uses.
 
 ## What a session really runs with
 
-A session takes its limit when it starts. The statusline of Claude Code records the window
+The statusline of Claude Code records the window
 its own harness runs with, read from `CLAUDE_CODE_AUTO_COMPACT_WINDOW` of that process alone,
 in the context snapshot of the session, and the JSON of the pair names it as
 `harness_window` under `numbers`, beside `compact_at`, the limit the install wrote.
@@ -51,10 +52,10 @@ agentihooks compaction sessions --json
 | `in use` | the tokens the session holds, from its statusline |
 | `compacts at` | the window its harness runs with less 33 thousand; `unknown` until its statusline was drawn once by this code, and for Codex, which names none |
 | `installed` | the limit the install wrote |
-| state | `as installed`, `holds another limit until its next start` or `no window recorded yet` |
+| state | `as installed`, `another limit than installed` or `no window recorded yet` |
 
-A session that reads `holds another limit until its next start` was started before the
-limit it shows was changed: ending it and resuming it gives it the installed one. Inside a
+A session that reads `another limit than installed` runs with a window its own settings or
+its own environment gave it, such as a profile home rendered with another limit. Inside a
 Claude Code session `/autocompact` with no value prints the same window. A swarm or quick
 swarm seat is listed too and hands over before either limit.
 

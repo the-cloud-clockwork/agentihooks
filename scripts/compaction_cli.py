@@ -7,7 +7,7 @@ from typing import Any
 
 SESSION_VARIABLES = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID", "CODEX_SESSION_ID", "CODEX_THREAD_ID")
 AS_INSTALLED = "as installed"
-OLDER = "holds another limit until its next start"
+OLDER = "another limit than installed"
 UNKNOWN = "no window recorded yet"
 
 
@@ -67,8 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     listed = steps.add_parser(
         "sessions",
         help="List the open sessions of this machine: the tokens each holds, where its harness really compacts, "
-        "the installed limit and whether the two agree. A session started before a changed limit was installed "
-        "holds the other one until its next start.",
+        "the installed limit and whether the two agree.",
     )
     listed.add_argument("--json", action="store_true", help="Print the rows as JSON.")
     args = parser.parse_args(argv)
