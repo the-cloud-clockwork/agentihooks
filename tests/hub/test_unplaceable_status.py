@@ -66,6 +66,7 @@ def test_opening_the_allowed_machine_clears_the_saved_rejection(
     fleet(rig, monkeypatch, hive="closed-machine")
     ranker(rig).poll()
     registry.beat(rig.store.redis, "closed-machine", {"heartbeat_at": 6_000})
+    registry.update(rig.store.redis, "closed-machine", ["excluded=master"])
     swarm_priority.refresh(rig.store, rig.admitter.source.snapshot(SLUG), 7_000)
     assert swarm_priority.placement_status(rig.store, SLUG, 7_000)["tasks"] == []
 
