@@ -576,16 +576,24 @@ def _promotion(
     return main, graded, head, played.API(runs, [played.job("sonar", sonar), played.job("unit")])
 
 
-def _work(engine: Engine, lab: scheduler.Scheduler, now: int, outcome: Outcome) -> list[Grant]:
+def _leases(engine: Engine, lab: scheduler.Scheduler, now: int) -> tuple[LocalObjects, Leases]:
     objects = LocalObjects(engine.root / "objects")
     manifests = partial(scheduler.stored_manifest, objects)
-    leases = Leases(lab.queue, 1000, lambda: now, lambda _: None, 1, FakeKube(), manifests)
-    grants = leases.lease("worker", 16, frozenset(), 0)
+    return objects, Leases(lab.queue, 1000, lambda: now, lambda _: None, 1, FakeKube(), manifests)
+
+
+def _finish(engine: Engine, lab: scheduler.Scheduler, now: int, grants: list[Grant], outcome: Outcome) -> None:
+    objects, leases = _leases(engine, lab, now)
     for grant in grants:
         if (ended := outcome(grant)) is not None:
             objects.write_once(upload_path(grant.job, "report"), b"{}")
             objects.write_once(upload_path(grant.job, "log"), ended[1].encode())
             assert leases.complete(grant.job, grant.token, ended[0])
+
+
+def _work(engine: Engine, lab: scheduler.Scheduler, now: int, outcome: Outcome) -> list[Grant]:
+    grants = _leases(engine, lab, now)[1].lease("worker", 16, frozenset(), 0)
+    _finish(engine, lab, now, grants, outcome)
     return grants
 
 
@@ -685,6 +693,32 @@ def test_the_gate_the_lab_posts_for_main_needs_the_labs_whole_grade_of_the_promo
         assert f"the lab's whole grade of {graded}, {told}: {runs[0]}." in summary
     else:
         assert f"the lab's whole grade of {graded}, {told}:" in summary
+
+
+@pytest.mark.feature("lab-gate-of-main-needs-the-whole-grade")
+def test_a_gate_that_waits_for_the_whole_grade_ends_once_that_grade_ended_and_is_read_again(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main, graded, head, github = _promotion(engine, origin, monkeypatch, _plant_file(), whole=True)
+    monkeypatch.setattr(scheduler.MirrorExpander, "_mutation", lambda *_: dict[str, list[Unit]]())
+    lab, inbox = engine.start()
+    lab.ports = replace(lab.ports, gate_results=github_gate.Reader(lambda _repo: github))
+    inbox.pending += [engine.head(graded, main, "dev", ACTOR, "push"), engine.head(head, main, f"promotion/{graded}")]
+    lab.tick(1000)
+    taken = _work(engine, lab, 1000, lambda grant: (outcomes.PASSED, "passed") if grant.head == head else None)
+    lab.tick(1100)
+    assert _ended(engine, head)[GATE][:2] == ("in_progress", None)
+    whole = [grant for grant in taken if grant.head == graded]
+    assert whole
+    _finish(engine, lab, 1200, whole, lambda grant: (outcomes.PASSED, "passed"))
+    done = lab.tick(1300)
+    seen = (done, lab.grades_of(graded), [(grant.head[:6], grant.unit.members) for grant in taken])
+    assert _ended(engine, graded)["lab-shadow/required"][:2] == ("completed", "success"), seen
+    assert _ended(engine, head)[GATE][:2] == ("in_progress", None)
+    lab.tick(1100 + github_gate.WHOLE_EVERY_MS)
+    ended = _ended(engine, head)
+    assert ended[GATE][:2] == ("completed", "success")
+    assert f"the lab's whole grade of {graded}, ended success: " in ended[GATE][2].summary
 
 
 @pytest.mark.feature("lab-gate-of-main-needs-the-whole-grade")
