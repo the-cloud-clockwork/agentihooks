@@ -11,7 +11,7 @@ from scripts.swarm_v2.herdr import hive_lifecycle
 if TYPE_CHECKING:
     from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-machine-named-login")]
+pytestmark = pytest.mark.unit
 
 LABEL = "hive-ab23"
 BARE = "ssh://robot@203.0.113.9"
@@ -100,6 +100,7 @@ def _reconcile(
     return hive_lifecycle.reconcile(admin, config.with_name("known_hosts"), herdr, now_ms, {}, held)
 
 
+@pytest.mark.feature("hive-machine-named-login")
 @pytest.mark.parametrize(
     ("target", "kept"),
     [
@@ -119,6 +120,7 @@ def test_a_machine_with_a_named_host_is_saved_under_the_name(
     assert _save(admin, target) == kept
 
 
+@pytest.mark.feature("hive-machine-named-login")
 @pytest.mark.parametrize(
     "settings",
     [
@@ -137,6 +139,7 @@ def test_the_name_that_gives_the_login_its_key_is_chosen(admin: "StoreDouble", c
     assert _save(admin, BARE) == NAMED
 
 
+@pytest.mark.feature("hive-machine-named-login")
 def test_names_of_included_settings_are_read_and_end_with_their_file(admin: "StoreDouble", config: Path) -> None:
     config.write_text("Include extra/*.conf config\nHost lab-box\n  HostName 203.0.113.9\n")
     extra = config.parent / "extra"
@@ -146,6 +149,7 @@ def test_names_of_included_settings_are_read_and_end_with_their_file(admin: "Sto
     assert _save(admin, BARE) == NAMED
 
 
+@pytest.mark.feature("hive-machine-named-login")
 @pytest.mark.parametrize("settings", [None, "", "Host lab-*\n  HostName 203.0.113.9\n"])
 def test_an_address_without_a_named_host_is_saved_as_it_is(
     admin: "StoreDouble", config: Path, settings: str | None
@@ -158,6 +162,7 @@ def test_an_address_without_a_named_host_is_saved_as_it_is(
     assert _save(admin, BARE) == BARE
 
 
+@pytest.mark.feature("hive-machine-named-login")
 @pytest.mark.parametrize(("held", "added"), [(NAMED, BARE), (BARE, NAMED)])
 def test_a_second_hive_on_a_named_machine_is_refused(admin: "StoreDouble", config: Path, held: str, added: str) -> None:
     herdr = Herdr(("hive-cd45", held))
@@ -169,6 +174,7 @@ def test_a_second_hive_on_a_named_machine_is_refused(admin: "StoreDouble", confi
     assert herdr.calls == []
 
 
+@pytest.mark.feature("hive-machine-named-login")
 def test_a_named_entry_of_the_machine_is_not_saved_twice(admin: "StoreDouble", config: Path) -> None:
     herdr = Herdr(("hive-cd45", NAMED))
 
@@ -177,6 +183,7 @@ def test_a_named_entry_of_the_machine_is_not_saved_twice(admin: "StoreDouble", c
     assert herdr.calls == []
 
 
+@pytest.mark.feature("hive-machine-named-login")
 def test_removing_a_named_entry_removes_the_host_key_of_its_address(config: Path) -> None:
     known = config.with_name("known_hosts")
     known.write_text("203.0.113.9 ssh-ed25519 fixture\n")
@@ -188,6 +195,7 @@ def test_removing_a_named_entry_removes_the_host_key_of_its_address(config: Path
     assert lines[-1] == "removed the host key of 203.0.113.9"
 
 
+@pytest.mark.feature("hive-machine-named-login")
 def test_an_entry_that_holds_the_address_is_renewed_once(admin: "StoreDouble", config: Path) -> None:
     config.with_name("known_hosts").write_text("203.0.113.9 ssh-ed25519 fixture\n")
     herdr = Herdr((LABEL, BARE), ("devbox", "ssh://robot@203.0.113.9"))
@@ -212,6 +220,7 @@ def test_an_entry_that_holds_the_address_is_renewed_once(admin: "StoreDouble", c
     assert saved[LABEL] == hive_lifecycle.SavedMachine(NAMED, ("203.0.113.9 ssh-ed25519 fixture",), None)
 
 
+@pytest.mark.feature("hive-machine-named-login")
 def test_a_disabled_entry_of_a_live_hive_is_renewed(admin: "StoreDouble", config: Path) -> None:
     herdr = Herdr((LABEL, BARE))
     herdr.saved[0]["enabled"] = False
@@ -221,6 +230,7 @@ def test_a_disabled_entry_of_a_live_hive_is_renewed(admin: "StoreDouble", config
     assert herdr.targets() == {LABEL: NAMED}
 
 
+@pytest.mark.feature("hive-machine-named-login")
 @pytest.mark.parametrize("case", ["name refused", "cluster hive", "not live"])
 def test_an_entry_stays_when_it_must(admin: "StoreDouble", config: Path, case: str) -> None:
     target = f"{BARE}:2222" if case == "cluster hive" else BARE
@@ -232,6 +242,7 @@ def test_an_entry_stays_when_it_must(admin: "StoreDouble", config: Path, case: s
     assert herdr.changes() == []
 
 
+@pytest.mark.feature("hive-machine-named-login")
 def test_a_renewal_herdr_refuses_puts_the_entry_back_and_waits(admin: "StoreDouble", config: Path) -> None:
     herdr = Herdr((LABEL, BARE), refused=NAMED)
     saved: dict[str, hive_lifecycle.SavedMachine] = {}
@@ -249,6 +260,7 @@ def test_a_renewal_herdr_refuses_puts_the_entry_back_and_waits(admin: "StoreDoub
     assert herdr.targets() == {LABEL: NAMED}
 
 
+@pytest.mark.feature("hive-machine-named-login")
 def test_a_lost_entry_is_not_restored_beside_its_named_twin(admin: "StoreDouble", config: Path) -> None:
     herdr = Herdr(("devbox", NAMED))
     saved = {LABEL: hive_lifecycle.SavedMachine(BARE, (), None)}

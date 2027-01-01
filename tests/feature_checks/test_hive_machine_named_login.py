@@ -7,10 +7,11 @@ import pytest
 from scripts.feature_checks import hive_machine_named_login
 from scripts.hive import machine
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-machine-named-login")]
+pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.mark.feature("hive-machine-named-login")
 def test_the_registered_named_login_check_passes_in_a_fresh_process() -> None:
     script = (
         "import sys; from scripts.feature_checks.register import Register; "
@@ -20,6 +21,7 @@ def test_the_registered_named_login_check_passes_in_a_fresh_process() -> None:
     assert done.returncode == 0, done.stderr
 
 
+@pytest.mark.feature("hive-machine-named-login")
 @pytest.mark.parametrize("fault", ["the address is kept", "a port is dropped"])
 def test_the_named_login_check_refuses_each_fault(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     def kept(target: str, config: Path) -> str:
