@@ -7696,7 +7696,7 @@
         "tests/inbox/test_wake.py::test_a_pane_that_is_not_idle_is_never_typed_into_and_escalates_after_one_window",
         "tests/inbox/test_wake.py::test_a_claude_pane_takes_its_items_through_the_inbox_channel_never_a_typed_wake",
         "tests/inbox/test_wake.py::test_a_tick_with_pending_items_never_types_into_the_master_pane",
-        "tests/hub/test_inbox_wake.py::test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without_tick"
+        "tests/hub/test_inbox_wake.py::test_inbox_wakes_follow_the_timer_hub_delivery_contract"
       ]
     },
     {
@@ -7749,7 +7749,7 @@
         "tests/inbox/test_wake.py::test_the_operator_notification_follows_the_next_window",
         "tests/inbox/test_wake.py::test_an_item_for_the_master_skips_straight_to_the_operator",
         "tests/inbox/test_wake.py::test_an_unread_fyi_is_never_escalated",
-        "tests/hub/test_inbox_wake.py::test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without_tick"
+        "tests/hub/test_inbox_wake.py::test_inbox_escalation_follows_the_timer_ladder_contract"
       ]
     },
     {
@@ -7818,7 +7818,7 @@
       "tests": [
         "tests/inbox/test_wake_outage.py::test_the_ladder_pauses_for_an_outage_and_resumes_where_it_stopped",
         "tests/inbox/test_wake_outage.py::test_escalation_to_the_master_and_operator_waits_out_the_outage",
-        "tests/hub/test_inbox_wake.py::test_outage_time_is_excluded_before_timer_retry"
+        "tests/hub/test_inbox_wake.py::test_inbox_outage_hold_follows_the_timer_window_contract"
       ]
     },
     {
@@ -7872,8 +7872,7 @@
         "tests/inbox/test_seats.py::test_an_item_sent_to_a_seat_is_delivered_to_whichever_agent_occupies_it",
         "tests/inbox/test_seats.py::test_a_successor_gets_its_predecessors_pending_items",
         "tests/inbox/test_seats.py::test_only_the_occupant_reads_replies_and_closes_a_seat_item",
-        "tests/hub/test_inbox_wake.py::test_unoccupied_seat_waits_for_binding_before_wake_and_escalation",
-        "tests/hub/test_inbox_wake.py::test_seat_binding_mid_window_uses_the_binding_clock"
+        "tests/hub/test_inbox_wake.py::test_inbox_seat_successors_follow_the_timer_binding_contract"
       ]
     },
     {

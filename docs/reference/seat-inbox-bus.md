@@ -78,6 +78,12 @@ no inbox event callbacks and no item wakes. These are controlled test counts
 for the timer reactor, excluding hub leases and inbox maintenance; they are
 separate from production callback costs and pending deadline counts.
 
+The original `inbox-wake`, `inbox-escalation`, `inbox-outage-hold`,
+`inbox-seats` and `inbox-wake-admitted-hive` contracts retain their compatibility
+regressions and also cover timer delivery. The admitting hive timer case drives
+the existing hub reactors and checks that the hive receives one nudge order
+while the local pane receives no typed input.
+
 ## Claude channel and Codex pump
 
 With `AGENTIHOOKS_BUS=nats` (and `AGENTIHOOKS_BUS_URL`), `InboxStore.send`

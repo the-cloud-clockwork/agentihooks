@@ -77,8 +77,6 @@ def steps(rig, item):
 
 
 @pytest.mark.feature("inbox-wake-timer-ladder")
-@pytest.mark.feature("inbox-wake")
-@pytest.mark.feature("inbox-escalation")
 def test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without_tick(rig: SimpleNamespace) -> None:
     item, _ = send(rig)
     advance(rig, 1000)
@@ -334,7 +332,6 @@ def test_production_reactors_drive_wakes_through_hub_delivery(rig):
 
 
 @pytest.mark.feature("events-outage-hold-hub-agents")
-@pytest.mark.feature("inbox-outage-hold")
 def test_outage_time_is_excluded_before_timer_retry(rig: SimpleNamespace) -> None:
     from scripts.swarm import outage
 
@@ -379,7 +376,6 @@ def test_the_hub_wake_reads_the_outage_the_tick_shared_from_another_home(
 
 
 @pytest.mark.feature("inbox-wake-seat-binding")
-@pytest.mark.feature("inbox-seats")
 def test_unoccupied_seat_waits_for_binding_before_wake_and_escalation(rig: SimpleNamespace) -> None:
     item, _ = send(rig, "eng-1@sw")
     advance(rig, 1000)
@@ -752,7 +748,6 @@ def test_partial_outage_keeps_the_remaining_window_instead_of_restarting_it(rig)
 
 
 @pytest.mark.feature("inbox-wake-seat-binding")
-@pytest.mark.feature("inbox-seats")
 def test_seat_binding_mid_window_uses_the_binding_clock(rig: SimpleNamespace) -> None:
     item, _ = send(rig, "eng-1@sw")
     advance(rig, 1000)
@@ -885,3 +880,23 @@ def test_a_due_callback_advances_only_its_item_and_rearms_one_deadline(
     assert next_request.type == "deadline.scheduled"
     assert next_request.data["key"] == first.id
     assert next_request.data["deadline_ms"] == 1000 + 2 * W
+
+
+@pytest.mark.feature("inbox-wake")
+def test_inbox_wakes_follow_the_timer_hub_delivery_contract(rig: SimpleNamespace) -> None:
+    test_production_reactors_drive_wakes_through_hub_delivery(rig)
+
+
+@pytest.mark.feature("inbox-escalation")
+def test_inbox_escalation_follows_the_timer_ladder_contract(rig: SimpleNamespace) -> None:
+    test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without_tick(rig)
+
+
+@pytest.mark.feature("inbox-outage-hold")
+def test_inbox_outage_hold_follows_the_timer_window_contract(rig: SimpleNamespace) -> None:
+    test_outage_time_is_excluded_before_timer_retry(rig)
+
+
+@pytest.mark.feature("inbox-seats")
+def test_inbox_seat_successors_follow_the_timer_binding_contract(rig: SimpleNamespace) -> None:
+    test_seat_binding_mid_window_uses_the_binding_clock(rig)
