@@ -175,7 +175,7 @@ def test_a_real_mutation_shard_retains_neighbors_after_greedy_mutants(
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
-def test_child_exit_events_do_not_add_a_resident_sample_delay(tmp_path: Path, request: pytest.FixtureRequest) -> None:
+def test_child_exit_events_do_not_add_a_resident_sample_delay(tmp_path: Path) -> None:
     result = resident_program(
         tmp_path,
         """
@@ -197,5 +197,8 @@ for _ in range(5):
 print(json.dumps({'plain_seconds': median(plain), 'bounded_seconds': median(bounded)}))
 """,
     )
-    request.node.user_properties.extend(sorted(result.items()))
+    if reports := os.environ.get("PROOF_REPORT_DIR"):
+        folder = Path(reports)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "mutation-resident-timing.json").write_text(json.dumps(result) + "\n")
     assert result["bounded_seconds"] <= result["plain_seconds"] + 0.05
