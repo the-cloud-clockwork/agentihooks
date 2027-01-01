@@ -1,7 +1,7 @@
 """What the bus asks again once a message server restarted under it, and what it sends once only."""
 
 import asyncio
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from typing import Any
 
 import pytest
@@ -24,7 +24,7 @@ def offline() -> ServerError:
     return ServerError(code=500, err_code=10118, description="stream is offline")
 
 
-def asking(*answers: Any) -> tuple[Callable[..., Awaitable[dict[str, Any]]], list[str]]:
+def asking(*answers: Any) -> tuple[Callable[..., Coroutine[Any, Any, dict[str, Any]]], list[str]]:
     """The seam over a server that gives answers in turn, the last one for good, and the subjects it was asked."""
     asks: list[str] = []
 

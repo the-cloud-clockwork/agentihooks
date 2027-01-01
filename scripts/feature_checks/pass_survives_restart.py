@@ -42,11 +42,11 @@ class _Restarting:
 
 
 async def _read_again() -> bool:
+    from scripts.events.nats import Refusals
     from scripts.inbox.records import Records
 
-    server = _Restarting()
-    config, refusals = SimpleNamespace(credentials=None), SimpleNamespace(naming=lambda bucket, since: None)
-    bus: Any = SimpleNamespace(_config=config, _nc=server, _js=server, _refusals=refusals)
+    server, config = _Restarting(), SimpleNamespace(credentials=None)
+    bus: Any = SimpleNamespace(_config=config, _nc=server, _js=server, _refusals=Refusals())
     found = await Records(bus, "probe")._together(["a"])  # pyright: ignore[reportPrivateUsage]
     return found == ({}, 7, 0) and server.asked == 2
 

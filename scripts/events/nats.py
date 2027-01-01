@@ -157,7 +157,9 @@ class Refusals:
 
         return record
 
-    def ending(self, ask: Callable[..., Awaitable[dict[str, Any]]]) -> Callable[..., Awaitable[dict[str, Any]]]:
+    def ending(
+        self, ask: Callable[..., Awaitable[dict[str, Any]]]
+    ) -> Callable[..., Coroutine[Any, Any, dict[str, Any]]]:
         """The request, raising Refused where it had no answer because the server refused its own subject. One that only
         reads is asked again when its connection fell or its stream is offline for a moment."""
         js = getattr(ask, "__self__", None)

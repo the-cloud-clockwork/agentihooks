@@ -766,16 +766,16 @@ class Records:
             self._ready_for_writes = True
         if any(LAST in headers and LAST_OF not in headers for _, _, headers in messages):
             stored = await nats_again.guarded(
-                self._bus._nc, lambda: self._stored(messages, name), self._refused_since()
+                self._bus._nc, lambda: self._committed(messages, name), self._refused_since()
             )
         else:
-            stored = await self._stored(messages, name)
+            stored = await self._committed(messages, name)
         if self.on_stored is not None:
             self.on_stored([subject for subject, _, _ in messages])
         self._wrote(stored)
         return stored.get("seq")
 
-    async def _stored(self, messages: list[Message], name: str) -> dict[str, Any]:
+    async def _committed(self, messages: list[Message], name: str) -> dict[str, Any]:
         """Send messages as one batch and wait for the answer of its commit alone: the server takes the writes of a
         stream in turn with reads of it, so each answer waited for stands in that line once more. A batch it calls
         incomplete stored nothing and is sent again, then with a wait for its first answer, which names a refusal."""
