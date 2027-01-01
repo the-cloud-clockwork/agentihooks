@@ -153,14 +153,17 @@ def pytest_timeout_set_timer(item: pytest.Item, settings: Any) -> bool | None:
 def pytest_fixture_setup(
     fixturedef: pytest.FixtureDef[Any], request: pytest.FixtureRequest
 ) -> Generator[None, None, None]:
+    from scripts.ci_test_processes import TestProcesses
+
     scope = vars(request.config).get("_ci_test_processes")
-    shared = scope is not None and fixturedef.scope != "function"
-    before = scope.children() if shared else set()
+    if not isinstance(scope, TestProcesses) or fixturedef.scope == "function":
+        yield
+        return
+    before = scope.children()
     try:
         yield
     finally:
-        if shared:
-            scope.protect_shared(before)
+        scope.protect_shared(before)
 
 
 @pytest.hookimpl(optionalhook=True)
