@@ -8,6 +8,6 @@
     "tests/scheduler/test_pane_hosts_pods.py::test_a_failed_retry_limit_notice_leaves_the_other_panes_watched_and_is_sent_again",
     "tests/scheduler/test_pane_hosts_pods.py::test_an_unreachable_machine_whose_notice_fails_leaves_the_next_machine_watched",
     "tests/scheduler/test_pane_hosts_pods.py::test_findings_are_stored_when_no_notice_can_be_sent",
-    "tests/scheduler/test_pane_hosts_pods.py::test_the_registered_check_passes_and_refuses_each_fault"
+    "tests/scheduler/test_pane_hosts_pods.py::test_the_registered_check_refuses_a_pass_that_ends_at_a_notice"
   ]
 }

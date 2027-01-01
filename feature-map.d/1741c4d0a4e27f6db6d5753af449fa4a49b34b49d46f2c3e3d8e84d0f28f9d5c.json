@@ -10,6 +10,6 @@
     "tests/scheduler/test_pane_hosts_pods.py::test_a_hive_machine_without_its_running_pod_stays_on_ssh",
     "tests/scheduler/test_pane_hosts_pods.py::test_an_unread_cluster_leaves_ssh_and_is_named_when_ssh_is_refused_too",
     "tests/scheduler/test_pane_hosts_pods.py::test_an_action_in_a_hive_pod_never_goes_through_the_cluster",
-    "tests/scheduler/test_pane_hosts_pods.py::test_the_registered_check_passes_and_refuses_each_fault"
+    "tests/scheduler/test_pane_hosts_pods.py::test_the_registered_check_passes_and_refuses_an_unread_pod"
   ]
 }

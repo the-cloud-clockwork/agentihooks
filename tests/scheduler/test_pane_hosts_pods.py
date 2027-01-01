@@ -121,15 +121,16 @@ def test_findings_are_stored_when_no_notice_can_be_sent(tmp_path: Path, monkeypa
 
 
 @pytest.mark.feature("pane-watch-reads-hive-pods")
-@pytest.mark.feature("pane-watch-pass-survives-notice")
-def test_the_registered_check_passes_and_refuses_each_fault(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_registered_check_passes_and_refuses_an_unread_pod(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks.register import Register
 
     assert Register()["pane-watch-reads-hive-pods"]() is True
-    with monkeypatch.context() as scoped:
-        scoped.setattr(pane_hosts.registry, "hives", Mock(return_value=[]))
-        scoped.setattr(probe, "KUBECTL", LOST)
-        scoped.setattr(probe.machines, "__defaults__", (LOST,))
-        assert probe.reads_pod() is False
+    monkeypatch.setattr(probe.machines, "__defaults__", (LOST,))
+    assert probe.holds() is False
+
+
+@pytest.mark.feature("pane-watch-pass-survives-notice")
+def test_the_registered_check_refuses_a_pass_that_ends_at_a_notice(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert probe.pass_survives() is True
     monkeypatch.setattr(pane_watch.Watch, "_tell", lambda self, *given: self.backend.notify("swarm", ""))
-    assert probe.pass_survives() is False
+    assert probe.holds() is False
