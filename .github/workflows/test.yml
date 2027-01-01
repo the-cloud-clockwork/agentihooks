@@ -1692,11 +1692,13 @@ jobs:
           GRADED: ${{ github.event.inputs.head || github.sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/dep-part"
-          databases=(.coverage)
-          if [[ -f reused-coverage/.coverage ]]; then databases+=(reused-coverage/.coverage); fi
-          python -m coverage combine --keep --rcfile=.github/coverage/coverage.ini \
-            --data-file="$RUNNER_TEMP/dep-part/.coverage" "${databases[@]}"
-          python -m scripts.dep_manifest build --partial --coverage "$RUNNER_TEMP/dep-part/.coverage" --inputs dep-inputs --root . \
+          database=.coverage
+          if [[ -f reused-coverage/.coverage ]]; then
+            database="$RUNNER_TEMP/dep-part/.coverage"
+            python -m coverage combine --keep --rcfile=.github/coverage/coverage.ini \
+              --data-file="$database" .coverage reused-coverage/.coverage
+          fi
+          python -m scripts.dep_manifest build --partial --coverage "$database" --inputs dep-inputs --root . \
             --commit "$GRADED" --environment "$ENVIRONMENT" --out "$RUNNER_TEMP/dep-part/manifest.json" \
             --packed "$RUNNER_TEMP/dep-part/part.json"
 
