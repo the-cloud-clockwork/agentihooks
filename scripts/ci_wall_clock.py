@@ -111,6 +111,7 @@ def arithmetic(node: ast.BinOp, left: int, right: int) -> int:
 def numeric(node: ast.AST) -> int:
     return 16 if isinstance(node, ast.Constant) and type(node.value) in (int, float) else 0
 
+
 def fixed_processor(values: list[int]) -> bool:
     return any(value & 12 for value in values) and any(value & 16 and not value & 12 for value in values)
 
