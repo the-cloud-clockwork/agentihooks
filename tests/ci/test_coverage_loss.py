@@ -378,3 +378,35 @@ def test_stamp_keeps_the_dynamic_expected_count(tmp_path: Path, monkeypatch: pyt
     (out / "executed-lines.json").write_text("{}")
     with pytest.raises(Unmeasured, match="shard 1"):
         proof.measurements(tmp_path, "measured-head", 2)
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_planning_works_with_only_the_declared_planner_dependencies(tmp_path: Path) -> None:
+    import importlib.util
+
+    steps = proof_steps("coverage-loss")
+    install = next(step["run"] for step in steps if "pip install" in step.get("run", ""))
+    declared = {word.partition("==")[0].lower() for word in shlex.split(install)}
+    dependencies = tmp_path / "dependencies"
+    dependencies.mkdir()
+    for package, name in (("coverage", "coverage"), ("pyyaml", "yaml")):
+        if package in declared:
+            spec = importlib.util.find_spec(name)
+            assert spec is not None and spec.submodule_search_locations
+            (dependencies / name).symlink_to(next(iter(spec.submodule_search_locations)), target_is_directory=True)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_one.py").write_text("def test_one(): pass\n")
+    code = (
+        "import json,sys; from pathlib import Path; from tests.coverage_loss import head_legs; "
+        "print(json.dumps(head_legs(Path(sys.argv[1]), {'tests/test_one.py::test_one': 1.0})))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-S", "-c", code, str(tmp_path)],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join((str(dependencies), str(ROOT)))},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)[0]["paths"] == ["tests/test_one.py"]
