@@ -1,0 +1,62 @@
+from pathlib import Path
+from urllib.parse import quote
+
+import pytest
+
+from hooks.mcp._library import LIBRARY
+from scripts.doctrine import cli
+from scripts.mcp_serving import doctrine as serving
+from scripts.profiles import doctrine as store
+from tests.mcp_homes import write_home
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Path:
+    return write_home(
+        tmp_path / "home",
+        {
+            "CI-MANIFESTO#4.1": "### 4.1 Delivery\nROOT\n",
+            "CI-MANIFESTO#4.1.1": "#### 4.1.1 Children\nCHILD\n",
+            "CI-MANIFESTO#4.2": "### 4.2 Review\nREVIEW\n",
+            "shared/security": "# Security\nSECURITY\n",
+            "profile/engineer/preamble": "# Engineer\nENGINEER\n",
+            "rule/one": "# One rule\nRULE\n",
+            "skill/build": "# Build\nBUILD\n",
+            "python": "# Python\nPYTHON\n",
+        },
+    )
+
+
+@pytest.mark.feature("doctrine-command-addresses")
+@pytest.mark.parametrize(
+    "name", ["CI-MANIFESTO#4.1", "ci.4.1", "ci#4.1", "CI Manifesto §4.1", "CI-MANIFESTO", "shared/security", "rule/one"]
+)
+def test_existing_names_keep_their_text(home: Path, capsys: pytest.CaptureFixture[str], name: str) -> None:
+    assert cli.main(["read", name, "--home", str(home)]) == 0
+    assert capsys.readouterr().out == store.read(home, name)
+
+
+@pytest.mark.feature("doctrine-command-addresses")
+def test_every_printed_document_kind_reads_as_through_the_tool(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    mounted = LIBRARY.home(home)
+    addresses = {row.uri for row in serving.entries(mounted)}
+    assert {"doctrine://ci/4.1", "doctrine://manifesto/ci", "doctrine://python"} <= addresses
+    for row in store.record(home)["docs"]:
+        addresses.add("doctrine://docs/" + quote(row["id"], safe="/"))
+    for address in sorted(addresses):
+        expected = serving.render(mounted, address, depth=0)[0]
+        assert cli.main(["read", address, "--home", str(home)]) == 0, address
+        assert capsys.readouterr().out == expected, address
+
+
+@pytest.mark.feature("doctrine-command-addresses")
+@pytest.mark.parametrize("name", ["doctrine://ci/4.1", "doctrine://docs/CI-MANIFESTO%234.1"])
+def test_addresses_follow_explicit_depth(home: Path, capsys: pytest.CaptureFixture[str], name: str) -> None:
+    assert cli.main(["read", name, "--depth", "1", "--home", str(home)]) == 0
+    assert capsys.readouterr().out == serving.render(LIBRARY.home(home), name, depth=1)[0]
+
+
+@pytest.mark.feature("doctrine-command-addresses")
+def test_unknown_address_names_the_nearest_document(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["read", "doctrine://shared/securit", "--home", str(home)]) == 1
+    assert "shared/security" in capsys.readouterr().err
