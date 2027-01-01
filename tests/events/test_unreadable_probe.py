@@ -1,17 +1,23 @@
 """Proof branch only: the three unreadable swarm tests twenty times beside planted processor load. Never lands."""
 
+import asyncio
 import subprocess
 import sys
 import time
 import warnings
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from typing import Any
 
 import pytest
 
 from scripts.events import nats, scope
+from scripts.events.bus import calls_within
+from scripts.events.subjects import subject
 from tests.events import test_nats_unreadable_swarm as real
+from tests.events.test_nats_open_swarms import built_by, started
 from tests.events.test_nats_open_swarms import old as old
+from tests.events.test_scoped_nats import event
 from tests.hive.test_nats_grant import signer as signer
 
 pytestmark = pytest.mark.unit
@@ -19,7 +25,7 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture(scope="module", autouse=True)
 def busy_machine() -> Iterator[None]:
-    burners = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(12)]
+    burners = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(4)]
     try:
         yield
     finally:
@@ -81,6 +87,25 @@ def test_choice(turn: int, old: Any, signer: Any, monkeypatch: pytest.MonkeyPatc
 def test_listing(turn: int, old: Any, signer: Any, monkeypatch: pytest.MonkeyPatch, readings: list[str]) -> None:
     check = real.test_a_listing_slower_than_an_opening_ends_no_round
     played("listing", turn, readings, lambda: check(old, signer, monkeypatch, False))
+
+
+def single_read(hub: nats.NatsBus) -> None:
+    with calls_within(1):
+        assert real.received(hub) == {"other"}
+
+
+@pytest.mark.parametrize("turn", range(20))
+def test_before(turn: int, old: Any, signer: Any, monkeypatch: pytest.MonkeyPatch, readings: list[str]) -> None:
+    """The first read of the silent test as it stood before the repair."""
+
+    def broken(root: nats.NatsBus, swarm: str) -> None:
+        if swarm == "rig":
+            root._loop.run(asyncio.sleep(60))
+
+    built_by(monkeypatch, broken)
+    assert old.events.publish(subject("other", "execution", "started"), event("other"))
+    with closing(started(signer)) as hub:
+        played("before", turn, readings, lambda: single_read(hub))
 
 
 @pytest.mark.parametrize("turn", range(20))
