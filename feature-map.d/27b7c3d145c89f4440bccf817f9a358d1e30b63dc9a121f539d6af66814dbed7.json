@@ -1,0 +1,13 @@
+{
+  "id": "dev-coverage-beside-tests",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-unit-part-old-coverage-download",
+  "behaviour": "A unit part of the full gate loads the dev coverage of its reused tests while its own tests run, so no test waits for it. It keeps that coverage once the tests ended, on a red part too. An archive that is missing or does not match its digest is downloaded again after the tests, and a part whose carry failed hands over no manifest part and no executed lines.",
+  "seam": "the unit job's steps around Run tests in the Tests workflow: start, take, download and keep the dev coverage",
+  "tests": [
+    "tests/test_dev_coverage_beside_tests.py::test_the_tests_start_while_the_dev_coverage_still_loads_and_every_file_arrives_after_them",
+    "tests/test_dev_coverage_beside_tests.py::test_dev_coverage_that_did_not_arrive_whole_is_left_to_the_download_after_the_tests",
+    "tests/test_dev_coverage_beside_tests.py::test_only_the_start_of_the_download_comes_before_the_tests",
+    "tests/test_dev_coverage_beside_tests.py::test_a_red_part_still_carries_its_reused_tests_and_hands_over_nothing_when_the_carry_failed"
+  ]
+}
