@@ -210,13 +210,14 @@ def _wrapper_python(text: str) -> str | None:
 def refresh_wrapper() -> bool:
     from scripts.native_settings import native_settings
     from scripts.profiles.render import operator_codex_home
+    from scripts.scheduler.service import installed
 
     _i = _install_module()
     record = _i._global_record(_i._load_state(), "codex")
     wrapper = operator_codex_home() / wrapper_name()
     if not record.get("profile") or not wrapper.is_file():
         return False
-    if _i.AGENTIHOOKS_ROOT.resolve() != _i.install_root().resolve():
+    if not installed():
         return False
     name = record.get("settings_profile")
     overlay = _i._resolve_profile_dir(name) if name else None
