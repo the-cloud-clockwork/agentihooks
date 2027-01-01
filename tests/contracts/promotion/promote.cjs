@@ -3,6 +3,7 @@ const test = require('node:test');
 const promote = require('../../../.github/scripts/promote.cjs');
 
 const LAB_APP = 5243008;
+const GRADED = '9'.repeat(40);
 
 const labCheck = (fields = {}) => ({ id: 950, name: 'Gate — Required', app: { id: LAB_APP }, status: 'completed',
   conclusion: 'success', html_url: 'https://github.com/owner/repo/runs/950', ...fields });
@@ -14,6 +15,18 @@ const servedPage = (items, { page = 1, per_page }) => {
   return items.slice((page - 1) * size, page * size);
 };
 
+const gateRun = (id, { head, sha = head, ...fields } = {}) => ({ id, path: '.github/workflows/test.yml', event: 'workflow_dispatch',
+  head_branch: 'dev', head_repository: { full_name: 'owner/repo' }, actor: { login: 'tcc-main-ci[bot]' }, head_sha: sha,
+  display_title: head === sha ? `Tests since ${'0'.repeat(40)}` : `Tests of ${head} since ${'0'.repeat(40)}`,
+  workflow_id: 10, run_number: id, created_at: '2026-10-28T01:00:00Z', ...fields });
+const roundOf = (method, args, actions, short = 'success') => {
+  if (method === actions.listWorkflowRuns && args.workflow_id === 'dev-push.yml') {
+    return [{ id: 50, head_sha: args.head_sha, event: 'push', head_branch: 'dev' }];
+  }
+  return method === actions.listJobsForWorkflowRun && args.run_id === 50 ?
+    [{ name: 'Short set', run_id: 50, status: 'completed', conclusion: short }] : null;
+};
+
 function fixture(options = {}) {
   const writes = [];
   const refs = [];
@@ -21,21 +34,24 @@ function fixture(options = {}) {
   const infos = [];
   const context = {
     repo: { owner: 'owner', repo: 'repo' }, eventName: 'workflow_dispatch', ref: 'refs/heads/dev',
-    sha: 'graded', payload: { repository: { full_name: 'owner/repo' } },
+    sha: GRADED, payload: { repository: { full_name: 'owner/repo' } },
     serverUrl: 'https://github.com', runId: 42,
     ...options.context,
   };
+  const gate = context.runId;
+  context.runId = 1000 + gate;
+  context.payload = { inputs: { head: context.sha, gate: `${gate}` }, ...context.payload };
+  context.payload.inputs = { gate: `${gate}`, ...context.payload.inputs };
+  const run = gateRun(gate, { head: context.payload.inputs.head, sha: context.sha, ...options.gate });
   const commit = (sha, tree, message = '') => ({ sha, commit: { tree: { sha: tree }, message } });
   const pull = { number: 7, head: { sha: options.pullHead || 'snapshot', repo: { full_name: 'owner/repo' } },
     base: { ref: 'main' }, html_url: 'https://github.com/owner/repo/pull/7' };
-  const runUrl = `https://github.com/owner/repo/actions/runs/${context.runId}`;
-  const jobs = [{ id: 71, run_id: context.runId, name: 'promote / promote', status: 'in_progress',
-    check_run_url: 'https://api.github.com/repos/owner/repo/check-runs/900' },
-    { id: 72, run_id: context.runId, name: 'Gate — Required', status: 'completed', conclusion: 'success' }];
+  const runUrl = `https://github.com/owner/repo/actions/runs/${gate}`;
+  const jobs = [{ id: 71, run_id: gate, name: 'Promotion ready', status: 'completed', conclusion: 'success' },
+    { id: 72, run_id: gate, name: 'Gate — Required', status: 'completed', conclusion: 'success' }];
   const checks = [
     { id: 901, name: 'Gate — Required', status: 'completed', conclusion: 'success', details_url: `${runUrl}/job/72` },
-    { id: 900, name: 'promote / promote', status: 'in_progress', conclusion: null,
-      url: jobs[0].check_run_url, details_url: `${runUrl}/job/71` },
+    { id: 900, name: 'Promotion ready', status: 'completed', conclusion: 'success', details_url: `${runUrl}/job/71` },
   ];
   const lab = [labCheck()];
   const statuses = [];
@@ -47,15 +63,16 @@ function fixture(options = {}) {
   let mainReads = 0;
   const github = { rest: {
     actions: {
-      getWorkflowRun: async () => ({ data: { workflow_id: 10, run_number: context.runId, created_at: '2026-10-28T01:00:00Z' } }),
+      getWorkflowRun: async ({ run_id }) => { assert.equal(run_id, gate); return { data: run }; },
       listWorkflowRuns: async args => ({ data: { workflow_runs: servedPage([], args) } }),
       listJobsForWorkflowRun: async args => ({ data: { jobs: servedPage(jobs, args) } }),
     },
     checks: { listForRef: async args => ({ data: { check_runs: servedPage(args.ref === 'snapshot' ?
       lab.filter(run => !args.app_id || run.app.id === args.app_id) : checks, args) } }) },
     git: {
+      getTree: async () => ({ data: { tree: [{ path: '.github', sha: 'same' }] } }),
       getRef: async ({ ref }) => {
-        if (ref === 'heads/dev') return { data: { object: { sha: ++reads === 1 ? options.dev || 'graded' : options.moved || 'graded' } } };
+        if (ref === 'heads/dev') return { data: { object: { sha: ++reads === 1 ? options.dev || GRADED : options.moved || GRADED } } };
         if (options.snapshot || options.existing) return { data: { object: { sha: options.snapshot || 'snapshot' } } };
         throw Object.assign(new Error('Not Found'), { status: 404 });
       },
@@ -75,7 +92,7 @@ function fixture(options = {}) {
         ref === 'main' && options.mainMoves && ++mainReads > 1 ? commit('moved', 'old', `Promote green dev to main (#8)\n\nGraded dev revision: ${options.mainMoves}\n`) :
         ref === 'main' ? commit('main', options.already ? 'tree' : 'old', options.promoted ? `Promote green dev to main (#6)\n\nGraded dev revision: ${options.promoted}\n` : '') : commit('rebased', options.wrongTree ? 'wrong' : 'tree') }),
       listCommitStatusesForRef: async args => ({ data: servedPage(statuses, args) }),
-      compareCommits: async args => { refs.push(['compare', args]); return { data: { status: options.orders?.[args.base] || options.order || 'ahead' } }; },
+      compareCommits: async args => { if (args.head === 'dev') return { data: { status: 'ahead' } }; refs.push(['compare', args]); return { data: { status: options.orders?.[args.base] || options.order || 'ahead' } }; },
     },
     pulls: {
       get: async () => ({ data: { ...pull, mergeable: options.conflict ? false : true, rebaseable: !options.nonrebaseable,
@@ -92,6 +109,8 @@ function fixture(options = {}) {
   } };
   github.paginate = async (method, args, map) => {
     pages.push(args);
+    const round = roundOf(method, args, github.rest.actions);
+    if (round) return round;
     const lists = [github.rest.actions.listWorkflowRuns, github.rest.actions.listJobsForWorkflowRun, github.rest.checks.listForRef,
       github.rest.repos.listCommitStatusesForRef];
     if (!lists.includes(method)) throw new Error('Unexpected paginated endpoint');
@@ -184,19 +203,63 @@ for (const [older, newer, merges] of [['failure', 'success', true], ['success', 
 }
 
 for (const status of ['queued', 'waiting', 'pending', 'in_progress']) {
-  test(`a noncompleted triggering promote job merges on its first poll: ${status}`, async () => {
+  test(`holds the release until the job that started it ended: ${status}`, async () => {
     const f = fixture();
-    f.jobs[0].status = status;
+    const start = { id: 76, run_id: 42, name: 'release start', status, conclusion: null };
+    f.jobs.push(start);
+    const sleep = f.sleep;
+    f.sleep = async ms => {
+      await sleep(ms);
+      if (f.now() === 10000) Object.assign(start, { status: 'completed', conclusion: 'success' });
+    };
     await promote(f);
-    assert.equal(f.now(), 0);
+    assert.equal(f.now(), 10000);
     assert.equal(f.outputs.main, 'rebased');
-    assert.equal(f.writes.find(([kind]) => kind === 'merge')[1].sha, 'snapshot');
   });
 }
 
+for (const [why, gate, said] of [
+  ['of another workflow', { path: '.github/workflows/proofs.yml' }, /is a run of \.github\/workflows\/proofs\.yml/],
+  ['of a push', { event: 'push' }, /ran for push on dev/],
+  ['of another branch', { head_branch: 'plant' }, /ran for workflow_dispatch on plant/],
+  ['of another repository', { head_repository: { full_name: 'fork/repo' } }, /ran for another repository/],
+  ['somebody started by hand', { actor: { login: 'someone' } }, /was started by someone/],
+  ['that graded another head', { display_title: `Tests of ${'8'.repeat(40)} since ${'0'.repeat(40)}` }, /graded 8{40}/],
+]) {
+  test(`refuses a gate run ${why}`, async () => {
+    for (const end of [promote, promote.closeAbandoned]) {
+      const f = fixture({ gate });
+      await assert.rejects(end({ ...f, app: 'promotion-app' }), said);
+      assert.deepEqual(f.writes, []);
+      assert.deepEqual(f.outputs, {});
+    }
+  });
+}
+
+for (const gate of [undefined, '', 'latest', '42; x']) {
+  test(`refuses a release that names no gate run: ${gate}`, async () => {
+    const f = fixture();
+    f.context.payload.inputs.gate = gate;
+    await assert.rejects(promote(f), /names no gate run/);
+    assert.deepEqual(f.writes, []);
+  });
+}
+
+test('compares the workflow files with the commit its gate ran on, never with the release run', async () => {
+  const f = fixture();
+  f.context.sha = 'a later tip of dev';
+  const trees = [];
+  f.github.rest.git.getTree = async ({ tree_sha }) => { trees.push(tree_sha); return { data: { tree: [{ path: '.github', sha: 'same' }] } }; };
+  await promote(f);
+  assert.deepEqual([...new Set(trees)], [GRADED]);
+  assert.equal(f.outputs.graded, GRADED);
+  assert.match(f.writes[0][1].body, /actions\/runs\/42$/);
+});
+
 test('logs every changed grade poll once with all unsettled job statuses', async () => {
   const f = fixture();
-  const current = f.jobs[0];
+  const current = { id: 76, run_id: 42, name: 'release start', status: 'in_progress', conclusion: null };
+  f.jobs.push(current);
   const gate = f.jobs[1];
   gate.status = 'queued';
   const lint = { id: 75, run_id: 42, name: 'lint', status: 'queued', conclusion: null };
@@ -210,39 +273,18 @@ test('logs every changed grade poll once with all unsettled job statuses', async
       current.status = 'queued';
     }
     if (f.now() === 20000) {
-      gate.status = lint.status = 'completed';
-      lint.conclusion = 'success';
+      gate.status = lint.status = current.status = 'completed';
+      lint.conclusion = current.conclusion = 'success';
     }
   };
   await promote(f);
   assert.equal(f.now(), 20000);
   assert.deepEqual(f.infos.filter(message => message.startsWith('Promotion grade poll:')), [
-    'Promotion grade poll: current promote jobs=1; unsettled jobs=Gate — Required queued, lint queued, promote / promote in_progress',
-    'Promotion grade poll: current promote jobs=1; unsettled jobs=Gate — Required queued, lint in_progress, promote / promote queued',
-    'Promotion grade poll: current promote jobs=1; unsettled jobs=promote / promote queued',
+    'Promotion grade poll: unsettled jobs=Gate — Required queued, lint queued, release start in_progress',
+    'Promotion grade poll: unsettled jobs=Gate — Required queued, lint in_progress, release start queued',
+    'Promotion grade poll: unsettled jobs=none',
   ]);
 });
-
-for (const count of [0, 2]) {
-  test(`logs a changing current promotion job count from ${count} to one`, async () => {
-    const f = fixture();
-    const current = f.jobs.shift();
-    if (count === 2) f.jobs.push(current, { ...current, id: 73 });
-    const sleep = f.sleep;
-    f.sleep = async ms => {
-      await sleep(ms);
-      if (f.now() === 10000) {
-        f.jobs.splice(0, f.jobs.length, f.jobs.find(job => job.name === 'Gate — Required'), { ...current, status: 'queued' });
-      }
-    };
-    await promote(f);
-    assert.equal(f.now(), 10000);
-    assert.deepEqual(f.infos.filter(message => message.startsWith('Promotion grade poll:')), [
-      `Promotion grade poll: current promote jobs=${count}; unsettled jobs=${count ? 'promote / promote in_progress, promote / promote in_progress' : 'none'}`,
-      'Promotion grade poll: current promote jobs=1; unsettled jobs=promote / promote queued',
-    ]);
-  });
-}
 
 test('logs every unsettled job beyond one hundred without another jobs request', async () => {
   const f = fixture();
@@ -253,7 +295,7 @@ test('logs every unsettled job beyond one hundred without another jobs request',
   const sleep = f.sleep;
   f.sleep = async ms => {
     await sleep(ms);
-    for (const job of f.jobs.filter(job => job.name !== 'promote / promote')) {
+    for (const job of f.jobs) {
       job.status = 'completed';
       job.conclusion = 'success';
     }
@@ -261,11 +303,9 @@ test('logs every unsettled job beyond one hundred without another jobs request',
   await promote(f);
   const polls = f.infos.filter(message => message.startsWith('Promotion grade poll:'));
   assert.equal(polls.length, 2);
-  assert.match(polls[0], /current promote jobs=1;/);
   assert.ok(polls[0].includes('Gate — Required queued'));
-  assert.ok(polls[0].includes('promote / promote in_progress'));
   for (let id = 0; id < 110; id++) assert.ok(polls[0].includes(`extra-${id} queued`));
-  assert.equal(polls[1], 'Promotion grade poll: current promote jobs=1; unsettled jobs=promote / promote in_progress');
+  assert.equal(polls[1], 'Promotion grade poll: unsettled jobs=none');
   assert.equal(f.pages.filter(args => args.run_id === 42).length, 2);
 });
 
@@ -416,20 +456,20 @@ test('promotes the graded tree as one commit on main and records both revisions'
   const f = fixture();
   await promote(f);
   assert.equal(f.writes[0][1].base, 'main');
-  assert.equal(f.writes[0][1].head, 'promotion/graded');
-  assert.match(f.refs[0][1].message, /graded/);
+  assert.equal(f.writes[0][1].head, `promotion/${GRADED}`);
+  assert.match(f.refs[0][1].message, new RegExp(GRADED));
   assert.deepEqual(f.refs, [
     ['commit', { owner: 'owner', repo: 'repo', message: f.refs[0][1].message, tree: 'tree', parents: ['main'] }],
-    ['create', { owner: 'owner', repo: 'repo', ref: 'refs/heads/promotion/graded', sha: 'snapshot' }],
-    ['delete', { owner: 'owner', repo: 'repo', ref: 'heads/promotion/graded' }],
+    ['create', { owner: 'owner', repo: 'repo', ref: `refs/heads/promotion/${GRADED}`, sha: 'snapshot' }],
+    ['delete', { owner: 'owner', repo: 'repo', ref: `heads/promotion/${GRADED}` }],
   ]);
-  assert.match(f.writes[0][1].body, /graded/);
+  assert.match(f.writes[0][1].body, new RegExp(GRADED));
   assert.equal(f.writes[1][0], 'merge');
   const { merge_method, ...request } = f.writes[1][1];
   assert.ok(['rebase', 'squash'].includes(merge_method));
   assert.deepEqual(request, { owner: 'owner', repo: 'repo', pull_number: 7, sha: 'snapshot', commit_message: f.writes[0][1].body });
   assert.equal(f.outputs.main, 'rebased');
-  assert.equal(f.outputs.graded, 'graded');
+  assert.equal(f.outputs.graded, GRADED);
 });
 
 for (const context of [
@@ -447,9 +487,9 @@ for (const context of [
 test('promotes the graded revision after dev has advanced', async () => {
   const f = fixture({ dev: 'newer' });
   await promote(f);
-  assert.equal(f.writes[0][1].head, 'promotion/graded');
+  assert.equal(f.writes[0][1].head, `promotion/${GRADED}`);
   assert.equal(f.writes[1][1].sha, 'snapshot');
-  assert.equal(f.outputs.graded, 'graded');
+  assert.equal(f.outputs.graded, GRADED);
   assert.equal(f.outputs.main, 'rebased');
 });
 
@@ -470,7 +510,7 @@ for (const status of [404, 422]) {
     const f = fixture({ deleted: status });
     await promote(f);
     assert.equal(f.outputs.main, 'rebased');
-    assert.equal(f.outputs.graded, 'graded');
+    assert.equal(f.outputs.graded, GRADED);
   });
 }
 
@@ -494,7 +534,7 @@ test('rejects a snapshot that does not hold the graded tree', async () => {
   assert.deepEqual(f.refs, []);
 });
 
-for (const snapshotParents of [[{ sha: 'older' }], [{ sha: 'main' }, { sha: 'graded' }], []]) {
+for (const snapshotParents of [[{ sha: 'older' }], [{ sha: 'main' }, { sha: GRADED }], []]) {
   test(`rejects a snapshot that is not one commit on main ${JSON.stringify(snapshotParents)}`, async () => {
     const f = fixture({ snapshot: 'snapshot', snapshotParents });
     await assert.rejects(promote(f), /snapshot/);
@@ -552,7 +592,7 @@ function batchFixture({ ready = true, order = 'ahead', late = false, marker = {}
   const paginate = f.github.paginate;
   let selections = 0;
   f.github.paginate = async (method, args) => {
-    if (method === f.github.rest.actions.listWorkflowRuns) {
+    if (method === f.github.rest.actions.listWorkflowRuns && args.workflow_id !== 'dev-push.yml') {
       selections++;
       assert.equal(args.workflow_id, 10);
       assert.equal(args.branch, 'dev');
@@ -563,12 +603,11 @@ function batchFixture({ ready = true, order = 'ahead', late = false, marker = {}
     if (method === f.github.rest.actions.listJobsForWorkflowRun && args.run_id === 43) {
       return [{ name: 'Promotion ready', run_id: 43, status: 'completed',
         conclusion: ready && (!late || selections > 1) ? 'success' : 'failure', ...marker },
-        { name: 'Gate — Required', run_id: 43, status: 'completed', conclusion: 'success' },
-        { name: 'promote / promote', run_id: 43, status: 'completed', conclusion: 'cancelled' }];
+        { name: 'Gate — Required', run_id: 43, status: 'completed', conclusion: 'success' }];
     }
     return paginate(method, args);
   };
-  f.github.rest.repos.compareCommits = async () => ({ data: { status: order } });
+  f.github.rest.repos.compareCommits = async ({ head }) => ({ data: { status: head === 'dev' ? 'ahead' : order } });
   return f;
 }
 
@@ -690,6 +729,7 @@ test('one release serves a batch and an older green grade completing afterwards 
     const get = f.github.rest.repos.getCommit;
     f.github.rest.repos.getCommit = async args => args.ref === 'main' ? { data: main } : get(args);
     f.github.rest.repos.compareCommits = async ({ base, head }) => {
+      if (head === 'dev') return { data: { status: 'ahead' } };
       assert.equal(base, older.context.sha);
       assert.equal(head, latest.context.sha);
       return { data: { status: 'ahead' } };
@@ -732,7 +772,7 @@ for (const options of [
 test('promotes a revision that descends from the last promotion', async () => {
   const f = fixture({ promoted: last, order: 'ahead' });
   await promote(f);
-  assert.deepEqual(f.refs[0], ['compare', { owner: 'owner', repo: 'repo', base: last, head: 'graded' }]);
+  assert.deepEqual(f.refs[0], ['compare', { owner: 'owner', repo: 'repo', base: last, head: GRADED }]);
   assert.equal(f.outputs.main, 'rebased');
   assert.equal(f.outputs.superseded, undefined);
 });
@@ -810,7 +850,7 @@ test('an unstable snapshot merges without reading the checks or statuses of the 
   assert.equal(f.outputs.main, 'rebased');
   assert.equal(f.writes[0][1].sha, 'snapshot');
   assert.ok(f.pages.every(args => args.per_page === ('run_id' in args ? 50 : 100)));
-  assert.equal(f.pages.filter(args => args.ref === 'graded').length, 0);
+  assert.equal(f.pages.filter(args => args.ref === GRADED).length, 0);
   assert.equal(f.pages.find(args => args.run_id === 42).filter, 'latest');
 });
 
@@ -885,12 +925,12 @@ for (const [label, jobs, red, open] of [
 }
 
 for (const [name, alter] of [
-  ['missing current job', f => { f.jobs.length = 0; }],
-  ['duplicate current jobs', f => { f.jobs.push({ ...f.jobs[0], id: 73 }); }],
-  ['another run job', f => { f.jobs[0].run_id = 41; }],
-  ['completed current job', f => { f.jobs[0].status = 'completed'; }],
+  ['no job at all', f => { f.jobs.length = 0; }],
+  ['a gate that was not ready', f => { f.jobs[0].conclusion = 'failure'; }],
+  ['readiness of another run', f => { f.jobs[0].run_id = 41; }],
+  ['readiness that still runs', f => { Object.assign(f.jobs[0], { status: 'in_progress', conclusion: null }); }],
 ]) {
-  test(`an unverified current grade or job blocks promotion: ${name}`, async () => {
+  test(`an unverified gate blocks promotion: ${name}`, async () => {
     const f = unstableFixture();
     alter(f);
     await assert.rejects(promote(f));
@@ -898,7 +938,7 @@ for (const [name, alter] of [
   });
 }
 
-test('finds the exact current job beyond the first hundred jobs', async () => {
+test('finds the readiness job beyond the first hundred jobs', async () => {
   const f = unstableFixture();
   f.jobs.unshift(...Array.from({ length: 110 }, (_, id) => ({ id, run_id: 42, name: `extra-${id}`, status: 'completed', conclusion: 'success' })));
   await promote(f);
@@ -915,7 +955,8 @@ function cleanupFixture(open, options = {}) {
   const ancestry = { ['a'.repeat(40)]: 'ahead', ['b'.repeat(40)]: 'ahead', ['c'.repeat(40)]: 'behind', ['d'.repeat(40)]: 'diverged' };
   const pulls = open.map(pull => ({ ...pull, state: 'open' }));
   const github = { rest: {
-    actions: { listWorkflowRuns: () => {}, listJobsForWorkflowRun: () => {} },
+    actions: { listWorkflowRuns: () => {}, listJobsForWorkflowRun: () => {},
+      getWorkflowRun: async ({ run_id }) => ({ data: gateRun(run_id, { head: context.payload.inputs.head, sha: context.sha }) }) },
     pulls: {
       list: () => {},
       update: async args => {
@@ -925,11 +966,13 @@ function cleanupFixture(open, options = {}) {
       },
     },
     repos: { compareCommits: async ({ base, head }) => {
+      if (head === 'dev') return { data: { status: 'ahead' } };
       if (options.compareFails === base) throw Object.assign(new Error('No common ancestor'), { status: 404 });
       return { data: { status: head === current ? ancestry[base] : 'diverged' } };
     } },
     issues: { createComment: async args => { writes.push(['comment', args]); } },
     git: {
+      getTree: async () => ({ data: { tree: [{ path: '.github', sha: 'same' }] } }),
       getRef: async ({ ref }) => {
         if (options.gone) throw Object.assign(new Error('Not Found'), { status: 404 });
         const pull = pulls.find(candidate => `heads/${candidate.head.ref}` === ref);
@@ -942,6 +985,8 @@ function cleanupFixture(open, options = {}) {
     },
   } };
   github.paginate = async (method, args) => {
+    const round = roundOf(method, args, github.rest.actions);
+    if (round) return round;
     assert.equal(method, github.rest.pulls.list);
     assert.deepEqual(args, { owner: 'owner', repo: 'repo', state: 'open', base: 'main', per_page: 100 });
     return pulls.filter(pull => pull.state === 'open');
@@ -951,6 +996,7 @@ function cleanupFixture(open, options = {}) {
     repo: { owner: 'owner', repo: 'repo' }, eventName: 'workflow_dispatch', ref: 'refs/heads/dev', sha: current,
     payload: { repository: { full_name: 'owner/repo' } }, serverUrl: 'https://github.com', runId: 42, ...options.context,
   };
+  context.payload = { ...context.payload, inputs: { head: context.sha, gate: '41', ...context.payload.inputs } };
   return { github, context, core: { summary }, app: 'app' in options ? options.app : 'promotion-app', writes, tables, pulls };
 }
 
@@ -970,7 +1016,7 @@ test('closes only the abandoned attempts the promotion app opened and deletes th
     ['comment', 4], ['close', 4], ['delete', `heads/promotion/${'b'.repeat(40)}`],
   ]);
   assert.match(f.writes[0][1].body, new RegExp(`${current}.*${'a'.repeat(40)}`, 's'));
-  assert.match(f.writes[0][1].body, /actions\/runs\/42/);
+  assert.match(f.writes[0][1].body, /actions\/runs\/42\.$/);
   assert.deepEqual(f.pulls.filter(pull => pull.state === 'open').map(pull => pull.number), [5, 6, 7, 8, 9, 10, 11, 12]);
   assert.deepEqual(f.tables[0].slice(1).map(([pull]) => pull), ['#3', '#4']);
 });
@@ -1167,7 +1213,7 @@ test('refuses a sent head that is not ahead of the promoted revision', async () 
   assert.deepEqual(f.writes, []);
 });
 
-for (const [short, expected] of [['success', newer], ['failure', 'graded']]) {
+for (const [short, expected] of [['success', newer], ['failure', GRADED]]) {
   test(`a newer run releases the head its title names only with a green Short set: ${short}`, async () => {
     const f = graded(batchFixture({ candidate: { head_sha: 'f'.repeat(40), display_title: `Tests of ${newer} since ${lastPromoted}` } }),
       { head: newer, short });
