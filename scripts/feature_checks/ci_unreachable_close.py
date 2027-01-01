@@ -1,3 +1,4 @@
+import base64
 import logging
 from typing import Any
 from unittest.mock import patch
@@ -31,7 +32,8 @@ def observed(ended: str, reachable_changed: bool = True) -> tuple[str, str]:
 
     def read(path: str, changed: str, runtime: str) -> Any:
         if not reachable_changed and path.startswith(f"repos/o/r/contents/{WORKFLOW}?ref={tests_only_close.LANDED}%5E"):
-            return tests_only_close._written("on: push\njobs: {check: {steps: [{run: python ci/check.py}]}}\n")
+            before = "on: push\njobs: {check: {steps: [{run: python ci/check.py}]}}\n"
+            return {"content": base64.b64encode(before.encode()).decode()}
         return github(path, changed, runtime)
 
     with (
