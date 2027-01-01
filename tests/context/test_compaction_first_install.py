@@ -13,6 +13,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 COMMAND = "cd /package && /venv/bin/python -m hooks"
 GATE = """#!/usr/bin/env bash
+: stands in for python -m hooks
 event=$(cat)
 marker="$HOME/closed"
 case "$event" in
@@ -171,7 +172,7 @@ def gate(root: Path, opens: str, refuses: str) -> Path:
     script = root / "hook.sh"
     script.write_text(GATE.replace("OPENS", opens).replace("REFUSES", refuses))
     script.chmod(0o755)
-    claude(root, hooks=wired(str(script)))
+    claude(root, hooks=wired(f"{script} -m hooks"))
     (codex(root) / "hooks.json").write_text(json.dumps({"hooks": wired(str(script))}))
     return script
 

@@ -5,8 +5,10 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable
+from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 SOURCE = Path(__file__).resolve().parents[2]
 TARGETS = ("claude", "codex")
@@ -20,18 +22,12 @@ PROBE = (
 )
 
 
-def _commands(hooks: object, event: str) -> list[str]:
-    groups = hooks.get(event) if isinstance(hooks, dict) else None
-    return [
-        str(hook.get("command") or "")
-        for group in groups or []
-        if isinstance(group, dict)
-        for hook in group.get("hooks") or []
-        if isinstance(hook, dict)
-    ]
+def _commands(hooks: Any, event: str) -> list[str]:
+    groups: list[Any] = (hooks or {}).get(event) or []
+    return [str(hook.get("command") or "") for group in groups for hook in group.get("hooks") or []]
 
 
-def _read(read: dict[str, tuple[object, object]], hooks: object, runs: Callable[[str], bool]) -> list[str]:
+def _read(read: dict[str, tuple[object, object]], hooks: Any, runs: Callable[[str], bool]) -> list[str]:
     values = [
         f"{name} is {value!r}, not {wanted!r}"
         for name, (value, wanted) in read.items()
@@ -46,8 +42,8 @@ def _claude(root: Path, limit: int) -> list[str]:
     from scripts import compaction_limit
 
     window = limit * 1000 + compaction_limit.RESERVE
-    doc = json.loads((root / HOOKS["claude"]).read_text())
-    env = doc.get("env") or {}
+    doc: Any = json.loads((root / HOOKS["claude"]).read_text())
+    env: Any = doc.get("env") or {}
     read: dict[str, tuple[object, object]] = {
         "autoCompactWindow": (doc.get("autoCompactWindow"), window),
         "env CLAUDE_CODE_AUTO_COMPACT_WINDOW": (env.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW"), str(window)),
@@ -63,12 +59,14 @@ def _wrapper(command: str) -> bool:
 
 
 def _codex(root: Path, limit: int) -> list[str]:
-    doc = tomllib.loads((root / ".codex/config.toml").read_text())
+    doc: Any = tomllib.loads((root / ".codex/config.toml").read_text())
+    features: Any = doc.get("features") or {}
+    wired: Any = json.loads((root / HOOKS["codex"]).read_text())
     read: dict[str, tuple[object, object]] = {
         "model_auto_compact_token_limit": (doc.get("model_auto_compact_token_limit"), limit * 1000),
-        "features.hooks": ((doc.get("features") or {}).get("hooks"), True),
+        "features.hooks": (features.get("hooks"), True),
     }
-    return _read(read, json.loads((root / HOOKS["codex"]).read_text()).get("hooks"), _wrapper)
+    return _read(read, wired.get("hooks"), _wrapper)
 
 
 READERS = {"claude": _claude, "codex": _codex}
@@ -120,19 +118,23 @@ def gate(root: Path, target: str) -> list[str]:
 
 def held() -> bool:
     from hooks import config
-    from scripts.native_settings import native_settings
+    from scripts import install
     from scripts.targets import get_adapter
-    from scripts.targets._common import _install_module
 
     root, limit = Path.home(), config.DEFAULT_AUTO_COMPACT_AT
-    default = _install_module().PROFILES_DIR / "default"
+    default = install.PROFILES_DIR / "default"
+    render: Any = import_module("scripts.native_settings").native_settings
     for target in TARGETS:
-        native = native_settings(target, [("default", default)] if default.is_dir() else [], None, lambda _line: None)
-        get_adapter(target).write_settings(native)
+        adapter: Any = get_adapter(target)
+        adapter.write_settings(render(target, [("default", default)] if default.is_dir() else [], None, _silent))
     clean = [fault for target in TARGETS for fault in faults(root, target, limit)]
     settings = root / HOOKS["claude"]
     settings.write_text(json.dumps({**json.loads(settings.read_text()), "idleCompaction": True}))
     return not clean and faults(root, "claude", limit) == ["claude: idleCompaction is True, not False"]
+
+
+def _silent(_line: str) -> None:
+    return None
 
 
 def check() -> bool:
