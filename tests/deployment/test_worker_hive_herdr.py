@@ -187,6 +187,7 @@ def test_herdr_configures_the_records_connector_without_saved_hive_settings() ->
                 else "nats://records:4222"
             )
     bus = store_config(resolved)
+    assert resolved["AGENTIHOOKS_BUS_BIND"] == "1"
     assert bus.backend == "nats"
     assert bus.url == "nats://records:4222"
     assert bus.credentials == "-----BEGIN NATS USER JWT-----\nproof-only\n------END NATS USER JWT------"
