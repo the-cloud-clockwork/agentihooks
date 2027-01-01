@@ -125,6 +125,7 @@ def losing(records: Answering, monkeypatch: pytest.MonkeyPatch, lands: bool) -> 
     return sent
 
 
+@pytest.mark.feature("pass-survives-server-restart")
 def test_a_step_that_landed_before_the_drop_is_told_as_stored_once(
     records: Answering, monkeypatch: pytest.MonkeyPatch
 ) -> None:
