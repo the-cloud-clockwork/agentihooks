@@ -752,6 +752,46 @@ def test_the_lab_units_name_the_tests_the_lab_pytest_run_selects(tmp_path: Path)
     assert {test for unit in units for test in unit.members} == collected(*lab[lab.index("-m") :][:2])
 
 
+@pytest.mark.feature("lab-stale-test-names")
+@pytest.mark.parametrize("recorded", [True, False])
+def test_a_parameter_source_change_runs_every_current_case_of_an_unchanged_module(
+    tmp_path: Path, recorded: bool
+) -> None:
+    path = "tests/test_parameters.py"
+    data = "tests/cases.json"
+    source = (
+        "import json\nfrom pathlib import Path\nimport pytest\n\n"
+        "@pytest.mark.parametrize('value', json.loads(Path(__file__).with_name('cases.json').read_text()))\n"
+        "def test_value(value):\n    assert value > 0\n"
+    )
+    (tmp_path / "tests").mkdir()
+    (tmp_path / path).write_text(source)
+    (tmp_path / data).write_text("[1]")
+    command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
+    environment = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST_")}
+
+    def collected(*members: str) -> set[str]:
+        ran = subprocess.run([*command, *members], cwd=tmp_path, env=environment, capture_output=True, text=True)
+        assert ran.returncode == 0, ran.stdout + ran.stderr
+        return {line for line in ran.stdout.splitlines() if "::" in line}
+
+    former_cases = collected(path)
+    manifest = {"units": [], **_manifest(*former_cases)}
+    for record in manifest["tests"].values():
+        record["files"] = [data] if recorded else []
+    (tmp_path / data).write_text("[1, 2, 3, 4]")
+    tree = {path: source.encode(), data: b"[1, 2, 3, 4]"}
+    former = {path: "same-module", data: "old-data"}
+    blobs = {**former, data: "new-data"}
+
+    found = expand_tests.units(manifest, tree, blobs, {}, TOOLCHAIN, former)
+
+    current = collected(path)
+    selected = set().union(*(collected(*unit.members) for unit in found))
+    assert len(current - former_cases) == 3
+    assert selected == current
+
+
 @pytest.mark.feature("lab-scheduler-test-units")
 @pytest.mark.parametrize(
     ("path", "rekeyed"),
