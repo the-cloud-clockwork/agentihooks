@@ -685,9 +685,20 @@ jobs:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
+  landing-session-tests:
+    if: inputs.proof == 'landing'
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: batch
+      recipe: job
+      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": "", "leg": 2, "existing": false, "history": true, "browser": false, "landing": true}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
   landing:
     if: always() && inputs.proof == 'landing'
-    needs: [branch-type-gate, branch-dead-code, branch-own-rules, landing-tests]
+    needs: [branch-type-gate, branch-dead-code, branch-own-rules, landing-tests, landing-session-tests]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 1
     permissions:
@@ -700,8 +711,10 @@ jobs:
           RULES: ${{ needs.branch-own-rules.result }}
           TESTS: ${{ needs.landing-tests.result }}
           ADMITTED: ${{ needs.landing-tests.outputs.authoritative }}
+          SESSION_TESTS: ${{ needs.landing-session-tests.result }}
+          SESSION_ADMITTED: ${{ needs.landing-session-tests.outputs.authoritative }}
         run: |
-          [[ "$TYPE" == success && "$DEAD" == success && "$RULES" == success && "$TESTS" == success && "$ADMITTED" == true ]]
+          [[ "$TYPE" == success && "$DEAD" == success && "$RULES" == success && "$TESTS" == success && "$ADMITTED" == true && "$SESSION_TESTS" == success && "$SESSION_ADMITTED" == true ]]
 
   gate-wait:
     if: (inputs.proof == 'tests' || inputs.proof == 'tests-docker') && inputs.tests == 'tests/' || inputs.proof == 'coverage-loss' && github.ref == 'refs/heads/dev'
