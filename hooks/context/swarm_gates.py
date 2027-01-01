@@ -18,7 +18,7 @@ def _recycle(tool_name: str, tool_input: dict[str, Any], session_id: str, agent_
     return gate(tool_name, tool_input, session_id, agent_id=agent_id)
 
 
-def _claim(tool_name: str, tool_input: dict, session_id: str) -> str | None:
+def _claim(tool_name: str, tool_input: dict[str, Any], session_id: str) -> str | None:
     from hooks.context.claim_watch import check
 
     return check()
