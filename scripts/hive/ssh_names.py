@@ -45,7 +45,7 @@ def _statements(path: Path, folder: Path, hosts: tuple[str, ...], depth: int) ->
         found = STATEMENT.match(line)
         keyword, values = (found[1].lower(), _words(found[2])) if found else ("", ())
         if keyword == "host":
-            hosts = tuple(value.lower() for value in values)
+            hosts = values
         elif keyword == "match":
             hosts = ()
         elif keyword == "include" and depth < DEPTH:
@@ -77,8 +77,9 @@ def _named(statements: list[Statement], name: str) -> Named:
 
 
 def _names(statements: list[Statement]) -> list[str]:
+    """ssh matches a name by its case and a target URL loses it, so a name with a capital letter is left out."""
     hosts = (host for statement in statements for host in statement.hosts)
-    return [host for host in dict.fromkeys(hosts) if not re.search(r"[*?!]", host)]
+    return [host for host in dict.fromkeys(hosts) if not re.search(r"[*?!A-Z]", host)]
 
 
 def behind(name: str, config: Path) -> Named | None:

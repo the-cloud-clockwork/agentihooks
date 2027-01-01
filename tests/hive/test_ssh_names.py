@@ -149,7 +149,9 @@ def test_names_of_included_settings_are_read_and_end_with_their_file(admin: "Sto
 
 
 @pytest.mark.feature("hive-machine-named-login")
-@pytest.mark.parametrize("settings", [None, "", "Host lab-*\n  HostName 203.0.113.9\n"])
+@pytest.mark.parametrize(
+    "settings", [None, "", "Host lab-*\n  HostName 203.0.113.9\n", "Host Lab-Box\n  HostName 203.0.113.9\n"]
+)
 def test_an_address_without_a_named_host_is_saved_as_it_is(
     admin: "StoreDouble", config: Path, settings: str | None
 ) -> None:
@@ -230,14 +232,27 @@ def test_a_disabled_entry_of_a_live_hive_is_renewed(admin: "StoreDouble", config
 
 
 @pytest.mark.feature("hive-machine-named-login")
-@pytest.mark.parametrize("case", ["name refused", "cluster hive", "not live"])
+@pytest.mark.parametrize("case", ["cluster hive", "not live"])
 def test_an_entry_stays_when_it_must(admin: "StoreDouble", config: Path, case: str) -> None:
     target = f"{BARE}:2222" if case == "cluster hive" else BARE
-    herdr = Herdr((LABEL, target), answering=set() if case == "name refused" else None)
+    herdr = Herdr((LABEL, target))
 
     _reconcile(admin, config, herdr, now_ms=NOW + 86_400_000 if case == "not live" else NOW)
 
     assert herdr.targets() == {LABEL: target}
+    assert herdr.changes() == []
+
+
+@pytest.mark.feature("hive-machine-named-login")
+def test_a_refused_login_by_name_keeps_the_entry_and_is_tried_again_later(admin: "StoreDouble", config: Path) -> None:
+    herdr = Herdr((LABEL, BARE), answering=set())
+    saved: dict[str, hive_lifecycle.SavedMachine] = {}
+
+    lines = [_reconcile(admin, config, herdr, saved, NOW + later) for later in (0, 15_000)]
+
+    assert lines == [[f"could not renew herdr machine {LABEL}: ssh exited 255: refused"], []]
+    assert len([argv for argv in herdr.calls if argv[0] == "ssh"]) == 1
+    assert herdr.targets() == {LABEL: BARE}
     assert herdr.changes() == []
 
 

@@ -290,10 +290,7 @@ def renew(saved: dict[str, Any], config: Path, run: Callable[..., subprocess.Com
     named = named_target(held, config)
     if named == held:
         return None
-    try:
-        run_checked(run, [*STRICT_LOGIN, named, "herdr status server"], None, SSH_TIMEOUT_S)
-    except auth.HiveError:
-        return None
+    run_checked(run, [*STRICT_LOGIN, named, "herdr status server"], None, SSH_TIMEOUT_S)
     run_checked(run, ["herdr", "machine", "remove", saved["id"]], None, HERDR_TIMEOUT_S)
     try:
         _add_entry(named, label, session, run)
