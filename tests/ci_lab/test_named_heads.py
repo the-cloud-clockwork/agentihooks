@@ -120,10 +120,11 @@ def test_a_second_whole_grade_with_every_result_holds_the_head_no_third_time() -
 
 
 @pytest.mark.feature("lab-named-head-keeps-mutation")
+@pytest.mark.parametrize("name", [named_heads.field(REPO), f"{REPO}|dev|3|green|0000000000005|{HEAD}"])
 def test_only_a_start_from_the_named_field_replaces_a_grade_that_lost_mutation_units(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, name: str
 ) -> None:
-    lost, name = _units(outcome="dropped"), named_heads.field(REPO)
+    lost = _units(outcome="dropped")
     replace_frame = Mock(return_value={"test:one": "job"})
     assert named_heads.again(_engine(state=lost), f"{REPO}|dev|3", "whole", replace_frame) is None
     assert named_heads.again(_engine(), name, "whole", replace_frame) is None

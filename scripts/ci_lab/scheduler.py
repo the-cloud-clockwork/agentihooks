@@ -1132,12 +1132,12 @@ class Scheduler:
                 actions.append(self._close(head.event, head.lane))
                 head_order.taken(self.client, head.event, head.lane)
                 continue
-            if head.event.action == GREEN:
-                actions.extend(named_heads.hold_green(self, head, now_ms))
-                continue
             request = admit(head.event, self.settings.trusted, head.lane, head.asked_ms or now_ms)
             if request is None:
                 actions.append(f"untrusted {head.event.actor} head {head.event.head}")
+                continue
+            if head.event.action == GREEN:
+                actions.extend(named_heads.hold_green(self, head, now_ms))
                 continue
             request, limit = head_bases.waiting(request, self.ports.expander, actions, now_ms)
             if request is None:

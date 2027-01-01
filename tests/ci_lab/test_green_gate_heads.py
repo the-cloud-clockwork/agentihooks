@@ -8,9 +8,10 @@ import pytest
 
 from scripts.ci_lab import gate_runs, scheduler
 from scripts.ci_lab.inbox import BusInbox
+from scripts.ci_lab.webhooks import HeadEvent
 from tests.ci_lab.test_checks_beside import Recorder
 from tests.ci_lab.test_gate_head import ON_DEV, PICKED, Titled, recorded, titled
-from tests.ci_lab.test_scheduler import HEAD_A, HEAD_B, REPO, Consumer, Delivery, Run, plan, unit
+from tests.ci_lab.test_scheduler import BASE, HEAD_A, HEAD_B, REPO, Consumer, Delivery, Run, plan, unit
 from tests.ci_lab.test_scheduler_push_lane import HEAD_C, _emptied, _gated, _on_dev, _pushed
 from tests.ci_lab.test_scheduler_push_lane import lab as lab
 from tests.ci_lab.test_scheduler_shadow import completed_check
@@ -98,6 +99,15 @@ def test_a_green_head_with_a_whole_grade_and_one_the_lab_saw_no_push_of_ask_for_
     _ended(run, HEAD_B)
     assert not [action for action in run.tick(1100) if "received" in action]
     assert _drained(run) == [HEAD_A]
+
+
+@pytest.mark.feature("lab-green-gate-head-graded-whole")
+def test_a_green_end_an_untrusted_actor_sent_keeps_no_place(lab: Callable[..., Run]) -> None:
+    run = _busy(lab)
+    ended = HeadEvent("gate", REPO, HEAD_B, BASE, "stranger", "green")
+    run.lab.inbox.pending.append(scheduler.Head(ended, f"gate/{HEAD_B}", "", 5))
+    assert f"untrusted stranger head {HEAD_B}" in run.tick(1100)
+    assert _drained(run) == [HEAD_A, HEAD_E]
 
 
 @pytest.mark.feature("lab-green-gate-head-graded-whole")

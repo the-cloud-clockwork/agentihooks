@@ -20,7 +20,11 @@ def kept() -> bool:
     proof, repo = cast(Any, fresh_proof), "https://github.com/example/repo"
     green, running, later = "a" * 40, "b" * 40, "c" * 40
     client = proof._lab_client(proof._LabRecords())
-    engine = cast(Any, SimpleNamespace(client=client, grades_of=lambda head: []))
+
+    def ungraded(head: str) -> list[dict[str, Any]]:
+        return []
+
+    engine = cast(Any, SimpleNamespace(client=client, grades_of=ungraded))
     for head in (green, running, later):
         named_heads.hold(engine, GradeRequest(repo, head, "", Priority.PROMOTION, "app", False), "dev", 1)
     check = {
