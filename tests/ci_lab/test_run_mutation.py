@@ -23,7 +23,7 @@ from scripts.ci_lab.run_mutation import Recorder, Row, WarmLoop
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.runner import run_gate
-from scripts.ci_mutation.selection import selected_mutant_names, selected_mutants
+from scripts.ci_mutation.selection import LIGHT_BOOTSTRAP, bootstrapped, selected_mutant_names, selected_mutants
 from scripts.ci_mutation.stats_cache import Batches
 from scripts.ci_test_processes import TestProcesses, read_process
 from tests.mutation_self_plant import plant
@@ -106,7 +106,7 @@ def test_trampoline_writes_every_mutant_of_the_file_and_names_them_as_mutmut_doe
     names = run_mutation.trampoline(tmp_path, path, {1, 2})
     assert names == [f"scripts.sample.{name}" for name in selected_mutant_names(path, SAMPLE, {1, 2})]
     assert len(names) > 1
-    assert (tmp_path / path).read_text() == selected_mutants(path, SAMPLE, {1, 2})[0]
+    assert (tmp_path / path).read_text() == bootstrapped(selected_mutants(path, SAMPLE, {1, 2})[0], LIGHT_BOOTSTRAP)
 
 
 def test_trampoline_names_the_file_mutmut_refuses_a_pragma_in(tmp_path: Path) -> None:
@@ -148,7 +148,7 @@ def test_trampoline_rewrites_only_the_functions_the_changed_lines_meet(tmp_path:
     assert len(names) > 1
     assert {name.rpartition("__mutmut_")[0] for name in names} == {"scripts.sample.x_tax"}
     written = (tmp_path / path).read_text()
-    assert written == selected_mutants(path, BOTH, {5, 6})[0]
+    assert written == bootstrapped(selected_mutants(path, BOTH, {5, 6})[0], LIGHT_BOOTSTRAP)
     assert SAMPLE in written
     assert "x_fee" not in written
 
@@ -175,7 +175,7 @@ def test_trampoline_keeps_the_wrappers_of_a_decorated_function_on_its_trampoline
     names = run_mutation.trampoline(tmp_path, path, every)
     assert names == [f"scripts.sample.{name}" for name in selected_mutant_names(path, source, every)]
     assert {name.rpartition("__mutmut_")[0] for name in names} == {"scripts.sample.x_fee", "scripts.sample.x_tax"}
-    assert (tmp_path / path).read_text() == selected_mutants(path, source, every)[0]
+    assert (tmp_path / path).read_text() == bootstrapped(selected_mutants(path, source, every)[0], LIGHT_BOOTSTRAP)
 
 
 @pytest.mark.feature("lab-mutated-file-loads-in-a-started-program")
@@ -300,6 +300,7 @@ def test_a_forked_child_exits_with_its_grade_and_a_crash_exits_suspicious(
         return graded
 
     monkeypatch.setattr(run_mutation, "fork", lambda: 0)
+    monkeypatch.setattr(run_mutation, "lead", lambda: None)
     monkeypatch.setattr(run_mutation, "_exit", exit_with)
     monkeypatch.setattr(loop, "child", child)
     with pytest.raises(Exited) as exited:
