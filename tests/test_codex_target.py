@@ -234,6 +234,35 @@ class TestConfigToml:
         assert adapter._load_toml(config)["tui"]["status_line"] == ["model", "used-tokens"]
 
 
+@pytest.mark.feature("codex-notify-names-the-python-in-use")
+class TestNotify:
+    SHIM = ["-m", "hooks.targets.notify_shim"]
+
+    def _written_over(self, adapter: CodexAdapter, before: list[str]) -> list[str]:
+        config = codex_home() / "config.toml"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(f"notify = {json.dumps(before)}\n")
+        adapter.write_settings({})
+        return list(adapter._load_toml(config)["notify"])
+
+    def test_a_notice_of_an_older_install_names_the_python_in_use(
+        self, adapter: CodexAdapter, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(install, "_detect_venv", lambda: Path("/now/bin/python"))
+        assert self._written_over(adapter, ["/removed/bin/python", *self.SHIM]) == ["/now/bin/python", *self.SHIM]
+
+    @pytest.mark.parametrize(
+        "his",
+        [
+            ["his-notice", "turn-ended"],
+            ["his-notice", "--then", '["python", "-m", "hooks.targets.notify_shim"]'],
+            ["his-notice", "python", *SHIM],
+        ],
+    )
+    def test_a_notice_of_the_operator_stays(self, adapter: CodexAdapter, his: list[str]) -> None:
+        assert self._written_over(adapter, his) == his
+
+
 class TestHooksJson:
     def test_context_spilling_is_disabled_on_every_handler(self, adapter):
         """Unset, codex spills any additionalContext over ~2500 tokens to disk and

@@ -1,0 +1,14 @@
+{
+  "id": "codex-notify-names-the-python-in-use",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-notify-path-stale",
+  "behaviour": "Every Codex settings write names the Python in use in the end of turn notice when that notice is missing or an install wrote it, so a notice from a removed Python environment is repaired. A notice the operator set stays, also one that wraps ours.",
+  "seam": "scripts.targets.codex_target.CodexAdapter.write_settings",
+  "tests": [
+    "tests/test_codex_target.py::TestNotify::test_a_notice_of_an_older_install_names_the_python_in_use",
+    "tests/test_codex_target.py::TestNotify::test_a_notice_of_the_operator_stays",
+    "tests/test_codex_notify_python_check.py::test_the_registered_check_passes_in_a_new_process",
+    "tests/test_codex_notify_python_check.py::test_the_check_passes_in_this_process_too",
+    "tests/test_codex_notify_python_check.py::test_the_check_fails_once_an_install_keeps_a_dead_python_or_takes_his_notice"
+  ]
+}

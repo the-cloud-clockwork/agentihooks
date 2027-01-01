@@ -45,7 +45,8 @@ blocks in total, the first prompt's and one per compaction (§10).
 `Notification` has no codex hook event. Codex instead has a fixed `notify`
 program invoked with `agent-turn-complete` JSON as `argv[1]` and stdin closed;
 `hooks/targets/notify_shim.py` bridges it into the ordinary `Notification`
-handler.
+handler. Each install writes the Python in use into that entry when it is missing or
+ours; an entry of the operator stays, also one that wraps ours.
 
 ### §2.2 Registration
 
