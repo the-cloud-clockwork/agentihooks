@@ -1,3 +1,4 @@
+from typing import Any
 from unittest.mock import patch
 
 from scripts.feature_checks import tests_only_close
@@ -8,7 +9,7 @@ def closes() -> bool:
 
     for folder in done_gate.RULES:
         rule = folder + "close-probe.yml"
-        consumers = {
+        consumers: dict[str, Any] = {
             "units": [],
             "tests": {f"{tests_only_close.TEST}::test_probe": {"units": [], "files": [rule]}},
         }

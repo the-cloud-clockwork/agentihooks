@@ -42,7 +42,9 @@ def supervision(proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[
     )
     proof["workflow_conclusion"] = "success"
 
-    def placed(*args: Any, **kwargs: Any) -> ci_only_sources.Placed:
+    def placed(*args: Any, **kwargs: Any) -> ci_only_sources.Placed | ci_only_sources.Held:
+        if args[2]:
+            return ci_only_sources.Held(min(args[2]), tests_only_proof.SEEN)
         return {path: frozenset({ci_only_sources.Step(path, "rule gate", "judge")}) for path in WORKFLOWS}
 
     def read(path: str) -> Any:
@@ -107,11 +109,10 @@ def test_scan_folders_keep_instruction_protection(folder: str, instruction: str)
 
 @pytest.mark.parametrize("folder", done_gate.RULES)
 @pytest.mark.feature("tests-only-scan-rules")
-def test_rule_renamed_from_runtime_keeps_the_session_requirement(folder: str) -> None:
-    rows = [{"filename": folder + "rule.yml", "previous_filename": "hooks/probe.py", "status": "renamed"}]
-    assert tests_only_proof._collect(rows, SHA, tests_only_proof._Files()) == ci_only_sources.Held(
-        "hooks/probe.py", tests_only_proof.SEEN
-    )
+def test_rule_renamed_from_runtime_keeps_the_session_requirement(proof: dict[str, Any], folder: str) -> None:
+    proof["files"] = [{"filename": folder + "rule.yml", "previous_filename": "hooks/probe.py", "status": "renamed"}]
+    result = close()
+    assert "hooks/probe.py" in result and fresh_proof.NAMELESS in result
 
 
 @pytest.mark.parametrize("basename", ["own-rule", "test_rule"])
@@ -152,3 +153,61 @@ def test_registered_scan_close_check() -> None:
     from scripts.feature_checks import scan_rule_close
 
     assert scan_rule_close.closes()
+
+
+@pytest.mark.feature("tests-only-scan-rules")
+def test_only_the_named_rule_consumer_can_prove_the_rule(supervision: dict[str, Any]) -> None:
+    supervision["log"] = supervision["log"].replace(
+        "PASSED tests/test_ci_semgrep.py::test_rule", "PASSED tests/test_ci_semgrep.py::test_other"
+    )
+    assert RULE in close()
+
+
+@pytest.mark.feature("tests-only-scan-rules")
+@pytest.mark.parametrize("conclusion", ["success", "skipped", "failure"])
+@pytest.mark.parametrize(
+    "command", ["semgrep test --strict .semgrep-incidents", "semgrep test --strict .semgrep/features"]
+)
+def test_scan_own_rule_test_is_a_proof(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, conclusion: str, command: str
+) -> None:
+    proof["files"] = [{"filename": RULE}, {"filename": EXAMPLE}]
+    proof["run"]["path"] = ".github/workflows/semgrep.yml"
+    original = fresh_proof._read
+
+    def read(path: str) -> Any:
+        if "/actions/workflows/" in path:
+            return {"workflow_runs": [proof["run"]] if "/semgrep.yml/" in path else []}
+        if "/jobs?" in path:
+            return {
+                "jobs": [
+                    {
+                        "id": 8,
+                        "name": "own rules",
+                        "conclusion": "success",
+                        "steps": [{"name": "rule tests", "conclusion": conclusion}],
+                    }
+                ]
+            }
+        return original(path)
+
+    def download(reader: Any, path: str, *, deadline: Any) -> bytes:
+        assert "/tarball/" in path
+        return tests_only_close.archive(
+            {
+                ".github/workflows/semgrep.yml": (
+                    "on: push\njobs:\n  own:\n    name: own rules\n    steps:\n"
+                    "      - name: rule tests\n        run: " + command + "\n"
+                ),
+                RULE: "rules:\n  - id: close-probe\n    languages: [python]\n    message: probe\n    severity: ERROR\n    pattern: bad()\n",
+                EXAMPLE: "# ruleid: close-probe\nbad()\n# ok: close-probe\ngood()\n",
+            }
+        )
+
+    monkeypatch.setattr(fresh_proof, "_read", read)
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", download)
+    result = close()
+    if conclusion == "success" and command.endswith(".semgrep-incidents"):
+        assert result == ""
+    else:
+        assert RULE in result and fresh_proof.NAMELESS not in result
