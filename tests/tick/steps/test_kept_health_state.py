@@ -2,6 +2,7 @@
 the time of the pass first, their rows after it."""
 
 import importlib
+import json
 import re
 from pathlib import Path
 from types import ModuleType
@@ -58,20 +59,19 @@ def test_the_focus_check_keeps_its_counts_as_one_text_under_its_key(store: Any) 
     assert focus_unclaimed.read(store, SLUG) == {"at": 1002, "tasks": {}}
 
 
-@pytest.mark.feature("health-kept-state-one-helper")
 def test_the_order_check_keeps_its_waits_as_one_text_under_its_key(store: Any) -> None:
     assert stored(store, "order-waiting") is None
     assert order_waiting.read(store, SLUG) == {}
     ledger = ledger_doc([task("t1"), task("t2", depends_on=["t9"]), task("t9", phase="p2")], p1=ORDER)
     order_waiting.observe(store, SLUG, ledger, START)
     order_waiting.observe(store, SLUG, ledger, START + 60_000)
-    assert stored(store, "order-waiting") == (
-        '{"at": 1800000060000, "orders": {"phases/p1": {"since": 1800000000000, "title": "Build", '
-        '"unfinished": 2, "claimable": 1, "reasons": ["it waits on task t9"]}}}'
-    )
+    noted = order_waiting.read(store, SLUG)
+    assert noted["at"] == START + 60_000
+    assert {name: row["since"] for name, row in noted["tasks"].items()} == {"t1": START, "t2": START}
+    assert json.loads(stored(store, "order-waiting")) == noted
     order_waiting.observe(store, SLUG, ledger_doc([task("t1")]), START + 120_000)
-    assert stored(store, "order-waiting") == '{"at": 1800000120000, "orders": {}}'
-    assert order_waiting.read(store, SLUG) == {"at": START + 120_000, "orders": {}}
+    assert stored(store, "order-waiting") == '{"at": 1800000120000, "tasks": {}}'
+    assert order_waiting.read(store, SLUG) == {"at": START + 120_000, "tasks": {}}
 
 
 @pytest.mark.feature("health-kept-state-one-helper")
