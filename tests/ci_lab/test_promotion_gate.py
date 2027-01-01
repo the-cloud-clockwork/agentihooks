@@ -1,19 +1,24 @@
 import json
+import subprocess
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 import requests
 
-from scripts.ci_lab import checks, delivery, outcomes, release_gate, scheduler, static_exclusions
+from scripts.ci_lab import checks, delivery, github_gate, outcomes, release_gate, scheduler, static_exclusions
 from scripts.ci_lab.digests import Toolchain
-from scripts.ci_lab.objects import LocalObjects
+from scripts.ci_lab.leases import Leases
+from scripts.ci_lab.objects import LocalObjects, upload_path
 from scripts.ci_lab.store import Verdict
 from scripts.ci_lab.units import Unit
 from scripts.ci_lab.webhooks import HeadEvent
 from scripts.dep_manifest import _git
+from tests.ci_lab import test_github_gate as played
 from tests.ci_lab.test_delivery import block, tree
 from tests.ci_lab.test_scheduler import (
     ACTOR,
@@ -518,3 +523,65 @@ def test_the_lab_block_accepts_a_boolean_gate_flag(tmp_path: Path, value: bool) 
 def test_the_lab_block_refuses_a_gate_flag_that_is_no_boolean(tmp_path: Path) -> None:
     with pytest.raises(delivery.DeliveryError, match="gate_required"):
         delivery.lab(tree(tmp_path, block(gate_required="yes")))
+
+
+ROOT = Path(__file__).resolve().parents[2]
+PLANT = json.loads((ROOT / "tests/ci_lab/plants/lint.json").read_text())["edits"][0]
+PLANT_TEXT = "I001"
+DECIDING = ("lint", "type-gate", "test-count")
+LEFT = ("sonar", "unit")
+
+
+def _import_order(repo: Path, head: str, folder: Path) -> subprocess.CompletedProcess[str]:
+    copy = folder / Path(PLANT["path"]).name
+    copy.write_text(_git(repo, "show", f"{head}:{PLANT['path']}"))
+    options = ["check", "--no-cache", "--select", PLANT_TEXT, "--config", str(ROOT / "pyproject.toml")]
+    command = [sys.executable, "-m", "ruff", *options, str(copy)]
+    return subprocess.run(command, capture_output=True, text=True, check=False)
+
+
+@pytest.mark.feature("lab-gate-of-main-catches-a-planted-fault")
+@pytest.mark.parametrize(("planted", "verdict"), [(True, "failure"), (False, "success")], ids=["planted", "clean-twin"])
+def test_a_lint_fault_planted_on_a_promotion_head_turns_the_gate_the_lab_posts_red_and_its_lint_check_names_it(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, planted: bool, verdict: str
+) -> None:
+    gates = [_gate(job, job, (PLANT["path"] if job == "lint" else "src",), ()) for job in DECIDING]
+    monkeypatch.setattr(scheduler, "discover", lambda workflow, registry, reusable: gates)
+    jobs: dict[str, dict[str, object]] = {job: {} for job in ("promote", "semgrep", *DECIDING, *LEFT)}
+    tests = json.dumps({"jobs": {**jobs, "gate-required": {"needs": [*DECIDING, *LEFT]}}})
+    listed = {**LISTED, "authoritative": list(DECIDING)}
+    repo = origin[0]
+    main = _commit(repo, {"delivery.yaml": json.dumps({"lab": listed}), TESTS: tests})
+    flagged = {**listed, "gate_required": True, "left_to_gate_run": dict.fromkeys(LEFT, "the gate run holds it")}
+    source = (ROOT / PLANT["path"]).read_text()
+    assert PLANT["before"] in source
+    if planted:
+        source = source.replace(PLANT["before"], PLANT["after"])
+    graded = _commit(repo, {"delivery.yaml": json.dumps({"lab": flagged}), PLANT["path"]: source})
+    lane = f"promotion/{graded}"
+    head = snapshot(repo, graded, main, lane)
+    github = played.API([played.run(graded)], [played.job(name) for name in LEFT])
+    lab, inbox = engine.start()
+    lab.ports = replace(lab.ports, gate_results=github_gate.Reader(lambda _repo: github))
+    inbox.pending.append(engine.head(head, main, lane))
+    lab.tick(1000)
+    assert engine.required() == [GATE]
+    objects = LocalObjects(engine.root / "objects")
+    manifests = partial(scheduler.stored_manifest, objects)
+    leases = Leases(lab.queue, 1000, lambda: 1000, lambda _: None, 1, FakeKube(), manifests)
+    grants = leases.lease("worker", 8, frozenset(), 0)
+    assert sorted(grant.unit.members[0] for grant in grants) == sorted(DECIDING)
+    for grant in grants:
+        linted = _import_order(repo, grant.head, engine.root) if grant.unit.members[0] == "lint" else None
+        passed = linted is None or linted.returncode == 0
+        objects.write_once(upload_path(grant.job, "report"), b"{}")
+        objects.write_once(upload_path(grant.job, "log"), (linted.stdout if linted else "passed").encode())
+        assert leases.complete(grant.job, grant.token, outcomes.PASSED if passed else outcomes.FAILED)
+    lab.tick(1100)
+    ended = {gate: engine.poster.moves(head, gate)[-1] for gate in (checks.GATE_REQUIRED, *DECIDING)}
+    assert ended[checks.GATE_REQUIRED] == ("completed", verdict)
+    assert ended["lint"] == ("completed", verdict)
+    assert ended["type-gate"] == ended["test-count"] == ("completed", "success")
+    shown = [text for post in engine.poster.posts if post[1] == "lint" for _, text in post[4].logs]
+    assert any(PLANT_TEXT in text for text in shown) is planted
+    assert any("/jobs?" in path for path in github.paths)
