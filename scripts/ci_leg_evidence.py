@@ -26,6 +26,7 @@ __all__ = [
     "append_completed",
     "pytest_configure",
     "pytest_configure_node",
+    "pytest_fixture_setup",
     "pytest_handlecrashitem",
     "pytest_testnodedown",
     "pytest_timeout_set_timer",

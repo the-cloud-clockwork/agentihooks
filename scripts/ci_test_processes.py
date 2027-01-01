@@ -24,11 +24,11 @@ def read_process(pid: int) -> Process | None:
 
 
 def snapshot() -> dict[int, Process]:
-    result = {}
-    for path in Path("/proc").iterdir():
-        if path.name.isdecimal() and (process := read_process(int(path.name))) is not None:
-            result[process.pid] = process
-    return result
+    return {
+        process.pid: process
+        for path in Path("/proc").iterdir()
+        if path.name.isdecimal() and (process := read_process(int(path.name))) is not None
+    }
 
 
 def descendants(processes: dict[int, Process], roots: set[int]) -> set[int]:
