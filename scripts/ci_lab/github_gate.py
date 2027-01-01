@@ -16,6 +16,7 @@ OUTPUT = "github-gate-results"
 RECOVERY = frozenset({"unit-lost", "unit-rerun"})
 MUTATION_JOBS = frozenset({"mutation", "mutation-plan", "mutation-stats"})
 NOT_DUE = ("kind-due", "helm-kind")
+UNGRADED = "\nMutation is not graded here, only in a run of its own."
 RUNS = "actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"
 
 
@@ -83,7 +84,7 @@ def verdict(
 def beside_line(state: State) -> str:
     names = ", ".join(sorted(beside(state)))
     if not names:
-        return ""
+        return UNGRADED if state.posts_gate else ""
     return (
         f"\nBeside this check, each with a check and a colour of its own: {names}."
         " Gate — Required neither needs nor reads them."
