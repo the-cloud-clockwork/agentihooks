@@ -341,6 +341,29 @@ def _answer(events: Sequence[Mapping[str, Any]], agent: str) -> str:
     return next((str(item.get("text")) for item in reversed(items) if item.get("type") == "agent_message"), "")
 
 
+def _texts(event: Mapping[str, Any], agent: str) -> list[str]:
+    """What the session itself wrote in one event; the text of a sub agent is not its own."""
+    if agent == "codex":
+        item = cast("dict[str, Any]", event.get("item") or {})
+        told = event.get("type") == "item.completed" and item.get("type") == "agent_message"
+        return [str(item.get("text"))] if told else []
+    if event.get("type") != "assistant" or event.get("parent_tool_use_id"):
+        return []
+    content: object = cast("dict[str, Any]", event.get("message") or {}).get("content")
+    parts = cast("list[dict[str, Any]]", content if isinstance(content, list) else [])
+    return [str(part.get("text")) for part in parts if part.get("type") == "text"]
+
+
+def _told(events: Sequence[Mapping[str, Any]], agent: str) -> list[tuple[str, str]]:
+    """Each text of the session with every call answered before it."""
+    calls = _claude_calls if agent == "claude" else _codex_calls
+    return [
+        (text, "\n".join(f"{call} {answer}" for call, answer in calls(events[:place])))
+        for place, event in enumerate(events)
+        for text in _texts(event, agent)
+    ]
+
+
 def _lines(path: Path) -> list[dict[str, Any]]:
     return _events(path.read_text(encoding="utf-8")) if path.is_file() else []
 
@@ -391,6 +414,7 @@ def evidence(box: Sandbox) -> Rows:
         "served": _served(box),
         "started": _started(box),
         "said": [(_answer(events, box.agent), "")],
+        "told": _told(events, box.agent),
     }
 
 
