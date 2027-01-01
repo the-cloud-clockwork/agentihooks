@@ -176,7 +176,8 @@ class FlakeLedger:
             self.timeouts[crashitem] = self.timeouts.get(crashitem, 0) + 1
         restarts = get_default_max_worker_restart(sched.config)
         first = self.crashes[crashitem] == 1
-        retry = first and sched.config.failures_db.get_test_reruns(crashitem)
+        db = sched.config.failures_db
+        retry = first and db.get_test_reruns(crashitem)
         stopping = restarts is not None and self.workers_down > restarts
         if report.failed and retry and not stopping and isinstance(sched, LoadScopeScheduling):
             report.outcome = "rerun"
@@ -184,7 +185,7 @@ class FlakeLedger:
             if timed_out and first and crashitem not in self.attempts and not stopping:
                 self.held_back.add(crashitem)
                 sched.hold_back(crashitem)
-                sched.config.failures_db.set_test_reruns(LAST_RUN + crashitem, 1)
+                db.set_test_reruns(LAST_RUN + crashitem, 1)
                 report.outcome = "rerun"
             elif crashitem in self.held_back:
                 from scripts.ci_leg_evidence import drop_queued

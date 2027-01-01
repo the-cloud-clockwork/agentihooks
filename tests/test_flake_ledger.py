@@ -5,6 +5,7 @@ import sys
 from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pluggy
 import pytest
@@ -802,7 +803,7 @@ def test_a_part_that_stops_before_the_run_at_the_end_reports_the_timed_out_test_
     assert record["timeouts"] == 1
 
 
-def _timed_out(sched: RefillingLoadGroupScheduling, ledger: FlakeLedger, worker: "_Worker", test: str) -> str:
+def _timed_out(sched: Any, ledger: FlakeLedger, worker: "_Worker", test: str) -> str:
     from scripts.ci_leg_evidence import drop_queued
 
     assert sched.remove_node(worker) == test
@@ -817,7 +818,7 @@ def test_a_held_back_test_waits_for_every_other_worker_and_goes_to_one_that_coll
     slow, mine, theirs = "t.py::slow", "t.py::mine", "u.py::theirs"
     owner, other, joining = _Worker([]), _Worker([]), _Worker([])
     marks = {}
-    sched = RefillingLoadGroupScheduling.__new__(RefillingLoadGroupScheduling)
+    sched: Any = RefillingLoadGroupScheduling.__new__(RefillingLoadGroupScheduling)
     sched.config = SimpleNamespace(
         option=SimpleNamespace(maxworkerrestart="4"),
         failures_db=SimpleNamespace(get_test_reruns=lambda test: 0, set_test_reruns=marks.__setitem__),
