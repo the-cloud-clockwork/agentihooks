@@ -216,7 +216,7 @@ def test_a_rerun_panic_refuses_leaves_both_reruns_of_the_head_unspent(
     monkeypatch.setattr(conditions, "pre_effect", conditions_run_the_reruns_gate)
     monkeypatch.setattr(quota_policy, "pretool", lambda *args: (None, None))
     monkeypatch.setattr(hook_manager, "_operator_question", lambda hook: "")
-    monkeypatch.setattr(context_recycle, "gate", lambda *args: None)
+    monkeypatch.setattr(context_recycle, "gate", lambda *args, agent_id="": None)
     monkeypatch.setattr("hooks.context.local_test_guard.check_local_tests", lambda hook: None)
     monkeypatch.setattr("hooks.context.swarm_wait_nudge.check_github_watch", lambda hook: None)
     frozen = blocker_window.FROZEN.format(slug="demo", reason="60 errors in the last hour")
