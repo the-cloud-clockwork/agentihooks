@@ -20,7 +20,7 @@ from urllib.parse import quote
 
 import yaml
 
-from scripts import ci_test_plan
+from scripts import ci_test_plan, gate_attempt
 from scripts.swarm import ci_only_sources, done_gate, github_reads, merge_queue, store
 from scripts.swarm.ci_only_sources import EVENTS, Held
 from scripts.swarm.store import SwarmError
@@ -34,6 +34,8 @@ ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 HTTP_STATUS = re.compile(r"\bHTTP(?:/[\d.]+)? (\d{3})\b")
 MATRIX = re.compile(r" \([^()]*\)(?= / |$)")
 RUNS = 100
+ROUNDS = 20
+RECORDS = 3
 PROOF_S = 90
 ALONE = 8
 COMPLETE_RULE_TEST = "8e880bfefd4bf4c2b5ccc0ebc74df8b937a3eb91a75ae4b39a3ba382b4c7473a"
@@ -245,27 +247,34 @@ def _landed_change(
     return set(answer["tests"]), placed
 
 
-def _record(
+def _recorded_rounds(
     repo: str, before: str, read: Callable[[str], Any], deadline: Deadline
-) -> tuple[dict[str, Any], dict[str, Any]] | None:
+) -> Generator[tuple[dict[str, Any], int]]:
+    """The newest full dev rounds that ended by themselves before this time and hold a record, each with its record's
+    artifact. GitHub answers an open start of a date range only when it is written as a star."""
     root = f"repos/{repo}/actions"
-    runs = read(f"{root}/workflows/test.yml/runs?branch=dev&status=completed&created=..{before}&per_page=3")[
-        "workflow_runs"
-    ]
-    for run in runs[:3]:
+    query = f"branch=dev&status=completed&created=*..{before}&per_page={ROUNDS}"
+    for run in read(f"{root}/workflows/test.yml/runs?{query}")["workflow_runs"][:ROUNDS]:
         deadline.live()
-        if not ci_test_plan.recorded_run(run, repo) or run["updated_at"] > before:
+        if not ci_test_plan.recorded_run(run, repo) or not gate_attempt.answered(run) or run["updated_at"] > before:
             continue
         artifacts = _pages(f"{root}/runs/{run['id']}/artifacts", "artifacts", read)
         live = {item["name"]: item for item in artifacts if not item["expired"]}
         kept = [live[name] for name in (ci_test_plan.PACKED, "dep-manifest") if name in live]
-        if not kept or not ci_test_plan.COVERAGE <= live.keys():
-            continue
+        if kept and ci_test_plan.COVERAGE <= live.keys():
+            yield run, kept[0]["id"]
+
+
+def _record(
+    repo: str, before: str, read: Callable[[str], Any], deadline: Deadline
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    root = f"repos/{repo}/actions"
+    for run, artifact in itertools.islice(_recorded_rounds(repo, before, read, deadline), RECORDS):
         jobs = _pages(f"{root}/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", "jobs", read)
         passed = {job["name"] for job in jobs if job["conclusion"] == "success"}
         if not (ci_test_plan.UNIT_JOBS <= passed or ci_test_plan.COPY_JOB in passed):
             continue
-        data = merge_queue.READER.download(f"{root}/artifacts/{kept[0]['id']}/zip", deadline=deadline.child(30))
+        data = merge_queue.READER.download(f"{root}/artifacts/{artifact}/zip", deadline=deadline.child(30))
         try:
             manifest = ci_test_plan.read_manifest(data)
         except ci_test_plan.UnusableRecord:

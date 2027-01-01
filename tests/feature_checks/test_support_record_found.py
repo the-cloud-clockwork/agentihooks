@@ -19,5 +19,5 @@ def test_the_registered_check_holds_and_fails_once_the_lookup_breaks(
     check = fresh_proof.CHECKS["support-record-found"]
     assert check is support_record_found.found
     assert check() is True
-    changed(monkeypatch, tests_only_proof, "_record", old, new)
+    changed(monkeypatch, tests_only_proof, "_recorded_rounds", old, new)
     assert check() is False
