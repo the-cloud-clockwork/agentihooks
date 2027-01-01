@@ -38,7 +38,7 @@ def waited(done: Callable[[], bool]) -> bool:
     return True
 
 
-def start(root: Path, name: str) -> int:
+def start(root: Path, name: str, kind: str = KIND) -> int:
     ready = root / f"{name}.ready"
     process = subprocess.Popen(
         [sys.executable, "-c", WORKER, str(ready), name],
@@ -47,17 +47,17 @@ def start(root: Path, name: str) -> int:
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
-    record_process(KIND, process.pid, owner_pid=os.getpid(), home=root)
+    record_process(kind, process.pid, owner_pid=os.getpid(), home=root)
     (root / f"{name}.pid").write_text(str(process.pid))
     if not waited(ready.exists):
         raise RuntimeError("the planted process did not start")
     return process.pid
 
 
-def plant(root: Path, name: str) -> int:
+def plant(root: Path, name: str, kind: str = KIND) -> int:
     code = "import sys; from pathlib import Path; from scripts.feature_checks.owned_leftover import start"
     subprocess.run(
-        [sys.executable, "-c", f"{code}; start(Path(sys.argv[1]), sys.argv[2])", str(root), name],
+        [sys.executable, "-c", f"{code}; start(Path(sys.argv[1]), *sys.argv[2:])", str(root), name, kind],
         cwd=ROOT,
         check=True,
         capture_output=True,

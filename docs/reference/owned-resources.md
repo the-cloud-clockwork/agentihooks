@@ -29,6 +29,8 @@ Agent and operator session kinds are protected automatically. Their launch metad
 
 The registered fresh session check `owned-leftover-ended` plants real processes in an isolated registry: a leftover that obeys the first request, a leftover that ignores it and a process with a live owner. The installed sweep must end both leftovers with the reason in its log and leave the third running.
 
+The registered fresh session check `owned-server-newer-report-ended` plants two ownerless servers and writes their client reports after the snapshot. The installed sweep must end the one that reports zero clients and keep the one that reports a client.
+
 The static inventory classifies code sites; it does not create launch records or prove owner and client state.
 
 Detached tool daemons reserve a launch ticket before `Popen`. The ticket captures the state directory's boot, device and inode as the shared service owner. The transient ensuring command is not the owner. Records live in the machine user's durable home, including when a proof uses a temporary daemon state directory. Both the parent and the server entry claim the same ticket with the exact child PID and kernel start time. A lock keeps a late parent claim from erasing server-owned evidence. A failed ticket write prevents spawning; an unclaimed ticket stays uncertain and visible.

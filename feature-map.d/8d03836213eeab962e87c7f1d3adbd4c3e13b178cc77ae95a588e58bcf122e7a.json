@@ -1,0 +1,12 @@
+{
+  "id": "owned-server-report-fresh-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-sweep-newer-client-report",
+  "behaviour": "The fresh session check owned-server-newer-report-ended plants two real servers whose owner has ended and writes their client reports after the sweep's snapshot. The installed sweep ends the one that reports zero clients with the reason in its log and leaves the one that reports a client running.",
+  "seam": "the owned-server-newer-report-ended fresh session check over hooks.lifecycle.owned.sweep_owned with real processes and an isolated registry",
+  "tests": [
+    "tests/lifecycle/test_owned_server_report_check.py::test_the_registered_check_ends_the_idle_server_and_keeps_the_busy_one",
+    "tests/lifecycle/test_owned_server_report_check.py::test_the_check_fails_when_the_report_is_aged_by_the_snapshot",
+    "tests/lifecycle/test_owned_server_report_check.py::test_the_check_fails_when_a_reported_client_is_ignored"
+  ]
+}
