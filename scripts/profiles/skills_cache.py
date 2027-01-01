@@ -104,6 +104,11 @@ def rows() -> dict[Path, Row]:
     return recorded(_installer()._load_state())
 
 
+def outside(home: Path) -> dict[str, Row]:
+    """The record of the copies that stay when one home is cleaned: without it they would count as the operator's."""
+    return {str(path): row for path, row in rows().items() if path.parent != home / KIND}
+
+
 def _record(written: Mapping[Path, Row], gone: Collection[Path] = ()) -> None:
     if not written and not gone:
         return
