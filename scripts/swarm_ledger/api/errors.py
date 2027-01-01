@@ -2,6 +2,7 @@ import logging
 
 from ..ledger_tasks import TaskUpdateRefusal
 
+
 class APIError(ValueError):
     def __init__(self, status: int, code: str, message: str, details: dict | None = None) -> None:
         super().__init__(message)
@@ -22,6 +23,7 @@ class APIError(ValueError):
             if reply_size({"error": error}) > MAX_REPLY:
                 error["details"] = {"rejected": details.get("rejected", [])}
         return {"error": error}
+
 
 def error_reply(exc: OSError | ValueError, logger: logging.Logger) -> tuple[int, dict]:
     if isinstance(exc, APIError):
