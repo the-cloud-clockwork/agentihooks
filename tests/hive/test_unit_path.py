@@ -10,7 +10,7 @@ from scripts.feature_checks import hive_unit_path
 from scripts.hive import daemon
 from scripts.swarm import fresh_proof
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-unit-own-path")]
+pytestmark = pytest.mark.unit
 
 PROGRAMS = ("ssh", "herdr", "git", "node", "npx", "uv", "claude", "codex", "gh", "kubectl")
 
@@ -31,6 +31,7 @@ def _path(text: str) -> list[str]:
     return json.loads(line.partition("=")[2]).removeprefix("PATH=").replace("%%", "%").split(os.pathsep)
 
 
+@pytest.mark.feature("hive-unit-own-path")
 def test_the_unit_names_no_guard_folder_and_nothing_below_mnt(monkeypatch: pytest.MonkeyPatch) -> None:
     guard = _program(_guard(), "gws")
     monkeypatch.setenv("PATH", f"{guard}:/mnt/c/Windows:/mnt/data/bin:/mnt:/usr/bin:/bin")
@@ -39,6 +40,7 @@ def test_the_unit_names_no_guard_folder_and_nothing_below_mnt(monkeypatch: pytes
     assert not [folder for folder in folders if folder.startswith("/mnt")]
 
 
+@pytest.mark.feature("hive-unit-own-path")
 def test_the_unit_leaves_out_a_folder_of_the_session_that_holds_no_program_of_the_service(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -50,6 +52,7 @@ def test_the_unit_leaves_out_a_folder_of_the_session_that_holds_no_program_of_th
 
 
 @pytest.mark.parametrize("name", PROGRAMS)
+@pytest.mark.feature("hive-unit-own-path")
 def test_a_program_the_service_starts_is_found_in_the_folder_it_had(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
 ) -> None:
@@ -60,6 +63,7 @@ def test_a_program_the_service_starts_is_found_in_the_folder_it_had(
     assert shutil.which(name, path=os.pathsep.join(folders)) == str(tools / name)
 
 
+@pytest.mark.feature("hive-unit-own-path")
 def test_his_own_folders_come_before_the_system_ones(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", f"{_guard()}:/usr/bin")
     home = Path.home()
@@ -74,6 +78,7 @@ def test_his_own_folders_come_before_the_system_ones(monkeypatch: pytest.MonkeyP
     assert _path(daemon.unit("/usr/bin/agentihooks"))[0] == str(home / ".local/bin")
 
 
+@pytest.mark.feature("hive-unit-own-path")
 def test_the_renewal_from_the_service_repairs_a_wrong_unit_and_then_writes_the_same_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -91,6 +96,7 @@ def test_the_renewal_from_the_service_repairs_a_wrong_unit_and_then_writes_the_s
     assert unit.read_text() == repaired
 
 
+@pytest.mark.feature("hive-unit-own-path")
 def test_the_registered_check_fails_on_a_unit_that_copies_the_path() -> None:
     assert fresh_proof.CHECKS["hive-unit-own-path"] is hive_unit_path.own_path
     assert hive_unit_path.own_path()
