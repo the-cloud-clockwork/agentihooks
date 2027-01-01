@@ -408,29 +408,40 @@ def _holds(repo: str, sha: str, run: dict[str, Any], read: Callable[[str], Any])
 
 
 def _proof_reports(repo: str, run: dict[str, Any], read: Callable[[str], Any]) -> list[dict[str, Any]]:
-    answer = read(f"repos/{repo}/actions/runs/{run['id']}/artifacts?per_page=100&page=1")
-    if answer.get("total_count", len(answer["artifacts"])) > 100:
-        return []
-    return [
-        artifact
-        for artifact in answer["artifacts"]
-        if (found := ARTIFACT.fullmatch(artifact["name"]))
-        and not artifact.get("expired")
-        and int(found[2]) == run["run_attempt"]
-    ]
+    """The test reports of a finished run, listed once for each attempt."""
+
+    def ask() -> list[dict[str, Any]]:
+        answer = read(f"repos/{repo}/actions/runs/{run['id']}/artifacts?per_page=100&page=1")
+        if answer.get("total_count", len(answer["artifacts"])) > 100:
+            return []
+        return [
+            {"id": artifact["id"], "name": artifact["name"]}
+            for artifact in answer["artifacts"]
+            if (found := ARTIFACT.fullmatch(artifact["name"]))
+            and not artifact.get("expired")
+            and int(found[2]) == run["run_attempt"]
+        ]
+
+    return remembered("reports", (repo, run["id"], run["run_attempt"]), ask)
 
 
 def _proof_selected(
     repo: str, run: dict[str, Any], artifact: dict[str, Any], changed: set[str], deadline: Deadline
 ) -> bool:
+    """Whether a report of a finished run selected a changed file; what it selected is read once."""
     found = ARTIFACT.fullmatch(artifact["name"])
     if found is None:
         return False
-    content = merge_queue.READER.download(
-        f"repos/{repo}/actions/artifacts/{artifact['id']}/zip", deadline=deadline.child(30)
-    )
-    with zipfile.ZipFile(io.BytesIO(content)) as archive:
-        record = json.loads(archive.read(f"focused-leg-{found[1]}.json"))
+
+    def ask() -> dict[str, Any]:
+        content = merge_queue.READER.download(
+            f"repos/{repo}/actions/artifacts/{artifact['id']}/zip", deadline=deadline.child(30)
+        )
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            record = json.loads(archive.read(f"focused-leg-{found[1]}.json"))
+        return {name: record[name] for name in ("attempt", "leg", "paths")}
+
+    record = remembered("selected", (repo, artifact["id"]), ask)
     return (
         record["attempt"] == run["run_attempt"]
         and record["leg"] == int(found[1])
