@@ -474,7 +474,8 @@ def test_an_unmeasured_ci_helper_traces_its_importers_and_keys_their_dependencie
         {
             ".github/workflows/test.yml": "jobs:\n  report:\n    steps:\n      - run: python -m tests.coverage_ratchet\n",
             "tests/coverage_ratchet.py": "def report():\n    return 1\n",
-            "tests/test_alpha.py": "from tests.coverage_ratchet import report\n\ndef test_first():\n    assert report() == 1\n\ndef test_other():\n    pass\n",
+            "tests/test_alpha.py": "from tests.coverage_ratchet import report\nfrom tests.support import EXPECTED\n\ndef test_first():\n    assert report() == EXPECTED\n\ndef test_other():\n    pass\n",
+            "tests/support.py": "EXPECTED = 1\n",
         },
     )
     head = fixtures._commit(suite.repo, {"tests/coverage_ratchet.py": "def report():\n    return 2\n"})
@@ -484,6 +485,8 @@ def test_an_unmeasured_ci_helper_traces_its_importers_and_keys_their_dependencie
     assert units and all("coverage_ratchet.x_report" in unit.members[0] for unit in units)
     edited = {**contents, "tests/test_alpha.py": contents["tests/test_alpha.py"] + b"\nVALUE = 3\n"}
     assert mutation_build.mutants(suite.repo, fixtures.SUITE_MANIFEST, edited, base, head)[1] != units
+    imported = {**contents, "tests/support.py": b"EXPECTED = 2\n"}
+    assert mutation_build.mutants(suite.repo, fixtures.SUITE_MANIFEST, imported, base, head)[1] != units
 
 
 @pytest.mark.feature("lab-preparation-parts-line")

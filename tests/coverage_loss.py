@@ -25,11 +25,11 @@ def _grade(
 ) -> tuple[dict[str, set[int]], Measurement, Result]:
     from tests import coverage_ratchet
 
-    grade = cast(
+    canonical_grade = cast(
         Callable[[argparse.Namespace, list[Path], Path], tuple[dict[str, set[int]], Measurement, Result]],
         getattr(coverage_ratchet, "_grade"),
     )
-    return grade(args, head_files, scratch)
+    return canonical_grade(args, head_files, scratch)
 
 
 def changed_files(root: Path, before: str, landing: str) -> set[str]:
