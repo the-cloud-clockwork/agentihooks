@@ -35,6 +35,7 @@ MOVED = {
     ("proofs.yml", "landing"): LIGHT,
     ("proofs.yml", "gate-wait"): LIGHT,
     ("proofs.yml", "landing-tests"): BATCH,
+    ("proofs.yml", "landing-session-tests"): BATCH,
     ("proofs.yml", "disclosure-baseline"): LIGHT,
     ("proofs.yml", "lab-memory-replay"): LIGHT,
     (EXECUTOR_FILE, "admission"): LIGHT,

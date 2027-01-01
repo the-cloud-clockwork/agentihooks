@@ -45,6 +45,7 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
         "lab-plants-plan",
         "outage-patterns",
         "landing-tests",
+        "landing-session-tests",
         "gate-wait",
         "tests-one",
         "tests-plan",
