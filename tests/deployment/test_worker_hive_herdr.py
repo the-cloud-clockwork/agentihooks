@@ -135,6 +135,7 @@ def test_herdr_has_one_small_account_free_pod_and_a_stable_ssh_identity() -> Non
         "AGENTIHOOKS_HOME",
         "AGENTIHOOKS_SWARM_STORE",
         "AGENTIHOOKS_BUS",
+        "AGENTIHOOKS_BUS_BIND",
         "AGENTIHOOKS_BUS_URL",
         "HIVE_HERDR_TARGETS",
         "HIVE_HERDR_IDENTITY_FILE",
