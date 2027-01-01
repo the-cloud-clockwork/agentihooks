@@ -15,7 +15,6 @@ from tempfile import TemporaryDirectory
 from typing import Any, cast
 
 import pytest
-from fastmcp.client.transports import StreamableHttpTransport
 
 from hooks.lifecycle import owned_unix
 from hooks.lifecycle.liveness import take_snapshot
@@ -147,8 +146,11 @@ def test_real_idle_http_server_is_told_idle_with_and_without_sessions(
         assert port > 0 and server.poll() is None
 
 
+@pytest.mark.xdist_group("mcp-sdk")
 @pytest.mark.feature("owned-server-without-report-ended")
 def test_a_session_holds_its_server_between_two_calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastmcp.client.transports import StreamableHttpTransport
+
     with serving(tmp_path, monkeypatch, stateless=False) as (record, port, server, registry):
 
         async def session() -> list[bool | None]:
