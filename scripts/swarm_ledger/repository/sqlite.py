@@ -49,6 +49,7 @@ DATABASE = "ledgers.sqlite3"
 BEGIN = "BEGIN"
 REGISTRY = "SELECT path,value FROM registry WHERE slug=?"
 PATH_END = "\x7f"
+KEYS_READ = 100
 META_EVENTS = encode(["_meta", "events"])
 PER_LEDGER = (*TABLES, "ledgers", "revisions", "seed_base", "seed_deltas", "events", "row_changes")
 GENERATION_SHIFT = 20
@@ -149,17 +150,19 @@ def stored_generation(connection: Any, slug: str) -> int:
 def partial_rows(
     connection: Any, slug: str, keys: tuple[list[Any], ...], tables: tuple[str, ...] = TABLES
 ) -> dict[str, tuple[Any, ...]]:
-    """The rows stored in tables under each key path and of every ancestor of it, by path."""
+    """The rows stored in tables under each key path and of every ancestor of it, by path, in one statement for each
+    table and KEYS_READ keys. The lookups are joined by UNION ALL, since one WHERE with OR makes SQLite read every row
+    of the ledger."""
     rows: dict[str, tuple[Any, ...]] = {}
-    for parts in keys:
-        exact, prefix = scope(parts)
+    for start in range(0, len(keys), KEYS_READ):
+        scopes = [scope(parts) for parts in keys[start : start + KEYS_READ]]
+        exact = list(dict.fromkeys(path for paths, _ in scopes for path in paths))
         marks = ",".join("?" * len(exact))
+        below = [value for _, prefix in scopes for value in (slug, prefix, prefix + PATH_END)]
         for table in tables:
-            for path, parent, key, position, kind, value in connection.execute(
-                f"SELECT path, parent, key, position, kind, value FROM {table} "
-                f"WHERE slug=? AND (path IN ({marks}) OR (path > ? AND path < ?))",
-                (slug, *exact, prefix, prefix + PATH_END),
-            ):
+            select = f"SELECT path, parent, key, position, kind, value FROM {table} WHERE slug=? AND path"
+            query = " UNION ALL ".join([f"{select} IN ({marks})", *[f"{select} > ? AND path < ?"] * len(scopes)])
+            for path, parent, key, position, kind, value in connection.execute(query, (slug, *exact, *below)):
                 rows[path] = (table, parent, key, position, kind, value)
     return rows
 
@@ -970,10 +973,13 @@ class SQLiteLedgerRepository:
 
     def apply_task_update(self, slug: str, op: dict[str, Any], gate: Any = None) -> "Written | None":
         """Apply one guarded claim shaped task update on the task's own stored rows and return the touched row and the
-        new revision; None, with nothing written, when the update needs the whole ledger write."""
+        new revision; None, with nothing written, when the update needs the whole ledger write. The alerts and the
+        operation records are read before the lock, on a connection closed before the write opens its own."""
         from . import task_write
 
         self._adopt(slug)
+        with request_metrics.step("bulk_read"), self.connect() as connection, transaction(connection):
+            ahead = task_write.bulk(connection, slug)
         lock: Any = self.domain.LOCK.ledger(slug)  # pyright: ignore[reportUnknownMemberType]
         with request_metrics.locked(lock), self.connect() as connection:
             held: Any = connection
@@ -981,7 +987,7 @@ class SQLiteLedgerRepository:
                 request_metrics.begin_ledger(held, slug, BEGIN_IMMEDIATE)
                 lock_timing.operation("apply_task_update", (op.get("op"),))
                 with request_metrics.step("apply_locked"):
-                    return task_write.update(self, held, slug, op, gate)
+                    return task_write.update(self, held, slug, op, gate, ahead)
 
     def expire_alerts(self, slug: str) -> bool:
         """End the alerts past their hour on their own stored rows; False, with nothing written, when the ledger needs

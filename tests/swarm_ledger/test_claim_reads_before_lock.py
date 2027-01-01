@@ -176,3 +176,18 @@ def test_a_claim_ends_its_read_before_it_opens_the_connection_it_locks(tmp_path:
     assert repository.apply_task_update(SLUG, claim_op()) is not None
     assert [connection.began for connection in opened] == [False, True]
     assert [connection.beside for connection in opened] == [0, 0]
+
+
+@pytest.mark.feature("ledger-claim-reads-before-lock")
+def test_a_claim_looks_every_row_up_by_its_path_and_never_walks_the_ledger(tmp_path: Path) -> None:
+    repository = store(tmp_path)
+    created(repository, SLUG, grown)
+    asked: list[str] = []
+    repository.trace = asked.append
+    assert repository.apply_task_update(SLUG, claim_op()) is not None
+    reads = [sql for sql in asked if sql.startswith("SELECT path, parent, key")]
+    assert reads
+    with store(tmp_path).connect() as connection:
+        plans = [row[3] for sql in reads for row in connection.execute(f"EXPLAIN QUERY PLAN {sql}")]
+    assert [plan for plan in plans if "SEARCH" in plan and "path" not in plan] == []
+    assert not any(plan.startswith("SCAN") for plan in plans)

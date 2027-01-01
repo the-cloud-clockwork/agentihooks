@@ -1,6 +1,7 @@
 """A claim shaped task update written on its task's own stored rows."""
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,6 +22,7 @@ from .rows import (
     encode,
     write_rows,  # pyright: ignore[reportUnknownVariableType]
 )
+from .rows import children as contained
 from .sqlite import (
     CHANGES_KEPT,
     ROOT,
@@ -46,6 +48,7 @@ META = (
     "events_trimmed",
     "created_at",
 )
+BULK: Parts = (["alerts"], ["_meta", "api_operations"])
 STAMPED = ("claim_generation", "repository_branches")
 REQUIRED = (
     ("alerts",),
@@ -159,6 +162,61 @@ def read(connection: Any, slug: str, parts: Parts, tables: tuple[str, ...] = TAB
     return rows
 
 
+@dataclass(frozen=True)
+class Bulk:
+    """The stored rows of the BULK parts at one generation, and by path each alert and operation record they hold."""
+
+    generation: int
+    rows: Rows
+    built: Doc
+
+
+def bulk(connection: Any, slug: str) -> Bulk:
+    """The BULK parts as the open read transaction sees them, for one claim to take under the lock."""
+    generation = stored_generation(connection, slug)
+    rows = read(connection, slug, BULK)
+    state: Doc = assemble(rows)  # pyright: ignore[reportAssignmentType]
+    held = (state.get("alerts"), state.get("_meta", {}).get("api_operations"))
+    built = {
+        encode(path): child
+        for parts, value in zip(BULK, held)
+        for child, path, *_ in contained(value, parts, FIELDS)
+        if isinstance(child, (dict, list))
+    }
+    above = partial_containers(BULK)
+    return Bulk(generation, {path: row for path, row in rows.items() if path not in above}, built)
+
+
+def caught_up(connection: Any, slug: str, held: Bulk) -> Bulk | None:
+    """held as the open write transaction sees it, with only the rows written since read again; None when the change
+    log does not tell them or names more rows than held keeps."""
+    generation = stored_generation(connection, slug)
+    if generation == held.generation:
+        return held
+    if generation < held.generation:
+        return None
+    changed = refresh.changed_paths(connection, slug, held.generation, generation, CHANGES_KEPT)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    if changed is None:
+        return None
+    near: set[str] = {path for parts in BULK for path in refresh.beneath(changed, encode(parts))}  # pyright: ignore[reportUnknownArgumentType]
+    if len(near) > len(held.rows):
+        return None
+    rows = {path: row for path, row in held.rows.items() if path not in near}
+    rows.update(stored_at(connection, slug, sorted(near)))
+    stale: set[str] = refresh.touched(near)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    return Bulk(generation, rows, {path: child for path, child in held.built.items() if path not in stale})
+
+
+def opened(connection: Any, slug: str, own: Parts, ahead: Bulk | None) -> tuple[Rows, Callable[[Rows], Doc]]:
+    """The stored rows at own and how to assemble them, the BULK parts taken from what was read ahead of the lock."""
+    held = None if ahead is None else caught_up(connection, slug, ahead)
+    if held is None:
+        return read(connection, slug, own), lambda rows: assemble(rows)  # pyright: ignore[reportReturnType]
+    light = tuple(parts for parts in own if parts not in BULK)
+    built = held.built
+    return {**held.rows, **read(connection, slug, light)}, lambda rows: assemble(rows, built)  # pyright: ignore[reportReturnType]
+
+
 def beside(connection: Any, slug: str, rows: Rows, parts: Parts) -> Doc:
     """The items at parts without their comment threads, their stored rows added to rows."""
     found = read(connection, slug, parts, UNTHREADED)
@@ -192,14 +250,16 @@ def claim_context(connection: Any, slug: str, rows: Rows, task: Doc) -> Parts:
     return tuple(extra)
 
 
-def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> Written | None:
+def update(
+    repository: Any, connection: Any, slug: str, op: Doc, gate: Any, ahead: Bulk | None = None
+) -> Written | None:
     with request_metrics.step("row_reads"):
         task_id: str = op["item"].split("/")[1]
         parts = own = keys(task_id, op["fields"])
-        rows = read(connection, slug, parts)
+        rows, whole = opened(connection, slug, own, ahead)
         if ROOT not in rows:
             raise Missing(slug)
-        state: Doc = assemble(rows)  # pyright: ignore[reportAssignmentType]
+        state = whole(rows)
         task = row_of(state, task_id)
         if task is None or not admitted(connection, slug, state, task, op):
             return None
@@ -212,7 +272,7 @@ def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> W
             parts = (*parts, *named)
             rows.update(read(connection, slug, named, UNTHREADED))
         if parts is not own:
-            state = assemble(rows)  # pyright: ignore[reportAssignmentType]
+            state = whole(rows)
         before: Doc = thawed(state)  # pyright: ignore[reportAssignmentType]
     with request_metrics.step("event_load"):
         state["_meta"]["events"] = repository.event_log(connection, slug)
