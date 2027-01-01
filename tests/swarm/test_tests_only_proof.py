@@ -574,7 +574,7 @@ def test_own_proof_search_keeps_a_fixed_request_budget(proof: dict[str, Any], mo
 def test_unrelated_focused_reports_do_not_hide_the_small_own_proof(
     proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, large: bool
 ) -> None:
-    read, fetch = fresh_proof._read, github_reads.rest
+    read = fresh_proof._read
     download = merge_queue.GitHubSourceControl.download
     listings: list[str] = []
     jobs: list[str] = []
