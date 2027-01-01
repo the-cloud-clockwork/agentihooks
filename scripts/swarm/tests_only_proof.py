@@ -108,7 +108,9 @@ def _collect(rows: list[dict[str, Any]], sha: str, into: _Files) -> Held | None:
             into.oldest[path] = did
             if PurePosixPath(path).name in (*done_gate.INSTRUCTIONS, "SKILL.md"):
                 return Held(path, SEEN)
-            if path and not (path.startswith(ALLOWED) or path == "feature-map.json" or _page(path)):
+            if path.startswith(done_gate.RULES):
+                into.tests.add(path)
+            elif path and not (path.startswith(ALLOWED) or path == "feature-map.json" or _page(path)):
                 if path.endswith(ci_only_sources.SCRIPTS):
                     into.scripts.add(path)
                 elif path.startswith(ci_only_sources.CI) and not path.endswith(CHECKED):
@@ -276,13 +278,16 @@ def _affected(
     tests = {
         path: {path}
         for path in changed
-        if kinds.get(path) is True
-        or kinds.get(path) is None
-        and path.endswith(".py")
+        if not path.startswith(done_gate.RULES)
         and (
-            PurePosixPath(path).name.startswith("test_")
-            or path.startswith("tests/")
-            and PurePosixPath(path).name != "conftest.py"
+            kinds.get(path) is True
+            or kinds.get(path) is None
+            and path.endswith(".py")
+            and (
+                PurePosixPath(path).name.startswith("test_")
+                or path.startswith("tests/")
+                and PurePosixPath(path).name != "conftest.py"
+            )
         )
     }
     helpers = {path for path in changed if kinds.get(path) is False}
@@ -684,6 +689,9 @@ def _judged(
         if not affected or _executed(repo, run, affected, read, deadline, missing, executed):
             return set(), ""
         missing = {path for path in missing if kinds.get(path) is not False or not sources.imported(path, executed)}
+        missing.update(
+            path for path, consumers in affected.items() if path.startswith(done_gate.RULES) and consumers & missing
+        )
     except UNREADABLE as error:
         return None, f"its test report was not read, {_why(error)}{unread}"
     return missing, f"it did not execute {', '.join(sorted(missing))}{unread}"

@@ -114,11 +114,12 @@ def test_rule_renamed_from_runtime_keeps_the_session_requirement(folder: str) ->
     )
 
 
+@pytest.mark.parametrize("basename", ["own-rule", "test_rule"])
 @pytest.mark.parametrize("ending", [".yml", ".py", ".json"])
 @pytest.mark.parametrize("folder", done_gate.RULES)
 @pytest.mark.feature("tests-only-scan-rules")
 def test_each_scan_file_requires_executed_consumer(proof: dict[str, Any], folder: str, ending: str) -> None:
-    path = folder + "own-rule" + ending
+    path = folder + basename + ending
     proof["files"].append({"filename": path})
     proof["manifest"] = (
         "record",
