@@ -51,6 +51,7 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
         "queue-evidence-verify",
         "coverage-loss-plan",
         "coverage-loss-head",
+        "coverage-loss-docker",
         "coverage-loss-report",
     }
     verifier = workflow["jobs"]["queue-evidence-verify"]
