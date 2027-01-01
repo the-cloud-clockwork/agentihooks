@@ -344,6 +344,46 @@ def test_the_command_prints_the_brief_of_the_session_that_asks(
 
 
 @pytest.mark.feature("compaction-handoff")
+def test_the_command_lists_each_open_session_with_the_window_it_really_runs_with(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    older, current, silent = SESSION, SESSION[:-1] + "2", "codex-13-77"
+    for session, window in ((older, "933000"), (current, "633000")):
+        monkeypatch.setenv(context_usage.WINDOW_VARIABLE, window)
+        context_usage.record_context_usage(session, {"context_window_size": 1_000_000, "used_percentage": 44.0})
+    live = {
+        older: {"pid": 11, "name": "antoncore-servers", "cwd": "/w/antoncore"},
+        current: {"pid": 12, "cwd": "/w"},
+        silent: {"pid": 13, "harness": "codex"},
+    }
+    monkeypatch.setattr("hooks.context.broadcast.running_agents", lambda: live)
+    assert cli_delegates.delegated_cli(["compaction", "sessions"]) is compaction_cli.main
+    assert compaction_cli.main(["sessions", "--json"]) == 0
+    rows = {row["session"]: row for row in json.loads(capsys.readouterr().out)}
+    assert list(rows) == [older, current, silent]
+    assert rows[older] == {
+        "session": older,
+        "name": "antoncore-servers",
+        "pid": 11,
+        "cwd": "/w/antoncore",
+        "tokens": 440_000,
+        "window": 933_000,
+        "compacts_at": 900_000,
+        "installed": 600_000,
+        "state": compaction_cli.OLDER,
+    }
+    assert (rows[current]["compacts_at"], rows[current]["state"]) == (600_000, compaction_cli.AS_INSTALLED)
+    assert (rows[silent]["tokens"], rows[silent]["window"], rows[silent]["compacts_at"]) == (None, None, None)
+    assert rows[silent]["state"] == compaction_cli.UNKNOWN
+    assert len({compaction_cli.OLDER, compaction_cli.AS_INSTALLED, compaction_cli.UNKNOWN}) == 3
+    assert compaction_cli.main(["sessions"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 3
+    assert all(word in lines[0] for word in (older[:8], "antoncore-servers", "440", "900", "600", compaction_cli.OLDER))
+    assert compaction_cli.AS_INSTALLED in lines[1] and compaction_cli.UNKNOWN in lines[2]
+
+
+@pytest.mark.feature("compaction-handoff")
 def test_the_gate_switch_is_shipped_and_the_docs_name_the_command() -> None:
     shipped = json.loads((ROOT / "profiles/_base/env.defaults.json").read_text())
     assert shipped[VARIABLE] == "true"

@@ -97,3 +97,37 @@ def test_a_window_without_counted_tokens_keeps_the_percent_of_its_size(monkeypat
     context_usage.record_context_usage("session-1", {**_FIRST_PONG, "current_usage": usage})
 
     assert context_usage.used_tokens("session-1") == 80000
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_snapshot_keeps_the_window_the_harness_of_the_session_runs_with(monkeypatch, tmp_path):
+    import hooks.context.context_usage as context_usage
+
+    monkeypatch.setattr(context_usage, "AGENTIHOOKS_HOME", tmp_path)
+    monkeypatch.setenv(context_usage.WINDOW_VARIABLE, "933000")
+    context_usage.record_context_usage("session-1", _CONTEXT_WINDOW)
+
+    assert context_usage.WINDOW_VARIABLE == "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+    assert json.loads((tmp_path / "context_usage" / "session-1.json").read_text())["harness_window"] == 933_000
+    assert context_usage.harness_window("session-1") == 933_000
+    assert context_usage.used_tokens("session-1") == 50000
+    assert context_usage.harness_window("session-2") is None
+
+
+@pytest.mark.feature("compaction-handoff")
+@pytest.mark.parametrize("value", [None, "", "many", "0", "-633000", "633000.5"])
+def test_a_harness_that_names_no_usable_window_leaves_none_in_the_snapshot(monkeypatch, tmp_path, value):
+    import hooks.context.context_usage as context_usage
+
+    monkeypatch.setattr(context_usage, "AGENTIHOOKS_HOME", tmp_path)
+    monkeypatch.setenv(context_usage.WINDOW_VARIABLE, "933000")
+    context_usage.record_context_usage("session-1", _CONTEXT_WINDOW)
+    if value is None:
+        monkeypatch.delenv(context_usage.WINDOW_VARIABLE)
+    else:
+        monkeypatch.setenv(context_usage.WINDOW_VARIABLE, value)
+    context_usage.record_context_usage("session-1", _CONTEXT_WINDOW)
+
+    assert "harness_window" not in json.loads((tmp_path / "context_usage" / "session-1.json").read_text())
+    assert context_usage.harness_window("session-1") is None
+    assert context_usage.used_tokens("session-1") == 50000
