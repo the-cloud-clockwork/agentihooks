@@ -4,12 +4,20 @@ GitHub, the store and the ledger answered from memory."""
 from typing import Any
 from unittest.mock import patch
 
-from scripts.feature_checks.merge_pass_budget import Memory
-
 BUDGET, COST = 60.0, 8.0
 
 
-class Store(Memory):
+class Store:
+    def __init__(self) -> None:
+        self.redis = self
+        self.values: dict[str, str] = {}
+
+    def key(self, slug: str, suffix: str) -> str:
+        return f"{slug}:{suffix}"
+
+    def delete(self, key: str) -> None:
+        self.values.pop(key, None)
+
     def get(self, key: str) -> str | None:
         return self.values.get(key)
 
