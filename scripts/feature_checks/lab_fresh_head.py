@@ -7,6 +7,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 from scripts.feature_checks import loaded_modules
 
@@ -36,7 +37,7 @@ class _Worktrees:
 
 
 def _asked(arrives: int, fresh: bool) -> tuple[bool, int, int]:
-    with loaded_modules.lent(loaded_modules.absent()):
+    with loaded_modules.lent({name: MagicMock() for name in loaded_modules.absent()}):
         executors: Any = importlib.import_module("scripts.ci_lab.executors")
         unserved: Any = importlib.import_module("scripts.ci_lab.worktrees").Unserved
         found: Any = _Worktrees(arrives)
