@@ -15,6 +15,7 @@ from scripts.ci_lab.units import Priority
 OUTPUT = "github-gate-results"
 RECOVERY = frozenset({"unit-lost", "unit-rerun"})
 MUTATION_JOBS = frozenset({"mutation", "mutation-plan", "mutation-stats"})
+NOT_DUE = ("kind-due", "helm-kind")
 RUNS = "actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"
 
 
@@ -30,10 +31,13 @@ def expected(workflows: Mapping[str, Any], authoritative: Collection[str]) -> tu
 
 
 def conclusion(results: Mapping[str, str]) -> str | None:
-    values = [value for name, value in results.items() if not name.startswith("_")]
-    if not values or "pending" in values:
+    read = {name: value for name, value in results.items() if not name.startswith("_")}
+    if not read or "pending" in read.values():
         return None
-    return "success" if all(value == "success" for value in values) else "failure"
+    due, proof = NOT_DUE
+    if read.get(due) == "success" and read.get(proof) == "skipped":
+        read[proof] = "success"
+    return "success" if all(value == "success" for value in read.values()) else "failure"
 
 
 def concluded(
