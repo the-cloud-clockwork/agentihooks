@@ -91,6 +91,9 @@ def test_the_named_head_check_fails_once_its_mutation_units_go_or_outlive_four_h
         assert not check()
     with patch.object(merged_retirement, "LANE_HELD_MS", 2 * merged_retirement.LANE_HELD_MS):
         assert not check()
+    for lost in (True, False):
+        with patch.object(named_heads, "_overtaken", return_value=lost):
+            assert not check()
 
 
 @pytest.mark.feature("lab-retired-grade-ends-its-checks")

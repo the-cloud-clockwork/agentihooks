@@ -315,6 +315,7 @@ def test_a_gate_run_that_names_a_head_still_graded_without_its_mutation_units_ge
     run.tick(1200)
     run.tick(1201)
     assert _on_dev(run) == [HEAD_A, HEAD_A]
+    assert ("completed", "cancelled") in run.lab.poster.moves(HEAD_A, "required")
     run.finish(leased, "passed", {})
     _emptied(run, 1300)
     assert _kinds(run, HEAD_A)[-1] == {"static": "passed", "stats": "passed", "mutant": "passed"}
@@ -329,11 +330,11 @@ def test_a_head_no_gate_run_names_gets_no_second_grade_for_its_dropped_mutation_
     lab: Callable[..., Run],
 ) -> None:
     run = _overtaken(lab)
-    _emptied(run, 1200)
-    _emptied(run, 1300)
     _pushed(run, HEAD_A)
-    _emptied(run, 1400)
-    assert _on_dev(run) == [HEAD_A, HEAD_B]
+    run.tick(1200)
+    _emptied(run, 1300)
+    assert _on_dev(run) == [HEAD_A]
+    assert _kinds(run, HEAD_A) == [{"static": "passed", "stats": "dropped", "mutant": "dropped"}]
 
 
 @pytest.mark.feature("lab-dev-push-window-keeps-its-start")
