@@ -234,14 +234,16 @@ def location(repo: str) -> dict[str, Any]:
 def _signed(command: list[str], options: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
     """Sign a gh call with the App token this process holds, so a process with the App key starts no token wrapper.
 
-    A process without the App key, or a call github_app_cli.signed leaves to the wrapper, keeps its command and options.
+    A call left to the wrapper keeps its command, with detached telemetry disabled in every environment.
     """
+    base = options.get("env")
+    base = {**(os.environ if base is None else base), "GH_TELEMETRY": "disabled"}
+    options = {**options, "env": base}
     if os.environ.get("HIVE_GITHUB_AUTH_MODE") != "app" or "GITHUB_APP_PRIVATE_KEY" not in os.environ:
         return command, options
     from scripts import github_app_cli
 
-    base = options.get("env")
-    found = github_app_cli.signed(command, os.environ if base is None else base)
+    found = github_app_cli.signed(command, base)
     if found is None:
         return command, options
     return found[0], {**options, "env": found[1]}

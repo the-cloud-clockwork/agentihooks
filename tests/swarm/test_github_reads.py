@@ -648,6 +648,7 @@ def test_a_process_holding_the_app_key_runs_gh_on_its_own_cached_app_token(app_k
     first, second = (options for _, options in calls)
     assert first["env"]["GH_TOKEN"] == second["env"]["GH_TOKEN"] == "minted"
     assert first["env"]["GH_REPO"] == "o/r"
+    assert first["env"]["GH_TELEMETRY"] == second["env"]["GH_TELEMETRY"] == "disabled"
     assert "GH_REPO" not in second["env"]
     assert first["text"] is True
     assert post.call_count == 1
@@ -671,6 +672,7 @@ def test_a_host_without_the_system_client_leaves_gh_to_its_wrapper(
     monkeypatch.setattr(github_app_cli, "CLIENT", str(client))
     calls: list[tuple[list[str], dict[str, Any]]] = []
     github_reads.rest("tick", ["api", "repos/o/r/pulls/1"], _recorder(calls), text=True)
+    assert calls[0][1].pop("env")["GH_TELEMETRY"] == "disabled"
     assert calls == [(["gh", "api", "repos/o/r/pulls/1"], {"text": True})]
     post.assert_not_called()
 
@@ -694,6 +696,7 @@ def test_a_process_that_cannot_mint_the_app_token_leaves_gh_to_its_wrapper(
     calls: list[tuple[list[str], dict[str, Any]]] = []
     github_reads.rest("tick", ["api", "repos/o/r/pulls/1"], _recorder(calls), text=True)
     github_reads.rest("tick", ["api", "rate_limit"], _recorder(calls))
+    assert all(options.pop("env")["GH_TELEMETRY"] == "disabled" for _, options in calls)
     assert calls == [(["gh", "api", "repos/o/r/pulls/1"], {"text": True}), (["gh", "api", "rate_limit"], {})]
 
 
@@ -710,15 +713,18 @@ def test_a_call_the_process_cannot_sign_runs_through_the_wrapper_unchanged(
     github_reads.rest("tick", ["api", "repos/o/r/pulls/1"], _recorder(calls), text=True)
     github_reads.rest("tick", ["api", "rate_limit"], _recorder(calls))
     github_reads.rest("tick", ["api", "rate_limit"], _recorder(calls), env={})
+    assert all(options["env"]["GH_TELEMETRY"] == "disabled" for _, options in calls)
+    for _, options in calls:
+        options.pop("env")
     assert calls == [
         (["gh", "api", "repos/o/r/pulls/1"], {"text": True}),
         (["gh", "api", "rate_limit"], {}),
-        (["gh", "api", "rate_limit"], {"env": {}}),
+        (["gh", "api", "rate_limit"], {}),
     ]
     assert [call.args for call in signed.call_args_list] == [
-        (["gh", "api", "repos/o/r/pulls/1"], os.environ),
-        (["gh", "api", "rate_limit"], os.environ),
-        (["gh", "api", "rate_limit"], {}),
+        (["gh", "api", "repos/o/r/pulls/1"], {**os.environ, "GH_TELEMETRY": "disabled"}),
+        (["gh", "api", "rate_limit"], {**os.environ, "GH_TELEMETRY": "disabled"}),
+        (["gh", "api", "rate_limit"], {"GH_TELEMETRY": "disabled"}),
     ]
 
 
