@@ -3,17 +3,24 @@ name: Swarm dev images
 on:
   push:
     branches: [dev]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit on dev, green and newer than the last hive chart's own, whose hive chart is published at once
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: swarm-dev-images-${{ github.ref }}
-  queue: single
+  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && format('swarm-dev-images-{0}', github.ref) || format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') }}
+  queue: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'single' || 'max' }}
   cancel-in-progress: false
 
 jobs:
   batch:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/dev'
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 330
     permissions:
@@ -41,27 +48,36 @@ jobs:
         with:
           version: v3.18.6
       - name: Publish the newest green image pair as one dev chart
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           python -m scripts.swarm_dev_images publish
       - name: Publish the newest green hive image as one hive dev chart
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name == 'push' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           python -m scripts.swarm_dev_images publish-hive
       - name: Move the lab tags to the newest green pair of scheduler and worker images
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name == 'push' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           python -m scripts.swarm_dev_images move-lab
+      - name: Publish the hive chart asked for by hand
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          python -m scripts.swarm_dev_images publish-hive --commit "$COMMIT"
       - name: Publish what the last push still waits for, until a newer push takes over
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name == 'push' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
