@@ -13,8 +13,7 @@
     "tests/swarm_ledger/test_stacked_branch_readiness.py::test_a_territory_that_names_no_other_repository_keeps_the_swarms",
     "tests/swarm_ledger/test_stacked_branch_readiness.py::test_the_registered_repositories_are_read_once_in_a_window",
     "tests/swarm_ledger/test_stacked_branch_readiness.py::test_an_unreadable_registry_keeps_the_swarms_repository",
-    "tests/hub/test_admission.py::test_a_task_of_another_repository_is_not_admitted_on_a_dependency_open_in_the_swarms",
-    "tests/swarm/test_startup_prompts.py::test_a_stacked_claim_in_a_second_repository_names_the_checkout_to_cut_from",
-    "tests/tick/steps/test_territory.py::test_a_stacked_dependency_names_its_repo_only_when_it_lives_elsewhere"
+    "tests/hub/test_admission_other_repository.py::test_a_task_of_another_repository_is_not_admitted_on_a_dependency_open_in_the_swarms",
+    "tests/swarm/test_startup_prompts.py::test_a_stacked_claim_in_a_second_repository_names_the_checkout_to_cut_from"
   ]
 }

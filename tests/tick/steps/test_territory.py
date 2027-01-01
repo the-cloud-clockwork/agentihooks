@@ -76,7 +76,6 @@ def test_a_parked_task_waits_until_every_parked_dependency_is_done() -> None:
 
 
 @pytest.mark.feature("swarm-tick-territory")
-@pytest.mark.feature("swarm-stacked-start-same-repository")
 def test_a_stacked_dependency_names_its_repo_only_when_it_lives_elsewhere() -> None:
     url, other = "https://example.test/fleet/other.git", "example.test/fleet/other"
     row = {"branch": "b1", "branch_repo": url}
