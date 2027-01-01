@@ -89,6 +89,63 @@ def test_every_failing_check_is_named_past_one_that_raises() -> None:
     assert fresh_proof.CHECKS
 
 
+def with_delivery_sections(
+    home: Path, bundle: Path, told: dict[str, Any] | None = None, declared: tuple[str, ...] = ("0", "4.2")
+) -> Path:
+    from tests.feature_checks.test_landed_change_checks import with_development_sections
+
+    return with_development_sections(
+        home, bundle, told, declared, manifesto="DELIVERY-REQUIREMENTS-MANIFESTO", document="delivery"
+    )
+
+
+@pytest.mark.feature("bundle-delivery-named")
+@pytest.mark.parametrize(
+    ("told", "declared", "holds"),
+    [
+        (None, ("0", "4.2"), True),
+        ({"digest": "", "triggers": ["edit+write"]}, ("0", "4.2"), True),
+        ({"digest": "", "triggers": []}, ("0", "4.2"), False),
+        ({"digest": "d" * 401, "triggers": []}, ("0", "4.2"), False),
+        (None, ("0",), False),
+        (None, (), False),
+    ],
+    ids=["digests", "trigger", "neither", "too-long", "one-undeclared", "none-declared"],
+)
+def test_delivery_sections_are_declared_even_when_loaded_on_demand(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    told: dict[str, Any] | None,
+    declared: tuple[str, ...],
+    holds: bool,
+) -> None:
+    from tests.feature_checks.test_landed_fix_checks import loaded
+    from tests.test_bundle_digests import digested_home
+
+    check = fresh_proof.CHECKS["bundle-delivery-named"]
+    bundle = tmp_path / "bundle"
+    loaded(monkeypatch, bundle)
+    home = with_delivery_sections(digested_home(tmp_path / "homes", bundle), bundle, told, declared)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    record = json.loads((home / "doctrine/index.json").read_text())
+    assert all(row["place"] == "demand" for row in record["docs"])
+    assert check() is holds
+
+
+@pytest.mark.feature("bundle-delivery-named")
+def test_delivery_check_refuses_a_home_without_its_manifesto(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.feature_checks.test_landed_change_checks import with_development_sections
+    from tests.feature_checks.test_landed_fix_checks import loaded
+    from tests.test_bundle_digests import digested_home
+
+    bundle = tmp_path / "bundle"
+    loaded(monkeypatch, bundle)
+    home = with_development_sections(digested_home(tmp_path / "homes", bundle), bundle)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    assert fresh_proof.CHECKS["bundle-development-named"]()
+    assert not fresh_proof.CHECKS["bundle-delivery-named"]()
+
+
 @pytest.fixture
 def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import enforcement, profile_chain
@@ -157,7 +214,8 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home = with_browser_rule(
         with_operator_rules(digested_home(tmp_path / "homes", tmp_path / "bundle"), protections=EXPERTS)
     )
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(with_development_sections(home, tmp_path / "bundle")))
+    home = with_delivery_sections(with_development_sections(home, tmp_path / "bundle"), tmp_path / "bundle")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     swarm = starvation_store([23] * 5)
     rounds = swarm.redis
     dispatched(swarm, "probe", Holder("vm", "master@probe"))

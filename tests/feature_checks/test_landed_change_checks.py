@@ -37,11 +37,16 @@ READ = "info = bus.consumer_info("
 
 
 def with_development_sections(
-    home: Path, bundle: Path, told: dict[str, Any] | None = None, declared: tuple[str, ...] = NUMBERS
+    home: Path,
+    bundle: Path,
+    told: dict[str, Any] | None = None,
+    declared: tuple[str, ...] = NUMBERS,
+    manifesto: str = development_sections_named.MANIFESTO,
+    document: str = "dev",
 ) -> Path:
     """Have a home load two numbered sections of the Development manifesto, the last told so, and its bundle name
     these."""
-    key = development_sections_named.MANIFESTO
+    key = manifesto
     index = home / "doctrine" / "index.json"
     record = json.loads(index.read_text())
     for number in ("preamble", *NUMBERS):
@@ -53,8 +58,8 @@ def with_development_sections(
     empty: dict[str, Any] = {"enforcements": [], "assets": {}}
     record["sidecar"]["sections"] |= {f"{key}#{number}": {**empty, **row} for number, row in rows}
     index.write_text(json.dumps(record))
-    entry = {"document": "dev", "title": "What it is", "level": "request", "digest": "What it holds."}
-    sections = {f"dev.{number}": entry for number in declared}
+    entry = {"document": document, "title": "What it is", "level": "request", "digest": "What it holds."}
+    sections = {f"{document}.{number}": entry for number in declared}
     bundle.mkdir(parents=True, exist_ok=True)
     file = bundle / "doctrine.yaml"
     held: dict[str, Any] = yaml.safe_load(file.read_text()) if file.is_file() else {"version": 1}
