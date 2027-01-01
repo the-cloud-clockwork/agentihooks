@@ -30,6 +30,7 @@ def check() -> bool:
         patch.dict(
             os.environ,
             {"AGENTIHOOKS_TARGET": "codex", "AGENTIHOOKS_AGENT_NAME": writer, "CODEX_THREAD_ID": "writer-thread"},
+            clear=True,
         ),
         patch.object(Path, "home", return_value=Path(root)),
         patch.object(progress_email.swarm_store, "connect", return_value=memory),
