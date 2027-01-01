@@ -44,15 +44,44 @@ def _machine(home: Path, authority: bool, channel: Connection) -> None:
     channel.close()
 
 
+class _Store:
+    def __init__(self, authorities: int) -> None:
+        self.bao = FakeBao(PAIR)
+        self.authorities = authorities
+        self.attempts: list[str] = []
+        self.results: list[tuple[int, str]] = []
+        self.waiting: list[tuple[Connection, bytes]] = []
+        self.reads = 0
+
+    def reply(self, channel: Connection) -> bool:
+        message = channel.recv()
+        if message[0] == "store":
+            request, timeout = message[1:]
+            response = self.bao(request, timeout).read()
+            if request.get_method() == "GET" and self.reads < self.authorities:
+                self.reads += 1
+                self.waiting.append((channel, response))
+                if self.reads == self.authorities:
+                    for pending, snapshot in self.waiting:
+                        pending.send(snapshot)
+            else:
+                channel.send(response)
+        elif message[0] == "grant":
+            self.attempts.append(message[1])
+            assert message[1] == PAIR["AH_CX_REFRESH_example"]
+            channel.send(len(self.attempts) == 1)
+        else:
+            assert message[0] == "done"
+            self.results.append((message[1], message[2]))
+            return False
+        return True
+
+
 def _two_machines(tmp_path: Path, second_authority: bool) -> tuple[list[str], list[tuple[int, str]], FakeBao]:
     ctx = multiprocessing.get_context("fork")
-    bao = FakeBao(PAIR)
-    attempts: list[str] = []
-    results: list[tuple[int, str]] = []
-    waiting: list[tuple[Connection, bytes]] = []
+    store = _Store(1 + second_authority)
     processes = []
     channels = []
-    reads = 0
     for index, authority in enumerate((True, second_authority)):
         parent, child = ctx.Pipe()
         process = ctx.Process(target=_machine, args=(tmp_path / str(index), authority, child))
@@ -65,25 +94,7 @@ def _two_machines(tmp_path: Path, second_authority: bool) -> tuple[list[str], li
             ready = wait(channels, timeout=20)
             assert ready, "synthetic renewal machines stopped answering"
             for channel in ready:
-                message = channel.recv()
-                if message[0] == "store":
-                    request, timeout = message[1:]
-                    response = bao(request, timeout).read()
-                    if request.get_method() == "GET" and reads < 1 + second_authority:
-                        reads += 1
-                        waiting.append((channel, response))
-                        if reads == 1 + second_authority:
-                            for pending, snapshot in waiting:
-                                pending.send(snapshot)
-                    else:
-                        channel.send(response)
-                elif message[0] == "grant":
-                    attempts.append(message[1])
-                    assert message[1] == PAIR["AH_CX_REFRESH_example"]
-                    channel.send(len(attempts) == 1)
-                else:
-                    assert message[0] == "done"
-                    results.append((message[1], message[2]))
+                if not store.reply(channel):
                     channels.remove(channel)
                     channel.close()
     finally:
@@ -98,7 +109,7 @@ def _two_machines(tmp_path: Path, second_authority: bool) -> tuple[list[str], li
     assert (tmp_path / "0" / ".agentihooks" / codex_refresh.LOCK_FILE).is_file()
     if second_authority:
         assert (tmp_path / "1" / ".agentihooks" / codex_refresh.LOCK_FILE).is_file()
-    return attempts, results, bao
+    return store.attempts, store.results, store.bao
 
 
 def test_two_authority_machines_never_submit_the_same_renewal_key_twice(tmp_path: Path) -> None:
