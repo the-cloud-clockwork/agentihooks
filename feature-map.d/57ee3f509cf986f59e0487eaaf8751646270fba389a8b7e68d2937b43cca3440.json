@@ -4,7 +4,7 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-sub-agent-never-hands-over-seat",
   "behaviour": "Only the main conversation hands over the seat. A child at the hard context limit remains blocked and returns confirmed findings and open points to its parent with no seat handover instructions. Child handoff, confirmation, leaving and learned commands are refused at every session size. Codex rollout metadata supplies missing child identity. The quota seat order stays with the main conversation and its delivery state is not consumed by a child.",
   "seam": "swarm_gates.pretool, context_recycle.gate, Codex normalize_payload and quota_policy pretool/posttool_context",
-  "live_check": "sub-agent-seat",
+  "live_check": ["python", "-m", "scripts.feature_checks.sub_agent_seat"],
   "tests": [
     "tests/context/test_sub_agent_seat.py::test_limit_text_belongs_to_the_caller",
     "tests/context/test_sub_agent_seat.py::test_only_the_main_conversation_may_run_seat_commands",

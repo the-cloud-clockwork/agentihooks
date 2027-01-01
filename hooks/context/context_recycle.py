@@ -9,10 +9,12 @@ from typing import Any
 
 from hooks.config import AGENTIHOOKS_HOME, COMPACT_LIMIT, HANDOFF_MARGIN
 from hooks.context import keep_going, master_coding
+from hooks.context._strip import shell_texts
 from hooks.context.context_usage import left_pct, used_tokens
 from scripts import shell_text
 from scripts.aicode_tokens import atomic_write
 from scripts.codex_context import codex_context
+from scripts.gates.identity import program_index, simple_commands
 from scripts.handoff import check as handoff_check
 from scripts.quick import grace as quick_grace
 from scripts.quick import handoff as quick_handoff
@@ -382,14 +384,55 @@ def _swarm_step(args: list[str], slug: str, expert: bool) -> bool:
     return args[:2] == [slug, "handoff"] and (len(args) == 3 or (len(args) == 5 and args[3] == "--recap"))
 
 
+def _seat_command(command: str) -> bool:
+    for text in (command, *shell_texts(command)):
+        for words in simple_commands(text):
+            index = program_index(words)
+            if index is None or os.path.basename(words[index]) != "agentihooks":
+                continue
+            args = words[index + 1 :]
+            if len(args) >= 3 and args[0] == "swarm" and args[2] in {"handoff", "confirm-handoff", "leave", "learned"}:
+                return True
+            if len(args) >= 2 and args[0] == "quick" and args[1] in {"handoff", "confirm-handoff", "leave", "learned"}:
+                return True
+            if (
+                args
+                and args[0] in {"api", "ledger"}
+                and _ledger_step(args[1:]) in {"leave", "learned", "handoff", "confirm-handoff"}
+            ):
+                return True
+    return False
+
+
+def _child_limit(tool_name: str, tool_input: dict[str, Any]) -> str | None:
+    if tool_name in _READ_TOOLS:
+        return None
+    tokens = _single_command(str(tool_input.get("command") or "")) if tool_name == "Bash" else None
+    if tokens and _shell_read(tokens):
+        return None
+    return (
+        "BLOCKED: This session is at its limit. Stop now and give your parent what you have, "
+        "keeping confirmed and open points separate."
+    )
+
+
 def gate(
-    tool_name: str, tool_input: dict[str, Any], session_id: str, environ: Mapping[str, str] | None = None
+    tool_name: str,
+    tool_input: dict[str, Any],
+    session_id: str,
+    environ: Mapping[str, str] | None = None,
+    *,
+    agent_id: str = "",
 ) -> str | None:
     env = os.environ if environ is None else environ
+    if agent_id and tool_name == "Bash" and _seat_command(str(tool_input.get("command") or "")):
+        return "BLOCKED: Only the main conversation hands over the seat."
     overrun = _overrun(session_id, environ)
     if overrun is None:
-        return _quick_gate(tool_name, tool_input, session_id, env)
+        return _quick_gate(tool_name, tool_input, session_id, env, agent_id=agent_id)
     slug, used = overrun
+    if agent_id:
+        return _child_limit(tool_name, tool_input)
     if tool_name in _READ_TOOLS or _answers_him(slug, session_id, env):
         return None
     if tool_name in _WRITE_TOOLS and _handoff_write(tool_input):
@@ -410,13 +453,22 @@ def _answers_him(slug: str, session_id: str, environ: Mapping[str, str]) -> bool
     return naming.lane_of(name) == MASTER and operator_grace.answering(slug, name, time.time_ns() // 1_000_000)
 
 
-def _quick_gate(tool_name: str, tool_input: dict[str, Any], session_id: str, environ: Mapping[str, str]) -> str | None:
+def _quick_gate(
+    tool_name: str,
+    tool_input: dict[str, Any],
+    session_id: str,
+    environ: Mapping[str, str],
+    *,
+    agent_id: str = "",
+) -> str | None:
     found = _quick(environ) if session_id else None
     used = _used(session_id) if found else None
     if found is None or used is None or used < _gate_limit() * 1000 or tool_name in _READ_TOOLS:
         return None
     if keep_going.held(session_id):
         return None
+    if agent_id:
+        return _child_limit(tool_name, tool_input)
     if found.seat.state == PENDING and quick_grace.holds(found):
         return None
     if tool_name in _WRITE_TOOLS and _handoff_write(tool_input):

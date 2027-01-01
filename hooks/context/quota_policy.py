@@ -493,13 +493,11 @@ def _reminder(d: Decision) -> str:
 
 
 def _directive(d: Decision, session_id: str, cwd: str, agent_id: str = "") -> str:
-    """The directive for one decision, whole until claim_told says so, kept on record until its quota is refreshed.
-
-    A sub agent never saw what its parent was told, so it always gets the whole text and leaves the record alone.
-    """
+    if agent_id:
+        return ""
     quota_refresh.told(session_id, {"seven_day": (d.week_used, d.week_limit)}, time.time())
     order = render(d, session_id, cwd)
-    if not session_id or agent_id:
+    if not session_id:
         return order
     key = _order_key(d)
     kept = state_file.read(ORDER, session_id, ORDER_KEPT_S)

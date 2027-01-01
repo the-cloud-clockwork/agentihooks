@@ -8,7 +8,7 @@ from hooks.context import context_recycle as recycle
 from hooks.context import swarm_gates
 from hooks.targets import normalizer
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("sub-agent-seat-main-only")]
+pytestmark = pytest.mark.unit
 
 LIMIT_TEXT = (
     "BLOCKED: This session is at its limit. Stop now and give your parent what you have, "
@@ -41,6 +41,7 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("caller", ["", "helper"], ids=["main", "child"])
+@pytest.mark.feature("sub-agent-seat-main-only")
 def test_limit_text_belongs_to_the_caller(caller: str) -> None:
     blocked = swarm_gates.pretool("Bash", {"command": "git commit -m work"}, "probe-session", caller)
     if caller:
@@ -52,6 +53,7 @@ def test_limit_text_belongs_to_the_caller(caller: str) -> None:
 
 @pytest.mark.parametrize("tokens", [100, 700_000], ids=["below", "above"])
 @pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.feature("sub-agent-seat-main-only")
 def test_only_the_main_conversation_may_run_seat_commands(
     monkeypatch: pytest.MonkeyPatch, tokens: int, command: str
 ) -> None:
@@ -73,23 +75,27 @@ def test_only_the_main_conversation_may_run_seat_commands(
         "bash -lc 'agentihooks quick handoff'",
     ],
 )
+@pytest.mark.feature("sub-agent-seat-main-only")
 def test_a_shell_wrapper_does_not_give_a_child_the_seat(monkeypatch: pytest.MonkeyPatch, command: str) -> None:
     monkeypatch.setattr(recycle, "used_tokens", lambda session: 100)
     assert swarm_gates.pretool("Bash", {"command": command}, "probe-session", "helper") == SEAT_TEXT
 
 
 @pytest.mark.parametrize("tool", ["Write", "Edit", "Bash"])
+@pytest.mark.feature("sub-agent-seat-main-only")
 def test_a_child_cannot_prepare_a_seat_document_at_the_limit(tool: str, tmp_path: Path) -> None:
     fields = {"file_path": str(tmp_path / "scratchpad" / "handoff.md"), "command": "echo work"}
     assert recycle.gate(tool, fields, "probe-session", agent_id="helper") == LIMIT_TEXT
 
 
+@pytest.mark.feature("sub-agent-seat-main-only")
 def test_a_child_keeps_the_existing_read_exception() -> None:
     assert swarm_gates.pretool("Read", {"file_path": "/repo/code.py"}, "probe-session", "helper") is None
     assert swarm_gates.pretool("Bash", {"command": "git status"}, "probe-session", "helper") is None
 
 
 @pytest.mark.parametrize("expert", [False, True])
+@pytest.mark.feature("sub-agent-seat-main-only")
 def test_a_quick_child_at_the_limit_returns_only_to_its_parent(monkeypatch: pytest.MonkeyPatch, expert: bool) -> None:
     monkeypatch.setattr(recycle, "_swarm_of", lambda env, session: "")
     monkeypatch.setattr(recycle, "_quick", lambda env: object())
@@ -97,6 +103,7 @@ def test_a_quick_child_at_the_limit_returns_only_to_its_parent(monkeypatch: pyte
     assert swarm_gates.pretool("Bash", {"command": "git commit -m work"}, "probe-session", "helper") == LIMIT_TEXT
 
 
+@pytest.mark.feature("sub-agent-seat-main-only")
 def test_a_main_handoff_still_reaches_document_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(recycle, "_handoff_refusal", lambda *args: None)
     assert swarm_gates.pretool("Bash", {"command": COMMANDS[0]}, "probe-session") is None
@@ -105,6 +112,7 @@ def test_a_main_handoff_still_reaches_document_validation(monkeypatch: pytest.Mo
 @pytest.mark.parametrize(
     "parent", [{"parent_thread_id": "parent"}, {"source": {"subagent": {"thread_spawn": {"depth": 1}}}}]
 )
+@pytest.mark.feature("sub-agent-seat-main-only")
 def test_codex_without_agent_id_identifies_its_child_from_metadata(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, parent: dict[str, Any]
 ) -> None:
@@ -119,6 +127,7 @@ def test_codex_without_agent_id_identifies_its_child_from_metadata(
 
 
 @pytest.mark.parametrize("metadata", [{"source": "cli"}, {}, {"source": None}])
+@pytest.mark.feature("sub-agent-seat-main-only")
 def test_codex_main_metadata_does_not_make_a_child(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, metadata: dict[str, Any]
 ) -> None:
@@ -130,6 +139,7 @@ def test_codex_main_metadata_does_not_make_a_child(
 
 
 @pytest.mark.parametrize("body", ["", "not json", '{"type":"session_meta","payload":null}', "[]"])
+@pytest.mark.feature("sub-agent-seat-main-only")
 def test_unreadable_codex_metadata_preserves_the_hook(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, body: str
 ) -> None:
@@ -141,6 +151,7 @@ def test_unreadable_codex_metadata_preserves_the_hook(
     assert normalizer.normalize_payload({"session_id": "child", "agent_id": "given"})["agent_id"] == "given"
 
 
+@pytest.mark.feature("sub-agent-seat-main-only")
 def test_the_fresh_check_is_registered_and_passes() -> None:
     from scripts.feature_checks import sub_agent_seat
     from scripts.swarm import fresh_proof
@@ -150,6 +161,7 @@ def test_the_fresh_check_is_registered_and_passes() -> None:
 
 
 @pytest.mark.parametrize("broken", ["all-pass", "all-refused", "identity-lost"])
+@pytest.mark.feature("sub-agent-seat-main-only")
 def test_the_fresh_check_detects_a_broken_caller_contract(monkeypatch: pytest.MonkeyPatch, broken: str) -> None:
     from scripts.feature_checks import sub_agent_seat
 
