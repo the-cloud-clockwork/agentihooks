@@ -55,8 +55,11 @@ def _authority() -> ssl.SSLContext | None:
 
 
 def _page(address: str) -> list[tuple[str, int]]:
-    page = urlsplit(address)
-    return [(page.hostname, page.port or 443)] if page.scheme == "https" and page.hostname else []
+    with contextlib.suppress(ValueError):
+        page = urlsplit(address)
+        if page.scheme == "https" and page.hostname:
+            return [(page.hostname, page.port or 443)]
+    return []
 
 
 def _addresses() -> list[tuple[str, int]]:

@@ -144,7 +144,8 @@ def public_page(address: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     with browser_trust.page(public, tmp_path) as found:
         for name, value in browser_trust.outside(tmp_path, public, found).items():
             monkeypatch.setenv(name, value)
-        monkeypatch.setattr(ledger_trust, "PORT", browser_trust.port_of(address), raising=False)
+        monkeypatch.setenv("AGENTIHOOKS_HIVE_LAN_LEDGER_URL", "https://localhost:broken")
+        monkeypatch.setattr(ledger_trust, "PORT", browser_trust.port_of(address))
         yield public
 
 

@@ -105,8 +105,8 @@ certificate and no authority.
   `HOME`, so `~/.pki` and `~/.local/share/pki` are neither read nor written.
   A certificate you added there is not trusted by this browser.
 - **When nothing changes:** with no kept authority, no address that serves a
-  certificate it vouches for within two seconds of connecting, or a system other
-  than Linux, Chromium starts without the extra trust. A failure is named on the
+  certificate it vouches for (each address has two seconds to answer a connect),
+  or a system other than Linux, Chromium starts without the extra trust. A failure is named on the
   server's stderr.
 
 A renewed ledger certificate is trusted from the next start of the browser.
