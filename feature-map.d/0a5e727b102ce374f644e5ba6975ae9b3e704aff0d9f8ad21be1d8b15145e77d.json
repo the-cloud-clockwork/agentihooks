@@ -1,0 +1,17 @@
+{
+  "id": "landing-question-bounded",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landing-question-never-fills-merge-pass",
+  "behaviour": "A merge pass with a deadline first handles every row it can judge without GitHub: a landed fix is judged from kept answers and its receipt. A landing only GitHub can judge waits in a stored queue and is asked after all other rows and dependent notices, within a third of the pass budget; a begun question ends under its own ninety second limit. The next pass goes on with the next landing, and one still without a kept answer goes behind the others. The dependents of a landing closed there are told in the next pass.",
+  "seam": "scripts.swarm.ready.merge_pass and scripts.swarm.fresh_proof.kept_only, and the fresh session check landing-question-bounded",
+  "tests": [
+    "tests/swarm/test_landing_question_bounded.py::test_a_merged_row_closes_in_the_first_pass_beside_twenty_slow_landings",
+    "tests/swarm/test_landing_question_bounded.py::test_every_slow_landing_is_judged_once_after_some_passes",
+    "tests/swarm/test_landing_question_bounded.py::test_a_landing_github_never_answers_goes_behind_the_others",
+    "tests/swarm/test_landing_question_bounded.py::test_a_landing_whose_receipt_passed_closes_first_and_is_never_asked_about",
+    "tests/swarm/test_landing_question_bounded.py::test_a_pass_that_spends_its_budget_on_other_rows_keeps_the_landings_for_the_next",
+    "tests/swarm/test_landing_question_bounded.py::test_the_dependents_of_a_landing_closed_after_its_question_are_told_in_the_next_pass",
+    "tests/swarm/test_landing_question_bounded.py::test_a_landing_asked_last_counts_once_in_the_parts_line",
+    "tests/swarm/test_landing_question_bounded.py::test_the_registered_check_fails_once_landings_are_asked_in_their_turn"
+  ]
+}
