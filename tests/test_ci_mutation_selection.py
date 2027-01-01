@@ -1423,6 +1423,8 @@ def test_shard_stats_run_in_stats_mode_with_their_own_basetemp_and_record_everyt
     ]
     result = json.loads(output.read_text())
     assert 0 <= result.pop("cpu") <= process_time()
+    memory = result.pop("memory")
+    assert memory["virtual_bytes"] >= memory["resident_bytes"] > 0
     modules = result.pop("modules")
     assert modules == sorted(modules) and {"scripts/m.py", "scripts/r.py"} <= set(modules)
     assert not any(name.startswith("mutants/") for name in modules)
