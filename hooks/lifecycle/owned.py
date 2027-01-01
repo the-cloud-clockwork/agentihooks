@@ -121,6 +121,13 @@ def protected_agent(pid: int, snap: Snapshot, proc: Path) -> bool:
     return False
 
 
+def live_agent(record: dict[str, Any], snap: Snapshot, proc: Path) -> bool:
+    pid = record["identity"]["pid"]
+    if record["kind"] == "codex-app-server" and record.get("client_mode") is None:
+        return pid in snap.sessions
+    return protected_agent(pid, snap, proc)
+
+
 def fingerprint(record: dict[str, Any]) -> str:
     value = {
         key: record.get(key)
@@ -175,11 +182,7 @@ def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tu
     owner = observation(record.get("owner"), proc, uptime=snap.uptime)
     if owner != "gone":
         return False, "owner alive" if owner == "alive" else "owner uncertain"
-    if record["kind"] == "codex-app-server" and record.get("client_mode") is None:
-        agent = target["pid"] in snap.sessions
-    else:
-        agent = protected_agent(target["pid"], snap, proc)
-    if agent:
+    if live_agent(record, snap, proc):
         return False, AGENT
     connected = clients(record, snap, home, proc)
     if connected is not False:
