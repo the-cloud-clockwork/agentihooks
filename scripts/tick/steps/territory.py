@@ -37,7 +37,8 @@ def _stacked_dep(dep: str, row: dict[str, Any], task: dict[str, Any], home: str)
 
     shared = dependency_branches.shared_branch(row, task, home)
     if shared is None:
-        return {"task": dep, "branch": row["branch"], "repo": row.get("branch_repo") or home}
+        recorded = row.get("branch_repo")
+        return {"task": dep, "branch": row["branch"], **({"repo": recorded} if recorded else {})}
     origin, branch = shared
     return {"task": dep, "branch": branch, **({} if origin == home else {"work_repo": origin})}
 
