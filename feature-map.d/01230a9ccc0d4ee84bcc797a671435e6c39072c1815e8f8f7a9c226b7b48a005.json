@@ -1,0 +1,10 @@
+{
+  "id": "serena-router-installed-launcher",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-code-reader-starts-on-old-branch",
+  "behaviour": "An older checkout that lacks the owned process launcher starts its code reader from the installed package, answers a symbol question, shares one reader per checkout, records its process identity and stops the reader on release.",
+  "seam": "BackendConfig.transport through Pool.get, a symbol call and Pool.release with an older checkout",
+  "tests": [
+    "tests/test_serena_router.py::test_an_old_checkout_starts_the_installed_launcher_and_answers_a_symbol"
+  ]
+}
