@@ -33,7 +33,10 @@ BROWSER = {
     "command": "cmd.exe",
     "args": ["/c", "npx", "@playwright/mcp@latest", "--browser", "chrome", "--isolated"],
     "platform_overrides": {
-        "linux": {"command": "npx", "args": ["-y", "@playwright/mcp@latest", "--browser", "chromium", "--headless", "--isolated"]}
+        "linux": {
+            "command": "npx",
+            "args": ["-y", "@playwright/mcp@latest", "--browser", "chromium", "--headless", "--isolated"],
+        }
     },
 }
 
