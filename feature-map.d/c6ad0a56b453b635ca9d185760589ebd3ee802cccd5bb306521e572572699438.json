@@ -1,0 +1,14 @@
+{
+  "id": "timeout-gets-one-more-run-at-the-end",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/cut-lab-posts-gate-required",
+  "behaviour": "A test whose only failures in a sharded loadgroup run were its own time limit gets exactly one more run, serial, after every other test of its part is done, at the same limit; it passes there and the part is green, or it fails there (a second time limit or a wrong result) and the part stays red. A changed test gets the same one extra run for a time limit, never for a wrong result.",
+  "seam": "FlakeLedger.pytest_sessionfinish of a sharded loadgroup pytest run, against the live unit job's --timeout",
+  "semgrep_rule": "feature-timeout-gets-one-more-run-at-the-end",
+  "tests": [
+    "tests/test_flake_ledger.py::test_a_timed_out_test_runs_once_more_at_the_end_and_the_part_is_green",
+    "tests/test_flake_ledger.py::test_a_timed_out_test_that_times_out_again_stays_red",
+    "tests/test_flake_ledger.py::test_a_changed_tests_ordinary_failure_still_fails_after_one_attempt",
+    "tests/test_flake_ledger.py::test_a_changed_test_that_times_out_once_still_gets_the_extra_run_and_is_green"
+  ]
+}

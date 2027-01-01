@@ -599,3 +599,136 @@ def test_changed_worker_crash_fails_after_one_attempt(tmp_path: Path) -> None:
     [record] = records
     assert record["outcome"] == "failed"
     assert record["attempts"] == record["crashes"] == 1
+
+
+_TIMEOUTS = """
+import time
+from pathlib import Path
+
+
+def _sleep_once(name, seconds):
+    marker = Path(name)
+    if marker.exists():
+        return
+    marker.write_text("1")
+    time.sleep(seconds)
+
+
+def test_slow_once():
+    _sleep_once("slow-once", 5)
+
+
+def test_slow_always():
+    time.sleep(5)
+
+
+def test_changed_fails():
+    assert False, "ordinary wrong result"
+
+
+def test_fast():
+    pass
+"""
+
+
+def _run_timeout(
+    tmp_path: Path, *select: str, limit: str = "2", changed: tuple[str, ...] = ()
+) -> tuple[subprocess.CompletedProcess[str], list[dict]]:
+    (tmp_path / "test_probes.py").write_text(_TIMEOUTS)
+    ledger = tmp_path / "flakes.jsonl"
+    changed_path = tmp_path / "changed.json"
+    changed_path.write_text(json.dumps(changed))
+    targets = [f"test_probes.py::{name}" for name in select] or ["test_probes.py"]
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            *targets,
+            "-p",
+            "xdist",
+            "-p",
+            "rerunfailures",
+            "-p",
+            "tests.flake_ledger",
+            "-p",
+            "tests.ci_leg_evidence",
+            "-p",
+            "no:cacheprovider",
+            "-n",
+            "2",
+            "--dist",
+            "loadgroup",
+            "--reruns",
+            "2",
+            "--timeout",
+            limit,
+            "--timeout-method",
+            "thread",
+            "-q",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            **os.environ,
+            "PYTHONPATH": str(_ROOT),
+            "PYTEST_ADDOPTS": "",
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+            "CI_FLAKES": str(ledger),
+            "CI_CHANGED_TESTS": str(changed_path),
+            "CI_LEG_EVIDENCE": str(tmp_path / "evidence"),
+            "GITHUB_RUN_ID": "4242",
+            "GITHUB_RUN_ATTEMPT": "1",
+        },
+        timeout=60,
+    )
+    lines = ledger.read_text().splitlines() if ledger.exists() else []
+    return result, [json.loads(line) for line in lines]
+
+
+@pytest.mark.feature("timeout-gets-one-more-run-at-the-end")
+def test_a_timed_out_test_runs_once_more_at_the_end_and_the_part_is_green(tmp_path: Path) -> None:
+    result, records = _run_timeout(tmp_path, "test_slow_once", "test_fast")
+    assert result.returncode == 0, result.stdout + result.stderr
+    [record] = records
+    assert record["test"] == "test_probes.py::test_slow_once"
+    assert record["outcome"] == "flaky"
+    assert record["attempts"] == 2
+    assert record["timeouts"] == 1
+    assert "crashes" not in record
+
+
+@pytest.mark.feature("timeout-gets-one-more-run-at-the-end")
+def test_a_timed_out_test_that_times_out_again_stays_red(tmp_path: Path) -> None:
+    result, records = _run_timeout(tmp_path, "test_slow_always", "test_fast")
+    assert result.returncode == 1, result.stdout + result.stderr
+    [record] = records
+    assert record["test"] == "test_probes.py::test_slow_always"
+    assert record["outcome"] == "failed"
+    assert record["attempts"] == 2
+    assert record["timeouts"] == 2
+
+
+@pytest.mark.feature("timeout-gets-one-more-run-at-the-end")
+def test_a_changed_tests_ordinary_failure_still_fails_after_one_attempt(tmp_path: Path) -> None:
+    result, records = _run_timeout(
+        tmp_path, "test_changed_fails", "test_fast", changed=("test_probes.py::test_changed_fails",)
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    [record] = records
+    assert record["test"] == "test_probes.py::test_changed_fails"
+    assert record["outcome"] == "failed"
+    assert record["attempts"] == 1
+
+
+@pytest.mark.feature("timeout-gets-one-more-run-at-the-end")
+def test_a_changed_test_that_times_out_once_still_gets_the_extra_run_and_is_green(tmp_path: Path) -> None:
+    result, records = _run_timeout(tmp_path, "test_slow_once", "test_fast", changed=("test_probes.py::test_slow_once",))
+    assert result.returncode == 0, result.stdout + result.stderr
+    [record] = records
+    assert record["test"] == "test_probes.py::test_slow_once"
+    assert record["outcome"] == "flaky"
+    assert record["attempts"] == 2
+    assert record["timeouts"] == 1
