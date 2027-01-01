@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/lab_green_gate.py:scripts.feature_checks.lab_green_gate.x_kept:9377ce1d2fe756fe4e782fd6bb041a18bc476f9a23cfe111844534dde8595bd2": {
+    "reader": "standards_reader",
+    "reason": "The hold of a gate request reads its repository, head and gate mark only. Its lane is not dev, so its tier is not read, and base, actor and bypass are not read at all."
+  }
+}

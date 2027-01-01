@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/lab_green_gate.py:scripts.feature_checks.lab_green_gate.x_kept:584864c41313720797ca6dae55c725625c72751ae4c62ff6eac761ab845a87c8": {
+    "reader": "standards_reader",
+    "reason": "The actor of a gate head is only carried in the event, and the hold of a green head never reads it."
+  }
+}

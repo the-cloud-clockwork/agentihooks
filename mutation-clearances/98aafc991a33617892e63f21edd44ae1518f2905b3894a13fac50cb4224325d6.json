@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/lab_green_gate.py:scripts.feature_checks.lab_green_gate.x_kept:9ac402f7e425040f09e79bba825104b05173e41c5281daaa80f6966f404f5aa8": {
+    "reader": "standards_reader",
+    "reason": "A push to dev is remembered without the time it was read at, so the changed time is never read."
+  }
+}

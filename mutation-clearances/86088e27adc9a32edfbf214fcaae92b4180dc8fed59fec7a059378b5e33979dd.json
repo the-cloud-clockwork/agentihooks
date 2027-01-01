@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/lab_green_gate.py:scripts.feature_checks.lab_green_gate.x_kept:6b42163aa719d320f5daf3d25700cd509ae8045b8b8ce5b16789466e8458ec4d": {
+    "reader": "standards_reader",
+    "reason": "Base, actor and bypass of the remembered push are stored and never read by the check, which reads only the head back."
+  }
+}

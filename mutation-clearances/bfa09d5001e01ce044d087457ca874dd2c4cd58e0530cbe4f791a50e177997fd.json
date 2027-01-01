@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/lab_green_gate.py:scripts.feature_checks.lab_green_gate.x_kept:f24a4f80df9dc7ebbedf7af5310ef25cd3cbed930bd837ca7aef1d083a40971d": {
+    "reader": "standards_reader",
+    "reason": "The made up heads are opaque names used consistently. They stay three different names, and the green one still sorts before the later one."
+  }
+}
