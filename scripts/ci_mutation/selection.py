@@ -828,13 +828,14 @@ class ForkedChildren(ModuleType):
         memory_limit: int | None,
         resident_limit: int | None,
     ) -> None:
-        from scripts.ci_mutation.memory import RESIDENT_BYTES, ResidentWatch
+        from scripts.ci_mutation.memory import RESIDENT_BYTES, ResidentWatch, signal_process
 
         super().__init__(os.__name__)
         allowance = RESIDENT_BYTES if resident_limit is None else resident_limit
         self.watch = ResidentWatch(allowance) if allowance is not None else None
         self.retry = retry
         self.memory_limit = memory_limit
+        self.signal_process = signal_process
         self.pids: set[int] = set()
         self.retries: dict[int, int] = {}
 
@@ -879,12 +880,10 @@ class ForkedChildren(ModuleType):
                 self.retries[replacement] = pid
 
     def kill(self, pid: int, sig: int) -> None:
-        from scripts.ci_mutation.memory import signal_process
-
         targets = dict(zip(self.retries.values(), self.retries, strict=True))
         target = targets.get(pid, pid)
         if self.watch is None:
-            signal_process(target, sig)
+            self.signal_process(target, sig)
         else:
             self.watch.kill(target, sig)
 

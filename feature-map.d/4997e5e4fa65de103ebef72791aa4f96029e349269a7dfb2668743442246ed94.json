@@ -8,6 +8,7 @@
     "tests/test_ci_mutation_resident.py::test_a_greedy_resident_tree_ends_alone_and_retains_every_neighbor",
     "tests/test_ci_mutation_resident.py::test_the_resident_boundary_accepts_an_untouched_large_address_reservation",
     "tests/test_ci_mutation_resident.py::test_a_replacement_fork_receives_the_same_resident_boundary",
+    "tests/test_ci_mutation_resident.py::test_ordinary_cleanup_signals_its_owned_child_through_a_handle",
     "tests/test_ci_mutation_resident.py::test_the_clean_statistics_tree_uses_the_same_resident_boundary",
     "tests/test_ci_mutation_resident.py::test_a_real_mutation_shard_retains_neighbors_after_greedy_mutants",
     "tests/test_ci_mutation_resident.py::test_child_exit_events_do_not_add_a_resident_sample_delay",

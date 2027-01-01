@@ -21,6 +21,8 @@ class ChildExit(BaseException):
 
 @pytest.fixture
 def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    from scripts.ci_mutation import memory
+
     monkeypatch.chdir(tmp_path)
     name = "scripts.sample.x_f__mutmut_1"
     tests = ["tests/test_sample.py::fast", "tests/test_sample.py::killer", "tests/test_sample.py::other"]
@@ -112,6 +114,7 @@ def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         cpu_count=lambda: 2,
     )
     monkeypatch.setattr(selection, "os", real_os)
+    monkeypatch.setattr(memory, "signal_process", real_os.kill)
     monkeypatch.setattr(SourceFileMutationData, "save", lambda self: None)
     data = SourceFileMutationData(path="scripts/sample.py")
     data.exit_code_by_key[name] = None

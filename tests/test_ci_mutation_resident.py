@@ -91,6 +91,24 @@ print(json.dumps({'status': os.waitstatus_to_exitcode(children.wait()[1])}))
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
+def test_ordinary_cleanup_signals_its_owned_child_through_a_handle(tmp_path: Path) -> None:
+    result = resident_program(
+        tmp_path,
+        """
+import signal
+children = selection.forked_children()
+pid = children.fork()
+if pid == 0:
+    time.sleep(5)
+    os._exit(0)
+children.kill(pid, signal.SIGTERM)
+print(json.dumps({'status': os.waitstatus_to_exitcode(children.wait()[1])}))
+""",
+    )
+    assert result == {"status": -15}
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
 def test_a_replacement_fork_receives_the_same_resident_boundary(tmp_path: Path) -> None:
     result = resident_program(
         tmp_path,
