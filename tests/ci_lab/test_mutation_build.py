@@ -465,6 +465,30 @@ def test_the_mutant_units_key_only_the_tests_that_ran_a_changed_file(
     assert mutation_build.mutants(suite.repo, manifest, contents, suite.base, head) == found
 
 
+@pytest.mark.feature("coverage-ratchet-helper-mutation-verdict")
+def test_an_unmeasured_ci_helper_traces_its_importers_and_keys_their_dependencies(tmp_path: Path) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    fixtures._git(suite.repo, "switch", "-q", "-c", "agent", suite.base)
+    base = fixtures._commit(
+        suite.repo,
+        {
+            ".github/workflows/test.yml": "jobs:\n  report:\n    steps:\n      - run: python -m tests.coverage_ratchet\n",
+            "tests/coverage_ratchet.py": "def report():\n    return 1\n",
+            "tests/test_alpha.py": "from tests.coverage_ratchet import report\nfrom tests.support import EXPECTED\n\ndef test_first():\n    assert report() == EXPECTED\n\ndef test_other():\n    pass\n",
+            "tests/support.py": "EXPECTED = 1\n",
+        },
+    )
+    head = fixtures._commit(suite.repo, {"tests/coverage_ratchet.py": "def report():\n    return 2\n"})
+    contents = fixtures._contents(suite, head)
+    files, units = mutation_build.mutants(suite.repo, fixtures.SUITE_MANIFEST, contents, base, head)
+    assert files == ["tests/test_alpha.py"]
+    assert units and all("coverage_ratchet.x_report" in unit.members[0] for unit in units)
+    edited = {**contents, "tests/test_alpha.py": contents["tests/test_alpha.py"] + b"\nVALUE = 3\n"}
+    assert mutation_build.mutants(suite.repo, fixtures.SUITE_MANIFEST, edited, base, head)[1] != units
+    imported = {**contents, "tests/support.py": b"EXPECTED = 2\n"}
+    assert mutation_build.mutants(suite.repo, fixtures.SUITE_MANIFEST, imported, base, head)[1] != units
+
+
 @pytest.mark.feature("lab-preparation-parts-line")
 @pytest.mark.usefixtures("staticless")
 def test_a_slow_preparation_names_the_seconds_of_every_part_and_of_its_children(

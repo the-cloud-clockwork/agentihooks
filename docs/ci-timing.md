@@ -1950,7 +1950,7 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `runner-trust.yml` | call | none; `scripts/ci_runner_trust.py` grades its content | keep: protects the runners | none |
 | `semgrep.yml` | call | `test.yml`, `proofs.yml` | keep: gate job that protects the repository | [51529735302](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51529735302) |
 | `startup-stages.yml` | push to a task branch that changes it, call, dispatch | own events | keep: measures the stages of an agent launch | [50953841232](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50953841232) |
-| `swarm-dev-images.yml` | push to `dev` | own events | keep: publishes the newest green dev image pair as one dev chart, at most once in 35 minutes, and the newest green hive image as one hive dev chart, at most once in three hours, and moves the `lab` tags of the scheduler and worker images together at most once in three hours, or at once for a commit with the line `Lab-Repair: now`; the run of the last push stays until neither a chart nor the lab waits, up to five hours, and ends once a newer push has a run | none yet, new on 24 December |
+| `swarm-dev-images.yml` | push to `dev`, dispatch | own events, a person or agent | keep: publishes the newest green dev image pair as one dev chart, at most once in 35 minutes, and the newest green hive image as one hive dev chart, at most once in three hours, or at once for the commit a dispatch names, and moves the `lab` tags of the scheduler and worker images together at most once in three hours, or at once for a commit with the line `Lab-Repair: now`; the run of the last push stays until neither a chart nor the lab waits, up to five hours, and ends once a newer push has a run | none yet, new on 24 December |
 | `swarm-image.yml` | release, dispatch | the release `promote.yml` publishes | keep: tags the released swarm image | [51379489243](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51379489243) |
 | `swarm-node-base.yml` | push to `dev` that changes the base or a locked tool | own events | keep: copies the locked worker base and the locked tools | [50976478765](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50976478765) |
 | `swarm-node-image.yml` | release, dispatch | the release `promote.yml` publishes | keep: tags the released worker image | [51379489126](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51379489126) |
@@ -1995,6 +1995,7 @@ Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `ho
 | Runner reachability | `runner-reachability.yml` | every run except a push to `dev` |
 | Startup stages | `startup-stages.yml` | `workflow_dispatch` runs |
 | Swarm container smoke | `swarm-smoke.yml` | runs under its own name |
+| Swarm dev images | `swarm-dev-images.yml` | every run except a push to `dev` |
 | Swarm worker image | `swarm-node-image.yml` | `workflow_dispatch` runs |
 | Swarm worker image smoke | `swarm-node-smoke.yml` | runs under its own name |
 | Test leaks | `test-leaks.yml` | `workflow_dispatch` runs |

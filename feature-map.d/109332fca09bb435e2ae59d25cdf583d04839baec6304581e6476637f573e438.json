@@ -1,0 +1,16 @@
+{
+  "id": "confirm-never-holds-prompt",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prompt-inbox-confirm-quick",
+  "behaviour": "A prompt waits at most one second for the confirmation of shown inbox messages. A store that answers late confirms them beside the prompt over the one connection of the hook, or at the next tool call or stop, once each. The budget line of a long prompt names the time before its first step and its processor time.",
+  "seam": "hooks.hook_manager._confirm_inbox_in_time, scripts.inbox.hook_records.open_briefly, scripts.swarm.store._adopt_saved_member and hooks.prompt_budget.PromptBudget.report",
+  "tests": [
+    "tests/inbox/test_confirmation.py::test_a_store_that_answers_late_never_holds_the_prompt_and_the_confirm_follows",
+    "tests/inbox/test_hook_records.py::test_two_steps_that_open_the_store_at_once_share_one_connection",
+    "tests/test_prompt_budget.py::test_the_report_of_a_long_prompt_names_the_time_no_step_owned",
+    "tests/hive/test_refresh.py::test_a_local_ledger_never_loads_the_hive_commands_for_its_member",
+    "tests/swarm/test_prompt_confirm_wait_check.py::test_the_fresh_session_check_is_registered_and_passes",
+    "tests/swarm/test_prompt_confirm_wait_check.py::test_the_fresh_session_check_fails_on_a_prompt_that_waits_for_the_store",
+    "tests/swarm/test_prompt_confirm_wait_check.py::test_the_fresh_session_check_fails_when_no_later_event_confirms"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/lab_green_gate.py:scripts.feature_checks.lab_green_gate.x_kept:f08f12ecedcd857abbacb8699527477e732d53871b33904300799af8f8670226": {
+    "reader": "standards_reader",
+    "reason": "The hold of a green head never reads the lane of the head it is given."
+  }
+}

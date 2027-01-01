@@ -1,3 +1,6 @@
+import threading
+from unittest.mock import Mock
+
 import pytest
 
 import hooks.context.inbox_delivery as delivery
@@ -308,6 +311,45 @@ def test_stop_and_prompt_confirm_items_the_channel_pushed(store, event, monkeypa
     else:
         hook_manager.on_user_prompt_submit({"session_id": "s1", "prompt": "go on"})
     assert store.get(item.id).state == "confirmed"
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("confirm-never-holds-prompt")
+@pytest.mark.parametrize("cut", [False, True], ids=["finishes-beside", "ends-with-the-hook"])
+@pytest.mark.parametrize("following", ["tool", "stop"])
+def test_a_store_that_answers_late_never_holds_the_prompt_and_the_confirm_follows(
+    store: InboxStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, cut: bool, following: str
+) -> None:
+    item = store.send("alice", "bob", "thanks")
+    seen.claim(store, "bob")
+    monkeypatch.setattr(delivery, "now_ms", lambda: store.get(item.id).updated_at + 1)
+    answers, line = threading.Event(), Mock()
+    late: list[threading.Thread] = []
+
+    def connect(environ: object = None) -> InboxStore:
+        if not late:
+            late.append(threading.current_thread())
+            answers.wait(30)
+            if cut:
+                raise InboxError("the hook process ended")
+        return store
+
+    monkeypatch.setattr(delivery, "connect", connect)
+    monkeypatch.setattr("hooks.prompt_budget.log", line)
+    try:
+        hook_manager.on_user_prompt_submit({"session_id": "s1", "prompt": "go on"})
+        assert store.get(item.id).state == "delivered"
+    finally:
+        answers.set()
+    assert "confirm_inbox" not in line.call_args.args[1]["slow"]
+    if late[0] is not threading.current_thread():
+        late[0].join(30)
+    assert store.get(item.id).state == ("delivered" if cut else "confirmed")
+    if following == "tool":
+        _pre(capsys)
+    else:
+        hook_manager.on_stop({"session_id": "s1"})
+    assert [state for state, _, _ in states(store, item.id)] == ["pending", "delivered", "confirmed"]
 
 
 @pytest.mark.feature("inbox-redelivery")

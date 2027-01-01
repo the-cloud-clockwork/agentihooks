@@ -9,16 +9,37 @@ import pytest
 @pytest.mark.parametrize(
     ("receipt", "accepted"),
     [
-        ({"tree": "candidate-tree", "antoncore": "current-core", "hives": {"hive-three": ["image:old"]}}, True),
-        ({"tree": "old-tree", "antoncore": "current-core", "hives": {"hive-three": ["image:old"]}}, False),
-        ({"tree": "candidate-tree", "antoncore": "old-core", "hives": {"hive-three": ["image:old"]}}, False),
-        ({"tree": "candidate-tree", "antoncore": "current-core", "hives": {}}, False),
+        (
+            {
+                "tree": "candidate-tree",
+                "inputs": {"hive-three": {"version": "current"}},
+                "hives": {"hive-three": ["image:old"]},
+            },
+            True,
+        ),
+        (
+            {
+                "tree": "old-tree",
+                "inputs": {"hive-three": {"version": "current"}},
+                "hives": {"hive-three": ["image:old"]},
+            },
+            False,
+        ),
+        (
+            {
+                "tree": "candidate-tree",
+                "inputs": {"hive-three": {"version": "old"}},
+                "hives": {"hive-three": ["image:old"]},
+            },
+            False,
+        ),
+        ({"tree": "candidate-tree", "inputs": {"hive-three": {"version": "current"}}, "hives": {}}, False),
     ],
 )
 def test_landing_requires_the_candidate_tree_and_current_hive_pins(receipt: dict[str, object], accepted: bool) -> None:
     from scripts.ci_prepush import hive_profiles
 
-    assert hive_profiles.matches(receipt, "candidate-tree", "current-core") is accepted
+    assert hive_profiles.matches(receipt, "candidate-tree", {"hive-three": {"version": "current"}}) is accepted
 
 
 @pytest.mark.feature("hive-profile-compatibility")
@@ -36,7 +57,11 @@ def test_the_receipt_is_read_from_a_job_log_that_holds_escape_sequences(
 ) -> None:
     from scripts.ci_prepush import hive_profiles
 
-    receipt = {"tree": "candidate-tree", "antoncore": "current-core", "hives": {"hive-three": ["image:new"]}}
+    receipt = {
+        "tree": "candidate-tree",
+        "inputs": {"hive-three": {"version": "current"}},
+        "hives": {"hive-three": ["image:new"]},
+    }
     answers = {
         ("git", "rev-parse"): "candidate-tree",
         ("git", "branch"): "candidate",
@@ -57,6 +82,7 @@ def test_the_receipt_is_read_from_a_job_log_that_holds_escape_sequences(
         return f"\x1b[36mrender\x1b[0m\n2026-12-30T15:41:00Z {hive_profiles.MARKER}{json.dumps(receipt)}"
 
     monkeypatch.setattr(hive_profiles, "command", gh)
+    monkeypatch.setattr(hive_profiles.hive_pins, "current", lambda *_args: {"hive-three": {"version": "current"}})
     assert hive_profiles.main(["--root", str(tmp_path)]) == 0
 
 

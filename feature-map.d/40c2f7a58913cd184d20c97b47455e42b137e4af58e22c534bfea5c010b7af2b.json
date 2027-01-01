@@ -1,0 +1,17 @@
+{
+  "id": "hive-chart-asked-for-by-hand",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-chart-early-for-repair",
+  "behaviour": "A dispatch of the publisher workflow on dev that names one full commit publishes that commit's hive chart at once, outside the three hours. A commit that is red, has no hive image, or is not newer than the last hive chart's own is refused with a red run. The timed pace counts from the last timed chart, and a chart another run published meanwhile is not published twice.",
+  "seam": "scripts.swarm_dev_images.publish_asked_hive, .github/workflows/swarm-dev-images.yml",
+  "tests": [
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_inside_the_three_hours_only_a_commit_asked_for_by_hand_is_published",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_commit_asked_for_by_hand_is_refused_unless_it_is_green_built_and_new",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_an_image_asked_for_by_hand_that_the_last_chart_carries_is_refused",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_first_hive_chart_can_be_asked_for_by_hand",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_chart_asked_for_by_hand_does_not_move_the_timed_pace",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_chart_published_beside_the_run_is_not_published_twice",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_chart_asked_for_by_hand_says_when_the_timed_pace_began",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_hand_dispatch_runs_on_dev_alone_and_only_publishes_the_named_hive_chart"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/lab_green_gate.py:scripts.feature_checks.lab_green_gate.x_kept:40ba598b0f5eb57470246f149872c56a14ba21148b75795381e0b2c5325c6caa": {
+    "reader": "standards_reader",
+    "reason": "The time of a hold is only stored as since, which neither the order of waiting heads nor the check reads."
+  }
+}

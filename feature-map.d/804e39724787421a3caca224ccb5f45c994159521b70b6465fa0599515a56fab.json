@@ -8,6 +8,8 @@
     "tests/test_ci_mutation_plan.py::test_the_planner_sizes_shards_and_waves_by_the_batch_runner_pool",
     "tests/test_ci_batch_runner_ceiling.py::test_the_ceiling_is_read_from_the_standard_runner_chart",
     "tests/test_ci_batch_runner_ceiling.py::test_a_planner_below_the_chart_passes",
-    "tests/test_ci_batch_runner_ceiling.py::test_a_planner_above_the_chart_fails"
+    "tests/test_ci_batch_runner_ceiling.py::test_a_planner_above_the_chart_fails",
+    "tests/feature_checks/test_planner_ceiling_standard_set.py::test_the_planner_ceiling_check_is_registered_and_passes",
+    "tests/feature_checks/test_planner_ceiling_standard_set.py::test_the_planner_ceiling_check_fails_on_a_broken_script"
   ]
 }

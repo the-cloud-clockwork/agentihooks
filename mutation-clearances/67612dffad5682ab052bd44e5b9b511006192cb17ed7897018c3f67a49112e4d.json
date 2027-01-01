@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/lab_parameter_source.py:scripts.feature_checks.lab_parameter_source.x_listed:bfdaa95ace0536368c9dfd79f28181f53589798513edba615144ca55e8edbba3": {
+    "reader": "standards_reader",
+    "reason": "The blob of the source in this dict is overridden in the current blobs and only reaches the former ones, which the planner reads for test files alone, so it is never read."
+  }
+}

@@ -1355,7 +1355,8 @@ class Scheduler:
             request = _request(held["request"])
             lane, tier = held["lane"], request.tier
             behind = named_heads.waits_behind(entries, name, request.repo)
-            waits = lane == DEV and tier == Priority.PROMOTION and (behind or self._grades_another(request, lane))
+            dev = lane == DEV and tier == Priority.PROMOTION
+            waits = dev and (behind or named_heads.waits(self, self._origins(), request, name))
             if control.holds(pauses, CLASSES[tier], request.head, lane) or now_ms < held.get("limited_ms", 0):
                 continue
             ready_gate = request.gate and bool(request.base)
@@ -1367,11 +1368,6 @@ class Scheduler:
             else:
                 due.append((name, raw, held, request))
         return windowed, due, ahead
-
-    def _grades_another(self, request: GradeRequest, lane: str) -> bool:
-        """Whether the grade a request's lane names is live and grades another head."""
-        origin = self._origins().get(self.client.get(f"{LANES}{request.repo}|{lane}|{int(request.tier)}"))
-        return origin is not None and origin["head"] != request.head
 
     @pass_times.step("release")
     @ref_listing.shared()
@@ -1742,7 +1738,8 @@ class Scheduler:
         return carried
 
     def _supersede(self, request: GradeRequest, lane: str) -> dict[str, str]:
-        """Drop the pending and held units of the lane's older head and return its unfinished jobs by unit."""
+        """Drop the pending and held units of the lane's older head and return its unfinished jobs by unit; a dev
+        grade `named_heads.keeps` stays as it is."""
         previous = self.client.get(f"{LANES}{request.repo}|{lane}|{int(request.tier)}")
         old = None if previous is None else self.grade(previous)
         if old is None:
@@ -1750,6 +1747,8 @@ class Scheduler:
         if old.head == request.head:
             if old.required != list(_frame_required(old.tier, _scope(old))):
                 return self._replace_frame(old)
+            return {}
+        if named_heads.keeps(self, old):
             return {}
         dropped = set(self._drop_pending(old.head, self.queue.supersede))
         old.superseded = True

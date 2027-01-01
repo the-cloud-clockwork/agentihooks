@@ -131,6 +131,48 @@ def test_backend_starts_when_the_sdk_was_imported_under_captured_stderr():
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.feature("serena-router-installed-launcher")
+async def test_an_old_checkout_starts_the_installed_launcher_and_answers_a_symbol(
+    repo: dict[str, Path], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from hooks.serena_router.pool import BackendConfig, Pool
+    from scripts import owned_exec, owned_launches
+
+    command = owned_exec.command
+
+    def without_site(argv: list[str], **kwargs: Any) -> tuple[tuple[str, ...], dict[str, str]]:
+        wrapped, env = command(argv, **kwargs)
+        return (wrapped[0], "-S", *wrapped[1:]), env
+
+    monkeypatch.setattr(owned_exec, "command", without_site)
+    root = repo["a"].resolve()
+    package = root / "scripts"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    assert not (package / "owned_exec.py").exists()
+    home = tmp_path / "owned"
+    monkeypatch.setattr(owned_launches, "state_home", lambda value=None: home if value is None else value)
+    pool = Pool(BackendConfig(command=(sys.executable, str(FAKE)), start_timeout=30))
+    try:
+        backend = await pool.get(root)
+        result = await backend.call("find_symbol", {"name_path_pattern": "parked"})
+        assert not result.is_error
+        assert _text(result) == f"root={root}"
+        assert await pool.get(root) is backend
+        records = owned_launches.read_records(home)
+        assert len(records) == 1
+        record = records[0]
+        assert record["kind"] == "serena-server"
+        assert record["identity"] is not None
+        assert record["identity"] == owned_launches.identity(record["identity"]["pid"], Path("/proc"))
+        assert await pool.release(root)
+        assert not backend.alive
+        assert pool.snapshot() == []
+        assert owned_launches.identity(record["identity"]["pid"], Path("/proc")) is None
+    finally:
+        await pool.close()
+
+
 async def test_each_session_edits_only_its_own_worktree(router, repo):
     async with connect(router) as a, connect(router) as b:
         await a.call_tool("activate_project", {"project": str(repo["a"])})
@@ -590,7 +632,8 @@ async def test_only_a_backend_idle_for_thirty_minutes_is_released(
 CACHE_LIMIT = 128 * 1024 * 1024
 RECORDS_ITS_CACHE = (
     "import runpy, sys; from pathlib import Path; "
-    "Path('cache-at-start').write_text(str(Path('.serena/cache').exists())); "
+    "project = Path(sys.argv[sys.argv.index('--project') + 1]); "
+    "(project / 'cache-at-start').write_text(str((project / '.serena/cache').exists())); "
     "runpy.run_path(sys.argv[1], run_name='__main__')"
 )
 

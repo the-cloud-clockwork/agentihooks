@@ -675,3 +675,89 @@ def test_deadline_bounds_follow_module_aliases_in_test_helpers(tmp_path: Path, i
         source = helper
     (directory / "test_budget.py").write_text(source + "def test_budget():\n    assert remaining() < 1\n")
     assert main(["--root", str(tmp_path)]) == 1
+
+
+@pytest.mark.feature("prepush-processor-time-bounds")
+@pytest.mark.parametrize("clock", ["process_time", "process_time_ns"])
+@pytest.mark.parametrize(
+    "form",
+    ["fixed", "direct", "growth", "ratio", "marked", "alias", "helper", "unittest", "unittest_growth", "functional"],
+)
+def test_processor_time_bounds_name_fixed_allowances_and_accept_growth(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], clock: str, form: str
+) -> None:
+    from scripts.ci_wall_clock import main
+
+    prefix = "import time\n"
+    measure = f"def measure(size):\n    began = time.{clock}()\n    work(size)\n    return time.{clock}() - began\n"
+    body = "    small = measure(10)\n    large = measure(20)\n"
+    assertions = {
+        "fixed": "    assert large < 1\n",
+        "direct": f"    assert time.{clock}() < 1\n",
+        "functional": f'    assert 0 <= result.pop("cpu") <= time.{clock}()\n',
+        "growth": "    assert large < small * 3\n",
+        "ratio": "    assert large / small < 3\n",
+        "marked": "    assert large < 1\n",
+        "alias": "    assert large < 1\n",
+        "helper": "    assert large < 1\n",
+        "unittest": "    self.assertLess(large, 1)\n",
+        "unittest_growth": '    self.assertLess(large, small * 3, "growth")\n',
+    }
+    source = prefix + measure + "def test_processor():\n" + body + assertions[form]
+    if form == "marked":
+        source = source.replace("def test_processor", "import pytest\n@pytest.mark.wall_clock\ndef test_processor")
+    if form == "alias":
+        source = source.replace("import time", f"from time import {clock} as clock").replace(f"time.{clock}", "clock")
+    if form == "helper":
+        helper = tmp_path / "tests" / "processor_helper.py"
+        helper.parent.mkdir()
+        helper.write_text(prefix + measure)
+        source = "from tests.processor_helper import measure\ndef test_processor():\n" + body + assertions[form]
+    if form.startswith("unittest"):
+        source = (
+            prefix
+            + measure
+            + "class TestProcessor:\n    def test_processor(self):\n"
+            + "".join("    " + line + "\n" for line in (body + assertions[form]).splitlines())
+        )
+    target = tmp_path / "tests/test_processor.py"
+    target.parent.mkdir(exist_ok=True)
+    target.write_text(source)
+    fixed = form not in {"growth", "ratio", "unittest_growth", "functional"}
+    assert main(["--root", str(tmp_path)]) == int(fixed)
+    output = capsys.readouterr().out
+    if fixed:
+        assert "test_processor" in output
+        assert "fixed processor time" in output
+        assert "measure growth between two sizes instead" in output
+    else:
+        assert "::error::" not in output
+
+
+@pytest.mark.feature("prepush-processor-time-bounds")
+@pytest.mark.parametrize(
+    "filename, name",
+    [
+        ("gates/test_first_read_long_lines.py", "test_a_long_line_of_spaces_is_refused_as_a_profile_check_at_once"),
+        ("gates/test_first_read_long_lines.py", "test_a_long_program_of_spaces_is_no_sole_call_and_is_judged_at_once"),
+        ("ci_metrics/test_landed.py", "test_a_long_name_without_a_mail_sign_is_read_quickly"),
+        ("test_docs_sanity.py", "test_a_long_word_without_a_secret_word_or_an_address_is_read_at_once"),
+        ("swarm_ledger/test_focus_release_cost.py", "test_large_ledger_clears_one_named_locked_focus_within_budget"),
+    ],
+)
+def test_only_the_known_processor_limits_are_accepted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], filename: str, name: str
+) -> None:
+    from scripts.ci_wall_clock import main
+
+    target = tmp_path / "tests" / filename
+    target.parent.mkdir(parents=True)
+    source = (
+        f"import time\ndef {name}():\n    start = time.process_time()\n    assert time.process_time() - start < 1\n"
+    )
+    target.write_text(source)
+    assert main(["--root", str(tmp_path)]) == 0
+    capsys.readouterr()
+    target.write_text(source.replace(name, "test_new_processor_limit"))
+    assert main(["--root", str(tmp_path)]) == 1
+    assert "test_new_processor_limit" in capsys.readouterr().out

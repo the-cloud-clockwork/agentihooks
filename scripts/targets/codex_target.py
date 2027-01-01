@@ -43,7 +43,6 @@ from scripts.targets._common import (
     _atomic_write,
     _command_is_wrapper,
     _install_module,
-    agents_skills_home,
     build_persona,
     claude_local_entries,
     clear_managed_mcp,
@@ -61,6 +60,7 @@ from scripts.targets._common import (
     write_persona,
 )
 from scripts.targets.codex_hook_trust import trusted_state
+from scripts.targets.homes import agents_skills_home, codex_home
 
 _MANAGED_HEADER = "<!-- managed-by: agentihooks — regenerate with: agentihooks init --target codex -->"
 _MANAGED_FOOTER = "<!-- agentihooks:managed-end -->"
@@ -149,13 +149,6 @@ def _forward_env_references(entry: dict[str, Any]) -> None:
         entry.pop("env", None)
 
 
-def codex_home(environ: Mapping[str, str] | None = None) -> Path:
-    """Resolve CODEX_HOME (first entry when the env var is a comma list)."""
-    env = os.environ if environ is None else environ
-    raw = env.get("CODEX_HOME", "").split(",")[0].strip()
-    return Path(raw).expanduser() if raw else Path(env.get("HOME") or Path.home()) / ".codex"
-
-
 def codex_skills_home(environ: Mapping[str, str] | None = None) -> Path:
     """Where Codex skills go: a CODEX_HOME of its own keeps them, so they stay out of every other Codex on the machine."""
     env = os.environ if environ is None else environ
@@ -210,13 +203,14 @@ def _wrapper_python(text: str) -> str | None:
 def refresh_wrapper() -> bool:
     from scripts.native_settings import native_settings
     from scripts.profiles.render import operator_codex_home
+    from scripts.scheduler.service import installed
 
     _i = _install_module()
     record = _i._global_record(_i._load_state(), "codex")
     wrapper = operator_codex_home() / wrapper_name()
     if not record.get("profile") or not wrapper.is_file():
         return False
-    if _i.AGENTIHOOKS_ROOT.resolve() != _i.install_root().resolve():
+    if not installed():
         return False
     name = record.get("settings_profile")
     overlay = _i._resolve_profile_dir(name) if name else None

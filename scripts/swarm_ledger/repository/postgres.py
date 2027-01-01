@@ -55,11 +55,13 @@ SESSION = {
 READ_SNAPSHOT = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
 # the first start after an upgrade builds row indexes over every stored ledger
 SCHEMA_STATEMENTS_UNTIMED = "SET LOCAL statement_timeout = 0"
+SCHEMA_STATEMENTS_SERIAL = "SET LOCAL max_parallel_maintenance_workers = 0"
 TABLES = "SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema()"
 STATEMENTS = {
     BEGIN_IMMEDIATE: f"SELECT pg_advisory_xact_lock({WRITER_LOCK})",
     TABLES_SQL: TABLES,
     "SELECT 1 FROM sqlite_master WHERE name='hosted_fences'": f"{TABLES} AND table_name='hosted_fences'",
+    "SELECT 1 FROM sqlite_master WHERE name='fields_crew'": "SELECT 1 WHERE to_regclass('fields_crew') IS NOT NULL",
 }
 REWRITES = (
     (
@@ -640,13 +642,14 @@ class PostgresLedgerRepository(SQLiteLedgerRepository):
             row = connection.execute(TOKEN, (slug,)).fetchone()
         return None if row is None else row[0]
 
-    def _set_up(self, connection, address) -> None:
+    def _set_up(self, connection: Any, address: Any) -> None:
         with self._guard:
             if address in self._ready:
                 return
             with connection:
                 connection.execute(BEGIN_IMMEDIATE)
                 connection.execute(SCHEMA_STATEMENTS_UNTIMED)
+                connection.execute(SCHEMA_STATEMENTS_SERIAL)
                 connection.executescript(
                     SCHEMA + OUTBOX_SCHEMA + hierarchy.SCHEMA + ROWS_SCHEMA + refresh.SCHEMA + FLOOR_SCHEMA
                 )

@@ -93,6 +93,17 @@ class GitHub:
         ]
         self.logs.update(jobs)
 
+    def jobs(self, run_id: int, jq: str) -> list[dict[str, Any]]:
+        """The select job of a round, its Short set job, skipped for a round dropped while it waited, or its failed jobs."""
+        if "/ select /" in jq:
+            return [{"id": SELECT_JOB + run_id}]
+        if '== "Short set"' not in jq:
+            return self.failed[run_id]
+        (found,) = [run for run in self.runs if run["id"] == run_id]
+        ended = "skipped" if found["conclusion"] == "cancelled" else found["conclusion"]
+        base = {"name": "short / base", "conclusion": "cancelled", "runner_name": found.get("runner")}
+        return [base, {"name": "Short set", "conclusion": found.get("short") or ended, "runner_name": None}]
+
     def __call__(self, argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         path = argv[2]
         self.asked.append(path)
@@ -104,7 +115,7 @@ class GitHub:
             if log is None:
                 raise subprocess.CalledProcessError(1, argv, stderr="HTTP 404")
             return subprocess.CompletedProcess(argv, 0, log, "")
-        if path.endswith("/rerun-failed-jobs"):
+        if path.endswith(("/rerun-failed-jobs", "/rerun")):
             self.started += [path] if "POST" in argv else []
             if self.refused:
                 raise subprocess.CalledProcessError(1, argv, stderr="HTTP 403")
@@ -118,8 +129,7 @@ class GitHub:
             runs = self.scheduled if "/antoncore/" in path else self.own_scheduled
             rows = [run for run in runs if f"event={run['event']}&" in path]
         elif "/jobs?" in path:
-            run_id = int(path.split("/")[-2])
-            rows = [{"id": SELECT_JOB + run_id}] if "/ select /" in jq else self.failed[run_id]
+            rows = self.jobs(int(path.split("/")[-2]), jq)
         elif "/runs?" in path:
             rows = [run for run in self.runs if f'"{run["conclusion"] or run["status"]}"' in jq]
         elif "/compare/" in path:
@@ -849,6 +859,94 @@ def test_an_error_held_before_a_lost_round_is_not_told_again_after_it(swarm: Swa
     swarm.github.round(lost["id"] + 1, {8: TEST_LOG})
     _passes(swarm)
     assert len(swarm.mail(seat)) == 1 and len(swarm.mail(SLAVE)) == 1
+
+
+DROPPED = "repos/{{owner}}/{{repo}}/actions/runs/{}/rerun"
+
+
+@pytest.mark.feature("dev-push-dropped-round-gets-verdict")
+def test_the_newest_dropped_round_behind_a_red_one_starts_again_once(swarm: Swarm) -> None:
+    swarm.github.round(900, {})
+    swarm.github.round(901, {}, conclusion="cancelled")
+    swarm.github.round(902, {}, conclusion="cancelled")
+    swarm.github.round(903, {7: TEST_LOG})
+    told = _passes(swarm)
+    assert swarm.github.started == [DROPPED.format(902)]
+    assert [action for action in told if URL.format(902) in action and URL.format(903) in action]
+    swarm.github.runs[2] |= {"conclusion": "failure", "run_attempt": 2}
+    _passes(swarm)
+    assert swarm.github.started == [DROPPED.format(902)]
+
+
+@pytest.mark.feature("dev-push-dropped-round-gets-verdict")
+@pytest.mark.parametrize("newer", [{"status": "queued"}, {"status": "in_progress"}, {"conclusion": "success"}])
+def test_a_dropped_round_waits_for_the_verdict_of_a_newer_one(swarm: Swarm, newer: dict[str, str]) -> None:
+    swarm.github.round(900, {})
+    swarm.github.round(901, {}, conclusion="cancelled")
+    swarm.github.round(902, {7: TYPE_LOG})
+    swarm.github.round(903, {}, **newer)
+    _passes(swarm)
+    assert swarm.github.started == []
+    if "status" in newer:
+        swarm.github.runs[-1] |= {"status": "completed", "conclusion": "failure"}
+        swarm.github.failed[903] = [{"id": 8, "name": "short / job 8 / execute_job"}]
+        swarm.github.logs[8] = TEST_LOG
+        _passes(swarm)
+        assert swarm.github.started == [DROPPED.format(901)]
+
+
+@pytest.mark.feature("dev-push-dropped-round-gets-verdict")
+@pytest.mark.parametrize(
+    "ended",
+    [{"conclusion": "success"}, {"run_attempt": 2}, {"short": "success"}, {"runner": "anton-oss-1"}],
+    ids=["green", "started-again-before", "its-short-set-passed", "cancelled-by-hand-while-it-ran"],
+)
+def test_a_round_that_was_not_dropped_is_not_started_again(swarm: Swarm, ended: dict[str, Any]) -> None:
+    swarm.github.round(900, {}, conclusion="cancelled")
+    swarm.github.round(901, {}, conclusion="cancelled")
+    swarm.github.runs[-1] |= ended
+    swarm.github.round(902, {7: TEST_LOG})
+    _passes(swarm)
+    assert swarm.github.started == []
+
+
+@pytest.mark.feature("dev-push-dropped-round-gets-verdict")
+def test_a_red_round_whose_short_set_passed_starts_no_dropped_round(swarm: Swarm) -> None:
+    swarm.github.round(901, {}, conclusion="cancelled")
+    swarm.github.round(902, {7: TEST_LOG})
+    swarm.github.runs[-1]["short"] = "success"
+    _passes(swarm)
+    assert swarm.github.started == []
+
+
+@pytest.mark.feature("dev-push-dropped-round-gets-verdict")
+@pytest.mark.parametrize(("log", "starts"), [(TEST_LOG, 0), (TYPE_LOG, 1)], ids=["same-error", "another-error"])
+def test_a_dropped_round_between_two_rounds_red_on_one_error_is_not_started_again(
+    swarm: Swarm, log: str, starts: int
+) -> None:
+    swarm.github.round(900, {7: log})
+    _passes(swarm)
+    swarm.github.round(901, {}, conclusion="cancelled")
+    swarm.github.round(902, {8: TEST_LOG})
+    _passes(swarm)
+    assert swarm.github.started == [DROPPED.format(901)] * starts
+    for run_id in (900, 902):
+        swarm.store.redis.delete(watch.key(SLUG, f"errors:{run_id}"))
+    swarm.store.redis.delete(watch.key(SLUG, "dropped:902"))
+    _passes(swarm)
+    assert swarm.github.started == [DROPPED.format(901)] * starts
+
+
+@pytest.mark.usefixtures("slave")
+@pytest.mark.feature("dev-push-dropped-round-gets-verdict")
+def test_a_refused_start_of_a_dropped_round_is_told_once_and_not_asked_again(swarm: Swarm) -> None:
+    swarm.github.round(901, {}, conclusion="cancelled")
+    swarm.github.round(902, {7: TEST_LOG})
+    swarm.github.refused = True
+    _passes(swarm)
+    assert swarm.github.started == [DROPPED.format(901)]
+    (text,) = [text for text in swarm.mail(SLAVE) if "start it by hand" in text]
+    assert URL.format(901) in text and URL.format(902) in text
 
 
 def _agentihooks(_: SwarmConfig) -> str:

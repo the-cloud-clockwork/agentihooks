@@ -1,0 +1,11 @@
+{
+  "id": "coverage-ratchet-helper-mutation-verdict",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ratchet-helper-mutation-verdict",
+  "behaviour": "Mutation traces importing tests for CI helpers absent from measured function coverage and keys their dependencies; coverage loss planning does not import the unused ratchet grader.",
+  "seam": "scripts.ci_lab.mutation_build.mutants and tests.coverage_loss.head_legs",
+  "tests": [
+    "tests/ci_lab/test_mutation_build.py::test_an_unmeasured_ci_helper_traces_its_importers_and_keys_their_dependencies",
+    "tests/ci/test_coverage_loss.py::test_planning_does_not_load_the_unused_ratchet"
+  ]
+}

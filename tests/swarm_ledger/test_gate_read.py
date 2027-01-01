@@ -158,8 +158,8 @@ def test_gate_projection_bounds_transferred_rows_for_a_large_crew(
     found = storage.read_gate(tmp_path, "gate-transfer", NAME)
 
     assert found is not None
-    assert len(found["_meta"]["members"]) == len(members)
-    assert transferred[0] <= len(members) + 40
+    assert list(found["_meta"]["members"]) == [NAME, BOSS, PEER]
+    assert transferred[0] <= 45
 
 
 @pytest.mark.feature("ledger-hook-member-event-projection")

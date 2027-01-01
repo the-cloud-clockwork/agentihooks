@@ -2,32 +2,83 @@ import json
 import sqlite3
 from typing import Any, cast
 
-from scripts.swarm_ledger import ledger_gate
+from scripts.swarm_ledger import ledger_gate, ports
 
-from . import sqlite
+from . import refresh, sqlite
 from .events import READ_SINCE
 from .rows import encode
-from .sqlite import BEGIN, Missing, partial_rows
+from .sqlite import BEGIN, PATH_END, Missing, partial_rows
 
 _REPOSITORY = cast(Any, sqlite)
 _GATE = cast(Any, ledger_gate)
 
 MEMBERS = encode(["_meta", "members"])
+BELOW_MEMBERS = MEMBERS[:-1] + ","
+CREW_BUILT = "SELECT 1 FROM sqlite_master WHERE name='fields_crew'"
+CLAIMING = f"SELECT path FROM fields WHERE slug=? AND path > ? AND path < ? AND {refresh.CLAIMS}"
+LEADS = f"""
+SELECT m.key FROM fields m WHERE m.slug=? AND m.{refresh.CREW}
+AND (SELECT r.value FROM fields r
+     WHERE r.slug=m.slug AND r.path=substr(m.path, 1, length(m.path)-1) || ',"role"]')='"orchestrator"'
+ORDER BY m.position LIMIT ?
+"""
+LEADS_READ = (1, 50, 2**31)
 OWNERS = """
 SELECT m.key, r.kind, r.value, c.kind, c.value, v.position, v.kind, v.value
 FROM fields m
 LEFT JOIN fields r ON r.slug=m.slug AND r.path=substr(m.path, 1, length(m.path)-1) || ?
 LEFT JOIN fields c ON c.slug=m.slug AND c.path=substr(m.path, 1, length(m.path)-1) || ?
 LEFT JOIN fields v ON v.slug=m.slug AND v.parent=c.path
-WHERE m.slug=? AND m.parent=? ORDER BY m.position, v.position
-"""
+WHERE m.slug=? AND """
+IN_CREW_ORDER = " ORDER BY m.position, v.position"
 
 
-def ownership(connection: Any, slug: str) -> dict[str, dict[str, Any]]:
+def lead(connection: Any, slug: str) -> str | None:
+    """The orchestrator of the whole crew, read from the first members on until the one it picks is known."""
+    picked: str | None = None
+    for limit in LEADS_READ:
+        names = [json.loads(key) for (key,) in connection.execute(LEADS, (slug, limit))]
+        picked = ledger_gate.orchestrator({name: {"role": "orchestrator"} for name in names})
+        if picked is None or len(names) < limit or ports.swarm().naming.lane_of(picked) == "master":
+            break
+    return picked
+
+
+def claimants(connection: Any, slug: str, targets: set[str]) -> set[str]:
+    """Who holds each targeted task by its own record."""
+    if not targets:
+        return set()
+    paths = [encode([*_REPOSITORY.key_parts(target), "claimed_by"]) for target in sorted(targets)]
+    marks = ",".join("?" * len(paths))
+    query = f"SELECT value FROM resources WHERE slug=? AND path IN ({marks}) AND kind='value'"
+    return {
+        name for (value,) in connection.execute(query, (slug, *paths)) if isinstance(name := json.loads(value), str)
+    }
+
+
+def needed(connection: Any, slug: str, events: list[dict[str, Any]]) -> set[str] | None:
+    """The members owner() can name or ask about for these events; None while the store has no index to find them."""
+    if not list(connection.execute(CREW_BUILT)):
+        return None
+    mentions = [ledger_gate.mentioned(event) for event in events if ledger_gate.about_crew(event.get("target", ""))]
+    targets = {target for event in events if (target := event.get("target", "")).startswith("tasks/")}
+    claiming = connection.execute(CLAIMING, (slug, BELOW_MEMBERS, BELOW_MEMBERS + PATH_END))
+    names = {json.loads(path)[2] for (path,) in claiming} | claimants(connection, slug, targets)
+    return names | {name for name in (lead(connection, slug), *mentions) if name is not None}
+
+
+def ownership(connection: Any, slug: str, names: set[str] | None = None) -> dict[str, dict[str, Any]]:
+    """Role and claims of the named members in crew order, of every member without names."""
     found = dict[str, dict[str, Any]]()
     nested = set[str]()
-    parameters = (',"role"]', ',"claims"]', slug, MEMBERS)
-    for key, role_kind, role, kind, value, _position, child_kind, child_value in connection.execute(OWNERS, parameters):
+    chosen, wanted = "m.parent=?", [MEMBERS]
+    if names is not None:
+        wanted = [encode(["_meta", "members", name]) for name in sorted(names)]
+        chosen = f"m.path IN ({','.join('?' * len(wanted))})"
+    parameters = (',"role"]', ',"claims"]', slug, *wanted)
+    for key, role_kind, role, kind, value, _position, child_kind, child_value in connection.execute(
+        OWNERS + chosen + IN_CREW_ORDER, parameters
+    ):
         name = json.loads(key)
         if name not in found:
             member = dict[str, Any]()
@@ -53,17 +104,21 @@ def ownership(connection: Any, slug: str) -> dict[str, dict[str, Any]]:
     return found
 
 
-def snapshot(connection: Any, slug: str, name: str) -> tuple[dict[str, Any], list[str]] | None:
+def snapshot(connection: Any, slug: str, name: str) -> dict[str, Any] | None:
     rows = partial_rows(connection, slug, (["_meta", "members", name], ["policy"]))
     state = _REPOSITORY.assembled(slug, rows, None)
     member = state.get("_meta", {}).get("members", {}).get(name)
     if member is None:
         return None
-    members = ownership(connection, slug)
-    members[name] = member
-    state["_meta"]["members"] = members
-    events = [value for (value,) in connection.execute(READ_SINCE, (slug, member.get("handled_rev", 0)))]
-    return state, events
+    stored = [json.loads(value) for (value,) in connection.execute(READ_SINCE, (slug, member.get("handled_rev", 0)))]
+    state["_meta"]["events"] = [event for event in stored if event.get("by") == "operator"]
+    pending = [event for _, event in _GATE.operator_events(state["_meta"])]
+    if pending:
+        names = needed(connection, slug, pending)
+        members = ownership(connection, slug, names if names is None else names | {name})
+        members[name] = member
+        state["_meta"]["members"] = members
+    return state
 
 
 def read_gate(directory: object, slug: str, name: str) -> dict[str, Any] | None:
@@ -73,14 +128,9 @@ def read_gate(directory: object, slug: str, name: str) -> dict[str, Any] | None:
         try:
             with connection:
                 connection.execute(BEGIN)
-                found = snapshot(connection, slug, name)
+                return snapshot(connection, slug, name)
         except (sqlite3.OperationalError, Missing):
             return None
-    if found is None:
-        return None
-    state, values = found
-    state["_meta"]["events"] = [event for value in values if (event := json.loads(value)).get("by") == "operator"]
-    return state
 
 
 def _named(connection: Any, slug: str, keys: tuple[str, ...], seen: dict[str, Any]) -> dict[str, Any]:
@@ -97,11 +147,9 @@ def _named(connection: Any, slug: str, keys: tuple[str, ...], seen: dict[str, An
 
 
 def _gate(connection: Any, slug: str, name: str, seen: dict[str, Any]) -> dict[str, Any] | None:
-    found = snapshot(connection, slug, name)
-    if found is None:
+    state = snapshot(connection, slug, name)
+    if state is None:
         return None
-    state, values = found
-    state["_meta"]["events"] = [event for value in values if (event := json.loads(value)).get("by") == "operator"]
     flags = {
         collection: sqlite.item_fields(connection, slug, collection, ledger_gate.CLOSED_FLAGS)
         for collection in ledger_gate.CLOSING

@@ -14,12 +14,14 @@ import os
 import re
 import secrets
 import shutil
-import sys
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, cast
+
+from scripts.targets import homes
+from scripts.targets.homes import agents_skills_home as agents_skills_home
 
 if TYPE_CHECKING:
     from scripts.doctrine.compile import Compiled
@@ -289,33 +291,11 @@ def _command_is_wrapper(command: str, wrapper: Path) -> bool:
     return False
 
 
-def _install_module():
-    """The live installer module, whichever identity it was imported under.
-
-    Three exist: ``install`` (tests put scripts/ on sys.path), ``scripts.install``
-    (the console entry point), and ``__main__`` (``python scripts/install.py``).
-    Importing a fresh copy instead of reusing the running one would give this
-    module a second, disconnected set of globals.
-    """
-    mod = sys.modules.get("install") or sys.modules.get("scripts.install")
-    if mod is None:
-        main_mod = sys.modules.get("__main__")
-        if getattr(main_mod, "__file__", "").endswith("install.py"):
-            return main_mod
-        from scripts import install as mod  # production cold path
-    return mod
+_install_module: Callable[[], ModuleType | Any] = homes.install_module
 
 
 def install_module() -> ModuleType:
     return cast(ModuleType, _install_module())
-
-
-def agents_skills_home() -> Path:
-    """User-scope skills dir of the open agent-skills standard.
-
-    Not under any single CLI's config home — codex and copilot both read it.
-    """
-    return Path.home() / ".agents" / "skills"
 
 
 TRANSLATED_COMMANDS_MANIFEST = ".agentihooks-copilot-commands.json"

@@ -39,12 +39,75 @@ limit = int(fields['VmRSS'].split()[0]) * 1024 + 64 * 1024 * 1024
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
+def test_the_production_allowance_is_shared_by_mutant_and_clean_forks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.ci_mutation import memory, selection
+
+    assert memory.RESIDENT_BYTES == 1024 * 1024**2
+    amounts: list[int | None] = []
+    watcher = memory.ResidentWatch
+
+    def observe(amount: int | None) -> memory.ResidentWatch:
+        amounts.append(amount)
+        return watcher(amount)
+
+    monkeypatch.setattr(memory, "ResidentWatch", observe)
+    children = selection.forked_children()
+    assert children.watch is not None
+    assert children.watch.amount == memory.RESIDENT_BYTES
+    assert selection.run_stats_buckets(None, None, [], tmp_path) == []
+    assert amounts == [memory.RESIDENT_BYTES, memory.RESIDENT_BYTES]
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+@pytest.mark.parametrize("stage", ["tasks", "children", "resident"])
+@pytest.mark.parametrize("ended", [FileNotFoundError, ProcessLookupError])
+def test_a_process_that_ends_during_sampling_does_not_end_the_shard(
+    monkeypatch: pytest.MonkeyPatch, stage: str, ended: type[OSError]
+) -> None:
+    from scripts.ci_mutation import memory
+
+    def tasks(path: Path) -> object:
+        if stage == "tasks":
+            raise ended("process ended")
+        return iter([path / "43"])
+
+    def read(path: Path, *args: object, **kwargs: object) -> str:
+        if stage == "children" or path.name == "statm":
+            raise ended("process ended")
+        return ""
+
+    monkeypatch.setattr(Path, "iterdir", tasks)
+    monkeypatch.setattr(Path, "read_text", read)
+    if stage == "resident":
+        watch = memory.ResidentWatch(None)
+        watch.members[42] = {42: 43}
+        watch.peaks[42] = 0
+        monkeypatch.setattr(memory, "process_exited", lambda descriptor: False)
+        assert watch.resident_bytes(42) == 0
+    else:
+        assert memory.process_children(42) == set()
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_the_fresh_memory_check_refuses_an_unenforced_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.ci_mutation import memory
+    from scripts.feature_checks import mutant_tree_limit
+
+    monkeypatch.setattr(memory.ResidentWatch, "sample", lambda self: None)
+    assert mutant_tree_limit._probe() is False
+    monkeypatch.setattr(memory, "RESIDENT_BYTES", None)
+    assert mutant_tree_limit.held() is False
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
 def test_an_unset_figure_still_records_the_sampled_tree_peak(tmp_path: Path) -> None:
     result = resident_program(
         tmp_path,
         """
-from scripts.ci_mutation.memory import RESIDENT_BYTES
-assert RESIDENT_BYTES is None
+from scripts.ci_mutation import memory
+memory.RESIDENT_BYTES = None
 children = selection.forked_children()
 pid = children.fork()
 if pid == 0:
@@ -63,6 +126,8 @@ def test_unlimited_clean_statistics_retain_the_sampled_tree_peak(tmp_path: Path)
     result = resident_program(
         tmp_path,
         """
+from scripts.ci_mutation import memory
+memory.RESIDENT_BYTES = None
 def collect(runner, test_runner, tests, output, basetemp):
     subprocess.run([sys.executable, '-c', 'import time; block=bytearray(32*1024**2); time.sleep(0.5)'], check=True)
     output.write_text(json.dumps({'status': 0, 'memory': {'resident_bytes': 123}}))
@@ -245,41 +310,48 @@ print(json.dumps({'failed': failed, 'healthy': json.loads(Path('stats-0.json').r
 def test_a_real_mutation_shard_retains_neighbors_after_greedy_mutants(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from scripts.ci_mutation.memory import RESIDENT_BYTES
     from scripts.ci_mutation.runner import run_gate
     from tests.test_ci_mutation_selection import _gate_tree
 
-    _gate_tree(tmp_path, monkeypatch)
-    boundary = tmp_path / "scripts/ci_mutation/memory.py"
-    source = boundary.read_text()
-    assert "RESIDENT_BYTES: int | None = None" in source
-    boundary.write_text(
-        source.replace("RESIDENT_BYTES: int | None = None", "RESIDENT_BYTES: int | None = 256 * 1024**2")
+    assert RESIDENT_BYTES == 1024 * 1024**2
+    allocation = (
+        "import time\nblocks=[]\nfor _ in range(1280):\n blocks.append(bytearray(1024*1024)); time.sleep(0.002)\n"
     )
-    (tmp_path / "scripts/greedy.py").write_text("def value(number):\n    return number + 1\n")
-    (tmp_path / "scripts/neighbor.py").write_text("def value(number):\n    return number + 1\n")
-    (tmp_path / "tests/test_greedy.py").write_text(
-        "import time\nfrom scripts.greedy import value\n\ndef test_value():\n"
-        "    found = value(1)\n    if found != 2:\n        blocks = []\n"
-        "        for _ in range(256):\n            blocks.append(bytearray(1024**2))\n            time.sleep(0.008)\n"
-        "    assert found == 2\n"
-    )
-    (tmp_path / "tests/test_neighbor.py").write_text(
-        "import time\nfrom scripts.neighbor import value\n\ndef test_value():\n    time.sleep(0.25)\n    assert value(1) == 2\n"
-    )
-    report = run_gate(tmp_path, {"scripts/greedy.py": {2}, "scripts/neighbor.py": {2}}, tmp_path / "evidence", 90)
-    results = {row["path"]: row for row in report["files"]}
-    inner = "\n".join(log.read_text(errors="replace")[-3000:] for log in (tmp_path / "evidence").rglob("run.log"))
-    assert not report["not_mutated"], f"{report['not_mutated']}\n{inner}"
-    assert results["scripts/neighbor.py"]["counts"] == {"killed": 2}, report
-    assert results["scripts/greedy.py"]["counts"] == {"memory limit": 2}, report
-    assert report["failed"] is True
-    assert report["not_mutated"] == [], report
-    measured = [row["memory"] for part in report["graded"] for row in part["rows"]]
-    assert len(measured) == 4
-    assert all(peak["resident_tree_bytes"] > 0 for peak in measured)
-    returned = [peak for peak in measured if "resident_bytes" in peak]
-    assert len(returned) >= 2
-    assert all(peak["virtual_bytes"] >= peak["resident_bytes"] > 0 for peak in returned)
+    for descendant in (False, True):
+        root = tmp_path / str(descendant)
+        root.mkdir()
+        _gate_tree(root, monkeypatch)
+        operation = (
+            f"subprocess.run([sys.executable, '-c', {allocation!r}], check=True)"
+            if descendant
+            else f"exec({allocation!r})"
+        )
+        (root / "scripts/greedy.py").write_text("def value(number):\n    return number + 1\n")
+        (root / "scripts/neighbor.py").write_text("def value(number):\n    return number + 1\n")
+        (root / "tests/test_greedy.py").write_text(
+            "import subprocess\nimport sys\nfrom scripts.greedy import value\n\ndef test_value():\n"
+            f"    found = value(1)\n    if found != 2:\n        {operation}\n    assert found == 2\n"
+        )
+        (root / "tests/test_neighbor.py").write_text(
+            "import time\nfrom scripts.neighbor import value\n\ndef test_value():\n    time.sleep(0.25)\n    assert value(1) == 2\n"
+        )
+        report = run_gate(root, {"scripts/greedy.py": {2}, "scripts/neighbor.py": {2}}, root / "evidence", 90)
+        results = {row["path"]: row for row in report["files"]}
+        inner = "\n".join(log.read_text(errors="replace")[-3000:] for log in (root / "evidence").rglob("run.log"))
+        assert not report["not_mutated"], f"{report['not_mutated']}\n{inner}"
+        assert results["scripts/neighbor.py"]["counts"] == {"killed": 2}, report
+        assert results["scripts/greedy.py"]["counts"] == {"memory limit": 2}, report
+        assert report["failed"] is True
+        measured = [row for part in report["graded"] for row in part["rows"]]
+        assert len(measured) == 4
+        assert all(row["memory"]["resident_tree_bytes"] > 0 for row in measured)
+        assert all(
+            row["memory"]["resident_tree_bytes"] > RESIDENT_BYTES for row in measured if row["status"] == "memory limit"
+        )
+        returned = [row["memory"] for row in measured if "resident_bytes" in row["memory"]]
+        assert len(returned) >= 2
+        assert all(peak["virtual_bytes"] >= peak["resident_bytes"] > 0 for peak in returned)
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
@@ -288,6 +360,8 @@ def test_child_exit_events_do_not_add_a_resident_sample_delay(tmp_path: Path) ->
         tmp_path,
         """
 from statistics import median
+from scripts.ci_mutation import memory
+memory.RESIDENT_BYTES = None
 def batch(bounded, observe=True):
     start = time.monotonic()
     children = selection.forked_children(resident_limit=limit if bounded else None, observe_resident=observe)

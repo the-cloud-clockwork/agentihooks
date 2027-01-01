@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/lab_green_gate.py:scripts.feature_checks.lab_green_gate.x_kept:5f7616fe8b91d24ebbbb4c675ba234061f4f6928e8e4640c06c4b2494b871935": {
+    "reader": "standards_reader",
+    "reason": "The time the gate ended only orders green heads among each other, and this check holds one."
+  }
+}

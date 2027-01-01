@@ -1,0 +1,17 @@
+{
+  "id": "dev-push-dropped-round-gets-verdict",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dropped-round-gets-its-verdict",
+  "behaviour": "Once the newest finished Dev push round ended with a red short set and no round is unfinished, the watch starts the newest round behind it again that was dropped before its short set ran, once for each red round, so that head gets its verdict and its gate. It looks no further back than the last green round, and starts nothing when the red round before the dropped one shares an error with the red one, when the round was cancelled by hand while its jobs ran, or when it was started again before. A start GitHub refuses is told to the slave seat once.",
+  "seam": "scripts.swarm.dev_push_watch.refresh, called by the promotion refresh step of the tick",
+  "tests": [
+    "tests/swarm/test_dev_push_watch.py::test_the_newest_dropped_round_behind_a_red_one_starts_again_once",
+    "tests/swarm/test_dev_push_watch.py::test_a_dropped_round_waits_for_the_verdict_of_a_newer_one",
+    "tests/swarm/test_dev_push_watch.py::test_a_round_that_was_not_dropped_is_not_started_again",
+    "tests/swarm/test_dev_push_watch.py::test_a_red_round_whose_short_set_passed_starts_no_dropped_round",
+    "tests/swarm/test_dev_push_watch.py::test_a_dropped_round_between_two_rounds_red_on_one_error_is_not_started_again",
+    "tests/swarm/test_dev_push_watch.py::test_a_refused_start_of_a_dropped_round_is_told_once_and_not_asked_again",
+    "tests/swarm/test_dropped_round_verdict_check.py::test_the_registered_check_sees_the_dropped_round_start_once",
+    "tests/swarm/test_dropped_round_verdict_check.py::test_the_registered_check_fails_once_a_dropped_round_is_not_known"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/lab_parameter_source.py:scripts.feature_checks.lab_parameter_source.x__selects:e2cb5e225093dd4818e512d4917c3d5ff3ec35227549df68caf20eea854aa4b6": {
+    "reader": "standards_reader",
+    "reason": "A member this check reads holds the shard mark at most once. With one mark partition and rpartition cut at the same place; with none only the empty middle part is read, so the answer is the same."
+  }
+}

@@ -263,12 +263,13 @@ def retry(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
 
 def demote(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     key, pending = keys
+    job, within = args
     rank, lag = redis.hmget(key, ["rank", "lag"])
-    if rank is None or int(rank) != QUEUE or lag is not None:
+    if rank is None or int(rank) != within or lag is not None:
         return 0
     redis.hset(key, "lag", LAG)
-    if (placed := redis.zscore(pending, args[0])) is not None:
-        redis.zadd(pending, {args[0]: placed + LAG})
+    if (placed := redis.zscore(pending, job)) is not None:
+        redis.zadd(pending, {job: placed + LAG})
     return 1
 
 

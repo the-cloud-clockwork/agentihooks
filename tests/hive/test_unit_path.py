@@ -120,3 +120,21 @@ def test_the_registered_check_fails_on_a_unit_that_copies_the_path() -> None:
         assert not hive_unit_path.own_path()
     with patch.object(daemon, "unit", lambda binary: 'Environment="PATH=/usr/bin"\n'):
         assert not hive_unit_path.own_path()
+
+
+@pytest.mark.feature("hive-unit-own-path")
+def test_the_registered_check_fails_on_a_unit_that_keeps_a_guard_folder_for_the_program_it_holds() -> None:
+    with patch("scripts.dependency_environment._lasting", lambda folder: not folder.startswith("/mnt")):
+        assert not hive_unit_path.own_path()
+
+
+@pytest.mark.parametrize("left_out", [0, 1], ids=["names-mnt", "names-the-guard-folder"])
+@pytest.mark.feature("hive-unit-own-path")
+def test_the_registered_check_fails_on_a_unit_that_names_one_wrong_folder(left_out: int) -> None:
+    def unit(binary: str) -> str:
+        folders = os.environ["PATH"].split(os.pathsep)
+        del folders[left_out]
+        return f'Environment="PATH={os.pathsep.join(folders)}"\n'
+
+    with patch.object(daemon, "unit", unit):
+        assert not hive_unit_path.own_path()

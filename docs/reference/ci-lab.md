@@ -3310,6 +3310,18 @@ with every mutation result, that of b45849f161 on 1 January 2027, took 28 minute
 grade each named head whole, while the green ones fit. The commit needs no ref of its
 own, since `dev` still reaches it. The pass prints `received <head> on dev, its gate ended green`.
 
+A head a gate waits for, under the `named` field or a `green` one, does not wait for the mutation units of the grade
+before it. It starts its whole grade as soon as every unit the required check of the grade holding the `dev` place
+folds has ended (`named_heads.waits`), since a promotion under `lab.whole_grade_required` waits only thirty minutes
+for the whole grade of its head: on 1 January 2027 that required check ended after 23 to 25 minutes and the mutation
+units held the place 15 and 37 minutes longer. When the grade before it is one of a head a gate run named, it is not
+replaced and loses no unit (`named_heads.keeps`): the lane names the new grade, and the jobs of the earlier head take
+the lag of `Queue.demote` in the dev push class, so they lease after every other job of that class and each still ends
+with a result. Its pending units end only once it is four hours old, when the pass prints `ended <n> pending units of
+<run>, live for 240 minutes: it gave the dev place away`. While that required check runs the head waits, so the lab
+still runs the unit suite of one head of `dev` at a time, and a push no gate run names waits as before until the
+grade before it is no longer live.
+
 A gate run often names a head only after a newer push ended its mutation units: on 1 January 2027 three heads lost
 theirs one to two minutes before their gate run started. Such a grade is not whole, whether it ended or still runs, so
 the head is held again and `named_heads.again` replaces that grade with a new one, `<run>-<milliseconds>`. The new grade
@@ -4715,6 +4727,15 @@ The swarm asks port 9108, since a network policy can keep the lease port, 8800, 
 lookup after a push to a grade ref, a wait on a
 lab grade url and [`publish --via lab`](../pillars/swarm.md#publishing-through-the-lab) read a url printed or saved on port 8800 that way, and keep its text. A lab that does not
 answer holds the wait. `tests/swarm/test_lab_grades_port.py` covers this as `lab-grades-on-metrics-port`.
+
+A landing that changes a lint rule reads protected lint grades from `CI_LAB_URL`, the scheduler address.
+It never derives that address from `AGENTIHOOKS_LAB_REMOTE`, which remains the git push destination.
+Set `CI_LAB_URL` in the hive session environment to the scheduler host reachable from that hive;
+the grade route uses port `9108`. If the setting is absent or the service cannot be reached, the landing
+reports `lab grade unknown` with the missing setting or requested address. It proceeds only when GitHub
+holds a green proof of the current candidate tree, checked again after rebase. A readable red lint grade
+still refuses; pending lint still requests its exact protected grade. Explicit `publish --via lab` retains
+its refusal when grades cannot be read.
 
 Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 

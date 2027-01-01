@@ -157,8 +157,8 @@ def clearance_key(path: str, row: dict) -> str:
     return clearance_keys(path, row)[0]
 
 
-def evaluate(path: str, rows: list[dict], changed: set[int], cleared: dict) -> dict:
-    report = {
+def evaluate(path: str, rows: list[dict[str, Any]], changed: set[int], cleared: dict[str, Any]) -> dict[str, Any]:
+    report: dict[str, Any] = {
         "path": path,
         "counts": dict(Counter(row["status"] for row in rows)),
         "failures": [],
@@ -186,7 +186,7 @@ def evaluate(path: str, rows: list[dict], changed: set[int], cleared: dict) -> d
     return report
 
 
-def survivor_text(report: dict) -> str:
+def survivor_text(report: dict[str, Any]) -> str:
     blocks = []
     for row in report["failures"]:
         key = clearance_key(report["path"], row)
@@ -196,6 +196,10 @@ def survivor_text(report: dict) -> str:
             action = f"kill it with a test or clear it in {clearance_path(Path(), key).as_posix()} as {record}"
         else:
             action = "incomplete result: rerun the mutation run"
+        if row["status"] == "memory limit":
+            peak = row.get("memory", {}).get("resident_tree_bytes")
+            measured = f"{peak} bytes" if peak else "unknown"
+            action += f"\nmutant {row['name']}; peak resident tree: {measured}"
         blocks.append(f"{row['status']} on lines {lines}: {key}\n{action}\n{row['diff']}")
     return "\n\n".join(blocks)
 

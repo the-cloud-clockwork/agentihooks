@@ -1,0 +1,12 @@
+{
+  "id": "codex-hook-script-from-installed-code",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-guards-silent-pod-one",
+  "behaviour": "Only the installed agentihooks refreshes the one hook script every Codex session of a machine runs. A run from a git worktree or another checkout beside an installed package leaves it alone, so the hooks still run once that folder is removed.",
+  "seam": "scripts.targets.codex_target.refresh_wrapper",
+  "tests": [
+    "tests/test_codex_wrapper_refresh.py::test_a_run_from_a_checkout_beside_a_wheel_leaves_the_wrapper",
+    "tests/test_codex_hooks_outlive_worktree_check.py::test_the_codex_hooks_run_after_a_worktree_that_refreshed_them_is_gone",
+    "tests/test_codex_hooks_outlive_worktree_check.py::test_the_check_fails_once_a_worktree_takes_the_hook_script"
+  ]
+}

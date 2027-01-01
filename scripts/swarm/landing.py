@@ -118,7 +118,7 @@ def onto_dev(
         if asked:
             _ungraded(root)
         (guard or judge)(root, slug)
-        lint_landing.check(root, slug)
+        _lint(root, slug)
         with _timed(took, "push"):
             pushed = git_https.run(["git", "push", "origin", f"{head}:dev"], cwd=root)
         if pushed.returncode:
@@ -132,6 +132,16 @@ def onto_dev(
             raise SwarmError(f"the push to dev was refused and dev did not move: {refused}")
         print(f"land: dev moved during attempt {attempt} of {attempts}", file=sys.stderr, flush=True)
     raise SwarmError(f"dev moved during each of {attempts} attempts, so nothing landed; run land again. {refused}")
+
+
+def _lint(root: Path, slug: str) -> None:
+    if not (unknown := lint_landing.check(root, slug)):
+        return
+    asked = _asked(root)
+    _unheld(root, asked)
+    if not asked or not asked.found or asked.found[0][0] != type_proof.GREEN:
+        raise SwarmError(f"{unknown}; landing needs a green GitHub proof of its current tree")
+    print(f"land: {unknown}; GitHub proof is green: {asked.found[0][1]}", file=sys.stderr, flush=True)
 
 
 def _asked(root: Path) -> type_proof.Asked | None:

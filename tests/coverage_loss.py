@@ -14,16 +14,22 @@ from typing import Any, cast
 from coverage.exceptions import NotPython
 
 from scripts.ci_gate_dispatch import gate_base
-from tests import coverage_ratchet
 from tests.coverage_grade import GRADED, Measurement, Result, Unmeasured
 from tests.coverage_history import git
-from tests.coverage_ratchet import report
 
-_grade = cast(
-    Callable[[argparse.Namespace, list[Path], Path], tuple[dict[str, set[int]], Measurement, Result]],
-    getattr(coverage_ratchet, "_grade"),
-)
 SHARDS = 20
+
+
+def _grade(
+    args: argparse.Namespace, head_files: list[Path], scratch: Path
+) -> tuple[dict[str, set[int]], Measurement, Result]:
+    from tests import coverage_ratchet
+
+    canonical_grade = cast(
+        Callable[[argparse.Namespace, list[Path], Path], tuple[dict[str, set[int]], Measurement, Result]],
+        getattr(coverage_ratchet, "_grade"),
+    )
+    return canonical_grade(args, head_files, scratch)
 
 
 def changed_files(root: Path, before: str, landing: str) -> set[str]:
@@ -55,6 +61,8 @@ def not_judged(paths: set[str], reason: str) -> str:
 
 
 def judge(args: argparse.Namespace, summaries: list[Path], paths: set[str]) -> str:
+    from tests.coverage_ratchet import report
+
     if not paths:
         return "The landing changed no Python file under the gate's graded trees.\n"
     try:

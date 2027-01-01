@@ -1,9 +1,11 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from scripts import codex_router, deps_preflight
 from scripts.native_settings import native_settings
+from scripts.scheduler import service
 from scripts.targets import codex_target
 from scripts.targets._common import _install_module
 
@@ -21,6 +23,8 @@ def _env_layer(path: Path, value: str) -> None:
 def installed(tmp_path, monkeypatch):
     install = _install_module()
     monkeypatch.setattr(install, "install_root", lambda: install.AGENTIHOOKS_ROOT)
+    monkeypatch.setattr(service, "ROOT", tmp_path / "code")
+    monkeypatch.setattr(service, "_package_folder", lambda: service.ROOT)
     monkeypatch.setattr(install, "_detect_venv", lambda: tmp_path / "venv" / "bin" / "python")
     monkeypatch.delenv("CODEX_HOME", raising=False)
     bundle = tmp_path / "bundle"
@@ -189,9 +193,27 @@ def test_a_refresh_prints_nothing(installed, capsys):
 def test_a_run_from_another_checkout_leaves_the_wrapper(installed, monkeypatch, tmp_path):
     install = installed["install"]
     monkeypatch.setattr(install, "install_root", lambda: tmp_path / "elsewhere")
+    monkeypatch.setattr(service, "_package_folder", lambda: None)
     wrapper = installed["home"] / "agentihooks-hook.sh"
     old = wrapper.read_text()
     _env_layer(installed["bundle"] / "profiles" / "wr-base", "http://new:4000")
+    assert codex_target.refresh_wrapper() is False
+    assert wrapper.read_text() == old
+
+
+@pytest.mark.feature("codex-hook-script-from-installed-code")
+@pytest.mark.parametrize("worktree", [True, False])
+def test_a_run_from_a_checkout_beside_a_wheel_leaves_the_wrapper(
+    installed: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, worktree: bool
+) -> None:
+    checkout, package = tmp_path / "checkout", tmp_path / "site-packages"
+    if worktree:
+        _write(checkout / ".git", "gitdir: /made/up\n")
+    monkeypatch.setattr(installed["install"], "AGENTIHOOKS_ROOT", checkout)
+    monkeypatch.setattr(service, "ROOT", checkout)
+    monkeypatch.setattr(service, "_package_folder", lambda: package)
+    wrapper = installed["home"] / "agentihooks-hook.sh"
+    old = wrapper.read_text()
     assert codex_target.refresh_wrapper() is False
     assert wrapper.read_text() == old
 

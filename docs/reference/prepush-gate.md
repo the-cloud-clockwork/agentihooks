@@ -692,6 +692,11 @@ helper can make a test the push leaves alone need the mark; only the lint job, w
 that. The stage is left out of a push that adds or changes no Python file under `tests` and of a repository without
 `scripts/ci_wall_clock.py`.
 
+The same scan names new fixed limits on `process_time` and its nanosecond variant, even with a
+wall clock marker: measure growth between two sizes instead. Comparisons between measured processor durations and
+their ratios pass. `KNOWN_PROCESSOR_BOUNDS` lists the five standing limits by file and test name; their tests stay
+unchanged. This adds no whole-folder scan to the push check.
+
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
 landing, and is judged and left out in the same way.
 

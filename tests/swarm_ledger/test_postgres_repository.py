@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from scripts.swarm_ledger.repository import postgres, sqlite
-from tests.swarm_ledger import alert_expiry_cases, narrow_write_cases
+from tests.swarm_ledger import alert_expiry_cases, gate_crew_cases, narrow_write_cases
 from tests.swarm_ledger.test_hierarchy_reads import PLAN_A, STATE
 
 URL = os.environ.get("LEDGER_TEST_POSTGRES_URL", "")
@@ -66,6 +66,9 @@ def test_every_hierarchy_read_on_postgres_matches_the_sqlite_repository(imported
 
 def test_an_imported_postgres_ledger_reads_as_stored_and_its_deletion_leaves_no_row(imported, monkeypatch):
     shared, local, slug = imported
+    for case in gate_crew_cases.CREWS:
+        gate_crew_cases.assert_same_answers(shared, postgres.Database(URL), case)
+    gate_crew_cases.assert_few_pages(shared, postgres.Database(URL), monkeypatch)
     assert shared.exists(slug)
     assert shared.export_document(slug) == local.export_document(slug)
     assert shared.read(slug, "tasks/t2") == local.read(slug, "tasks/t2")

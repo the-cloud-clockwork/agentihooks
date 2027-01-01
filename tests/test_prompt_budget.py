@@ -353,6 +353,30 @@ def test_every_prompt_reports_one_metadata_only_completion_even_when_fast(monkey
     log.assert_called_once_with("prompt hook budget", {"elapsed_s": 0.25, "cut": "", "skipped": [], "slow": {}})
 
 
+@pytest.mark.feature("confirm-never-holds-prompt")
+def test_the_report_of_a_long_prompt_names_the_time_no_step_owned(monkeypatch: pytest.MonkeyPatch) -> None:
+    log = Mock()
+    monkeypatch.setattr("hooks.prompt_budget.log", log)
+    monkeypatch.setattr("hooks.prompt_budget.time.process_time", lambda: 0.71)
+    now = [101.3]
+    budget = PromptBudget(start=100.0, soft=10, hard=20, clock=lambda: now[0])
+
+    def step() -> None:
+        now[0] += 0.9
+
+    for name in ("one", "two"):
+        budget.run(name, step)
+    budget.report()
+    assert log.call_args.args[1] == {
+        "elapsed_s": 3.1,
+        "cut": "",
+        "skipped": [],
+        "slow": {},
+        "before_s": 1.3,
+        "cpu_s": 0.71,
+    }
+
+
 def test_the_budget_reads_its_settings(monkeypatch):
     monkeypatch.setenv("AGENTIHOOKS_PROMPT_BUDGET_S", "7")
     monkeypatch.setenv("AGENTIHOOKS_PROMPT_HARD_BUDGET_S", "9")
@@ -439,7 +463,7 @@ def test_the_prompt_steps_run_in_order_under_their_names(
         ("signals", hm._prompt_signals, (payload, "s", typed)),
         *([("gate_lifts", hm._arm_gate_lifts, (payload,))] if typed else []),
         *([("front_lease", swarm_gates.tell, (payload,))] if typed else []),
-        ("confirm_inbox", hm._confirm_inbox, ("s",)),
+        ("confirm_inbox", hm._confirm_inbox_in_time, ("s",)),
         ("swarm_heartbeat", hm._swarm_heartbeat, ("working", "p", None, "s", typed)),
         ("swarm_ledger", hm._swarm_ledger, (payload,)),
         ("trace_flush", hm._request_trace_flush, (payload, "prompt")),
