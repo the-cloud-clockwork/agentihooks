@@ -239,6 +239,7 @@ def _signed(command: list[str], options: dict[str, Any]) -> tuple[list[str], dic
     A call left to the wrapper keeps its command, and its options too where its environment already disables the
     detached telemetry, as the one of this process does.
     """
+    os.environ.setdefault(TELEMETRY, "disabled")
     base = os.environ if options.get("env") is None else options["env"]
     if base.get(TELEMETRY) != "disabled":
         base = {**base, TELEMETRY: "disabled"}
