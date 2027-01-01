@@ -115,7 +115,8 @@ def chart_contract() -> bool:
 
 
 def projection_contract() -> bool:
-    hive, slug = names.fresh(set()), naming.swarm_name("a1b2c3")
+    hive = names.fresh(set())
+    slug = hive
     rows = [
         AgentRecord(
             name=naming.build("engineer", "a1b2c3", ordinal + 1),
