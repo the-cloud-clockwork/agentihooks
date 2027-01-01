@@ -620,3 +620,50 @@ def test_changed_lint_is_checked_after_rebase_before_any_landing_push(
         bench.land()
     assert before != moved == bench.dev()
     assert seen == [git(bench.root, "rev-parse", "HEAD")]
+
+
+@pytest.mark.feature("landing-grade-service-address")
+@pytest.mark.parametrize("conclusion", ["SUCCESS", "FAILURE", "IN_PROGRESS", "missing"])
+def test_an_unknown_lab_grade_lands_only_with_a_green_github_proof_of_the_current_tree(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], conclusion: str
+) -> None:
+    _proven(bench, monkeypatch)
+    head = git(bench.root, "rev-parse", "HEAD")
+    tree = git(bench.root, "rev-parse", "HEAD^{tree}")
+    monkeypatch.setattr(run_wait, "static_findings", lambda target, caller: (head, []))
+    suite = {
+        "branch": {"name": "engineer-test"},
+        "commit": {"tree": {"oid": tree}},
+        "checkRuns": {
+            "nodes": [
+                {"status": "IN_PROGRESS" if conclusion == "IN_PROGRESS" else "COMPLETED", "conclusion": conclusion}
+            ]
+        },
+    }
+    suite["landingChecks"] = suite["checkRuns"]
+    runs = [] if conclusion == "missing" else [{"url": PROOF, "checkSuite": suite}]
+    monkeypatch.setattr(merge_queue, "graphql", lambda *args, **kwargs: {"resource": {"runs": {"nodes": runs}}})
+    unknown = f"lab grade unknown at http://scheduler:9108/grades/{head}: connection refused"
+    monkeypatch.setattr(landing.lint_landing, "check", lambda root, slug: unknown)
+    before = bench.dev()
+    if conclusion == "SUCCESS":
+        assert bench.land()["head"] == bench.dev() == head
+        assert unknown in capsys.readouterr().err
+    else:
+        with pytest.raises(SwarmError, match="grade unknown"):
+            bench.land()
+        assert bench.dev() == before
+
+
+@pytest.mark.feature("landing-grade-service-address")
+def test_an_unknown_grade_cannot_reuse_a_green_proof_from_before_the_rebase(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _proven(bench, monkeypatch)
+    head = git(bench.root, "rev-parse", "HEAD")
+    monkeypatch.setattr(run_wait, "static_findings", lambda target, caller: (head, []))
+    before = bench.move("new-base.txt")
+    monkeypatch.setattr(landing.lint_landing, "check", lambda root, slug: "lab grade unknown at http://scheduler:9108")
+    with pytest.raises(SwarmError, match="grade unknown"):
+        bench.land()
+    assert bench.dev() == before

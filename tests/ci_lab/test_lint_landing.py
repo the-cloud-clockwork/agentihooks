@@ -400,3 +400,62 @@ def test_fresh_check_patches_the_grader_the_landing_actually_calls() -> None:
     spec.loader.exec_module(separate)
     with patch.object(landing, "lint_landing", separate):
         assert probe.refuses()
+
+
+@pytest.mark.feature("landing-grade-service-address")
+def test_grade_reads_use_the_scheduler_host_and_keep_the_push_remote(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
+    head = commit(root, "Compatible checker")
+    remote = "http://remote:8790/repo.git"
+    with (
+        patch("scripts.ci_lab.lint_landing.promoted", return_value=base),
+        patch.dict("os.environ", {"CI_LAB_URL": "http://scheduler:8800", "AGENTIHOOKS_LAB_REMOTE": remote}),
+        patch("scripts.swarm.publish.lab_grades", return_value=[grade(head, base)]) as read,
+    ):
+        assert not lint_landing.check(root, "fixture")
+        read.assert_called_once_with(f"http://scheduler:9108/grades/{head}")
+        assert os.environ["AGENTIHOOKS_LAB_REMOTE"] == remote
+
+
+@pytest.mark.feature("landing-grade-service-address")
+def test_a_missing_scheduler_address_never_reads_grades_from_the_push_remote(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
+    commit(root, "Compatible checker")
+    with (
+        patch("scripts.ci_lab.lint_landing.promoted", return_value=base),
+        patch.dict("os.environ", {"CI_LAB_URL": "", "AGENTIHOOKS_LAB_REMOTE": "http://remote:8790/repo.git"}),
+        patch("scripts.swarm.publish.lab_grades", side_effect=AssertionError("push remote is not a grade service")),
+    ):
+        unknown = lint_landing.check(root, "fixture")
+    assert unknown and "grade unknown" in unknown and "CI_LAB_URL" in unknown
+
+
+@pytest.mark.feature("landing-grade-service-address")
+def test_a_refused_grade_connection_is_unknown_and_names_its_address(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
+    head = commit(root, "Compatible checker")
+    with (
+        patch("scripts.ci_lab.lint_landing.promoted", return_value=base),
+        patch.dict("os.environ", {"CI_LAB_URL": "http://scheduler:8800"}),
+        patch("scripts.swarm.publish.urllib.request.urlopen", side_effect=ConnectionRefusedError("connection refused")),
+        patch("scripts.ci_lab.lint_landing.request", side_effect=AssertionError("unavailable is not pending")),
+    ):
+        unknown = lint_landing.check(root, "fixture")
+    assert unknown and "grade unknown" in unknown and f"http://scheduler:9108/grades/{head}" in unknown
+
+
+@pytest.mark.feature("landing-grade-service-address")
+def test_a_malformed_grade_is_refused_instead_of_treated_as_unreachable(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
+    commit(root, "Compatible checker")
+    with (
+        patch("scripts.ci_lab.lint_landing.promoted", return_value=base),
+        patch.dict("os.environ", {"CI_LAB_URL": "http://scheduler:8800"}),
+        patch("scripts.swarm.publish.read_grade", return_value={}),
+        pytest.raises(SwarmError, match="could not be read"),
+    ):
+        lint_landing.check(root, "fixture")
