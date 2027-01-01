@@ -1049,7 +1049,11 @@ days, so the refresher below keeps it alive.
   cannot become a slug at all is named the same way and needs a login under a
   new slug.
   `agentihooks codex login` with no slug, `login status`, `login help` and
-  `login --<flag>` still go straight to `codex login`.
+  `login --<flag>` still go straight to `codex login`, except with `--slot`,
+  `--list` or `--remove`: agentihooks handles those itself, see
+  [Codex login slots](../reference/account-login.md#codex-login-slots).
+  [`agentup --codex --slot N`](../reference/cli-commands.md#agentup) starts
+  Codex on one of those slots.
 - The login runs `codex login -c cli_auth_credentials_store="file"` (browser
   flow, or the device flow with `--device-auth`) with `CODEX_HOME` set to
   `~/.agentihooks/codex/<slug>` (mode 0700), `AGENTIHOOKS_INTERNAL_RUN=1`, and
