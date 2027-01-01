@@ -1,0 +1,15 @@
+{
+  "id": "refocus-never-holds-prompt",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-prompt-never-waits-for-refocus",
+  "behaviour": "A prompt waits at most one second for the swarm intent block. A read that is slower, fails or is cut by the prompt budget leaves the block due, and the next tool call of the main conversation gives it once, never a sub agent's.",
+  "seam": "hooks.context.swarm_refocus.refocus_context and hooks.hook_manager._refocus_blocks with the events prompt and tool",
+  "tests": [
+    "tests/context/test_swarm_refocus.py::test_a_slow_read_leaves_the_block_to_the_next_tool_call",
+    "tests/context/test_swarm_refocus.py::test_a_refocus_the_prompt_budget_cuts_stays_due",
+    "tests/context/test_swarm_refocus.py::test_a_read_that_fails_at_the_prompt_leaves_the_block_to_the_next_tool_call",
+    "tests/swarm/test_refocus_prompt_wait_check.py::test_the_fresh_session_check_is_registered_and_passes",
+    "tests/swarm/test_refocus_prompt_wait_check.py::test_the_fresh_session_check_fails_on_a_prompt_that_waits_for_the_read",
+    "tests/swarm/test_refocus_prompt_wait_check.py::test_the_fresh_session_check_fails_when_the_block_never_comes"
+  ]
+}

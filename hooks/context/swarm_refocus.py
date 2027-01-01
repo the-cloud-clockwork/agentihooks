@@ -1,18 +1,22 @@
 import json
 import os
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+from hooks.common import log
 from hooks.compat import fcntl
 from hooks.config import AGENTIHOOKS_HOME
+from hooks.connectors.attempt import attempt
 from hooks.context import master_coding, worker_mode
 from scripts.aicode_tokens import atomic_write
 from scripts.swarm_ledger import plan_read
 
 STATE_DIR = AGENTIHOOKS_HOME / "swarm-refocus"
 DEFAULT_MAX_CHARS = 1500
+PROMPT_WAIT_S = 0.9
 FOCUS_READ = "Every loop run agentihooks api --slug <slug> get focus; fix idle ones; only his words clear his orders."
 
 
@@ -72,7 +76,7 @@ def _phases(ledger: dict[str, Any]) -> str:
 
 def refocus_context(session_id: str, event: str, environ: Mapping[str, str] | None = None) -> str:
     """The swarm intent block on the session's first prompt or tool call and once after each compaction; the ledger is
-    read only when the block is due."""
+    read only when the block is due. A prompt waits PROMPT_WAIT_S for it, and a slower read leaves it due."""
     env = os.environ if environ is None else environ
     binding = _binding(env)
     if not (binding and session_id) or worker_mode.active(env):
@@ -81,18 +85,29 @@ def refocus_context(session_id: str, event: str, environ: Mapping[str, str] | No
         if not _due(state, event):
             state["last"] = event
             return ""
-    ledger = _read_ledger(_ledger_dir(env), *binding)
-    cap = _int(env, "AGENTIHOOKS_REFOCUS_MAX_CHARS", DEFAULT_MAX_CHARS)
-    block = build_block(ledger, binding[1], cap) if ledger else ""
+    block = _in_time(partial(_read_block, env, *binding)) if event == "prompt" else _read_block(env, *binding)
     if not block:
         return ""
     with _session_state(session_id) as state:
         due = _due(state, event)
         state.update(delivered=True, compacted=False, last=event)
-    if not due:
+    return block if due else ""
+
+
+def _read_block(env: Mapping[str, str], slug: str, task_id: str) -> str:
+    ledger = _read_ledger(_ledger_dir(env), slug, task_id)
+    if not ledger:
         return ""
-    lanes = _open_lanes(binding[0], env) if master_coding.MASTER_TASK.fullmatch(binding[1]) else []
-    return build_block({**ledger, "swarm_lanes": lanes}, binding[1], cap) if lanes else block
+    if master_coding.MASTER_TASK.fullmatch(task_id) and (lanes := _open_lanes(slug, env)):
+        ledger = {**ledger, "swarm_lanes": lanes}
+    return build_block(ledger, task_id, _int(env, "AGENTIHOOKS_REFOCUS_MAX_CHARS", DEFAULT_MAX_CHARS))
+
+
+def _in_time(read: Callable[[], str]) -> str:
+    found = attempt(read, PROMPT_WAIT_S)
+    if found.fault:
+        log("swarm refocus left to the next tool call", {"fault": found.fault, "error": found.detail})
+    return found.answer or ""
 
 
 def _due(state: Mapping[str, Any], event: str) -> bool:
