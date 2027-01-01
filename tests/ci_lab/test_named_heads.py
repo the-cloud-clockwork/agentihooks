@@ -10,6 +10,7 @@ from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.reconciliation import FRESH_MS
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.waiting_heads import WAITING
+from tests.ci_lab.test_scheduler import fake_redis
 
 REPO = "https://github.com/acme/widgets"
 HEAD, BASE, BEFORE = "a" * 40, "b" * 40, "c" * 40
@@ -73,6 +74,19 @@ def test_no_other_head_is_held(gate: bool, push: GradeRequest | None, grades: li
     engine = _engine(*grades, push=push)
     assert named_heads.hold(engine, replace(GATE, gate=gate), LANE, 9) == []
     engine.client.hset.assert_not_called()
+
+
+@pytest.mark.feature("lab-named-head-keeps-mutation")
+def test_only_a_gate_run_names_a_head_and_only_in_its_own_repository() -> None:
+    client = fake_redis()
+    engine = Mock(grades_of=Mock(return_value=[WHOLE]), client=client)
+    named_heads.hold(engine, PUSH, "dev", 9)
+    named_heads.hold(engine, replace(GATE, gate=False), LANE, 9)
+    assert not named_heads.named(client, REPO, HEAD)
+    named_heads.hold(engine, GATE, LANE, 9)
+    assert named_heads.named(client, REPO, HEAD)
+    assert not named_heads.named(client, REPO, BASE)
+    assert not named_heads.named(client, "other", HEAD)
 
 
 @pytest.mark.feature("lab-gate-head-whole-grade-first")
