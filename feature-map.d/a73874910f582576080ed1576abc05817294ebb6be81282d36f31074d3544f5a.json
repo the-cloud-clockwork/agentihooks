@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-login-history",
   "behaviour": "Every login, token refresh, restored copy and refused check of a master login adds one row with its time, machine and account to a history of at most 100 rows an event, never with a key of the login or a digest of one. The keeper of a hive carries the rows of its machine into one record for each login, and the list of the logins shows them.",
-  "seam": "master_claude_login publish, restore, note and share_history, and claude_login.listing over master_login_history.rows; the registered check login-history-shown",
+  "seam": "master_claude_login publish, restore, note and share_history, and claude_login.listing over master_login_history.rows; the registered checks login-history-shown and lost-login-version-taken-up",
   "tests": [
     "tests/test_master_login_history.py::test_a_login_adds_one_row_without_a_key",
     "tests/test_master_login_history.py::test_a_login_signed_in_again_under_its_sessions_adds_one_login_row",
@@ -27,6 +27,8 @@
     "tests/test_master_login_history.py::test_a_history_without_any_version_left_starts_again_from_the_rows_of_this_machine",
     "tests/test_master_login_history.py::test_another_failure_of_the_store_brings_no_older_history_back",
     "tests/test_master_login_history.py::test_a_stored_login_whose_newest_version_is_gone_is_never_read_from_an_older_one",
-    "tests/test_login_history_check.py::test_the_registered_check_fails_once_a_part_of_the_history_is_gone"
+    "tests/test_login_history_check.py::test_the_registered_check_fails_once_a_part_of_the_history_is_gone",
+    "tests/feature_checks/test_lost_login_version.py::test_the_registered_lost_version_check_passes_in_a_fresh_process",
+    "tests/feature_checks/test_lost_login_version.py::test_the_lost_version_check_fails_once_a_part_of_the_repair_is_gone"
   ]
 }
