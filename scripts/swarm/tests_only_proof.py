@@ -34,7 +34,7 @@ HTTP_STATUS = re.compile(r"\bHTTP(?:/[\d.]+)? (\d{3})\b")
 MATRIX = re.compile(r" \([^()]*\)(?= / |$)")
 RUNS = 100
 PROOF_S = 90
-COMPLETE_RULE_TEST = "052dfa191bc05b42006677dc90f253dcebde36df5d5d05255a1568e6a6f8dbfa"
+COMPLETE_RULE_TEST = "8e880bfefd4bf4c2b5ccc0ebc74df8b937a3eb91a75ae4b39a3ba382b4c7473a"
 CHECKOUT_HEAD = re.compile(r"\[command\][^\n]*git log -1 --format=%H\r?\n[^\n]*?([0-9a-f]{40})(?:\r?\n|$)")
 SEEN = "a session or a service may load it"
 UNSHOWN = "no changed test, script or job of the landing shows it"
@@ -589,6 +589,18 @@ def scripts_shown(
     return _needs_run(task, sorted(left)) if left else ""
 
 
+def _first_subprocess_call(node: ast.FunctionDef) -> ast.Call | None:
+    if not node.body or not isinstance(node.body[0], ast.Expr):
+        return None
+    call = node.body[0].value
+    if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+        return None
+    target = call.func.value
+    if isinstance(target, ast.Name) and target.id == "subprocess" and call.func.attr == "run":
+        return call
+    return None
+
+
 def _scanner_call(tree: ast.Module, name: str) -> ast.Call | None:
     imported = any(
         isinstance(node, ast.Import) and any(alias.name == "subprocess" and not alias.asname for alias in node.names)
@@ -598,12 +610,7 @@ def _scanner_call(tree: ast.Module, name: str) -> ast.Call | None:
         return None
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name == name.partition("[")[0]:
-            match node.body:
-                case [
-                    ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id="subprocess"), attr="run")) as call),
-                    *_,
-                ]:
-                    return call
+            return _first_subprocess_call(node)
     return None
 
 
