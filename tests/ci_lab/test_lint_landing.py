@@ -484,6 +484,8 @@ def test_an_http_grade_refusal_is_not_an_unreachable_service(repository: tuple[P
 
 @pytest.mark.feature("landing-grade-service-address")
 def test_the_registered_offline_check_observes_unknown_red_and_pending_grades() -> None:
+    from scripts.feature_checks import landing_grade_unknown
     from scripts.feature_checks.registered.landing_grade_unknown import check
 
+    assert check is landing_grade_unknown.observes
     assert check()
