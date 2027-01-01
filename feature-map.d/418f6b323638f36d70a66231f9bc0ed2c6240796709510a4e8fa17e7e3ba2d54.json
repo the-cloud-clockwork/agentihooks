@@ -11,7 +11,8 @@
     "tests/swarm_ledger/test_ledger_write_parts.py::test_each_retry_of_a_write_names_its_cause_and_its_pause",
     "tests/swarm_ledger/test_ledger_write_parts.py::test_parts_reach_only_the_caller_that_collects_them",
     "tests/hub/test_admission_ledger_parts.py::test_a_late_start_line_names_the_slow_answer_of_its_claim_write",
-    "tests/hub/test_admission_ledger_parts.py::test_a_start_whose_write_left_no_part_keeps_its_line_as_it_was"
+    "tests/hub/test_admission_ledger_parts.py::test_a_start_whose_write_left_no_part_keeps_its_line_as_it_was",
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_a_part_that_cannot_be_told_never_changes_the_write"
   ],
   "regression": [
     "tests/swarm_ledger/test_ledger_write_parts.py::test_a_slow_write_names_its_waits_and_its_work_in_one_line_and_to_its_caller",
@@ -20,6 +21,7 @@
     "tests/swarm_ledger/test_ledger_write_parts.py::test_each_retry_of_a_write_names_its_cause_and_its_pause",
     "tests/swarm_ledger/test_ledger_write_parts.py::test_parts_reach_only_the_caller_that_collects_them",
     "tests/hub/test_admission_ledger_parts.py::test_a_late_start_line_names_the_slow_answer_of_its_claim_write",
-    "tests/hub/test_admission_ledger_parts.py::test_a_start_whose_write_left_no_part_keeps_its_line_as_it_was"
+    "tests/hub/test_admission_ledger_parts.py::test_a_start_whose_write_left_no_part_keeps_its_line_as_it_was",
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_a_part_that_cannot_be_told_never_changes_the_write"
   ]
 }

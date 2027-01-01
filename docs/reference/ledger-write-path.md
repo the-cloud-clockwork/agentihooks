@@ -173,7 +173,7 @@ once what the write's database backend waits on, and closes it. One process make
 | `blockers` | The programs that held a lock it waited for |
 | `active` | How many backends of the database server were active |
 | `opened_ms`, `asked_ms` | How long the look's own connection and its query took |
-| `failed` | The kind of the error when the look got no answer |
+| `failed` | The kind of the error when the look got no answer, or `unanswered` when the hold ended first |
 
 The start line of an agent carries the same parts for its claim, see
 [Admission timing marks](../pillars/hives.md#admission-timing-marks).

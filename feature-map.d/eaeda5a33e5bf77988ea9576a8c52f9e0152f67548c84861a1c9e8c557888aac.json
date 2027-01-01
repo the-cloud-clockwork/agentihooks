@@ -24,6 +24,7 @@
     "tests/swarm_ledger/test_ledger_write_parts.py::test_a_look_that_fails_names_its_error_kind_and_lets_the_next_one_in",
     "tests/swarm_ledger/test_ledger_write_parts.py::test_a_backend_look_is_one_query_on_a_short_connection_of_its_own",
     "tests/swarm_ledger/test_ledger_write_parts.py::test_a_lock_on_a_pooled_connection_is_watched_at_its_database",
-    "tests/swarm_ledger/test_ledger_write_parts.py::test_a_hold_that_ends_in_time_or_beside_another_look_is_never_looked_at"
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_a_hold_that_ends_in_time_or_beside_another_look_is_never_looked_at",
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_a_hold_that_ends_before_its_look_is_answered_says_so"
   ]
 }

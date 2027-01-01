@@ -10,7 +10,7 @@ import time
 from _thread import LockType
 from collections import deque
 from collections.abc import Callable, Generator, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -450,7 +450,8 @@ def command(method: str, path: str) -> Generator[None]:
     finally:
         elapsed, used = time.perf_counter() - wall, time.thread_time() - cpu
         CURRENT.reset(token)
-        told(method, path, outcome, elapsed, timing)
+        with suppress(Exception):
+            told(method, path, outcome, elapsed, timing)
         target = os.environ.get(TIMING_FILE)
         if target:
             append_lines(Path(target), [timed(method, path, elapsed, used, timing)])

@@ -148,8 +148,8 @@ def watch(hold: Hold | None, look: Callable[[int], dict[str, Any]]) -> None:
     one at a time in this process, and none for a hold that ended before."""
     if hold is None:
         return
-    hold.watcher = threading.Thread(target=_look, args=(hold, look), name="ledger-hold-look", daemon=True)
-    with suppress(RuntimeError):
+    with suppress(Exception):
+        hold.watcher = threading.Thread(target=_look, args=(hold, look), name="ledger-hold-look", daemon=True)
         hold.watcher.start()
 
 
@@ -158,6 +158,7 @@ def _look(hold: Hold, look: Callable[[int], dict[str, Any]]) -> None:
         return
     try:
         at = {"phase": hold.phase, "held_ms": (time.perf_counter() - hold.started.wall) * 1000}
+        hold.backend = {**at, "failed": "unanswered"}
         try:
             seen = look(hold.backend_pid)
         except Exception as error:

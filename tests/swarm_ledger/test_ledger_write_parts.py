@@ -228,6 +228,37 @@ def test_a_hold_that_ends_in_time_or_beside_another_look_is_never_looked_at(
     assert records[0]["backend"] is None
 
 
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_a_hold_that_ends_before_its_look_is_answered_says_so(held: Held, monkeypatch: pytest.MonkeyPatch) -> None:
+    hold, records = held
+    monkeypatch.setattr(lock_timing, "LOOK_AFTER_S", 0)
+    asked, answer = threading.Event(), threading.Event()
+
+    def look(backend: int) -> dict[str, Any]:
+        asked.set()
+        answer.wait(10)
+        return {"wait_event": "late"}
+
+    lock_timing.watch(hold, look)
+    assert asked.wait(10)
+    lock_timing.finish(hold, "commit")
+    answer.set()
+    joined(hold)
+    assert records[0]["backend"]["failed"] == "unanswered"
+
+
+@pytest.mark.feature("ledger-write-parts")
+def test_a_part_that_cannot_be_told_never_changes_the_write(
+    measured: Measured, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(*args: Any) -> None:
+        raise OSError("no room for the line")
+
+    monkeypatch.setattr(request_metrics, "told", refused)
+    with pytest.raises(ValueError, match="the write's own error"), request_metrics.command("POST", OPERATIONS):
+        raise ValueError("the write's own error")
+
+
 class Backend:
     def __init__(self) -> None:
         self.autocommit = self.closed = False
