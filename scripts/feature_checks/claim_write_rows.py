@@ -61,27 +61,37 @@ class Counted:
         return getattr(self.connection, name)
 
 
-class Held(Counted):
-    """A connection that also counts the rows handed over after it took the ledger's write lock."""
+class Held:
+    """A connection that counts the rows handed over after it took the ledger's write lock."""
 
     def __init__(self, connection: Any, beside: int) -> None:
-        super().__init__(connection)
+        self.counted = Counted(connection)
         self.beside = beside
-        self.began = False
-        self.under = 0
+        self.before: int | None = None
+
+    @property
+    def began(self) -> bool:
+        return self.before is not None
+
+    @property
+    def under(self) -> int:
+        return 0 if self.before is None else self.counted.fetched - self.before
 
     def execute(self, sql: str, parameters: Any = ()) -> Answer:
-        answer = super().execute(sql, parameters)
-        self.began = self.began or sql == "BEGIN IMMEDIATE"
-        self.under += len(answer.rows) if self.began else 0
+        answer = self.counted.execute(sql, parameters)
+        if sql == "BEGIN IMMEDIATE":
+            self.before = self.counted.fetched
         return answer
 
     def __enter__(self) -> "Held":
-        self.connection.__enter__()
+        self.counted.connection.__enter__()
         return self
 
     def __exit__(self, *raised: Any) -> Any:
-        return self.connection.__exit__(*raised)
+        return self.counted.connection.__exit__(*raised)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.counted, name)
 
 
 def watched(repository: Any) -> list[Held]:

@@ -13,7 +13,6 @@ from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
 from tests.swarm_ledger.narrow_write_cases import CLAIMANT, SETTLE, TABLES, claim_op, created, rows_of, twins
 from tests.swarm_ledger.test_task_update_narrow_write import guarded
 
-FEATURE = "ledger-claim-reads-before-lock"
 SLUG = "ahead"
 OPERATIONS = 1000
 BOUND = 300
@@ -98,7 +97,7 @@ def written_by_both(
     return written
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-claim-reads-before-lock")
 @pytest.mark.parametrize("meanwhile", [quiet, said, recorded, raised, claimed])
 def test_a_claim_holds_the_lock_for_few_rows_however_many_operations_and_alerts_are_stored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, meanwhile: Write
@@ -115,7 +114,7 @@ def test_a_claim_holds_the_lock_for_few_rows_however_many_operations_and_alerts_
     assert 0 < sum(connection.under for connection in opened) < BOUND
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-claim-reads-before-lock")
 @pytest.mark.parametrize("prepare", [grown, None])
 @pytest.mark.parametrize("meanwhile", [quiet, said, recorded, raised, claimed, emptied])
 def test_a_writer_between_the_read_and_the_lock_loses_nothing(
@@ -125,7 +124,7 @@ def test_a_writer_between_the_read_and_the_lock_loses_nothing(
     assert written.task["claimed_by"] == (RIVAL if meanwhile is claimed else CLAIMANT)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-claim-reads-before-lock")
 def test_a_close_that_moves_every_stored_alert_between_the_read_and_the_lock_stays(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -139,7 +138,7 @@ def test_a_close_that_moves_every_stored_alert_between_the_read_and_the_lock_sta
     assert written.state["alerts"][-1]["outcome"] == "done meanwhile"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-claim-reads-before-lock")
 def test_a_claim_reads_everything_again_once_the_change_log_no_longer_reaches_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -149,7 +148,7 @@ def test_a_claim_reads_everything_again_once_the_change_log_no_longer_reaches_ba
     assert written.state["alerts"][-1]["text"] == "raised meanwhile"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-claim-reads-before-lock")
 def test_a_claim_reads_everything_again_when_the_ledger_was_set_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -169,7 +168,7 @@ def test_a_claim_reads_everything_again_when_the_ledger_was_set_back(
     assert written.state["alerts"][0]["text"] == "restored"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-claim-reads-before-lock")
 def test_a_claim_ends_its_read_before_it_opens_the_connection_it_locks(tmp_path: Path) -> None:
     repository = store(tmp_path)
     created(repository, SLUG, grown)
