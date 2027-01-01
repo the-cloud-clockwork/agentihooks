@@ -1439,8 +1439,9 @@ or from trees they already hold.
   path is a mirror the node cache refreshes, and it shows no other node's mirror.
 - The worker fetches a head it lacks from the node mirror only. The chart sets neither
   `AGENTIHOOKS_LAB_REMOTE` nor `CI_LAB_REPOSITORY`, and the policy reaches neither GitHub nor the
-  lab remote, so the executor of a head the node mirror does not hold yet raises at its fetch and
-  leaves the unit's lease for the scheduler to reap.
+  lab remote, so a head the node mirror does not hold yet reaches the worker only with the mirror's
+  next refresh. The executor waits for that refresh and asks again, as
+  [A head no node mirror can hold](#a-head-no-node-mirror-can-hold) describes.
 - A head whose lock and excludes digest differs from the image's baked venv builds
   its venv offline from the node's uv cache, which is warmed from dev's lock. A head that
   needs a package dev's lock lacks is refused by name after its first unit, and graded again once the
@@ -3764,8 +3765,16 @@ ancestor check reads as not reachable, including the exit 128 git gives for a he
 mirror does not hold. A head that check refuses is retired with the action
 `retiring <head>: no branch or pull request head ref of <repo> carries <head>`: it gets no grade and
 no unit, so no worker leases one. A unit whose commit the remote stops serving after it was
-queued fails its fetch with git's `not our ref` or `unadvertised object`; the worker completes it as
-`unserved` at that first failure instead of leaving it to reap and lease again. `unserved` fails its
+queued fails its fetch with git's `not our ref` or `unadvertised object`. The node mirror refuses a head
+pushed within the last minute the same way, because the node cache refreshes it about once a minute:
+on 1 January 2027 a type gate unit leased 30 seconds after its head was pushed ended `unserved` one
+second before the refresh that brought the head. So `executors.Trees` waits, outside the pod's tree
+lock and while the lease heartbeats, until the node cache writes a new `fetched-at` stamp
+(`node_refresh.refreshed`, at most `node_refresh.WAIT_S`, 150 seconds) and cuts the tree again, at
+most `executors.REFRESH_TRIES` times, 2. A head that arrived is graded as if it had been there. When
+the stamp does not move within the wait, the mirror has no stamp, or two refreshes did not bring the
+head, the worker completes the unit as
+`unserved` instead of leaving it to reap and lease again. `unserved` fails its
 gate closed, never neutral, and the store keeps no verdict for it. The scheduler retires the job only
 when no branch or pull request head ref carries its head and the dev head does not descend from it, so
 no new enqueue of a head nobody wants leases it again; on a head GitHub still wants, or when its refs

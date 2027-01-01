@@ -1,0 +1,18 @@
+rules:
+  - id: lab-tree-cut-skips-the-refresh-wait
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A worker cuts a tree or fetches a revision from its node mirror without the wait for the mirror's next refresh.
+      The node cache refreshes the mirror about once a minute, so a head pushed seconds before is refused as not
+      served, the unit ends unserved and its gate fails closed: on 1 January 2027 this turned the type gate of a
+      plant twin red 30 seconds after its push. Go through Trees.shared, Trees.owned or Trees.hold, which wait
+      outside the tree lock and ask again.
+    paths:
+      include:
+        - /scripts/ci_lab/executors.py
+        - lab-tree-cut-skips-the-refresh-wait.py
+    pattern-either:
+      - pattern: $TREES.worktrees.lease(...)
+      - pattern: $TREES.worktrees.own(...)
+      - pattern: $TREES.worktrees.mirror.fetch(...)

@@ -36,6 +36,7 @@ from scripts.ci_lab import (
     contract,
     head_steps,
     metrics,
+    node_refresh,
     rule_packs,
     run_mutation,
     run_static,
@@ -53,7 +54,7 @@ from scripts.ci_lab.static_gates import REGISTRY, SECRETS, WORKFLOW, StaticGate,
 from scripts.ci_lab.units import Unit
 from scripts.ci_lab.venvs import Build
 from scripts.ci_lab.worker import Executor, Finished, Lease
-from scripts.ci_lab.worktrees import Mirror, Worktrees
+from scripts.ci_lab.worktrees import Mirror, Unserved, Worktrees
 from scripts.ci_mutation import scope
 
 __all__ = [
@@ -92,6 +93,7 @@ MUTANT_SUFFIX = "__mutmut_"
 OPTIONS = ("-q", "-p", "no:cacheprovider")
 WHITELIST = {"LANG": "C.UTF-8"}
 TREES = 8
+REFRESH_TRIES = 2
 FIRST_PORT = 20_000
 LAST_PORT = 29_999
 PORT_WIDTH = 10
@@ -100,10 +102,30 @@ UNIT_TIMEOUT_S = worker.UNIT_TIMEOUT_SECONDS
 
 @dataclass
 class Trees:
-    """The pod's worktrees behind one lock, since units on several threads cut, share and drop them."""
+    """The pod's worktrees behind one lock, since units on several threads cut, share and drop them, with the wait a
+    cut takes for the node mirror's next refresh when the mirror refuses its revision."""
 
     worktrees: Worktrees
     lock: threading.Lock = field(default_factory=threading.Lock)
+    refreshed: Callable[[Path], bool] | None = None
+
+    def _cut[T](self, cut: Callable[[], T]) -> T:
+        """Run a cut or a fetch under the lock; when the node mirror refuses its revision as unserved, wait outside the
+        lock for the mirror's next refresh and run it again, at most REFRESH_TRIES times, and let the refusal through
+        once no refresh came or none brought the revision."""
+        for _ in range(REFRESH_TRIES):
+            try:
+                with self.lock:
+                    return cut()
+            except Unserved:
+                if self.refreshed is None or not self.refreshed(self.worktrees.mirror.node):
+                    raise
+        with self.lock:
+            return cut()
+
+    def hold(self, sha: str) -> bool:
+        """Make the revision present in the pod's store and say whether the store fetched it."""
+        return self._cut(partial(self.worktrees.mirror.fetch, sha))
 
     @contextlib.contextmanager
     def shared(self, *heads: str, sealed: bool = True) -> Generator[tuple[list[Path], list[bool]]]:
@@ -114,8 +136,7 @@ class Trees:
             trees: list[Path] = []
             fetched: list[bool] = []
             for head in heads:
-                with self.lock:
-                    tree, cut = self.worktrees.lease(head, sealed)
+                tree, cut = self._cut(partial(self.worktrees.lease, head, sealed))
                 trees.append(tree)
                 fetched.append(cut)
                 leased.append(head)
@@ -129,8 +150,7 @@ class Trees:
     def owned(self, head: str, base: str) -> Generator[tuple[Path, bool]]:
         """Cut a private writable tree of the revision for the block, with the base its unit compares it against in
         the store and whether the store fetched the revision, and drop it after."""
-        with self.lock:
-            tree, fetched = self.worktrees.own(head, base)
+        tree, fetched = self._cut(partial(self.worktrees.own, head, base))
         try:
             yield tree, fetched
         finally:
@@ -410,8 +430,7 @@ def tests(pod: Pod, suite: Suite, lease: Lease, root: Path) -> Finished:
         _ensure_graded(pod, lease)
     whitelist = pod.whitelist
     if lease.base:
-        with pod.trees.lock:
-            pod.trees.worktrees.mirror.fetch(lease.base)
+        pod.trees.hold(lease.base)
         whitelist = {**whitelist, LEASED_BASE: lease.base}
     with (
         pod.trees.shared(reading) as ((locked,), fetched),
@@ -583,7 +602,7 @@ def settings(environ: Mapping[str, str]) -> tuple[Pod, Suite, Mutation]:
     root = Path(allowed[contract.WORK_ROOT])
     node = Path(allowed[contract.GIT_MIRROR])
     mirror = Mirror(node, root / "store", str(node), worktrees.lab(allowed), allowed.get(contract.REPOSITORY, ""))
-    trees = Trees(Worktrees(mirror, root / "trees", 2 * TREES))
+    trees = Trees(Worktrees(mirror, root / "trees", 2 * TREES), refreshed=node_refresh.refreshed)
     ports = PortAllocator(FIRST_PORT, LAST_PORT, PORT_WIDTH)
     prefix = contract.SECRET_PREFIX
     secrets = {name.removeprefix(prefix): value for name, value in allowed.items() if name.startswith(prefix)}
