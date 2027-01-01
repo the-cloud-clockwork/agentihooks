@@ -561,18 +561,22 @@ def swept(repo: str) -> int:
 
 
 def browser_build(*, check: bool) -> int:
-    from scripts.profiles import browser
+    from scripts.profiles import browser, mcp_browser
 
     try:
         if not check:
             browser.install_missing_builds()
+            mcp_browser.install_missing()
         missing = browser.missing_builds()
+        mcp_missing = mcp_browser.missing()
     except RuntimeError as exc:
         print(f"deps browser: {exc}", file=sys.stderr)
         return 1
     for python in missing:
         print(f"deps browser: {python[0]} lacks its Chromium build")
-    return 1 if missing else 0
+    if mcp_missing:
+        print("deps browser: the installed MCP package lacks its Chromium build")
+    return 1 if missing or mcp_missing else 0
 
 
 def main(argv: list[str]) -> int:
