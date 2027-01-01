@@ -16,7 +16,7 @@ def _stand_ins(folder: Path, launched: str, pids: Path) -> None:
     helper = f'sleep {HELPER_S} & echo "$$ $!" > "$0"; wait'
     session = (
         f"setsid bash -c {shlex.quote(helper)} {shlex.quote(str(pids))} > /dev/null 2>&1 &\n"
-        f"for _ in {{1..100}}; do [[ -s {shlex.quote(str(pids))} ]] && break; sleep 0.1; done\n"
+        f"for _ in {{1..300}}; do [[ -s {shlex.quote(str(pids))} ]] && break; sleep 0.1; done\n"
     )
     folder.mkdir()
     for name, text in {"agentihooks": f'shift\nexec "${launched}" "$@"\n', "claude": session}.items():
