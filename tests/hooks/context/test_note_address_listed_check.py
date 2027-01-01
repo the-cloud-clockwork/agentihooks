@@ -8,9 +8,10 @@ from scripts import tool_deps
 from scripts.feature_checks import note_address_listed
 from scripts.swarm import fresh_proof
 
-pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk"), pytest.mark.feature("doctrine-note-address")]
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 
+@pytest.mark.feature("doctrine-note-address")
 @pytest.mark.parametrize("address", ["", f"doctrine://{note_address_listed.SECTION}"])
 async def test_the_probe_fails_once_the_note_prints_an_address_outside_the_list(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, address: str
@@ -22,6 +23,7 @@ async def test_the_probe_fails_once_the_note_prints_an_address_outside_the_list(
     assert await note_address_listed.probe(tmp_path) is not bool(address)
 
 
+@pytest.mark.feature("doctrine-note-address")
 def test_the_registered_check_reads_the_probe_from_the_servers_python(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fresh_proof._observe("note-address-listed") is True
     monkeypatch.setattr(tool_deps, "command_python", lambda: Path("/bin/false"))

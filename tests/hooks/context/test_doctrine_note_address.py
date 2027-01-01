@@ -15,7 +15,7 @@ from scripts.profiles import compiled, doctrine
 from tests.doctrine import master_world
 from tests.mcp_homes import caller, reply, write_home
 
-pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk"), pytest.mark.feature("doctrine-note-address")]
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 NUMBERED = {
     "CI-MANIFESTO#4.1": "doctrine://ci/4.1",
@@ -61,6 +61,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
+@pytest.mark.feature("doctrine-note-address")
 async def test_every_address_a_note_prints_is_listed_and_read_back(home: Path) -> None:
     notes = _notes()
     assert notes == NUMBERED
@@ -68,6 +69,7 @@ async def test_every_address_a_note_prints_is_listed_and_read_back(home: Path) -
     assert {name: texts[address] for name, address in notes.items()} == {name: f"BODY OF {name}\n" for name in NUMBERED}
 
 
+@pytest.mark.feature("doctrine-note-address")
 async def test_every_section_the_triggers_of_the_master_name_is_listed_and_read_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -89,6 +91,7 @@ async def test_every_section_the_triggers_of_the_master_name_is_listed_and_read_
         assert master_world.body(address.removeprefix("doctrine://")) in text, address
 
 
+@pytest.mark.feature("doctrine-note-address")
 async def test_the_reading_tool_still_answers_the_old_address_and_the_citation(home: Path) -> None:
     from hooks.mcp import build_server
 
@@ -98,6 +101,7 @@ async def test_the_reading_tool_still_answers_the_old_address_and_the_citation(h
             assert told["text"] == "BODY OF CI-MANIFESTO#4.1\n", name
 
 
+@pytest.mark.feature("doctrine-note-address")
 def test_the_note_keeps_its_etag_its_read_command_and_its_limit(home: Path) -> None:
     (home / compiled.TRIGGERS).write_text(json.dumps({"CI-MANIFESTO#4.1": {"digest": "D" * 3_000, "tools": ["edit"]}}))
     message = doctrine_triggers.entries()[0]["message"]
