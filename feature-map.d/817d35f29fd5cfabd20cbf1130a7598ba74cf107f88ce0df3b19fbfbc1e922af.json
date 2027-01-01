@@ -6,6 +6,7 @@
   "seam": "hooks.lifecycle.codex_refresh_kick.kick; scripts.owned_exec.command; hooks.lifecycle.owned.sweep_owned",
   "tests": [
     "tests/swarm/test_codex_renewal_kept_check.py::test_a_slow_save_keeps_the_new_pair_after_the_start_returned",
+    "tests/swarm/test_codex_renewal_kept_check.py::test_a_start_that_cuts_the_renewal_spends_the_key_and_keeps_no_pair",
     "tests/swarm/test_codex_renewal_kept_check.py::test_a_hung_renewal_is_kept_within_its_limit_and_ended_by_the_sweep_after_it",
     "tests/swarm/test_codex_renewal_kept_check.py::test_the_fresh_session_check_is_registered_and_passes",
     "tests/test_codex_refresh_kick.py::test_an_ended_refresh_has_its_group_killed_and_a_running_one_is_left_alone",

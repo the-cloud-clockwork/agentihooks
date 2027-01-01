@@ -27,17 +27,25 @@ def command(
     home: Path | None = None,
     env: Mapping[str, str] | None = None,
     stdio: bool = True,
+    seconds: int | None = None,
 ) -> tuple[tuple[str, ...], dict[str, str]]:
+    """Wrap a program so it claims its launch record first, owned by a folder, a time limit in seconds or this process."""
     if not argv:
         raise ValueError("owned command is empty")
+    if owner_directory is not None and seconds is not None:
+        raise ValueError("launch ticket needs exactly one owner")
     home = owned_launches.state_home(home).resolve()
-    record_id = owned_launches.prepare_process(
-        kind,
-        owner_directory=owner_directory,
-        owner_pid=os.getpid() if owner_directory is None else None,
-        home=home,
-        exec_digest=command_digest(argv, stdio),
-    )
+    digest = command_digest(argv, stdio)
+    if seconds is None:
+        record_id = owned_launches.prepare_process(
+            kind,
+            owner_directory=owner_directory,
+            owner_pid=os.getpid() if owner_directory is None else None,
+            home=home,
+            exec_digest=digest,
+        )
+    else:
+        record_id = owned_launches.prepare_job(kind, seconds, home=home, exec_digest=digest)
     child_env = dict(os.environ if env is None else env)
     child_env[PYTHONPATH_STATE] = json.dumps(child_env.get("PYTHONPATH"))
     root = str(Path(__file__).resolve().parent.parent)
