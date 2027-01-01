@@ -804,7 +804,7 @@ Then read each run's `attempts/1/jobs` with the job query under
 
 ## Shard planning from the batch runner CPU quota
 
-The mutation jobs run on the standard runner set `anton-oss`, and a batch runner
+The mutation jobs run on the standard runner set, and a batch runner
 here is a runner of that set. Its CPU limit is four, and the planners still plan
 for three workers, so their estimates leave room.
 
