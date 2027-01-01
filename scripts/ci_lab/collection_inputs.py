@@ -1,0 +1,42 @@
+import ast
+import hashlib
+import json
+from collections.abc import Iterable, Mapping
+from pathlib import PurePosixPath
+
+
+class NamedInputs:
+    def __init__(self, tree: Mapping[str, bytes], blobs: Mapping[str, str]) -> None:
+        self.tree = tree
+        self.blobs = blobs
+        self.folders = {str(parent) for path in blobs for parent in PurePosixPath(path).parents}
+        self.cache: dict[str, str] = {}
+        self.parsed: dict[str, set[str]] = {}
+
+    def of(self, paths: Iterable[str]) -> dict[str, str]:
+        found: dict[str, str] = {}
+        for path in paths:
+            if not path.endswith(".py") or path not in self.tree:
+                continue
+            if path not in self.parsed:
+                try:
+                    source = ast.parse(self.tree[path])
+                except SyntaxError:
+                    self.parsed[path] = set()
+                else:
+                    self.parsed[path] = {
+                        node.value
+                        for node in ast.walk(source)
+                        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                    }
+            for value in self.parsed[path]:
+                value = value.replace("\\", "/").removeprefix("./").rstrip("/")
+                for name in (value, f"{PurePosixPath(path).parent}/{value}"):
+                    if name in self.blobs:
+                        found[name] = self.blobs[name]
+                    elif name and name != "." and name in self.folders:
+                        if name not in self.cache:
+                            members = {file: blob for file, blob in self.blobs.items() if file.startswith(name + "/")}
+                            self.cache[name] = hashlib.sha256(json.dumps(members, sort_keys=True).encode()).hexdigest()
+                        found[name + "/"] = self.cache[name]
+        return found

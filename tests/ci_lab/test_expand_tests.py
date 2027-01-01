@@ -797,7 +797,10 @@ def test_a_parameterized_file_unit_rekeys_on_unrecorded_collection_data() -> Non
     path = "tests/test_parameters.py"
     data = "profiles/cases.json"
     manifest = {"units": [], **_manifest(f"{path}::test_value[1]")}
-    tree = {path: b"def test_value():\n    pass\n", data: b"[1]"}
+    tree = {
+        path: b"from pathlib import Path\nCASES = Path('profiles') / 'cases.json'\ndef test_value():\n    pass\n",
+        data: b"[1]",
+    }
     former = {path: "same-module", data: "old-data"}
     old = expand_tests.units(manifest, tree, former, {}, TOOLCHAIN, former)
 
@@ -820,6 +823,30 @@ def test_a_parameterized_file_runs_once_instead_of_its_old_split_batches() -> No
     found = expand_tests.units(manifest, tree, {path: "same-module"}, durations, TOOLCHAIN, join=True)
 
     assert [unit.members for unit in found] == [(path,)]
+
+
+@pytest.mark.feature("lab-stale-test-names")
+def test_parameterized_file_units_join_small_files_and_reuse_after_unrelated_document_changes() -> None:
+    paths = ("tests/test_first.py", "tests/test_second.py")
+    tests = [f"{path}::test_value[1]" for path in paths]
+    manifest = {"units": [], **_manifest(*tests)}
+    tree = {path: b"def test_value():\n    pass\n" for path in paths}
+    tree["docs/unrelated.md"] = b"old"
+    blobs = dict.fromkeys(tree, "old")
+    durations = dict.fromkeys(tests, 10.0)
+
+    before = expand_tests.units(manifest, tree, blobs, durations, TOOLCHAIN, join=True)
+    after = expand_tests.units(
+        manifest,
+        {**tree, "docs/unrelated.md": b"new"},
+        {**blobs, "docs/unrelated.md": "new"},
+        durations,
+        TOOLCHAIN,
+        join=True,
+    )
+
+    assert [unit.members for unit in before] == [paths]
+    assert [unit.key for unit in before] == [unit.key for unit in after]
 
 
 @pytest.mark.feature("lab-scheduler-test-units")
