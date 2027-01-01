@@ -17,9 +17,9 @@ def holds() -> bool:
             "CI-MANIFESTO#4.1": "## 4.1 Delivery\nDELIVERY\n",
             "rule/security": "# Security\nSECURITY\n",
         }
-        rows = []
+        rows = list[dict[str, str]]()
         for position, (name, text) in enumerate(texts.items()):
-            file = docs / f"{position}.md"
+            file = docs / f"{position:03d}.md"
             file.write_text(text)
             rows.append(
                 {
