@@ -1,0 +1,12 @@
+{
+  "id": "prompt-store-steps-load-light",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prompt-inbox-confirm-quick",
+  "behaviour": "The store steps of a prompt load neither the message command, the wake modules, the contracts of the tick's other ports nor the key file formats, because a busy machine pays for every module on every prompt. A session without a name in its environment is still named by the message command.",
+  "seam": "hooks.context.inbox_delivery.identity, scripts.tick.ports and scripts.events.nkey.from_raw",
+  "tests": [
+    "tests/context/test_prompt_light_imports.py::test_the_store_steps_of_a_prompt_load_no_module_they_never_use",
+    "tests/context/test_prompt_light_imports.py::test_a_session_without_a_name_in_its_environment_is_named_by_the_message_command",
+    "tests/context/test_prompt_light_imports.py::test_the_tick_ports_still_give_every_name_they_list"
+  ]
+}
