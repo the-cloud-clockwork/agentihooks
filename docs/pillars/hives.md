@@ -1441,6 +1441,7 @@ A reading holds:
 | `pod_cpus`, `pod_cpu_usec`, `pod_load` | The cgroup v2 `cpu.max` quota and usage; `pod_load` needs a previous reading under 30 seconds old, so the pod CPU limit does not apply to the first reading after a start or a gap. |
 | `agents` | The agent processes running on the machine, counted per harness, such as `{"claude": 6, "codex": 3}`. |
 | `sessions` | The agent name of every open Claude and Codex session on the machine per harness, empty for a session that carries none. A session that handed off its work stays listed until it is closed. |
+| `addresses` | The session id and registered name of every open session that carries no agent name, and nothing else of it; left out when there is none. An agent on another hive can answer such a session under either. The registered fresh session check `hive-answers-unnamed-session` proves it and the refusal of an unknown address. |
 | `measured_at` | Milliseconds when the reading was taken. |
 
 The reading expires after 30 seconds, and a reader treats one older than that as absent. With no fresh reading the

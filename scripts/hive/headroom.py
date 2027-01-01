@@ -62,6 +62,7 @@ def measure(now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | 
         "disk_floor_gb": disk_floor_gb,
         "agents": {harness: len(pids) for harness, pids in processes.items()},
         "sessions": _sessions(processes, proc),
+        **_addresses(processes, proc),
         "pending": 0,
         "measured_at": now_ms,
     }
@@ -75,6 +76,25 @@ def _sessions(processes: dict[str, dict[int, str]], proc: Path) -> dict[str, lis
         harness: sorted(agent_environ(pid, ("AGENTIHOOKS_AGENT_NAME",), proc)[0] for pid in pids)
         for harness, pids in account_sessions.open_processes(processes, proc).items()
     }
+
+
+def _addresses(processes: dict[str, dict[int, str]], proc: Path) -> dict[str, list[str]]:
+    """The ids and registered names the open sessions without an agent name send mail under, and nothing else of them."""
+    from hooks.context import broadcast
+    from scripts.swarm_v2.runtime.process import local_namespace
+    from scripts.terminate_agent import agent_environ
+
+    opened = {pid for pids in account_sessions.open_processes(processes, proc).values() for pid in pids}
+    unnamed = {pid for pid in opened if not agent_environ(pid, ("AGENTIHOOKS_AGENT_NAME",), proc)[0]}
+    here = local_namespace()
+    found = {
+        address
+        for sid, row in broadcast.get_active_sessions().items()
+        if row.get("pid") in unnamed and not broadcast.foreign_session(row, here)
+        for address in (sid, row.get("name", ""))
+        if address
+    }
+    return {"addresses": sorted(found)} if found else {}
 
 
 def _total_mb(proc: Path) -> int:
@@ -204,6 +224,8 @@ def joined(readings: list[parts.Part]) -> parts.Part:
         harness: sorted(name for names in named for name in names.get(harness, []))
         for harness in sorted({harness for names in named for harness in names})
     }
+    if addresses := {address for part in readings for address in part.get("addresses", ())}:
+        whole["addresses"] = sorted(addresses)
     whole["measured_at"] = max(part["measured_at"] for part in readings)
     return whole
 
