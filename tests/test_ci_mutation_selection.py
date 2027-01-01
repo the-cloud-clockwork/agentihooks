@@ -1364,6 +1364,7 @@ def test_statistics_collection_exceptions_exit_the_fork_child_with_failure(tmp_p
     assert failed.value.code == 1
 
 
+@pytest.mark.feature("mutation-process-memory-limit")
 def test_shard_stats_run_in_stats_mode_with_their_own_basetemp_and_record_everything(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

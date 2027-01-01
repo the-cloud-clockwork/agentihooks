@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from scripts.ci_mutation.killers import KillMemory
-from scripts.ci_mutation.selection import run_stats_with_flake_ledger, run_unit
+from scripts.ci_mutation.selection import run_unit
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
