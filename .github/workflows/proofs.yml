@@ -809,19 +809,35 @@ jobs:
     if: inputs.proof == 'coverage-loss' && needs.coverage-loss-plan.outputs.authoritative == 'true' && needs.coverage-loss-plan.outputs.scope == 'selected'
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.coverage-loss-plan.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.coverage-loss-plan.outputs.matrix).batch }}
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
-      pool: ${{ matrix.pool }}
+      pool: batch
       recipe: job
-      command: '{"job": "proofs/focused-tests", "minutes": ${{ matrix.minutes }}, "paths": "tests/", "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": true, "browser": true}'
+      command: '{"job": "proofs/focused-tests", "minutes": 45, "paths": "tests/", "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": true, "browser": true}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+  coverage-loss-docker:
+    name: coverage loss head ${{ matrix.leg }}
+    needs: coverage-loss-plan
+    if: inputs.proof == 'coverage-loss' && needs.coverage-loss-plan.outputs.authoritative == 'true' && needs.coverage-loss-plan.outputs.scope == 'selected' && fromJSON(needs.coverage-loss-plan.outputs.matrix).standard.include[0].leg != ''
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.coverage-loss-plan.outputs.matrix).standard }}
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: standard
+      recipe: job
+      command: '{"job": "proofs/focused-tests", "minutes": 45, "paths": "tests/", "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": true, "browser": true}'
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
   coverage-loss-report:
     if: ${{ !cancelled() && inputs.proof == 'coverage-loss' && needs.coverage-loss-plan.outputs.authoritative == 'true' }}
-    needs: [coverage-loss-plan, coverage-loss-head]
+    needs: [coverage-loss-plan, coverage-loss-head, coverage-loss-docker]
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
       pool: standard

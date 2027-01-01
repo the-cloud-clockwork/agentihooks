@@ -230,7 +230,10 @@ def main(argv: list[str] | None = None) -> int:
         outputs = {
             "scope": "selected" if selected else "none",
             "matrix": json.dumps(
-                {"include": [{key: leg[key] for key in ("leg", "pool", "minutes")} for leg in value.get("legs", [])]}
+                {
+                    pool: {"include": [{"leg": leg["leg"]} for leg in value.get("legs", []) if leg["pool"] == pool]}
+                    for pool in ("batch", "standard")
+                }
             ),
         }
         if output := os.environ.get("GITHUB_OUTPUT"):
