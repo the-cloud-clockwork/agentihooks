@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from scripts.ci_lab import named_heads
+from scripts.ci_lab.beside import LOGGER_NAME
 from scripts.ci_lab.grade_state import Slot
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.reconciliation import FRESH_MS
@@ -131,7 +132,8 @@ def test_only_a_start_from_the_named_field_replaces_a_grade_that_lost_mutation_u
         assert named_heads.again(_engine(state=lost), name, "whole", replace_frame) == {"test:one": "job"}
     cancel.assert_called_once()
     replace_frame.assert_called_once_with(lost)
-    assert caplog.messages == ["cannot end unit of whole"]
+    told = [record.getMessage() for record in caplog.records if record.name == LOGGER_NAME]
+    assert told == ["cannot end unit of whole"]
 
 
 @pytest.mark.feature("lab-named-head-keeps-mutation")
