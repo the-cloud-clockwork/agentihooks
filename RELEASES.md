@@ -2,6 +2,80 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1605 · 2027-01-01
+
+### 2027-01-01 · be3090aa3dca · direct commit · @agentihooks hive
+
+**fix: the versions of the made up store are typed (t-login-history-store-version-lost, Refs #17959)**
+
+This change corrects a typing issue where the version field of the mocked-up store used in testing the login history feature wasn't properly typed, causing the version information to be lost. By explicitly typing the store versions, we ensure consistency and prevent subtle bugs where version comparisons or migrations could silently fail due to mismatched or missing type information, which is especially important for reliable test coverage around login history behavior.
+
+### 2027-01-01 · 92d3d98844c2 · direct commit · @agentihooks hive
+
+**test: a fresh session check takes up a login history whose newest version is gone (t-login-history-store-version-lost, Refs #17959)**
+
+This change adds a regression test covering the case where a fresh session check relies on login history data whose newest stored version has been removed or is otherwise unavailable. It verifies the system still behaves correctly by falling back appropriately rather than failing or misbehaving when the expected latest version is missing. This matters because it guards against a subtle data-consistency bug that could otherwise cause incorrect login validation or crashes when login history storage is pruned or out of sync, ensuring session checks remain reliable under that edge case.
+
+### 2027-01-01 · 2eb26c8a4d10 · direct commit · @agentihooks hive
+
+**fix: type the cold load check unused collaborators (t-lab-pending-slots-cold-read, Refs #17710)**
+
+This change tightens the typing on the cold load check for pending lab slots by properly typing previously unused collaborators in t-lab-pending-slots-cold-read, referenced in #17710. It's a small, single-line fix that improves type safety and code clarity without altering runtime behavior, helping catch potential type-related bugs earlier and keeping the codebase consistent as it scales.
+
+### 2027-01-01 · 0c50f5efb4f9 · direct commit · @agentihooks hive
+
+**feat: register counted cold load session check (t-lab-pending-slots-cold-read, Refs #17710)**
+
+This change registers a new counted check called t-lab-pending-slots-cold-read, which monitors cold load sessions for pending lab slots. It's a small addition—just two lines—that plugs this check into the existing monitoring or validation registry. This matters because it gives us visibility into cold read scenarios for pending lab slots, helping catch issues early and keep tracking consistent with other counted checks already in place, as tracked under issue #17710.
+
+### 2027-01-01 · 3d33f344a1ee · direct commit · @agentihooks hive
+
+**feat: register counted cold load session check (t-lab-pending-slots-cold-read, Refs #17710)**
+
+This change adds a new counted check, t-lab-pending-slots-cold-read, which registers a cold load session verification step tied to issue #17710. It tracks pending slots during a cold read scenario, ensuring the system correctly counts and monitors session state when data is loaded fresh rather than from cache. This matters because it helps catch discrepancies or regressions in how pending slots are handled during cold starts, improving reliability of session tracking before they surface as user-facing issues.
+
+### 2027-01-01 · f2d11bcb2710 · direct commit · @agentihooks hive
+
+**test: require a registered counted cold load check (t-lab-pending-slots-cold-read, Refs #17710)**
+
+This change adds a new test (t-lab-pending-slots-cold-read) that verifies a counted cold load check is properly registered in the system, addressing requirements tracked in issue #17710. It ensures that the cold-read path for pending slots is validated through an explicit, repeatable test rather than relying on implicit or manual checks. This matters because it strengthens confidence that cold-load counting behaves correctly under test conditions, reducing the risk of regressions in this specific code path as the project evolves.
+
+### 2027-01-01 · e78aff987cb5 · direct commit · @Nestor Colt
+
+**docs: the compaction rows of the hook modules page state only what was seen, and no row points at another by its place (expert-22, Refs #17935)**
+
+This change updates the documentation for the hook modules page so that each compaction row reports only what it directly observed, removing any phrasing that referenced another row by its position or order. Previously, rows could imply relationships by pointing at one another positionally, which risked becoming misleading or inaccurate if rows were reordered or inserted later. By making each row self-contained and strictly factual about its own observations, the documentation stays accurate regardless of future edits, and readers no longer need to cross-reference row positions to understand the content, reducing confusion and maintenance overhead.
+
+### 2027-01-01 · 96c043ca00b6 · direct commit · @Nestor Colt
+
+**test: a row of the hook modules page never points at another row by its place, red (expert-22, Refs #17935)**
+
+This change adds a regression test ensuring that rows on the hook modules page never reference one another using positional identifiers, protecting against fragile tests or logic that could break if the row order changes. By codifying this expectation now, in a deliberately failing ("red") state, it guards against future regressions where someone might accidentally rely on row position instead of a stable identifier, which would make the page or its tests brittle and prone to silent breakage as modules are reordered or added.
+
+### 2027-01-01 · 168bfec62154 · direct commit · @Nestor Colt
+
+**docs: the three compaction modules read works on the hook modules page, seen live on a hive (expert-22, Refs #17935)**
+
+This update corrects the documentation so the three compaction modules are now accurately described as reading their configuration or data from the hook modules page, based on behavior verified live on a hive instance. It's a small wording fix, but it matters because inaccurate docs can mislead operators into misconfiguring hooks, so aligning the text with actual observed behavior keeps the reference material trustworthy.
+
+### 2027-01-01 · 83bc58b8e1d5 · direct commit · @agentihooks hive
+
+**test: a fresh session check that a rendered profile skill names the agent class as mandatory (t-agent-class-default-instructions, Refs #17763)**
+
+We added a fresh-session test that verifies a newly rendered profile skill explicitly names the agent class as mandatory, guarding against regressions where default instructions silently drop that requirement. This matters because the agent class setting drives downstream behavior, and without this check a rendering bug could slip through unnoticed, leaving profiles with incomplete or ambiguous instructions until discovered in production.
+
+### 2027-01-01 · 24cc1c9d9f08 · direct commit · @agentihooks hive
+
+**test: a fresh session check reads the agent class rule in a rendered profile skill, red (t-agent-class-default-instructions, Refs #17763)**
+
+This change adds a test that checks a brand-new session correctly reads the agent class rule from a rendered profile skill. It's intentionally written as a failing ("red") test first, establishing the expected behavior before the underlying feature is implemented. This matters because it locks in a clear, verifiable specification for how agent class default instructions should work, reducing the risk of regressions or ambiguity once the real implementation lands.
+
+### 2027-01-01 · f48470082209 · direct commit · @agentihooks hive
+
+**test: a fresh session check reads the agent class rule in a rendered profile skill, red (t-agent-class-default-instructions, Refs #17763)**
+
+This change adds a test that verifies a brand-new session, with no prior state, correctly reads the agent class rule from a rendered profile skill. It's intentionally written as a failing ("red") test first, establishing the expected behavior before the supporting implementation is built, so we can confirm later work actually satisfies this requirement. This matters because it locks in a clear, checkable definition of correct behavior for default agent-class instructions tied to issue #17763, reducing the risk of regressions as the feature is implemented.
+
 ## v2.17.1604 · 2027-01-01
 
 ### 2027-01-01 · 2e872ec73a9a · direct commit · @agentihooks hive
