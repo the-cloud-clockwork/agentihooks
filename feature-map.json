@@ -95,6 +95,7 @@
         "tests/swarm_ledger/test_gate_crew.py::test_twelve_thousand_departed_members_cost_the_gate_no_more_than_four_hundred",
         "tests/swarm_ledger/test_gate_crew.py::test_a_member_with_nothing_unhandled_reads_no_other_member",
         "tests/swarm_ledger/test_gate_crew.py::test_a_store_without_the_crew_index_still_reads_the_whole_crew",
+        "tests/swarm_ledger/test_gate_crew.py::test_no_index_of_a_row_table_names_the_value_column_so_updates_stay_in_place",
         "tests/swarm/test_gate_crew_check.py::test_the_check_is_registered_and_holds",
         "tests/swarm/test_gate_crew_check.py::test_the_check_fails_when_the_gate_reads_the_whole_crew",
         "tests/swarm/test_gate_crew_check.py::test_the_check_fails_when_the_gate_reads_nothing"

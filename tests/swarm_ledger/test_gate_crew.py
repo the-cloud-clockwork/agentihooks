@@ -84,3 +84,13 @@ def test_a_store_without_the_crew_index_still_reads_the_whole_crew(repository: A
     assert list(state["_meta"]["members"]) == list(whole["_meta"]["members"])
     for case in cases.CREWS:
         cases.assert_same_answers(repository, tmp_path, case)
+
+
+@pytest.mark.feature("ledger-hook-member-event-projection")
+def test_no_index_of_a_row_table_names_the_value_column_so_updates_stay_in_place(repository: Any) -> None:
+    repository.import_document("indexes", cases.document({}, []))
+    query = "SELECT name, sql FROM sqlite_master WHERE type='index' AND tbl_name='fields' AND sql<>''"
+    with repository.connect() as connection:
+        found = dict(connection.execute(query).fetchall())
+    assert {"fields_parent", "fields_claims", "fields_crew"} <= set(found)
+    assert [name for name, sql in found.items() if "value" in sql.replace("'value'", "")] == []
