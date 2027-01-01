@@ -47,8 +47,10 @@ class Rig:
         self.running, self.published = f"{NAME}@{OLD}", OLD
         self.now, self.down = NOW, False
         self.asked: list[tuple[str, str]] = []
+        self.held: dict[str, str] = {}
         monkeypatch.setattr(lab_capacity, "urlopen", self.lab)
         monkeypatch.setattr(image_tag, "resolve", self.registry)
+        monkeypatch.setattr(image_tag, "images", self.images, raising=False)
         monkeypatch.setattr(status, "now_ms", lambda: self.now)
 
     def lab(self, url: str, timeout: float) -> Reply:
@@ -60,6 +62,10 @@ class Rig:
         if self.down:
             raise image_tag.ImageUnresolved("the registry is unreachable")
         return self.published
+
+    def images(self, repository: str, digest: str, opener: object) -> frozenset[str]:
+        assert repository == NAME
+        return frozenset({self.held.get(digest, digest)})
 
     def tick(self, now_ms: int) -> list[dict[str, Any]]:
         self.now = now_ms
@@ -105,6 +111,20 @@ def test_a_build_the_lab_replaces_at_its_next_step_is_no_finding(rig: Rig) -> No
     at = overtaken(rig)
     assert rig.tick(at + 2 * HOUR) == []
     assert rig.tick(at + LAB_WINDOW // timedelta(milliseconds=1) + SLOWEST_ROLL) == []
+
+
+@pytest.mark.feature("lab-build-behind")
+def test_a_lab_that_holds_the_published_images_under_another_digest_is_level(rig: Rig) -> None:
+    rig.published, rig.held = NEW, {OLD: "image", NEW: "image"}
+    assert rig.tick(NOW) == []
+    assert rig.tick(NOW + LIMIT + MINUTE) == []
+    block = lab_capacity.status(rig.store, "sw")
+    assert block is not None
+    assert block["build"]["since"] == 0
+    rig.published = NEWER
+    at = NOW + LIMIT + 10 * MINUTE
+    assert rig.tick(at) == []
+    assert len(rig.tick(at + LIMIT + MINUTE)) == 1
 
 
 @pytest.mark.feature("lab-build-behind")
