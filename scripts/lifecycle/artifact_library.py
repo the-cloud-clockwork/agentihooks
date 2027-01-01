@@ -42,9 +42,16 @@ def configured() -> bool:
     return bool(os.getenv("ANTON_ARTIFACTS_INTERNAL_URL") and os.getenv("ANTON_ARTIFACTS_SSH_KEY"))
 
 
+def private_address() -> str:
+    address = os.getenv("AGENTIHOOKS_ARTIFACTS_ADDRESS")
+    if not address:
+        raise ValueError("Set AGENTIHOOKS_ARTIFACTS_ADDRESS to the network address of the artifact library.")
+    return address
+
+
 class PrivateConnection(http.client.HTTPSConnection):
     def connect(self) -> None:
-        raw = socket.create_connection(("10.10.30.210", 443), timeout=60)
+        raw = socket.create_connection((private_address(), 443), timeout=60)
         try:
             self.sock = ssl.create_default_context().wrap_socket(raw, server_hostname=self.host)
         except BaseException:
@@ -56,8 +63,10 @@ def connection() -> http.client.HTTPConnection:
     origin = os.environ["ANTON_ARTIFACTS_INTERNAL_URL"].rstrip("/")
     if origin == INTERNAL:
         return PrivateConnection("artifacts.internal.homeofanton.com", timeout=60)
-    if re.fullmatch(r"http://127\.0\.0\.1:[0-9]{2,5}", origin):
-        return http.client.HTTPConnection("127.0.0.1", urlsplit(origin).port, timeout=60)
+    parts = urlsplit(origin)
+    loopback = parts.scheme == "http" and re.fullmatch(r"127\.0\.0\.1:[0-9]{2,5}", parts.netloc)
+    if loopback and origin == f"{parts.scheme}://{parts.netloc}":
+        return http.client.HTTPConnection("127.0.0.1", parts.port, timeout=60)
     raise ValueError("An internal Artifact service or loopback tunnel is required")
 
 
@@ -206,6 +215,11 @@ def main() -> int:
     args = parser.parse_args()
     if not configured():
         parser.error("Configure both the internal address and SSH key first")
+    if os.environ["ANTON_ARTIFACTS_INTERNAL_URL"].rstrip("/") == INTERNAL:
+        try:
+            private_address()
+        except ValueError as missing:
+            parser.exit(2, f"{missing}\n")
     if args.sync:
         pages = html_pages.list_pages(args.repository)
         results = [save_remote(p) for p in reversed(pages)]
