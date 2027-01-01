@@ -37,8 +37,8 @@ SECRETS = frozenset(
 )
 TOKEN = "GITHUB_TOKEN"
 ADMISSION = "admission"
-INSTALLED_POOLS = tuple(sorted(set(CLASS_POOLS.values())))
-ADMITTED_POOLS = tuple(pool for pool in INSTALLED_POOLS if pool != CLASS_POOLS["batch"])
+ADMITTED_POOLS = tuple(sorted(set(CLASS_POOLS.values())))
+INSTALLED_POOLS = tuple(sorted((*ADMITTED_POOLS, "anton-oss-batch")))
 
 
 def _admits(pools: tuple[str, ...]) -> str:
