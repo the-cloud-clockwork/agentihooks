@@ -23,8 +23,11 @@ read when the settings are rendered, at install, and written for each harness:
 
 The setting wins over a profile or bundle layer: a layer can neither raise the window nor
 turn idle compaction on. A changed value reaches a new session with the next install. A running
-Claude Code session reloads its settings file: on 1 January 2027 three sessions started
-before the limit was installed reported the new window from their own harness. A limit given to Codex on its own command line does not
+Claude Code session reloads its settings file and follows the changed limit: on 1 January
+2027 every open Claude Code session of one computer that was started before the limit was
+installed reported the new window from its own harness, and one of them raised its event
+before a compaction at 519914 tokens with the window 633000, where the window of its start,
+933000, would have raised it near 820 thousand. A limit given to Codex on its own command line does not
 reach the hooks: `compact_at` in the JSON of that session still names the setting.
 
 Claude Code prepares its compaction ahead of the cut. About 80 thousand tokens before it,
