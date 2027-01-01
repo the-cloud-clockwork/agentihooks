@@ -12,8 +12,6 @@ import pytest
 
 from scripts import claude_config, deps_preflight, install, tool_deps
 
-pytestmark = pytest.mark.feature("init-checks-dependencies-once")
-
 
 @dataclass
 class Init:
@@ -65,6 +63,7 @@ def checks(event: str = "start") -> list[dict[str, Any]]:
     return [record for record in records if record.get("event") == event]
 
 
+@pytest.mark.feature("init-checks-dependencies-once")
 def test_one_init_checks_once_for_every_harness(init: Init) -> None:
     init.run()
 
@@ -73,6 +72,7 @@ def test_one_init_checks_once_for_every_harness(init: Init) -> None:
     assert (reused["reason"], reused["force"], reused["failed"]) == ("install", True, [])
 
 
+@pytest.mark.feature("init-checks-dependencies-once")
 def test_the_next_init_checks_again(init: Init) -> None:
     init.run()
     init.run()
@@ -80,6 +80,7 @@ def test_the_next_init_checks_again(init: Init) -> None:
     assert len(checks()) == 2
 
 
+@pytest.mark.feature("init-checks-dependencies-once")
 def test_a_forced_check_outside_an_init_always_runs(init: Init) -> None:
     init.run()
     deps_preflight.ensure(quiet=True, force=True)
@@ -108,6 +109,7 @@ def _mcp_servers_change(init: Init) -> None:
     path.write_text('{"mcpServers": {"google-docs": {}}}')
 
 
+@pytest.mark.feature("init-checks-dependencies-once")
 @pytest.mark.parametrize("change", [_tool_changes, _manifest_changes, _settings_change, _mcp_servers_change])
 def test_an_input_changed_between_the_passes_is_checked_again(init: Init, change: Callable[[Init], None]) -> None:
     init.between["codex"] = lambda: change(init)
@@ -117,6 +119,7 @@ def test_an_input_changed_between_the_passes_is_checked_again(init: Init, change
     assert len(checks()) == 2
 
 
+@pytest.mark.feature("init-checks-dependencies-once")
 def test_a_session_writing_its_own_state_keeps_the_result(init: Init) -> None:
     path = claude_config.claude_json()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -128,6 +131,7 @@ def test_a_session_writing_its_own_state_keeps_the_result(init: Init) -> None:
     assert len(checks()) == 1
 
 
+@pytest.mark.feature("init-checks-dependencies-once")
 def test_an_unsatisfied_entry_is_checked_again(init: Init) -> None:
     init.declare(kind="system", check=["sh", "-c", "exit 1"], required=False)
 
@@ -136,6 +140,7 @@ def test_an_unsatisfied_entry_is_checked_again(init: Init) -> None:
     assert [record["failed"] for record in checks("finish")] == [["probe"], ["probe"]]
 
 
+@pytest.mark.feature("init-checks-dependencies-once")
 def test_an_entry_the_first_pass_installed_is_checked_again(init: Init) -> None:
     init.declare(check=["test", "-e", str(init.marker)])
 
@@ -145,6 +150,7 @@ def test_an_entry_the_first_pass_installed_is_checked_again(init: Init) -> None:
     assert [record["failed"] for record in checks("finish")] == [[], []]
 
 
+@pytest.mark.feature("init-checks-dependencies-once")
 def test_a_declared_python_package_the_first_pass_installed_is_checked_again(init: Init) -> None:
     init.monkeypatch.setattr(tool_deps, "missing_here", Mock(side_effect=[["absent-package"], []]))
     init.monkeypatch.setattr(tool_deps, "install", Mock())

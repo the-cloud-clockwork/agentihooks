@@ -1,6 +1,6 @@
 {
   "id": "init-checks-dependencies-once",
-  "origin": "operator",
+  "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-init-checks-dependencies-once",
   "behaviour": "One agentihooks init runs the full forced dependency check once for all its harnesses. A later pass records a reuse when every entry was satisfied, nothing was installed or removed and the manifests, tools, interpreter, Claude settings and MCP servers are unchanged; otherwise it checks in full. A new init and a forced check outside an init always run.",
   "seam": "scripts.init_reporter.run_init and scripts.deps_preflight.ensure over the dependency check journal",
