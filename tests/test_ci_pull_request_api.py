@@ -40,6 +40,7 @@ METADATA_ONLY = {
     ROOT / "scripts/ci_reuse.py": {"paged_reuse_job"},
     ROOT / "scripts/ci_gate_queue.py": {"watcher"},
 }
+NAMED_ONLY = {ROOT / "scripts/ci_wall_clock.py": {"KNOWN_PROCESSOR_BOUNDS"}}
 TOKEN = re.compile(
     r"github\s*(\.\s*token|\[\s*['\"]token['\"]\s*\])"
     r"|secrets\s*(\.|\[\s*['\"])\s*(github|gh)(_\w*|\w*(token|pat)(?![a-z]))"
@@ -183,8 +184,26 @@ def _api_calls(runs: Iterable[tuple[str, Path]], probes: _Probes | None = None) 
         path = pending.pop()
         if path not in seen:
             seen.add(path)
-            pending.extend(_called(path.read_text(), path.parent, probes))
+            pending.extend(_called(_followed_source(path), path.parent, probes))
     return {path: len(API_CALL.findall(_reached_source(path))) for path in seen}
+
+
+def _tables(path: Path) -> list[ast.Assign]:
+    names = NAMED_ONLY.get(path, set())
+    return [
+        node
+        for node in (ast.parse(path.read_text()).body if names else [])
+        if isinstance(node, ast.Assign)
+        and any(isinstance(name, ast.Name) and name.id in names for name in node.targets)
+    ]
+
+
+def _followed_source(path: Path) -> str:
+    lines = path.read_text().splitlines()
+    for node in _tables(path):
+        end = node.end_lineno or node.lineno
+        lines[node.lineno - 1 : end] = [""] * (end - node.lineno + 1)
+    return "\n".join(lines)
 
 
 def _reached_source(path: Path) -> str:
@@ -433,6 +452,15 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
     nearest = min(allowed, key=lambda names: len(names ^ found))
     assert (sorted(nearest - found), sorted(found - nearest)) == ([], []), "names missing, names too many"
     assert {path: count for path, count in calls.items() if count} == {}
+
+
+def test_a_table_left_out_holds_only_the_names_of_tests() -> None:
+    for path, names in NAMED_ONLY.items():
+        tables = _tables(path)
+        assert len(tables) == len(names)
+        for table in tables:
+            rows = ast.literal_eval(table.value)
+            assert all(file.startswith("tests/") and case.startswith("test_") for file, case in rows)
 
 
 def test_each_local_only_exemption_names_a_function_that_calls_the_api():
