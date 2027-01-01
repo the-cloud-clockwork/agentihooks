@@ -13,7 +13,7 @@
     "tests/hive/test_unit_path.py::test_the_real_folder_of_a_linked_node_is_named_beside_a_system_node_and_kept_by_the_renewal",
     "tests/hive/test_unit_path.py::test_the_registered_check_fails_on_a_unit_that_copies_the_path",
     "tests/hive/test_unit_path.py::test_the_registered_check_fails_on_a_unit_that_keeps_a_guard_folder_for_the_program_it_holds",
-    "tests/hive/test_unit_path.py::test_the_registered_check_fails_on_a_unit_that_names_a_folder_below_mnt"
+    "tests/hive/test_unit_path.py::test_the_registered_check_fails_on_a_unit_that_names_one_wrong_folder"
   ],
   "smoke": [
     "tests/hive/test_unit_path.py::test_the_unit_names_no_guard_folder_and_nothing_below_mnt"

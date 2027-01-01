@@ -128,10 +128,13 @@ def test_the_registered_check_fails_on_a_unit_that_keeps_a_guard_folder_for_the_
         assert not hive_unit_path.own_path()
 
 
+@pytest.mark.parametrize("left_out", [0, 1], ids=["names-mnt", "names-the-guard-folder"])
 @pytest.mark.feature("hive-unit-own-path")
-def test_the_registered_check_fails_on_a_unit_that_names_a_folder_below_mnt() -> None:
+def test_the_registered_check_fails_on_a_unit_that_names_one_wrong_folder(left_out: int) -> None:
     def unit(binary: str) -> str:
-        return f'Environment="PATH={os.environ["PATH"].partition(os.pathsep)[2]}"\n'
+        folders = os.environ["PATH"].split(os.pathsep)
+        del folders[left_out]
+        return f'Environment="PATH={os.pathsep.join(folders)}"\n'
 
     with patch.object(daemon, "unit", unit):
         assert not hive_unit_path.own_path()
