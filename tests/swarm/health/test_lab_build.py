@@ -1,6 +1,3 @@
-"""The ledger holds one finding while the lab scheduler runs a build that stopped being the published dev build longer ago
-than the lab's three hour step and its roll take."""
-
 import json
 from typing import Any
 
