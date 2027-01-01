@@ -67,8 +67,9 @@ refuses the predecessor's receipt and leaves consumer count proportional to
 seats. `inbox-wake-ladder-real-server` plays one seat message through the whole
 ladder on a NATS server: two readers compete for it, a successor binds and the
 server restarts while its timer is pending, and after the third wake it is
-raised once to the master and once to the operator. These controlled checks complement deployed configuration, restart and
-consumer observations; they do not measure production counts.
+raised once to the master and once to the operator as a ledger alert. These
+controlled checks complement deployed configuration, restart and consumer
+observations; they do not measure production counts.
 
 ## Claude channel and Codex pump
 

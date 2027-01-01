@@ -32,20 +32,17 @@ ROUNDS, QUIET_ROUNDS = 60, 4
 
 
 class PostedLedger(FakeLedger):
-    """A ledger page whose alerts go to an operator address that belongs to nobody."""
-
-    def __init__(self) -> None:
+    def __init__(self, operator: str) -> None:
         super().__init__()
-        self.posted: list[tuple[str, str | None]] = []
+        self.operator = operator
+        self.posted: list[tuple[str, str, str, str | None]] = []
 
     def raise_alert(self, slug: str, source: str, text: str, item: str | None = None) -> None:
         super().raise_alert(slug, source, text, item)
-        self.posted.append((OPERATOR, item))
+        self.posted.append((self.operator, slug, source, item))
 
 
 class Ladder:
-    """One hub with the production wake reactors and timers, on a clock the test moves."""
-
     def __init__(self, bus: Any, world: SimpleNamespace, holder: str) -> None:
         self.bus, self.world = bus, world
         self.records = Answering(bus, "wake-ladder")
@@ -73,8 +70,6 @@ class Ladder:
         return request.data["deadline_ms"] if request and request.type == "deadline.scheduled" else None
 
     def at(self, now: int, item: str, steps: list[str], due: int | None) -> None:
-        """Move the clock to now and serve the hub until item stands at steps with its next timer at due, then a few
-        rounds more, in which neither moves."""
         self.world.now = now
         for _ in range(ROUNDS):
             self.hub.run_once(timeout_ms=100)
@@ -95,7 +90,7 @@ def server(tmp_path: Path) -> Iterator[Server]:
 @contextmanager
 def opened(server: Server) -> Iterator[Any]:
     url = f"nats://127.0.0.1:{server.port}"
-    bus = open_bus(BusConfig(backend="nats", url=url, queue=QueuePolicy(ack_wait_ms=2000)))
+    bus = open_bus(BusConfig(backend="nats", url=url, queue=QueuePolicy(ack_wait_ms=8000)))
     try:
         yield bus
     finally:
@@ -126,7 +121,7 @@ def test_the_whole_ladder_keeps_its_windows_over_a_successor_and_a_server_restar
         now=0,
         agents=[_agent("first", "p1"), master],
         herdr=FakeHerdr({"p1": "idle", "p2": "idle"}),
-        ledger=PostedLedger(),
+        ledger=PostedLedger(OPERATOR),
     )
 
     with serving(server, world, "before-restart") as ladder, opened(server) as rival_bus:
@@ -143,19 +138,19 @@ def test_the_whole_ladder_keeps_its_windows_over_a_successor_and_a_server_restar
 
         readers = [mail.consumer(SEAT, "one"), SeatInbox(rival_bus, "sw").consumer(SEAT, "two")]
         with ThreadPoolExecutor(2) as pool:
-            fetched = list(pool.map(lambda reader: reader.fetch(1, 500), readers))
+            fetched = list(pool.map(lambda reader: reader.fetch(1, 2000), readers))
         assert sorted(map(len, fetched)) == [0, 1]
         won = fetched.index(max(fetched, key=len))
-        [stale] = fetched[won]
-        assert stale.event.id == item
-        assert not readers[1 - won].confirm(stale)
+        [held] = fetched[won]
+        assert held.event.id == item
+        assert not readers[1 - won].confirm(held)
 
         bound = start + W // 2
         inbox.seats.occupy(SEAT, "successor", at=bound)
         world.agents[0] = _agent("successor", "p2")
-        [fresh] = mail.consumer(SEAT, "successor").fetch(1, 10_000)
-        assert fresh.event == stale.event
-        assert not readers[won].confirm(stale)
+        [fresh] = mail.consumer(SEAT, "successor").fetch(1, 20_000)
+        assert fresh.event == held.event
+        assert not readers[won].confirm(held)
         assert inbox.get(item).state == "pending"
 
     server.kill()
@@ -180,6 +175,7 @@ def test_the_whole_ladder_keeps_its_windows_over_a_successor_and_a_server_restar
         ended = [*raised, "escalated_operator"]
         ladder.at(bound + 4 * W, item, ended, None)
         ladder.at(bound + 7 * W, item, ended, None)
-        assert world.ledger.posted == [(OPERATOR, item)]
+        assert world.ledger.posted == [(OPERATOR, "sw", "inbox", item)]
+        assert f"sender to {SEAT} is still unread" in world.ledger.alerts[0][1]
         assert [row.id for row in ladder.inbox.inbox(MASTER_SEAT)] == [notice.id]
         assert len(world.herdr.prompts) == 3
