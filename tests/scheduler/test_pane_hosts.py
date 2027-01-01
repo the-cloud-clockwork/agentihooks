@@ -6,10 +6,6 @@ import pytest
 from scripts.feature_checks import pane_watch_finds_user_probe
 from scripts.scheduler.pane_hosts import Hosts
 
-LOGIN = """#!/bin/sh
-for last do :; done
-exec env -i HOME="$HOME" PATH="$REMOTE_PATH" /bin/sh -c "$last"
-"""
 HELPER = """#!/bin/sh
 printf '%s\\n' "{place}" "$@" > "$HOME/called"
 cat > "$HOME/incoming"
@@ -18,7 +14,7 @@ echo '[]'
 
 
 def machine(root: Path, places: dict[str, Path], remote_path: str) -> Hosts:
-    pane_watch_finds_user_probe.executable(root / "bin" / "ssh", LOGIN)
+    pane_watch_finds_user_probe.executable(root / "bin" / "ssh", pane_watch_finds_user_probe.LOGIN)
     for place, folder in places.items():
         pane_watch_finds_user_probe.executable(folder / "agentihooks-pane-probe", HELPER.replace("{place}", place))
     backend = Hosts(
