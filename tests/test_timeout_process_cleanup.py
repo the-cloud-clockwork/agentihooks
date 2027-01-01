@@ -77,13 +77,17 @@ def test_the_sixty_second_timeout_ends_children_and_releases_the_output_pipe(tmp
         "    yield process\n"
         "    process.terminate()\n"
         "    process.wait(timeout=10)\n"
-        "def test_slow(server):\n"
+        "@pytest.fixture\n"
+        "def child():\n"
         "    child = subprocess.Popen([sys.executable, '-c', "
         '"import os, signal, subprocess, sys, time; from pathlib import Path; '
         "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
         "grandchild = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], start_new_session=True); "
         "Path('grandchild.pid').write_text(str(grandchild.pid)); time.sleep(600)\"])\n"
         "    Path('child.pid').write_text(str(child.pid))\n"
+        "    yield child\n"
+        "def test_slow(child, request):\n"
+        "    request.getfixturevalue('server')\n"
         "    time.sleep(600)\n"
     )
     process, deadline = run_suite(tmp_path, 90)
@@ -179,6 +183,22 @@ def test_a_later_shared_fixture_does_not_protect_an_earlier_function_child(monke
     monkeypatch.setattr("scripts.ci_test_processes.snapshot", lambda: {200: owned, 201: shared})
     scope.protect_shared(before)
     assert scope.targets({200: owned, 201: shared}) == {owned}
+
+
+@pytest.mark.feature("timed-out-test-ends-owned-processes")
+def test_a_reparented_shared_server_stays_protected(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.ci_test_processes import Process, TestProcesses
+
+    monkeypatch.setattr("scripts.ci_test_processes.os.getpid", lambda: 100)
+    launcher = Process(200, 100, 200, 200, 1)
+    server = Process(201, 200, 201, 201, 2)
+    monkeypatch.setattr("scripts.ci_test_processes.snapshot", lambda: {200: launcher, 201: server})
+    scope = TestProcesses()
+    reparented = Process(201, 100, 201, 201, 2)
+    child = Process(202, 201, 201, 201, 3)
+    assert scope.targets({201: reparented, 202: child}) == set()
+    reused = Process(201, 100, 201, 201, 4)
+    assert scope.targets({201: reused}) == {reused}
 
 
 @pytest.mark.feature("timed-out-test-ends-owned-processes")

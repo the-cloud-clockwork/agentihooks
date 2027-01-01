@@ -60,14 +60,19 @@ class TestProcesses:
         self.protect_shared()
 
     def protect_shared(self, before: set[Process] | None = None) -> None:
-        self.protected.update(self.children() - (before or set()))
+        previous = {(process.pid, process.started) for process in before or set()}
+        self.protected.update(process for process in self.children() if (process.pid, process.started) not in previous)
 
     def children(self) -> set[Process]:
         processes = snapshot()
         return {processes[pid] for pid in descendants(processes, {self.worker})}
 
     def targets(self, processes: dict[int, Process]) -> set[Process]:
-        protected = {process.pid for process in self.protected if processes.get(process.pid) == process}
+        protected = {
+            process.pid
+            for process in self.protected
+            if (current := processes.get(process.pid)) is not None and current.started == process.started
+        }
         protected.update(descendants(processes, protected))
         owned = descendants(processes, {self.worker}) - protected
         groups = {process.group for pid in owned if (process := processes[pid]).group == pid}

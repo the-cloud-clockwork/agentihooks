@@ -12,6 +12,7 @@
         "tests/test_timeout_process_cleanup.py::test_normal_tests_keep_their_shared_fixture_process",
         "tests/test_timeout_process_cleanup.py::test_selection_keeps_shared_descendants_and_uses_owned_groups_and_sessions",
         "tests/test_timeout_process_cleanup.py::test_a_later_shared_fixture_does_not_protect_an_earlier_function_child",
+        "tests/test_timeout_process_cleanup.py::test_a_reparented_shared_server_stays_protected",
         "tests/test_timeout_process_cleanup.py::test_pid_reuse_is_checked_after_opening_the_kernel_handle",
         "tests/test_timeout_process_cleanup.py::test_ending_a_recorded_child_keeps_its_owner_record",
         "tests/test_timeout_process_cleanup.py::test_an_orphan_in_a_new_session_is_still_owned_by_the_test"
