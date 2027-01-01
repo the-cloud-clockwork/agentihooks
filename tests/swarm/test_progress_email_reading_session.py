@@ -50,7 +50,9 @@ class MailLab:
         if proof:
             argv += ["--review-proof", proof]
         assert progress_email.main(argv) == 0
-        return dict(progress_email.read(self.store, "repo", Path.home())["review"] or {})
+        record = progress_email.read(self.store, "repo", Path.home())
+        assert record is not None
+        return dict(record["review"] or {})
 
     def errors(self, review: dict[str, Any]) -> list[str]:
         digest = progress_email.mail_digest(json.loads(self.mail.read_text()))
@@ -96,6 +98,8 @@ def lab(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> MailLab:
             }
         )
     )
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"enabled": True, "cadence_hours": 4})))
+    assert progress_email.main(["settings", "repo"]) == 0
     assert progress_email.main(["lock", "repo"]) == 0
     return result
 
