@@ -606,7 +606,7 @@ def test_only_a_fix_needs_a_receipt_and_it_must_name_a_registered_check() -> Non
     assert fresh_proof.require(store, "s", {"id": "t1", "change": "diagnostic"}) == ""
     refusal = fresh_proof.require(store, "s", fix(fresh_check="echo ok"))
     assert "registered fresh session check" in refusal
-    assert "echo ok is not in this build yet" in refusal
+    assert "echo ok is not registered on dev" in refusal
     assert store.hlen(fresh_proof.PENDING) == 0
 
 
