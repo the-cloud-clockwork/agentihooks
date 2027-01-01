@@ -115,6 +115,7 @@ def release_rows(runs: list[dict[str, Any]], conclusion: str | None, status: str
             "status": status,
             "conclusion": conclusion,
             "html_url": f"https://github.com/o/r/actions/runs/{RELEASE_IDS + row['id']}",
+            "head_sha": "c" * 40,
             "display_title": f"Release of {'c' * 40} from gate {row['id']}",
         }
         for row in runs
