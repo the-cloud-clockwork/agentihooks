@@ -492,6 +492,82 @@ def test_the_newest_green_run_is_read_beside_four_older_ones(
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("outcome", ["executed", "wrong-test", "red", "without-fix"])
+def test_own_proof_is_found_behind_three_newer_green_runs(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    read, fetch, passed = fresh_proof._read, github_reads.rest, proof["log"]
+    listings: list[str] = []
+    landed = [{**proof["run"], "id": number} for number in range(24, 20, -1)]
+    newer = [
+        {**proof["run"], "id": number, "head_sha": LATER, "created_at": f"2026-12-28T0{number - 10}:00:00Z"}
+        for number in (14, 13, 12)
+    ]
+    own = {
+        **proof["run"],
+        "head_sha": OLD if outcome == "without-fix" else LATER,
+        "event": "workflow_dispatch",
+        "conclusion": "failure" if outcome == "red" else "success",
+    }
+    if outcome == "wrong-test":
+        proof["record"]["paths"] = ["tests/swarm/test_other.py"]
+
+    def listed(path: str) -> Any:
+        if "/actions/workflows/" in path:
+            listings.append(path)
+            runs = [*newer, *landed] if "/dev-push.yml/" in path else [own]
+            return {
+                "workflow_runs": [
+                    run for run in runs if f"head_sha={run['head_sha']}" in path or "head_sha=" not in path
+                ]
+            }
+        if "/compare/" in path and path.endswith(f"...{OLD}"):
+            return {"status": "diverged"}
+        answer = read(path)
+        if "/artifacts?" in path:
+            number = int(path.split("/runs/")[1].split("/")[0])
+            return {"artifacts": [{**answer["artifacts"][0], "id": number}]}
+        if "/jobs?" in path:
+            number = int(path.split("/runs/")[1].split("/")[0])
+            return {"jobs": [{**answer["jobs"][0], "id": number}]}
+        return answer
+
+    def logged(caller: str, args: list[str], **options: Any) -> subprocess.CompletedProcess[Any]:
+        proof["log"] = passed if "/jobs/7/" in args[1] else ""
+        return fetch(caller, args, **options)
+
+    monkeypatch.setattr(fresh_proof, "_read", listed)
+    monkeypatch.setattr(github_reads, "rest", logged)
+    answer = close()
+    assert (answer == "") is (outcome == "executed")
+    assert len(listings) <= 5
+    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 8
+    if outcome == "executed":
+        assert listings[0].startswith(f"{ROOT}actions/workflows/proofs.yml/runs?")
+        assert any("/artifacts/7/zip" in path for path in proof["downloads"])
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_own_proof_search_keeps_a_fixed_request_budget(proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    read = fresh_proof._read
+    listings: list[str] = []
+    proof["log"] = ""
+    focused = [{**proof["run"], "id": number, "event": "workflow_dispatch"} for number in range(100, 120)]
+    pushes = [{**proof["run"], "id": number} for number in range(200, 220)]
+
+    def listed(path: str) -> Any:
+        if "/actions/workflows/" in path:
+            listings.append(path)
+            return {"workflow_runs": focused if "/proofs.yml/" in path else pushes}
+        return read(path)
+
+    monkeypatch.setattr(fresh_proof, "_read", listed)
+    assert "test_example.py" in close()
+    assert len(listings) <= 5
+    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) <= 8
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 @pytest.mark.parametrize("readers", [229, 317])
 def test_plant_closes_on_its_selected_dev_consumers(proof: dict[str, Any], readers: int) -> None:
     support = "tests/ci_lab/plants/lint.hold-the-fastmcp-source-contract.json"
