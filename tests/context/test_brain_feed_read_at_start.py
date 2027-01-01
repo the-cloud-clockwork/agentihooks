@@ -48,19 +48,19 @@ def test_forty_tool_calls_read_no_feed(fetch: Mock) -> None:
 @pytest.mark.feature("brain-feed-read-at-start")
 def test_a_start_reads_the_feed_and_the_panel_takes_its_age_from_that_read(fetch: Mock, tmp_path: Path) -> None:
     assert metrics_fleet.feed_at_ms() == 0
-    host.ask(host.Caller(None, "new", str(tmp_path), "claude"), contract.START)
+    host.ask(host.Caller(None, "new", str(tmp_path), "claude"), contract.START, ["brain"])
     fetch.assert_called_once()
     assert metrics_fleet.feed_at_ms() == int(brain.feed_file().stat().st_mtime * 1000)
 
 
 @pytest.mark.feature("brain-feed-read-at-start")
 def test_a_start_with_the_source_away_leaves_the_kept_feed_and_its_age(fetch: Mock, tmp_path: Path) -> None:
-    host.ask(host.Caller(None, "new", str(tmp_path), "claude"), contract.START)
+    host.ask(host.Caller(None, "new", str(tmp_path), "claude"), contract.START, ["brain"])
     os.utime(brain.feed_file(), (LONG_AGO, LONG_AGO))
     from agentibrain.connector.source import Unavailable
 
     fetch.side_effect = Unavailable("down")
-    host.ask(host.Caller(None, "later", str(tmp_path), "claude"), contract.START)
+    host.ask(host.Caller(None, "later", str(tmp_path), "claude"), contract.START, ["brain"])
     assert fetch.call_count == 2
     assert [row["content"] for row in json.loads(brain.feed_file().read_text())["answer"]] == ["the feed"]
     assert metrics_fleet.feed_at_ms() == LONG_AGO * 1000
@@ -80,7 +80,7 @@ before = hook_manager.EVENT_HANDLERS["PreToolUse"]
 
 
 def reads(payload: dict[str, object]) -> object:
-    host.ask(host.Caller(None, str(payload["session_id"]), str(payload.get("cwd", "")), "claude"), contract.REFRESH)
+    host.ask(host.Caller(None, str(payload["session_id"]), str(payload.get("cwd", "")), "claude"), contract.REFRESH, ["brain"])
     return before(payload)
 
 

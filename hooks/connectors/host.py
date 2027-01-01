@@ -19,7 +19,7 @@ from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.connectors import contract, discovery
 from hooks.connectors.attempt import attempt
 from hooks.connectors.contract import Block, Connector, ConnectorError, Event
-from hooks.connectors.settings import Setting, settings
+from hooks.connectors.settings import MAX_BYTES, Setting, settings
 
 KIND = "connector"
 KEPT, KEPT_S = "connectors", 7 * 24 * 3600
@@ -205,10 +205,11 @@ def _deliver(name: str, setting: Setting, answer: object, said: Said, caller: Ca
         said.faults[name] = str(exc)
 
 
-def ask(caller: Caller, method: str, names: Sequence[str], prompt: str = "") -> Said:
+def ask(caller: Caller, method: str, names: Sequence[str], prompt: str = "", *, direct: str = "") -> Said:
     """What these connectors of the home say to the session at this moment."""
     said = Said()
-    for name, setting in settings(caller.home).items():
+    named = {direct: Setting(None, MAX_BYTES, explicit_bytes=False)} if direct else settings(caller.home)
+    for name, setting in named.items():
         connector = _loaded(name) if name in names else None
         if connector is None:
             continue
@@ -280,9 +281,9 @@ def forget(caller: Caller) -> None:
     state_file.drop(KEPT, caller.session)
 
 
-def status(caller: Caller, name: str) -> dict[str, Any]:
+def status(caller: Caller, name: str, *, direct: bool = False) -> dict[str, Any]:
     """One connector of the home: how often it refreshes, how much it may say, its facets and what it reports."""
-    setting = settings(caller.home)[name]
+    setting = Setting(None, MAX_BYTES, explicit_bytes=False) if direct else settings(caller.home)[name]
     row: dict[str, Any] = {"every": setting.every, "max_bytes": setting.max_bytes}
     if setting.max_chars is not None:
         row["max_chars"] = setting.max_chars

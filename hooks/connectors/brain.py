@@ -72,24 +72,16 @@ def left_out(caller: Caller) -> str:
 
 
 def status(caller: Caller) -> dict[str, Any]:
-    if served(caller):
-        from hooks.connectors import host
+    from hooks.connectors import host
 
-        return host.status(caller, NAME)
-    from hooks.context.brain_adapter import get_status  # pyright: ignore[reportUnknownVariableType]
-
-    return get_status()  # pyright: ignore[reportUnknownVariableType]
+    return host.status(caller, NAME, direct=NAME not in settings(caller.home))  # pyright: ignore[reportUnknownVariableType]
 
 
 def refresh(caller: Caller) -> bool:
-    """Read the brain again; whether it said anything. ConnectorError names a connector that failed."""
-    if served(caller):
-        from hooks.connectors import contract, host
+    from hooks.connectors import contract, discovery, host
 
-        said = host.ask(caller, contract.REFRESH, [NAME])
-        if NAME in said.faults:
-            raise contract.ConnectorError(f"connector {NAME!r} failed: {said.faults[NAME]}")
-        return bool(said.texts)
-    from hooks.context.brain_adapter import force_refresh
-
-    return force_refresh()
+    discovery.load(NAME)
+    said = host.ask(caller, contract.REFRESH, [NAME], direct=NAME if NAME not in settings(caller.home) else "")
+    if NAME in said.faults:
+        raise contract.ConnectorError(f"connector {NAME!r} failed: {said.faults[NAME]}")
+    return bool(said.texts)
