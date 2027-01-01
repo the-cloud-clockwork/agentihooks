@@ -526,26 +526,34 @@ def test_the_lab_block_refuses_a_gate_flag_that_is_no_boolean(tmp_path: Path) ->
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PLANT = json.loads((ROOT / "tests/ci_lab/plants/lint.json").read_text())["edits"][0]
-PLANT_TEXT = "I001"
+PLANT = json.loads((ROOT / "tests/ci_lab/plants/lint.json").read_text())
+EDIT = PLANT["edits"][0]
+PLANT_TEXT = PLANT["reason"].partition(":")[0]
 DECIDING = ("lint", "type-gate", "test-count")
 LEFT = ("sonar", "unit")
+GATE_RUN, ANOTHER_RUN = 12, 13
 
 
-def _import_order(repo: Path, head: str, folder: Path) -> subprocess.CompletedProcess[str]:
-    copy = folder / Path(PLANT["path"]).name
-    copy.write_text(_git(repo, "show", f"{head}:{PLANT['path']}"))
-    options = ["check", "--no-cache", "--select", PLANT_TEXT, "--config", str(ROOT / "pyproject.toml")]
-    command = [sys.executable, "-m", "ruff", *options, str(copy)]
-    return subprocess.run(command, capture_output=True, text=True, check=False)
+def _import_order(source: str) -> subprocess.CompletedProcess[str]:
+    options = ["check", "--no-cache", "--select", PLANT_TEXT, "--config", "pyproject.toml"]
+    command = [sys.executable, "-m", "ruff", *options, "--stdin-filename", EDIT["path"], "-"]
+    return subprocess.run(command, cwd=ROOT, input=source, capture_output=True, text=True, check=False)
 
 
 @pytest.mark.feature("lab-gate-of-main-catches-a-planted-fault")
-@pytest.mark.parametrize(("planted", "verdict"), [(True, "failure"), (False, "success")], ids=["planted", "clean-twin"])
+@pytest.mark.parametrize(
+    ("planted", "sonar", "lint", "gate"),
+    [
+        (True, "success", "failure", "failure"),
+        (False, "success", "success", "success"),
+        (False, "failure", "success", "failure"),
+    ],
+    ids=["planted", "clean-twin", "a-red-job-of-the-gate-run"],
+)
 def test_a_lint_fault_planted_on_a_promotion_head_turns_the_gate_the_lab_posts_red_and_its_lint_check_names_it(
-    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, planted: bool, verdict: str
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, planted: bool, sonar: str, lint: str, gate: str
 ) -> None:
-    gates = [_gate(job, job, (PLANT["path"] if job == "lint" else "src",), ()) for job in DECIDING]
+    gates = [_gate(job, job, (EDIT["path"] if job == "lint" else "src",), ()) for job in DECIDING]
     monkeypatch.setattr(scheduler, "discover", lambda workflow, registry, reusable: gates)
     jobs: dict[str, dict[str, object]] = {job: {} for job in ("promote", "semgrep", *DECIDING, *LEFT)}
     tests = json.dumps({"jobs": {**jobs, "gate-required": {"needs": [*DECIDING, *LEFT]}}})
@@ -553,14 +561,15 @@ def test_a_lint_fault_planted_on_a_promotion_head_turns_the_gate_the_lab_posts_r
     repo = origin[0]
     main = _commit(repo, {"delivery.yaml": json.dumps({"lab": listed}), TESTS: tests})
     flagged = {**listed, "gate_required": True, "left_to_gate_run": dict.fromkeys(LEFT, "the gate run holds it")}
-    source = (ROOT / PLANT["path"]).read_text()
-    assert PLANT["before"] in source
+    source = (ROOT / EDIT["path"]).read_text()
+    assert EDIT["before"] in source, f"{EDIT['path']} no longer holds the lines the lint plant swaps"
     if planted:
-        source = source.replace(PLANT["before"], PLANT["after"])
-    graded = _commit(repo, {"delivery.yaml": json.dumps({"lab": flagged}), PLANT["path"]: source})
+        source = source.replace(EDIT["before"], EDIT["after"])
+    graded = _commit(repo, {"delivery.yaml": json.dumps({"lab": flagged}), EDIT["path"]: source})
     lane = f"promotion/{graded}"
     head = snapshot(repo, graded, main, lane)
-    github = played.API([played.run(graded)], [played.job(name) for name in LEFT])
+    runs = [played.run(head, number=ANOTHER_RUN), played.run(graded, number=GATE_RUN)]
+    github = played.API(runs, [played.job("sonar", sonar), played.job("unit")])
     lab, inbox = engine.start()
     lab.ports = replace(lab.ports, gate_results=github_gate.Reader(lambda _repo: github))
     inbox.pending.append(engine.head(head, main, lane))
@@ -572,16 +581,19 @@ def test_a_lint_fault_planted_on_a_promotion_head_turns_the_gate_the_lab_posts_r
     grants = leases.lease("worker", 8, frozenset(), 0)
     assert sorted(grant.unit.members[0] for grant in grants) == sorted(DECIDING)
     for grant in grants:
-        linted = _import_order(repo, grant.head, engine.root) if grant.unit.members[0] == "lint" else None
+        graded_file = _git(repo, "show", f"{grant.head}:{EDIT['path']}")
+        linted = _import_order(graded_file) if grant.unit.members[0] == "lint" else None
         passed = linted is None or linted.returncode == 0
         objects.write_once(upload_path(grant.job, "report"), b"{}")
         objects.write_once(upload_path(grant.job, "log"), (linted.stdout if linted else "passed").encode())
         assert leases.complete(grant.job, grant.token, outcomes.PASSED if passed else outcomes.FAILED)
     lab.tick(1100)
-    ended = {gate: engine.poster.moves(head, gate)[-1] for gate in (checks.GATE_REQUIRED, *DECIDING)}
-    assert ended[checks.GATE_REQUIRED] == ("completed", verdict)
-    assert ended["lint"] == ("completed", verdict)
-    assert ended["type-gate"] == ended["test-count"] == ("completed", "success")
-    shown = [text for post in engine.poster.posts if post[1] == "lint" for _, text in post[4].logs]
-    assert any(PLANT_TEXT in text for text in shown) is planted
-    assert any("/jobs?" in path for path in github.paths)
+    ended = {checks.name(post[1], post[5]): post[2:5] for post in engine.poster.posts if post[0] == head}
+    assert ended[GATE][:2] == ("completed", gate)
+    assert ended["lab/lint"][:2] == ("completed", lint)
+    assert ended["lab/type-gate"][:2] == ended["lab/test-count"][:2] == ("completed", "success")
+    assert any(PLANT_TEXT in text for _, text in ended["lab/lint"][2].logs) is planted
+    assert f"\nsonar: {sonar}\n" in ended[GATE][2].summary
+    assert "\nunit: success\n" in ended[GATE][2].summary
+    read = [path for path in github.paths if "/jobs?" in path]
+    assert read and all(f"runs/{GATE_RUN}/jobs?" in path for path in read)
