@@ -1045,23 +1045,6 @@ def test_hive_report_distinguishes_an_empty_pane_listing_from_an_outage(remote, 
     assert report["process_namespace"] == "pod-namespace"
 
 
-@pytest.fixture(autouse=True)
-def _plant_hive_launch_comparisons(monkeypatch: pytest.MonkeyPatch) -> None:
-    import inspect
-    import textwrap
-
-    from scripts.hive import reports
-
-    source = textwrap.dedent(inspect.getsource(reports.Reports.gone))
-    assert source.count("if observed < launched:") == 1
-    assert source.count('if report.get("started_at", 0) > launched:') == 1
-    source = source.replace("if observed < launched:", "if observed <= launched:")
-    source = source.replace('if report.get("started_at", 0) > launched:', 'if report.get("started_at", 0) >= launched:')
-    namespace = vars(reports).copy()
-    exec(compile(source, "<planted hive launch comparisons>", "exec"), namespace)
-    monkeypatch.setattr(reports.Reports, "gone", namespace["gone"])
-
-
 @pytest.mark.parametrize(
     ("remote", "stamp", "retired"),
     [
