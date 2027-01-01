@@ -356,7 +356,9 @@ def test_eligible_readers_keep_their_cursor_when_another_swarm_ends(signer: Any,
         with closing(started(signer)) as hub:
             selected(hub, states)
             reader = hub.events.consumer(DURABLE, TOPIC, POLICY)
-            for delivery in reader.fetch(10, 2000):
+            deliveries = reader.fetch(1, 2000) + reader.fetch(1, 2000)
+            assert sorted(delivery.event.id for delivery in deliveries) == ["before", "ending"]
+            for delivery in deliveries:
                 delivery.ack()
             before = counted(hub, "kept", 1)
             states["ending"] = "drained"
