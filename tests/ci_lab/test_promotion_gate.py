@@ -549,7 +549,12 @@ def _plant_file() -> str:
 
 
 def _promotion(
-    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, source: str, sonar: str = "success", **flags: bool
+    engine: Engine,
+    origin: Origin,
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
+    sonar: str = "success",
+    whole: bool = False,
 ) -> tuple[str, str, str, played.API]:
     gates = [_gate(job, job, (EDIT["path"] if job == "lint" else "src",), ()) for job in DECIDING]
     monkeypatch.setattr(scheduler, "discover", lambda workflow, registry, reusable: gates)
@@ -559,7 +564,12 @@ def _promotion(
     repo = origin[0]
     main = _commit(repo, {"delivery.yaml": json.dumps({"lab": listed}), TESTS: tests})
     left = dict.fromkeys(LEFT, "the gate run holds it")
-    flagged = {**listed, "gate_required": True, "left_to_gate_run": left, **flags}
+    flagged = {
+        **listed,
+        "gate_required": True,
+        "left_to_gate_run": left,
+        **({"whole_grade_required": True} if whole else {}),
+    }
     graded = _commit(repo, {"delivery.yaml": json.dumps({"lab": flagged}), EDIT["path"]: source})
     head = snapshot(repo, graded, main, f"promotion/{graded}")
     runs = [played.run(head, number=ANOTHER_RUN), played.run(graded, number=GATE_RUN)]
@@ -647,13 +657,14 @@ def test_the_gate_the_lab_posts_for_main_needs_the_labs_whole_grade_of_the_promo
     gate: tuple[str, str | None],
     told: str,
 ) -> None:
-    flags = {"whole_grade_required": True} if flag else {}
-    main, graded, head, github = _promotion(engine, origin, monkeypatch, _plant_file(), **flags)
+    main, graded, head, github = _promotion(engine, origin, monkeypatch, _plant_file(), whole=flag)
+    monkeypatch.setattr(scheduler.MirrorExpander, "_mutation", lambda *_: dict[str, list[Unit]]())
     lab, inbox = engine.start()
     lab.ports = replace(lab.ports, gate_results=github_gate.Reader(lambda _repo: github))
     if whole:
         inbox.pending.append(engine.head(graded, main, "dev", ACTOR, "push"))
-        lab.tick(1000)
+        started = lab.tick(1000)
+        assert lab.grades_of(graded), started
     if whole in (outcomes.PASSED, outcomes.FAILED):
         _work(engine, lab, 1000, lambda grant: (whole if grant.unit.members[0] == "lint" else outcomes.PASSED, "log"))
         lab.tick(1100)
@@ -688,10 +699,15 @@ def test_of_the_whole_grades_of_a_revision_a_green_one_counts_first_then_one_tha
     assert github_gate.whole([red, running, green]) == {name: "success", "_run": "green"}
     assert github_gate.whole([red, running]) == {name: "pending", "_run": "running"}
     assert github_gate.whole([red]) == {name: "failure", "_run": "red"}
+    unposted = grade("unposted", "in_progress", refused_checks={"required": {"conclusion": "failure"}})
+    assert github_gate.whole([unposted]) == {name: "failure", "_run": "unposted"}
+    kept = grade("kept", "completed", "success", superseded=True)
+    assert github_gate.whole([kept]) == {name: "success", "_run": "kept"}
     beside = [
         grade("gate", "completed", "success", **{"class": "pull_request"}),
         grade("branch", "completed", "success", lane="feature"),
         grade("replaced", "in_progress", superseded=True),
+        grade("cancelled", "completed", "cancelled", superseded=True),
         grade("refused", "completed", "success", error="cannot expand"),
         {"run": "expired", "head": "a" * 40, "expired": True},
     ]
