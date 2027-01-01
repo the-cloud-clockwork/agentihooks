@@ -1,5 +1,3 @@
-"""Live check that an installed skill is a real copy. It plays one sync in a new process with a home of its own."""
-
 import os
 import subprocess
 import sys
@@ -17,8 +15,6 @@ sys.exit(0 if played(Path(sys.argv[1])) else 1)
 
 
 def played(home: Path) -> bool:
-    """Whether an earlier link becomes a recorded folder, a changed source refreshes it, damage is named and no link is
-    left."""
     from scripts.profiles import skills_cache
     from scripts.targets._common import install_module
 
