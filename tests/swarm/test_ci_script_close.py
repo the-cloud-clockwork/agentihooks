@@ -141,7 +141,8 @@ def test_folder_loaders_keep_their_full_scope(
         ".github/workflows/check.yml": WORKFLOW.replace(SCRIPT, path),
     }
     answered(monkeypatch, probe(sources), path)
-    for refusal in (unmarked(), marked()):
+    refusals = (marked(),) if path.startswith(".github/") else (unmarked(), marked())
+    for refusal in refusals:
         if held:
             assert NAMED in refusal and path in refusal and "service.py" in refusal
         else:

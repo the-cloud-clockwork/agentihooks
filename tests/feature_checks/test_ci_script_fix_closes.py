@@ -38,6 +38,28 @@ def test_the_check_fails_when_a_script_something_else_names_is_let_through() -> 
         assert fresh_proof.CHECKS[NAME]() is False
 
 
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
+def test_the_check_fails_when_a_child_folder_holds_its_parent() -> None:
+    named = ci_only_sources.Tree.names
+
+    def broad(tree: ci_only_sources.Tree, target: str, where: str, text: str) -> bool:
+        return where == "service.py" or named(tree, target, where, text)
+
+    with patch.object(ci_only_sources.Tree, "names", broad):
+        assert fresh_proof.CHECKS[NAME]() is False
+
+
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
+def test_the_check_fails_when_a_real_root_listing_is_let_through() -> None:
+    named = ci_only_sources.Tree.names
+
+    def blind(tree: ci_only_sources.Tree, target: str, where: str, text: str) -> bool:
+        return where != "service.py" and named(tree, target, where, text)
+
+    with patch.object(ci_only_sources.Tree, "names", blind):
+        assert fresh_proof.CHECKS[NAME]() is False
+
+
 @pytest.mark.parametrize("answer", ["", ci_only_sources.Held(ci_script_close.STARTED, "always")])
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
 def test_the_check_fails_when_every_landing_gets_one_answer(answer: Any) -> None:

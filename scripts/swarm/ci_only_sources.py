@@ -262,6 +262,86 @@ def _listed(last: str, text: str) -> bool:
     return any(re.search(rf"\b{name}\b", line) for name in bound for line in listing)
 
 
+def _path_choices(node: ast.AST, bound: Mapping[str, tuple[str, ...]]) -> list[tuple[str | None, ...]]:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [(node.value,)]
+    if isinstance(node, ast.Name) and node.id in bound:
+        return [(value,) for value in bound[node.id]]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        left, right = _path_choices(node.left, bound), _path_choices(node.right, bound)
+        if len(left) * len(right) <= 128:
+            return [(*before, *after) for before in left for after in right]
+    return [(None,)]
+
+
+def _path_bindings(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> dict[str, tuple[str, ...]]:
+    bound: dict[str, tuple[str, ...]] = {}
+    while node in parents:
+        node = parents[node]
+        generators = getattr(node, "generators", ())
+        for generator in generators:
+            if not isinstance(generator.target, ast.Name) or not isinstance(
+                generator.iter, (ast.Tuple, ast.List, ast.Set)
+            ):
+                continue
+            values = tuple(
+                value.value
+                for value in generator.iter.elts
+                if isinstance(value, ast.Constant) and isinstance(value.value, str)
+            )
+            if len(values) == len(generator.iter.elts) and len(values) <= 128:
+                bound.setdefault(generator.target.id, values)
+    return bound
+
+
+def _under_path(target: str, choice: tuple[str | None, ...]) -> bool:
+    parts: list[str | None] = []
+    for value in choice:
+        parts.extend(PurePosixPath(value).parts if value is not None else (None,))
+    if parts[:1] == [None]:
+        parts = parts[1:]
+    if ".." in parts or parts[:1] == ["/"]:
+        return True
+    wanted = PurePosixPath(target).parts
+    for index, part in enumerate(parts):
+        if part is None:
+            return True
+        if index >= len(wanted) or wanted[index] != part:
+            return False
+    return True
+
+
+def _folder_text(target: str, text: str) -> str:
+    try:
+        syntax = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError):
+        return text
+    parents = {child: node for node in ast.walk(syntax) for child in ast.iter_child_nodes(node)}
+    lines = text.encode().splitlines(keepends=True)
+    offsets = [0, *itertools.accumulate(len(line) for line in lines)]
+    hidden: list[tuple[int, int]] = []
+    last = _folders(target)[-1]
+    for node in ast.walk(syntax):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+            continue
+        if last not in PurePosixPath(node.value).parts:
+            continue
+        joined: ast.AST = node
+        while isinstance(parent := parents.get(joined), ast.BinOp) and isinstance(parent.op, ast.Div):
+            joined = parent
+        choices = _path_choices(joined, _path_bindings(joined, parents))
+        if any(_under_path(target, choice) for choice in choices):
+            continue
+        if node.end_lineno is not None and node.end_col_offset is not None:
+            hidden.append(
+                (offsets[node.lineno - 1] + node.col_offset, offsets[node.end_lineno - 1] + node.end_col_offset)
+            )
+    content = bytearray(text.encode())
+    for start, end in hidden:
+        content[start:end] = bytes(10 if char == 10 else 32 for char in content[start:end])
+    return content.decode()
+
+
 class Tree:
     """The files of one commit, and the text of those that can start something."""
 
@@ -341,6 +421,10 @@ class Tree:
             return True
         if not folders or folders[-1] not in text:
             return False
+        if folders[0] == ".github" and ".github" not in text:
+            return False
+        if where.endswith(".py"):
+            text = _folder_text(target, text)
         last = re.escape(folders[-1])
         for match in re.finditer(rf"\b{last}{COMPUTED}", text):
             start = match.start() + len(folders[-1])

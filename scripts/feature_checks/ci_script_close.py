@@ -38,10 +38,36 @@ def closes() -> bool:
     held = {path: refusal(STARTED, BESIDE, path) for path in (LOOSE, SHARED)}
     return (
         refusal(STARTED, BESIDE) == ""
+        and folders_close()
         and STARTED in waits
         and fresh_proof.NAMELESS not in waits
         and all(fresh_proof.NAMELESS in text and path in text and STARTED not in text for path, text in held.items())
     )
+
+
+def folders_close() -> bool:
+    from scripts.swarm import fresh_proof
+
+    nested, root = ".github/scripts/prove.sh", "scripts/inventory.py"
+    folder = root.partition("/")[0]
+    service = (
+        f"FOLDERS = [ROOT / {folder!r} / name for name in ('child', 'other')]\n"
+        "found = [path for folder in FOLDERS for path in folder.iterdir()]\n"
+    )
+    sources = {
+        ".github/workflows/image.yml": WORKFLOW.replace(
+            "bash ci/prove.sh && python ci/shared.py", f"bash {nested} && python {root}"
+        ),
+        nested: 'echo "$1"\n',
+        root: "value = 1\n",
+        "service.py": service,
+    }
+    with patch.dict(SOURCES, sources, clear=True):
+        if refusal(nested, root):
+            return False
+        SOURCES["service.py"] = f"FOLDER = ROOT / {folder!r}\nfound = list(FOLDER.iterdir())\n"
+        held = refusal(nested, root)
+    return fresh_proof.NAMELESS in held and root in held and nested not in held
 
 
 def refusal(*changed: str, step: str = "success") -> str:
