@@ -1,10 +1,12 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from scripts import native_settings as ns
 from scripts.targets._common import _install_module
+from tests.codex_status_line import ORDERED
 
 
 def _write(path: Path, text: str) -> None:
@@ -61,6 +63,15 @@ def test_a_layer_creates_the_tables_a_target_lacks(layers):
     doc = ns.native_settings("codex", [("ns-role", layers["role"])], None, say=lambda *_: None)
     assert doc["env"] == {"LAYER": "role"}
     assert doc["permissions"] == {"deny": ["Bash(rm:*)"]}
+
+
+@pytest.mark.feature("codex-status-line-mandatory")
+def test_no_layer_overrides_the_codex_status_line(layers: dict[str, Any]) -> None:
+    for root, name in ((layers["bundle"], "bundle"), (layers["role"], "role"), (layers["extra"], "extra")):
+        layer = f'[tui]\nstatus_line = ["{name}"]\n{name} = true\n'
+        _write(root / ".codex" / "config.overrides.toml", layer)
+    doc = ns.native_settings("codex", [("ns-role", layers["role"])], ("ns-extra", layers["extra"]), say=lambda *_: None)
+    assert doc["tui"] == {"status_line": ORDERED, "bundle": True, "role": True, "extra": True}
 
 
 def test_the_base_layer_carries_the_detected_python(layers, tmp_path):

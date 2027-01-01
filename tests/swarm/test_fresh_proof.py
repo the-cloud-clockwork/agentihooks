@@ -462,6 +462,10 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
         watching(monkeypatch)
     if name == "hive-image-names-commit":
         monkeypatch.setattr(fresh_proof, "SOURCE", request.getfixturevalue("clone"))
+    if name == "codex-shows-his-status-line":
+        from tests.codex_status_line import in_codex
+
+        in_codex(monkeypatch, request.getfixturevalue("tmp_path") / "codex")
     started = time.monotonic()
     with nullcontext() if name in ASK_FOR_COVERAGE else without_test_packages():
         found = failing({name: lambda: fresh_proof.CHECKS[name]()})

@@ -12,6 +12,7 @@ import pytest
 
 from scripts.swarm_v2 import filesystem, worker_home
 from scripts.targets.codex_hook_trust import trusted_state
+from tests.codex_status_line import ORDERED
 
 WORKSTATION_PYTHON = "/home/operator/dev/tcc-ecosystem/.venv/bin/python"
 ENDPOINTS = {"AGENTIHOOKS_LEDGER_URL": "http://ledger.swarm.svc:8765", "BRAIN_URL": "https://brain.swarm.svc"}
@@ -136,6 +137,16 @@ def test_bootstrap_renders_both_targets_into_separate_homes(fixture):
     codex_text = "".join(p.read_text() for p in codex_home.rglob("*") if p.is_file() and p.suffix in (".toml", ".json"))
     assert str(codex_home) not in claude_text and str(claude_home) not in codex_text
     assert "AH_CC_TOKEN_POOL_A" not in claude_text + codex_text
+
+
+@pytest.mark.feature("codex-status-line-mandatory")
+def test_a_codex_seat_home_holds_the_ordered_status_line(fixture: tuple[Path, Path]) -> None:
+    templates, volume = fixture
+    layer = templates / "fixture-codex" / ".codex" / "config.overrides.toml"
+    layer.write_text(f'{layer.read_text()}\n[tui]\nstatus_line = ["model"]\n')
+    worker_home.bootstrap(request(templates, volume))
+    config = volume / "attempt-1" / "homes" / "codex" / ".codex" / "config.toml"
+    assert tomllib.loads(config.read_text())["tui"]["status_line"] == ORDERED
 
 
 @pytest.mark.parametrize("extension", ["playwright-ext-operator", "Playwright-Ext-Operator"])

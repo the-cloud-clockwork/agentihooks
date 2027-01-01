@@ -1,0 +1,13 @@
+rules:
+  - id: feature-codex-status-line-once
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      The Codex status line stands once, in profiles/_base/config.base.toml, in the order the operator gave on
+      1 January 2027. No profile or role names a second list.
+    paths:
+      include:
+        - /profiles/default/**/*.toml
+        - /profiles/package/**/*.toml
+        - codex-status-line-once.test.toml
+    pattern-regex: '(?m)^(?![ \t]*#)[^\n]*\bstatus_line\b["'']?[ \t]*='

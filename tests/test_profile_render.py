@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from tests.codex_status_line import ORDERED
 from tests.skill_copies import copied
 
 SHARED = {"projects", "sessions", "todos", "plugins", "keybindings.json"}
@@ -1538,24 +1539,18 @@ def test_codex_render_keeps_hooks_on_and_layer_servers_out(world):
     assert "layer-srv" not in doc["mcp_servers"]
 
 
-def test_codex_render_status_line_keeps_context_apart_from_cumulative_tokens(world):
+@pytest.mark.feature("codex-status-line-mandatory")
+@pytest.mark.parametrize("own", [False, True])
+def test_codex_render_holds_the_ordered_status_line(world: dict[str, Any], own: bool) -> None:
     from scripts.profiles import render
 
-    line = tomllib.loads((render.render_codex("rb-role") / "config.toml").read_text())["tui"]["status_line"]
+    if own:
+        layer = '[tui]\nstatus_line = ["model", "used-tokens"]\nstatus_line_use_colors = true\n'
+        _write(world["role"] / ".codex" / "config.overrides.toml", layer)
 
-    context = line.index("context-used")
-    assert line[context + 1] == "context-window-size"
-    assert not {"context-usage", "used-tokens"} & set(line)
+    tui = tomllib.loads((render.render_codex("rb-role") / "config.toml").read_text())["tui"]
 
-
-def test_codex_render_keeps_a_profile_status_line(world):
-    from scripts.profiles import render
-
-    _write(world["role"] / ".codex" / "config.overrides.toml", '[tui]\nstatus_line = ["model", "used-tokens"]\n')
-
-    doc = tomllib.loads((render.render_codex("rb-role") / "config.toml").read_text())
-
-    assert doc["tui"]["status_line"] == ["model", "used-tokens"]
+    assert tui == {"status_line": ORDERED, **({"status_line_use_colors": True} if own else {})}
 
 
 READS = ["lf-swarm_traces_by_tag", "lf-swarm_session_timeline", "lf-swarm_error_latency_summary"]

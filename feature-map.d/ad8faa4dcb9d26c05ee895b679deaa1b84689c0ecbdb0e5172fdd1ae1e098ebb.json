@@ -1,0 +1,24 @@
+{
+  "id": "codex-status-line-mandatory",
+  "origin": "operator",
+  "operator_words": "mandatory any agentihooks codex session uses that TUI in that order please put it as a task to deliver mandatory",
+  "ordered_at": "2027-01-01",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-status-line-mandatory",
+  "behaviour": "Every Codex config AgentiHooks writes holds the eleven status line entries of the base settings in their order. No bundle, profile or role overrides them, and an install writes them over a hand set list and says so. Every other key keeps its hand edit.",
+  "seam": "native_settings and the profile render settings through codex_status_line.apply, and CodexAdapter.write_settings",
+  "semgrep_rule": "feature-codex-status-line-once",
+  "live_check": ["python", "-m", "scripts.feature_checks.codex_status_line"],
+  "tests": [
+    "tests/test_codex_target.py::TestConfigToml::test_install_writes_the_ordered_status_line",
+    "tests/test_codex_target.py::TestConfigToml::test_install_replaces_another_status_line_and_says_so",
+    "tests/test_codex_target.py::TestConfigToml::test_a_right_status_line_is_written_in_silence",
+    "tests/test_native_settings.py::test_no_layer_overrides_the_codex_status_line",
+    "tests/test_profile_render.py::test_codex_render_holds_the_ordered_status_line",
+    "tests/test_worker_home.py::test_a_codex_seat_home_holds_the_ordered_status_line",
+    "tests/test_codex_status_line_check.py::test_the_registered_check_passes_on_the_ordered_list",
+    "tests/test_codex_status_line_check.py::test_the_check_fails_on_another_list",
+    "tests/test_codex_status_line_check.py::test_the_check_fails_with_no_list_at_all",
+    "tests/test_codex_status_line_check.py::test_a_session_of_another_harness_cannot_tell",
+    "tests/test_codex_status_line_check.py::test_the_command_names_the_list_of_each_config"
+  ]
+}
