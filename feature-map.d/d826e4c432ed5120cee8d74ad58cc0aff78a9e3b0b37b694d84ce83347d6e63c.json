@@ -64,6 +64,10 @@
     "tests/hive/test_daemon_presence.py::test_the_hive_daemon_counts_its_agents_from_a_thread_that_needs_no_store",
     "tests/profiles/test_agent_class_instructions.py::test_every_page_that_names_a_manifest_shows_the_class_it_declares",
     "tests/profiles/test_agent_class_instructions.py::test_a_page_that_names_the_fallback_names_the_swarm_lane_first",
-    "tests/profiles/test_agent_class_instructions.py::test_the_printed_profile_layout_shows_the_class"
+    "tests/profiles/test_agent_class_instructions.py::test_the_printed_profile_layout_shows_the_class",
+    "tests/feature_checks/test_profile_skill_class.py::test_the_registered_check_passes_on_this_package",
+    "tests/feature_checks/test_profile_skill_class.py::test_the_shipped_skill_is_read_where_either_kind_of_home_keeps_it",
+    "tests/feature_checks/test_profile_skill_class.py::test_the_check_fails_once_the_skill_drops_a_part_of_the_rule",
+    "tests/feature_checks/test_profile_skill_class.py::test_the_check_fails_on_a_home_without_the_skill"
   ]
 }
