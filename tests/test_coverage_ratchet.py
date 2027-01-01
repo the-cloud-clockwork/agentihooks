@@ -675,7 +675,10 @@ def test_the_report_lists_every_missed_line_and_every_lost_line() -> None:
     ]
 
 
-def test_the_command_help_describes_every_option(capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_command_help_describes_every_option(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("COLUMNS", "200")
     with pytest.raises(SystemExit) as ended:
         ratchet.main(["--help"])
     assert ended.value.code == 0
@@ -722,7 +725,9 @@ def test_the_command_refuses_a_missing_option_by_name(
     assert capsys.readouterr().err.endswith(f" error: {refusal}\n")
 
 
-def test_the_grade_gets_every_cpu_and_a_scratch_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_grade_gets_every_cpu_and_a_scratch_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     handed: list[object] = []
 
     def executed(files: list[Path], workers: int) -> dict[str, set[int]]:
@@ -743,6 +748,8 @@ def test_the_grade_gets_every_cpu_and_a_scratch_folder(tmp_path: Path, monkeypat
     folders = ["--head", str(tmp_path), "--head-shards", str(shard.parent), "--out", str(tmp_path / "out")]
     assert ratchet.main(["--base", "b1", "--shards", "1", *folders]) == 1
     assert handed == [3, (tmp_path, "b1", 1, True)]
+    refusal = "::error::The coverage ratchet cannot grade: no passed Tests run with coverage holds the base b1\n"
+    assert capsys.readouterr().out == refusal
 
 
 def _graded_command(repo: Path, monkeypatch: pytest.MonkeyPatch, base: str, head: dict[str, list[int]]) -> list[str]:

@@ -113,7 +113,7 @@ def test_every_red_shard_is_named_beside_the_lines_not_judged(gate: Gate, capsys
     assert status == 1
     assert (
         "::warning::1 lines are not judged beside the red shards 2, 3; the coverage-ratchet report lists them.\n"
-        in (capsys.readouterr().out)
+        in capsys.readouterr().out
     )
 
 
