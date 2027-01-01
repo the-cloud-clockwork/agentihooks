@@ -12,7 +12,17 @@ import pytest
 
 from scripts import mcp_daemon
 from scripts.ci_lab import verdict_bus
-from scripts.feature_checks import hive_whole_names, shipped_file
+from scripts.feature_checks import (
+    accountless_expert,
+    hive_whole_names,
+    hub_stop_last_step,
+    refused_verdict_store,
+    shipped_file,
+    start_beside_unreadable,
+    start_ranking,
+    stopping_hub_claims,
+    systemd_start_age,
+)
 from scripts.hub import admission, runner, seat_eligibility
 from scripts.hub.free_hub import FreeHub
 from scripts.swarm import agent_lists, fresh_proof, lab_start_check, swarm_priority
@@ -127,26 +137,29 @@ def _forgets_the_ranking(patch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.feature("hub-hive-lab-landed-checks")
 @pytest.mark.parametrize(
-    ("name", "taken_back"),
+    ("name", "check", "taken_back"),
     [
-        ("stopping-hub-gives-claims-back", _settles_after_the_stop),
-        ("stopping-hub-gives-claims-back", _keeps_the_lease),
-        ("systemd-start-age-newer", _unit_stamp_alone),
-        ("systemd-start-age-newer", _smaller_age),
-        ("refused-verdict-store-closed", _leaks_the_client),
-        ("hub-stop-joins-last-lease-step", _joins_the_listed_polls),
-        ("accountless-expert-keeps-no-room", _hives_whatever_the_accounts),
-        ("accountless-expert-keeps-no-room", _no_hive_at_all),
-        ("start-beside-unreadable-list", _look_reads_each_list),
-        ("start-beside-unreadable-list", _counts_every_place),
-        ("start-ranks-without-ledger", _ranks_at_the_start),
-        ("start-ranks-without-ledger", _forgets_the_ranking),
+        ("stopping-hub-gives-claims-back", stopping_hub_claims.given_back, _settles_after_the_stop),
+        ("stopping-hub-gives-claims-back", stopping_hub_claims.given_back, _keeps_the_lease),
+        ("systemd-start-age-newer", systemd_start_age.newer, _unit_stamp_alone),
+        ("systemd-start-age-newer", systemd_start_age.newer, _smaller_age),
+        ("refused-verdict-store-closed", refused_verdict_store.closed, _leaks_the_client),
+        ("hub-stop-joins-last-lease-step", hub_stop_last_step.joined, _joins_the_listed_polls),
+        ("accountless-expert-keeps-no-room", accountless_expert.keeps_none, _hives_whatever_the_accounts),
+        ("accountless-expert-keeps-no-room", accountless_expert.keeps_none, _no_hive_at_all),
+        ("start-beside-unreadable-list", start_beside_unreadable.starts, _look_reads_each_list),
+        ("start-beside-unreadable-list", start_beside_unreadable.starts, _counts_every_place),
+        ("start-ranks-without-ledger", start_ranking.asks_nothing, _ranks_at_the_start),
+        ("start-ranks-without-ledger", start_ranking.asks_nothing, _forgets_the_ranking),
     ],
 )
 def test_the_check_fails_once_its_behaviour_is_taken_back(
-    monkeypatch: pytest.MonkeyPatch, name: str, taken_back: Callable[[pytest.MonkeyPatch], None]
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    check: Callable[[], bool],
+    taken_back: Callable[[pytest.MonkeyPatch], None],
 ) -> None:
-    check = fresh_proof.CHECKS[name]
+    assert fresh_proof.CHECKS[name] is check
     assert check() is True
     taken_back(monkeypatch)
     assert check() is True
