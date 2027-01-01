@@ -274,12 +274,15 @@ def test_a_standard_job_may_send_merge_group_runs_to_the_queue_pool():
     assert trust({"b.yml": workflow(queue_routed())}) == []
 
 
-@pytest.mark.parametrize("cls", ["light"])
-def test_only_the_standard_class_has_a_queue_pool(cls):
-    runner = queue_routed(label=ci_runner_classes.LABELS[cls])
-    problems = classes({"b.yml": workflow(runner)}, {"b.yml/build": cls})
-    assert problems == [refused(cls)]
+def test_the_light_class_has_no_queue_pool() -> None:
+    runner = queue_routed(label=ci_runner_classes.LABELS["light"])
+    assert classes({"b.yml": workflow(runner)}, {"b.yml/build": "light"}) == [refused("light")]
     assert trust({"b.yml": workflow(runner)}) != []
+
+
+def test_the_batch_class_accepts_what_the_standard_class_accepts() -> None:
+    for runner in (routed("anton-oss"), queue_routed()):
+        assert classes({"b.yml": workflow(runner)}, {"b.yml/build": "batch"}) == []
 
 
 @pytest.mark.parametrize(

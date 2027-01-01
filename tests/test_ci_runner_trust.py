@@ -1647,18 +1647,24 @@ def test_safe_queue_rerun_selector_passes_without_job_admission_skip(pool):
     )
 
 
+UNTRUSTED_RUNNER = (
+    "test.yml/test: runner trust requires protected actors, triggering actor, same repository and no target event"
+)
+
+
 @pytest.mark.parametrize("pool", ["anton-oss", "anton-oss-light", "anton-oss-batch"])
 def test_no_pool_takes_a_docker_route(pool: str) -> None:
     policy = {"actors": ACTORS, "queue_actor": "github-merge-queue[bot]"}
     runner = selector(pool).replace(
         f"&& '{pool}' ||", f"&& (needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || '{pool}') ||"
     )
-    assert ci_runner_trust.check({"test.yml": {"jobs": {"test": {"runs-on": runner}}}}, policy)
+    assert ci_runner_trust.check({"test.yml": {"jobs": {"test": {"runs-on": runner}}}}, policy) == [UNTRUSTED_RUNNER]
 
 
 def test_the_old_batch_set_is_refused_by_runner_trust() -> None:
     policy = {"actors": ACTORS, "queue_actor": "github-merge-queue[bot]"}
-    assert ci_runner_trust.check({"test.yml": {"jobs": {"test": {"runs-on": selector("anton-oss-batch")}}}}, policy)
+    jobs = {"test": {"runs-on": selector("anton-oss-batch")}}
+    assert ci_runner_trust.check({"test.yml": {"jobs": jobs}}, policy) == [UNTRUSTED_RUNNER]
 
 
 def test_the_default_selector_names_the_plain_pool():

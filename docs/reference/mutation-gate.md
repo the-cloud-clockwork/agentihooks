@@ -808,18 +808,13 @@ The mutation jobs run on the standard runner set, and a batch runner
 here is a runner of that set. Its CPU limit is four, and the planners still plan
 for three workers, so their estimates leave room.
 
-The mutation planner sizes shards and statistics parts for the number of test
-workers a batch runner starts, which is three under the batch runner's CPU
-limit of three. Before this change it assumed four, so its estimates were
+The mutation planner sizes shards and statistics parts for three test
+workers on each batch runner. Before this change it assumed four, so its estimates were
 optimistic by a third and a shard could run past its budget.
 
-Most planning steps run on the light or standard runner, whose own CPU
-limits are two and five, so they cannot read the batch quota from their
-cgroup. The one exception is the **Refine mutation shards from measured
-statistics** step inside the `stats`
-job, which runs only when a single job covers the whole plan and runs on the
-batch runner itself; it reads the variable like the others. Each planning step
-passes the batch runner's quota in `MUTATION_SHARD_CPU_QUOTA`, and
+Planning steps run on the light or the standard runner, and a light runner's
+own CPU limit says nothing about the runner that grades, so no planning step
+reads the quota from its cgroup. Each one passes `MUTATION_SHARD_CPU_QUOTA`, and
 `shard_workers` in `scripts.ci_mutation.plan` turns it into a worker count
 with `worker_count` from `scripts.ci_cpu_quota`, the same function the unit
 shards and the Proofs `tests` proof use to choose their pytest workers.
@@ -866,8 +861,8 @@ three workers and 30 seconds at four.
 
 ### Configuration
 
-Every step that runs a mutation planner sets the variable to the batch
-runner's CPU limit:
+Every step that runs a mutation planner sets the variable to the three
+workers it plans for:
 
 | Workflow | Step |
 |---|---|
