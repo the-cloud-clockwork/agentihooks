@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import landing, merge_queue, publish, run_wait
+from scripts.swarm import cli, landing, merge_queue, publish, run_wait
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from tests.swarm.expert_fixture import EXPERT, SECOND_EXPERT, started, store
 
@@ -439,6 +439,20 @@ def test_a_refused_landing_preserves_the_tasks_owned_branch(bench: Bench, monkey
 
     assert held == saved
     assert bench.dev() == before
+
+
+@pytest.mark.feature("landing-current-branch-proof")
+@pytest.mark.parametrize("recorded", [None, "engineer-a1b2c3-0001"])
+@pytest.mark.parametrize("base", ["dev", "main", "master", "v1"])
+def test_a_checkout_on_a_base_branch_never_records_it_as_the_task_branch(base: str, recorded: str | None) -> None:
+    answers = {"branch": f"{base}\n", "rev-parse": f"origin/{base}\n", "ls-remote": "abc\trefs/heads/x\n"}
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 0, answers[argv[1]], "")
+
+    with pytest.raises(SwarmError) as refused:
+        cli.worktree_branch(recorded, run=run)
+    assert str(refused.value) == f"swarm branch runs in the task worktree; this checkout is on the base branch {base}"
 
 
 @pytest.mark.feature("one-landing-step")
