@@ -1,17 +1,21 @@
 import json
+import threading
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 import hooks.context.swarm_refocus as refocus
 from hooks import hook_manager
 from hooks.context import master_coding
+from hooks.prompt_budget import PromptBudget
 from hooks.targets.emitter import flush
 from scripts.swarm_ledger import plan_read
 from scripts.swarm_ledger.repository.sqlite import DATABASE
 from tests.swarm_ledger import legacy_page
 
+PROMPT_WAIT_S = refocus.PROMPT_WAIT_S
 OBLIGATIONS = (
     "Master obligations: Troubleshoot with read only diagnostics, plan with the operator, "
     "configure the swarm, the ledger and the operator's environment with him through the agentihooks commands "
@@ -41,6 +45,7 @@ def ledger_dir(tmp_path, monkeypatch):
     legacy_page.store(folder, "rig", LEDGER)
     monkeypatch.setenv("LEDGER_DIR", str(folder))
     monkeypatch.setattr(refocus, "STATE_DIR", tmp_path / "refocus-state")
+    monkeypatch.setattr(refocus, "PROMPT_WAIT_S", 30)
     monkeypatch.delenv("AGENTIHOOKS_TARGET", raising=False)
     monkeypatch.delenv("AGENTIHOOKS_REFOCUS_MAX_CHARS", raising=False)
     return folder
@@ -220,6 +225,89 @@ def test_two_calls_that_read_at_once_deliver_the_block_once(bound: Path, monkeyp
     monkeypatch.setattr(refocus, "_read_ledger", overtaken)
     assert refocus.refocus_context("s1", "prompt") == ""
     assert ["Inject a refocus block." in text for text in other] == [True]
+
+
+@pytest.fixture
+def budget_line(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    line = Mock()
+    monkeypatch.setattr("hooks.prompt_budget.log", line)
+    monkeypatch.setattr(hook_manager, "_EVENT_STARTED", None)
+    return line
+
+
+def _held_once(monkeypatch: pytest.MonkeyPatch, name: str, seconds: float) -> threading.Event:
+    """Hold the first call of a refocus read for ``seconds``, or until the returned event is set."""
+    answers = threading.Event()
+    calls: list[str] = []
+    real = getattr(refocus, name)
+
+    def held(*args: Any) -> Any:
+        calls.append(name)
+        if len(calls) == 1:
+            answers.wait(seconds)
+        return real(*args)
+
+    monkeypatch.setattr(refocus, name, held)
+    return answers
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("refocus-never-holds-prompt")
+@pytest.mark.parametrize("compacted", [False, True])
+@pytest.mark.parametrize(("task_id", "slow_read"), [("i1", "_read_ledger"), ("master", "_open_lanes")])
+def test_a_slow_read_leaves_the_block_to_the_next_tool_call(
+    bound: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    budget_line: Mock,
+    task_id: str,
+    slow_read: str,
+    compacted: bool,
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", task_id)
+    monkeypatch.setattr(refocus, "PROMPT_WAIT_S", PROMPT_WAIT_S)
+    if compacted:
+        assert "SWARM REFOCUS" in refocus.refocus_context("s1", "tool")
+        refocus.mark_compacted("s1")
+    answers = _held_once(monkeypatch, slow_read, 5)
+    try:
+        out = _prompt(capsys)
+    finally:
+        answers.set()
+    _, line = budget_line.call_args.args
+    assert line["slow"].get("refocus", 0) < 2
+    assert (line["cut"], line["skipped"]) == ("", [])
+    assert "SWARM REFOCUS" not in out
+    assert hook_manager._refocus_blocks("s1", "tool", "a1") == []
+    assert ["SWARM REFOCUS" in _pre(capsys) for _ in range(3)] == [True, False, False]
+    assert "SWARM REFOCUS" not in _prompt(capsys)
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("refocus-never-holds-prompt")
+def test_a_refocus_the_prompt_budget_cuts_stays_due(bound: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = _held_once(monkeypatch, "_read_ledger", 30)
+    budget = PromptBudget(soft=5, hard=0.3)
+    try:
+        with budget.guarded():
+            assert budget.run("refocus", hook_manager._refocus_blocks, "s1", "prompt") is None
+    finally:
+        answers.set()
+    assert budget.cut == "refocus"
+    assert ["Inject a refocus block." in refocus.refocus_context("s1", "tool") for _ in range(2)] == [True, False]
+
+
+@pytest.mark.feature("refocus-never-holds-prompt")
+def test_a_read_that_fails_at_the_prompt_leaves_the_block_to_the_next_tool_call(
+    bound: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: Any) -> None:
+        raise ValueError("unreadable")
+
+    with monkeypatch.context() as store:
+        store.setattr(refocus, "_read_ledger", broken)
+        assert hook_manager._refocus_blocks("s1", "prompt") == []
+    assert "Inject a refocus block." in refocus.refocus_context("s1", "tool")
 
 
 def test_each_tool_call_records_its_call_id_for_the_stall_clock(bound, monkeypatch, capsys):

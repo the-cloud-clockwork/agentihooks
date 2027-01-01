@@ -74,7 +74,7 @@ AGENTIHOOKS_WORKER_RUN=1 claude -p "List the open TODOs in this repo"
 | Hook output | Pane session | Worker run |
 |---|---|---|
 | Inbox items for the session's address | Shown at the next tool call, then confirmed delivered | Not shown and not confirmed; each item stays pending for its addressee's next interactive session |
-| `SWARM REFOCUS` block for a session bound to a swarm task | Once on the first prompt or tool call and once after each compaction | Never |
+| `SWARM REFOCUS` block for a session bound to a swarm task | Once at the start and once after each compaction. A prompt waits at most one second for it; a slower read leaves it to the next tool call | Never |
 | Swarm ledger hook (operator events, the stop block for unhandled events) | Runs on session start, prompt, tool and stop events | Skipped; a worker run is never held at Stop for ledger events |
 | `SWARM WAIT` nudge on a native `sleep` or `wait` in an `eng` or `ci` lane | Injected when no declared wait holds | Never |
 | Claim watch (ends a lane worker whose task claim moved to another agent) | Checked at each tool call | Skipped |
