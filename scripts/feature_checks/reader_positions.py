@@ -43,13 +43,10 @@ def retire(selected: Any, swarms: list[str]) -> bool:
     return True
 
 
-def replace(store: StateStore, key: str, value: bytes | None) -> None:
+def replace(store: StateStore, key: str, value: bytes) -> None:
     entry = store.get(key)
     assert entry is not None
-    if value is None:
-        store.delete(key, entry.revision)
-    else:
-        store.update(key, value, entry.revision)
+    store.update(key, value, entry.revision)
 
 
 def kept() -> bool:

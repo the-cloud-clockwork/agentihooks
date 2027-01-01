@@ -213,6 +213,23 @@ def test_missing_reader_markers_stay_in_the_legacy_store(signer: Any) -> None:
 
 
 @pytest.mark.feature("handled-reader-positions")
+def test_a_saved_reader_position_moves_forward_in_place() -> None:
+    from scripts.events import memory
+
+    stream = stream_name("ending", "EVENTS")
+    key = f"reader-position.{stream}.{consumer_name(DURABLE)}"
+    with closing(memory.open_bus(BusConfig())) as hub:
+        old, lasting = hub.state("hub-versions"), hub.state("hub-leases")
+        first = lasting.create(key, b"3")
+        readers: Any = nats_readers.Readers(asyncio.run, cast(Any, None), old, lambda swarms: {}, (DURABLE,), lasting)
+        readers._save_position(key, 5)
+        saved = lasting.get(key)
+        assert saved is not None and (saved.value, saved.revision > first) == (b"5", True)
+        assert old.get(key) is None
+        assert readers.resume(stream, DURABLE) == 6
+
+
+@pytest.mark.feature("handled-reader-positions")
 def test_reader_positions_fresh_check_passes() -> None:
     from scripts.feature_checks import reader_positions
     from scripts.feature_checks.registered.reader_positions import check
