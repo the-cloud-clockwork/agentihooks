@@ -394,6 +394,51 @@ def test_the_feature_check_holds_the_window_a_session_runs_with(monkeypatch: pyt
     assert feature.window_held() is False
 
 
+CAPPED = 'text(await tools.exec_command({cmd:"agentihooks compaction brief",max_output_tokens:100}))'
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_a_codex_brief_that_caps_its_output_below_the_brief_does_not_open_the_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    data, markdown = compacted(tmp_path)
+    markdown.write_text("## Intent\n\n" + "keep the rig alive " * 200)
+    refusal = compaction_gate.check("Bash", {"command": CAPPED}, SESSION)
+    assert refusal and refusal != compaction_gate.REFUSAL
+    assert "100 tokens" in refusal and "whole output" in refusal
+    assert compaction_gate.check("Bash", PUSH, SESSION) == compaction_gate.REFUSAL
+    roomy = CAPPED.replace("max_output_tokens:100", "max_output_tokens:20000")
+    assert compaction_gate.check("Bash", {"command": roomy}, SESSION) is None
+    assert compaction_gate.check("Bash", PUSH, SESSION) is None
+    assert compaction_gate.check("Bash", {"command": CAPPED}, SESSION) is None
+    assert json.loads(data.read_text())["compactions"][-1]["refused"] == 2
+
+
+@pytest.mark.feature("compaction-handoff")
+@pytest.mark.parametrize(
+    "program",
+    [
+        'text(await tools.exec_command({cmd:"agentihooks compaction brief"}))',
+        'text(await tools.exec_command({cmd:"agentihooks compaction brief",yield_time_ms:100}))',
+        'text(await tools.exec_command({"cmd":"agentihooks compaction brief","max_output_tokens":9000}))',
+    ],
+)
+def test_a_codex_brief_with_no_cap_or_room_for_the_whole_brief_opens_the_gate_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, program: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    compacted(tmp_path)
+    assert compaction_gate.check("Bash", {"command": program}, SESSION) is None
+    assert compaction_gate.check("Bash", PUSH, SESSION) is None
+
+
+@pytest.mark.feature("compaction-handoff")
+def test_the_refusal_after_a_compaction_says_to_read_the_whole_brief() -> None:
+    assert "read its whole output" in compaction_gate.REFUSAL
+    assert "output cap" in compaction_gate.REFUSAL
+
+
 @pytest.mark.feature("compaction-handoff")
 def test_the_gate_switch_is_shipped_and_the_docs_name_the_command() -> None:
     shipped = json.loads((ROOT / "profiles/_base/env.defaults.json").read_text())
