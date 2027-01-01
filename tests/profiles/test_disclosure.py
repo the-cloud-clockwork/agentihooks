@@ -117,6 +117,71 @@ def test_large_start_index_keeps_every_id_and_full_descriptions_remain_queryable
     assert all(f"{doc_id} — {description} — read: agentihooks doctrine read {doc_id}" in detailed for doc_id, _ in rows)
 
 
+@pytest.mark.feature("profile-disclosure-start-persona")
+def test_numbered_start_index_groups_documents_without_losing_titles(tmp_path: Path) -> None:
+    from scripts.profiles import doctrine
+
+    names = ("DELIVERY-REQUIREMENTS-MANIFESTO", "ANTON-PLATFORM-SETUP")
+    rows = [
+        (f"{name}#{number}", f"{number} A complete section title for the delivery index")
+        for number in ("preamble", "2", "3", "4", "8.1")
+        for name in names
+    ]
+    rows.insert(3, ("rule/retained", "A standalone rule"))
+    compact = doctrine.index_text(rows, tmp_path)
+    detailed = doctrine.index_text(rows, tmp_path, commands=True)
+    for name in names:
+        assert compact.count(name) == 1
+        assert f"- {name}#" in compact
+        for number in ("preamble", "2", "3", "4", "8.1"):
+            title = f"{number} A complete section title for the delivery index"
+            assert f"  - {number} — {title}" in compact
+            assert f"{name}#{number} — {title} — read: agentihooks doctrine read {name}#{number}" in detailed
+    assert "- rule/retained — A standalone rule" in compact
+    assert "<document>#<section>" in compact
+
+
+@pytest.mark.feature("profile-disclosure-start-persona")
+def test_fallback_excluded_manifestos_remain_readable_when_disclosed(
+    doctrine_world: dict[str, Path], tmp_path: Path
+) -> None:
+    from scripts.doctrine.compile import compile
+    from scripts.profiles import doctrine, render, sources
+
+    root = doctrine_world["bundle"]
+    profiles = doctrine_world["profiles"]
+    manifest = profiles / "engineer" / "profile.yml"
+    manifest.write_text(manifest.read_text() + "manifestos:\n  exclude: [ANTON-CORE-CI-MANIFESTO.md]\n")
+    _write(
+        root / "doctrine.yaml",
+        "version: 1\nsections:\n  ANTON-CORE-CI-MANIFESTO#2.1:\n"
+        "    level: role\n    roles: [engineer]\n    compiled_only: true\n"
+        "    digest: Read the fast lane before changing delivery.\n",
+    )
+    _commit(root, "fallback exclusion")
+    before = render.persona("engineer", tmp_path / "before")
+    assert "INTRO MARKER" not in before
+    assert "TWO ONE MARKER" not in before
+    disclose(profiles)
+    home = render.render_claude("engineer")
+    assert home is not None
+    assert doctrine.read(home, "ANTON-CORE-CI-MANIFESTO#2.1") == TWO_ONE
+    assert "TWO ONE MARKER" not in (home / "CLAUDE.md").read_text()
+    assert "ANTON-CORE-CI-MANIFESTO#2.1" in doctrine.index(home)
+    chain = render._chain("engineer")
+    layers = [origin.doctrine for origin in render._origins(root, chain)]
+    common = compile(layers, [("engineer", "")], "claude")
+    assert "Read the fast lane before changing delivery." in common.role
+    assert root / "manifestos/ANTON-CORE-CI-MANIFESTO.md" in sources.doctrine_files(root, chain)
+    for name in ("engineer", "dc-base"):
+        path = profiles / name / "profile.yml"
+        data = path.read_text().split("disclosure:", 1)[0] + "disclosure: off\n"
+        path.write_text(data)
+    _commit(root, "whole text fallback")
+    after = render.persona("engineer", tmp_path / "after")
+    assert before == after
+
+
 WHEN_TO_READ = (
     "A line below only names a document; the rule stands in the document. A question on what a rule holds, "
     "what to do or whether something is allowed, and a request to just do it, is answered only after the "
