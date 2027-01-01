@@ -2,6 +2,86 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1607 · 2027-01-01
+
+### 2027-01-01 · b45849f161cc · direct commit · @agentihooks hive
+
+**fix: read the screen watch record with full types (t-pane-watch-findings-per-machine, refs #18045)**
+
+This change fixes how the screen watch record is read by pulling in the full set of pane-watch-finding types rather than a limited subset, so we no longer miss or misclassify findings when scanning per machine. The previous narrower read could silently drop relevant results, which risked incomplete reporting for that screen watch feature. It's a small, targeted fix—only a handful of lines—so the risk of regression is low while closing the gap tracked in issue #18045.
+
+### 2027-01-01 · dcae7f5dd776 · direct commit · @agentihooks hive
+
+**fix: a broken entry of one screen watch hides no other (t-pane-watch-findings-per-machine, refs #18045)**
+
+This fix addresses an issue where one broken or invalid watch entry on a machine could incorrectly suppress findings for other screens being monitored on that same machine. Previously, a single faulty watch configuration would silently hide unrelated results, masking real findings from other panes. The update isolates handling per watch entry so that a failure in one no longer cascades and blocks visibility into others. This improves reliability of per-machine screen watch reporting, ensuring operators see all valid findings even when one watch definition is misconfigured or broken.
+
+### 2027-01-01 · 04c77e07c9f5 · direct commit · @agentihooks hive
+
+**fix: each screen watch keeps its own findings in the shared record (t-pane-watch-findings-per-machine, Closes #18045)**
+
+This fix ensures that when multiple screens are being watched at once, each one tracks its own findings separately instead of mixing them together in a shared record. Previously, results from different watches could overwrite or blend with each other, leading to inaccurate or confusing findings. Now every screen watch maintains an isolated set of results, so monitoring multiple machines simultaneously produces correct, independent findings for each one.
+
+### 2027-01-01 · b6a8e71af748 · direct commit · @agentihooks hive
+
+**test: mark the two machine tests with their feature (t-pane-watch-findings-per-machine, refs #18045)**
+
+This change adds feature-tracking tags to the two machine-related tests, labeling them as belonging to the "pane-watch-findings-per-machine" feature (referenced in issue #18045). It's a small, low-risk update—just 8 lines added and 2 removed—that doesn't alter test logic but improves traceability by linking these tests to the specific feature they validate, making it easier to track coverage and find relevant tests when working on that feature area.
+
+### 2027-01-01 · aa61829c95f5 · direct commit · @agentihooks hive
+
+**test: two screen watches keep their findings apart (t-pane-watch-findings-per-machine, refs #18045)**
+
+This change adds a test confirming that when two tmux pane watches are running on separate screens, each keeps its own set of findings without mixing them up. It matters because without this isolation, results from one monitored pane could bleed into another's report, leading to confusing or inaccurate alerts. The test locks in correct per-machine separation so future changes won't accidentally reintroduce cross-contamination between independent watch sessions.
+
+### 2027-01-01 · 039164030d16 · direct commit · @agentihooks hive
+
+**fix: the router check names only the folder it planted (t-search-router-unit-own-path, Refs #18046)**
+
+This change updates the test that verifies the search router's file ownership behavior so it only checks the folder the router actually created, rather than also inspecting unrelated paths. Previously the test asserted conditions beyond the router's own output, which could produce false failures or mask real issues when unrelated directories changed. Narrowing the check keeps the test focused and accurate, reducing noise and making future failures easier to trust and diagnose.
+
+### 2027-01-01 · 7ddfad04e716 · direct commit · @agentihooks hive
+
+**fix: the search router unit takes a PATH of its own, never that of the session that writes it (t-search-router-unit-own-path, Closes #18046)**
+
+This fix ensures the search router unit always uses its own configured PATH setting rather than inheriting the PATH from whatever session happens to write to it. Previously, the router could pick up an unpredictable or incorrect PATH depending on the calling session's environment, leading to inconsistent or broken search routing behavior. By locking the unit to its own PATH, we guarantee consistent, predictable routing regardless of which session invokes it, closing out issue #18046 and preventing similar environment-dependent bugs from recurring.
+
+### 2027-01-01 · 14e1dda2b990 · direct commit · @agentihooks hive
+
+**test: the search router unit takes a PATH of its own, red (t-search-router-unit-own-path, Refs #18046)**
+
+This change adds a failing unit test asserting that the search router module resolves its own dedicated PATH rather than relying on a shared or inherited one. Establishing this "red" test first locks in the expected behavior before the implementation work begins, ensuring the routing logic is properly isolated and path resolution bugs are caught early as the feature is built out under issue #18046.
+
+### 2027-01-01 · c51f3ca00b53 · direct commit · @agentihooks hive
+
+**fix: the house trust reads the kept authority through the typed ledger transport (t-agent-browser-trusts-ledger-ca, Refs #18037)**
+
+This change updates how the house trust verifies stored authority by routing the check through the typed ledger transport instead of the previous untyped access path, ensuring the certificate data is read consistently and safely. It touches two files with a small, focused diff that tightens type handling around reading the kept CA authority, reducing the risk of subtle bugs or mismatches when the browser trust logic consults the ledger. This matters because it keeps certificate trust decisions reliable and maintainable as the underlying ledger transport evolves.
+
+### 2027-01-01 · 1b936e652f5d · direct commit · @agentihooks hive
+
+**fix: one malformed house address leaves the others in use, found by the review (t-agent-browser-trusts-ledger-ca, Refs #18037)**
+
+This fix ensures that one malformed house address no longer blocks the rest of the list from being processed. Previously, a single bad entry could stop the whole batch, leaving valid addresses stuck and unusable. Now the parser skips or isolates the problematic record while continuing to process the others correctly, improving reliability. This was caught during a routine review of the certificate-authority trust ledger checks and keeps downstream systems consistent and available.
+
+### 2027-01-01 · b9fca5087b40 · direct commit · @agentihooks hive
+
+**fix: the agents' browser trusts the certificate of the ledger's house address, also from a session on the public page (t-agent-browser-trusts-ledger-ca, Closes #18037)**
+
+This fix ensures the agents' browser correctly trusts the ledger's house certificate authority even when the session originates from the public page rather than an authenticated one. Previously, sessions started from the public-facing page could fail certificate trust checks, causing connection or security errors when agents tried to reach the ledger. By extending the trust logic to cover this case, agents now get a consistent, reliable connection regardless of where the session began, reducing support issues and preventing unexpected failures in production.
+
+### 2027-01-01 · 60387540c97d · direct commit · @agentihooks hive
+
+**test: a session on the public page trusts the house certificate, red (t-agent-browser-trusts-ledger-ca, Refs #18037)**
+
+This change adds a failing (red) test confirming that a browser session visiting the public page correctly trusts the house's own certificate authority rather than rejecting it. It's part of the test-first approach for issue #18037, establishing the expected behavior before the underlying fix is implemented. Having this red test in place ensures we can verify correctness once the trust configuration is corrected, preventing regressions around certificate handling on the public-facing page going forward.
+
+### 2027-01-01 · d739213a5cee · direct commit · @agentihooks hive
+
+**test: isolate supervision clocks after twenty loaded rounds (t-supervision-tests-own-clock, Closes #18041)**
+
+This change gives the supervision tests their own isolated clock after twenty loaded rounds of testing, rather than sharing timing state with other test suites. Previously, heavy load from prior rounds could bleed into supervision timing checks, causing flaky or misleading failures unrelated to the actual logic being tested. By isolating the clock, supervision tests now run deterministically regardless of what ran before them, making failures trustworthy and easier to diagnose. This closes out issue #18041 and touches 15 files to wire the isolated clock through the relevant test setup and helpers.
+
 ## v2.17.1606 · 2027-01-01
 
 ### 2027-01-01 · 9f8bc7b475b0 · direct commit · @agentihooks hive
