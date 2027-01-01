@@ -97,6 +97,12 @@ def test_each_retry_of_a_write_names_its_cause_and_its_pause(monkeypatch: pytest
     answers: list[Any] = [refusal(409, "revision_conflict"), {"applied": ["one"]}]
     slept: list[float] = []
 
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    def clock() -> float:
+        return sum(slept)
+
     def transport(slug: str, path: str, payload: dict[str, Any] | None) -> dict[str, Any]:
         if path != "operations":
             return {"revision": "r1"}
@@ -108,7 +114,8 @@ def test_each_retry_of_a_write_names_its_cause_and_its_pause(monkeypatch: pytest
     def longest(low: float, high: float) -> float:
         return high
 
-    monkeypatch.setattr(client.time, "sleep", slept.append)
+    monkeypatch.setattr(client.time, "sleep", sleep)
+    monkeypatch.setattr(client.time, "perf_counter", clock)
     monkeypatch.setattr(client.random, "uniform", longest)
     edit = {"op": "task_update", "id": "one", "by": "swarm", "item": "tasks/t1", "fields": {"state": "claimed"}}
     with write_parts.collecting() as parts:
