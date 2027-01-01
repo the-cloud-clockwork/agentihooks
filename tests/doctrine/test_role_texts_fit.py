@@ -6,6 +6,7 @@ import pytest
 
 from hooks.doctrine import budget, gate, layers, loader, slicer
 from scripts.doctrine.compile import compile
+from scripts.swarm.templates import DEFAULT_PROFILES
 
 PACKAGE = Path(__file__).resolve().parents[2] / "profiles" / "package"
 ORIGINALS = Path(__file__).with_name("fixtures") / "role_texts"
@@ -63,20 +64,39 @@ def test_every_sentence_of_the_old_role_text_stands_in_the_start_or_a_section(ro
 
 
 @pytest.mark.feature("role-texts-fit")
-@pytest.mark.parametrize("seat", ["engineer", "cicd", "planner"])
+@pytest.mark.parametrize("seat", ["master", "engineer", "cicd", "planner", "slave"])
 @pytest.mark.parametrize("harness", ["claude", "codex"])
 def test_the_package_role_compiles_within_the_limit(seat: str, harness: str) -> None:
-    source = PACKAGE / "roles" / seat / "CLAUDE.md"
-    compiled = compile(loader.load(_layers(seat)), [(seat, source)], harness)
+    role = DEFAULT_PROFILES[seat] if seat == "slave" else seat
+    source = PACKAGE / "roles" / role / "CLAUDE.md"
+    compiled = compile(loader.load(_layers(role)), [(role, source)], harness)
     assert source.read_text() in compiled.role
     assert budget.measure("role", compiled.role) is None
-    assert [key for key in _sections(seat) if not _listed(compiled.index, key)] == []
+    assert [key for key in _sections(role) if not _listed(compiled.index, key)] == []
 
 
 @pytest.mark.feature("role-texts-fit")
-@pytest.mark.parametrize("role", ["planner"])
+@pytest.mark.parametrize("role", ["master", "planner"])
 def test_the_doctrine_check_finds_nothing_in_the_role_sections(role: str) -> None:
     chain = _layers(role)
     found = gate.check(loader.load(chain), chain)
     assert _sections(role)
     assert [finding for finding in found if finding.where.startswith(("role.", "rule/golden"))] == []
+
+
+@pytest.mark.feature("role-texts-fit")
+def test_the_golden_rules_and_the_floors_stay_whole_and_are_named_at_the_start() -> None:
+    master = PACKAGE / "roles" / "master"
+    golden = (master / ".claude" / "rules" / "golden-rules.md").read_bytes()
+    assert golden == (ORIGINALS / "master-orders.md").read_bytes()
+    start = _plain((master / "CLAUDE.md").read_text())
+    for held in (
+        "doctrine://rule/golden-rules",
+        "the operator's quoted orders",
+        "You never edit code or config files in a repository, commit, merge or claim a task",
+        "Never write to the operator first: answer only what he writes.",
+        "never on a pool token.",
+        "Workers stop on the account of a live master at 70% of the week left.",
+        "no agent weakens that line without the operator's own words.",
+    ):
+        assert held in start
