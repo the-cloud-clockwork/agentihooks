@@ -23,6 +23,7 @@
     "tests/ci_lab/test_lint_landing.py::test_registered_fresh_check_observes_the_landing_refusal_and_unasked_source",
     "tests/ci_lab/test_lint_landing.py::test_a_nonlint_constraint_change_is_unasked_but_a_lint_pin_change_is_checked",
     "tests/ci_lab/test_lint_landing.py::test_a_rule_retained_only_by_the_promoted_grader_is_still_checked",
-    "tests/ci_lab/test_lint_landing.py::test_historical_pair_refuses_and_the_released_split_lands_with_real_checker_verdicts"
+    "tests/ci_lab/test_lint_landing.py::test_historical_pair_refuses_and_the_released_split_lands_with_real_checker_verdicts",
+    "tests/ci_lab/test_lint_landing.py::test_fresh_check_patches_the_grader_the_landing_actually_calls"
   ]
 }
