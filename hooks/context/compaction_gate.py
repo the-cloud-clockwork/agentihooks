@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
@@ -24,10 +25,17 @@ READ_COMMANDS = frozenset({"cat", "head", "tail", "ls", "grep", "wc", "nl"})
 OWN_FILES = frozenset({"CLAUDE.md", "AGENTS.md"})
 REFUSAL = (
     "BLOCKED: this session was compacted, so what it knew at its start may be gone. Run agentihooks compaction brief "
-    "before any other tool, alone, with no pipe, redirect or chained command: it prints the compaction handoff of "
-    "this session, the orders the operator typed and the instruction files the harness did not load again. A seat "
-    "runs agentihooks seat brief first. Reading, the inbox and a handoff pass."
+    "before any other tool, alone, with no pipe, redirect, chained command or output cap, and read its whole output: "
+    "it prints the compaction handoff of this session, the orders the operator typed and the instruction files the "
+    "harness did not load again. A seat runs agentihooks seat brief first. Reading, the inbox and a handoff pass."
 )
+CAPPED = (
+    "BLOCKED: this call cuts the brief to {cap} tokens and it holds about {needed}. Run agentihooks compaction brief "
+    "again with no output cap, or one of at least {needed} tokens, and read its whole output: it holds the orders "
+    "the operator typed."
+)
+CAP = re.compile(r'max_output_tokens"?\s*:\s*(\d+)')
+CHARACTERS_A_TOKEN = 3
 PREPARE = (
     "BLOCKED: this session holds {used} thousand tokens, past {edge} thousand, and compacts at {limit} thousand. "
     "Before it does, write your compaction handoff {markdown}: the intent, the orders in force, pending work and the "
@@ -146,20 +154,30 @@ def _prepare(tool_name: str, tool_input: Mapping[str, Any], words: list[str], se
     return PREPARE.format(used=tokens // 1000, edge=edge // 1000, limit=limit // 1000, markdown=markdown)
 
 
+def _cut(command: str, session: str) -> str | None:
+    cap = CAP.search(command) if "exec_command" in command else None
+    text = brief(session, "", os.environ) if cap else None
+    if not cap or text is None or int(cap.group(1)) * CHARACTERS_A_TOKEN >= len(text):
+        return None
+    return CAPPED.format(cap=cap.group(1), needed=len(text) // CHARACTERS_A_TOKEN + 1)
+
+
 def check(tool_name: str, tool_input: Mapping[str, Any], session_id: str) -> str | None:
     marker = _marker(session_id)
     if not marker or not config.COMPACTION_GATE:
         return None
-    words = _words(str(tool_input.get("command") or "")) if tool_name == "Bash" else []
+    command = str(tool_input.get("command") or "") if tool_name == "Bash" else ""
+    words = _words(command)
     if not marker.exists():
         return _prepare(tool_name, tool_input, words, session_id)
-    if _is_brief(words, session_id):
+    cut = _cut(command, session_id) if _is_brief(words, session_id) else None
+    if _is_brief(words, session_id) and cut is None:
         _open(marker, session_id)
         return None
-    if tool_name in PASSING_TOOLS or _passes(words):
+    if cut is None and (tool_name in PASSING_TOOLS or _passes(words)):
         return None
     marker.write_text(str(_refused(marker) + 1))
-    return REFUSAL
+    return cut or REFUSAL
 
 
 def _time(text: object) -> datetime | None:

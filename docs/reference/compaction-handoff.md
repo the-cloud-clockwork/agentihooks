@@ -209,6 +209,11 @@ itself. The command prints, within 24 thousand characters:
 | The state | the JSON without its orders and instruction list, with its last five rows under `compactions`. The first line names the last compaction that happened and how many prepared ones no compaction followed. When the print would pass its size, rows of the longest list are left out, the oldest of `tasks` and `background` first, and a line says how many of which key and names the file |
 | The instruction files | In Claude Code, the files the harness loaded again after this compaction are only named. A `CLAUDE.md` or `AGENTS.md` it did not load again is printed, a rule bound to paths is named. Codex puts its start context back after a compaction, the `AGENTS.md` chain included, so there nothing is printed |
 
+In Codex a brief call that caps its own output below what the brief holds does not open the
+gate: it is refused with the number of tokens the brief needs, so an agent cannot open the
+gate on a brief it cut to a few lines. A call with no cap, or with room for the whole
+brief, opens it at once.
+
 Reading, the inbox (`agentihooks msg`), a seat handoff and `agentihooks seat brief` pass the
 closed gate. A seat reads its seat brief first, which its own gate asks for. A sub agent is
 never held. When the gate opens, the last confirmed entry of `compactions` in the JSON takes
