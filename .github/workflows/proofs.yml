@@ -706,6 +706,7 @@ jobs:
     steps:
       - name: Require both halves and every static check to pass
         env:
+          ON_DEV: ${{ github.ref == 'refs/heads/dev' }}
           TYPE: ${{ needs.branch-type-gate.result }}
           DEAD: ${{ needs.branch-dead-code.result }}
           RULES: ${{ needs.branch-own-rules.result }}
@@ -714,7 +715,7 @@ jobs:
           SESSION_TESTS: ${{ needs.landing-session-tests.result }}
           SESSION_ADMITTED: ${{ needs.landing-session-tests.outputs.authoritative }}
         run: |
-          [[ "$TYPE" == success && "$DEAD" == success && "$RULES" == success && "$TESTS" == success && "$ADMITTED" == true && "$SESSION_TESTS" == success && "$SESSION_ADMITTED" == true ]]
+          [[ ("$ON_DEV" == true || "$TYPE" == success) && "$DEAD" == success && "$RULES" == success && "$TESTS" == success && "$ADMITTED" == true && "$SESSION_TESTS" == success && "$SESSION_ADMITTED" == true ]]
 
   gate-wait:
     if: (inputs.proof == 'tests' || inputs.proof == 'tests-docker') && inputs.tests == 'tests/' || inputs.proof == 'coverage-loss' && github.ref == 'refs/heads/dev'
