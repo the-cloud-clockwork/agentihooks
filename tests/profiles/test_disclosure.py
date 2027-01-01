@@ -139,7 +139,7 @@ def test_numbered_start_index_groups_documents_without_losing_titles(tmp_path: P
             label = previous.split(f"- rule/{number} — ", 1)[1]
             assert f"  - {number} — {label}" in compact
             assert f"{name}#{number} — {title} — read: agentihooks doctrine read " in detailed
-    assert "- rule/retained — A standalone rule" in compact
+    assert "- rule/retained — A standalone…" in compact
     assert "<document>#<section>" in compact
 
 
