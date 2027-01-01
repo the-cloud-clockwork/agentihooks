@@ -10,6 +10,7 @@ from typing import Any, cast
 
 import tomlkit
 import yaml
+from tomlkit.items import Item
 
 from scripts import codex_status_line
 from scripts.profiles.solo_types import Profile, SoloError, installer, pages, place, write
@@ -168,8 +169,10 @@ def _add(doc: Tree, layer: Tree, path: list[str], rows: list[Row], kept: list[st
         if at == [INSTRUCTIONS]:
             _add_text(doc, value, rows)
         elif ".".join(at) == codex_status_line.LABEL:
-            if doc.get(key) != value:
-                rows.append({"at": at, "value": value, **({"before": doc[key]} if key in doc else {})})
+            old = doc.get(key)
+            if old != value:
+                plain = old.unwrap() if isinstance(old, Item) else old
+                rows.append({"at": at, "value": value, **({"before": plain} if key in doc else {})})
                 doc[key] = value
         elif isinstance(value, dict) and value and path not in WHOLE:
             if key not in doc:
