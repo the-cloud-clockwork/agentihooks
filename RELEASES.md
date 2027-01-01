@@ -2,6 +2,32 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1602 · 2027-01-01
+
+### 2027-01-01 · 714b1f3cd261 · direct commit · @agentihooks hive
+
+**fix: name the path prefix and share the login stand in, as the review asked (t-pane-watch-finds-probe, Refs #17989)**
+
+This change cleans up the test suite by giving the path prefix a proper name and reusing a single shared login stand-in instead of duplicating it, exactly as requested in code review. It's a small refactor with no behavior change, but it reduces duplication and makes the test code easier to read and maintain going forward, while keeping the watch-finds-probe tests passing as before.
+
+### 2027-01-01 · 87236113ad8b · direct commit · @agentihooks hive
+
+**fix: the screen watch finds its helper in the user's folder of a machine (t-pane-watch-finds-probe, Closes #17989)**
+
+I fixed the screen watch so it correctly locates its helper script in the user's folder on a machine, resolving an issue where the path lookup was failing (#17989). This matters because the watch feature depends on finding this helper to function properly, and without the correct path it would fail silently or error out for users relying on this functionality.
+
+### 2027-01-01 · 943ed3b5a0f9 · direct commit · @agentihooks hive
+
+**test: format the pane helper tests (t-pane-watch-finds-probe, Refs #17989)**
+
+This change is a small formatting cleanup to the pane helper test file (t-pane-watch-finds-probe), adjusting code style to match project conventions without altering any test logic or behavior. It's a minor housekeeping update tied to issue #17989, ensuring consistency across the test suite so future contributions stay easier to read and review, even though it has no functional impact on the codebase itself.
+
+### 2027-01-01 · 0b8f3b4eb284 · direct commit · @agentihooks hive
+
+**test: expose the pane helper missed in the user's folder (t-pane-watch-finds-probe, Refs #17989)**
+
+This change adds a pane helper test (t-pane-watch-finds-probe) that was created in the wrong folder and is now properly exposed in the user's directory, matching expectations from issue #17989. It ensures the test is actually discovered and run as part of the suite, closing a gap where this coverage was silently missing. Six files were touched to wire up the helper correctly, keeping the pane-watching functionality properly validated going forward.
+
 ## v2.17.1601 · 2027-01-01
 
 ### 2027-01-01 · dc3ab409389d · direct commit · @agentihooks hive
