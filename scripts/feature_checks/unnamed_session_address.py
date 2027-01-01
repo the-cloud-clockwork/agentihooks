@@ -38,6 +38,7 @@ def answered() -> bool:
     with (
         tempfile.TemporaryDirectory() as folder,
         patch.object(headroom.TABLE, "read", return_value={"claude": {11: "", 12: ""}, "codex": {}}),
+        patch.object(headroom.account_sessions, "handed_off_pids", return_value=set()),
         patch.object(pod_identity, "name", return_value=""),
         patch.object(broadcast, "get_active_sessions", return_value=rows),
         patch.object(addresses, "get_active_sessions", return_value={}),

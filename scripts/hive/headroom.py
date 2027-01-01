@@ -47,6 +47,7 @@ def measure(now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | 
     cpus = os.cpu_count() or 1
     usage = _usage(proc, cpus, previous)
     processes = TABLE.read()
+    names = _names(processes, proc)
     return {
         "cpus": cpus,
         "load1": load1,
@@ -61,31 +62,33 @@ def measure(now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | 
         "disk_free_gb": disk_free_gb,
         "disk_floor_gb": disk_floor_gb,
         "agents": {harness: len(pids) for harness, pids in processes.items()},
-        "sessions": _sessions(processes, proc),
-        **_addresses(processes, proc),
+        "sessions": _sessions(names),
+        **_addresses(names),
         "pending": 0,
         "measured_at": now_ms,
     }
 
 
-def _sessions(processes: dict[str, dict[int, str]], proc: Path) -> dict[str, list[str]]:
-    """The agent name of every open Claude and Codex session by harness, empty for a session that carries none."""
+def _names(processes: dict[str, dict[int, str]], proc: Path) -> dict[str, dict[int, str]]:
+    """The agent name of every open Claude and Codex session by harness and pid, empty for one that carries none."""
     from scripts.terminate_agent import agent_environ
 
     return {
-        harness: sorted(agent_environ(pid, ("AGENTIHOOKS_AGENT_NAME",), proc)[0] for pid in pids)
+        harness: {pid: agent_environ(pid, ("AGENTIHOOKS_AGENT_NAME",), proc)[0] for pid in pids}
         for harness, pids in account_sessions.open_processes(processes, proc).items()
     }
 
 
-def _addresses(processes: dict[str, dict[int, str]], proc: Path) -> dict[str, list[str]]:
-    """The ids and registered names the open sessions without an agent name send mail under, and nothing else of them."""
+def _sessions(names: dict[str, dict[int, str]]) -> dict[str, list[str]]:
+    return {harness: sorted(named.values()) for harness, named in names.items()}
+
+
+def _addresses(names: dict[str, dict[int, str]]) -> dict[str, list[str]]:
+    """The ids and registered names the sessions without an agent name send mail under, and nothing else of them."""
     from hooks.context import broadcast
     from scripts.swarm_v2.runtime.process import local_namespace
-    from scripts.terminate_agent import agent_environ
 
-    opened = {pid for pids in account_sessions.open_processes(processes, proc).values() for pid in pids}
-    unnamed = {pid for pid in opened if not agent_environ(pid, ("AGENTIHOOKS_AGENT_NAME",), proc)[0]}
+    unnamed = {pid for named in names.values() for pid, name in named.items() if not name}
     here = local_namespace()
     found = {
         address
