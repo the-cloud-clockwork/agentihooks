@@ -262,6 +262,19 @@ def _listed(last: str, text: str) -> bool:
     return any(re.search(rf"\b{name}\b", line) for name in bound for line in listing)
 
 
+def _folder_reference(target: str, folders: tuple[str, ...], text: str) -> bool:
+    last = re.escape(folders[-1])
+    for match in re.finditer(rf"\b{last}{COMPUTED}", text):
+        start = match.start() + len(folders[-1])
+        head = text[max(0, start - LEAD) : start]
+        parts = tuple(part for part in re.split(r"[/.]", head[len(head.rstrip(PATH)) :]) if part)
+        ending = PurePosixPath(ENDS.split(text[start + 1 : start + LEAD])[0]).suffix
+        other = re.fullmatch(r"\.\w+", ending) and ending != PurePosixPath(target).suffix
+        if not other and _shared(folders, parts) == min(len(folders), len(parts)):
+            return True
+    return bool(re.search(JOINED.format(last=last), text)) or _listed(folders[-1], text)
+
+
 def _path_choices(node: ast.AST, bound: Mapping[str, tuple[str, ...]]) -> list[tuple[str | None, ...]]:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return [(node.value,)]
@@ -430,22 +443,11 @@ class Tree:
             or any(LISTING.search(line) and OWN_FOLDER.search(line) for line in text.splitlines())
         ):
             return True
-        if not folders or folders[-1] not in text:
+        if not folders or folders[-1] not in text or not _folder_reference(target, folders, text):
             return False
         if where.endswith(".py"):
-            text = _folder_text(target, text)
-        elif folders[0] == ".github" and ".github" not in text:
-            return False
-        last = re.escape(folders[-1])
-        for match in re.finditer(rf"\b{last}{COMPUTED}", text):
-            start = match.start() + len(folders[-1])
-            head = text[max(0, start - LEAD) : start]
-            parts = tuple(part for part in re.split(r"[/.]", head[len(head.rstrip(PATH)) :]) if part)
-            ending = PurePosixPath(ENDS.split(text[start + 1 : start + LEAD])[0]).suffix
-            other = re.fullmatch(r"\.\w+", ending) and ending != PurePosixPath(target).suffix
-            if not other and _shared(folders, parts) == min(len(folders), len(parts)):
-                return True
-        return bool(re.search(JOINED.format(last=last), text)) or _listed(folders[-1], text)
+            return _folder_reference(target, folders, _folder_text(target, text))
+        return folders[0] != ".github" or ".github" in text
 
     def names(self, target: str, where: str, text: str) -> bool:
         """Whether the text of a file names the target as something it can start."""
