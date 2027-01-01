@@ -525,7 +525,7 @@ def test_a_task_whose_dependencies_are_done_is_admitted_with_an_empty_stack_base
         ("https://github.com/acme/app.git", {"task": "t2", "branch": "feat-two"}),
         (
             "https://github.com/acme/other",
-            {"task": "t2", "branch": "feat-two", "repo": "https://github.com/acme/other"},
+            {"task": "t2", "branch": "feat-two", "work_repo": "github.com/acme/other"},
         ),
     ],
 )
@@ -542,6 +542,23 @@ def test_a_task_on_an_open_dependency_stacks_on_its_branch_by_the_stored_origin(
     rig.rows["t1"]["repositories"] = [published_remote.repository]
 
     assert rig.admitter.admit(SLUG, ask())["task"]["stack_base"] == [stacked]
+
+
+@pytest.mark.feature("swarm-stacked-start-same-repository")
+def test_a_task_of_another_repository_is_not_admitted_on_a_dependency_open_in_the_swarms(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, published_remote: Branches
+) -> None:
+    from scripts.swarm import dependency_branches
+
+    published_remote.ahead = {"repos/acme/app/compare/dev...feat-two": 1}
+    monkeypatch.setattr(dependency_branches.store, "connect", lambda: rig.store)
+    rig.store.update(SLUG, repo_origin="github.com/acme/app")
+    rig.rows["t2"].update(state="claimed", branch="feat-two", branch_repo="https://github.com/acme/app.git")
+    rig.rows["t1"].update(depends_on=["t2"], branch="mine", branch_repo="https://github.com/acme/bundle.git")
+
+    assert "task" not in (rig.admitter.admit(SLUG, ask()) or {})
+    rig.rows["t2"]["state"] = "done"
+    assert rig.admitter.admit(SLUG, ask())["task"]["stack_base"] == []
 
 
 def test_a_swarm_without_a_stored_origin_compares_with_its_checkout_origin(

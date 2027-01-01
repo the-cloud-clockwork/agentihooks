@@ -16,15 +16,27 @@ from tests.helpers.narrow_ledger import DocLedger
 from tests.swarm.test_readiness import doc, task
 
 SLUG = "sw"
-RUNNING_FIELDS = ("state", "claimed_by", "awaiting", "done", "territory", "branch", "branch_repo", "pr_url")
+RUNNING_FIELDS = (
+    "state",
+    "claimed_by",
+    "awaiting",
+    "done",
+    "territory",
+    "branch",
+    "branch_repo",
+    "repository_branches",
+    "pr_url",
+)
 WAITING_FIELDS = (
     "awaiting",
     "branch",
+    "branch_repo",
     "claimed_by",
     "contract",
     "depends_on",
     "group_members",
     "hive",
+    "issue_url",
     "kind",
     "lane",
     "merged_into",
@@ -34,8 +46,11 @@ WAITING_FIELDS = (
     "phase",
     "pr_url",
     "rank",
+    "repositories",
+    "repository_branches",
     "slice",
     "state",
+    "territory",
     "workstation",
 )
 RELATED_FIELDS = (
@@ -49,6 +64,7 @@ RELATED_FIELDS = (
     "done",
     "group_members",
     "hive",
+    "issue_url",
     "kind",
     "lane",
     "merged_into",
@@ -59,6 +75,8 @@ RELATED_FIELDS = (
     "pr_url",
     "proof",
     "rank",
+    "repositories",
+    "repository_branches",
     "slice",
     "state",
     "territory",

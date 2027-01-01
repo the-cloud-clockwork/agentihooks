@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from scripts.hive import registry
 from scripts.swarm import dependency_branches, engine_migration, github_reads, readiness, stack, store
 from scripts.swarm_ledger import ledger_tasks, task_dependencies
 from scripts.swarm_ledger.ledger_core import Context
@@ -277,6 +278,125 @@ def test_a_branch_map_for_another_repository_alone_publishes_nothing(branches: B
     dependency["repository_branches"] = {"github.com/foreign/work": "feature"}
     assert not claimable("shared", work, dependency)
     assert branches.requests == []
+
+
+@dataclass
+class Fleet:
+    """A swarm of one repository beside a second one, on a host that holds no checkout of either."""
+
+    branches: Branches
+    slug: str
+    bundle: str
+    reads: list[str]
+
+
+@pytest.fixture
+def fleet(branches: Branches, monkeypatch: pytest.MonkeyPatch) -> Fleet:
+    found = Fleet(branches, Path(branches.repository).name, "github.com/fleet/bundle", [])
+
+    def no_checkout(repository: str) -> str:
+        return ""
+
+    def connect() -> SimpleNamespace:
+        return SimpleNamespace(redis="redis")
+
+    def swarm_origin(redis_store: Any, slug: str) -> str:
+        return branches.origin
+
+    def hives(client: str) -> list[dict[str, Any]]:
+        found.reads.append(client)
+        return [{"repos": ["/checkouts/bundle", found.bundle, "github.com/fleet/.github"]}, {"repos": None}]
+
+    monkeypatch.setattr(stack, "origin_key", no_checkout)
+    monkeypatch.setattr(store, "connect", connect)
+    monkeypatch.setattr(engine_migration, "repo_origin", swarm_origin)
+    monkeypatch.setattr(registry, "hives", hives)
+    return found
+
+
+def undeclared(fleet: Fleet, own: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    work, dependency = tasks(fleet.branches)
+    work.pop("repositories")
+    return {**work, **own}, dependency
+
+
+IN_BUNDLE: list[dict[str, Any]] = [
+    {"branch": "mine", "branch_repo": "https://github.com/fleet/bundle.git"},
+    {"repository_branches": {"/checkouts/bundle": "mine"}},
+    {"territory": ["bundle doctrine.yaml"]},
+    {"territory": ["templates/", "Bundle/tests"]},
+    {"issue_url": "https://github.com/fleet/bundle/issues/8"},
+]
+
+
+@pytest.mark.feature("swarm-stacked-start-same-repository")
+@pytest.mark.parametrize("seam", ["shared", "tick", "ledger"])
+@pytest.mark.parametrize("own", IN_BUNDLE)
+def test_a_task_of_another_repository_waits_for_a_dependency_open_in_the_swarms(
+    fleet: Fleet, seam: str, own: dict[str, Any]
+) -> None:
+    work, dependency = undeclared(fleet, own)
+    assert not claimable(seam, work, dependency, fleet.slug)
+    assert fleet.branches.requests == []
+
+
+@pytest.mark.feature("swarm-stacked-start-same-repository")
+@pytest.mark.parametrize("own", IN_BUNDLE)
+def test_a_task_of_another_repository_starts_once_the_dependency_finished(fleet: Fleet, own: dict[str, Any]) -> None:
+    work, dependency = undeclared(fleet, own)
+    assert claimable("shared", work, {**dependency, "state": "done"}, fleet.slug)
+
+
+@pytest.mark.feature("swarm-stacked-start-same-repository")
+@pytest.mark.parametrize("own", IN_BUNDLE)
+def test_two_tasks_of_one_other_repository_stack(fleet: Fleet, own: dict[str, Any]) -> None:
+    work, dependency = undeclared(fleet, own)
+    dependency["branch_repo"] = "git@github.com:fleet/bundle.git"
+    fleet.branches.ahead = {"repos/fleet/bundle/compare/dev...feature": 1}
+    assert claimable("shared", work, dependency, fleet.slug)
+
+
+@pytest.mark.feature("swarm-stacked-start-same-repository")
+@pytest.mark.parametrize("seam", ["shared", "tick", "ledger"])
+def test_a_task_of_several_repositories_stacks_when_it_shares_one(fleet: Fleet, seam: str) -> None:
+    own = {"repository_branches": {"/checkouts/bundle": "mine", fleet.branches.repository: "mine"}}
+    work, dependency = undeclared(fleet, own)
+    assert claimable(seam, work, dependency, fleet.slug)
+
+
+@pytest.mark.feature("swarm-stacked-start-same-repository")
+def test_a_dependency_of_several_repositories_is_compared_in_the_shared_one(fleet: Fleet) -> None:
+    work, dependency = undeclared(fleet, {"branch_repo": fleet.branches.origin})
+    dependency |= {"branch": "later", "branch_repo": fleet.bundle}
+    dependency["repository_branches"] = {"/checkouts/bundle": "later", fleet.branches.repository: "feature"}
+    assert claimable("shared", work, dependency, fleet.slug)
+    assert fleet.branches.requests == list(fleet.branches.ahead)
+
+
+@pytest.mark.feature("swarm-stacked-start-same-repository")
+@pytest.mark.parametrize("territory", [[".github/workflows/test.yml"], ["scripts/swarm"], ["swarm merge queue"], [""]])
+def test_a_territory_that_names_no_other_repository_keeps_the_swarms(fleet: Fleet, territory: list[str]) -> None:
+    work, dependency = undeclared(fleet, {"territory": territory})
+    assert claimable("shared", work, dependency, fleet.slug)
+
+
+@pytest.mark.feature("swarm-stacked-start-same-repository")
+def test_the_registered_repositories_are_read_once_in_a_window(fleet: Fleet, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(dependency_branches, "time", SimpleNamespace(monotonic=lambda: 0.0))
+    work, dependency = undeclared(fleet, {"territory": ["bundle doctrine.yaml"]})
+    assert not claimable("shared", work, dependency, fleet.slug)
+    assert not claimable("shared", work, dependency, fleet.slug)
+    assert fleet.reads == ["redis"]
+
+
+@pytest.mark.feature("swarm-stacked-start-same-repository")
+def test_an_unreadable_registry_keeps_the_swarms_repository(fleet: Fleet, monkeypatch: pytest.MonkeyPatch) -> None:
+    def unreadable(client: str) -> list[dict[str, Any]]:
+        raise OSError("down")
+
+    monkeypatch.setattr(registry, "hives", unreadable)
+    work, dependency = undeclared(fleet, {"territory": ["bundle doctrine.yaml"]})
+    assert claimable("shared", work, dependency, fleet.slug)
 
 
 @pytest.mark.feature("swarm-stacked-claim-real-branch")
