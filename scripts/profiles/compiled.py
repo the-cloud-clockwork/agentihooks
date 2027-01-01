@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
+from functools import reduce
 from pathlib import Path
 
 from hooks.config import manifesto_name
 from hooks.context import profile_chain, quarantine
 from hooks.doctrine import index, loader, slicer
 from hooks.doctrine.layers import Layer
-from hooks.doctrine.schema import Doctrine, RuleEntry, Section
+from hooks.doctrine.schema import Doctrine, FrontDoor, RuleEntry, Section, merge_front
 from scripts.doctrine.compile import MCP_POINTER, Compiled, compile, fold
 from scripts.profiles import doctrine, sidecar, sources
 from scripts.targets._common import linked_profile_names
@@ -122,24 +123,21 @@ def _roles(dirs: Dirs, kernel_files: Collection[Path] = ()) -> list[tuple[str, s
     return found
 
 
+def _told(found: Sequence[Origin], dirs: Dirs) -> list[tuple[str, str]]:
+    """The chain's own texts without the files the kernel already holds whole."""
+    entries = {key: entry for origin in found for key, entry in origin.doctrine.kernel.items()}
+    return _roles(dirs, slicer.whole_paths(entries.values()))
+
+
 def front_skills(found: Sequence[Origin], dirs: Dirs) -> list[str]:
-    """The front door skills the layers list for this chain: one that names roles only when the chain holds one of them,
-    by the names the compiler matches the roles of a section against."""
-    held = {name for name, _ in _roles(dirs)}
-    doors = [origin.doctrine.front_door for origin in found]
-    return [
-        skill
-        for door in doors
-        for skill in door.skills
-        if not (roles := door.skill_roles.get(skill)) or held.intersection(roles)
-    ]
+    """The front door skills for this chain: one that names roles only when the chain holds one of them."""
+    held = {name for name, _ in _told(found, dirs)}
+    front = reduce(merge_front, (origin.doctrine.front_door for origin in found), FrontDoor())
+    return [name for name in front.skills if not (roles := front.skill_roles[name]) or held.intersection(roles)]
 
 
 def build(found: Sequence[Origin], dirs: Dirs) -> Compiled:
-    layers = [origin.doctrine for origin in found]
-    entries = {key: entry for layer in layers for key, entry in layer.kernel.items()}
-    whole = slicer.whole_paths(entries.values())
-    return compile(layers, _roles(dirs, whole), "claude")
+    return compile([origin.doctrine for origin in found], _told(found, dirs), "claude")
 
 
 def start_text(compiled: Compiled, markers: tuple[str, str]) -> str:

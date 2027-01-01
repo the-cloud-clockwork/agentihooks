@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from hooks.doctrine.layers import Layer
 from tests.profiles.test_rendered_homes import FLEET_DOCTRINE, _rendered, _switch
 from tests.profiles.test_rendered_homes import fleet_world as fleet_world
 from tests.test_profile_render import _commit, _write
@@ -88,3 +89,21 @@ def test_an_inline_home_lists_the_skill_for_every_role(role_world: Path, monkeyp
     _switch(monkeypatch, False)
 
     assert all(_lists(_rendered(name=role), SCOPED) for role in ROLES)
+
+
+@pytest.mark.feature("front-door-skills-by-role")
+@pytest.mark.parametrize("whole", [False, True])
+def test_skills_and_sections_take_the_same_roles_of_a_chain(tmp_path: Path, whole: bool) -> None:
+    from scripts.profiles import compiled
+
+    dirs = [(name, tmp_path / name) for name in ("engineer", "tuner")]
+    for name, path in dirs:
+        _write(path / "CLAUDE.md", f"{name} persona\n")
+    kernel = "kernel:\n  tuner: {path: tuner/CLAUDE.md}\n" if whole else ""
+    section = "sections:\n  probe: {level: role, roles: [tuner], digest: SECTION MARKER}\n"
+    door = f"front_door: [{{name: {SCOPED}, roles: [tuner]}}]\n"
+    _write(tmp_path / "doctrine.yaml", f"version: 1\n{kernel}{section}{door}")
+    found = compiled.origins([Layer("bundle", tmp_path)], {})
+
+    assert ("SECTION MARKER" in compiled.build(found, dirs).role) is not whole
+    assert compiled.front_skills(found, dirs) == ([] if whole else [SCOPED])
