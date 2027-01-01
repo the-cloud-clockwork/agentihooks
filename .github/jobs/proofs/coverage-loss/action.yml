@@ -24,15 +24,6 @@ runs:
     - name: Install the gate's coverage reader
       shell: bash -e {0}
       run: python -m pip install --constraint .github/test-requirements.lock coverage==7.17.0
-    - name: Prepare the gate's measured base and the landing scope
-      id: plan
-      if: fromJSON(inputs.context).mode == 'plan'
-      shell: bash -e {0}
-      env:
-        GH_TOKEN: ${{ github.token }}
-        LANDING: ${{ fromJSON(inputs.context).landing }}
-        BEFORE: ${{ fromJSON(inputs.context).before }}
-      run: python -m tests.coverage_loss plan --landing "$LANDING" --before "$BEFORE" --out coverage-loss
     - name: Look up the newest durations a gate kept
       id: durations
       if: fromJSON(inputs.context).mode == 'plan'
@@ -50,8 +41,27 @@ runs:
       env:
         DURATIONS_KEY: ${{ steps.durations.outputs.cache-matched-key }}
       run: |
+        mkdir -p coverage-loss
         [[ -n "$DURATIONS_KEY" ]] || echo '::warning::No gate kept its durations, so the proof judges the committed ones.'
         printf '%s\n' "$DURATIONS_KEY" > coverage-loss/durations-key
+    - name: Restore the recorded timings for the planner
+      if: fromJSON(inputs.context).mode == 'plan' && steps.durations.outputs.cache-matched-key != ''
+      uses: actions/cache/restore@v4
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+      with:
+        path: ~/dev-durations
+        key: ${{ steps.durations.outputs.cache-matched-key }}
+        fail-on-cache-miss: true
+    - name: Prepare the gate's measured base and the landing scope
+      id: plan
+      if: fromJSON(inputs.context).mode == 'plan'
+      shell: bash -e {0}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        LANDING: ${{ fromJSON(inputs.context).landing }}
+        BEFORE: ${{ fromJSON(inputs.context).before }}
+      run: python -m tests.coverage_loss plan --landing "$LANDING" --before "$BEFORE" --out coverage-loss
     - name: Keep the exact base and scope for the report
       if: fromJSON(inputs.context).mode == 'plan'
       uses: actions/upload-artifact@v4

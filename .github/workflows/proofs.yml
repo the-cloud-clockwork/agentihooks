@@ -812,9 +812,9 @@ jobs:
       matrix: ${{ fromJSON(needs.coverage-loss-plan.outputs.matrix) }}
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
-      pool: batch
+      pool: ${{ matrix.pool }}
       recipe: job
-      command: '{"job": "proofs/focused-tests", "minutes": 20, "paths": "tests/", "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": true, "browser": true}'
+      command: '{"job": "proofs/focused-tests", "minutes": ${{ matrix.minutes }}, "paths": "tests/", "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": true, "browser": true}'
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}

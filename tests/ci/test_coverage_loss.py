@@ -356,8 +356,9 @@ def test_coverage_matrix_runs_the_persisted_selection_and_budget() -> None:
     assert '"minutes": ${{ matrix.minutes }}' in job["command"]
     steps = proof_steps("focused-tests")
     choose = next(step for step in steps if "tests.coverage_loss select" in step.get("run", ""))
-    validate = next(step for step in steps if step.get("name") == "Require explicit test paths")
-    assert steps.index(choose) < steps.index(validate)
+    install = next(step for step in steps if step.get("name") == "Install dependencies")
+    run = next(step for step in steps if step.get("name") == "Run selected tests")
+    assert steps.index(install) < steps.index(choose) < steps.index(run)
     measure = next(step for step in steps if step.get("name", "").startswith("Measure every test"))
     assert "--shard " not in measure["run"]
     stamp = next(step for step in steps if "tests.coverage_loss stamp" in step.get("run", ""))
