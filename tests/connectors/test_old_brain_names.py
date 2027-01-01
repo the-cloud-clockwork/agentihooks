@@ -16,7 +16,7 @@ from tests.connectors.conftest import Homes, Install
 from tests.connectors.fakes import Fake
 from tests.feature_checks.test_landed_fix_checks import changed
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("old-brain-names-only-translated")]
+pytestmark = pytest.mark.unit
 
 MESSAGE = "<!-- @lesson -->lesson of the turn<!-- @/lesson -->"
 DEPRECATION = "BRAIN settings compatibility is deprecated; use the connector settings reader"
@@ -62,12 +62,14 @@ def _kept(folder: Path) -> int:
     return len(list(folder.rglob("*.json")))
 
 
+@pytest.mark.feature("old-brain-names-only-translated")
 def test_a_stop_with_no_old_name_set_keeps_its_markers_and_logs_no_deprecation(outbox: Path, logged: Mock) -> None:
     lifecycle.stop("one", "/w", "", MESSAGE)
     assert _kept(outbox) == 1
     assert _told(logged) == 0
 
 
+@pytest.mark.feature("old-brain-names-only-translated")
 def test_a_stop_with_an_old_name_set_uses_its_value_and_logs_the_deprecation_once(
     outbox: Path, logged: Mock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -77,6 +79,7 @@ def test_a_stop_with_an_old_name_set_uses_its_value_and_logs_the_deprecation_onc
     assert _told(logged) == 1
 
 
+@pytest.mark.feature("old-brain-names-only-translated")
 @pytest.mark.parametrize("told", [True, False], ids=["told", "no settings"])
 def test_an_old_name_outweighs_a_connector_whether_or_not_it_tells(
     told: bool, install: Install, logged: Mock, monkeypatch: pytest.MonkeyPatch
@@ -89,6 +92,7 @@ def test_an_old_name_outweighs_a_connector_whether_or_not_it_tells(
     assert _told(logged) == 1
 
 
+@pytest.mark.feature("old-brain-names-only-translated")
 def test_the_feed_age_and_the_consultation_record_read_no_old_name(
     outbox: Path, logged: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -100,6 +104,7 @@ def test_the_feed_age_and_the_consultation_record_read_no_old_name(
     assert _told(logged) == 0
 
 
+@pytest.mark.feature("old-brain-names-only-translated")
 @pytest.mark.parametrize("fault", ["none", "a reader asks by the old name", "a set value is left out"])
 def test_the_registered_check_holds_and_fails_on_each_planted_fault(
     fault: str, monkeypatch: pytest.MonkeyPatch
