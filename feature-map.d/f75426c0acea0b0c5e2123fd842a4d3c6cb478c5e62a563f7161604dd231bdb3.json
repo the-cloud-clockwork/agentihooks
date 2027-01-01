@@ -3,8 +3,10 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4",
   "behaviour": "A chain whose profile.yml files declare disclosure renders a start persona of the identity block, the declared start docs, the role layer (package role and bundle role CLAUDE.md and their rules), path scoped rules, an on demand index naming the read command and the binding canary, under 20,000 characters; every other doc is written whole under the home doctrine folder and reads back byte equal to its source; Codex reads the same persona and doctrine with no raised project_doc_max_bytes; the home stays fresh until its doctrine folder is gone.",
-  "seam": "scripts.profiles.render.render_claude and render_codex, scripts.profiles.doctrine.read, index and record on the rendered home",
+  "seam": "scripts.profiles.render.render_claude and render_codex, scripts.profiles.doctrine.read, index and record on the rendered home; fallback manifesto exclusion retains disclosed demand access and role policies, while the persona groups numbered document rows without losing ids or titles",
   "tests": [
+    "tests/profiles/test_disclosure.py::test_numbered_start_index_groups_documents_without_losing_titles",
+    "tests/profiles/test_disclosure.py::test_fallback_excluded_manifestos_remain_readable_when_disclosed",
     "tests/profiles/test_disclosure.py::test_the_start_persona_holds_the_floors_the_role_and_the_index_only",
     "tests/profiles/test_disclosure.py::test_persona_only_writes_sources_and_preserves_scratch_doctrine",
     "tests/profiles/test_disclosure.py::test_deferred_profiles_keep_their_source_markers",
