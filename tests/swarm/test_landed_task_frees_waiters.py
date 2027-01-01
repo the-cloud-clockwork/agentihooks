@@ -59,18 +59,22 @@ def test_a_park_on_a_landed_piece_alone_is_refused(parked: Parked, capsys: pytes
 
 
 @pytest.mark.feature("landed-task-frees-waiters")
-@pytest.mark.parametrize(("kind", "parks"), [("research", False), ("tune", True)])
-def test_a_read_only_task_parks_on_a_landed_piece_only_for_a_proof_on_the_running_services(
-    parked: Parked, capsys: pytest.CaptureFixture[str], kind: str, parks: bool
+def test_a_read_only_task_finds_no_open_dependency_in_a_landed_piece(
+    parked: Parked, capsys: pytest.CaptureFixture[str]
 ) -> None:
     rows = parked[1].rows
-    rows["t1"].update({"kind": kind, "branch": "", "issue_url": ""})
+    rows["t1"].update({"kind": "research", "branch": "", "issue_url": ""})
     rows["a"].update(WAITS)
-    if parks:
-        assert park(parked[4]) == 0
-        assert rows["t1"]["parked_on"] == ["a"]
-        return
     _refused(parked, capsys, "the task waits on no open dependency; finish it, or hand it off for its window")
+
+
+@pytest.mark.feature("landed-task-frees-waiters")
+def test_a_tune_task_still_parks_on_a_landed_piece(parked: Parked) -> None:
+    rows = parked[1].rows
+    rows["t1"].update({"kind": "tune", "branch": "", "issue_url": ""})
+    rows["a"].update(WAITS)
+    assert park(parked[4]) == 0
+    assert rows["t1"]["parked_on"] == ["a"]
 
 
 @pytest.mark.feature("landed-task-frees-waiters")
