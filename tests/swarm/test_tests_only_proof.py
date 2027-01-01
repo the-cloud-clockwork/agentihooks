@@ -570,6 +570,66 @@ def test_own_proof_search_keeps_a_fixed_request_budget(proof: dict[str, Any], mo
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("large", [False, True])
+def test_unrelated_focused_reports_do_not_hide_the_small_own_proof(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, large: bool
+) -> None:
+    read, fetch = fresh_proof._read, github_reads.rest
+    download = merge_queue.GitHubSourceControl.download
+    listings: list[str] = []
+    jobs: list[str] = []
+    proof["run"].update(head_sha=LATER, event="workflow_dispatch")
+    newer = [{**proof["run"], "id": number} for number in range(14, 10, -1)]
+
+    def listed(path: str) -> Any:
+        if "/actions/workflows/" in path:
+            listings.append(path)
+            runs = [*newer, proof["run"]] if "/proofs.yml/" in path and "head_sha=" not in path else []
+            return {"workflow_runs": runs}
+        answer = read(path)
+        if "/artifacts?" in path:
+            number = int(path.split("/runs/")[1].split("/")[0])
+            return {
+                "artifacts": [
+                    {
+                        **answer["artifacts"][0],
+                        "id": number * 100 + leg,
+                        "name": f"proof-reports-leg-{leg}-attempt-2",
+                    }
+                    for leg in range(1, 44 if large and number != 7 else 2)
+                ]
+            }
+        if "/jobs?" in path:
+            jobs.append(path)
+        return answer
+
+    def fetching(self: Any, path: str, *, deadline: Any) -> bytes:
+        if not path.endswith("/zip"):
+            return download(self, path, deadline=deadline)
+        proof["downloads"].append(path)
+        number = int(path.split("/artifacts/")[1].split("/")[0])
+        if large and number != 701:
+            raise subprocess.TimeoutExpired("forty-three reports", 90)
+        record = {**proof["record"], "leg": number % 100}
+        if number != 701:
+            record["paths"] = ["tests/swarm/test_other.py"]
+        content = io.BytesIO()
+        with zipfile.ZipFile(content, "w") as archive:
+            archive.writestr(f"focused-leg-{record['leg']}.json", json.dumps(record))
+        return content.getvalue()
+
+    monkeypatch.setattr(fresh_proof, "_read", listed)
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", fetching)
+    assert close() == ""
+    assert len(listings) <= 5
+    assert jobs and all("/runs/7/" in path for path in jobs)
+    archives = [path for path in proof["downloads"] if path.endswith("/zip")]
+    assert len(archives) <= 28
+    if large:
+        assert all("/artifacts/701/zip" in path for path in archives)
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 @pytest.mark.parametrize("readers", [229, 317])
 def test_plant_closes_on_its_selected_dev_consumers(proof: dict[str, Any], readers: int) -> None:
     support = "tests/ci_lab/plants/lint.hold-the-fastmcp-source-contract.json"
