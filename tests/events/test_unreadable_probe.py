@@ -69,9 +69,9 @@ def readings(old: nats.NatsBus, monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def played(name: str, turn: int, readings: list[str], play: Callable[[], None]) -> None:
     try:
         play()
-    except AssertionError as error:
+    except Exception as error:
         warnings.warn(
-            f"READING {name} {turn} FAILED {str(error).splitlines()[0]} | {' | '.join(readings)}", stacklevel=1
+            f"READING {name} {turn} FAILED {str(error).splitlines()[:1]} | {' | '.join(readings)}", stacklevel=1
         )
         raise
     warnings.warn(f"READING {name} {turn} passed | {' | '.join(readings)}", stacklevel=1)
