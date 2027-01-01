@@ -1,6 +1,7 @@
 {
   "id": "dashboard-checker-environment-imports",
   "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-red-dashboard-columns-bash-parser",
   "issue": "https://github.com/the-cloud-clockwork/agentihooks/issues/18016",
   "behaviour": "The dashboard column checker's isolated environment imports the metrics tables and identity using exactly the packages installed by its workflow step.",
   "seam": "dashboard preparation command and isolated metrics and identity imports",
