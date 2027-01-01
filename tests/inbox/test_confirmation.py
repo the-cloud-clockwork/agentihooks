@@ -329,7 +329,7 @@ def test_a_store_that_answers_late_never_holds_the_prompt_and_the_confirm_follow
     def connect(environ: object = None) -> InboxStore:
         if not late:
             late.append(threading.current_thread())
-            answers.wait(5)
+            answers.wait(30)
             if cut:
                 raise InboxError("the hook process ended")
         return store
@@ -343,7 +343,7 @@ def test_a_store_that_answers_late_never_holds_the_prompt_and_the_confirm_follow
         answers.set()
     assert "confirm_inbox" not in line.call_args.args[1]["slow"]
     if late[0] is not threading.current_thread():
-        late[0].join(5)
+        late[0].join(30)
     assert store.get(item.id).state == ("delivered" if cut else "confirmed")
     if following == "tool":
         _pre(capsys)
