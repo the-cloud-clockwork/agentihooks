@@ -86,7 +86,7 @@ MOVED = {
     ("brain-smoke.yml", "smoke"): STANDARD,
     ("codex-cache.yml", "seed"): STANDARD,
     ("release-equivalence.yml", "compare"): STANDARD,
-    ("tick-equivalence.yml", "tick-equivalence"): BATCH,
+    ("tick-equivalence.yml", "tick-equivalence"): STANDARD,
     ("helm-kind.yml", "kind"): STANDARD,
     ("hierarchy-cpu.yml", "grade"): LIGHT,
     ("hierarchy-cpu.yml", "hierarchy"): BATCH,
@@ -94,7 +94,7 @@ MOVED = {
     ("hierarchy-cpu.yml", "load"): BATCH,
     ("test.yml", "power-cut"): BATCH,
     ("test.yml", "power-cut-whole"): BATCH,
-    ("test.yml", "tick-scale"): BATCH,
+    ("test.yml", "tick-scale"): STANDARD,
     ("ledger-load.yml", "compare"): STANDARD,
     ("ledger-load.yml", "compare-grade"): LIGHT,
     ("ledger-load.yml", "load"): STANDARD,
@@ -181,7 +181,7 @@ MOVED = {
     ("vm-release.yml", "raise"): LIGHT,
     ("writer-lock.yml", "scenario"): STANDARD,
     ("feature-suite.yml", "features"): STANDARD,
-    ("worker-resources.yml", "measure"): BATCH,
+    ("worker-resources.yml", "measure"): STANDARD,
 }
 if (WORKFLOWS / "image-cleanup.yml").exists():
     MOVED[("image-cleanup.yml", "clean")] = LIGHT
@@ -191,7 +191,6 @@ if (WORKFLOWS / "lab-check.yml").exists():
     MOVED[("lab-check.yml", "post")] = LIGHT
 MOVED[("runner-reachability.yml", "standard")] = STANDARD
 MOVED[("runner-reachability.yml", "light")] = LIGHT
-MOVED[("runner-reachability.yml", "batch")] = BATCH
 
 if (WORKFLOWS / "events-smoke.yml").exists():
     MOVED[("events-smoke.yml", "smoke")] = STANDARD
