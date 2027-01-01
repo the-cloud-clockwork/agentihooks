@@ -249,6 +249,69 @@ def test_a_public_job_naming_a_lab_store_credential_is_refused(setting: str) -> 
         authority.Authority("read", frozenset({secret}))
 
 
+def _lab_flake_job() -> dict[str, Any]:
+    guard = (
+        "github.event_name == 'workflow_dispatch'"
+        " && github.repository == 'the-cloud-clockwork/agentihooks'"
+        " && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+        ' && contains(fromJSON(\'["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]\'), github.actor)'
+        ' && contains(fromJSON(\'["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]\'), github.triggering_actor)'
+    )
+    return {
+        "runs-on": "anton-oss-light",
+        "permissions": {"contents": "read"},
+        "steps": [
+            {"uses": "actions/checkout@v4", "with": {"ref": "${{ github.sha }}", "persist-credentials": False}},
+            {
+                "if": guard,
+                "run": "agentihooks ci lab flakes",
+                "env": {
+                    "CI_LAB_MINIO_ACCESS_KEY": "${{ secrets.CI_LAB_FLAKES_ACCESS_KEY }}",
+                    "CI_LAB_MINIO_SECRET_KEY": "${{ secrets.CI_LAB_FLAKES_SECRET_KEY }}",
+                },
+            },
+        ],
+    }
+
+
+@pytest.mark.feature("protected-execution-named-secrets")
+def test_only_the_default_branch_budget_export_owns_the_two_lab_keys() -> None:
+    job = _lab_flake_job()
+    assert report.OWN["test.yml/flake-budget"] == frozenset({"CI_LAB_FLAKES_ACCESS_KEY", "CI_LAB_FLAKES_SECRET_KEY"})
+    assert report.coverage_problems(report.inventory({"test.yml": {"jobs": {"flake-budget": job}}})) == []
+
+
+@pytest.mark.feature("protected-execution-named-secrets")
+@pytest.mark.parametrize(
+    "damage", ["workflow", "job", "event", "repository", "branch", "actor", "triggering_actor", "checkout", "job-env"]
+)
+def test_lab_keys_are_refused_outside_the_protected_budget_export(damage: str) -> None:
+    job = _lab_flake_job()
+    workflow, name = "test.yml", "flake-budget"
+    if damage == "workflow":
+        workflow = "other.yml"
+    elif damage == "job":
+        name = "other"
+    elif damage == "checkout":
+        job["steps"][0]["with"]["ref"] = "${{ inputs.head }}"
+    elif damage == "job-env":
+        job["env"] = job["steps"][1].pop("env")
+    else:
+        job["steps"][1]["if"] = job["steps"][1]["if"].replace(
+            {
+                "event": "github.event_name == 'workflow_dispatch'",
+                "repository": "github.repository == 'the-cloud-clockwork/agentihooks'",
+                "branch": "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
+                "actor": "github.actor)",
+                "triggering_actor": "github.triggering_actor)",
+            }[damage],
+            "true",
+        )
+    problems = report.coverage_problems(report.inventory({workflow: {"jobs": {name: job}}}))
+    assert any("CI_LAB_FLAKES_ACCESS_KEY" in problem for problem in problems)
+    assert any("CI_LAB_FLAKES_SECRET_KEY" in problem for problem in problems)
+
+
 @pytest.mark.feature("protected-execution-named-secrets")
 def test_the_trusted_guard_admits_only_home_lab_pools() -> None:
     pools = ["anton-oss", "anton-oss-light"]
