@@ -7,6 +7,7 @@ told again. An error goes to the landings since the last green round that change
 text names, for a cause in several test files the file all of them name, else to every landing since then; the master
 hears of an error when one of its landings has no live agent or names no task. One agent takes the repair of a round,
 and later notices name it. A job whose runner was lost goes to no landing: the slave seat hears of it and the round starts again once.
+A round dropped before its short set ran starts again once behind a newer red one, so its head gets its verdict.
 
 In the swarm of this repository it also tells the master of each failed run a schedule started, here or in antoncore.
 """
@@ -21,6 +22,7 @@ import sys
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from itertools import takewhile
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.ci_gate_dispatch import SHORT_RUN, SHORT_SET
@@ -42,6 +44,8 @@ FAILED_JQ = (
     '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")'
     " | {id, name, runner_name, steps: [.steps[]? | {conclusion}]} | @json"
 )
+SHORT_JQ = f'.jobs[] | select(.name == "{SHORT_SET}") | {{conclusion}} | @json'
+NEVER_RAN = "skipped"
 LANDED_JQ = "(.commits[] | {sha, message: .commit.message}), (.files[]? | {filename}) | @json"
 SELECT_JQ = '.jobs[] | select(.name | endswith("/ select / execute_job")) | {id} | @json'
 SELECTED = re.compile(r"\bfiles_\d+=(.*)")
@@ -444,6 +448,47 @@ def _start_again(redis: Any, slug: str, repo: str, last: dict[str, Any], run: Ca
     return STARTED
 
 
+def _start_dropped(
+    redis: Any, slug: str, repo: str, listed: list[dict[str, Any]], run: Callable[..., Any]
+) -> list[str]:
+    """Start the newest round dropped behind the newest red one again, once for a red round, so its head gets its
+    verdict. None starts while a round is unfinished, since it would push out the one that waits, behind a green round,
+    or when the red round before it shares an error with the red one, whose error its head holds too."""
+    rounds = sorted(listed, key=lambda found: found["id"], reverse=True)
+    last = next((found for found in rounds if found["conclusion"] != "cancelled"), None)
+    if last is None or last["conclusion"] != "failure" or any(found["status"] != "completed" for found in rounds):
+        return []
+    marked = key(slug, f"dropped:{last['id']}")
+    if int(redis.get(key(slug, "done")) or 0) < last["id"] or redis.exists(marked):
+        return []
+    behind = [found for found in rounds if found["id"] < last["id"]]
+    since = list(takewhile(lambda found: found["conclusion"] != "success", behind))
+    dropped = next((found for found in since if found["conclusion"] == "cancelled"), None)
+    if dropped is None or dropped["run_attempt"] > 1:
+        return []
+    before = [found["id"] for found in since if found["id"] < dropped["id"] and found["conclusion"] == "failure"]
+    held: set[str] = redis.smembers(key(slug, f"errors:{last['id']}"))
+    if before and held & redis.smembers(key(slug, f"errors:{before[0]}")):
+        return []
+    ends = [_short_set(repo, found["id"], run) for found in (last, dropped)]
+    redis.set(marked, dropped["id"], ex=KEEP_S)
+    if ends != ["failure", NEVER_RAN]:
+        return []
+    try:
+        _api(repo, run, f"repos/{{owner}}/{{repo}}/actions/runs/{dropped['id']}/rerun", "-X", "POST")
+    except dev_red.READ_ERRORS as exc:
+        error = getattr(exc, "stderr", None) or str(exc)
+        print(f"dev push watch could not start round {dropped['id']} again: {error}", file=sys.stderr)
+        return []
+    return [f"started the dropped dev push round {dropped['html_url']} again behind the red {last['html_url']}"]
+
+
+def _short_set(repo: str, run_id: int, run: Callable[..., Any]) -> str:
+    """How the Short set job of a round ended, empty when GitHub lists none."""
+    jobs = f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=100"
+    return next((str(job["conclusion"]) for job in _read(repo, jobs, SHORT_JQ, run, ("--paginate",))), "")
+
+
 def _tell_lost(store: RedisStore, slug: str, last: dict[str, Any], lost: set[str], outcome: str) -> list[str]:
     """Tell the slave seat of the front door master once of the jobs an attempt of a round lost with their runner."""
     from scripts.swarm_v2 import slave_seats
@@ -526,7 +571,8 @@ def _refresh(slug: str, config: SwarmConfig, store: RedisStore, doc: dict[str, A
     actions: list[str] = []
     try:
         repo = cast(Any, release_wait).named_repository(config)
-        rounds = _followed(_read(repo, RUNS, RUNS_JQ, run))
+        listed = _read(repo, RUNS, RUNS_JQ, run)
+        rounds = _followed(listed)
         done = int(store.redis.get(key(slug, "done")) or 0)
         for at, last in enumerate(rounds):
             if last["id"] <= done or (not done and at < len(rounds) - 1):
@@ -535,6 +581,7 @@ def _refresh(slug: str, config: SwarmConfig, store: RedisStore, doc: dict[str, A
             actions += told
             if not finished:
                 break
+        actions += _start_dropped(store.redis, slug, repo, listed, run)
     except dev_red.READ_ERRORS as exc:
         error = getattr(exc, "stderr", None) or str(exc)
         print(f"dev push watch skipped, reading Dev push runs failed: {error}", file=sys.stderr)
