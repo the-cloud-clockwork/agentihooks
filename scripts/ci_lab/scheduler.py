@@ -1977,7 +1977,7 @@ class Scheduler:
 
     @pass_times.step("post")
     def _post(self, state: State, now_ms: int) -> list[str]:
-        github_gate.refresh(state, self.ports.gate_results, self.grades_of, now_ms)
+        github_gate.refresh(state, self.ports.gate_results)
         moved = _moved(state)
         if not moved:
             return []
@@ -2048,7 +2048,7 @@ class Scheduler:
         summary = f"{len(units)} units of {check} on {state.head} against {state.base}"
         if check == REQUIRED:
             summary += grade_coverage.text(state.units.values())
-            summary += github_gate.lines(state)
+            summary += github_gate.text(state.outputs.get(github_gate.OUTPUT, {})) + github_gate.beside_line(state)
         summary += unbuilt.lines(state.refusal, _checks(state)[check][1] == NEUTRAL, slots, state.loading)
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         summary += removed_steps.line(state.left_out, "" if check == REQUIRED else check)
@@ -2503,7 +2503,7 @@ class MirrorExpander:
         plan = replace(plan, left_out=left_out, elsewhere=elsewhere, posts_gate=posts, ungraded=ungraded)
         plan = replace(plan, manifest=commit, unlisted=unlisted, times=times)
         if request.gate or request.promotion:
-            plan = github_gate.plan(plan, workflows, partial(self._git, mirror), grader, request.head)
+            plan = github_gate.plan(plan, workflows, lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")))
         return replace(plan, merge_base=merge_base, graded_commit=request.graded_commit)
 
     def _graded_base(self, mirror: Mirror, graded_commit: str) -> tuple[str, dict[str, str]]:
