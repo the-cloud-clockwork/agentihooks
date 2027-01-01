@@ -19,7 +19,7 @@ def test_a_task_of_another_repository_is_not_admitted_on_a_dependency_open_in_th
     monkeypatch.setattr(dependency_branches.store, "connect", lambda: rig.store)
     rig.store.update(SLUG, repo_origin="github.com/acme/app")
     rig.rows["t2"].update(state="claimed", branch="feat-two", branch_repo="https://github.com/acme/app.git")
-    rig.rows["t1"].update(depends_on=["t2"], branch="mine", branch_repo="https://github.com/acme/bundle.git")
+    rig.rows["t1"].update(depends_on=["t2"], issue_url="https://github.com/acme/bundle/issues/8")
 
     assert "task" not in (rig.admitter.admit(SLUG, ask()) or {})
     rig.rows["t2"]["state"] = "done"
