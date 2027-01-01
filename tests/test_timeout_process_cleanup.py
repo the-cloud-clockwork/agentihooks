@@ -69,7 +69,15 @@ def test_the_sixty_second_timeout_ends_children_and_releases_the_output_pipe(tmp
     (tmp_path / "test_cases.py").write_text(
         "import os, signal, subprocess, sys, time\n"
         "from pathlib import Path\n"
-        "def test_slow():\n"
+        "import pytest\n"
+        "@pytest.fixture(scope='module')\n"
+        "def server():\n"
+        "    process = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        "    Path('shared.pid').write_text(str(process.pid))\n"
+        "    yield process\n"
+        "    process.terminate()\n"
+        "    process.wait(timeout=10)\n"
+        "def test_slow(server):\n"
         "    child = subprocess.Popen([sys.executable, '-c', "
         '"import os, signal, subprocess, sys, time; from pathlib import Path; '
         "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
@@ -96,6 +104,7 @@ def test_the_sixty_second_timeout_ends_children_and_releases_the_output_pipe(tmp
         for name in ("child", "grandchild"):
             pid = int((tmp_path / f"{name}.pid").read_text())
             assert not still_running(pid), f"{name} pid {pid} survived the timeout\n{output}"
+        assert still_running(int((tmp_path / "shared.pid").read_text())), output
         print(
             json.dumps(
                 {"timeout": 60, "seconds_after_limit": time.monotonic() - deadline + 30, "result": process.returncode}
@@ -129,3 +138,116 @@ def test_normal_tests_keep_their_shared_fixture_process(tmp_path: Path) -> None:
         assert "2 passed" in output, output
     finally:
         rescue(process, tmp_path)
+
+
+@pytest.mark.feature("timed-out-test-ends-owned-processes")
+def test_selection_keeps_shared_descendants_and_uses_owned_groups_and_sessions(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.ci_test_processes import Process, TestProcesses
+
+    before = {
+        100: Process(100, 1, 10, 10, 1),
+        101: Process(101, 100, 101, 101, 2),
+        110: Process(110, 1, 10, 10, 3),
+    }
+    monkeypatch.setattr("scripts.ci_test_processes.os.getpid", lambda: 100)
+    monkeypatch.setattr("scripts.ci_test_processes.snapshot", lambda: before)
+    scope = TestProcesses()
+    after = before | {
+        102: Process(102, 101, 101, 101, 4),
+        201: Process(201, 100, 10, 10, 5),
+        202: Process(202, 201, 202, 202, 6),
+        203: Process(203, 1, 202, 202, 7),
+        204: Process(204, 110, 10, 10, 8),
+    }
+    assert {process.pid for process in scope.targets(after)} == {201, 202, 203}
+    scope.protected.clear()
+    monkeypatch.setattr("scripts.ci_test_processes.snapshot", lambda: after)
+    scope.protect_shared()
+    assert scope.targets(after) == set()
+
+
+@pytest.mark.feature("timed-out-test-ends-owned-processes")
+def test_pid_reuse_is_checked_after_opening_the_kernel_handle(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.ci_test_processes import Process, TestProcesses
+
+    monkeypatch.setattr("scripts.ci_test_processes.snapshot", lambda: {})
+    scope = TestProcesses()
+    target = Process(200, scope.worker, 200, 200, 1)
+    monkeypatch.setattr(scope, "targets", lambda processes: {target})
+    monkeypatch.setattr("scripts.ci_test_processes.os.pidfd_open", lambda pid: 123)
+    sent: list[tuple[int, int]] = []
+    closed: list[int] = []
+    monkeypatch.setattr("scripts.ci_test_processes.os.close", closed.append)
+    monkeypatch.setattr("scripts.ci_test_processes.signal.pidfd_send_signal", lambda fd, sig: sent.append((fd, sig)))
+    monkeypatch.setattr("scripts.ci_test_processes.read_process", lambda pid: Process(200, scope.worker, 200, 200, 2))
+    scope.end()
+    assert not sent
+    assert closed == [123, 123, 123]
+    monkeypatch.setattr("scripts.ci_test_processes.read_process", lambda pid: target)
+    scope.end()
+    assert sent == [(123, signal.SIGKILL)] * 3
+
+
+@pytest.mark.feature("timed-out-test-ends-owned-processes")
+def test_ending_a_recorded_child_keeps_its_owner_record(tmp_path: Path) -> None:
+    from scripts.ci_test_processes import TestProcesses
+    from scripts.owned_launches import POLICIES, record_path, record_process
+
+    scope = TestProcesses()
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+    try:
+        kind = next(name for name, policy in POLICIES.items() if policy.resource == "process")
+        record_id = record_process(kind, child.pid, owner_pid=os.getpid(), home=tmp_path)
+        path = record_path(tmp_path, record_id)
+        before = path.read_bytes()
+        scope.end()
+        assert child.wait(timeout=10) == -signal.SIGKILL
+        assert path.read_bytes() == before
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=10)
+
+
+@pytest.mark.feature("timed-out-test-ends-owned-processes")
+def test_an_orphan_in_a_new_session_is_still_owned_by_the_test(tmp_path: Path) -> None:
+    import select
+
+    from scripts.ci_test_processes import TestProcesses, adopt_orphans
+
+    restore = adopt_orphans()
+    scope = TestProcesses()
+    pidfile = tmp_path / "orphan.pid"
+    child = None
+    try:
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import subprocess, sys; from pathlib import Path; "
+                "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], "
+                "start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+                "Path(sys.argv[1]).write_text(str(child.pid))",
+                str(pidfile),
+            ],
+            check=True,
+            timeout=10,
+        )
+        child = int(pidfile.read_text())
+        descriptor = os.pidfd_open(child)
+        try:
+            scope.end()
+            ready = select.poll()
+            ready.register(descriptor, select.POLLIN)
+            assert ready.poll(10_000)
+            assert not still_running(child)
+        finally:
+            os.close(descriptor)
+    finally:
+        if child is not None:
+            try:
+                os.kill(child, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            os.waitpid(child, 0)
+        restore()
