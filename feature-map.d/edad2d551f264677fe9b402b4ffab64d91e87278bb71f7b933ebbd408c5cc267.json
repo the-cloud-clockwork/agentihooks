@@ -1,0 +1,13 @@
+{
+  "id": "lab-parameter-source-cases",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-reads-current-case-names",
+  "behaviour": "A registered fresh session check asks the installed CI lab planner over a made up tree whose test file stays the same while the file its parameters come from gains one case. It passes only when every current case, the new one included, is run by exactly one unit under a key the earlier list did not hold, for a test file that fits one unit and for one split over several.",
+  "seam": "scripts.ci_lab.expand_tests.units through scripts.feature_checks.lab_parameter_source.listed",
+  "fresh_check": "lab-parameter-source-cases",
+  "tests": [
+    "tests/swarm/test_lab_parameter_source_check.py::test_the_parameter_source_check_passes_on_the_planner",
+    "tests/swarm/test_lab_parameter_source_check.py::test_the_parameter_source_check_fails_once_units_name_the_cases_of_the_older_list",
+    "tests/swarm/test_lab_parameter_source_check.py::test_the_parameter_source_check_fails_once_the_source_leaves_the_key"
+  ]
+}
