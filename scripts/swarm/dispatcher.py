@@ -42,7 +42,7 @@ from scripts.swarm import (
 )
 from scripts.swarm.ledger_events import Mail
 from scripts.swarm.store import SwarmConfig, SwarmError
-from scripts.swarm_ledger import ledger_kinds, ledger_rank
+from scripts.swarm_ledger import ledger_kinds, ledger_rank, task_dependencies
 from scripts.swarm_ledger.repository import hierarchy
 
 AUTHOR = "dispatcher"
@@ -211,8 +211,8 @@ def _dealt(
     return dealt + [task_id for task_id in lined if task_id not in startable]
 
 
-def _merged(task, known):
-    return [dep for dep in task.get("depends_on") or [] if known.get(dep, {}).get("state") == "done"]
+def _merged(task: dict[str, Any], known: dict[str, Any]) -> list[str]:
+    return [dep for dep in task.get("depends_on") or [] if task_dependencies.finished(known.get(dep, {}), task)]
 
 
 def guarded(doc: dict, fix: str, back: set[str] | None = None) -> set[str]:
