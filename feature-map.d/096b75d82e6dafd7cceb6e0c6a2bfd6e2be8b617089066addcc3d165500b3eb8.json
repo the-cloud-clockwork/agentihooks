@@ -25,7 +25,6 @@
     "tests/swarm/test_drain_order_check.py::test_the_check_fails_once_the_drain_orders_again_too_early",
     "tests/swarm/test_drain_order_check.py::test_the_check_fails_once_the_hook_leaves_the_order_to_the_channel",
     "tests/swarm/test_drain_order_check.py::test_the_check_is_registered_and_passes_on_this_code",
-    "tests/swarm/test_drain_order_replay.py::test_original_worker_order",
     "tests/swarm/test_drain_order_replay.py::test_session_fixture_restores_the_next_hooks_identity"
   ]
 }
