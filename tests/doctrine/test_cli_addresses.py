@@ -96,6 +96,14 @@ def test_registered_address_check_runs_without_test_packages() -> None:
 
 
 @pytest.mark.feature("doctrine-command-addresses")
+def test_address_check_refuses_a_command_that_rejects_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.doctrine import address_check
+
+    monkeypatch.setattr(cli, "main", lambda _arguments: 1)
+    assert not address_check.holds()
+
+
+@pytest.mark.feature("doctrine-command-addresses")
 def test_a_printed_child_inside_a_stored_section_reads_the_child(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
