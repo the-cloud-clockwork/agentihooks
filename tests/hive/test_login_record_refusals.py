@@ -56,6 +56,7 @@ def hive(signer: nats_grant.Signer, state_admin: bool, monkeypatch: pytest.Monke
         admin = StoreClient(lambda: everything)
         monkeypatch.setattr("tests.store_double.StoreDouble", lambda: admin)
         swarm(monkeypatch, 3)
+        monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
         asked: list[str] = []
         publish = used._nc.publish
 
