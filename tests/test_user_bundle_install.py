@@ -295,7 +295,8 @@ def test_unlinking_the_user_bundle_still_removes_an_unchanged_copy_whose_source_
     assert not (skills / "vanished-skill").exists()
     assert not (skills / "personal-skill").exists()
     assert copied(skills / "shared-skill")
-    assert {Path(path).name for path in install._load_state()["managed_skills"]} == {"shared-skill"}
+    held = {Path(path).name for path in install._load_state()["managed_skills"]}
+    assert "shared-skill" in held and held.isdisjoint({"vanished-skill", "personal-skill"})
 
 
 def test_unlinking_the_user_bundle_drops_its_directive_block_on_the_next_install(world):

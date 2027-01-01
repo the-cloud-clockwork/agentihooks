@@ -818,14 +818,12 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), 
     skills = _disclosure_skills(bundle, dirs, current) if doctrine.KEY in current else None
     for subdir, keep in FEATURES:
         _relink(out / subdir, _features(subdir, keep, bundle, dirs))
-    if skills is not None:
-        front = current[doctrine.KEY]
-        _skill_folders(out / "skills", {name: path for name, path in skills.items() if name in front})
-        _deferred_folders(out / "skills", {name: path for name, path in skills.items() if name not in front})
-    else:
-        _skill_folders(out / "skills", _skills(bundle, dirs))
-    held = [path.name for path in (out / "skills").iterdir()]
+    front = {name: path for name, path in (skills or {}).items() if name in current.get(doctrine.KEY, ())}
+    _skill_folders(out / "skills", _skills(bundle, dirs) if skills is None else front)
     _atomic_write(out / "CLAUDE.md", _persona(root, "claude", bundle, dirs, skills))
+    if skills is not None:
+        _deferred_folders(out / "skills", {name: path for name, path in skills.items() if name not in front})
+    held = [path.name for path in (out / "skills").iterdir()]
     _claude_json(out, servers)
     shared = claude_home(_global_env())
     for item in SHARED_DIRS:

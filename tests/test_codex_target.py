@@ -439,7 +439,7 @@ class TestHooksJson:
 class TestSharedSkillsDir:
     def test_codex_reaps_a_copilot_translated_command_shadowing_a_real_skill(self, adapter, tmp_path):
         """~/.agents/skills is shared: codex must clear copilot's translated
-        command when a real skill claims that name, or the skill never links."""
+        command when a real skill claims that name, or the skill never lands."""
         from scripts.targets._common import TRANSLATED_COMMANDS_MANIFEST, agents_skills_home
         from scripts.targets.copilot_target import CopilotAdapter
 
@@ -456,7 +456,7 @@ class TestSharedSkillsDir:
         (skills_src / "shared-name" / "SKILL.md").write_text("REAL SKILL")
         adapter.install_features("skills", [("bundle", skills_src)], lambda p: p.is_dir())
 
-        assert shared.is_symlink()
+        assert copied(shared, skills_src / "shared-name")
         assert (shared / "SKILL.md").read_text() == "REAL SKILL"
 
 
@@ -607,7 +607,7 @@ class TestHandPlacedClaudeFiles:
         adapter.install_features("agents", [("agent", tmp_path / "none")], _is_md)
         assert (codex_home() / "agents" / "helper.toml").is_file()
 
-    def test_a_hand_placed_skill_is_linked_by_name_and_managed_entries_are_not(self, adapter, tmp_path, capsys):
+    def test_a_hand_placed_skill_is_copied_by_name_and_managed_entries_are_not(self, adapter, tmp_path, capsys):
         from scripts.targets._common import agents_skills_home
 
         bundle = tmp_path / "bundle-skill"
@@ -619,7 +619,7 @@ class TestHandPlacedClaudeFiles:
         _hand_placed(install.CLAUDE_HOME / "skills" / "mine" / "SKILL.md", "---\nname: mine\ndescription: Mine.\n---\n")
         adapter.install_features("skills", [("skill", tmp_path / "none")], lambda p: (p / "SKILL.md").is_file())
         assert sorted(p.name for p in agents_skills_home().iterdir()) == ["mine"]
-        assert "Linked codex local skill 'mine'" in capsys.readouterr().out
+        assert "1 skill folder(s) written" in capsys.readouterr().out
 
     def test_a_hand_placed_command_never_replaces_an_operator_skill(self, adapter, tmp_path):
         from scripts.targets._common import agents_skills_home

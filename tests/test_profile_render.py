@@ -1172,8 +1172,12 @@ def test_codex_render_links_into_the_claude_profile(world):
     assert out == (render.rendered_root() / "rb-role" / "codex").resolve()
     assert os.readlink(out / "AGENTS.md") == str(claude / "CLAUDE.md")
     assert render.binding.inspect(out, "rb-role", "codex")["profile"] == "rb-role"
-    assert {"bundle-skill", "role-skill"} <= set(_codex_skills(out)) == {p.name for p in (claude / "skills").iterdir()}
-    assert all(copied(folder, claude / "skills" / name) for name, folder in _codex_skills(out).items())
+    assert (
+        {"bundle-skill", "role-skill"}
+        <= (held := _codex_skills(out)).keys()
+        == {p.name for p in (claude / "skills").iterdir()}
+    )
+    assert all(copied(folder, claude / "skills" / name) for name, folder in held.items())
     assert sorted(p.name for p in out.iterdir() if not p.is_symlink()) == sorted(
         [".profile-binding.json", render.STAMP, "agents", "config.toml", "skills"]
     )

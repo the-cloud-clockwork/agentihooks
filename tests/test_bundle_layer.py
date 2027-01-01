@@ -253,17 +253,17 @@ def test_runtime_conditions_enforcements_workflows_and_lifecycle_read_the_layer_
 
 
 @pytest.mark.feature("bundle-layer-manifest")
-def test_links_into_a_profile_layer_are_managed_and_reaped_when_their_source_goes(layered):
+def test_copies_from_a_profile_layer_are_managed_and_reaped_when_their_source_goes(layered):
     _install()
     link = layered["home"] / ".claude" / "skills" / "ship-skill"
     source = layered["layer"] / ".claude" / "skills" / "ship-skill"
-    assert link.is_symlink()
+    assert copied(link, source)
     assert install._under_managed_source(str(source))
 
     shutil.rmtree(source)
     _install()
 
-    assert not link.is_symlink()
+    assert not link.exists()
 
 
 @pytest.mark.feature("bundle-layer-manifest")
