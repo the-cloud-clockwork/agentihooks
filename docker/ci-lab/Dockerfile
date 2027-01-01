@@ -3,11 +3,15 @@ FROM ghcr.io/the-cloud-clockwork/arc-runner:dev
 COPY .github/scripts/base-only-deps.sh /opt/ci-lab/base-only-deps.sh
 COPY .github/ci-tools/browser-crypto.lock .github/ci-tools/lint-tools.lock .github/ci-tools/parser.lock /opt/ci-lab/.github/ci-tools/
 
+ADD --checksum=sha256:4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_linux_amd64.tar.gz /opt/ci-lab/gh.tar.gz
+
 USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends bubblewrap tini \
     && SUDO_FORCE_REMOVE=yes apt-get purge -y sudo \
     && gpasswd -d runner sudo \
+    && tar -xzf /opt/ci-lab/gh.tar.gz -C /usr/local/bin --strip-components=2 --no-same-owner gh_2.103.3_linux_amd64/bin/gh \
+    && rm /opt/ci-lab/gh.tar.gz \
     && mkdir -p /opt/ci-lab/brain-cache \
     && chown runner:runner /opt/ci-lab/brain-cache \
     && rm -rf /etc/sudoers /etc/sudoers.d /var/lib/apt/lists/* \
