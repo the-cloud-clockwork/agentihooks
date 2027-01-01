@@ -14,8 +14,6 @@ from hooks.classifier.settings import DEFAULT_MODELS
 from scripts.swarm import model_pick, profile_choice
 from tests.classifier.fakes import KEY, FakeUrlopen, http_error, ok
 
-pytestmark = pytest.mark.feature("start-asks-gateway-alone")
-
 LIMIT_S = 2.0
 SLACK_S = 0.7
 TASK = {"id": "t9", "title": "Repair the count", "difficulty": "M", profile_choice.LEDGER_INTENT: {"phases": []}}
@@ -82,6 +80,7 @@ def _fails(error: Exception) -> Callable[..., None]:
     return failing
 
 
+@pytest.mark.feature("start-asks-gateway-alone")
 def test_a_gateway_that_hangs_delays_a_start_by_one_limit_and_starts_no_command_line(
     hanging: list[str], command_lines: list[str | None]
 ) -> None:
@@ -98,6 +97,7 @@ def test_a_gateway_that_hangs_delays_a_start_by_one_limit_and_starts_no_command_
     assert TIMED_OUT in profile.responsibility
 
 
+@pytest.mark.feature("start-asks-gateway-alone")
 @pytest.mark.parametrize("refusal", [URLError(ConnectionRefusedError()), http_error(503), http_error(403)])
 def test_a_gateway_that_refuses_gives_the_start_its_rule_at_once_and_starts_no_command_line(
     monkeypatch: pytest.MonkeyPatch, command_lines: list[str | None], refusal: Exception
@@ -112,6 +112,7 @@ def test_a_gateway_that_refuses_gives_the_start_its_rule_at_once_and_starts_no_c
     assert second["rule_reason"].startswith("the gateway is marked down: liquid-d1: ")
 
 
+@pytest.mark.feature("start-asks-gateway-alone")
 def test_an_unset_gateway_is_named_as_the_reason(
     monkeypatch: pytest.MonkeyPatch, command_lines: list[str | None]
 ) -> None:
@@ -121,6 +122,7 @@ def test_an_unset_gateway_is_named_as_the_reason(
     assert command_lines == []
 
 
+@pytest.mark.feature("start-asks-gateway-alone")
 def test_an_answered_start_uses_the_gateway_and_names_no_rule(
     monkeypatch: pytest.MonkeyPatch, command_lines: list[str | None]
 ) -> None:
@@ -135,6 +137,7 @@ def test_an_answered_start_uses_the_gateway_and_names_no_rule(
     assert all("rule" not in record and "rule_reason" not in record for record in _records())
 
 
+@pytest.mark.feature("start-asks-gateway-alone")
 def test_the_limit_holds_for_all_models_together(monkeypatch: pytest.MonkeyPatch) -> None:
     timeouts: list[float] = []
 
@@ -155,6 +158,7 @@ def test_the_limit_holds_for_all_models_together(monkeypatch: pytest.MonkeyPatch
     ]
 
 
+@pytest.mark.feature("start-asks-gateway-alone")
 def test_a_start_question_out_of_time_leaves_the_gateway_up_for_every_other_purpose(hanging: list[str]) -> None:
     with pytest.raises(ClassifierUnavailable):
         decide("typo", QUESTIONS, purpose="start", fallbacks=(), limit_s=0.1)
@@ -164,6 +168,7 @@ def test_a_start_question_out_of_time_leaves_the_gateway_up_for_every_other_purp
     assert hanging == ["liquid-d1"]
 
 
+@pytest.mark.feature("start-asks-gateway-alone")
 def test_another_purpose_asks_the_gateway_after_a_start_question_ran_out_of_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -176,6 +181,7 @@ def test_another_purpose_asks_the_gateway_after_a_start_question_ran_out_of_time
     assert len(fake.calls) == 1
 
 
+@pytest.mark.feature("start-asks-gateway-alone")
 def test_a_start_question_asks_again_once_its_own_mark_is_over(monkeypatch: pytest.MonkeyPatch) -> None:
     down_cache.mark_down([], down_cache.START_LATE)
     monkeypatch.setattr(core, "START_LATE_TTL_S", 0.0)
@@ -183,6 +189,7 @@ def test_a_start_question_asks_again_once_its_own_mark_is_over(monkeypatch: pyte
     assert decide("typo", QUESTIONS, purpose="start", fallbacks=(), limit_s=0.5).source == "liquid-d1"
 
 
+@pytest.mark.feature("start-asks-gateway-alone")
 def test_another_purpose_keeps_its_down_mark_and_its_command_line(
     monkeypatch: pytest.MonkeyPatch, command_lines: list[str | None]
 ) -> None:
@@ -194,6 +201,7 @@ def test_another_purpose_keeps_its_down_mark_and_its_command_line(
     assert "rule" not in _records()[0]
 
 
+@pytest.mark.feature("start-asks-gateway-alone")
 def test_stats_prints_how_many_starts_used_the_rule_and_why(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
