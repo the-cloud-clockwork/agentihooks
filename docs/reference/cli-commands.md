@@ -1468,7 +1468,8 @@ none of it. An empty file counts as none.
 
 ## `agentihooks classify`, `classifier stats`, `classifier eval`
 
-Ask the LiteLLM decision models typed questions, and read the decision log. Details in
+Ask the LiteLLM decision models typed questions, and read the decision log. `stats` also counts the
+starts that took their rule because the gateway gave no answer. Details in
 [Decision classifier](classifier.md).
 
 ```bash
