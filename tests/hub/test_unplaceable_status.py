@@ -81,3 +81,13 @@ def test_missing_or_old_answer_says_so_and_raises_no_finding(
     assert swarm_priority.placement_status(rig.store, SLUG, at) == {"state": expected, "tasks": []}
     with patch.object(status, "now_ms", return_value=at):
         assert status.ordered_placement_findings(rig.store, SLUG) == []
+
+
+@pytest.mark.feature("status-names-unplaceable-order")
+def test_the_session_check_detects_lost_status_visibility(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import fresh_proof
+
+    check = fresh_proof.CHECKS["status-names-unplaceable-order"]
+    assert check() is True
+    monkeypatch.setattr(status, "ordered_placement_findings", lambda *_: [])
+    assert check() is False
