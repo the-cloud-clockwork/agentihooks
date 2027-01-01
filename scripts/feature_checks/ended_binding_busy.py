@@ -28,7 +28,8 @@ def deferred() -> bool:
         return part
 
     def stored(part: str) -> list[str]:
-        return {RECORDS: list(rows.values()), ENDPOINTS: list(ROWS)}.get(part, [])
+        tables: dict[str, list[str]] = {RECORDS: list(rows.values()), ENDPOINTS: list(ROWS)}
+        return tables.get(part, [])
 
     def delete(_: str, *names: str) -> None:
         for name in names:
