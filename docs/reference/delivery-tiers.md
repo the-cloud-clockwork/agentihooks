@@ -1953,7 +1953,7 @@ A job that names no line is a consequence of the red shard: `scripts.swarm.promo
 
 The ratchet grades a base line only through its place in the head file. `tests/coverage_grade.py` maps each line the base ran onto the head source with a line diff. A renamed file is mapped line by line, and a file whose definitions moved into several files is mapped definition by definition. A base line with no unchanged match in the head, because the change deleted or rewrote it or deleted its file, is not graded. A base line that still exists in the head is graded whether its callers changed or not.
 
-Read `report.txt` first. Each lost line has its own line:
+Read `report.txt` first. Each lost line has its own line, and the number in it is the line's number in the base file, as the first line of the report says; `line_map` in `tests/coverage_grade.py` gives its place in the head file, which is the line a new test must run:
 
 ```text
 scripts/swarm/ledger_probe.py:42 ran on base dff4aa25a502d1b98bb625828cc77c96d47ec8a1 and no head test runs it

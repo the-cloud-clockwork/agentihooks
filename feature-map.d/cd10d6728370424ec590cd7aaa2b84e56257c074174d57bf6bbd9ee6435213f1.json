@@ -2,11 +2,13 @@
   "id": "reachable-gate-branches",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-red-fourteen-lines-without-test",
-  "behaviour": "A Codex server stays busy while an ordinary child or a helper command runs, an idle helper alone is free, the swept command reflects its checkout answer in both exit status and output, and invalid sidecar fields, document shapes and versions are rejected with their source named.",
-  "seam": "owned_clients.undeclared_clients, deps_preflight.main and sidecar.load",
+  "behaviour": "A Codex server stays busy while an ordinary child or a helper command runs, an idle helper alone is free, the swept command reflects its checkout answer in both exit status and output, and invalid sidecar fields, document shapes and versions are rejected with their source named. A client report of a server that cannot be read leaves its clients unknown, and the ensure action of the dependency command runs the preflight and answers its status.",
+  "seam": "owned_clients.undeclared_clients and clients, deps_preflight.main and sidecar.load",
   "tests": [
     "tests/test_reachable_gate_branches.py::test_codex_child_activity_distinguishes_an_idle_helper",
     "tests/test_reachable_gate_branches.py::test_swept_command_status_and_output_follow_the_checkout_answer",
-    "tests/test_reachable_gate_branches.py::test_profile_sidecar_rejects_invalid_document_structure"
+    "tests/test_reachable_gate_branches.py::test_profile_sidecar_rejects_invalid_document_structure",
+    "tests/lifecycle/test_owned_launches.py::test_a_client_report_that_cannot_be_read_leaves_the_clients_of_a_server_unknown",
+    "tests/test_reachable_gate_branches.py::test_the_ensure_action_runs_the_preflight_and_answers_its_status"
   ]
 }

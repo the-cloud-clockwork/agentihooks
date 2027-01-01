@@ -45,6 +45,23 @@ def test_swept_command_status_and_output_follow_the_checkout_answer(
 
 
 @pytest.mark.feature("reachable-gate-branches")
+@pytest.mark.parametrize(("argv", "quiet"), [(["ensure"], False), (["ensure", "--quiet"], True)])
+def test_the_ensure_action_runs_the_preflight_and_answers_its_status(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], quiet: bool
+) -> None:
+    asked: list[bool] = []
+
+    def ensure(quiet: bool = False, force: bool = False) -> int:
+        asked.append(quiet)
+        return 7
+
+    monkeypatch.setattr(deps_preflight, "ensure", ensure)
+
+    assert deps_preflight.main(argv) == 7
+    assert asked == [quiet]
+
+
+@pytest.mark.feature("reachable-gate-branches")
 @pytest.mark.parametrize(
     ("document", "reason"),
     [
