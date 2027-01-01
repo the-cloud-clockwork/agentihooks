@@ -1556,6 +1556,22 @@ def _fit_pretool(blocks: list[tuple[str, str]]) -> str:
     return fit(blocks, budget_chars(), sep="\n\n")
 
 
+def _review_rewrite(
+    payload: dict[str, Any], patch: tuple[dict[str, Any], str, str | None] | None
+) -> tuple[dict[str, Any], str, str | None] | None:
+    from hooks.context.progress_email_review import pretool
+
+    updated = {**payload, "tool_input": {**payload.get("tool_input", {}), **(patch[0] if patch else {})}}
+    try:
+        reading = pretool(updated)
+    except Exception as exc:
+        log("progress mail reading proof failed", {"error": str(exc)})
+        return patch
+    if reading is None:
+        return patch
+    return {**(patch[0] if patch else {}), **reading}, patch[1] if patch else "", patch[2] if patch else None
+
+
 def on_pre_tool_use(payload: dict[str, Any]) -> None:
     """Handle PreToolUse event.
 
@@ -1936,7 +1952,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
 
     _pretool_context = _fit_pretool(_pretool_blocks)
     _claim_pretool(payload, _pretool_context, _can_inject_pretool, _quota_policy_ctx)
-
+    _input_patch = _review_rewrite(payload, _input_patch)
     _cond_decision = _conditions.decision if _conditions is not None else None
     _rewritten = bool(_input_patch) or (_conditions is not None and _conditions.rewrite is not None)
     if _rewritten or _cond_decision in ("allow", "ask"):

@@ -1426,6 +1426,21 @@ agentihooks progress-email due agentihooks
 | `logins` | Prints one line on the master logins of every computer: how many are good, were signed in again by themselves since the last send and are stopped at a page only a person passes, with the command for each stopped one |
 | `save-doc` | Saves the Google doc given as JSON on standard input as the repository's only copy, with the time and who saved it. It prints `saved`, never the doc, and exits 1 with `refused` when it was given no document |
 | `doc` | Prints the copy as JSON with `saved_at`, `by` and `document`, or `null` while there is none |
+| `review-save` | Saves the fact review from standard input for the rendered `--mail` and its `--report` |
+| `review` | Prints the stored fact review |
+
+Before a review save, the tool hook records the reading session, helper identity and
+the rendered mail and report digests. This record expires after two minutes and is
+consumed once. A helper can review its parent's mail when the harness supplies its
+agent identity; the writing session still cannot review its own mail. Another seat
+and its helper remain independent reviewers. A caller-provided name or receipt
+reference cannot create helper proof. Claude carries the hook-issued reference in
+the rewritten command; Codex binds the record to the harness's child thread.
+Where a harness omits helper identity, the existing independent-seat rule applies.
+Use a direct command with literal file paths and optional standard-input redirection;
+command mentions, substitutions and compound shell commands issue no proof.
+The fresh-session check `progress-email-reading-session` exercises this bridge in
+an isolated store and sends no email.
 
 Called by a swarm agent, `due`, `lock` and `renew` answer only the master seat that
 [acts as front door](../pillars/swarm.md) and its slave seat: `master@<swarm>` and

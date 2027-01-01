@@ -15,7 +15,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 from scripts.events.bus import StateConflict
 from scripts.events.redis_state import AtomicStateStore
@@ -29,11 +29,14 @@ FOLDER = ".swarm-progress-notification-email"
 LOCK_S = 15 * 60
 EMAIL_CHECK, CHECK_EVERY_S = "13,43 * * * *", 30 * 60
 WRITE_TRIES = 16
+READING_BUCKET = "progress-email-reading"
+READING_S = 120
 
 
 class Lock(TypedDict):
     by: str
     at: float
+    session: NotRequired[str]
 
 
 class Sender(TypedDict):
@@ -56,6 +59,8 @@ Review = TypedDict(
         "doc_at": float | None,
         "left_at": float | None,
         "report_digest": str,
+        "writing_session": NotRequired[str],
+        "reading_session": NotRequired[str],
     },
 )
 
@@ -158,11 +163,13 @@ def locked(record: Record, now: float) -> bool:
     return bool(record["history"].get("pending")) or (held is not None and now - held["at"] < LOCK_S)
 
 
-def lock(record: Record, by: str, now: float) -> bool:
-    """Take the send lock, only while the email is due and no other send of the last LOCK_S seconds holds it."""
+def lock(record: Record, by: str, now: float, session: str = "") -> bool:
     if not due(record, now) or locked(record, now):
         return False
-    record["lock"] = Lock(by=by, at=now)
+    held = Lock(by=by, at=now)
+    if session:
+        held["session"] = session
+    record["lock"] = held
     return True
 
 
@@ -188,6 +195,8 @@ def settings(record: Record, given: dict[str, Any], now: float) -> None:
 
 def review_save(record: Record, given: dict[str, Any], now: float, reviewer: str = "") -> None:
     held = record["lock"]
+    proof = given.get("_reading") or {}
+    reviewer = proof.get("agent_id") or proof.get("by") or reviewer
     record["review"] = Review(
         digest=given["digest"],
         facts=given["facts"],
@@ -199,6 +208,9 @@ def review_save(record: Record, given: dict[str, Any], now: float, reviewer: str
         left_at=given.get("left_at"),
         report_digest=given.get("report_digest", ""),
     )
+    if proof and held and held.get("session"):
+        record["review"]["writing_session"] = held["session"]
+        record["review"]["reading_session"] = proof.get("agent_id") or proof["session"]
 
 
 def _valid_review(given: Any) -> bool:
@@ -218,7 +230,15 @@ def review_errors(review: Any, digest: str, now: float) -> list[str]:
     stamp = checked.get("at")
     if not isinstance(stamp, (int, float)) or not 0 <= now - stamp <= 900:
         errors.append("the review is missing a fresh time")
-    if not checked.get("author") or not checked.get("reviewer") or checked.get("author") == checked.get("reviewer"):
+    same_session = bool(checked.get("writing_session")) and checked.get("writing_session") == checked.get(
+        "reading_session"
+    )
+    if (
+        not checked.get("author")
+        or not checked.get("reviewer")
+        or checked.get("author") == checked.get("reviewer")
+        or same_session
+    ):
         errors.append("the writer cannot review the mail")
     if checked.get("verdict") != "ok" or not checked.get("facts"):
         errors.append("not every fact is proven right")
@@ -329,7 +349,11 @@ def _act(
         case "due":
             return 0, "yes" if may_send(store) and due(record, now) else "no"
         case "lock":
-            return (0, "locked") if may_send(store) and lock(record, by, now) else (1, "refused")
+            return (
+                (0, "locked")
+                if may_send(store) and lock(record, by, now, given.get("_writing_session", ""))
+                else (1, "refused")
+            )
         case "renew":
             return (0, "locked") if may_send(store) and renew(record, by, now) else (1, "refused")
         case "unlock":
@@ -456,6 +480,69 @@ def send_file(store: RedisStore, repo: str, mail: dict[str, Any], report: dict[s
     return 0, "recorded"
 
 
+def reading_session() -> str:
+    if os.environ.get("AGENTIHOOKS_TARGET") == "codex":
+        return os.environ.get("CODEX_THREAD_ID", "")
+    return os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CLAUDE_SESSION_ID", "")
+
+
+def reading_key(session: str, repo: str, action: str, digest: str) -> str:
+    return sha256(json.dumps([session, repo, action, digest]).encode()).hexdigest()
+
+
+def issue_reading(store: RedisStore, identity: dict[str, Any], reference: str = "") -> None:
+    key = reference or reading_key(identity["session"], identity["repo"], identity["action"], identity["digest"])
+    states = AtomicStateStore(store.redis, READING_BUCKET)
+    entry = states.get(key)
+    value = json.dumps({**identity, "at": server_now(store)}).encode()
+    if entry is None:
+        states.create(key, value)
+    else:
+        states.update(key, value, entry.revision)
+
+
+def take_reading(
+    store: RedisStore, repo: str, action: str, values: dict[str, Any], reference: str = ""
+) -> dict[str, Any]:
+    session = reading_session()
+    key = reference or reading_key(session, repo, action, values.get("digest", ""))
+    states = AtomicStateStore(store.redis, READING_BUCKET)
+    entry = states.get(key)
+    if entry is None:
+        return {}
+    try:
+        states.delete(key, entry.revision)
+    except StateConflict:
+        return {}
+    proof: dict[str, Any] = json.loads(entry.value)
+    stamp = proof.get("at")
+    matches = all(
+        proof.get(key) == value
+        for key, value in (
+            ("repo", repo),
+            ("action", action),
+            ("digest", values.get("digest", "")),
+            ("report_digest", values.get("report_digest", "")),
+        )
+    )
+    if not matches or (session and session != proof.get("session")):
+        return {}
+    if not isinstance(stamp, (int, float)) or not 0 <= server_now(store) - stamp <= READING_S:
+        return {}
+    return proof
+
+
+def reading_values(
+    store: RedisStore, repo: str, action: str, given: dict[str, Any], reference: str
+) -> tuple[dict[str, Any], str]:
+    values = {key: value for key, value in given.items() if not key.startswith("_")}
+    proof = take_reading(store, repo, action, values, reference)
+    values["_writing_session"] = proof.get("agent_id") or proof.get("session") or reading_session()
+    if proof:
+        values["_reading"] = proof
+    return values, proof.get("by", "")
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks progress-email")
     parser.add_argument(
@@ -481,6 +568,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--address", action="store_true")
     parser.add_argument("--mail")
     parser.add_argument("--report")
+    parser.add_argument("--review-proof", default="", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     by = os.environ.get("AGENTIHOOKS_AGENT_NAME") or socket.gethostname()
     given: dict[str, Any] = (
@@ -502,6 +590,9 @@ def main(argv: list[str]) -> int:
     elif args.action == "send":
         print("refused")
         return 1
+    if args.action in ("lock", "review-save") and isinstance(given, dict):
+        given, proven_by = reading_values(store, args.repo, args.action, given, args.review_proof)
+        by = proven_by or by
     if args.action == "clock":
         code, text = 0, str(now)
     elif args.action == "doc":
