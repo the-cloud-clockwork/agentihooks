@@ -239,9 +239,9 @@ class ResourceClient:
                 raise exhausted(replay, error, fetched)
             for operation in unpinned:
                 operation.pop("expected_revision", None)
-            pause = random.uniform(BACKOFF * 2**attempt / 2, BACKOFF * 2**attempt)
-            write_parts.add({"retry": error["code"], "pause_ms": round(pause * 1000)})
-            time.sleep(pause)
+            since = time.perf_counter()
+            time.sleep(random.uniform(BACKOFF * 2**attempt / 2, BACKOFF * 2**attempt))
+            write_parts.add({"retry": error["code"], "pause_ms": round((time.perf_counter() - since) * 1000)})
 
     def send(self, slug: str, operations: list) -> dict:
         guards, ops = {}, []
