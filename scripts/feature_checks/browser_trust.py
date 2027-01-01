@@ -55,7 +55,7 @@ class Authority:
 
 
 def authority(name: str) -> Authority:
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     return Authority(key, minted(named(name), key, None))
 
 
@@ -73,7 +73,7 @@ class Page(BaseHTTPRequestHandler):
 @contextmanager
 def page(signer: Authority, folder: Path) -> Generator[str]:
     """The https address of a page whose certificate this authority signed for HOST."""
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     private = key.private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
     )
