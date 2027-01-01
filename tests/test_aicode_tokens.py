@@ -10,6 +10,12 @@ from scripts import aicode_tokens as tokens
 START, END = tokens.START, tokens.END
 
 
+@pytest.fixture(autouse=True)
+def _installed_authority(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("scripts.codex_authority.configured", lambda: "hive-gq8n")
+    monkeypatch.setattr("scripts.hive.registry.seeded_id", lambda: "hive-gq8n")
+
+
 def test_a_slug_turns_hyphens_into_underscores_and_lowercases_letters():
     assert tokens.slug("nestorcolt-gmail-business") == "nestorcolt_gmail_business"
     assert tokens.slug("Team2") == "team2"

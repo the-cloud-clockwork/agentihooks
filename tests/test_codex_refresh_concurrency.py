@@ -1,6 +1,8 @@
 import contextlib
 import io
+import json
 import multiprocessing
+import os
 from multiprocessing.connection import Connection, wait
 from pathlib import Path
 from typing import Any, cast
@@ -17,7 +19,7 @@ PAIR = {"AH_CX_TOKEN_example": access_token(1), "AH_CX_REFRESH_example": "synthe
 FRESH = {"access_token": access_token(10), "refresh_token": "synthetic-replacement"}
 
 
-def _machine(home: Path, authority: bool, channel: Connection) -> None:
+def _machine(home: Path, authority: bool, channel: Connection, named: bool = False) -> None:
     def opener(request: Any, timeout: int) -> io.BytesIO:
         channel.send(("store", request, timeout))
         return io.BytesIO(channel.recv())
@@ -36,9 +38,15 @@ def _machine(home: Path, authority: bool, channel: Connection) -> None:
     }
     output = io.StringIO()
     home.mkdir()
+    state = home / ".agentihooks"
+    state.mkdir()
+    (state / "state.json").write_text(json.dumps({"codex_renewal_authority": "hive-gq8n"}))
+    identity = "hive-gq8n" if not named or home.name == "0" else "hive-j5ba"
+    (state / "installation.json").write_text(json.dumps({"hive_id": identity}))
     with (
         patch.object(Path, "home", return_value=home),
-        patch.object(config, "AGENTIHOOKS_HOME", str(home / ".agentihooks")),
+        patch.dict(os.environ, {"AGENTIHOOKS_HOME": str(state)}),
+        patch.object(config, "AGENTIHOOKS_HOME", str(state)),
         contextlib.redirect_stdout(output),
     ):
         result = codex_refresh.main([], environ, codex_refresh.Deps(grant, opener, lambda: NOW))
@@ -79,14 +87,16 @@ class _Store:
         return True
 
 
-def _two_machines(tmp_path: Path, second_authority: bool) -> tuple[list[str], list[tuple[int, str]], FakeBao]:
+def _two_machines(
+    tmp_path: Path, second_authority: bool, *, named: bool = False
+) -> tuple[list[str], list[tuple[int, str]], FakeBao]:
     ctx = multiprocessing.get_context("fork")
-    store = _Store(1 + second_authority)
+    store = _Store(1 if named else 1 + second_authority)
     processes = []
     channels = []
     for index, authority in enumerate((True, second_authority)):
         parent, child = ctx.Pipe()
-        process = ctx.Process(target=_machine, args=(tmp_path / str(index), authority, child))
+        process = ctx.Process(target=_machine, args=(tmp_path / str(index), authority, child, named))
         process.start()
         child.close()
         processes.append(process)
@@ -109,7 +119,7 @@ def _two_machines(tmp_path: Path, second_authority: bool) -> tuple[list[str], li
                 process.join(timeout=15)
     assert all(process.exitcode == 0 for process in processes)
     assert (tmp_path / "0" / ".agentihooks" / codex_refresh.LOCK_FILE).is_file()
-    if second_authority:
+    if second_authority and not named:
         assert (tmp_path / "1" / ".agentihooks" / codex_refresh.LOCK_FILE).is_file()
     return store.attempts, store.results, store.bao
 
@@ -124,6 +134,16 @@ def test_two_authority_machines_reuse_one_key_and_keep_the_successful_rotation(t
     assert len(bao.writes) == 1
     assert bao.data["AH_CX_TOKEN_example"] == FRESH["access_token"]
     assert bao.data["AH_CX_REFRESH_example"] == FRESH["refresh_token"]
+
+
+@pytest.mark.feature("codex-single-renewal-authority")
+def test_two_named_machines_with_true_flags_submit_the_shared_key_once(tmp_path: Path) -> None:
+    attempts, results, bao = _two_machines(tmp_path, True, named=True)
+    assert attempts == [PAIR["refresh_token"]]
+    assert len(bao.writes) == 1
+    assert bao.data["shared"]["refresh_token"] == FRESH["refresh_token"]
+    assert sorted(result for result, _ in results) == [0, 0]
+    assert any(codex_refresh.NOT_AUTHORITY in output for _, output in results)
 
 
 @pytest.mark.feature("codex-single-renewal-authority")

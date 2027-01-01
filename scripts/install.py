@@ -2175,6 +2175,12 @@ def install_global(args: argparse.Namespace) -> None:
         _drop_old_connectors()
 
 
+def _snapshot_codex_authority(state: dict[str, Any]) -> None:
+    from scripts import codex_authority
+
+    state[codex_authority.FIELD] = codex_authority.snapshot(_get_bundle_path())
+
+
 def _install_global_inner(args: argparse.Namespace) -> None:
     # Target adapter — every target-specific write (settings schema, feature
     # dirs, persona file, MCP registration) goes through this seam. Unknown /
@@ -2358,6 +2364,7 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     state = _load_state()
     state["version"] = _get_version()
     state["installed_at"] = datetime.now(timezone.utc).isoformat()
+    _snapshot_codex_authority(state)
     _save_state(state)
 
     # --- Done ---

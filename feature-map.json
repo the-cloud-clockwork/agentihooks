@@ -5,7 +5,7 @@
       "id": "codex-single-renewal-authority",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-one-renewer",
-      "behaviour": "Independent machine locks do not prevent competing Codex renewal authorities from submitting one synthetic single-use key twice. One succeeds and its replacement remains in the shared store while the other reports reuse. Disabling the second authority prevents its store and grant requests.",
+      "behaviour": "Codex renewal requires the true flag and the single installed bundle authority identity. Foreign machines stop before store, grant or process access. Independent locks with duplicated authority identity still characterize single-use key reuse; distinct installed identities on one store submit the key once. The hourly install snapshots the bundle selection and the fresh check refuses missing or multiple names.",
       "seam": "codex_refresh.main with isolated machine homes and locks, one fake OpenBao store and a synthetic single-use issuer",
       "tests": [
         "tests/test_codex_refresh_concurrency.py::test_two_authority_machines_reuse_one_key_and_keep_the_successful_rotation",
@@ -14,7 +14,10 @@
         "tests/test_codex_authority.py::test_only_the_installed_machine_and_true_flag_together_allow_renewal",
         "tests/test_codex_authority.py::test_missing_or_unreadable_identity_and_state_fail_closed",
         "tests/test_codex_authority.py::test_the_foreign_machine_command_and_kick_stop_before_store_or_process_access",
-        "tests/test_codex_authority.py::test_install_snapshots_one_bundle_identity_and_replaces_the_old_selection"
+        "tests/test_codex_authority.py::test_install_snapshots_one_bundle_identity_and_replaces_the_old_selection",
+        "tests/test_codex_refresh_concurrency.py::test_two_named_machines_with_true_flags_submit_the_shared_key_once",
+        "tests/feature_checks/test_codex_single_renewer.py::test_fresh_check_requires_one_installed_identity_and_denies_the_foreign_true_flag",
+        "tests/feature_checks/test_codex_single_renewer.py::test_fresh_check_refuses_missing_or_multiple_authority_names"
       ]
     },
     {

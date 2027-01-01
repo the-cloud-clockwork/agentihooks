@@ -17,6 +17,12 @@ from scripts.owned_exec import target_environment
 FLAG = {"AGENTIHOOKS_AICODE_TOKEN_REFRESH": "true"}
 
 
+@pytest.fixture(autouse=True)
+def _installed_authority(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("scripts.codex_authority.configured", lambda: "hive-gq8n")
+    monkeypatch.setattr("scripts.hive.registry.seeded_id", lambda: "hive-gq8n")
+
+
 @pytest.fixture
 def spawned(monkeypatch):
     calls = []
