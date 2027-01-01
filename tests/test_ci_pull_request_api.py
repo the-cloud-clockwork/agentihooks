@@ -261,6 +261,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_unit_rerun.py",
         "scripts/ci_wiring.py",
         "scripts/events/lab_names.py",
+        "scripts/feature_checks/compaction_first_install.py",
         "scripts/feature_map.py",
         "scripts/gates/build.py",
         "scripts/tick_pattern.py",
