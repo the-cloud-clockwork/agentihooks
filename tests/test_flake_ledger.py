@@ -719,7 +719,8 @@ def test_a_timed_out_test_runs_once_more_when_the_other_tests_are_done_and_the_p
 
 @pytest.mark.feature("timeout-gets-one-more-run-at-the-end")
 def test_the_run_at_the_end_is_measured_like_every_other_run(tmp_path: Path) -> None:
-    coverage = pytest.importorskip("coverage")
+    import coverage
+
     extra = ("-p", "tests.cpu_record", "--cpu-path", "cpu.jsonl", "-p", "pytest_cov", "--cov=.", "--cov-context=test")
     result, _ = _run_timeout(tmp_path, "test_slow_once", "test_fast", extra=extra)
     assert result.returncode == 0, result.stdout + result.stderr
