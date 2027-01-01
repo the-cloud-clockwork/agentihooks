@@ -143,6 +143,39 @@ print(json.dumps({'failed': failed, 'healthy': json.loads(Path('stats-0.json').r
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
+def test_a_real_mutation_shard_retains_neighbors_after_greedy_mutants(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ci_mutation.runner import run_gate
+    from tests.test_ci_mutation_selection import _gate_tree
+
+    _gate_tree(tmp_path, monkeypatch)
+    boundary = tmp_path / "scripts/ci_mutation/memory.py"
+    source = boundary.read_text()
+    assert "RESIDENT_BYTES: int | None = None" in source
+    boundary.write_text(
+        source.replace("RESIDENT_BYTES: int | None = None", "RESIDENT_BYTES: int | None = 256 * 1024**2")
+    )
+    (tmp_path / "scripts/greedy.py").write_text("def value():\n    return 1\n")
+    (tmp_path / "scripts/neighbor.py").write_text("def value():\n    return 1\n")
+    (tmp_path / "tests/test_greedy.py").write_text(
+        "import time\nfrom scripts.greedy import value\n\ndef test_value():\n"
+        "    found = value()\n    if found != 1:\n        blocks = []\n"
+        "        for _ in range(256):\n            blocks.append(bytearray(1024**2))\n            time.sleep(0.008)\n"
+        "    assert found == 1\n"
+    )
+    (tmp_path / "tests/test_neighbor.py").write_text(
+        "from scripts.neighbor import value\n\ndef test_value():\n    assert value() == 1\n"
+    )
+    report = run_gate(tmp_path, {"scripts/greedy.py": {2}, "scripts/neighbor.py": {2}}, tmp_path / "evidence", 90)
+    results = {row["path"]: row for row in report["files"]}
+    assert results["scripts/neighbor.py"]["counts"] == {"killed": 2}, report
+    assert results["scripts/greedy.py"]["counts"] == {"memory limit": 2}, report
+    assert report["failed"] is True
+    assert report["not_mutated"] == [], report
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
 def test_child_exit_events_do_not_add_a_resident_sample_delay(
     tmp_path: Path, record_property: Callable[[str, object], None]
 ) -> None:
