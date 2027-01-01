@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("progress-email-review-gate")]
+pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize(
@@ -17,6 +17,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.feature("progress-email-review-gate"
         "python -c 'print(1)'",
     ],
 )
+@pytest.mark.feature("progress-email-review-gate")
 def test_only_an_actual_unambiguous_review_command_can_issue_proof(
     command: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -30,6 +31,7 @@ def test_only_an_actual_unambiguous_review_command_can_issue_proof(
     assert progress_email_review.pretool(payload) is None
 
 
+@pytest.mark.feature("progress-email-review-gate")
 def test_other_tools_do_not_issue_proof(monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import progress_email_review
 
