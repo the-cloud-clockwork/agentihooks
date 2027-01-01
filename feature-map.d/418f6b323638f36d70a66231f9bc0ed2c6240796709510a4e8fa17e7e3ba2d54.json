@@ -1,0 +1,25 @@
+{
+  "id": "ledger-write-parts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-claim-ledger-write-nine-seconds",
+  "behaviour": "The start line of a claimed agent names the parts of its ledger write in order: each request with its outcome, its wait, its work and its steps, and each retry with its cause and its pause. A ledger write over one second leaves one line with the same figures. A start whose write left no part keeps its line as it was.",
+  "seam": "Admission.admit on the hub, request_metrics.command and ResourceClient.mutate through write_parts.collecting",
+  "tests": [
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_a_slow_write_names_its_waits_and_its_work_in_one_line_and_to_its_caller",
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_a_short_write_and_a_slow_read_leave_no_line",
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_a_refused_request_names_its_status_and_an_error_its_kind",
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_each_retry_of_a_write_names_its_cause_and_its_pause",
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_parts_reach_only_the_caller_that_collects_them",
+    "tests/hub/test_admission_ledger_parts.py::test_a_late_start_line_names_the_slow_answer_of_its_claim_write",
+    "tests/hub/test_admission_ledger_parts.py::test_a_start_whose_write_left_no_part_keeps_its_line_as_it_was"
+  ],
+  "regression": [
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_a_slow_write_names_its_waits_and_its_work_in_one_line_and_to_its_caller",
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_a_short_write_and_a_slow_read_leave_no_line",
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_a_refused_request_names_its_status_and_an_error_its_kind",
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_each_retry_of_a_write_names_its_cause_and_its_pause",
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_parts_reach_only_the_caller_that_collects_them",
+    "tests/hub/test_admission_ledger_parts.py::test_a_late_start_line_names_the_slow_answer_of_its_claim_write",
+    "tests/hub/test_admission_ledger_parts.py::test_a_start_whose_write_left_no_part_keeps_its_line_as_it_was"
+  ]
+}
