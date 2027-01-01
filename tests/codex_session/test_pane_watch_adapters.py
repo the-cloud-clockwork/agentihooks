@@ -47,6 +47,7 @@ def owned(monkeypatch: pytest.MonkeyPatch, terminal: str = "terminal") -> tuple[
     bindings.get.return_value = record
     bindings.viewers.return_value = {"pane": "terminal"}
     bindings.viewer_records.return_value = []
+    bindings.viewer_executions.return_value = {}
     monkeypatch.setattr(pane_probe, "BindingStore", lambda store: bindings)
     monkeypatch.setattr(pane_probe.herdr_panes, "load", lambda environ: [])
     state: dict[str, Any] = {
@@ -75,6 +76,7 @@ def test_foreign_server_process_and_missing_pane_are_unknown(monkeypatch: pytest
     store, state, record = owned(monkeypatch)
     binding = Mock()
     binding.viewer_records.return_value = []
+    binding.viewer_executions.return_value = {}
     binding.get.return_value = replace(record, host_id="another-machine")
     monkeypatch.setattr(pane_probe, "BindingStore", lambda store: binding)
     assert pane_probe.observe({}, store)[0]["owned"] is False

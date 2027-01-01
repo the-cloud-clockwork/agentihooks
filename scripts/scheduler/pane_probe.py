@@ -11,7 +11,7 @@ from hooks.proc import processes as process_table
 from hooks.secrets import redact
 from scripts import herdr_host, herdr_panes
 from scripts.codex_session import attach, supervisor
-from scripts.codex_session.binding import BindingStore
+from scripts.codex_session.binding import EXITED, FAILED, BindingStore
 from scripts.swarm import live_binding, naming
 from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord, RedisStore, connect
 
@@ -53,6 +53,78 @@ def inspected(pane_id: str, environ: dict[str, str]) -> dict[str, Any] | None:
         return None
     info = cast(dict[str, Any], value)
     return info if isinstance(info.get("foreground_processes"), list) else None
+
+
+def left_agents(store: RedisStore, slug: str) -> list[dict[str, Any]]:
+    """The agents that left this swarm, the newest last."""
+    rows = [json.loads(raw) for raw in store.redis.lrange(store.key(slug, "history"), 0, -1)]
+    return [row for row in rows if row.get("execution_id")]
+
+
+def screen_ended(name: str, info: dict[str, Any], table: dict[int, Process]) -> bool:
+    """Whether the pane holds only this agent's own viewer or an idle shell, never a program someone else started."""
+    for process in cast(list[dict[str, Any]], info["foreground_processes"]):
+        argv = cast(list[str], process.get("argv") or [])
+        if "scripts.codex_session" in argv and "attach" in argv and name in argv:
+            return True
+    return attached_alive(info, table) is False
+
+
+def launch_owners(slug: str, panes: dict[str, str], launched: list[herdr_panes.PaneRecord]) -> dict[str, str]:
+    """The agent this machine launched in each of these panes, by pane, where the pane still holds that terminal."""
+    return {
+        row.pane_id: naming.plain(row.owner_session)
+        for row in launched
+        if row.kind == "init-agent"
+        and row.owner_swarm == slug
+        and row.terminal_id
+        and panes.get(row.pane_id) == row.terminal_id
+    }
+
+
+def departed(
+    store: RedisStore,
+    slug: str,
+    panes: dict[str, str],
+    launched: list[herdr_panes.PaneRecord],
+    table: dict[int, Process],
+    environ: dict[str, str],
+) -> list[dict[str, Any]]:
+    """The rows of these unclaimed panes, terminal by pane, whose agent left the swarm."""
+    bindings = BindingStore(store)
+    viewed = bindings.viewer_executions(slug, panes)
+    named = launch_owners(slug, panes, launched)
+    if not viewed and not named:
+        return []
+    agents = store.agents(slug)
+    current = {agent.execution_id for agent in agents} | {naming.plain(agent.name) for agent in agents}
+    left = {key: row for row in left_agents(store, slug) for key in (row["execution_id"], naming.plain(row["name"]))}
+    rows: list[dict[str, Any]] = []
+    for pane in {**viewed, **named}:
+        agent = left.get(viewed.get(pane, "")) or left.get(named.get(pane, ""))
+        if agent is None or not current.isdisjoint({agent["execution_id"], naming.plain(agent["name"])}):
+            continue
+        record = bindings.get(slug, agent["execution_id"])
+        if record is not None and record.state not in {EXITED, FAILED}:
+            continue
+        info = inspected(pane, environ)
+        if info is None or not screen_ended(agent["name"], info, table):
+            continue
+        rows.append(
+            {
+                "slug": slug,
+                "agent": agent["name"],
+                "execution": agent["execution_id"],
+                "pane": pane,
+                "terminal": panes[pane],
+                "present": True,
+                "owned": True,
+                "agent_alive": False,
+                "viewer_alive": False,
+                "reason": f"agent left the swarm: {agent.get('reason') or 'no reason recorded'}",
+            }
+        )
+    return rows
 
 
 def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[dict[str, Any]]:
@@ -129,6 +201,9 @@ def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[di
                         "viewer_alive": viewer,
                     }
                 )
+        claimed = {row["pane"] for row in rows}
+        unclaimed = {pane: row.get("terminal_id", "") for pane, row in panes.items() if pane not in claimed}
+        rows.extend(departed(store, slug, unclaimed, launched, table, environ))
     known = {row["pane"] for row in rows}
     rows.extend(
         {

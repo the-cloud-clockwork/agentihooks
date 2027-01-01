@@ -91,7 +91,7 @@ class Watch:
         if alive is None or viewer is None or (alive is True and viewer is True):
             return
         key = f"{row['slug']}/{row['execution']}"
-        action, kind, reason = "close", "dead-pane-ended", "agent process ended"
+        action, kind, reason = "close", "dead-pane-ended", str(row.get("reason") or "agent process ended")
         if alive is True:
             action, kind, reason = "reopen", "dead-pane-viewer", "viewer missing while agent process is alive"
             attempts = self.state.setdefault("attempts", {})
