@@ -8,6 +8,7 @@ import pytest
 
 from hooks.lifecycle import owned, owned_clients
 from hooks.lifecycle.liveness import Snapshot
+from scripts.feature_checks import owned_server_report
 from scripts.swarm import fresh_proof
 
 CHECK = "owned-server-newer-report-ended"
@@ -26,10 +27,10 @@ def test_the_check_fails_when_the_report_is_aged_by_the_snapshot(monkeypatch: py
             return owned_clients.clients(record, snap, home, proc)
 
     monkeypatch.setattr(owned, "clients", by_snapshot)
-    assert not fresh_proof.CHECKS[CHECK]()
+    assert not owned_server_report.probe()
 
 
 @pytest.mark.feature("owned-server-report-fresh-check")
 def test_the_check_fails_when_a_reported_client_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(owned, "clients", lambda *_: False)
-    assert not fresh_proof.CHECKS[CHECK]()
+    assert not owned_server_report.probe()
