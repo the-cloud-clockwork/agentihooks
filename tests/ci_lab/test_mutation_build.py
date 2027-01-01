@@ -409,7 +409,10 @@ def test_a_second_build_beside_the_pass_reads_the_walk_the_first_child_kept(tmp_
 
 @pytest.mark.feature("lab-source-hashes-kept")
 @pytest.mark.usefixtures("staticless")
-def test_the_child_of_a_preparation_reads_only_the_sources_that_differ_from_the_kept_ones(tmp_path: Path) -> None:
+def test_the_child_of_a_preparation_reads_only_the_sources_that_differ_from_the_kept_ones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pass_times, "SLOW_S", 0.0)
     suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
     fixtures._git(suite.repo, "switch", "-q", "-c", "agent", suite.base)
     texts = [fixtures.ALPHA.replace("return 1", f"return {number}") for number in (7, 8)]
@@ -429,6 +432,7 @@ def test_the_child_of_a_preparation_reads_only_the_sources_that_differ_from_the_
     assert kept[0]
     assert kept[1] == kept[0]
     assert len(kept[2] - kept[1]) == 1
+    pytest.fail("diagnostic: preparation child timings captured above")
 
 
 @pytest.mark.feature("lab-mutation-keys-only-the-tests-it-names")
