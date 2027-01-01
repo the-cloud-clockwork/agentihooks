@@ -326,6 +326,7 @@ def test_a_known_scan_proof_precedes_unrelated_pytest_discovery(monkeypatch: pyt
         yield run
 
     def unrelated(*args: Any) -> Any:
+        yield from ()
         raise AssertionError("unrelated pytest report discovery exhausted the close budget")
 
     monkeypatch.setattr(tests_only_proof, "_scan_runs", scans)
