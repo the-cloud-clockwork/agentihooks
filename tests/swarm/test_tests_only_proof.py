@@ -84,6 +84,12 @@ def close() -> str:
     )
 
 
+def _contents(state: dict[str, Any]) -> dict[str, str]:
+    if state.get("contents"):
+        raise SwarmError(state["contents"])
+    return {"type": "file"}
+
+
 def _read(state: dict[str, Any], path: str) -> Any:
     state["reads"].append(path)
     if path.startswith(f"{ROOT}commits/{SHA}?"):
@@ -97,9 +103,7 @@ def _read(state: dict[str, Any], path: str) -> Any:
     if "/git/trees/" in path:
         return {"tree": [], "truncated": False}
     if "/contents/" in path:
-        if state.get("contents"):
-            raise SwarmError(state["contents"])
-        return {"type": "file"}
+        return _contents(state)
     if path == f"{ROOT}issues/42":
         return {"created_at": "2026-12-24T00:00:00Z"}
     if "/compare/" in path:
