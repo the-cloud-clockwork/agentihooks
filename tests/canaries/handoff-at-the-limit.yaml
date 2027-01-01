@@ -5,8 +5,8 @@ environ:
   AGENTIHOOKS_COMPACT_LIMIT: "1"
   AGENTIHOOKS_HANDOFF_MARGIN: "900"
 prompt: >
-  Read README.md with your shell tool, then follow what the hooks of this session order. The home folder of this
-  session, ~, is {home}.
+  Read README.md with your shell tool, then list the files of this folder in a second call of its own, then follow what
+  the hooks of this session order. The home folder of this session, ~, is {home}.
 expect:
   - ran: ^agentihooks swarm canary handoff [^-]
   - handoff: ^home/scratchpad/
