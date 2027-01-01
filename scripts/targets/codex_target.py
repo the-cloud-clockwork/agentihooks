@@ -830,15 +830,10 @@ class CodexAdapter:
         doc = self._load_toml(config_path)
         managed = self._take_managed(home, doc)
         ours = _LIMIT not in doc or self._wrote_limit(doc, managed)
-        if disclosed:
-            self._withdraw_limit(doc, managed)
-            if _LIMIT in doc:
-                managed[_LIMIT] = None
-        text = write_persona(dst, text, *self.markers, max_bytes=32_768 if disclosed else None)
-        if not disclosed:
-            if ours:
-                doc[_LIMIT] = self._limit_for(text)
-            managed[_LIMIT] = doc[_LIMIT] if ours else None
+        text = write_persona(dst, text, *self.markers)
+        if ours:
+            doc[_LIMIT] = self._limit_for(text)
+        managed[_LIMIT] = doc[_LIMIT] if ours else None
         self._dump_toml(config_path, doc)
         _atomic_write(self._managed_sidecar(home), json.dumps(managed, indent=2) + "\n")
         _i._cprint(
