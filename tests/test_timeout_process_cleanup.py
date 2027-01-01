@@ -167,6 +167,21 @@ def test_selection_keeps_shared_descendants_and_uses_owned_groups_and_sessions(m
 
 
 @pytest.mark.feature("timed-out-test-ends-owned-processes")
+def test_a_later_shared_fixture_does_not_protect_an_earlier_function_child(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.ci_test_processes import Process, TestProcesses
+
+    monkeypatch.setattr("scripts.ci_test_processes.snapshot", lambda: {})
+    scope = TestProcesses()
+    owned = Process(200, scope.worker, 200, 200, 1)
+    shared = Process(201, scope.worker, 201, 201, 2)
+    monkeypatch.setattr("scripts.ci_test_processes.snapshot", lambda: {200: owned})
+    before = scope.children()
+    monkeypatch.setattr("scripts.ci_test_processes.snapshot", lambda: {200: owned, 201: shared})
+    scope.protect_shared(before)
+    assert scope.targets({200: owned, 201: shared}) == {owned}
+
+
+@pytest.mark.feature("timed-out-test-ends-owned-processes")
 def test_pid_reuse_is_checked_after_opening_the_kernel_handle(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.ci_test_processes import Process, TestProcesses
 
