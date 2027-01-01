@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import copy
+import subprocess
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from scripts.swarm.store import SwarmError
+
+from scripts.ci_lab import lint_landing
+
+pytestmark = pytest.mark.feature("lab-lint-rule-landing")
+
+WORKFLOW = """jobs:
+  lint:
+    steps:
+      - name: Check dead code
+        run: python -m scripts.dead_code --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
+"""
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def write(root: Path, name: str, text: str) -> None:
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def commit(root: Path, message: str) -> str:
+    git(root, "add", ".")
+    git(root, "commit", "-qm", message)
+    return git(root, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def repository(tmp_path: Path) -> tuple[Path, str]:
+    git(tmp_path, "init", "-q", "-b", "dev")
+    git(tmp_path, "config", "user.name", "CI fixture")
+    git(tmp_path, "config", "user.email", "ci@example.invalid")
+    git(tmp_path, "remote", "add", "origin", "https://github.com/example/repo.git")
+    write(tmp_path, ".github/workflows/test.yml", WORKFLOW)
+    write(tmp_path, ".github/input-keys.json", "{}")
+    write(tmp_path, "scripts/__init__.py", "")
+    write(tmp_path, "scripts/dead_code.py", "from scripts import scan\nALLOWLIST = 'tests/DEAD_CODE_ALLOWLIST.json'\n")
+    write(tmp_path, "scripts/scan.py", "def findings() -> int:\n    return 7\n")
+    write(tmp_path, "tests/DEAD_CODE_ALLOWLIST.json", '{"hooks/config.py": 7}')
+    write(tmp_path, "hooks/config.py", "enabled = True\n")
+    base = commit(tmp_path, "Protected scanner")
+    git(tmp_path, "update-ref", "refs/remotes/origin/dev", base)
+    git(tmp_path, "update-ref", "refs/remotes/origin/main", base)
+    return tmp_path, base
+
+
+def grade(head: str, base: str, conclusion: str = "success") -> dict[str, Any]:
+    return {
+        "repo": "github.com/example/repo",
+        "head": head,
+        "base": base,
+        "grader": base,
+        "class": "pull_request",
+        "conclusion": "failure",
+        "checks": {"lint": {"status": "completed", "conclusion": conclusion}},
+    }
+
+
+def test_changed_rule_import_and_allowlist_are_detected_but_source_is_unasked(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    write(root, "hooks/config.py", "enabled = False\n")
+    commit(root, "Ordinary source change")
+    assert lint_landing.changed(root, base) == ()
+    write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
+    write(root, "tests/DEAD_CODE_ALLOWLIST.json", "{}")
+    commit(root, "Changed scanner and record")
+    assert set(lint_landing.changed(root, base)) == {"scripts/scan.py", "tests/DEAD_CODE_ALLOWLIST.json"}
+
+
+def test_unrelated_landing_ignores_a_rule_already_on_dev(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
+    previous = commit(root, "Earlier checker change")
+    git(root, "update-ref", "refs/remotes/origin/dev", previous)
+    write(root, "hooks/config.py", "enabled = False\n")
+    commit(root, "Unrelated landing")
+    with patch("scripts.swarm.publish.lab_grades", side_effect=AssertionError("unrelated landing asked the lab")):
+        lint_landing.check(root, "fixture")
+    assert lint_landing.changed(root, base) == ()
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("repo", "other/repo"),
+        ("head", "other"),
+        ("base", "other"),
+        ("grader", "other"),
+        ("graded_commit", "other"),
+        ("expired", True),
+        ("superseded", True),
+    ],
+)
+def test_only_the_exact_live_protected_lint_verdict_counts(field: str, value: str | bool) -> None:
+    good = grade("head", "base")
+    stale = {**copy.deepcopy(good), field: value}
+    assert lint_landing.verdict([stale], "github.com/example/repo", "head", "base") == "pending"
+    assert lint_landing.verdict([stale, good], "github.com/example/repo", "head", "base") == "success"
+
+
+@pytest.mark.parametrize("conclusion", ["skipped", "neutral", None])
+def test_missing_or_unproven_lint_never_counts_as_green(conclusion: str | None) -> None:
+    row = grade("head", "base")
+    row["checks"]["lint"]["conclusion"] = conclusion
+    assert lint_landing.verdict([row], "github.com/example/repo", "head", "base") == "pending"
+    assert lint_landing.verdict([{**row, "checks": {}}], "github.com/example/repo", "head", "base") == "pending"
+
+
+def test_only_lint_holds_the_landing_and_conflicting_red_evidence_wins() -> None:
+    good, bad = grade("head", "base"), grade("head", "base", "failure")
+    assert lint_landing.verdict([good], "github.com/example/repo", "head", "base") == "success"
+    assert lint_landing.verdict([good, bad], "github.com/example/repo", "head", "base") == "failure"
+
+
+def test_incompatible_rule_and_record_are_refused_with_the_split_recovery(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
+    write(root, "tests/DEAD_CODE_ALLOWLIST.json", "{}")
+    head = commit(root, "Scanner changes meaning with its record")
+    with (
+        patch("scripts.ci_lab.lint_landing.promoted", return_value=base),
+        patch.dict("os.environ", {"CI_LAB_URL": "http://lab:8800"}),
+        patch("scripts.swarm.publish.lab_grades", return_value=[grade(head, base, "failure")]),
+        pytest.raises(SwarmError, match="land the rule.*release.*data"),
+    ):
+        lint_landing.check(root, "fixture")
+
+
+def test_a_rebased_head_cannot_reuse_the_previous_heads_green(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
+    first = commit(root, "Rule change")
+    write(root, "hooks/config.py", "enabled = False\n")
+    second = commit(root, "Rebased source")
+    assert lint_landing.verdict([grade(first, base)], "github.com/example/repo", second, base) == "pending"
+
+
+def test_rule_configuration_and_workflow_changes_are_detected(repository: tuple[Path, str]) -> None:
+    root, base = repository
+    write(root, "pyproject.toml", "[tool.ruff]\nline-length = 100\n")
+    write(root, ".github/workflows/test.yml", WORKFLOW.replace("scripts.dead_code", "scripts.new_rule"))
+    commit(root, "New checker and configuration")
+    assert {"pyproject.toml", ".github/workflows/test.yml"} <= set(lint_landing.changed(root, base))
