@@ -1,5 +1,7 @@
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 
 from hooks import config
 from hooks.doctrine.schema import DoctrineError, KernelEntry
@@ -69,6 +71,12 @@ def passage(text: str, heading: str = "") -> str:
     return "".join(kept).strip()
 
 
+def whole_paths(entries: Iterable[KernelEntry]) -> set[Path]:
+    return {
+        entry.path.resolve() for entry in entries if entry.path is not None and not entry.heading and not entry.text
+    }
+
+
 def kernel_text(entry: KernelEntry) -> str:
     """What a kernel entry puts into the start text: its own words, else the part of its file it names."""
     if entry.text or entry.path is None:
@@ -76,6 +84,7 @@ def kernel_text(entry: KernelEntry) -> str:
     if entry.path.parent.name == "manifestos":
         raise DoctrineError(f"kernel entry {entry.id} names the manifesto {entry.path.name}, which stays on demand")
     try:
-        return passage(entry.path.read_text(), entry.heading)
+        text = entry.path.read_text()
+        return text if entry.path.name == "CLAUDE.md" and not entry.heading else passage(text, entry.heading)
     except KeyError as exc:
         raise DoctrineError(f"kernel entry {entry.id} names no heading of {entry.path.name}: {entry.heading}") from exc

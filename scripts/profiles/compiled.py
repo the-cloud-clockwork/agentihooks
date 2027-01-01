@@ -106,7 +106,7 @@ def rows(found: Sequence[Origin]) -> list[sources.Named]:
     return list(named.values())
 
 
-def _roles(dirs: Dirs) -> list[tuple[str, str]]:
+def _roles(dirs: Dirs, kernel_files: Collection[Path] = ()) -> list[tuple[str, str]]:
     """The chain's own texts in order. An inherited parent goes under the role's name: it is no layer of its own."""
     parents = profile_chain.inherited(list(dirs))
     linked = {name.strip().casefold() for name in linked_profile_names()}
@@ -115,7 +115,7 @@ def _roles(dirs: Dirs) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     for name, path in dirs:
         file = path / "CLAUDE.md"
-        text = file.read_text().strip() if file.is_file() else ""
+        text = file.read_text().strip() if file.is_file() and file.resolve() not in kernel_files else ""
         if text or name == role:
             marked = f"<!-- profile: {name} -->\n{text}" if text else ""
             found.append(((role if name in parents else name).removeprefix("package:"), marked))
@@ -123,7 +123,10 @@ def _roles(dirs: Dirs) -> list[tuple[str, str]]:
 
 
 def build(found: Sequence[Origin], dirs: Dirs) -> Compiled:
-    return compile([origin.doctrine for origin in found], _roles(dirs), "claude")
+    layers = [origin.doctrine for origin in found]
+    entries = {key: entry for layer in layers for key, entry in layer.kernel.items()}
+    whole = slicer.whole_paths(entries.values())
+    return compile(layers, _roles(dirs, whole), "claude")
 
 
 def start_text(compiled: Compiled, markers: tuple[str, str]) -> str:

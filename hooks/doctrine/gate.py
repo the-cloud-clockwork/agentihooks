@@ -258,8 +258,14 @@ def _duplicates(doctrine: Doctrine, compiled: Compiled) -> Iterator[Finding]:
     for name, text in outputs.items():
         for start in range(0, len(text) - BLOCK + 1, BLOCK):
             index.setdefault(text[start : start + BLOCK], []).append((name, start))
+    whole = slicer.whole_paths(doctrine.kernel.values())
+    entries = _entries(doctrine)
     for key, request in compiled.requests.items():
+        section = entries.get(key)
+        owned = bool(section and not section.text and section.path is not None and section.path.resolve() in whole)
         for name, run in _longest(_plain(request), index, outputs).items():
+            if owned and name == "kernel":
+                continue
             message = f"the {name} output and {key} share {len(run)} characters: {run[:60].strip()}"
             yield Finding("duplicate", key, message, soft=key.startswith("skill/"))
 

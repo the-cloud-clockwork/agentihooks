@@ -10,17 +10,14 @@ from nats.errors import TimeoutError as BusTimeout
 from hooks import common
 from scripts.inbox import records
 from scripts.inbox.records import Record
-from tests.inbox.test_records_wait import NEWEST, Clock, Connection, read
+from tests.inbox.test_records_wait import NEWEST, Clock, Connection, frozen, read
 
 pytestmark = pytest.mark.feature("record-listing-command-silence")
 
 
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
-    found = Clock()
-    monkeypatch.setattr(records, "time", found)
-    monkeypatch.setattr(asyncio, "sleep", found.sleep)
-    return found
+    return frozen(monkeypatch)
 
 
 @pytest.fixture
@@ -29,6 +26,12 @@ def hook_log(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(common, "LOG_ENABLED", True)
     monkeypatch.setattr(common, "LOG_FILE", str(path))
     return path
+
+
+@pytest.mark.feature("record-listing-command-silence")
+def test_a_pause_of_other_code_in_the_process_leaves_the_clock_of_a_read(clock: Clock) -> None:
+    asyncio.run(asyncio.sleep(0.001))
+    assert (clock.now, clock.pauses) == (0.0, [])
 
 
 @pytest.mark.feature("record-listing-command-silence")

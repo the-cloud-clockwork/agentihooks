@@ -10,7 +10,9 @@ import ast
 import base64
 import contextlib
 import io
+import itertools
 import json
+import math
 import re
 import sys
 import tarfile
@@ -25,6 +27,7 @@ from urllib.parse import quote
 
 import yaml
 
+from scripts.ci_lab import expressions
 from scripts.swarm import done_gate, merge_queue, store
 from scripts.tick.deadline import Deadline
 
@@ -66,7 +69,13 @@ RUNS_ALWAYS = ("", "always()", "!cancelled()")
 UNSTARTED = "no workflow step starts it"
 UNSHOWN = "no run on dev can show it"
 NAMED = "it is also named in {by}"
-JUDGE = sha256(Path(__file__).read_bytes() + sys.version.encode()).hexdigest()
+EVENTS = ("push", "workflow_dispatch", "schedule")
+RESULTS = ("success", "failure", "cancelled", "skipped")
+STATUS = re.compile(r"\b(always|cancelled|failure|success)\(\)")
+CASES = 4096
+JUDGE = sha256(
+    b"".join(Path(source).read_bytes() for source in (__file__, expressions.__file__)) + sys.version.encode()
+).hexdigest()
 KEPT_S = 30 * 24 * 60 * 60
 
 
@@ -125,6 +134,50 @@ def is_workflow(path: str) -> bool:
 
 def is_action(path: str) -> bool:
     return path.startswith(CI) and path.endswith(ACTIONS)
+
+
+def _starts_on(event: str, key: str, jobs: Mapping[str, Any], known: dict[str, bool]) -> bool:
+    """Whether a run of an event may start a job, by its condition and those of the jobs it needs. A condition that
+    cannot be read, or has more than CASES cases, may be met."""
+    if key in known:
+        return known[key]
+    known[key] = True
+    job: Any = jobs.get(key)
+    if not isinstance(job, dict):
+        return True
+    body = cast(dict[str, Any], job)
+    needs: Any = body.get("needs") or []
+    needed: list[str] = [needs] if isinstance(needs, str) else needs
+    idle = {need for need in needed if not _starts_on(event, need, jobs, known)}
+    known[key] = _may_hold(body.get("if"), event, needed, idle)
+    return known[key]
+
+
+def _may_hold(condition: Any, event: str, needed: list[str], idle: set[str]) -> bool:
+    """Whether any outcome of the needed jobs meets a job's condition; the idle ones among them are always skipped."""
+    written = "" if condition is None else str(condition).lower() if isinstance(condition, bool) else str(condition)
+    wrapped = expressions.WRAPPED.fullmatch(written)
+    asked = (wrapped[1] if wrapped else written).strip() or "true"
+    if not STATUS.search(asked):
+        asked = f"success() && ({asked})"
+    asked = STATUS.sub(lambda found: found[0] if found[1] == "always" else f"status.{found[1]}", asked)
+    values: dict[str, tuple[str, ...]] = {
+        "github.event_name": (event,),
+        "status.success": ("",) if idle else ("true", ""),
+        "status.failure": ("true", ""),
+        "status.cancelled": ("", "true"),
+        **{f"needs.{need}.result": ("skipped",) if need in idle else RESULTS for need in needed},
+    }
+    names = sorted(expressions.reads(asked, ()))
+    if not values.keys() >= set(names) or math.prod(len(values[name]) for name in names) > CASES:
+        return True
+    try:
+        return any(
+            expressions.evaluate(asked, dict(zip(names, case, strict=True)))
+            for case in itertools.product(*(values[name] for name in names))
+        )
+    except ValueError:
+        return True
 
 
 def _landed(job: dict[str, Any], step: dict[str, Any]) -> bool:
@@ -361,21 +414,25 @@ class Tree:
         )
 
     def changed(self, path: str, old: dict[Any, Any], new: dict[Any, Any]) -> Placed | Held:
-        """What shows each job a commit changed in a workflow, and the workflow itself when more than jobs changed."""
+        """What shows each job a commit changed in a workflow, and the workflow itself when more than jobs changed. A
+        job no dev run can start is left out: it has no step."""
         jobs: dict[str, Any] = self._workflows[path].get("jobs") or {}
         was: dict[str, Any] = old.get("jobs") or {}
         now: dict[str, Any] = new.get("jobs") or {}
         if not now:
             return Held(path, UNSHOWN)
         keys = [key for key, job in now.items() if was.get(key) != job and key in jobs]
-        placed: Placed = {f"job {key} of {path}": self._job(path, key) for key in keys}
+        idle = {key for key in keys if not any(_starts_on(event, key, jobs, {}) for event in EVENTS)}
+        placed: Placed = {f"job {key} of {path}": self._job(path, key) for key in keys if key not in idle}
         if not keys or {**old, "jobs": 0} != {**new, "jobs": 0}:
             placed[path] = frozenset(
                 Step(top, shown, "", f"{before}{ANY}")
                 for top, before in self._jobs(path)
                 for shown in self._ends(path, before)
             )
-        return placed if all(placed.values()) else Held(path, UNSHOWN)
+        if not all(placed.values()):
+            return Held(path, UNSHOWN)
+        return placed | {f"job {key} of {path}": frozenset[Step]() for key in idle}
 
     def _always_used(self, action: str) -> set[str]:
         """The action and every action whose steps use it, straight or through one another, under no condition."""

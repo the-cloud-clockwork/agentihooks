@@ -5,6 +5,7 @@
   "behaviour": "An empty record listing response is silent even when slow. Slow or failed listings preserve every diagnostic field in configured service logging, or in the hook log when no handler is configured, without writing command output. Read results, failures, cleanup and existing wait bounds remain intact.",
   "seam": "Records.at_once with controlled replies and clock, configured service logging or handlerless command logging, captured command output and a temporary hook log",
   "tests": [
+    "tests/inbox/test_listing_diagnostic_routing.py::test_a_pause_of_other_code_in_the_process_leaves_the_clock_of_a_read",
     "tests/inbox/test_listing_diagnostic_routing.py::test_empty_group_emits_no_diagnostic_even_when_slow",
     "tests/inbox/test_listing_diagnostic_routing.py::test_listing_diagnostics_use_service_or_hook_log_without_command_output"
   ]
