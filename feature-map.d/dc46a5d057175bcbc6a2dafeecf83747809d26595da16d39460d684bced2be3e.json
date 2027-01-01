@@ -11,6 +11,20 @@
     "tests/swarm/test_progress_email.py::test_a_legacy_review_is_refused_without_a_key_error",
     "tests/swarm/test_progress_email.py::test_an_inflight_mail_cannot_be_taken_over_or_sent_again",
     "tests/swarm/test_progress_email.py::test_send_reads_reviewed_files_and_records_a_slow_provider_once",
-    "tests/swarm/test_progress_email.py::test_review_time_comes_from_the_store_clock"
+    "tests/swarm/test_progress_email.py::test_review_time_comes_from_the_store_clock",
+    "tests/swarm/test_progress_email_reading_session.py::test_helper_review_uses_the_harness_reading_session",
+    "tests/swarm/test_progress_email_reading_session.py::test_rendering_session_cannot_review_its_own_mail",
+    "tests/swarm/test_progress_email_reading_session.py::test_typed_reviewer_and_proof_fields_do_not_make_a_helper",
+    "tests/swarm/test_progress_email_reading_session.py::test_a_changed_command_name_does_not_change_the_hook_identity",
+    "tests/swarm/test_progress_email_reading_session.py::test_helper_receipt_expires_on_the_store_clock",
+    "tests/swarm/test_progress_email_reading_session.py::test_helper_receipt_is_consumed_once",
+    "tests/swarm/test_progress_email_reading_session.py::test_another_thread_cannot_use_the_helper_receipt",
+    "tests/swarm/test_progress_email_reading_session.py::test_changed_mail_cannot_use_the_helper_receipt",
+    "tests/swarm/test_progress_email_reading_session.py::test_missing_helper_identity_retains_the_seat_rule",
+    "tests/swarm/test_progress_email_reading_session.py::test_another_seats_helper_can_save_its_review",
+    "tests/swarm/test_progress_email_reading_session.py::test_claude_helper_consumes_only_the_hook_issued_reference",
+    "tests/swarm/test_progress_email_reading_session.py::test_forged_receipt_reference_does_not_make_a_helper",
+    "tests/hooks/test_progress_email_review.py::test_only_an_actual_unambiguous_review_command_can_issue_proof",
+    "tests/hooks/test_progress_email_review.py::test_other_tools_do_not_issue_proof"
   ]
 }
