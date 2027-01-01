@@ -4,20 +4,23 @@ import logging
 import sqlite3
 import threading
 import urllib.error
+from collections.abc import Iterator
 from email.message import Message
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from scripts.swarm_ledger import request_metrics, write_parts
+from scripts.swarm_ledger import lock_timing, request_metrics, write_parts
 from scripts.swarm_ledger.api import client
+from scripts.swarm_ledger.repository import postgres
 from tests.swarm_ledger.narrow_write_cases import claim_op
 from tests.swarm_ledger.test_ledger_lock_timing import Clock, Raw, connection
 from tests.swarm_ledger.test_ledger_lock_timing import measured as measured
 from tests.swarm_ledger.test_task_update_narrow_write import LARGE, large
 
 OPERATIONS = "/api/v1/ledgers/swarm-one/operations"
+Held = tuple[lock_timing.Hold, list[dict[str, Any]]]
 Measured = tuple[Clock, list[dict[str, Any]]]
 
 
@@ -123,6 +126,169 @@ def test_parts_reach_only_the_caller_that_collects_them() -> None:
             write_parts.add({"retry": "inner"})
     write_parts.add({"retry": "nobody"})
     assert (outer, inner) == ([{"retry": "outer"}], [{"retry": "inner"}])
+
+
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_a_slow_hold_counts_its_database_statements_by_phase(measured: Measured) -> None:
+    clock, records = measured
+    found = connection(Raw(clock))
+    found.lock_ledger("test-ledger")
+    with request_metrics.step("apply_locked"):
+        found.execute("SELECT 1")
+        with request_metrics.step("row_reads"):
+            found.execute("SELECT 2")
+            found.execute("SELECT 3")
+        found.execute("SELECT 4")
+    found.commit()
+    twice = {"count": 2, "wall_ms": pytest.approx(6000), "longest_ms": pytest.approx(3000)}
+    assert records[0]["statements"] == {"apply_locked": twice, "row_reads": twice}
+
+
+@pytest.fixture
+def held(monkeypatch: pytest.MonkeyPatch) -> Iterator[Held]:
+    records: list[dict[str, Any]] = []
+    monkeypatch.setattr(lock_timing, "emit", records.append)
+    hold = lock_timing.begin(Raw(Clock()), "controller@test-host", "ledger", "test-ledger")
+    assert hold is not None
+    hold.started = lock_timing.Stamp(hold.started.wall - 5, 0, None, hold.started.at)
+    yield hold, records
+    lock_timing.finish(hold, "commit")
+
+
+def joined(hold: lock_timing.Hold) -> None:
+    watcher = hold.watcher
+    assert watcher is not None
+    watcher.join(10)
+    assert not watcher.is_alive()
+
+
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_a_hold_past_its_limit_looks_once_at_its_own_backend_and_keeps_what_it_waited_on(
+    held: Held, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hold, records = held
+    asked: list[int] = []
+    monkeypatch.setattr(lock_timing, "LOOK_AFTER_S", 0)
+
+    def look(backend: int) -> dict[str, Any]:
+        asked.append(backend)
+        return {"wait_type": "IO", "wait_event": "DataFileRead"}
+
+    with request_metrics.step("row_writes"):
+        lock_timing.watch(hold, look)
+        joined(hold)
+    lock_timing.finish(hold, "commit")
+    assert asked == [42]
+    [record] = records
+    seen = record["backend"]
+    assert (seen["phase"], seen["wait_type"], seen["wait_event"]) == ("row_writes", "IO", "DataFileRead")
+    assert seen["held_ms"] >= 5000
+
+
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_a_look_that_fails_names_its_error_kind_and_lets_the_next_one_in(
+    held: Held, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hold, records = held
+    monkeypatch.setattr(lock_timing, "LOOK_AFTER_S", 0)
+
+    def look(backend: int) -> dict[str, Any]:
+        raise OSError("PRIVATE CONNECTION ADDRESS")
+
+    lock_timing.watch(hold, look)
+    joined(hold)
+    lock_timing.finish(hold, "commit")
+    assert records[0]["backend"]["failed"] == "OSError"
+    assert "PRIVATE" not in json.dumps(records)
+    assert not lock_timing.LOOKING.locked()
+
+
+@pytest.mark.parametrize("busy", [False, True])
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_a_hold_that_ends_in_time_or_beside_another_look_is_never_looked_at(
+    held: Held, monkeypatch: pytest.MonkeyPatch, busy: bool
+) -> None:
+    hold, records = held
+    monkeypatch.setattr(lock_timing, "LOOK_AFTER_S", 0 if busy else 30)
+    monkeypatch.setattr(lock_timing, "LOOKING", threading.Lock())
+    asked: list[int] = []
+
+    def look(backend: int) -> dict[str, Any]:
+        asked.append(backend)
+        return {}
+
+    if busy:
+        lock_timing.LOOKING.acquire()
+    lock_timing.watch(hold, look)
+    if not busy:
+        lock_timing.finish(hold, "commit")
+    joined(hold)
+    lock_timing.finish(hold, "commit")
+    assert asked == []
+    assert records[0]["backend"] is None
+
+
+class Backend:
+    def __init__(self) -> None:
+        self.autocommit = self.closed = False
+        self.asked: list[tuple[str, tuple[Any, ...]]] = []
+
+    def cursor(self) -> "Backend":
+        return self
+
+    def __enter__(self) -> "Backend":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        pass
+
+    def execute(self, sql: str, parameters: tuple[Any, ...]) -> None:
+        self.asked.append((sql, parameters))
+
+    def fetchone(self) -> tuple[Any, ...]:
+        return "active", "Lock", "transactionid", 1900, "records@host", 7
+
+    def close(self) -> None:
+        self.closed = True
+
+
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_a_backend_look_is_one_query_on_a_short_connection_of_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = Backend()
+    given: list[tuple[str, int]] = []
+
+    def connect(address: str, **options: Any) -> Backend:
+        given.append((address, options["connect_timeout"]))
+        return raw
+
+    monkeypatch.setattr(postgres.errors(), "connect", connect)
+    look = postgres.backend_look("address", 42)
+    assert given == [("address", 2)]
+    assert raw.closed and raw.autocommit
+    assert raw.asked == [(postgres.BACKEND_LOOK, (42,))]
+    assert {name: look[name] for name in postgres.LOOKED} == {
+        "state": "active",
+        "wait_type": "Lock",
+        "wait_event": "transactionid",
+        "state_ms": 1900,
+        "blockers": "records@host",
+        "active": 7,
+    }
+
+
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_a_lock_on_a_pooled_connection_is_watched_at_its_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    watched: list[Any] = []
+
+    def watch(hold: lock_timing.Hold, look: Any) -> None:
+        watched.append((hold.backend_pid, look.func, look.args))
+
+    monkeypatch.setattr(lock_timing, "watch", watch)
+    found = connection(Raw(Clock()))
+    found.pool = postgres.Pool("address")
+    found.lock_ledger("test-ledger")
+    found.commit()
+    assert watched == [(42, postgres.backend_look, ("address",))]
 
 
 @pytest.mark.feature("claim-write-phase-timing")

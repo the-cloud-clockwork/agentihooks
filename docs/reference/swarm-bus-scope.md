@@ -494,7 +494,8 @@ pool, not at a slow admission step. `cpu` and `runqueue` are no steps: they spli
 thread did. `row`, `rows` and `parts` time the admission's narrow ledger reads, which replaced
 the single `snapshot` mark of releases before pull request
 [#13245](https://github.com/the-cloud-clockwork/agentihooks/pull/13245), and `heads` to `transfer`
-time the work after the ledger write. The hives pillar lists every mark under
+time the work after the ledger write. `ledger_write` splits that write by its requests, steps and retries. The hives
+pillar lists every mark under
 [Admission timing marks](../pillars/hives.md#admission-timing-marks).
 
 `NatsBus.close` returns without waiting for the handlers still running and cancels every queued request: those never

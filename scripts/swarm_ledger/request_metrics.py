@@ -1,5 +1,6 @@
 import argparse
 import json
+import logging
 import math
 import os
 import sqlite3
@@ -15,11 +16,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request
 
-from . import lock_timing
+from . import lock_timing, write_parts
 
+SLOW_WRITE_S = 1.0
 MAX_SAMPLES = 50000
 RETENTION_SECONDS = 7 * 86400
 SLOW_SECONDS = 5.0
@@ -416,10 +419,12 @@ def step(name: str) -> Iterator[None]:
     """Add the wall and thread CPU time of one ledger write substep to the current request's timing."""
     timing, hold = CURRENT.get(), lock_timing.CURRENT.get()
     wall, cpu = time.perf_counter(), time.thread_time()
+    outer = lock_timing.entered(hold, name)
     try:
         yield
     finally:
         wall, cpu = time.perf_counter() - wall, time.thread_time() - cpu
+        lock_timing.entered(hold, outer)
         if timing is not None:
             timing.steps[name] = timing.steps.get(name, 0.0) + wall
             timing.step_cpu[name] = timing.step_cpu.get(name, 0.0) + cpu
@@ -436,14 +441,46 @@ def command(method: str, path: str) -> Generator[None]:
     wall, cpu = time.perf_counter(), time.thread_time()
     timing = Timing(started=wall)
     token = CURRENT.set(timing)
+    outcome = "ok"
     try:
         yield
+    except BaseException as error:
+        outcome = str(getattr(error, "code", None) or type(error).__name__)
+        raise
     finally:
         elapsed, used = time.perf_counter() - wall, time.thread_time() - cpu
         CURRENT.reset(token)
+        told(method, path, outcome, elapsed, timing)
         target = os.environ.get(TIMING_FILE)
         if target:
             append_lines(Path(target), [timed(method, path, elapsed, used, timing)])
+
+
+def told(method: str, path: str, outcome: str, wall: float, timing: Timing) -> None:
+    """Hand one request's parts to the caller that collects them, and log a write over one second in one line: what it
+    waited for the ledger lock and a connection, and what it worked."""
+    route = route_name(path)
+    waited = timing.lock_wait + timing.steps.get("connect", 0.0)
+    part: dict[str, Any] = {
+        "request": f"{method} {route.removeprefix('/api/v1/ledgers/:slug/')}",
+        "outcome": outcome,
+        "wall_ms": round(wall * 1000),
+        "waited_ms": round(waited * 1000),
+        "worked_ms": round((wall - waited) * 1000),
+        "lock_ms": round(timing.lock_wait * 1000),
+        "database_ms": round(timing.postgres_wait * 1000),
+        "steps": {name: ms for name, seconds in timing.steps.items() if (ms := round(seconds * 1000))},
+    }
+    write_parts.add(part)
+    if method == "POST" and route.endswith("/operations") and wall > SLOW_WRITE_S:
+        line = {
+            "ledger": path.split("/")[4],
+            "ended_at": datetime.now(UTC).isoformat(),
+            "process_id": os.getpid(),
+            "native_thread_id": threading.get_native_id(),
+            **part,
+        }
+        logging.getLogger(__name__).warning("ledger-write %s", json.dumps(line, separators=(",", ":")))
 
 
 def timed(method: str, path: str, wall: float, cpu: float, timing: Timing) -> dict[str, object]:

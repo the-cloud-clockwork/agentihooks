@@ -23,12 +23,12 @@ from .rows import (
 )
 from .sqlite import (
     CHANGES_KEPT,
-    GENERATION,
     ROOT,
     UPDATE,
     Missing,
     partial_rows,  # pyright: ignore[reportUnknownVariableType]
     scope,  # pyright: ignore[reportUnknownVariableType]
+    stored_generation,
     without_events,  # pyright: ignore[reportUnknownVariableType]
 )
 
@@ -237,11 +237,16 @@ def persist(
     meta["task_revision"] = (
         meta["rev"] if state.get("tasks") != before.get("tasks") else previous.get("task_revision", previous["rev"])
     )
-    repository.admit(connection, state)
-    unlogged: tuple[Doc, Doc] = (without_events(before), without_events(state))  # pyright: ignore[reportUnknownVariableType]
-    old, new = diff(*unlogged)  # pyright: ignore[reportUnknownVariableType]
-    after = placed(connection, slug, rows, new, partial)  # pyright: ignore[reportUnknownArgumentType]
-    paths: list[str] = write_rows(connection, slug, {path: rows[path] for path in old if path in rows}, after)  # pyright: ignore[reportUnknownVariableType]
+    with request_metrics.step("writer_check"):
+        repository.admit(connection, state)
+    with request_metrics.step("diff"):
+        unlogged: tuple[Doc, Doc] = (without_events(before), without_events(state))  # pyright: ignore[reportUnknownVariableType]
+        old, new = diff(*unlogged)  # pyright: ignore[reportUnknownVariableType]
+    with request_metrics.step("placing"):
+        after = placed(connection, slug, rows, new, partial)  # pyright: ignore[reportUnknownArgumentType]
+    with request_metrics.step("row_writes"):
+        replaced = {path: rows[path] for path in old if path in rows}  # pyright: ignore[reportUnknownVariableType]
+        paths: list[str] = write_rows(connection, slug, replaced, after)  # pyright: ignore[reportUnknownVariableType]
     events: list[Doc] = ctx.events if ctx.changed else []
     kept = len(meta["events"])
     with request_metrics.step("event_append"):
@@ -250,11 +255,12 @@ def persist(
             trim_events(connection, slug, kept)
     with request_metrics.step("outbox_write"):
         outbox.write(connection, slug, meta["rev"], before, state)  # pyright: ignore[reportUnknownMemberType]
-    generation: int = connection.execute(GENERATION, (slug,)).fetchone()[0] + 1
+    with request_metrics.step("generation_read"):
+        generation = stored_generation(connection, slug) + 1
     with request_metrics.step("refresh_record"):
         refresh.record(connection, slug, generation, paths, CHANGES_KEPT)  # pyright: ignore[reportUnknownMemberType]
-    summary: Doc = {
-        **json.loads(connection.execute(SUMMARY, (slug,)).fetchone()[0]),
-        "updated_at": meta.get("updated_at"),
-    }
-    connection.execute(UPDATE, (meta["rev"], generation, encode(summary), repository.domain.now_ms(), slug))
+    with request_metrics.step("summary_read"):
+        stored: Doc = json.loads(connection.execute(SUMMARY, (slug,)).fetchone()[0])
+    summary: Doc = {**stored, "updated_at": meta.get("updated_at")}
+    with request_metrics.step("ledger_update"):
+        connection.execute(UPDATE, (meta["rev"], generation, encode(summary), repository.domain.now_ms(), slug))

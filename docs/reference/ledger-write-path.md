@@ -153,6 +153,31 @@ for 22.8 s on 27 December and one agent start for 11.4 s
 `agentihooks ledger time-writes` reports the whole process time of such a write. It cannot split it, because a request
 the writer answers records no substep; the probe scripts on the issue do.
 
+### Slow writes
+
+Two log lines name where a slow write spent its time. Neither holds a payload, a statement or an address.
+
+| Line | Printed for | Holds |
+|---|---|---|
+| `ledger-write` | A write over one second that a process answers itself, such as every claim of the hub | The ledger, `outcome`, `wall_ms`, `waited_ms` for the ledger lock and a connection, `worked_ms` for the rest, and each step |
+| `ledger-lock` | A hold of the ledger lock over one second, the warm writer's included | The writer's identity, `phases` with the time of each step, `statements` with the count, time and longest statement of each phase, and `backend` |
+
+`backend` is filled once a hold is two seconds old. A thread beside the write opens one short connection of its own, asks
+once what the write's database backend waits on, and closes it. One process makes one look at a time.
+
+| Field of `backend` | Meaning |
+|---|---|
+| `phase`, `held_ms` | The step the write was in and the age of the hold at the look |
+| `state`, `state_ms` | What the backend did and for how long. `idle in transaction` means the database waited for the writer |
+| `wait_type`, `wait_event` | What an `active` backend waited on, such as `Lock` or `IO`; both empty while it computed |
+| `blockers` | The programs that held a lock it waited for |
+| `active` | How many backends of the database server were active |
+| `opened_ms`, `asked_ms` | How long the look's own connection and its query took |
+| `failed` | The kind of the error when the look got no answer |
+
+The start line of an agent carries the same parts for its claim, see
+[Admission timing marks](../pillars/hives.md#admission-timing-marks).
+
 ### Parity with the in-process call
 
 `tests/swarm_ledger/test_warm_writer_parity.py` holds the warm writer to the in-process answer for each refusal and

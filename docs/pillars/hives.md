@@ -2498,6 +2498,19 @@ for a processor, both from the start of the handler and without the reads it han
 points at a busy machine; long marks with both short point at waiting for the store, the ledger or another thread of the
 hub. A system that does not count the wait prints `cpu` alone.
 
+`ledger_write` names the parts of the claim write, which the hub runs in its own process over the shared database. It
+is a JSON list in the order the parts ended:
+
+| Part | Fields |
+|---|---|
+| A request | `request` with its method and route, `outcome` with `ok`, a status or an error kind, `wall_ms`, `waited_ms` for the ledger lock and a connection, `worked_ms` for the rest, `lock_ms`, `database_ms` for the statements outside a lock wait, and `steps` with each step over half a millisecond |
+| A retry | `retry` with its cause, such as `revision_conflict`, and `pause_ms`, the sleep before the next try |
+
+`apply_locked` holds the steps of the write itself: `row_reads`, `event_load`, `mutation_apply`, `writer_check`, `diff`,
+`placing`, `row_writes`, `event_append`, `outbox_write`, `generation_read`, `refresh_record`, `summary_read` and
+`ledger_update`. A line without `ledger_write` comes from a claim that sent no request from the hub's own process. The
+lines of a slow write are under [Slow writes](../reference/ledger-write-path.md#slow-writes).
+
 `row`, `rows` and `parts` replaced the single `snapshot` mark of releases before #13245, so a slow read now names
 itself. `heads` to `transfer` time the work after the ledger write, which the older line
 left untimed. A line whose marks sum to far less than `finished after` waited in the hub's serve queue; see
