@@ -6,7 +6,6 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import Mock, patch
 
-from scripts.ci_lab import lint_landing
 from scripts.swarm import landing, stack
 from scripts.swarm.store import SwarmError
 
@@ -24,6 +23,7 @@ def _write(root: Path, name: str, text: str) -> None:
 
 
 def _probe(folder: Path) -> bool:
+    lint_landing = landing.lint_landing
     root, remote = folder / "work", folder / "remote.git"
     root.mkdir()
     _git(folder, "init", "-q", "--bare", "-b", "dev", str(remote))

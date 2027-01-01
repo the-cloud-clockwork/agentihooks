@@ -385,3 +385,18 @@ def test_historical_pair_refuses_and_the_released_split_lands_with_real_checker_
         with pytest.raises(SwarmError, match="land the rule.*release.*data"):
             landing.onto_dev(root, sys.executable, "fixture", guard=lambda root, slug: None)
         assert git(remote, "rev-parse", "dev") == reduced
+
+
+@pytest.mark.feature("lab-lint-rule-landing")
+def test_fresh_check_patches_the_grader_the_landing_actually_calls() -> None:
+    import importlib.util
+
+    from scripts.feature_checks import lint_rule_landing as probe
+    from scripts.swarm import landing
+
+    spec = importlib.util.spec_from_file_location("scripts.ci_lab.lint_landing", lint_landing.__file__)
+    assert spec is not None and spec.loader is not None
+    separate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(separate)
+    with patch.object(landing, "lint_landing", separate):
+        assert probe.refuses()
