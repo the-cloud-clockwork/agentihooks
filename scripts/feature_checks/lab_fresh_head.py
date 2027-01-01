@@ -3,6 +3,7 @@ as unserved, asked of the pod's trees over a mirror that gets the head with a gi
 test packages the executors load, since a session's machine may lack them."""
 
 import importlib
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -44,8 +45,11 @@ def _asked(arrives: int, fresh: bool) -> tuple[bool, int, int]:
             found.refreshes += int(node == NODE)
             return fresh
 
+        def watch(node: Path) -> Callable[[], bool]:
+            return partial(refreshed, node)
+
         try:
-            with executors.Trees(found, watch=lambda node: partial(refreshed, node)).shared(HEAD) as ((tree,), _):
+            with executors.Trees(found, watch=watch).shared(HEAD) as ((tree,), _):
                 cut = tree == NODE / HEAD
         except unserved:
             cut = False
