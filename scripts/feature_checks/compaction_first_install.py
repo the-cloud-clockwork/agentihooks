@@ -23,8 +23,13 @@ PROBE = (
 
 
 def _commands(hooks: Any, event: str) -> list[str]:
-    groups: list[Any] = (hooks or {}).get(event) or []
-    return [str(hook.get("command") or "") for group in groups for hook in group.get("hooks") or []]
+    none: list[Any] = []
+    groups: list[Any] = (hooks.get(event) if hooks else None) or none
+    found: list[str] = []
+    for group in groups:
+        listed: list[Any] = group.get("hooks") or none
+        found += [str(hook.get("command") or "") for hook in listed]
+    return found
 
 
 def _read(read: dict[str, tuple[object, object]], hooks: Any, runs: Callable[[str], bool]) -> list[str]:
