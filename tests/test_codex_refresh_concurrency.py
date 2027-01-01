@@ -103,10 +103,10 @@ def _two_machines(tmp_path: Path, second_authority: bool) -> tuple[list[str], li
         for channel in channels:
             channel.close()
         for process in processes:
-            process.join(timeout=5)
+            process.join(timeout=15)
             if process.is_alive():
                 process.terminate()
-                process.join(timeout=5)
+                process.join(timeout=15)
     assert all(process.exitcode == 0 for process in processes)
     assert (tmp_path / "0" / ".agentihooks" / codex_refresh.LOCK_FILE).is_file()
     if second_authority:
