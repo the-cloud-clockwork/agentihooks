@@ -158,6 +158,15 @@ def test_a_home_nothing_was_installed_into_is_one_fault_not_a_crash(tmp_path: Pa
     assert len(first_install.faults(tmp_path, "claude", 600)) == 1
 
 
+@pytest.mark.feature("compaction-first-install")
+@pytest.mark.parametrize("text", ["[]", "null", '{"env": "x"}', '{"env": 1}'])
+def test_a_settings_file_of_another_shape_is_one_fault_not_a_crash(tmp_path: Path, text: str) -> None:
+    claude(tmp_path)
+    (tmp_path / ".claude/settings.json").write_text(text)
+    found = first_install.faults(tmp_path, "claude", 600)
+    assert len(found) == 1 and "cannot be read" in found[0]
+
+
 def gate(root: Path, opens: str, refuses: str) -> Path:
     script = root / "hook.sh"
     script.write_text(GATE.replace("OPENS", opens).replace("REFUSES", refuses))

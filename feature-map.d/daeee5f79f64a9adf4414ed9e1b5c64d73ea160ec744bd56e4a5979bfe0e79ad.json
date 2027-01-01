@@ -26,6 +26,7 @@
     "tests/context/test_compaction_first_install.py::test_the_hooks_of_the_gate_run_with_the_root_as_their_home_and_no_setting_of_this_machine",
     "tests/context/test_compaction_first_install.py::test_the_command_prints_each_fault_and_fails_on_one",
     "tests/context/test_compaction_first_install.py::test_what_this_code_writes_into_an_empty_home_reads_clean",
-    "tests/context/test_compaction_first_install.py::test_the_gate_run_installs_the_built_wheel_into_an_empty_home_for_each_harness"
+    "tests/context/test_compaction_first_install.py::test_the_gate_run_installs_the_built_wheel_into_an_empty_home_for_each_harness",
+    "tests/context/test_compaction_first_install.py::test_a_settings_file_of_another_shape_is_one_fault_not_a_crash"
   ]
 }

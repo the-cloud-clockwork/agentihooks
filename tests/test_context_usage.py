@@ -131,3 +131,17 @@ def test_a_harness_that_names_no_usable_window_leaves_none_in_the_snapshot(monke
     assert "harness_window" not in json.loads((tmp_path / "context_usage" / "session-1.json").read_text())
     assert context_usage.harness_window("session-1") is None
     assert context_usage.used_tokens("session-1") == 50000
+
+
+@pytest.mark.feature("compaction-handoff")
+@pytest.mark.parametrize(
+    "snapshot", ['{"used_tokens": 5, "harness_window": true}', '{"harness_window": "633000"}', "[]"]
+)
+def test_a_snapshot_whose_window_is_no_whole_number_reads_as_none(monkeypatch, tmp_path, snapshot):
+    import hooks.context.context_usage as context_usage
+
+    monkeypatch.setattr(context_usage, "AGENTIHOOKS_HOME", tmp_path)
+    (tmp_path / "context_usage").mkdir()
+    (tmp_path / "context_usage" / "session-1.json").write_text(snapshot)
+
+    assert context_usage.harness_window("session-1") is None

@@ -58,7 +58,7 @@ def record_context_usage(session_id: str, context_window: Mapping[str, object], 
 
 def window_in(environ: Mapping[str, str]) -> int | None:
     value = environ.get(WINDOW_VARIABLE, "")
-    return int(value) if value.isascii() and value.isdecimal() and int(value) > 0 else None
+    return int(value) or None if value.isascii() and value.isdecimal() else None
 
 
 def harness_window(session_id: str) -> int | None:
@@ -68,7 +68,7 @@ def harness_window(session_id: str) -> int | None:
         found = json.loads(_snapshot_path(session_id).read_text(encoding="utf-8")).get("harness_window")
     except (OSError, ValueError, AttributeError):
         return None
-    return found if isinstance(found, int) else None
+    return found if type(found) is int else None
 
 
 def used_tokens(session_id: str) -> int | None:

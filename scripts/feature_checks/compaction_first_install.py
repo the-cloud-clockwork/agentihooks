@@ -12,7 +12,7 @@ SOURCE = Path(__file__).resolve().parents[2]
 TARGETS = ("claude", "codex")
 WIRED = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PreCompact")
 HOOKS = {"claude": ".claude/settings.json", "codex": ".codex/hooks.json"}
-STRIPPED = ("AGENTIHOOKS_", "CLAUDE", "CODEX")
+STRIPPED = ("AGENTIHOOKS_", "CLAUDE", "CODEX", "COPILOT", "XDG_")
 SESSION = "f1257000-0000-4000-8000-00000000c0de"
 BRIEF = "agentihooks compaction brief"
 PROBE = (
@@ -77,7 +77,7 @@ READERS = {"claude": _claude, "codex": _codex}
 def faults(root: Path, target: str, limit: int) -> list[str]:
     try:
         found = READERS[target](root, limit)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, AttributeError, TypeError) as error:
         found = [f"the install cannot be read: {error}"]
     return [f"{target}: {fault}" for fault in found]
 
@@ -101,19 +101,19 @@ def gate(root: Path, target: str) -> list[str]:
     hooks = json.loads((root / HOOKS[target]).read_text()).get("hooks")
     start, tool = (_commands(hooks, event)[0] for event in ("SessionStart", "PreToolUse"))
 
-    def refused(command: str) -> bool:
+    def call(command: str) -> str:
         event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}}
-        return BRIEF in _hook(root, tool, **event)
+        return _hook(root, tool, **event)
 
     _hook(root, start, hook_event_name="SessionStart", source="startup")
-    before = refused("git status")
+    refused_before = BRIEF in call("git status")
     _hook(root, start, hook_event_name="SessionStart", source="compact")
-    closed = refused("git status")
-    refused(BRIEF)
+    refused_after = BRIEF in call("git status")
+    call(BRIEF)
     found = {
-        "a tool call is refused before any compaction": before,
-        "a tool call is not refused after a compaction": not closed,
-        "a tool call is still refused after the brief": refused("git status"),
+        "a tool call is refused before any compaction": refused_before,
+        "a tool call is not refused after a compaction": not refused_after,
+        "a tool call is still refused after the brief": BRIEF in call("git status"),
     }
     return [f"{target}: {fault}" for fault, holds in found.items() if holds]
 
@@ -132,7 +132,7 @@ def held() -> bool:
     clean = [fault for target in TARGETS for fault in faults(root, target, limit)]
     settings = root / HOOKS["claude"]
     settings.write_text(json.dumps({**json.loads(settings.read_text()), "idleCompaction": True}))
-    return not clean and len(faults(root, "claude", limit)) == 1
+    return not clean and faults(root, "claude", limit) == ["claude: idleCompaction is True, not False"]
 
 
 def check() -> bool:
