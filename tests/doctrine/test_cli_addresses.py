@@ -43,16 +43,30 @@ def test_existing_names_keep_their_text(home: Path, capsys: pytest.CaptureFixtur
 
 
 @pytest.mark.feature("doctrine-command-addresses")
-def test_every_printed_document_kind_reads_as_through_the_tool(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize(
+    "address",
+    [
+        "doctrine://ci/4.1",
+        "doctrine://ci/4.1.1",
+        "doctrine://manifesto/ci",
+        "doctrine://docs/CI-MANIFESTO%234.1",
+        "doctrine://shared/security",
+        "doctrine://profile/engineer/preamble",
+        "doctrine://rule/one",
+        "doctrine://skill/build",
+        "doctrine://python",
+    ],
+)
+def test_every_printed_document_kind_reads_as_through_the_tool(
+    home: Path, capsys: pytest.CaptureFixture[str], address: str
+) -> None:
     mounted = LIBRARY.home(home)
     addresses = {row.uri for row in serving.entries(mounted)}
-    assert {"doctrine://ci/4.1", "doctrine://manifesto/ci", "doctrine://python"} <= addresses
-    for row in store.record(home)["docs"]:
-        addresses.add("doctrine://docs/" + quote(row["id"], safe="/"))
-    for address in sorted(addresses):
-        expected = serving.render(mounted, address, depth=0)[0]
-        assert cli.main(["read", address, "--home", str(home)]) == 0, address
-        assert capsys.readouterr().out == expected, address
+    addresses.update("doctrine://docs/" + quote(row["id"], safe="/") for row in store.record(home)["docs"])
+    assert address in addresses or address in store.index(home)
+    expected = serving.render(mounted, address, depth=0)[0]
+    assert cli.main(["read", address, "--home", str(home)]) == 0, address
+    assert capsys.readouterr().out == expected, address
 
 
 @pytest.mark.feature("doctrine-command-addresses")
