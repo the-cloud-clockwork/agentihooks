@@ -1,0 +1,14 @@
+{
+  "id": "lab-gate-head-takes-dev-place",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/cut-lab-posts-gate-required",
+  "behaviour": "A waiting push to dev that a gate run names, or whose gate ended green, starts its whole grade in the CI lab as soon as every unit the required check of the grade holding the dev place folds has ended, though that grade still has open mutation units. The earlier grade is not replaced and loses no unit: its remaining jobs lease behind every other job of the dev push class, each ends with a result, and its pending ones end only once it is four hours old. While its required check runs the waiting head waits, and a push no gate run names waits until the grade before it is no longer live.",
+  "seam": "scripts.ci_lab.named_heads, scripts.ci_lab.merged_retirement.overtake and scripts.ci_lab.queue.Queue.demote through Scheduler.tick over its fakes: the waiting hash, the dev lane key, the pending order, the unit outcomes and the posted checks",
+  "tests": [
+    "tests/ci_lab/test_gate_head_takes_dev_place.py::test_the_head_a_gate_waits_for_starts_once_the_required_check_of_the_grade_before_it_ended",
+    "tests/ci_lab/test_gate_head_takes_dev_place.py::test_the_head_a_gate_run_names_waits_while_the_required_check_of_the_grade_before_it_runs",
+    "tests/ci_lab/test_gate_head_takes_dev_place.py::test_the_units_of_the_grade_that_took_the_place_lease_before_the_mutation_units_of_the_grade_before_it",
+    "tests/ci_lab/test_gate_head_takes_dev_place.py::test_a_grade_that_gave_the_dev_place_away_ends_its_pending_units_once_it_is_four_hours_old",
+    "tests/ci_lab/test_gate_head_takes_dev_place.py::test_a_head_of_the_dev_push_class_sorts_behind_its_class_when_demoted_there_and_no_other_class_moves"
+  ]
+}
