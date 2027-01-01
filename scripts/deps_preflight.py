@@ -367,9 +367,6 @@ def _report_failure(dep: Dep, action: str, exit_code: int, stderr_tail: str, *, 
 
 
 def ensure(*, quiet: bool = False, force: bool = False) -> int:
-    from scripts.skill_links import repair
-
-    repair()
     refresh_codex_wrapper("deps")
     missing_system = [
         dep
@@ -476,10 +473,11 @@ def checked() -> list[Dep]:
 
 
 def unsatisfied() -> list[Dep]:
-    from scripts.skill_links import dangling
+    from scripts.profiles import skills_cache
 
     missing = [
-        Dep(id=f"skill:{link.name}", kind="skill", check=(), hint=f"dangling link: {link}") for link in dangling()
+        Dep(id=f"skill:{path.name}", kind="skill", check=(), hint=f"damaged copy: {path}; run agentihooks init")
+        for path in skills_cache.damaged()
     ]
     missing.extend(
         Dep(

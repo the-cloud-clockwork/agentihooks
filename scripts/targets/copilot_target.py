@@ -41,6 +41,7 @@ from scripts.targets._common import (
     agents_skills_home,
     build_persona,
     clear_managed_mcp,
+    copy_skills,
     drop_if_credentialed,
     has_env_reference,
     load_manifest,
@@ -464,19 +465,17 @@ class CopilotAdapter:
     def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
         """
         A name that used to be a command and is now a real skill still has our translated directory sitting on it. The
-        symlinker refuses to replace a non-symlink, so without this the real skill would never install — and nothing
-        else would ever reap the directory while the command file still exists. Clear our own artifact first; the
-        manifest is what proves the directory is ours to remove.
+        skill cache never replaces a folder it did not record, so without this the real skill would never install — and
+        nothing else would ever reap the directory while the command file still exists. Clear our own artifact first;
+        the manifest is what proves the directory is ours to remove.
 
         Copilot auto-loads instructions files, not a rules dir — compile them into copilot-instructions.md.
         """
         _i = _install_module()
         if subdir == "skills":
-            dst = agents_skills_home()
             self._skill_names = skill_names_in(layers, filter_fn)
             reap_translated_commands(self._skill_names, reason="a real skill now owns the name")
-            for label, src in layers:
-                _i._symlink_dir_contents(src, dst, label=f"copilot {label}", filter_fn=filter_fn)
+            copy_skills(layers, filter_fn, agents_skills_home(), self.name)
         elif subdir == "commands":
             self._translate_commands_to_skills(layers, filter_fn)
         elif subdir == "agents":
@@ -500,13 +499,13 @@ class CopilotAdapter:
 
         Copilot has no prompt-file mechanism (github/copilot-cli#1113), so a
         command reaches the model as a discoverable skill instead of a slash
-        command. Tracked in a manifest keyed separately from the symlinked
+        command. Tracked in a manifest keyed separately from the copied
         skills that share this directory, so a codex re-init cannot reap what
         this wrote and vice versa.
 
-        A real skill of the same name outranks a translated command, whether it is already symlinked or was just
+        A real skill of the same name outranks a translated command, whether it is already installed or was just
         installed in this run's skills step. Recreating our directory here would shadow it on the next install, when the
-        symlinker refuses to replace a non-symlink.
+        skill cache leaves a folder it did not record.
         """
         import yaml
 

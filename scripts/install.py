@@ -31,7 +31,7 @@ from scripts.cli_delegates import add_read_commands, delegated_cli
 from scripts.cli_help import USAGE as _USAGE_TEXT
 from scripts.cli_parser import ArgumentParser
 from scripts.codex_authority import install_snapshot as _snapshot_codex_authority
-from scripts.profiles import binding, bundles, native
+from scripts.profiles import binding, bundles, native, skills_cache
 from scripts.routing import envs as _routing_envs
 from scripts.targets import DEFAULT_TARGET, SUPPORTED_TARGETS, get_adapter, resolve_target
 from scripts.targets._common import LEGACY_MCP_SERVER_NAMES, MCP_SERVER_NAME
@@ -1114,7 +1114,8 @@ def _link_profile_link(
 
 
 def _sweep_symlinks_into(target_root: Path) -> None:
-    """Remove any symlinks under ~/.claude/{rules,agents,commands,skills} whose target sits under *target_root*.
+    """Remove any symlinks under ~/.claude/{rules,agents,commands,skills} whose target sits under *target_root*, and
+    every skill copied from there.
 
     Uses ``os.readlink`` on the raw target string so dangling symlinks (whose
     target was deleted along with the linked profile) are still detected and
@@ -1159,6 +1160,7 @@ def _sweep_symlinks_into(target_root: Path) -> None:
             swept.append(link)
             _cprint(f"  [RM] Removed orphan symlink: {subdir}/{link.name}")
     _state_forget_links(swept)
+    skills_cache.release_source(target_root)
 
 
 def _link_profile_unlink(
@@ -1373,6 +1375,8 @@ def _clean_state_dir() -> None:
 
     from scripts.reinstall_snapshot import STATE_DIRS, STATE_FILES, STATE_GLOBS
 
+    # The copies other harnesses hold stay, and so must their record: without it they would count as the operator's.
+    copies = {str(path): row for path, row in skills_cache.rows().items()}
     for name in STATE_FILES:
         target = state_dir / name
         if target.exists():
@@ -1396,6 +1400,8 @@ def _clean_state_dir() -> None:
                 removed += 1
             except Exception:
                 pass
+    if copies:
+        _save_state({skills_cache.KEY: copies})
 
     print(f"  {_GREEN}[OK] Clean install: reset {removed} items (install state + session caches){_RESET}")
     print(f"  {_DIM}[--] Preserved: enforcements, brain data, logs, .env, .venv{_RESET}")
@@ -1424,6 +1430,7 @@ def _clean_claude_home() -> int:
                     pass
         elif target.is_dir():
             removed += _remove_agentihooks_symlinks(target, subdir.rstrip("s"))
+    removed += len(skills_cache.release(folder=claude_dir / skills_cache.KIND))
 
     settings = claude_dir / "settings.json"
     if settings.exists() or settings.is_symlink():
@@ -1500,7 +1507,7 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
         _clean_state_dir()
         _identity = {k: _kept_state[k] for k in _IDENTITY_STATE_KEYS if _kept_state.get(k)}
         if _identity:
-            _save_state(_identity)
+            _save_state({**_load_state(), **_identity})
     bundle_path = getattr(args, "bundle", None)
 
     # Global mode
@@ -3871,7 +3878,7 @@ def uninstall_global(args: argparse.Namespace) -> None:
             return 0
         return sum(1 for lnk in d.iterdir() if lnk.is_symlink() and _link_is_managed(lnk, ledger))
 
-    n_skills = _count_managed_symlinks(skills_dir)
+    n_skills = _count_managed_symlinks(skills_dir) + len(skills_cache.rows())
     n_agents = _count_managed_symlinks(agents_dir)
     n_commands = _count_managed_symlinks(commands_dir)
     n_rules = sum(1 for path in rules_dir.glob("*.md") if _link_is_managed(path))
@@ -3937,7 +3944,7 @@ def uninstall_global(args: argparse.Namespace) -> None:
         print(f"  {settings_path}  (remove agentihooks-added keys; operator keys kept)")
     else:
         print(f"  {settings_path}  [SKIP — not managed or not found]")
-    print(f"  {skills_dir}/  → {n_skills} symlink(s)")
+    print(f"  {skills_dir}/  → {n_skills} skill(s), the copies of other harnesses included")
     print(f"  {agents_dir}/  → {n_agents} symlink(s)")
     print(f"  {commands_dir}/  → {n_commands} symlink(s)")
     print(f"  {rules_dir}/  → {n_rules} rule(s)")

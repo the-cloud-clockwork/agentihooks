@@ -75,7 +75,7 @@ This single command:
 2. Merges settings: base -> profile `.claude/settings.overrides.json` -> OTEL
 3. Substitutes `/app` placeholders with the real repo path and `__PYTHON__` with the resolved venv Python
 4. Writes `~/.claude/settings.json` with hook wiring and tool permissions
-5. Symlinks skills, agents, commands, and rules via 3-layer merge (agentihooks built-in -> bundle global -> profile-specific)
+5. Copies skills and rules and symlinks agents and commands via 3-layer merge (agentihooks built-in -> bundle global -> profile-specific)
 6. Symlinks `~/.claude/CLAUDE.md` to the chosen profile's `CLAUDE.md` (at profile root)
 7. Installs MCPs (agentihooks + bundle `.claude/.mcp.json` + profile `.claude/.mcp.json`)
 8. Reconciles the managed-MCP ledger in `~/.claude.json` — removes servers agentihooks installed on a prior run but that are no longer defined in any profile/bundle source (servers you added by hand are preserved; run `agentihooks prune` to sweep genuine cruft)

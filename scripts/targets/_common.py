@@ -338,7 +338,9 @@ def claude_local_entries(subdir: str, layers: list[tuple[str, Path]], keep: Call
     src = Path(getattr(installer, "CLAUDE_HOME")) / subdir
     if not src.is_dir():
         return []
-    ledger: dict[str, object] = getattr(installer, "_state_links")()
+    from scripts.profiles import skills_cache
+
+    ledger = {*getattr(installer, "_state_links")(), *map(str, skills_cache.rows())}
     shipped = {item.name for _label, layer in layers if layer.is_dir() for item in layer.iterdir()}
     return [
         item
@@ -354,13 +356,16 @@ def reap_translated_commands(names: set[str], *, reason: str) -> set[str]:
     a symlink of the same name belongs to a skills installer and is never
     followed.
 
-    Commands translated into ~/.agents/skills by the copilot adapter are REAL directories in a directory every target
-    also symlinks real skills into. The manifest is the ownership record for them, and it is shared: any target
-    installing skills there must clear a translated command whose name a real skill now claims, or the symlinker (which
-    correctly refuses to replace a non-symlink) silently drops that skill forever.
+    Commands translated into ~/.agents/skills by the copilot adapter sit in a directory every target also copies real
+    skills into. The manifest is the ownership record for them, and it is shared: any target installing skills there
+    must clear a translated command whose name a real skill now claims, or the skill cache (which never replaces a
+    folder it did not record) silently drops that skill forever. A folder the cache recorded is a skill and stays.
     """
     if not names:
         return set()
+    from scripts.profiles import skills_cache
+
+    copies = skills_cache.rows()
     _i = _install_module()
     dst_dir = agents_skills_home()
     manifest_path = dst_dir / TRANSLATED_COMMANDS_MANIFEST
@@ -368,7 +373,7 @@ def reap_translated_commands(names: set[str], *, reason: str) -> set[str]:
     removed: set[str] = set()
     for name in sorted(names & owned):
         target = dst_dir / name
-        if target.is_dir() and not target.is_symlink():
+        if target.is_dir() and not target.is_symlink() and target not in copies:
             shutil.rmtree(target, ignore_errors=True)
             removed.add(name)
     if removed:
@@ -379,6 +384,14 @@ def reap_translated_commands(names: set[str], *, reason: str) -> set[str]:
 
 def skill_names_in(layers: list[tuple[str, Path]], filter_fn) -> set[str]:
     return {f.name for _label, src in layers if src.is_dir() for f in sorted(src.iterdir()) if filter_fn(f)}
+
+
+def copy_skills(layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool], folder: Path, owner: str) -> None:
+    """Bring the skills of a harness in its folder in line with its layers, the last one winning a name."""
+    from scripts.profiles import skills_cache
+
+    names = sorted(name for name in skill_names_in(layers, filter_fn) if not name.startswith("."))
+    skills_cache.sync(names, [src for _, src in layers], folder, owner)
 
 
 def linked_profile_names() -> set[str]:

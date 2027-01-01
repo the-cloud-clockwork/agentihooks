@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -43,7 +43,7 @@ from scripts.profiles import (
     native,
     plugins,
     shipped,
-    skill_folders,
+    skills_cache,
     sources,
 )
 from scripts.swarm import brain_binding
@@ -75,7 +75,8 @@ def _is_doc(path: Path) -> bool:
     return path.suffix == ".md" and path.name != "README.md"
 
 
-FEATURES = (("skills", Path.is_dir), ("agents", _is_doc), ("commands", _is_doc))
+FEATURES = (("agents", _is_doc), ("commands", _is_doc))
+SKILL_DIGESTS = "skill_digests"
 
 
 def rendered_root() -> Path:
@@ -266,17 +267,17 @@ def _disclosed(dirs: list[tuple[str, Path]], on: bool = False) -> doctrine.Discl
     return replace(found, skills=tuple(dict.fromkeys(named)))
 
 
-def _profiles_digest(dirs: list[tuple[str, Path]], disclosed: bool = False) -> str:
+def _profiles_digest(dirs: list[tuple[str, Path]]) -> str:
     digest = hashlib.sha256()
     for root in [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *(d for _, d in dirs)]:
         for path in sorted(p for p in root.rglob("*") if "__pycache__" not in p.parts):
-            if disclosed and "skills" in path.parts and path.is_symlink():
+            if "skills" in path.parts and path.is_symlink():
                 digest.update(f"{bundle_copy.identity(path)}\0link:{path.readlink()}\0".encode())
                 continue
             if not path.is_file():
                 continue
             digest.update(f"{bundle_copy.identity(path)}\0".encode())
-            if disclosed and "skills" in path.parts:
+            if "skills" in path.parts:
                 digest.update(bytes([path.stat().st_mode & 0o111]))
             digest.update(path.read_bytes())
     return digest.hexdigest()
@@ -304,7 +305,7 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
         **({"shared_bundle_commit": _commit(shared)} if shared is not None else {}),
         **({"user_bundle_commit": _commit(user)} if user is not None else {}),
         "base": _base_digest(),
-        "profiles": _profiles_digest(dirs, disclosure is not None),
+        "profiles": _profiles_digest(dirs),
         "chain": chain,
         "connectors": sorted(selected(profile_chain.connectors(dirs), os.environ)),
         "overlays": _overlays(dirs),
@@ -490,25 +491,24 @@ def _relink(dst: Path, items: dict[str, Path]) -> None:
         (dst / name).symlink_to(src)
 
 
-def _front_folders(dst: Path, front: dict[str, Path]) -> None:
+def _skill_folders(dst: Path, skills: Mapping[str, Path]) -> None:
     dst.mkdir(exist_ok=True)
-    for name, source in front.items():
-        skill_folders.copy(source, dst / name)
+    for name, source in skills.items():
+        skills_cache.copy(source, dst / name)
 
 
 def _deferred_folders(dst: Path, deferred: dict[str, Path]) -> None:
-    """A folder per deferred skill that links every entry of its doctrine copy but SKILL.md: a path through the
-    home's skills folder still resolves, and the harness, which lists a skill by its SKILL.md, lists nothing."""
+    """A folder per deferred skill that holds all its files but SKILL.md: a path through the home's skills folder still
+    resolves, and the harness, which lists a skill by its SKILL.md, lists nothing."""
     for name, source in deferred.items():
-        (dst / name).mkdir()
-        for entry in sorted(source.iterdir()):
-            if entry.name != "SKILL.md":
-                (dst / name / entry.name).symlink_to(Path("..", "..", doctrine.DIR, "skills", name, entry.name))
+        skills_cache.copy(source, dst / name, listed=False)
 
 
-def _link_commands(skills: Path, commands: Path) -> None:
+def _link_commands(skills: Path, commands: Path, real: Collection[str] = ()) -> None:
+    """A skill folder per command, with the command's file as its SKILL.md; the real skills are left as they are."""
     for old in skills.iterdir():
-        if old.is_dir() and not old.is_symlink() and [p.name for p in old.iterdir()] == ["SKILL.md"]:
+        made = old.name not in real and old.is_dir() and not old.is_symlink()
+        if made and [p.name for p in old.iterdir()] == ["SKILL.md"]:
             (old / "SKILL.md").unlink()
             old.rmdir()
     if not commands.is_dir():
@@ -528,13 +528,11 @@ def _link_commands(skills: Path, commands: Path) -> None:
             shutil.copyfile(command, skill / "SKILL.md")
 
 
-def _commands_fresh(skills: Path, commands: Path) -> bool:
+def _commands_fresh(skills: Path, commands: Path, real: Collection[str] = ()) -> bool:
     return all(
         skill.read_bytes() == command.read_bytes()
         for command in commands.glob("*")
-        if command.is_file()
-        and not (skills / command.stem).is_symlink()
-        and (skill := skills / command.stem / "SKILL.md").is_file()
+        if command.is_file() and command.stem not in real and (skill := skills / command.stem / "SKILL.md").is_file()
     )
 
 
@@ -731,14 +729,26 @@ def _drop_login_links(key: str) -> None:
             link.unlink(missing_ok=True)
 
 
-def _home_stamp(out: Path, stamp: dict[str, Any]) -> dict[str, Any]:
+def _skill_digests(out: Path, skills: Collection[str]) -> dict[str, str]:
+    return {name: skills_cache.digest(out / "skills" / name) for name in sorted(skills)}
+
+
+def _rendered_skills(out: Path, kept: dict[str, Any] | None) -> set[str]:
+    """The skills a home was rendered with, and those its doctrine holds: a home that kept links in the folders of the
+    latter recorded no digest for them, so it is rendered anew."""
+    deferred = out / doctrine.DIR / "skills"
+    held = {path.name for path in deferred.iterdir()} if deferred.is_dir() else set[str]()
+    return held.union(cast(dict[str, str], (kept or {}).get(SKILL_DIGESTS) or {}))
+
+
+def _home_stamp(out: Path, stamp: dict[str, Any], skills: Collection[str]) -> dict[str, Any]:
+    kept = {**stamp, SKILL_DIGESTS: _skill_digests(out, skills)}
     if doctrine.KEY not in stamp:
-        return stamp
-    front = {name: skill_folders.digest(out / "skills" / name) for name in stamp[doctrine.KEY]}
-    kept = {**stamp, "doctrine_digest": skill_folders.digest(out / doctrine.DIR), "skill_digests": front}
+        return kept
+    kept["doctrine_digest"] = skills_cache.digest(out / doctrine.DIR)
     if compiled.KEY not in stamp:
         return kept
-    rules, triggers = skill_folders.digest(out / compiled.RULES), _file_digest(out / compiled.TRIGGERS)
+    rules, triggers = skills_cache.digest(out / compiled.RULES), _file_digest(out / compiled.TRIGGERS)
     return {**kept, "rules_digest": rules, "triggers_digest": triggers}
 
 
@@ -749,22 +759,15 @@ def _target_doctrine_fresh(out: Path, stamp: dict[str, Any]) -> bool:
     return link.is_symlink() and link.readlink() == out.parent / "claude" / doctrine.DIR
 
 
-def _deferred_reachable(out: Path) -> bool:
-    """Whether every deferred skill copied under doctrine has its folder in the home's skills folder; a home
-    rendered before those folders existed is not fresh."""
-    kept = out / doctrine.DIR / "skills"
-    return not kept.is_dir() or all((out / "skills" / path.name).is_dir() for path in kept.iterdir())
-
-
 def _claude_fresh(root: Path, stamp: dict[str, Any], required: set[str], master: bool) -> bool:
     out = root / "claude"
     mounts = connectors.path(root.name, "claude", root.parent)
     claude_json = _read_json(out / ".claude.json") or {}
+    kept = _read_json(out / STAMP)
     return (
         not (out / doctrine.DIR).is_symlink()
         and (out / doctrine.DIR / doctrine.INDEX).is_file() == (doctrine.KEY in stamp)
-        and _same_inputs(_read_json(out / STAMP), _home_stamp(out, stamp))
-        and _deferred_reachable(out)
+        and _same_inputs(kept, _home_stamp(out, stamp, _rendered_skills(out, kept)))
         and all((out / item).is_symlink() for item in SHARED)
         and (out / LOGIN_CREDENTIALS).is_symlink() is master
         and (out / compiled.RULES).exists() is (compiled.KEY in stamp)
@@ -814,12 +817,14 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), 
     _i.save_json(out / PLUGINS, current["enabled_plugins"])
     skills = _disclosure_skills(bundle, dirs, current) if doctrine.KEY in current else None
     for subdir, keep in FEATURES:
-        if subdir != "skills" or skills is None:
-            _relink(out / subdir, _features(subdir, keep, bundle, dirs))
+        _relink(out / subdir, _features(subdir, keep, bundle, dirs))
     if skills is not None:
         front = current[doctrine.KEY]
-        _front_folders(out / "skills", {name: path for name, path in skills.items() if name in front})
+        _skill_folders(out / "skills", {name: path for name, path in skills.items() if name in front})
         _deferred_folders(out / "skills", {name: path for name, path in skills.items() if name not in front})
+    else:
+        _skill_folders(out / "skills", _skills(bundle, dirs))
+    held = [path.name for path in (out / "skills").iterdir()]
     _atomic_write(out / "CLAUDE.md", _persona(root, "claude", bundle, dirs, skills))
     _claude_json(out, servers)
     shared = claude_home(_global_env())
@@ -830,7 +835,7 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), 
     # Claude Code refuses plan file writes that resolve through a symlink.
     (out / "plans").mkdir()
     if all(mounts[server]["mounted"] for server in required):
-        _i.save_json(out / STAMP, _home_stamp(out, current))
+        _i.save_json(out / STAMP, _home_stamp(out, current, held))
     bound = current[doctrine.KEY] if doctrine.KEY in current else _skills(bundle, dirs)
     binding.write(out, name, "claude", tuple(skill for skill in bound if skill not in missing), missing)
     homes.promote(rendered_root(), _seat(key), root)
@@ -936,16 +941,23 @@ def _codex_persona(out: Path, claude: Path, master: bool, push: bool) -> None:
         _link(out / "AGENTS.md", claude / "CLAUDE.md")
 
 
-def _target_skills(
-    out: Path, claude: Path, below: dict[str, Path], above: dict[str, Path], stamp: dict[str, Any]
-) -> None:
-    linked = {path.name: path for path in sorted((claude / "skills").iterdir())}
+def _real_skills(
+    claude: Path, below: dict[str, Path], above: dict[str, Path], stamp: dict[str, Any]
+) -> dict[str, Path]:
+    """What a Codex home copies its skills from: the plugins' ones, those of the Claude home and the layers' own."""
+    held = {path.name: path for path in sorted((claude / "skills").iterdir()) if path.is_dir()}
+    return {**below, **held} if doctrine.KEY in stamp else {**below, **held, **above}
+
+
+def _target_skills(out: Path, claude: Path, real: dict[str, Path], stamp: dict[str, Any]) -> None:
     if doctrine.KEY in stamp:
         _link(out / doctrine.DIR, claude / doctrine.DIR)
-        _relink(out / "skills", {**below, **linked})
-    else:
-        _relink(out / "skills", {**below, **linked, **above})
-    _link_commands(out / "skills", claude / "commands")
+    _skill_folders(out / "skills", real)
+    _link_commands(out / "skills", claude / "commands", real)
+
+
+def _codex_sources(below: dict[str, Path], above: dict[str, Path]) -> dict[str, list[str]]:
+    return {skill: [str(path), skills_cache.digest(path.resolve())] for skill, path in {**below, **above}.items()}
 
 
 def render_codex(
@@ -976,11 +988,12 @@ def render_codex(
         "login": (operator / "auth.json").is_file(),
         "isolate": isolate,
         **({"push": True} if push else {}),
-        "skills": {skill: str(path) for skill, path in {**below, **above}.items()},
+        "skills": _codex_sources(below, above),
     }
     root = cast(Path, profile_dir(name, overlays))
     out = root / "codex"
     kept = _read_json(out / STAMP) or {}
+    copies = cast(dict[str, str], kept.pop(SKILL_DIGESTS, {}))
     if (
         not force
         and claude_fresh
@@ -991,7 +1004,8 @@ def render_codex(
         and _same_inputs(kept.get("render"), stamp)
         and _target_doctrine_fresh(out, stamp)
         and (out / compiled.TRIGGERS).is_file() is (compiled.KEY in stamp)
-        and _commands_fresh(out / "skills", root / "claude" / "commands")
+        and _skill_digests(out, copies) == copies
+        and _commands_fresh(out / "skills", root / "claude" / "commands", copies)
         and all((out / item).is_symlink() for item in (homes.CODEX_ROLLOUTS if isolate else ()))
         and (not master or ((out / "AGENTS.md").is_file() and not (out / "AGENTS.md").is_symlink()))
     ):
@@ -1001,12 +1015,14 @@ def render_codex(
         out = root / "codex"
         bundle, dirs = _bundle(), _chain(name, overlays)
         below, above = _codex_skills(bundle, dirs, stamp)
-        current["skills"] = {skill: str(path) for skill, path in {**below, **above}.items()}
+        current["skills"] = _codex_sources(below, above)
     manifest = sources.path(root.name, "codex", root.parent)
     claude = root / "claude"
     out.mkdir()
     _codex_persona(out, claude, master, push)
-    _target_skills(out, claude, below, above, stamp)
+    real = _real_skills(claude, below, above, stamp)
+    _target_skills(out, claude, real, stamp)
+    current[SKILL_DIGESTS] = _skill_digests(out, real)
     if compiled.KEY in stamp:
         _link(out / compiled.TRIGGERS, claude / compiled.TRIGGERS)
     _codex_agents(claude / "agents", out / "agents")

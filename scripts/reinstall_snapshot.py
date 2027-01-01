@@ -60,6 +60,16 @@ def _lock(state_dir: Path) -> Path:
     return state_dir / "reinstall-snapshot.lock"
 
 
+def _skill_copies(claude_home: Path, state_dir: Path) -> list[Path]:
+    from scripts.profiles import skills_cache
+
+    try:
+        state = json.loads((state_dir / "state.json").read_text())
+    except (OSError, ValueError):
+        return []
+    return [path for path in sorted(skills_cache.recorded(state)) if path.parent == claude_home / skills_cache.KIND]
+
+
 def targets(claude_home: Path, state_dir: Path) -> list[Path]:
     """Every existing path the clean step can remove, lock and pid files left out."""
     found: list[Path] = []
@@ -69,6 +79,7 @@ def targets(claude_home: Path, state_dir: Path) -> list[Path]:
             found.append(sub)
         elif sub.is_dir():
             found += [entry for entry in sorted(sub.iterdir()) if entry.is_symlink() or entry.is_file()]
+    found += _skill_copies(claude_home, state_dir)
     found += [claude_home / name for name in CLAUDE_FILES]
     found += [state_dir / name for name in sorted(STATE_FILES | STATE_DIRS)]
     for pattern in STATE_GLOBS:

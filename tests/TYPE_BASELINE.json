@@ -475,7 +475,6 @@
   "scripts/session_exit.py": 5,
   "scripts/size_limits.py": 30,
   "scripts/skill_eval.py": 6,
-  "scripts/skill_links.py": 25,
   "scripts/status_checker.py": 162,
   "scripts/swallowed_exceptions.py": 26,
   "scripts/swarm/affinity.py": 143,
