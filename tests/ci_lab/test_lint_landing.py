@@ -7,11 +7,9 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from scripts.swarm.store import SwarmError
 
 from scripts.ci_lab import lint_landing
-
-pytestmark = pytest.mark.feature("lab-lint-rule-landing")
+from scripts.swarm.store import SwarmError
 
 WORKFLOW = """jobs:
   lint:
@@ -68,6 +66,7 @@ def grade(head: str, base: str, conclusion: str = "success") -> dict[str, Any]:
     }
 
 
+@pytest.mark.feature("lab-lint-rule-landing")
 def test_changed_rule_import_and_allowlist_are_detected_but_source_is_unasked(repository: tuple[Path, str]) -> None:
     root, base = repository
     write(root, "hooks/config.py", "enabled = False\n")
@@ -79,6 +78,7 @@ def test_changed_rule_import_and_allowlist_are_detected_but_source_is_unasked(re
     assert set(lint_landing.changed(root, base)) == {"scripts/scan.py", "tests/DEAD_CODE_ALLOWLIST.json"}
 
 
+@pytest.mark.feature("lab-lint-rule-landing")
 def test_unrelated_landing_ignores_a_rule_already_on_dev(repository: tuple[Path, str]) -> None:
     root, base = repository
     write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
@@ -103,6 +103,7 @@ def test_unrelated_landing_ignores_a_rule_already_on_dev(repository: tuple[Path,
         ("superseded", True),
     ],
 )
+@pytest.mark.feature("lab-lint-rule-landing")
 def test_only_the_exact_live_protected_lint_verdict_counts(field: str, value: str | bool) -> None:
     good = grade("head", "base")
     stale = {**copy.deepcopy(good), field: value}
@@ -111,6 +112,7 @@ def test_only_the_exact_live_protected_lint_verdict_counts(field: str, value: st
 
 
 @pytest.mark.parametrize("conclusion", ["skipped", "neutral", None])
+@pytest.mark.feature("lab-lint-rule-landing")
 def test_missing_or_unproven_lint_never_counts_as_green(conclusion: str | None) -> None:
     row = grade("head", "base")
     row["checks"]["lint"]["conclusion"] = conclusion
@@ -118,12 +120,14 @@ def test_missing_or_unproven_lint_never_counts_as_green(conclusion: str | None) 
     assert lint_landing.verdict([{**row, "checks": {}}], "github.com/example/repo", "head", "base") == "pending"
 
 
+@pytest.mark.feature("lab-lint-rule-landing")
 def test_only_lint_holds_the_landing_and_conflicting_red_evidence_wins() -> None:
     good, bad = grade("head", "base"), grade("head", "base", "failure")
     assert lint_landing.verdict([good], "github.com/example/repo", "head", "base") == "success"
     assert lint_landing.verdict([good, bad], "github.com/example/repo", "head", "base") == "failure"
 
 
+@pytest.mark.feature("lab-lint-rule-landing")
 def test_incompatible_rule_and_record_are_refused_with_the_split_recovery(repository: tuple[Path, str]) -> None:
     root, base = repository
     write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
@@ -138,6 +142,7 @@ def test_incompatible_rule_and_record_are_refused_with_the_split_recovery(reposi
         lint_landing.check(root, "fixture")
 
 
+@pytest.mark.feature("lab-lint-rule-landing")
 def test_a_rebased_head_cannot_reuse_the_previous_heads_green(repository: tuple[Path, str]) -> None:
     root, base = repository
     write(root, "scripts/scan.py", "def findings() -> int:\n    return 0\n")
@@ -147,6 +152,7 @@ def test_a_rebased_head_cannot_reuse_the_previous_heads_green(repository: tuple[
     assert lint_landing.verdict([grade(first, base)], "github.com/example/repo", second, base) == "pending"
 
 
+@pytest.mark.feature("lab-lint-rule-landing")
 def test_rule_configuration_and_workflow_changes_are_detected(repository: tuple[Path, str]) -> None:
     root, base = repository
     write(root, "pyproject.toml", "[tool.ruff]\nline-length = 100\n")
