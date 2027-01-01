@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from scripts.ci_lab import expand_tests, rerun_rows, scheduler, webhooks
+from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.units import Priority
@@ -270,11 +271,21 @@ def _kinds(run: Run, head: str) -> list[dict[str, str]]:
     return [{slot.kind: slot.outcome for slot in grade.units.values()} for grade in grades if grade.lane == "dev"]
 
 
+class _GateApart(Expander):
+    """Plans a gate run's own grade with one static unit, as the lab plans no test or mutation unit for it."""
+
+    def expand(self, request: GradeRequest) -> scheduler.Plan:
+        whole = super().expand(request)
+        return replace(whole, gates=plan({"count": (unit(9),)}).gates) if request.gate else whole
+
+
 def _overtaken(lab: Callable[..., Run]) -> Run:
     """A lab whose dev grade of the first head lost its mutation units to a newer push and still runs its lint unit."""
     groups = {"lint": (unit(1),), "mutation-stats": (unit(2, "stats"),), "mutation": (unit(3, "mutant"),)}
     plans = {HEAD_A: plan(groups), HEAD_B: plan({"lint": (unit(4),)}), HEAD_C: plan({"lint": (unit(5),)})}
     run = lab(plans)
+    run.lab.expander = _GateApart(plans)
+    run = _restarted(run)
     _pushed(run, HEAD_A)
     run.tick(1000)
     _pushed(run, HEAD_B)
@@ -315,7 +326,7 @@ def test_a_gate_run_that_names_a_head_still_graded_without_its_mutation_units_ge
     run.tick(1200)
     run.tick(1201)
     assert _on_dev(run) == [HEAD_A, HEAD_A]
-    assert ("completed", "cancelled") in run.lab.poster.moves(HEAD_A, "required")
+    assert ("completed", "cancelled") in run.lab.poster.moves(HEAD_A, "lint")
     run.finish(leased, "passed", {})
     _emptied(run, 1300)
     assert _kinds(run, HEAD_A)[-1] == {"static": "passed", "stats": "passed", "mutant": "passed"}
