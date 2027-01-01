@@ -11,6 +11,7 @@
     "tests/scheduler/test_pane_watch_per_machine.py::test_a_machine_that_stops_writing_drops_out_alone",
     "tests/scheduler/test_pane_watch_per_machine.py::test_a_machine_without_findings_clears_only_its_own",
     "tests/scheduler/test_pane_watch_per_machine.py::test_a_former_or_broken_record_raises_nothing_and_is_replaced",
+    "tests/scheduler/test_pane_watch_per_machine.py::test_a_broken_entry_of_one_machine_hides_no_other",
     "tests/scheduler/test_pane_watch_per_machine.py::test_a_write_between_read_and_store_is_kept",
     "tests/scheduler/test_pane_watch_per_machine.py::test_the_registered_check_passes_and_fails_once_the_last_writer_wins"
   ]

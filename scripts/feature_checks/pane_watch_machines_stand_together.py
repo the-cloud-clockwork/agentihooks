@@ -39,7 +39,8 @@ def _seen(order: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
                 patch.object(socket, "gethostname", return_value=machine),
             ):
                 pane_hosts.once({})
-    return {found.kind: found.evidence for found in pane_watch.findings(redis, "probe", int(time.time() * 1000))}
+    found: list[Any] = pane_watch.findings(redis, "probe", int(time.time() * 1000))
+    return {one.kind: one.evidence for one in found}
 
 
 def holds() -> bool:

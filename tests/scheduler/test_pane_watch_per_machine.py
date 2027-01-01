@@ -113,7 +113,9 @@ def test_a_machine_without_findings_clears_only_its_own(
     assert set(read(server, 1120)) == {"dead-pane-machine"}
 
 
-@pytest.mark.parametrize("former", ['{"at": 1000, "findings": []}', "not json", "[]", '{"machines": {"old": {}}}'])
+@pytest.mark.parametrize(
+    "former", ['{"at": 1000, "findings": []}', "not json", "[]", '{"machines": {"old": {}}}', '{"machines": [1]}']
+)
 @pytest.mark.feature("pane-watch-findings-per-machine")
 def test_a_former_or_broken_record_raises_nothing_and_is_replaced(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: StoreServer, former: str
@@ -122,6 +124,29 @@ def test_a_former_or_broken_record_raises_nothing_and_is_replaced(
     assert read(server, 1000) == {}
     write(monkeypatch, tmp_path, server, "pod", 1000, ENDED)
     assert set(read(server, 1000)) == {"dead-pane-ended"}
+
+
+@pytest.mark.feature("pane-watch-findings-per-machine")
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {},
+        None,
+        {"at": "late"},
+        {"at": 1000},
+        {"at": 1000, "findings": [{"kind": "k", "threshold": "t", "rows": ["x"]}]},
+    ],
+)
+def test_a_broken_entry_of_one_machine_hides_no_other(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: StoreServer, broken: Any
+) -> None:
+    write(monkeypatch, tmp_path, server, "desk", 1000, AWAY)
+    saved = json.loads(StoreDouble(server).get(KEY))
+    saved["machines"]["broken"] = broken
+    StoreDouble(server).set(KEY, json.dumps(saved))
+    assert set(read(server, 1000)) == {"dead-pane-machine"}
+    write(monkeypatch, tmp_path, server, "pod", 1000, ENDED)
+    assert set(read(server, 1000)) == {"dead-pane-machine", "dead-pane-ended"}
 
 
 @pytest.mark.feature("pane-watch-findings-per-machine")
