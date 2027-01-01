@@ -53,6 +53,7 @@ runs:
       env:
         MUTATION_BASE: ${{ fromJSON(inputs.context).base }}
         MUTATION_PATHS: ${{ fromJSON(inputs.context).paths }}
+        MUTATION_STATS_CACHE: ${{ github.workspace }}/.mutation-stats-cache
       run: |
         [[ "$MUTATION_PATHS" != *$'\n'* ]] || { echo '::error::Give every name to mutate on one line.'; exit 1; }
         read -r -a paths <<< "$MUTATION_PATHS"

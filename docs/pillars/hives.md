@@ -1441,6 +1441,7 @@ A reading holds:
 | `pod_cpus`, `pod_cpu_usec`, `pod_load` | The cgroup v2 `cpu.max` quota and usage; `pod_load` needs a previous reading under 30 seconds old, so the pod CPU limit does not apply to the first reading after a start or a gap. |
 | `agents` | The agent processes running on the machine, counted per harness, such as `{"claude": 6, "codex": 3}`. |
 | `sessions` | The agent name of every open Claude and Codex session on the machine per harness, empty for a session that carries none. A session that handed off its work stays listed until it is closed. |
+| `addresses` | The session id and registered name of every open session that carries no agent name, and nothing else of it; left out when there is none. An agent on another hive can answer such a session under either. The registered fresh session check `hive-answers-unnamed-session` proves it and the refusal of an unknown address. |
 | `measured_at` | Milliseconds when the reading was taken. |
 
 The reading expires after 30 seconds, and a reader treats one older than that as absent. With no fresh reading the
@@ -2496,6 +2497,19 @@ After the marks, `cpu` is the milliseconds the serving thread ran and `runqueue`
 for a processor, both from the start of the handler and without the reads it handed to other threads. A long `runqueue`
 points at a busy machine; long marks with both short point at waiting for the store, the ledger or another thread of the
 hub. A system that does not count the wait prints `cpu` alone.
+
+`ledger_write` names the parts of the claim write, which the hub runs in its own process over the shared database. It
+is a JSON list in the order the parts ended:
+
+| Part | Fields |
+|---|---|
+| A request | `request` with its method and route, `outcome` with `ok`, a status or an error kind, `wall_ms`, `waited_ms` for the ledger lock and a connection, `worked_ms` for the rest, `lock_ms`, `database_ms` for the statements outside a lock wait, and `steps` with each step over half a millisecond |
+| A retry | `retry` with its cause, such as `revision_conflict`, and `pause_ms`, the sleep before the next try |
+
+`apply_locked` holds the steps of the write itself: `row_reads`, `event_load`, `mutation_apply`, `writer_check`, `diff`,
+`placing`, `row_writes`, `event_append`, `outbox_write`, `generation_read`, `refresh_record`, `summary_read` and
+`ledger_update`. A line without `ledger_write` comes from a claim that sent no request from the hub's own process. The
+lines of a slow write are under [Slow writes](../reference/ledger-write-path.md#slow-writes).
 
 `row`, `rows` and `parts` replaced the single `snapshot` mark of releases before #13245, so a slow read now names
 itself. `heads` to `transfer` time the work after the ledger write, which the older line

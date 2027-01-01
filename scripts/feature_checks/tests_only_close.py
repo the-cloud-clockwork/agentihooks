@@ -48,7 +48,7 @@ def reads() -> bool:
     from scripts.swarm import fresh_proof
 
     closed = [refusal(TEST, older=4), refusal(CI_ONLY), refusal(WORKFLOW, ran="success")]
-    unproven = refusal(TEST, log="")
+    unproven = refusal(TEST, log="", older=4)
     waiting = [refusal(WORKFLOW), refusal(WORKFLOW, ran="skipped")]
     held = [refusal(RUNTIME), refusal(CI_ONLY, COMPUTED), refusal(WORKFLOW, ran="success", beside=RUNTIME)]
     unnamed = all(fresh_proof.NAMELESS in refusal for refusal in held)

@@ -121,9 +121,23 @@ and asks GitHub nothing. A refusal is asked afresh by the next try. When the wri
 An older writer answers `404`, and the write then reads GitHub before it takes the ledger lock, as one inside a tick
 pass or with no writer does.
 
-The reader judges at most four green runs within 90 seconds. It takes them in turn from the runs of the landed commit
-and from the newest green `dev` push and Proofs runs, so older runs that did not execute the changed tests do not hide a
-newer one that did.
+The reader first selects up to four successful `dev` Proofs runs whose current report names the changed tests.
+It lists artifacts for at most twenty Proofs runs, reads smaller report sets first and downloads at most twenty
+report records to find those selections. Selection reads no source archives or job logs. It then takes
+up to four fallback candidates in turn from the landed commit and the newest green `dev` push and Proofs runs. Each run
+is judged once, and all eight candidates share the same 90-second deadline. A small focused proof can therefore close
+the task before an unrelated push with many reports is read. Selection alone never counts: the current attempt must
+show passed execution, and the run head must hold the fix.
+
+Discovery makes at most five workflow-list requests, each asking for twenty rows: one for focused proofs, then the
+existing four fallback lists. Selection adds at most twenty artifact-list requests, one page of at most one hundred
+rows per run; larger listings are left to the fallback. It follows no discovery pages. Up to twenty selection report
+downloads precede the eight run judgments. Each judged run retains the existing limits of thirty
+pages for its artifacts and thirty for its jobs; source archives are shared by head. Report and log downloads retain
+their existing limits and share the same deadline. For a one-leg focused proof that closes immediately, discovery
+uses one workflow-list request, up to twenty artifact-list requests, up to twenty report downloads, and up to twenty
+ancestry comparisons; verification reads the
+source archive, artifacts list, attempt jobs list, report archive and job log.
 
 A refusal names each run the reader looked at and why it did not count: its source archive or its test report was not
 read, with the reason, such as time was up, or it did not execute the changed test. The process that judged, the api
@@ -152,6 +166,31 @@ for 22.8 s on 27 December and one agent start for 11.4 s
 
 `agentihooks ledger time-writes` reports the whole process time of such a write. It cannot split it, because a request
 the writer answers records no substep; the probe scripts on the issue do.
+
+### Slow writes
+
+Two log lines name where a slow write spent its time. Neither holds a payload, a statement or an address.
+
+| Line | Printed for | Holds |
+|---|---|---|
+| `ledger-write` | A write over one second that a process answers itself, such as every claim of the hub | The ledger, `outcome`, `wall_ms`, `waited_ms` for the ledger lock and a connection, `worked_ms` for the rest, and each step |
+| `ledger-lock` | A hold of the ledger lock over one second, the warm writer's included | The writer's identity, `phases` with the time of each step, `statements` with the count, time and longest statement of each phase, and `backend` |
+
+`backend` is filled once a hold is two seconds old. A thread beside the write opens one short connection of its own, asks
+once what the write's database backend waits on, and closes it. One process makes one look at a time.
+
+| Field of `backend` | Meaning |
+|---|---|
+| `phase`, `held_ms` | The step the write was in and the age of the hold at the look |
+| `state`, `state_ms` | What the backend did and for how long. `idle in transaction` means the database waited for the writer |
+| `wait_type`, `wait_event` | What an `active` backend waited on, such as `Lock` or `IO`; both empty while it computed |
+| `blockers` | The programs that held a lock it waited for |
+| `active` | How many backends of the database server were active |
+| `opened_ms`, `asked_ms` | How long the look's own connection and its query took |
+| `failed` | The kind of the error when the look got no answer, or `unanswered` when the hold ended first |
+
+The start line of an agent carries the same parts for its claim, see
+[Admission timing marks](../pillars/hives.md#admission-timing-marks).
 
 ### Parity with the in-process call
 

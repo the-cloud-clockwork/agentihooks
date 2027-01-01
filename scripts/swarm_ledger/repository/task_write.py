@@ -1,7 +1,9 @@
 """A claim shaped task update written on its task's own stored rows."""
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial as bound
 from typing import Any
 
 from scripts.swarm_ledger import (
@@ -21,14 +23,15 @@ from .rows import (
     encode,
     write_rows,  # pyright: ignore[reportUnknownVariableType]
 )
+from .rows import children as contained
 from .sqlite import (
     CHANGES_KEPT,
-    GENERATION,
     ROOT,
     UPDATE,
     Missing,
     partial_rows,  # pyright: ignore[reportUnknownVariableType]
     scope,  # pyright: ignore[reportUnknownVariableType]
+    stored_generation,
     without_events,  # pyright: ignore[reportUnknownVariableType]
 )
 
@@ -46,6 +49,7 @@ META = (
     "events_trimmed",
     "created_at",
 )
+BULK: Parts = (["alerts"], ["_meta", "api_operations"])
 STAMPED = ("claim_generation", "repository_branches")
 REQUIRED = (
     ("alerts",),
@@ -90,14 +94,14 @@ def keys(task_id: str, fields: Doc) -> Parts:
 
 def stored_at(connection: Any, slug: str, paths: list[str]) -> Rows:
     found: Rows = {}
-    if not paths:
-        return found
-    marks = ",".join("?" * len(paths))
-    for table in TABLES:
-        for path, parent, key, position, kind, value in connection.execute(
-            ROWS.format(table=table, marks=marks), (slug, *paths)
-        ):
-            found[path] = (table, parent, key, position, kind, value)
+    for start in range(0, len(paths), refresh.CHUNK):
+        chunk = paths[start : start + refresh.CHUNK]
+        marks = ",".join("?" * len(chunk))
+        for table in TABLES:
+            for path, parent, key, position, kind, value in connection.execute(
+                ROWS.format(table=table, marks=marks), (slug, *chunk)
+            ):
+                found[path] = (table, parent, key, position, kind, value)
     return found
 
 
@@ -159,6 +163,59 @@ def read(connection: Any, slug: str, parts: Parts, tables: tuple[str, ...] = TAB
     return rows
 
 
+@dataclass(frozen=True)
+class Bulk:
+    """The stored rows of the BULK parts at one generation, and by path each alert and operation record they hold."""
+
+    generation: int
+    rows: Rows
+    built: Doc
+
+
+def bulk(connection: Any, slug: str) -> Bulk:
+    """The BULK parts as the open read transaction sees them, for one claim to take under the lock."""
+    generation = stored_generation(connection, slug)
+    rows = read(connection, slug, BULK)
+    state: Doc = assemble(rows)  # pyright: ignore[reportAssignmentType]
+    held = (state.get("alerts"), state.get("_meta", {}).get("api_operations"))
+    built: Doc = {}
+    for parts, value in zip(BULK, held):
+        for child, path, *_ in contained(value, parts, FIELDS):
+            if rows[encode(path)][4] != "value":
+                built[encode(path)] = child
+    above = partial_containers(BULK)
+    return Bulk(generation, {path: row for path, row in rows.items() if path not in above}, built)
+
+
+def caught_up(connection: Any, slug: str, held: Bulk) -> Bulk | None:
+    """held as the open write transaction sees it, with only the rows written since read again; None when the change
+    log does not tell them or names more rows than held keeps."""
+    generation = stored_generation(connection, slug)
+    if generation == held.generation:
+        return held
+    if generation < held.generation:
+        return None
+    changed = refresh.changed_paths(connection, slug, held.generation, generation, CHANGES_KEPT)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    if changed is None:
+        return None
+    near: set[str] = {path for parts in BULK for path in refresh.beneath(changed, encode(parts))}  # pyright: ignore[reportUnknownArgumentType]
+    if len(near) > len(held.rows):
+        return None
+    rows = {path: row for path, row in held.rows.items() if path not in near}
+    rows.update(stored_at(connection, slug, sorted(near)))
+    stale: set[str] = refresh.touched(near)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    return Bulk(generation, rows, {path: child for path, child in held.built.items() if path not in stale})
+
+
+def opened(connection: Any, slug: str, own: Parts, ahead: Bulk | None) -> tuple[Rows, Callable[[Rows], Any]]:
+    """The stored rows at own and how to assemble them, the BULK parts taken from what was read ahead of the lock."""
+    held = None if ahead is None else caught_up(connection, slug, ahead)
+    if held is None:
+        return read(connection, slug, own), assemble  # pyright: ignore[reportUnknownVariableType]
+    light = tuple(parts for parts in own if parts not in BULK)
+    return {**held.rows, **read(connection, slug, light)}, bound(assemble, built=held.built)  # pyright: ignore[reportReturnType]
+
+
 def beside(connection: Any, slug: str, rows: Rows, parts: Parts) -> Doc:
     """The items at parts without their comment threads, their stored rows added to rows."""
     found = read(connection, slug, parts, UNTHREADED)
@@ -192,14 +249,16 @@ def claim_context(connection: Any, slug: str, rows: Rows, task: Doc) -> Parts:
     return tuple(extra)
 
 
-def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> Written | None:
+def update(
+    repository: Any, connection: Any, slug: str, op: Doc, gate: Any, ahead: Bulk | None = None
+) -> Written | None:
     with request_metrics.step("row_reads"):
         task_id: str = op["item"].split("/")[1]
         parts = own = keys(task_id, op["fields"])
-        rows = read(connection, slug, parts)
+        rows, whole = opened(connection, slug, own, ahead)
         if ROOT not in rows:
             raise Missing(slug)
-        state: Doc = assemble(rows)  # pyright: ignore[reportAssignmentType]
+        state = whole(rows)
         task = row_of(state, task_id)
         if task is None or not admitted(connection, slug, state, task, op):
             return None
@@ -212,7 +271,7 @@ def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> W
             parts = (*parts, *named)
             rows.update(read(connection, slug, named, UNTHREADED))
         if parts is not own:
-            state = assemble(rows)  # pyright: ignore[reportAssignmentType]
+            state = whole(rows)
         before: Doc = thawed(state)  # pyright: ignore[reportAssignmentType]
     with request_metrics.step("event_load"):
         state["_meta"]["events"] = repository.event_log(connection, slug)
@@ -237,11 +296,16 @@ def persist(
     meta["task_revision"] = (
         meta["rev"] if state.get("tasks") != before.get("tasks") else previous.get("task_revision", previous["rev"])
     )
-    repository.admit(connection, state)
-    unlogged: tuple[Doc, Doc] = (without_events(before), without_events(state))  # pyright: ignore[reportUnknownVariableType]
-    old, new = diff(*unlogged)  # pyright: ignore[reportUnknownVariableType]
-    after = placed(connection, slug, rows, new, partial)  # pyright: ignore[reportUnknownArgumentType]
-    paths: list[str] = write_rows(connection, slug, {path: rows[path] for path in old if path in rows}, after)  # pyright: ignore[reportUnknownVariableType]
+    with request_metrics.step("writer_check"):
+        repository.admit(connection, state)
+    with request_metrics.step("diff"):
+        unlogged: tuple[Doc, Doc] = (without_events(before), without_events(state))  # pyright: ignore[reportUnknownVariableType]
+        old, new = diff(*unlogged)  # pyright: ignore[reportUnknownVariableType]
+    with request_metrics.step("placing"):
+        after = placed(connection, slug, rows, new, partial)  # pyright: ignore[reportUnknownArgumentType]
+    with request_metrics.step("row_writes"):
+        replaced = {path: rows[path] for path in old if path in rows}  # pyright: ignore[reportUnknownVariableType]
+        paths: list[str] = write_rows(connection, slug, replaced, after)  # pyright: ignore[reportUnknownVariableType]
     events: list[Doc] = ctx.events if ctx.changed else []
     kept = len(meta["events"])
     with request_metrics.step("event_append"):
@@ -250,11 +314,12 @@ def persist(
             trim_events(connection, slug, kept)
     with request_metrics.step("outbox_write"):
         outbox.write(connection, slug, meta["rev"], before, state)  # pyright: ignore[reportUnknownMemberType]
-    generation: int = connection.execute(GENERATION, (slug,)).fetchone()[0] + 1
+    with request_metrics.step("generation_read"):
+        generation = stored_generation(connection, slug) + 1
     with request_metrics.step("refresh_record"):
         refresh.record(connection, slug, generation, paths, CHANGES_KEPT)  # pyright: ignore[reportUnknownMemberType]
-    summary: Doc = {
-        **json.loads(connection.execute(SUMMARY, (slug,)).fetchone()[0]),
-        "updated_at": meta.get("updated_at"),
-    }
-    connection.execute(UPDATE, (meta["rev"], generation, encode(summary), repository.domain.now_ms(), slug))
+    with request_metrics.step("summary_read"):
+        stored: Doc = json.loads(connection.execute(SUMMARY, (slug,)).fetchone()[0])
+    summary: Doc = {**stored, "updated_at": meta.get("updated_at")}
+    with request_metrics.step("ledger_update"):
+        connection.execute(UPDATE, (meta["rev"], generation, encode(summary), repository.domain.now_ms(), slug))

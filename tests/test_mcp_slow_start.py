@@ -89,6 +89,26 @@ def test_init_ends_well_when_its_living_server_answers_after_four_seconds(slow: 
 
 
 @pytest.mark.feature("mcp-http-daemon-lifecycle")
+@pytest.mark.parametrize("action", ["start", "restart"])
+def test_the_command_ends_well_when_its_living_server_answers_after_four_seconds(slow: Slow, action: str) -> None:
+    root = slow(start=6)
+    assert mcp_daemon.main(action, sys.executable, str(root)) == 0
+    assert mcp_daemon.healthy()
+
+
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
+@pytest.mark.parametrize("action", ["start", "restart"])
+def test_the_command_tells_a_server_that_dies_at_start_without_the_long_wait(
+    slow: Slow, capsys: pytest.CaptureFixture[str], action: str
+) -> None:
+    root = slow(dies=0.1)
+    assert mcp_daemon.main(action, sys.executable, str(root)) == 1
+    told = capsys.readouterr()
+    assert "exited immediately" in told.err
+    assert "still starting" not in told.out
+
+
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
 def test_a_second_start_keeps_the_server_that_is_still_starting(slow: Slow) -> None:
     root = slow(start=6)
     assert not _session_start(root).running

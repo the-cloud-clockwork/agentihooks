@@ -247,7 +247,7 @@ def _overlays(dirs: list[tuple[str, Path]]) -> list[str]:
 
 def _origins(bundle: Path | None, dirs: list[tuple[str, Path]]) -> list[compiled.Origin]:
     roots = [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *_roots(bundle, dirs)]
-    excluded = [name for name, taken in manifestos.choice(dirs).items() if not taken]
+    excluded = [name for name, taken in manifestos.choice(dirs, disclosed=True).items() if not taken]
     layers = [Layer(str(root), root) for root in roots]
     return compiled.origins(layers, _features("rules", _is_doc, bundle, dirs), excluded)
 
@@ -258,11 +258,11 @@ def _disclosed(dirs: list[tuple[str, Path]], on: bool = False) -> doctrine.Discl
     found = doctrine.declared(dirs, on)
     if found is None:
         return None
-    doors = [origin.doctrine.front_door.skills for origin in _origins(_bundle(), dirs)] if on else []
+    doors = compiled.front_skills(_origins(_bundle(), dirs), dirs) if on else []
     worn = _overlays(dirs)
     folders = [path / ".claude" / "skills" for name, path in dirs if name in worn]
     shipped = [manifest.parent.name for folder in folders for manifest in sorted(folder.glob("*/SKILL.md"))]
-    named = [*found.skills, *(skill for door in doors for skill in door), *shipped]
+    named = [*found.skills, *doors, *shipped]
     return replace(found, skills=tuple(dict.fromkeys(named)))
 
 
@@ -579,7 +579,7 @@ def _plan(
             name: (path, quarantine.annotate(path.read_bytes().decode(), sources.source(path)))
             for name, path in _features("rules", _is_doc, bundle, dirs).items()
         },
-        manifestos.paths(bundle, dirs, user, shared),
+        manifestos.paths(bundle, dirs, user, shared, disclosed=True),
         skills,
         list(_features("commands", _is_doc, bundle, dirs).values()),
         [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *_roots(bundle, dirs)],

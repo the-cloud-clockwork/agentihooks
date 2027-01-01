@@ -384,6 +384,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/shard_sizing.py",
         "tests/ci_leg_evidence.py",
         "scripts/ci_leg_evidence.py",
+        "scripts/ci_test_processes.py",
         "tests/swarm_ledger/test_postgres_writer_lock.py",
         "tests/swarm_ledger/test_postgres_outbox.py",
         "tests/swarm_ledger/test_postgres_writer_floor.py",

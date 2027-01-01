@@ -1,0 +1,16 @@
+{
+  "id": "wrong-check-name-refused",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-refused-close-names-few-checks",
+  "behaviour": "A close whose named check dev does not register is refused as wrong in under 600 characters, with at most five near names and the command that lists them all, and raises one ledger alert. A name dev registers and the running services lack, or one GitHub did not answer about, keeps the quiet line and raises none. Dev is asked before the ledger lock and never under it, and a check any commit put on dev releases its agent to the wait the merge pass tries again.",
+  "seam": "scripts.swarm.fresh_proof.require, on_dev and ask_landings; scripts.swarm.ready.wait_fresh",
+  "tests": [
+    "tests/swarm/test_wrong_check_name.py::test_a_wrong_name_is_refused_with_five_near_names_and_the_command",
+    "tests/swarm/test_wrong_check_name.py::test_a_text_no_check_can_be_named_is_wrong_and_asks_nobody",
+    "tests/swarm/test_wrong_check_name.py::test_an_answer_of_github_is_asked_again_only_once_it_is_old",
+    "tests/swarm/test_wrong_check_name.py::test_only_a_wrong_name_raises_an_alert_and_dev_is_asked_before_the_lock",
+    "tests/swarm/test_wrong_check_name.py::test_the_locked_rule_never_asks_dev",
+    "tests/swarm/test_wrong_check_name.py::test_a_check_another_commit_put_on_dev_releases_its_agent_to_the_wait",
+    "tests/swarm/test_wrong_check_name.py::test_the_session_check_fails_once_wrong_and_newer_names_are_told_the_same"
+  ]
+}

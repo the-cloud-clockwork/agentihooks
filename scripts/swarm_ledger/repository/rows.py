@@ -160,12 +160,16 @@ def diff(old: object, new: object) -> tuple[dict, dict]:
     return before, after
 
 
-def assemble(rows: dict) -> object:
+def assemble(rows: dict, built: dict[str, Any] | None = None) -> object:
+    """The value stored in rows; each path in built gives its container as is, without assembling the rows below it."""
+    ready = built or {}
     children = {}
     for path, row in rows.items():
         children.setdefault(row[1], []).append((path, row))
 
-    def build(path):
+    def build(path: str) -> Any:
+        if path in ready:
+            return ready[path]
         row = rows[path]
         if row[4] == "value":
             return json.loads(row[5])

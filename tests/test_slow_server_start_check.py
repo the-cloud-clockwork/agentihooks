@@ -7,6 +7,10 @@ from scripts.swarm import fresh_proof
 BEFORE_THE_REPAIR = {
     "a session start stops a server that is still starting": "mcp_daemon._await_living = lambda *_: None",
     "init does not wait": "mcp_daemon.await_start = lambda state: state",
+    "start and restart do not wait": (
+        "mcp_daemon.main = lambda action, *launch: "
+        "int(not mcp_daemon.ensure_running('http', *launch, restart=action == 'restart').running)"
+    ),
 }
 
 

@@ -4,6 +4,8 @@ import asyncio
 import base64
 import hashlib
 import json
+import time
+import warnings
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -670,6 +672,92 @@ def test_a_message_id_that_came_again_after_its_window_is_restored_each_time(
     report = backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))
     assert (report["status"], report["lost"]) == (backup.VERIFIED, {})
     assert asyncio.run(_window(target)) == 120.0
+
+
+async def _many_repeated(url: str) -> None:
+    client = await nats.connect(url)
+    try:
+        js = client.jetstream()
+        await js.add_stream(
+            name=REPEATED,
+            subjects=["repeated.>"],
+            first_seq=17,
+            duplicate_window=0,
+            sources=[api.StreamSource(name="ABSENT_REPEAT_SEED", filter_subject="absent.repeat.seed")],
+        )
+        for index in range(12_002):
+            ack = await js.publish(
+                f"repeated.{index}",
+                f"saved content {index}".encode(),
+                headers={"Nats-Msg-Id": f"again-{index % 7}", "Saved-Index": str(index)},
+            )
+            assert ack.seq == index + 17 and not ack.duplicate
+        await js.delete_msg(REPEATED, 54)
+        await js.delete_msg(REPEATED, 12_018)
+        config = (await js.stream_info(REPEATED)).config
+        await js.update_stream(replace(config, sources=None, duplicate_window=120.0))
+    finally:
+        await client.close()
+
+
+async def _restore_before_minute(store: archive.ObjectStore, set_id: str, url: str) -> list[str]:
+    server = backup_jetstream.Server(url)
+    return await asyncio.wait_for(
+        backup_jetstream._session(
+            server, lambda bus: backup_jetstream._restore(bus, store, set_id, False, server, lambda _: None)
+        ),
+        timeout=55,
+    )
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+@pytest.mark.wall_clock
+@pytest.mark.timeout(90)
+def test_twelve_thousand_repeated_ids_restore_under_a_minute_with_every_saved_record(
+    source: str, target: str, store: archive.ObjectStore
+) -> None:
+    asyncio.run(_many_repeated(source))
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [REPEATED])
+    saved = _manifest(store, set_id)["streams"][REPEATED]
+    records = _records(store, saved)
+    assert len(records) == 12_000
+    assert {record["headers"]["Nats-Msg-Id"] for record in records} == {f"again-{index}" for index in range(7)}
+    started = time.monotonic()
+    try:
+        assert asyncio.run(_restore_before_minute(store, set_id, target)) == [REPEATED]
+    finally:
+        seconds = time.monotonic() - started
+        warnings.warn(f"REPEATED_ID_RESTORE messages=12000 seconds={seconds:.3f}", stacklevel=1)
+    assert seconds < 60
+    restored_id = backup_jetstream.capture(backup_jetstream.Server(target), store, NOW, [REPEATED])
+    restored = _manifest(store, restored_id)["streams"][REPEATED]
+    assert _records(store, restored) == records
+    assert (restored["first_seq"], restored["last_seq"], restored["messages"]) == (
+        saved["first_seq"],
+        saved["last_seq"],
+        saved["messages"],
+    )
+    assert restored["config"] == saved["config"]
+    assert backup_jetstream.verify(store, set_id, backup_jetstream.Server(target))["status"] == backup.VERIFIED
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_restore_refuses_a_server_that_keeps_duplicate_detection_enabled(
+    source: str, target: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asyncio.run(_repeated(source))
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [REPEATED])
+    created = backup_jetstream._created
+
+    async def normalized(js: JetStreamContext, stream: api.StreamConfig, replicas: int, copies: int) -> api.StreamInfo:
+        info = await created(js, stream, replicas, copies)
+        return replace(info, config=replace(info.config, duplicate_window=120.0))
+
+    monkeypatch.setattr(backup_jetstream, "_created", normalized)
+    with pytest.raises(backup.Refused, match=f"{REPEATED}.*duplicate"):
+        backup_jetstream.restore(store, set_id, backup_jetstream.Server(target))
+    empty_id = backup_jetstream.capture(backup_jetstream.Server(target), store, NOW, [REPEATED])
+    assert _manifest(store, empty_id)["streams"][REPEATED]["messages"] == 0
 
 
 @pytest.mark.feature("bus-backup-off-workstation")

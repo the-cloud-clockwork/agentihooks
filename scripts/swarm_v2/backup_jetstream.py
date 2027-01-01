@@ -10,12 +10,12 @@ import sys
 import tempfile
 import time
 from array import array
-from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from contextlib import aclosing, suppress
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import IO, Any, Protocol
+from uuid import uuid4
 
 import nats as nats_client
 from nats.aio.client import Client
@@ -38,8 +38,6 @@ CHUNK_BYTES = 16 << 20
 FILL = 1024
 WINDOW = 2048
 SETTLE_S = 60.0
-STAGING_S = 0.1
-FORGET_S = 0.3
 HEARD_S = 30.0
 ASKED_S = 2.0
 AGAIN_S = 0.05
@@ -404,38 +402,20 @@ class _Flow:
     """Publishes under way to one stream, each with the sequence it must land on; at most WINDOW wait for an answer.
     Each is written to the connection before the next one starts, so they arrive in order. The client's own
     publish_async is not used: it never answers for a message the server refuses.
-
-    The server drops a message whose id it saw in its last STAGING_S. An id that came again in the stream therefore
-    waits FORGET_S after the answer to the one before it."""
+    """
 
     def __init__(self, bus: _Bus) -> None:
         self._bus = bus
         self._under_way: list[tuple[asyncio.Task[api.PubAck], int]] = []
         self._sent = 0
-        self._ids: set[str] = set()
-        self._answered: deque[tuple[float, set[str]]] = deque()
 
     async def settled(self) -> None:
         """Wait until every publish under way was answered with its sequence."""
         for ack, (_, sequence) in zip(await asyncio.gather(*(task for task, _ in self._under_way)), self._under_way):
             _landed(ack, sequence)
         self._under_way, self._sent = [], 0
-        now = time.monotonic()
-        self._answered.append((now, self._ids))
-        self._ids = set()
-        while now - self._answered[0][0] > FORGET_S:
-            self._answered.popleft()
-
-    async def _forgotten(self, name: str) -> None:
-        if name in self._ids or any(name in ids for _, ids in self._answered):
-            await self.settled()
-            await asyncio.sleep(FORGET_S)
-            self._answered.clear()
-        self._ids.add(name)
 
     async def publish(self, subject: str, data: bytes, headers: dict[str, str] | None, sequence: int) -> None:
-        if name := (headers or {}).get(api.Header.MSG_ID):
-            await self._forgotten(name)
         sent = self._bus.js.publish(subject, data, timeout=SETTLE_S, headers=headers)
         self._under_way.append((asyncio.create_task(sent), sequence))
         await asyncio.sleep(0)
@@ -519,9 +499,12 @@ async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], s
         first_seq=entry["first_seq"],
         max_msgs=None,
         max_bytes=None,
-        duplicate_window=STAGING_S,
+        sources=[api.StreamSource(name=f"restore-{uuid4().hex}", filter_subject=f"{gap}.{uuid4().hex}")],
+        duplicate_window=0,
     )
     created = await _created(js, staging, *server.counts(config))
+    if created.config.duplicate_window not in (None, 0):
+        raise Refused(f"{name}: server kept duplicate detection enabled during restore")
     await _heard(js, gap)
     interest = config.retention == api.RetentionPolicy.INTEREST
     if interest:

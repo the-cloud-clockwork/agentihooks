@@ -76,6 +76,14 @@ def test_pod_figures_add_up_and_node_figures_count_once(pods: Pods, monkeypatch:
     assert pods.redis.pttl(headroom.key(HIVE)) <= headroom.STALE_MS
 
 
+@pytest.mark.feature("hive-answers-unnamed-session")
+def test_the_addresses_of_every_pod_are_listed_once(pods: Pods, monkeypatch: pytest.MonkeyPatch) -> None:
+    publish(pods, "pod-0", monkeypatch, reading(1, 1, addresses=["id-1", "id-2"]))
+    publish(pods, "pod-1", monkeypatch, reading(2, 1, addresses=["id-0", "id-2"]))
+
+    assert held(pods)["addresses"] == ["id-0", "id-1", "id-2"]
+
+
 @pytest.mark.feature("hive-pod-parts")
 def test_a_figure_one_pod_has_not_read_yet_is_left_out(pods: Pods, monkeypatch: pytest.MonkeyPatch) -> None:
     publish(pods, "pod-0", monkeypatch, reading(1, 1, pod_load=1.5, used_cpus5=3.0))

@@ -27,6 +27,7 @@ from scripts.swarm import (
     landing_stop,
     linked_issues,
     merge_queue,
+    merge_release,
     name_wait,
     outage,
     pull_head,
@@ -39,7 +40,7 @@ from scripts.swarm import (
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import ASSIST, MANUAL, AgentRecord, RedisStore, SwarmError
-from scripts.swarm_ledger import ledger_alerts, ledger_kinds
+from scripts.swarm_ledger import ledger_alerts, ledger_kinds, merge_hold
 from scripts.tick.deadline import Deadline
 
 AWAITING = "merge"
@@ -103,6 +104,7 @@ HEAD_MOVED = "its head moved, so its checks are read again on the new head"
 NOT_GREEN = "GitHub does not read every required check green on its head"
 IN_QUEUE = "it waits in the merge queue"
 BACKOFF = "it queues again after its backoff"
+WORD = "it is held for the word of {seat}"
 RESTACK = "its owner was told to restack it: {problem}"
 CLEARED = "its merge problem cleared on a fresh read"
 OWNED = "a live agent still owns it"
@@ -116,6 +118,7 @@ UNMERGEABLE = "unmergeable pull requests"
 ADVANCES = "advances"
 DEPENDENTS = "dependents"
 PARTS = (NAMED, UNNAMED, MERGED, UNMERGEABLE, ADVANCES, DEPENDENTS)
+LANDING_SHARE = 1 / 3
 
 
 def awaiting(task):
@@ -135,7 +138,7 @@ def forget(store, slug, task_id):
     store.redis.hdel(store.key(slug, RECORDS), task_id)
 
 
-def held_record(url, head, worktree, agent, at):
+def held_record(url: str, head: str, worktree: str, agent: str, at: int) -> dict[str, Any]:
     return {
         "url": url,
         "head": head,
@@ -190,7 +193,7 @@ def check(
         raise SwarmError(f"pull request {url} is merged; close the task with swarm done")
     if pull.state != "OPEN":
         raise SwarmError(f"pull request {url} is {pull.state.lower()}; swarm ready carries an open pull request")
-    refusal = _draft_refusal(url, pull)
+    refusal = "" if merge_hold.seat(row) else _draft_refusal(url, pull)
     if refusal:
         raise SwarmError(refusal)
     staged_compatibility.require(url, pull.head, pull.body)
@@ -305,6 +308,7 @@ class Pass:
     exits: Callable = queue_exit.own_failures
     journal: Callable = queue_record.Journal
     room: Room = field(default_factory=Room)
+    draft: Callable[[str, bool], None] = merge_release.set_draft
 
 
 @dataclass
@@ -322,6 +326,9 @@ class _Parts:
         began = monotonic()
         try:
             yield
+        except fresh_proof.Unasked:
+            self.counts[part] -= 1
+            raise
         finally:
             self.counts[part] += 1
             self.seconds[part] += monotonic() - began
@@ -359,15 +366,43 @@ def _merge_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts) ->
     return actions + _dependents(run, rows, closed, parts)
 
 
+class _Landings:
+    """The landed fixes only GitHub can judge, in the order of their turns, kept in the store between passes."""
+
+    def __init__(self, run: Pass) -> None:
+        self.redis = cast(RedisStore, run.store).redis
+        self.key = cast(RedisStore, run.store).key(run.slug, "merge_landings")
+        raw = self.redis.get(self.key)
+        self.waiting: list[str] = json.loads(raw) if raw else []
+
+    def _save(self) -> None:
+        if self.waiting:
+            self.redis.set(self.key, json.dumps(self.waiting))
+        else:
+            self.redis.delete(self.key)
+
+    def add(self, task_id: str) -> None:
+        if task_id not in self.waiting:
+            self.waiting.append(task_id)
+            self._save()
+
+    def turns(self, share: Deadline) -> Iterator[str]:
+        """Each next landing until the share is spent, its turn given up before it is asked about."""
+        while self.waiting and not share.expired:
+            task_id = self.waiting.pop(0)
+            self._save()
+            yield task_id
+
+
 def _bounded_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts, deadline: Deadline) -> list[str]:
+    share = deadline.remaining * LANDING_SHARE
+    landings = _Landings(run)
     store = cast(RedisStore, run.store)
     key = store.key(run.slug, "merge_remaining")
     raw = store.redis.get(key)
-    state: dict[str, Any] = (
-        json.loads(raw)
-        if raw
-        else {"rows": [task_id for task_id, _ in _turns(run, rows)], "closed": [], "dependents": None}
-    )
+    state: dict[str, Any] = json.loads(raw) if raw else {"rows": None, "closed": [], "dependents": None}
+    if state["rows"] is None:
+        state["rows"] = [task_id for task_id, _ in _turns(run, rows)]
     closed: set[str] = set(state["closed"])
     actions: list[str] = []
     for stage in ("rows", "dependents"):
@@ -384,13 +419,39 @@ def _bounded_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts, 
                 return actions
             try:
                 if stage == "rows":
-                    actions += _merge_row(run, rows, task_id, dict(rows[task_id]), closed, parts)
+                    with fresh_proof.kept_only(rows[task_id].get("awaiting") == fresh_proof.FRESH):
+                        actions += _merge_row(run, rows, task_id, dict(rows[task_id]), closed, parts)
                 else:
                     actions += _dependents(run, {task_id: rows[task_id]}, closed, parts)
+            except fresh_proof.Unasked:
+                landings.add(task_id)
             except LedgerRefused as exc:
                 actions.append(parts.refused(task_id, str(exc)))
         state[stage] = []
     store.redis.delete(key)
+    return actions + _ask_landings(run, rows, parts, landings.turns(deadline.child(share)), closed)
+
+
+def _ask_landings(
+    run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts, turns: Iterator[str], closed: set[str]
+) -> list[str]:
+    """Judge the landings whose turn it is, asking GitHub. The next pass starts a new round that tells the dependents
+    of those closed here."""
+    store = cast(RedisStore, run.store)
+    actions: list[str] = []
+    late: set[str] = set()
+    for task_id in turns:
+        row = rows.get(task_id, {})
+        if row.get("awaiting") != fresh_proof.FRESH or task_id in closed:
+            continue
+        try:
+            actions += _merge_row(run, rows, task_id, dict(row), late, parts)
+        except LedgerRefused as exc:
+            actions.append(parts.refused(task_id, str(exc)))
+        finally:
+            if late:
+                state = {"rows": None, "closed": sorted(late), "dependents": None}
+                store.redis.set(store.key(run.slug, "merge_remaining"), json.dumps(state))
     return actions
 
 
@@ -407,8 +468,9 @@ def _merge_row(
             with parts.timed(NAMED if row.get(fresh_proof.FIELD) else UNNAMED):
                 return _close_fresh(run, rows, row, closed)
         return []
+    redrafted = _redraft(run, row)
     if row.get("awaiting") != AWAITING:
-        actions: list[str] = []
+        actions = redrafted
         if row.get("state") == "pr" and row.get("pr_url"):
             pull = run.github(row["pr_url"])
             if pull is not None and pull.state == "OPEN" and pull.merge_problem:
@@ -421,9 +483,61 @@ def _merge_row(
         return actions
     found = record(run.store, run.slug, task_id)
     if not awaiting(row) or found is None or found["agent"] != row.get("claimed_by"):
-        return _leave(run, task_id, row)
+        return redrafted + _leave(run, task_id, row)
     with parts.timed(ADVANCES):
-        return _advance(run, rows, row, found, closed)
+        return redrafted + _advance(run, rows, row, found, closed)
+
+
+def _redraft(run: Pass, row: dict[str, Any]) -> list[str]:
+    """Take the open pull request of a held task out of the merge queue and put it back into draft."""
+    url = row.get("pr_url") or ""
+    if not merge_hold.seat(row) or not url or row.get("state") not in ("claimed", "pr"):
+        return []
+    cached = run.github(url)
+    if cached is None or cached.state != "OPEN" or (cached.draft and not cached.queued):
+        return []
+    pull = run.reread(url)
+    if pull is None or pull.state != "OPEN" or (pull.draft and not pull.queued):
+        return []
+    try:
+        if pull.queued:
+            run.queue("dequeue", url, journal=_journal(run, row["id"], url))
+        if not pull.draft:
+            run.draft(url, True)
+    except SwarmError as exc:
+        return [f"could not put {url} of held task {row['id']} back into draft: {exc}"]
+    return [f"put {url} of held task {row['id']} back into draft"]
+
+
+def _held(run: Pass, row: dict[str, Any], found: dict[str, Any], pull: Any) -> list[str]:
+    """Keep a handed over task until the word of its seat: red checks still reopen it, green ones queue nothing."""
+    found.pop("green_since", None)
+    if found["on"]["kind"] != "checks":
+        found["on"] = {"kind": "checks", "target": found["url"], "head": pull.head}
+    if pull.red:
+        return _checks(run, row, found, pull)
+    save(run.store, run.slug, row["id"], found)
+    return _hold(run, row, found["url"], WORD.format(seat=merge_hold.seat(row)))
+
+
+def _undraft(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> tuple[list[str], bool]:
+    """Mark the draft of a released task ready for review, once for each release, so a later draft stays one; the flag
+    says whether the pass may go on with it."""
+    url = found["url"]
+    at = merge_hold.released(row, url)
+    if not at or found.get("undrafted") == at:
+        return [], True
+    pull = run.reread(url)
+    if pull is None:
+        return _hold(run, row, url, UNREAD), False
+    try:
+        if pull.draft:
+            run.draft(url, False)
+    except SwarmError as exc:
+        return [f"could not mark {url} ready for review for task {row['id']}: {exc}"], False
+    found["undrafted"] = at
+    save(run.store, run.slug, row["id"], found)
+    return ([f"marked {url} ready for review for task {row['id']}"] if pull.draft else []), True
 
 
 def _close_fresh(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, Any], closed: set[str]) -> list[str]:
@@ -466,7 +580,7 @@ def wait_fresh(
     if waits not in str(refused):
         if not check or fresh_proof.NAMELESS not in str(refused):
             return False
-        if check not in fresh_proof.landed_checks({**row, "pr_url": url}):
+        if check not in fresh_proof.landed_checks({**row, "pr_url": url}) and not fresh_proof.on_dev(check):
             return False
     if not _landed(row, url):
         return False
@@ -619,7 +733,7 @@ def _leave(run, task_id, row):
 def _advance(
     run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, Any], found: dict[str, Any], closed: set[str]
 ) -> list[str]:
-    url, held = found["url"], found["on"]
+    url = found["url"]
     pull = run.github(url)
     if pull is None:
         return _hold(run, row, url, UNREAD)
@@ -631,6 +745,22 @@ def _advance(
         return _hold(run, row, url, DEPENDS.format(target=found["dependency"].get("target")))
     if pull.merge_problem:
         return _unmergeable(run, row, found, pull)
+    if merge_hold.seat(row):
+        return _held(run, row, found, pull)
+    marked, ready_now = _undraft(run, row, found) if pull.draft else ([], True)
+    return marked + _pursue(run, rows, row, found, closed, pull) if ready_now else marked
+
+
+def _pursue(
+    run: Pass,
+    rows: Mapping[str, dict[str, Any]],
+    row: dict[str, Any],
+    found: dict[str, Any],
+    closed: set[str],
+    pull: Any,
+) -> list[str]:
+    """Carry a mergeable pull request nobody holds through its recovery, checks or merge wait."""
+    url, held = found["url"], found["on"]
     if held["kind"] == RECOVER:
         return _recover(run, row, found)
     stalled = _green_hold(run, row, found, pull)
@@ -749,6 +879,8 @@ def _priority(run: Pass, url: str) -> Callable[[], dict[str, Any] | None]:
 
 def _queue(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]:
     task_id, url = row["id"], found["url"]
+    if merge_hold.seat(row):
+        return _hold(run, row, url, WORD.format(seat=merge_hold.seat(row)))
     if _roomless(run, row, found):
         return []
     try:

@@ -268,20 +268,32 @@ def test_an_excluded_manifesto_is_not_named(layers: list[Layer]) -> None:
 
 
 @pytest.mark.feature("doctrine-index-by-document")
-def test_the_profile_that_excludes_a_manifesto_hands_its_name_to_the_compiler(
+def test_fallback_excluded_manifestos_remain_available_to_the_disclosed_compiler(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts.profiles import render
+    from scripts.profiles import manifestos, render
 
+    monkeypatch.delenv("CI_MANIFESTO_PATH", raising=False)
+    monkeypatch.delenv("MANIFESTOS_DIR", raising=False)
     profile = tmp_path / "engineer"
     profile.mkdir()
     (profile / "profile.yml").write_text(
         "name: engineer\nmanifestos: {exclude: [LAW-MANIFESTO.md], include: [CI.md]}\n"
     )
+    documents = tmp_path / "manifestos"
+    documents.mkdir()
+    excluded = documents / "LAW-MANIFESTO.md"
+    excluded.write_text("# Law\n\nExcluded whole text marker.\n")
+    (documents / "CI.md").write_text("# CI\n\nIncluded whole text marker.\n")
+    dirs = [("engineer", profile)]
+    fallback = render.build_persona(dirs, ["engineer"], tmp_path, [], ("begin", "end"))
+    assert "Excluded whole text marker." not in fallback
+    assert "Included whole text marker." in fallback
+    assert excluded in manifestos.paths(tmp_path, dirs, disclosed=True)
     handed: list[object] = []
     monkeypatch.setattr(compiled, "origins", lambda _layers, _rules, excluded: handed.append(excluded) or [])
-    render._origins(None, [("engineer", profile)])  # pyright: ignore[reportPrivateUsage]
-    assert handed == [["law-manifesto"]]
+    render._origins(tmp_path, dirs)  # pyright: ignore[reportPrivateUsage]
+    assert handed == [[]]
 
 
 FLOORS = """---

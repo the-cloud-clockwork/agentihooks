@@ -1,0 +1,15 @@
+{
+  "id": "landed-change-session-checks",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landed-fixes-get-their-check-four",
+  "behaviour": "Six landed changes that named no fresh session check each close on a registered one that holds on the code as it is and fails once the behaviour is taken back.",
+  "seam": "scripts.swarm.fresh_proof.CHECKS over the installed code and the session's own home",
+  "tests": [
+    "tests/feature_checks/test_landed_change_checks.py::test_the_sections_check_fails_once_the_bundle_leaves_a_section_unnamed",
+    "tests/feature_checks/test_landed_change_checks.py::test_the_wake_check_fails_once_the_clean_up_holds_the_reader_or_outlives_the_stop",
+    "tests/feature_checks/test_landed_change_checks.py::test_the_status_check_fails_once_a_read_changes_something_or_leaves_a_fact_out",
+    "tests/feature_checks/test_landed_change_checks.py::test_the_helper_check_fails_once_the_importer_does_not_count_or_a_test_file_needs_no_run",
+    "tests/feature_checks/test_landed_change_checks.py::test_the_close_check_fails_once_a_step_is_not_said_not_bounded_or_not_named",
+    "tests/feature_checks/test_landed_change_checks.py::test_the_prepare_check_fails_once_the_command_is_not_found_or_its_error_is_lost"
+  ]
+}

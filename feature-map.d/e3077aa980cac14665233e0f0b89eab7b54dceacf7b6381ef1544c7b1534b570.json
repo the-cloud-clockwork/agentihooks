@@ -1,0 +1,10 @@
+{
+  "id": "timed-out-test-ending-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-timed-out-test-ends-its-processes",
+  "behaviour": "The ending of a timed out test closes on a registered fresh session check that holds while a held child ends with the test and fails once the ending is taken out.",
+  "seam": "scripts.swarm.fresh_proof.CHECKS over the installed timeout ending, played in a process of its own",
+  "tests": [
+    "tests/feature_checks/test_timed_out_test_ending.py::test_the_check_holds_here_and_on_a_copy_and_fails_once_the_ending_is_taken_out"
+  ]
+}

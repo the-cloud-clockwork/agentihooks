@@ -1052,6 +1052,7 @@ def _task_add_fields(args: argparse.Namespace) -> dict[str, Any]:
         ("change", args.change),
         ("repairs", args.repairs),
         ("fresh_check", args.fresh_check),
+        ("merge_hold", args.merge_hold),
     )
     lists.update((key, value) for key, value in options if value)
     if args.kind == "workflow":
@@ -1406,6 +1407,7 @@ def build_parser() -> argparse.ArgumentParser:
     task.add_argument("--change", choices=("fix", "feature", "diagnostic"), help="the task's class, set by planners")
     task.add_argument("--repairs", help="for a fix: the proven cause or failing behaviour it repairs")
     task.add_argument("--fresh-check", help="for a fix: a registered check, listed by the fresh-checks command")
+    task.add_argument("--merge-hold", help="the seat whose word its pull request waits for, such as slave@SLUG")
     task.add_argument(
         "--quote",
         help="task set rank=...: the operator's words, so the rank stays his, "

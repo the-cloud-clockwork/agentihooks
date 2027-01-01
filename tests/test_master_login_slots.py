@@ -10,6 +10,8 @@ from scripts import master_claude_login as login
 from scripts import master_login_renewal as renewal
 
 WORKER = "AH_CC_TOKEN_workeratexample_com"
+NOON = 1_798_200_000.0
+QUIET = NOON + 15 * 3600
 
 
 @pytest.fixture(autouse=True)
@@ -221,12 +223,14 @@ def test_listing_names_protection_and_the_expiry_day(
 
 
 @pytest.mark.feature("master-login-clock-waits-in-use")
+@pytest.mark.parametrize(("now", "waits"), [(NOON, True), (QUIET, False)], ids=["noon", "quiet-hour"])
 def test_listing_says_in_use_with_the_sessions_and_until_when_the_renewal_waits(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], now: float, waits: bool
 ) -> None:
+    monkeypatch.setattr(time, "time", lambda: now)
     for number in (1, 2, 3, 4):
         _stored(number, f"n{number}@example.com")
-    grant = {"accessToken": "made-up-access", "refreshTokenExpiresAt": int((time.time() + 5 * 86_400) * 1000)}
+    grant = {"accessToken": "made-up-access", "refreshTokenExpiresAt": int((now + 5 * 86_400) * 1000)}
     (login.home(1) / login.CREDENTIALS).write_text(json.dumps({login.GRANT: grant}))
     monkeypatch.setattr(login, "readers", lambda: {1: 3, 2: 1, 3: 0})
     monkeypatch.setattr(login, "in_use", lambda number: number in (1, 2, 3))
@@ -235,7 +239,7 @@ def test_listing_says_in_use_with_the_sessions_and_until_when_the_renewal_waits(
     lines = capsys.readouterr().out.splitlines()
     states = [line.split(", 5h ")[0].partition("example_com, ")[2] for line in lines]
     assert states == ["in use by 3 sessions", "in use by 1 session", "in use", "free"]
-    assert ", sessions read it, so its renewal waits until 20" in lines[0]
+    assert (", sessions read it, so its renewal waits until 20" in lines[0]) is waits
     assert not any("waits" in line for line in lines[1:])
 
 

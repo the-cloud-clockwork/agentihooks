@@ -1,5 +1,5 @@
 """The fresh session check of the claim write answers no once a claim reads its phase's comments, every stamp or
-the whole event log again."""
+the whole event log again, or every alert and operation record under the ledger lock."""
 
 from typing import Any
 
@@ -40,4 +40,15 @@ def test_the_check_fails_once_a_claim_reads_the_whole_event_log(monkeypatch: pyt
         return events.read_events(connection, slug)
 
     monkeypatch.setattr(SQLiteLedgerRepository, "event_log", whole)
+    assert claim_write_rows.steady() is False
+
+
+@pytest.mark.feature("ledger-claim-reads-before-lock")
+def test_the_check_fails_once_a_claim_reads_every_alert_and_operation_under_the_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def forgotten(connection: Any, slug: str, held: Any) -> None:
+        return None
+
+    monkeypatch.setattr(task_write, "caught_up", forgotten)
     assert claim_write_rows.steady() is False

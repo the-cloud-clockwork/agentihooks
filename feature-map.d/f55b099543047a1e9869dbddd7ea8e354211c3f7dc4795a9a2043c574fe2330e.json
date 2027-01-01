@@ -2,11 +2,12 @@
   "id": "lane-change-refusal",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lane-change-names-refusal",
-  "behaviour": "A refused claimed task lane change names its rule and holder while real storage failures remain server errors.",
-  "seam": "The ledger API task update operation over HTTP",
+  "behaviour": "A refused claimed task lane change names its rule and holder over HTTP and in process while real storage failures remain server errors with their traceback.",
+  "seam": "routes.handle and database_ledger.answer over the ledger API task update operation",
   "tests": [
     "tests/swarm_ledger/test_task_lane_refusal.py::test_a_claimed_lane_refusal_names_the_rule_and_holder",
     "tests/swarm_ledger/test_task_lane_refusal.py::test_releasing_a_claim_allows_the_slave_lane_change",
-    "tests/swarm_ledger/test_task_lane_refusal.py::test_a_task_update_store_failure_keeps_its_server_error"
+    "tests/swarm_ledger/test_task_lane_refusal.py::test_a_task_update_store_failure_keeps_its_server_error",
+    "tests/tick/test_database_ledger_routes.py::test_a_refused_lane_change_answers_with_the_rule_and_holder"
   ]
 }

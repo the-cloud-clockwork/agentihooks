@@ -191,6 +191,32 @@ def test_measure_names_every_open_session_and_leaves_the_count_behind_the_limit_
     assert measured["agents"] == {"claude": 2, "codex": 1}
 
 
+@pytest.mark.feature("hive-answers-unnamed-session")
+def test_measure_lists_only_the_id_and_name_of_open_sessions_without_an_agent_name(
+    proc: Path, agents: dict[str, dict[int, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import broadcast
+
+    for pid in (11, 12, 14):
+        session(proc, pid)
+    session(proc, 13, "engineer@1")
+    agents.update({"claude": {11: "a", 13: "a", 14: "a"}, "codex": {12: "c"}})
+    rows = {
+        "id-named-later": {"pid": 11, "name": "context-session", "cwd": "/private"},
+        "id-plain": {"pid": 12},
+        "id-agent": {"pid": 13, "name": "engineer@1"},
+        "id-foreign": {"pid": 14, "process_namespace": "another"},
+        "id-closed": {"pid": 15},
+    }
+    monkeypatch.setattr(broadcast, "get_active_sessions", lambda: rows)
+
+    measured = headroom.measure(1, proc)
+
+    assert measured is not None
+    assert measured["addresses"] == ["context-session", "id-named-later", "id-plain"]
+    assert measured["sessions"] == {"claude": ["", "", "engineer@1"], "codex": [""]}
+
+
 def test_measure_rounds_the_memory_total_down_to_whole_megabytes(proc):
     (proc / "meminfo").write_text(MEMINFO.replace("16000000 kB", "16000900 kB"))
     total = headroom.measure(0, proc)["total_mb"]

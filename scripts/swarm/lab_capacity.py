@@ -87,13 +87,18 @@ def _opened(request: Request, timeout: float) -> Any:
 
 
 def _published(image: str) -> str:
-    """The registry's digest of the tag ``image`` names, or of dev when it is pinned by digest alone; empty when the
-    registry does not answer."""
-    name = image.partition("@")[0]
+    """The registry's digest of the tag ``image`` names, or of dev when it is pinned by digest alone, and the digest
+    ``image`` runs when both hold the same images; empty when the registry does not answer."""
+    name, _, running = image.partition("@")
     folder, slash, last = name.rpartition("/")
-    repository, _, tag = last.partition(":")
+    base, _, tag = last.partition(":")
+    repository = f"{folder}{slash}{base}"
     try:
-        return image_tag.resolve(f"{folder}{slash}{repository}", tag or DEV, _opened)
+        digest = image_tag.resolve(repository, tag or DEV, _opened)
+        if digest == running:
+            return digest
+        same = image_tag.images(repository, digest, _opened) == image_tag.images(repository, running, _opened)
+        return running if same else digest
     except image_tag.ImageUnresolved:
         return ""
 

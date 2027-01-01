@@ -95,7 +95,7 @@ def memory_records(path: Path) -> dict[str, dict[str, int]]:
                 record = json.loads(line)
                 name = record.pop("name")
                 previous = records.get(name, {})
-                records[name] = {key: max(value, previous.get(key, 0)) for key, value in record.items()}
+                records[name] = {**previous, **{key: max(value, previous.get(key, 0)) for key, value in record.items()}}
     return records
 
 

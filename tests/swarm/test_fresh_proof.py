@@ -109,6 +109,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
     from tests.deployment.test_swarm_chart_backup import backup_render
+    from tests.feature_checks.test_landed_change_checks import with_development_sections
     from tests.feature_checks.test_landed_fix_checks import EXPERTS, with_browser_table, with_send_script
     from tests.scheduler.test_holder_check import dispatched
     from tests.swarm.test_chart_old_volume import ASKS
@@ -131,6 +132,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_bundle_rules_guard import loaded_bundle
     from tests.test_dev_push_at_home_check import HOME, github
     from tests.test_entry_light_imports import past_mutmut
+    from tests.test_floors_whole_check import with_whole_floors
     from tests.test_google_secret_skipped_check import SKIPS, bundle
     from tests.test_ledger_bytecode import starting
     from tests.test_operator_words_check import with_operator_rules
@@ -151,10 +153,11 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with_worn_overlay(tmp_path / "bundle")
     with_send_script(tmp_path / "bundle")
     with_browser_table(tmp_path / "bundle")
+    with_whole_floors(tmp_path / "bundle")
     home = with_browser_rule(
         with_operator_rules(digested_home(tmp_path / "homes", tmp_path / "bundle"), protections=EXPERTS)
     )
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(with_development_sections(home, tmp_path / "bundle")))
     swarm = starvation_store([23] * 5)
     rounds = swarm.redis
     dispatched(swarm, "probe", Holder("vm", "master@probe"))
@@ -173,6 +176,10 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     reading = {**node, "sessions": {"claude": [""]}, "measured_at": int(time.time() * 1000)}
     rounds.set(headroom.key("hive-ab23"), json.dumps(reading))
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    renewal_machine = registry.names.fresh(set())
+    monkeypatch.setattr("scripts.codex_authority.configured", lambda: renewal_machine)
+    monkeypatch.setattr("scripts.codex_authority.machine", lambda: renewal_machine)
+    monkeypatch.setenv("AGENTIHOOKS_AICODE_TOKEN_REFRESH", "true")
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
     settings, jobs, changelog = runner_settings(), github([HOME]), github([HOME], workflow="changelog.yml")
 
@@ -599,7 +606,7 @@ def test_only_a_fix_needs_a_receipt_and_it_must_name_a_registered_check() -> Non
     assert fresh_proof.require(store, "s", {"id": "t1", "change": "diagnostic"}) == ""
     refusal = fresh_proof.require(store, "s", fix(fresh_check="echo ok"))
     assert "registered fresh session check" in refusal
-    assert "echo ok is not in this build yet" in refusal
+    assert "echo ok is not registered on dev" in refusal
     assert store.hlen(fresh_proof.PENDING) == 0
 
 

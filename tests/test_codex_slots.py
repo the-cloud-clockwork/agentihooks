@@ -18,6 +18,12 @@ BAO_ENV = {"OPENBAO_URL": BAO_URL, "OPENBAO_TOKEN": BAO_TOKEN}
 AUTHORITY = {"AGENTIHOOKS_AICODE_TOKEN_REFRESH": "true"}
 
 
+@pytest.fixture(autouse=True)
+def _installed_authority(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("scripts.codex_authority.configured", lambda: "hive-gq8n")
+    monkeypatch.setattr("scripts.codex_authority.machine", lambda: "hive-gq8n")
+
+
 def _access(owner: str, days: float = 10) -> str:
     return jwt(
         {

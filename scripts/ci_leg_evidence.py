@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ __all__ = [
     "append_completed",
     "pytest_configure",
     "pytest_configure_node",
+    "pytest_fixture_setup",
     "pytest_handlecrashitem",
     "pytest_testnodedown",
     "pytest_timeout_set_timer",
@@ -115,7 +117,12 @@ def end_timed_out_worker(item: pytest.Item, settings: Any, report: Path) -> None
         replaced = os._exit
         setattr(os, "_exit", EXIT)
         try:
-            importlib.import_module("pytest_timeout").timeout_timer(item, settings)
+            try:
+                scope = vars(item.config).get("_ci_test_processes")
+                if scope is not None:
+                    scope.end()
+            finally:
+                importlib.import_module("pytest_timeout").timeout_timer(item, settings)
         finally:
             setattr(os, "_exit", replaced)
 
@@ -125,15 +132,38 @@ def pytest_timeout_set_timer(item: pytest.Item, settings: Any) -> bool | None:
     worker = getattr(item.config, "workerinput", None)
     if worker is None or settings.method != "thread" or "CI_LEG_EVIDENCE" not in os.environ:
         return None
+    from scripts.ci_test_processes import TestProcesses
+
+    scope = TestProcesses()
+    setattr(item.config, "_ci_test_processes", scope)
     timer = threading.Timer(settings.timeout, end_timed_out_worker, (item, settings, timeout_report(worker)))
 
     def cancel() -> None:
         timer.cancel()
         timer.join()
+        if vars(item.config).get("_ci_test_processes") is scope:
+            delattr(item.config, "_ci_test_processes")
 
     setattr(item, "cancel_timeout", cancel)
     timer.start()
     return True
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_fixture_setup(
+    fixturedef: pytest.FixtureDef[Any], request: pytest.FixtureRequest
+) -> Generator[None, None, None]:
+    from scripts.ci_test_processes import TestProcesses
+
+    scope = vars(request.config).get("_ci_test_processes")
+    if not isinstance(scope, TestProcesses) or fixturedef.scope == "function":
+        yield
+        return
+    before = scope.children()
+    try:
+        yield
+    finally:
+        scope.protect_shared(before)
 
 
 @pytest.hookimpl(optionalhook=True)
@@ -170,6 +200,9 @@ def pytest_configure_node(node: Any) -> None:
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config: pytest.Config) -> None:
     directory = os.environ.get("CI_LEG_EVIDENCE")
+    if directory is not None and getattr(config, "workerinput", None) is not None:
+        if os.getsid(0) != os.getpid():
+            os.setsid()
     if directory is not None and fault_handler_stderr_fd_key in config.stash:
         output = Path(directory)
         output.mkdir(parents=True, exist_ok=True)

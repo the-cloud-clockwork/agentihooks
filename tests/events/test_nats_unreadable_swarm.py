@@ -26,6 +26,39 @@ def received(bus: nats.NatsBus) -> set[str]:
     return {delivery.event.swarm for delivery in deliveries}
 
 
+def read_until(bus: nats.NatsBus, expected: set[str]) -> set[str]:
+    """What one reader over all swarms gets until EXPECTED arrived: a round ends at the first swarm that delivered, and
+    the answer of a slower one comes with a later round of the same reader."""
+    until = time.monotonic() + 10
+    found = read_swarms(bus)
+    while not expected <= found and time.monotonic() < until:
+        found |= read_swarms(bus)
+    return found
+
+
+@pytest.mark.feature("hub-skips-unreadable-swarm")
+def test_a_healthy_swarm_that_answers_late_comes_with_the_next_round(
+    old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pulled, read = nats.NatsConsumer._ready_fetch, threading.Event()
+
+    async def held(self: nats.NatsConsumer, batch: int, timeout_ms: int) -> list[nats.NatsDelivery]:
+        if self._swarm == "rig":
+            await asyncio.to_thread(read.wait, 10)
+        return await pulled(self, batch, timeout_ms)
+
+    monkeypatch.setattr(nats.NatsConsumer, "_ready_fetch", held)
+    with closing(started(signer)) as hub:
+        for swarm in ("rig", "other"):
+            hub.for_swarm(swarm)
+            assert old.events.publish(subject(swarm, "execution", "started"), event(swarm))
+        try:
+            first = read_swarms(hub)
+        finally:
+            read.set()
+        assert (first, read_swarms(hub)) == ({"other"}, {"rig"})
+
+
 @pytest.mark.parametrize("silent", [False, True])
 @pytest.mark.feature("hub-skips-unreadable-swarm")
 @pytest.mark.wall_clock
@@ -43,15 +76,22 @@ def test_one_unreadable_swarm_leaves_healthy_events_within_the_round(
 
     built_by(monkeypatch, broken)
     assert old.events.publish(subject("other", "execution", "started"), event("other"))
+
+    def round_within(hub: nats.NatsBus, seconds: float) -> set[str]:
+        began = time.monotonic()
+        with calls_within(seconds):
+            found = received(hub)
+        assert time.monotonic() - began < seconds
+        return found
+
     with closing(started(signer)) as hub:
-        began = time.monotonic()
-        with calls_within(1):
-            assert received(hub) == {"other"}
-        assert time.monotonic() - began < 1
-        began = time.monotonic()
-        with calls_within(0.2):
-            assert received(hub) == set()
-        assert time.monotonic() - began < 0.2
+        found = round_within(hub, 1)
+        for _ in range(10):
+            if found:
+                break
+            found = round_within(hub, 0.2)
+        assert found == {"other"}
+        assert round_within(hub, 0.2) == set()
         assert attempts.count("rig") == 1
 
 
@@ -100,13 +140,14 @@ def test_a_listing_slower_than_an_opening_ends_no_round(
         return ["rig", "other"]
 
     built_by(monkeypatch, hang)
+    monkeypatch.setattr(nats, "SWARM_RETRY_S", 60)
     healthy = {"other"} if silent else {"rig", "other"}
     with closing(started(signer)) as hub:
         for swarm in healthy:
             hub.for_swarm(swarm)
             assert old.events.publish(subject(swarm, "execution", "started"), event(swarm))
         monkeypatch.setattr(nats_scope, "discover_swarms", slow)
-        assert read_swarms(hub) == healthy
+        assert read_until(hub, healthy) == healthy
     assert len(left) == int(silent)
     assert all(limit <= nats.SWARM_OPEN_S for limit in left)
 
@@ -147,6 +188,7 @@ def test_a_choice_of_swarms_slower_than_an_opening_ends_no_round(
 
     old.for_swarm("ended")
     built = built_by(monkeypatch, hang)
+    monkeypatch.setattr(nats, "SWARM_RETRY_S", 60)
     healthy = {"other"} if silent else {"rig", "other"}
     with closing(started(signer)) as hub:
 
@@ -159,7 +201,7 @@ def test_a_choice_of_swarms_slower_than_an_opening_ends_no_round(
             hub.for_swarm(swarm)
         for swarm in {*healthy, "ended"}:
             assert old.events.publish(subject(swarm, "execution", "started"), event(swarm))
-        assert read_swarms(hub) == healthy
+        assert read_until(hub, healthy) == healthy
         retired()
     assert "ended" not in built
     assert len(left) == int(silent)

@@ -25,6 +25,7 @@ SUPPORT = (
     "tests/shards.py",
     "tests/ci_leg_evidence.py",
     "scripts/ci_leg_evidence.py",
+    "scripts/ci_test_processes.py",
     "scripts/shard_sizing.py",
     ".github/coverage/coverage.ini",
 )

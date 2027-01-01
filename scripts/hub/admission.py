@@ -38,6 +38,7 @@ from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
 from scripts.swarm.master_start import DEADLINE_MS
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
+from scripts.swarm_ledger import write_parts
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
 
 if TYPE_CHECKING:
@@ -119,6 +120,7 @@ class _StepTimer:
         self._count = store_calls.CURRENT.get() or store_calls.Count()
         self._seen = (0, 0, 0.0)
         self.marks: dict[str, int] = {}
+        self.written: list[dict[str, Any]] = []
         self._requests: dict[str, tuple[int, int, float]] = {}
         self._waits: dict[str, dict[str, tuple[float, int]]] = {}
 
@@ -157,6 +159,8 @@ class _StepTimer:
             for step, (calls, in_row, waited) in self._requests.items()
         )
         identity = f" process_id={os.getpid()} native_thread_id={get_native_id()}"
+        if self.written:
+            identity += f" ledger_write={json.dumps(self.written, separators=(',', ':'))}"
         line = f"{marks}{spent}{identity} requests{asked}" if asked else f"{marks}{spent}{identity}"
         if self._waits:
             waits = {
@@ -938,7 +942,8 @@ class Admission:
         memory = self._aside(partial(place.seat_memory, self.store, slug, agent.seat))
         seeds = self._aside(partial(self._seeds, slug, row, doc, name))
         asking = {"hive": request["hive"], **pod_owner.field(request.get("member", ""))}
-        live = self._mark(slug, request, row, name)
+        with write_parts.collecting() as timer.written:
+            live = self._mark(slug, request, row, name)
         timer.mark("ledger")
         if live is None:
             return None

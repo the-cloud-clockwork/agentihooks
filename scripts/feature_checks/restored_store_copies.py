@@ -1,6 +1,8 @@
 """Live check that the installed restore creates a listed store with three copies on three servers, and with one and a
-line that says so when a server is down or alone, on a stand in for the message server that keeps what it was asked."""
+line that says so when a server is down or alone, and puts messages with one repeated id back at once, on a stand in for
+the message server that keeps what it was asked."""
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable
 from contextlib import redirect_stderr
@@ -15,19 +17,25 @@ STORES = {INBOX: "swarm.probe.state.inbox.>", NAMES: "$KV.names.>", PLAIN: "$KV.
 NOT_CLUSTERED = 10074
 OTHER_STREAM = 10060
 THREE, ONE_DOWN, ALONE = (3, 3), (3, 2), (1, 1)
+REPEATED, MANY = "probe-id", 3000
 
 
 class _Server:
     """The replica count each stream was last given, on a cluster of so many servers with so many of them up. The first
-    ``late`` writes to a new stream find nobody who listens."""
+    ``late`` writes to a new stream find nobody who listens. A repeated id is stored once for as long as its stream has a
+    duplicate window, which is ``forced_window`` seconds when that is set; a window of zero is left out of the answer, as
+    the real one does."""
 
     add_consumer: Any = None
 
-    def __init__(self, servers: int, up: int, late: int) -> None:
+    def __init__(self, servers: int, up: int, late: int = 0, forced_window: float = 0) -> None:
         self.servers, self.up, self.late = servers, up, late
         self.unheard = 0
         self.counts: dict[str, int] = {}
         self.landed = 0
+        self.forced_window = forced_window
+        self.window: float | None = None
+        self.stored: list[tuple[int, str]] = []
 
     async def streams_info(self, offset: int) -> list[Any]:
         return []
@@ -38,9 +46,10 @@ class _Server:
         if num_replicas > self.servers:
             raise APIError(code=500, err_code=NOT_CLUSTERED, description="not clustered")
         self.counts[stream.name], self.landed, self.unheard = num_replicas, 0, self.late
+        self.window, self.stored = self.forced_window or stream.duplicate_window or None, []
         peers = [SimpleNamespace(offline=number >= self.up) for number in range(1, num_replicas)]
         return SimpleNamespace(
-            config=SimpleNamespace(num_replicas=num_replicas),
+            config=SimpleNamespace(num_replicas=num_replicas, duplicate_window=self.window),
             state=SimpleNamespace(last_seq=0),
             cluster=SimpleNamespace(replicas=peers) if self.servers > 1 else None,
         )
@@ -54,7 +63,11 @@ class _Server:
             raise NoStreamResponseError
         if Header.EXPECTED_STREAM in (headers or {}):
             raise APIError(code=400, err_code=OTHER_STREAM, description="expected stream does not match")
+        name = (headers or {}).get(Header.MSG_ID, "")
+        if self.window and (first := next((seq for seq, stored in self.stored if name and stored == name), 0)):
+            return SimpleNamespace(seq=first)
         self.landed += 1
+        self.stored.append((self.landed, name))
         return SimpleNamespace(seq=self.landed)
 
     async def update_stream(self, stream: Any) -> None:
@@ -67,29 +80,78 @@ class _Server:
         del self.counts[name]
 
 
-def _parts() -> dict[str, bytes]:
-    record: dict[str, Any] = {"seq": 1, "subject": "probe", "headers": {}, "data": ""}
-    entry: dict[str, Any] = {"consumers": [], "first_seq": 1, "last_seq": 1, "chunks": ["chunk"]}
-    streams = {name: {**entry, "config": {"name": name, "subjects": [taken]}} for name, taken in STORES.items()}
-    return {"chunk": json.dumps([record]).encode(), "set": json.dumps({"streams": streams}).encode()}
+def _parts(stores: dict[str, str], headers: dict[str, str], count: int) -> dict[str, bytes]:
+    """A saved set whose every stream holds so many records, each with these headers."""
+    records: list[dict[str, Any]] = [
+        {"seq": number, "subject": "probe", "headers": headers, "data": ""} for number in range(1, count + 1)
+    ]
+    entry: dict[str, Any] = {"consumers": [], "first_seq": 1, "last_seq": count, "chunks": ["chunk"]}
+    streams = {name: {**entry, "config": {"name": name, "subjects": [taken]}} for name, taken in stores.items()}
+    return {"chunk": json.dumps(records).encode(), "set": json.dumps({"streams": streams}).encode()}
 
 
-def _restored(servers: int, up: int, late: int = 0) -> tuple[list[int], list[str]]:
-    """The copies of the listed inbox, the listed bucket and the plain one, and the streams the lines name."""
+def _played(stand_in: _Server, parts: dict[str, bytes]) -> str:
+    """What a restore of the set into this server tells."""
     from scripts.events.config import COPIED_STORES_ENV, copied_stores
     from scripts.swarm_v2 import backup_jetstream
-
-    stand_in = _Server(servers, up, late)
 
     async def session(server: backup_jetstream.Server, work: Callable[[Any], Awaitable[Any]]) -> Any:
         return await work(SimpleNamespace(js=stand_in, client=None))
 
     target = backup_jetstream.Server("", replicas=1, copied=copied_stores({COPIED_STORES_ENV: LISTED}))
-    store: Any = SimpleNamespace(get=_parts().__getitem__)
+    store: Any = SimpleNamespace(get=parts.__getitem__)
     with patch.object(backup_jetstream, "_session", session), redirect_stderr(StringIO()) as told:
         backup_jetstream.restore(store, "set", target, force=True)
-    lines = [line for line in told.getvalue().splitlines() if " 1 instead of 3 copies: " in line]
+    return told.getvalue()
+
+
+def _restored(servers: int, up: int, late: int = 0) -> tuple[list[int], list[str]]:
+    """The copies of the listed inbox, the listed bucket and the plain one, and the streams the lines name."""
+    stand_in = _Server(servers, up, late)
+    told = _played(stand_in, _parts(STORES, {}, 1))
+    lines = [line for line in told.splitlines() if " 1 instead of 3 copies: " in line]
     return [stand_in.counts[name] for name in STORES], [line.split()[1] for line in lines]
+
+
+def repeated() -> bool:
+    """Whether many messages with one id land at their own sequences with no pause, in a stream without a duplicate
+    window, and a server that keeps one is refused by the name of the stream."""
+    return _all_land() and _window_refused()
+
+
+def _repeats() -> dict[str, bytes]:
+    from nats.js.api import Header
+
+    return _parts({PLAIN: STORES[PLAIN]}, {Header.MSG_ID.value: REPEATED}, MANY)
+
+
+def _all_land() -> bool:
+    from scripts.swarm_v2.backup_jetstream import Refused, Shifted
+
+    pauses: list[float] = []
+    real_sleep = asyncio.sleep
+
+    async def noted(delay: float) -> None:
+        pauses.append(delay)
+        await real_sleep(0)
+
+    stand_in = _Server(*THREE)
+    with patch.object(asyncio, "sleep", noted):
+        try:
+            _played(stand_in, _repeats())
+        except (Refused, Shifted):
+            return False
+    return stand_in.stored == [(number, REPEATED) for number in range(1, MANY + 1)] and not any(pauses)
+
+
+def _window_refused() -> bool:
+    from scripts.swarm_v2.backup_jetstream import Refused, Shifted
+
+    try:
+        _played(_Server(*THREE, forced_window=120.0), _repeats())
+    except (Refused, Shifted) as error:
+        return str(error).startswith(f"{PLAIN}: ") and "duplicate detection" in str(error)
+    return False
 
 
 def held() -> bool:

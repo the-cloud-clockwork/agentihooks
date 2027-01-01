@@ -1,0 +1,22 @@
+{
+  "id": "hive-unit-own-path",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-unit-own-path",
+  "behaviour": "The hive service unit carries a PATH built from the service's, the operator's and the system's folders, plus folders holding a program the service starts; it names no folder below a rendered profile home or /mnt, and a renewal repairs a wrong unit.",
+  "seam": "scripts.hive.daemon.unit and install through scripts.dependency_environment.service_path; the registered check hive-unit-own-path",
+  "tests": [
+    "tests/hive/test_unit_path.py::test_the_unit_names_no_guard_folder_and_nothing_below_mnt",
+    "tests/hive/test_unit_path.py::test_the_unit_leaves_out_a_folder_of_the_session_that_holds_no_program_of_the_service",
+    "tests/hive/test_unit_path.py::test_a_program_the_service_starts_is_found_in_the_folder_it_had",
+    "tests/hive/test_unit_path.py::test_his_own_folders_come_before_the_system_ones",
+    "tests/hive/test_unit_path.py::test_the_renewal_from_the_service_repairs_a_wrong_unit_and_then_writes_the_same_path",
+    "tests/hive/test_unit_path.py::test_the_real_folder_of_a_linked_node_is_named_beside_a_system_node_and_kept_by_the_renewal",
+    "tests/hive/test_unit_path.py::test_the_registered_check_fails_on_a_unit_that_copies_the_path"
+  ],
+  "smoke": [
+    "tests/hive/test_unit_path.py::test_the_unit_names_no_guard_folder_and_nothing_below_mnt"
+  ],
+  "regression": [
+    "tests/hive/test_unit_path.py::test_the_renewal_from_the_service_repairs_a_wrong_unit_and_then_writes_the_same_path"
+  ]
+}

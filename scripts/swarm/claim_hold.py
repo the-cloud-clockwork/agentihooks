@@ -67,7 +67,7 @@ def waits(task: dict[str, Any], rows: dict[str, Any], slug: str = "") -> str:
     if refuted := task_dependencies.refuted(task, rows):
         return _named(refuted) + REFUTED
     named = dict.fromkeys((task.get("parked_on") or []) + (task.get("depends_on") or []))
-    return _named([dep for dep in named if rows.get(dep, {}).get("state") != "done"])
+    return _named([dep for dep in named if not task_dependencies.finished(rows.get(dep, {}), task)])
 
 
 def _named(tasks: list[str]) -> str:

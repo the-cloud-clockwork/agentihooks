@@ -86,12 +86,15 @@ def _page(path: str) -> bool:
 @dataclass
 class _Files:
     """What the commits of a landing changed: tests, scripts, edits of workflows and actions, and every other CI file,
-    removed ones too, which nothing shows by itself."""
+    removed ones too, which nothing shows by itself. The commits are sorted in newest first: ``oldest`` and ``newest``
+    are what the first and the last of them did to a file."""
 
     tests: set[str] = field(default_factory=set[str])
     scripts: set[str] = field(default_factory=set[str])
     edits: set[ci_only_sources.Edit] = field(default_factory=set[ci_only_sources.Edit])
     loose: set[str] = field(default_factory=set[str])
+    oldest: dict[str, str] = field(default_factory=dict[str, str])
+    newest: dict[str, str] = field(default_factory=dict[str, str])
 
 
 def _collect(rows: list[dict[str, Any]], sha: str, into: _Files) -> Held | None:
@@ -100,7 +103,9 @@ def _collect(rows: list[dict[str, Any]], sha: str, into: _Files) -> Held | None:
         raise ValueError("a commit without files")
     for row in rows:
         name, previous = row["filename"], row.get("previous_filename") or ""
-        for path in (name, previous):
+        for path, did in ((name, row.get("status") or ""), (previous, "removed")):
+            into.newest.setdefault(path, did)
+            into.oldest[path] = did
             if PurePosixPath(path).name in (*done_gate.INSTRUCTIONS, "SKILL.md"):
                 return Held(path, SEEN)
             if path and not (path.startswith(ALLOWED) or path == "feature-map.json" or _page(path)):
@@ -146,6 +151,17 @@ def _left_out(placed: ci_only_sources.Placed) -> list[str]:
     return sorted(path for path, steps in placed.items() if not steps)
 
 
+def _gone(repo: str, sha: str, files: _Files, read: Callable[[str], Any]) -> set[str]:
+    """The tests the task's own commits added first and removed last, less those the landed commit still lists."""
+    gone = {path for path in files.tests if files.oldest[path] == "added" and files.newest[path] == "removed"}
+    if not gone:
+        return gone
+    listed = read(f"repos/{repo}/git/trees/{sha}?recursive=1")
+    if listed["truncated"]:
+        raise SwarmError("GitHub did not list the whole landed commit")
+    return gone - {row["path"] for row in listed["tree"]}
+
+
 def _changed(
     task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]
 ) -> tuple[set[str], ci_only_sources.Placed] | Held:
@@ -168,6 +184,7 @@ def _changed(
             break
     else:
         raise SwarmError("GitHub did not return the complete task landing history")
+    files.tests -= _gone(repo, sha, files, read)
     if judged != (files.scripts, files.edits):
         found = _placed(repo, sha, files, read)
     if isinstance(found, Held):
@@ -375,6 +392,62 @@ def _holds(repo: str, sha: str, run: dict[str, Any], read: Callable[[str], Any])
         return read(f"repos/{repo}/compare/{sha}...{head}")["status"] in ("ahead", "identical") or None
 
     return head == sha or bool(remembered("holds", (repo, sha, head), ask))
+
+
+def _proof_reports(repo: str, run: dict[str, Any], read: Callable[[str], Any]) -> list[dict[str, Any]]:
+    answer = read(f"repos/{repo}/actions/runs/{run['id']}/artifacts?per_page=100&page=1")
+    if answer.get("total_count", len(answer["artifacts"])) > 100:
+        return []
+    return [
+        artifact
+        for artifact in answer["artifacts"]
+        if (found := ARTIFACT.fullmatch(artifact["name"]))
+        and not artifact.get("expired")
+        and int(found[2]) == run["run_attempt"]
+    ]
+
+
+def _proof_selected(
+    repo: str, run: dict[str, Any], artifact: dict[str, Any], changed: set[str], deadline: Deadline
+) -> bool:
+    found = ARTIFACT.fullmatch(artifact["name"])
+    if found is None:
+        return False
+    content = merge_queue.READER.download(
+        f"repos/{repo}/actions/artifacts/{artifact['id']}/zip", deadline=deadline.child(30)
+    )
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        record = json.loads(archive.read(f"focused-leg-{found[1]}.json"))
+    return (
+        record["attempt"] == run["run_attempt"]
+        and record["leg"] == int(found[1])
+        and any(_selected(path, entry) for path in changed for entry in record["paths"])
+    )
+
+
+def _proof_runs(
+    repo: str, sha: str, changed: set[str], read: Callable[[str], Any], deadline: Deadline
+) -> Generator[dict[str, Any]]:
+    query = "branch=dev&event=workflow_dispatch&status=success&per_page=20"
+    runs = read(f"repos/{repo}/actions/workflows/proofs.yml/runs?{query}")["workflow_runs"]
+    candidates: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    for run in runs[:20]:
+        found = run["head_branch"], run["event"], run["status"], run["conclusion"]
+        if found == ("dev", "workflow_dispatch", "completed", "success") and _holds(repo, sha, run, read):
+            candidates.append((run, _proof_reports(repo, run, read)))
+    remaining = 20
+    for run, reports in sorted(candidates, key=lambda candidate: len(candidate[1])):
+        for artifact in reports:
+            if not remaining:
+                return
+            remaining -= 1
+            try:
+                selected = _proof_selected(repo, run, artifact, changed, deadline)
+            except UNREADABLE:
+                continue
+            if selected:
+                yield run
+                break
 
 
 def _green_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
@@ -622,8 +695,14 @@ def _missing(
     """The changed files no green dev run shows, and each run that was looked at with why it did not count."""
     pending, looked = changed, list[str]()
     snapshots: dict[str, _Sources] = {}
+    seen: set[int] = set()
+    proofs = itertools.islice(_proof_runs(repo, sha, changed, read, deadline), 4)
+    fallback = itertools.islice(_green_runs(repo, sha, read), 4)
     try:
-        for run in itertools.islice(_green_runs(repo, sha, read), 4):
+        for run in itertools.chain(proofs, fallback):
+            if run["id"] in seen:
+                continue
+            seen.add(run["id"])
             sources = snapshots.setdefault(run["head_sha"], _Sources(repo, run["head_sha"], deadline))
             try:
                 missing, why = _judged(run, changed, sources, read)

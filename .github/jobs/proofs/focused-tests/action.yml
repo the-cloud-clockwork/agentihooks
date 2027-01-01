@@ -34,6 +34,12 @@ runs:
     - uses: actions/checkout@v4
       with:
         fetch-depth: ${{ fromJSON(inputs.context).history && '0' || '1' }}
+    - name: Take the durations list the plan recorded
+      if: github.event.inputs.proof == 'coverage-loss'
+      uses: actions/download-artifact@v8.0.2
+      with:
+        name: coverage-loss-base
+        path: ${{ runner.temp }}/coverage-loss-base
     - name: Read the landing regression selection
       if: github.event.inputs.proof == 'landing'
       shell: bash -e {0}
@@ -144,6 +150,12 @@ runs:
         fi
     - name: Install the pinned nats server for the bus backend tests
       uses: ./.github/actions/nats-server
+    - name: Select the complete planned coverage part
+      if: github.event.inputs.proof == 'coverage-loss'
+      shell: bash -e {0}
+      env:
+        COVERAGE_SHARD: ${{ fromJSON(inputs.context).leg }}
+      run: python -m tests.coverage_loss select --shard "$COVERAGE_SHARD" --out "$RUNNER_TEMP/coverage-loss-base"
     - name: Install the browser that page tests drive
       if: fromJSON(inputs.context).browser && runner.environment != 'self-hosted'
       uses: ./.github/actions/browser-cache
@@ -164,12 +176,6 @@ runs:
       if: github.event.inputs.proof == 'coverage-loss'
       shell: bash -e {0}
       run: python -c 'import json; from pathlib import Path; from tests.duration_coverage import collected_tests; Path("collected.json").write_text(json.dumps(collected_tests(Path.cwd())))'
-    - name: Take the durations list the plan recorded
-      if: github.event.inputs.proof == 'coverage-loss'
-      uses: actions/download-artifact@v8.0.2
-      with:
-        name: coverage-loss-base
-        path: ${{ runner.temp }}/coverage-loss-base
     - name: Read which durations list every leg splits on
       id: durations
       if: github.event.inputs.proof == 'coverage-loss'
@@ -196,7 +202,7 @@ runs:
       env:
         COVERAGE_SHARD: ${{ fromJSON(inputs.context).leg }}
       run: |
-        echo "PYTEST_ADDOPTS=--cov=hooks --cov=scripts --cov-report= --cov-config=$GITHUB_WORKSPACE/.github/coverage/coverage.ini --cov-context=test -p tests.browser_coverage -p tests.dep_inputs --shard $COVERAGE_SHARD/20 --reruns 2 --timeout=60 --timeout-method=thread -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml" >> "$GITHUB_ENV"
+        echo "PYTEST_ADDOPTS=--cov=hooks --cov=scripts --cov-report= --cov-config=$GITHUB_WORKSPACE/.github/coverage/coverage.ini --cov-context=test -p tests.browser_coverage -p tests.dep_inputs --reruns 2 --timeout=60 --timeout-method=thread -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml" >> "$GITHUB_ENV"
         echo "COVERAGE_NODE_OPTIONS=--require $GITHUB_WORKSPACE/tests/node_capture.cjs" >> "$GITHUB_ENV"
         echo "JS_COVERAGE_DIR=$GITHUB_WORKSPACE/js-coverage" >> "$GITHUB_ENV"
         echo "DEP_INPUTS_DIR=$GITHUB_WORKSPACE/dep-inputs" >> "$GITHUB_ENV"
@@ -248,7 +254,7 @@ runs:
       run: |
         mkdir -p coverage-loss
         python -m tests.coverage_summary --out coverage-loss/executed-lines.json .coverage
-        python -m tests.coverage_loss stamp --shard "$COVERAGE_SHARD" --out coverage-loss
+        python -m tests.coverage_loss stamp --shard "$COVERAGE_SHARD" --plan "$RUNNER_TEMP/coverage-loss-base/plan.json" --out coverage-loss
     - name: Retain the optional proof's head measurement
       if: always() && github.event.inputs.proof == 'coverage-loss'
       uses: actions/upload-artifact@v4

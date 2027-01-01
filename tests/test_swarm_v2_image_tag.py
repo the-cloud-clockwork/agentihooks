@@ -221,3 +221,34 @@ def test_an_image_tag_is_accepted(tag):
 )
 def test_a_digest_or_malformed_tag_is_not_an_image_tag(tag):
     assert image_tag.is_tag(tag) is False
+
+
+@pytest.mark.feature("lab-build-behind")
+def test_an_index_names_the_images_it_holds_whatever_notes_it_carries() -> None:
+    parts = [{"digest": "sha256:" + letter * 64} for letter in "ab"]
+    index = json.dumps({"manifests": parts, "annotations": {"commit": "c" * 40}}).encode()
+    registry = Registry(
+        _refused(401, WWW_Authenticate=CHALLENGE), _granted("token"), Response(index, Docker_Content_Digest=DIGEST)
+    )
+
+    assert image_tag.images(REPOSITORY, DIGEST, registry) == {part["digest"] for part in parts}
+
+    asked = registry.requests[2][0]
+    assert (asked.full_url, asked.get_method()) == (MANIFEST.removesuffix("dev") + DIGEST, "GET")
+    assert asked.get_header("Authorization") == "Bearer " + PULL
+
+
+@pytest.mark.feature("lab-build-behind")
+def test_a_single_image_holds_itself() -> None:
+    registry = Registry(Response(b'{"layers": []}', Docker_Content_Digest=DIGEST))
+
+    assert image_tag.images(REPOSITORY, DIGEST, registry) == {DIGEST}
+
+
+@pytest.mark.feature("lab-build-behind")
+@pytest.mark.parametrize("body", [b"", b"[]", b'{"manifests": [{}]}', b'{"manifests": 1}'])
+def test_a_manifest_that_cannot_be_read_is_refused(body: bytes) -> None:
+    registry = Registry(Response(body, Docker_Content_Digest=DIGEST))
+
+    with pytest.raises(image_tag.ImageUnresolved):
+        image_tag.images(REPOSITORY, DIGEST, registry)

@@ -40,6 +40,7 @@ COPIED = (
     "docker/swarm-node",
     ".agentihooks/conditions",
     "deploy/helm/agentihooks-swarm/ci",
+    "deploy/helm/agentihooks-swarm/templates",
     "deploy/worker",
 )
 

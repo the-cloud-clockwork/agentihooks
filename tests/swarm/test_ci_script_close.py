@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from scripts import ci_test_plan
-from scripts.swarm import fresh_proof, merge_queue, store
+from scripts.swarm import ci_only_sources, fresh_proof, merge_queue, store
 from scripts.swarm.store import SwarmError
 from tests.store_double import StoreDouble
 from tests.swarm import landed_scripts
@@ -90,6 +90,98 @@ def smoke(sources: dict[str, str]) -> GitHub:
 
 def probe(sources: dict[str, str]) -> GitHub:
     return GitHub(sources, "check.yml", "check", STEP)
+
+
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
+def test_an_unrelated_folder_word_does_not_parse_the_source(
+    small: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = "ci/proof.sh"
+    sources = {**small, "service.py": "LABEL = 'ci'\n"}
+    parsed: list[str] = []
+    original = ci_only_sources.ast.parse
+
+    def measured(source: str, *args: Any, **kwargs: Any) -> Any:
+        parsed.append(source)
+        return original(source, *args, **kwargs)
+
+    monkeypatch.setattr(ci_only_sources.ast, "parse", measured)
+    tree = ci_only_sources.Tree(frozenset(sources), sources)
+    assert not isinstance(tree.place(target), ci_only_sources.Held)
+    assert sources["service.py"] not in parsed
+
+
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
+@pytest.mark.parametrize("path", [".github/scripts/lock-ci-tools.sh", "scripts/process_launch_inventory.py"])
+def test_a_service_listing_child_folders_does_not_name_their_parent_scripts(
+    small: dict[str, str], monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    service = Path(__file__).resolve().parents[2] / "scripts/swarm_ledger/server_code.py"
+    sources = {
+        **small,
+        path: "value = 1\n",
+        "scripts/swarm_ledger/server_code.py": service.read_text(),
+        ".github/workflows/check.yml": WORKFLOW.replace(SCRIPT, path),
+    }
+    answered(monkeypatch, probe(sources), path)
+    assert unmarked() == ""
+    assert marked() == ""
+
+
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
+@pytest.mark.parametrize(
+    ("path", "text", "held"),
+    [
+        ("scripts/probe.py", "FOLDER = ROOT / 'scripts'\nfound = list(FOLDER.iterdir())\n", True),
+        (".github/scripts/probe.py", "FOLDER = ROOT / 'scripts'\nfound = list(FOLDER.iterdir())\n", False),
+        (".github/scripts/probe.py", "found = list((ROOT / '.github' / 'scripts').iterdir())\n", True),
+        ("scripts/probe.py", "found = list((ROOT / '.github' / 'scripts').iterdir())\n", False),
+        ("scripts/child/probe.py", "FOLDER = ROOT / 'scripts' / 'child'\nfound = list(FOLDER.iterdir())\n", True),
+        ("scripts/probe.py", "FOLDER = ROOT / 'scripts' / 'child'\nfound = list(FOLDER.iterdir())\n", False),
+        ("scripts/probe.py", "found = run(ROOT / 'scripts' / name)\n", True),
+        (
+            "scripts/probe.py",
+            "found = [run(ROOT / 'scripts' / name) for name in ('child', 'other') for name in configured_names]\n",
+            True,
+        ),
+        (
+            "scripts/probe.py",
+            "found = [[run(ROOT / 'scripts' / name) for name in configured_names] for name in ('child', 'other')]\n",
+            True,
+        ),
+        (
+            "scripts/probe.py",
+            "found = [run(ROOT / 'scripts' / name) for name in ('child', 'other') for name, value in configured_names]\n",
+            True,
+        ),
+        (".github/scripts/probe.py", "found = run(ROOT / name / 'scripts' / file)\n", True),
+        (".github/scripts/probe.py", "found = run(ROOT / 'scripts' / name)\n", False),
+        (".github/scripts/probe.py", "found = run(ROOT / '.github' / 'scripts' / f'{name}.py')\n", True),
+        ("scripts/probe.py", "found = run(ROOT / 'scripts' / f'{name}.py')\n", True),
+        ("scripts/probe.py", "found = [run(ROOT / 'scripts' / name) for name in ('probe.py', 'other.py')]\n", True),
+        (
+            "scripts/child/probe.py",
+            "FOLDERS = [ROOT / 'scripts' / name for name in ('child', 'other')]\nfound = [p for f in FOLDERS for p in f.iterdir()]\n",
+            True,
+        ),
+    ],
+)
+def test_folder_loaders_keep_their_full_scope(
+    small: dict[str, str], monkeypatch: pytest.MonkeyPatch, path: str, text: str, held: bool
+) -> None:
+    sources = {
+        **small,
+        path: "value = 1\n",
+        "service.py": text,
+        ".github/workflows/check.yml": WORKFLOW.replace(SCRIPT, path),
+    }
+    answered(monkeypatch, probe(sources), path)
+    refusals = (marked(),) if path.startswith(".github/") else (unmarked(), marked())
+    for refusal in refusals:
+        if held:
+            assert NAMED in refusal and path in refusal and "service.py" in refusal
+        else:
+            assert refusal == ""
 
 
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")

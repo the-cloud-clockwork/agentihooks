@@ -348,7 +348,7 @@ def test_call_the_recycle_gate_denies_after_recording_it_is_ended(tmp_path, monk
     monkeypatch.setattr(conditions, "write_guard", lambda *args: None)
     monkeypatch.setattr(conditions, "pre_effect", lambda payload: None)
     monkeypatch.setattr(hook_manager, "_operator_question", lambda payload: "")
-    monkeypatch.setattr(context_recycle, "gate", lambda *args: "recycle now")
+    monkeypatch.setattr(context_recycle, "gate", lambda *args, agent_id="": "recycle now")
     payload = {"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_use_id": "toolu_gate", "session_id": "s"}
     with pytest.raises(hook_manager.BlockAction, match="recycle now"):
         hook_manager.EVENT_HANDLERS["PreToolUse"](payload)

@@ -19,6 +19,7 @@ from statistics import fmean
 from typing import Any, NamedTuple
 
 from scripts import dep_manifest
+from scripts.ci_lab.collection_inputs import NamedInputs, partition_of
 from scripts.ci_lab.digests import TestInputs, Toolchain, test_key
 from scripts.ci_lab.pass_times import part, step
 from scripts.ci_lab.sources import Sources, folder
@@ -302,7 +303,8 @@ def _whole_units(
 ) -> tuple[Unit, ...]:
     """Return one test unit per test module among the paths that holds a test without a LEFT_OUT marker, its member the
     module's path, keyed as a broad test over the tree, the files the manifest's `UNLISTED` notes say the module opened
-    outside it and the files its manifest tests opened, with the pytest invocation and the toolchain."""
+    outside it and the files its manifest tests opened, with the pytest invocation and the toolchain.
+    """
     noted: Mapping[str, Sequence[str]] = manifest.get(UNLISTED, {})
     opened = {path: {*noted.get(path, ())} for path in paths if _module_marks(tree, path).others}
     for test, record in manifest["tests"].items():
@@ -419,27 +421,58 @@ def units(
     *,
     join: bool = False,
 ) -> tuple[Unit, ...]:
-    """Return one test unit per batch of the manifest's tests without a LEFT_OUT marker, keyed by its tests'
-    fingerprints over the tree, the blob ids of the files they opened outside the manifest, the pytest invocation and
-    the toolchain. Given the blob ids of the manifest's own commit as former, a listed module whose blob changed since
-    then runs whole, since the manifest no longer names its tests, and one the tree lacks makes no unit. With join,
-    small files share a unit."""
-    whole: tuple[Unit, ...] = ()
-    if former is not None:
-        listed = {module_of(test) for test in manifest["tests"]}.intersection(tree)
-        changed = {path for path in listed if blobs.get(path) != former.get(path)}
-        whole = _whole_units(manifest, tree, changed, toolchain)
-        tests = {test: record for test, record in manifest["tests"].items() if module_of(test) in listed - changed}
-        manifest = {**manifest, "tests": tests}
+    """Return recorded batches, collecting parameterized files through current-case partitions of the same count."""
+    listed = {module_of(test) for test in manifest["tests"]}.intersection(tree)
+    changed: set[str] = (
+        {path for path in listed if blobs.get(path) != former.get(path)} if former is not None else set()
+    )
     manifest = without_left_out_tests(manifest, tree)
+    parameterized = {module_of(test) for test in manifest["tests"] if "[" in dep_manifest.node(test)} & listed
+    whole = _whole_units(manifest, tree, changed - parameterized, toolchain) if changed - parameterized else ()
+    if former is not None:
+        tests = {
+            test: record
+            for test, record in manifest["tests"].items()
+            if module_of(test) in listed - (changed - parameterized)
+        }
+        manifest = {**manifest, "tests": tests}
     keys = fingerprints(manifest, tree)
+    module_tests: dict[str, dict[str, Any]] = {}
+    for test, record in manifest["tests"].items():
+        if module_of(test) in parameterized:
+            module_tests.setdefault(module_of(test), {})[test] = record
+    module_keys = {path: _digest({test: keys[test] for test in tests}) for path, tests in module_tests.items()}
+    named = NamedInputs(tree, blobs)
     found: list[Unit] = []
     with part("test batches"):
         cut = batches(manifest, durations, BATCH_SECONDS)
+        counts = Counter(module_of(batch[0]) for batch in cut)
+        seen: Counter[str] = Counter()
         for batch in joined(cut, durations, BATCH_SECONDS) if join else cut:
-            outside = {path for test in batch for path in manifest["tests"][test].get("outside", ())}
+            modules = {module_of(test) for test in batch} & parameterized
+            records = {test: manifest["tests"][test] for test in batch if module_of(test) not in parameterized}
+            selectors: dict[str, str] = {}
+            outside = {path for record in records.values() for path in record.get("outside", ())}
+            for path in modules:
+                count, index = counts[path], seen[path]
+                seen[path] += 1
+                selectors[path] = path if count == 1 else f"{path}@ci-lab-shard-{index}-{count}"
+                records.update(
+                    {
+                        test: record
+                        for test, record in module_tests[path].items()
+                        if partition_of(dep_manifest.node(test), count) == index
+                    }
+                )
+                outside.update(file for record in module_tests[path].values() for file in record.get("outside", ()))
             opened = {path: blobs[path] for path in outside if path in blobs}
-            inputs = TestInputs({test: keys[test] for test in batch}, opened, PYTEST_INVOCATION, toolchain)
-            payload = json.dumps({"tests": {test: manifest["tests"][test] for test in batch}})
-            found.append(Unit(KIND, test_key(inputs), batch, payload, hashlib.sha256(payload.encode()).hexdigest()))
+            imports: Mapping[str, Sequence[str] | None] = manifest.get("imports", {})
+            sources = modules | {file for path in modules for file in imports.get(path) or ()}
+            opened.update(named.of(sources))
+            keyed = {test: keys[test] for test in batch if module_of(test) not in parameterized}
+            keyed.update({selectors[path]: module_keys[path] for path in modules})
+            inputs = TestInputs(keyed, opened, PYTEST_INVOCATION, toolchain)
+            payload = json.dumps({"tests": records})
+            members = tuple(dict.fromkeys(selectors.get(module_of(test), test) for test in batch))
+            found.append(Unit(KIND, test_key(inputs), members, payload, hashlib.sha256(payload.encode()).hexdigest()))
     return (*found, *whole)

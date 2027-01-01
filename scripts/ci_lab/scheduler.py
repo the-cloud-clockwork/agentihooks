@@ -97,6 +97,7 @@ from scripts.ci_lab import (
 from scripts.ci_lab.beside import Beside
 from scripts.ci_lab.capacity import Load
 from scripts.ci_lab.checks import GATE_REQUIRED, Checks, MoveRefused, Output, PostInvalid, PostRefused, Token
+from scripts.ci_lab.collection_inputs import cached_cases, cases_of
 from scripts.ci_lab.delivery import CLASSES, DELIVERY, authoritative_gates, lab_block, load_runtime
 from scripts.ci_lab.digests import GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
 from scripts.ci_lab.grade_hash import StoredGrade, closed_fields, grade_document, grade_fields
@@ -1955,7 +1956,7 @@ class Scheduler:
             rows = "".join(json.dumps(row) + "\n" for row in flakes)
             self.objects.write_once(flakes_path(verdict.kind, verdict.key), rows.encode())
         if report.get("outside") and state.manifest:
-            note_outside(self.objects, state.repo, state.manifest, job.unit.members, report["outside"])
+            note_outside(self.objects, state.repo, state.manifest, cases_of(self.objects, job.unit), report["outside"])
         return flaky
 
     def _drop_pending(self, head: str, drop: Callable[[str], list[str]]) -> list[str]:
@@ -2576,9 +2577,8 @@ class MirrorExpander:
         contents: Mapping[str, bytes],
         toolchain: Toolchain,
     ) -> tuple[Unit, ...]:
-        """Return every test batch of the head and one unit per test module of its tree that the manifest lists no test
-        of, or for a merge group head the batches that hold a test its entries invalidate, unless the interaction rule
-        sends the group to the whole suite, and one unit per such module its entries change."""
+        """Return batches and unlisted modules, narrowing merge groups to invalidated entries unless a full-suite
+        clause holds; file units retain their manifest cases for cache coverage."""
         if request.tier == Priority.PULL_REQUEST:
             return self._plant_tests(mirror, request, manifest, suite, contents, toolchain)
         if request.tier != Priority.QUEUE:
@@ -2586,7 +2586,7 @@ class MirrorExpander:
                 return suite + expand_tests.missing_units(manifest, contents, suite, toolchain)
         group = self._group(mirror, request)
         verdicts = self.verdicts if self.reader is None else self.reader(suite)
-        cached = {test for unit in suite if verdicts(unit.kind, unit.key) is not None for test in unit.members}
+        cached = cached_cases(suite, verdicts)
         limit = interaction.entry_limit(lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")))
         chosen = interaction.decide(group, manifest, cached, limit)
         changed = (path for entry in group.entries for path, _, _ in entry)

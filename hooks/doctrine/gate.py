@@ -145,9 +145,17 @@ def _headings(doctrine: Doctrine, held: Catalogue) -> tuple[dict[str, Source], l
     return sources, findings
 
 
+def _described(doctrine: Doctrine) -> set[str]:
+    """The documents a layer other than the package declares or describes a section of."""
+    entries = _entries(doctrine).items()
+    own = {index.owner(key, doctrine.documents, entry.document) for key, entry in entries if entry.layer != "package"}
+    return {name for name, document in doctrine.documents.items() if document.layer != "package" or name in own}
+
+
 def _coverage(doctrine: Doctrine, held: Catalogue, layers: Sequence[Layer]) -> list[Finding]:
     if not any(layer.name == "bundle" for layer in layers):
         return []
+    hard = _described(doctrine) - {"dev", "delivery"}
     findings: list[Finding] = []
     for name, document in doctrine.documents.items():
         if document.path is None:
@@ -155,11 +163,8 @@ def _coverage(doctrine: Doctrine, held: Catalogue, layers: Sequence[Layer]) -> l
         for part in slicer.sections(document.path.read_text()):
             key = f"{name}.{part.number}"
             if key not in held.sources:
-                findings.append(
-                    Finding(
-                        "coverage", key, f"{key} has no doctrine section: {part.title}", name in {"dev", "delivery"}
-                    )
-                )
+                message = f"{key} has no doctrine section: {part.title}"
+                findings.append(Finding("coverage", key, message, name not in hard))
     return findings
 
 

@@ -31,12 +31,12 @@ def check_address(inbox: InboxStore, sender: str, address: str) -> None:
 def remote_session(inbox: InboxStore, address: str) -> bool:
     from scripts.hive import headroom, hive_state, scope
 
-    if not scope.member():
+    if not address or not scope.member():
         return False
     at = now_ms()
     for hive in hive_state.index(inbox.redis):
-        reading = headroom.read(inbox.redis, hive, at)
-        if reading and any(address in names for names in reading.get("sessions", {}).values()):
+        reading = headroom.read(inbox.redis, hive, at) or {}
+        if any(address in names for names in (*reading.get("sessions", {}).values(), reading.get("addresses", ()))):
             return True
     return False
 

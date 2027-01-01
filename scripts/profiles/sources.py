@@ -62,7 +62,7 @@ def doctrine_files(
 
     files = [doctrine(root) for root in (bundle, shared, user) if root is not None]
     files += [directory / "CLAUDE.md" for _, directory in dirs]
-    files += manifestos.paths(bundle, dirs, user, shared)
+    files += manifestos.paths(bundle, dirs, user, shared, disclosed=True)
     return [file for file in files if file.is_file() and file.read_text().strip()]
 
 

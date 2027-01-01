@@ -395,6 +395,40 @@ def pool(address: str) -> Pool:
         return POOLS.setdefault(address, Pool(address))
 
 
+BACKEND_LOOK = (
+    "SELECT a.state, a.wait_event_type, a.wait_event,"
+    " (extract(epoch FROM clock_timestamp() - a.state_change) * 1000)::bigint,"
+    " (SELECT string_agg(b.application_name, ', ') FROM pg_stat_activity b WHERE b.pid = ANY(pg_blocking_pids(a.pid))),"
+    " (SELECT count(*) FROM pg_stat_activity c WHERE c.state = 'active')"
+    " FROM pg_stat_activity a WHERE a.pid = %s"
+)
+LOOKED = ("state", "wait_type", "wait_event", "state_ms", "blockers", "active")
+
+
+def backend_look(address: str, backend: int) -> dict[str, Any]:
+    """What one database backend waits on, read over a short connection of its own beside the pool."""
+    since = time.monotonic()
+    raw: Any = errors().connect(
+        address,
+        fallback_application_name=application_name(),
+        connect_timeout=2,
+        options="-c statement_timeout=2s",
+    )
+    try:
+        raw.set_session(readonly=True, autocommit=True)
+        opened = time.monotonic()
+        with raw.cursor() as cursor:
+            cursor.execute(BACKEND_LOOK, (backend,))
+            row = cursor.fetchone() or ()
+        return {
+            **dict(zip(LOOKED, row)),
+            "opened_ms": round((opened - since) * 1000),
+            "asked_ms": round((time.monotonic() - opened) * 1000),
+        }
+    finally:
+        raw.close()
+
+
 class Connection:
     """A pooled Postgres connection answering the sqlite3 calls the ledger repository makes."""
 
@@ -429,7 +463,8 @@ class Connection:
                     raise sqlite3.OperationalError("cannot start a transaction within a transaction")
                 sql = READ_SNAPSHOT
             cursor = self.raw.cursor()
-            cursor.execute(translate(sql, isinstance(parameters, Mapping)), parameters)
+            with lock_timing.statement(getattr(self, "_hold", None)):
+                cursor.execute(translate(sql, isinstance(parameters, Mapping)), parameters)
         return cursor
 
     def stream(self, sql: str, parameters: tuple = ()) -> Iterator[tuple]:
@@ -462,6 +497,8 @@ class Connection:
                     family = "ledger" if statements[-1][0] == LEDGER_ONLY else "global"
                     ledger = str(statements[-1][1][0]) if family == "ledger" else None
                     self._hold = lock_timing.begin(self.raw, application_name(), family, ledger)
+                    if address := getattr(getattr(self, "pool", None), "address", None):
+                        lock_timing.watch(self._hold, partial(backend_look, address))
                     return cursor
                 except lost:
                     self.raw.rollback()
@@ -473,7 +510,7 @@ class Connection:
 
     def executemany(self, sql: str, rows: Iterable) -> None:
         self._going()
-        with mapped(), self.raw.cursor() as cursor:
+        with mapped(), self.raw.cursor() as cursor, lock_timing.statement(getattr(self, "_hold", None)):
             errors().extras.execute_batch(cursor, translate(sql), list(rows))
 
     def executescript(self, script: str) -> None:
@@ -577,7 +614,8 @@ class PostgresLedgerRepository(SQLiteLedgerRepository):
 
     @contextmanager
     def connect(self) -> Iterator[Connection]:
-        connection = Connection(self.address)
+        with request_metrics.step("connect"):
+            connection = Connection(self.address)
         try:
             yield connection
         finally:

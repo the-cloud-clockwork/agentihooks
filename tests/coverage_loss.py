@@ -99,6 +99,40 @@ def baseline(repository: str, base: str, destination: Path) -> None:
     raise Unmeasured(f"the gate's measured base {base} has no retained coverage baseline")
 
 
+def head_legs(root: Path, durations: dict[str, float]) -> list[dict[str, Any]]:
+    import math
+
+    from scripts.ci_proof_legs import covers, docker_tests
+    from scripts.ci_select import UNKNOWN_SECONDS, legs_for
+    from tests.shards import discover_test_files
+
+    files = set(discover_test_files(root))
+    docker = set(docker_tests(root, sorted(files)))
+    by_file: dict[str, list[tuple[str, float]]] = {}
+    for node, seconds in durations.items():
+        by_file.setdefault(node.partition("::")[0], []).append((node, seconds))
+    result: list[dict[str, Any]] = []
+    for pool, selected in (("batch", files - docker), ("standard", docker)):
+        if not selected:
+            continue
+        for paths in legs_for(root, selected, durations, 128):
+            seconds = sum(
+                sum(value for node, value in by_file.get(path.partition("::")[0], []) if covers(path, node))
+                or UNKNOWN_SECONDS
+                for path in paths
+            )
+            result.append(
+                {
+                    "leg": len(result) + 1,
+                    "paths": paths,
+                    "pool": pool,
+                    "seconds": seconds,
+                    "minutes": max(20, math.ceil(2 * seconds / 60) + 5),
+                }
+            )
+    return result
+
+
 def plan(root: Path, landing: str, before: str, repository: str, out: Path) -> dict[str, Any]:
     value: dict[str, Any] = {"head": git("rev-parse", "HEAD", cwd=root).strip(), "paths": [], "reason": ""}
     try:
@@ -109,6 +143,16 @@ def plan(root: Path, landing: str, before: str, repository: str, out: Path) -> d
         value["landing"] = landing
         value["base"] = gate_base(repository, value["head"])
         baseline(repository, value["base"], out / "baseline.json")
+        from tests.dev_durations import adopt
+
+        folder = Path.home() / "dev-durations"
+        durations = (
+            adopt(folder, "3.12")
+            if (folder / ".test_durations").is_file()
+            else json.loads((root / ".test_durations").read_text())
+        )
+        value["legs"] = head_legs(root, durations)
+        value["shards"] = len(value["legs"])
     except (
         Unmeasured,
         OSError,
@@ -138,9 +182,34 @@ def warning(text: str, out: Path) -> None:
             )
 
 
+def select_part(root: Path, folder: Path, shard: int) -> None:
+    saved = json.loads((folder / "plan.json").read_text())
+    if saved["head"] != git("rev-parse", "HEAD", cwd=root).strip():
+        raise Unmeasured("the test checkout differs from the planned head")
+    leg = saved["legs"][shard - 1]
+    if (
+        leg["leg"] != shard
+        or not leg["paths"]
+        or any(not (root / path.partition("::")[0]).is_file() for path in leg["paths"])
+    ):
+        raise Unmeasured("the planned test selection is missing")
+    with Path(os.environ["GITHUB_ENV"]).open("a") as stream:
+        stream.write(f"TEST_PATHS={' '.join(leg['paths'])}\n")
+
+
+def stamp(root: Path, shard: int, plan: Path | None, out: Path) -> None:
+    saved = json.loads(plan.read_text()) if plan else {}
+    shards = saved.get("shards", SHARDS)
+    head = git("rev-parse", "HEAD", cwd=root).strip()
+    if plan and (saved["head"] != head or len(saved["legs"]) != shards or not 1 <= shard <= shards):
+        raise Unmeasured("the completed part differs from the planned head or partition")
+    value = {"head": head, "shard": shard, "shards": shards, "complete": True}
+    (out / "measurement.json").write_text(json.dumps(value))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="warn about lost lines in the files a landing changed")
-    parser.add_argument("mode", choices=("plan", "stamp", "report"))
+    parser.add_argument("mode", choices=("plan", "select", "stamp", "report"))
     parser.add_argument("--head", type=Path, default=Path.cwd())
     parser.add_argument("--landing", default="HEAD")
     parser.add_argument("--before", default="")
@@ -148,22 +217,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--summaries", type=Path)
     parser.add_argument("--shard", type=int, default=1)
+    parser.add_argument("--plan", type=Path)
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
-    if args.mode == "stamp":
-        value = {
-            "head": git("rev-parse", "HEAD", cwd=args.head).strip(),
-            "shard": args.shard,
-            "shards": SHARDS,
-            "complete": True,
-        }
-        (args.out / "measurement.json").write_text(json.dumps(value))
+    if args.mode == "select":
+        select_part(args.head, args.out, args.shard)
+    elif args.mode == "stamp":
+        stamp(args.head, args.shard, args.plan, args.out)
     elif args.mode == "plan":
         value = plan(args.head, args.landing, args.before, args.repository, args.out)
         selected = not value["reason"] and bool(value["paths"])
         outputs = {
             "scope": "selected" if selected else "none",
-            "matrix": json.dumps({"include": [{"leg": n} for n in range(1, SHARDS + 1)]}),
+            "matrix": json.dumps(
+                {
+                    pool: {"include": [{"leg": leg["leg"]} for leg in value.get("legs", []) if leg["pool"] == pool]}
+                    for pool in ("batch", "standard")
+                }
+            ),
         }
         if output := os.environ.get("GITHUB_OUTPUT"):
             with Path(output).open("a") as stream:
@@ -188,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
                     head_summaries=args.summaries,
                     head=args.head,
                 )
-                files = measurements(args.summaries, saved["head"], SHARDS)
+                files = measurements(args.summaries, saved["head"], saved.get("shards", SHARDS))
                 if git("rev-parse", "HEAD", cwd=args.head).strip() != saved["head"]:
                     raise Unmeasured("the report checkout differs from the measured head")
                 text = judge(grading, files, paths)

@@ -13,6 +13,7 @@ RULE = (
     "every ordinary profile requires its own `otel.agent_class` in `profile.yml`",
     "agentihub packages use `command.yml`",
     "`kind: overlay` and declare no class",
+    "The agent still starts and counts under its swarm lane, else as `unclassified`.",
 )
 EXAMPLE = re.compile(r"```yaml\n(otel:\n.*?)```", re.DOTALL)
 

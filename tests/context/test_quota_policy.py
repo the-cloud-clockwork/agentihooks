@@ -1156,13 +1156,13 @@ class TestOrderWholeOnce:
 
     @pytest.mark.feature("quota-order-whole-once")
     def test_a_sub_agent_does_not_use_up_the_order_of_its_parent(self, capsys: pytest.CaptureFixture[str]) -> None:
-        assert STEP in _call(capsys, agent_id="helper")
+        assert STEP not in _call(capsys, agent_id="helper")
         assert STEP in _call(capsys)
         assert STEP not in _call(capsys)
 
     @pytest.mark.feature("quota-order-whole-once")
     @pytest.mark.parametrize("before", [True, False])
-    def test_a_sub_agent_gets_the_whole_order_after_its_parent(
+    def test_a_sub_agent_gets_no_seat_order_after_its_parent(
         self, capsys: pytest.CaptureFixture[str], before: bool
     ) -> None:
         assert STEP in _call(capsys)
@@ -1172,7 +1172,7 @@ class TestOrderWholeOnce:
                 if before
                 else qp.posttool_context(ORDERED, "Unknown", "/repo", "helper") or ""
             )
-            assert STEP in helper
+            assert STEP not in helper
         assert STEP not in _call(capsys)
 
     @pytest.mark.feature("quota-order-whole-once")

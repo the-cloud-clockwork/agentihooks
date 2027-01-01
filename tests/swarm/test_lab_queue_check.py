@@ -7,7 +7,16 @@ from unittest.mock import patch
 
 import pytest
 
-from scripts.ci_lab import merged_retirement, old_grades, queue, ref_listing, retired_checks, scheduler, stale_heads
+from scripts.ci_lab import (
+    merged_retirement,
+    named_heads,
+    old_grades,
+    queue,
+    ref_listing,
+    retired_checks,
+    scheduler,
+    stale_heads,
+)
 from scripts.feature_checks import (
     lab_branch_heads,
     lab_enqueue_reads,
@@ -72,6 +81,16 @@ def test_the_old_dev_grade_check_fails_once_its_units_stay_or_go_too_early() -> 
     for limit in (0, 2 * merged_retirement.LANE_HELD_MS):
         with patch.object(merged_retirement, "LANE_HELD_MS", limit):
             assert not check()
+
+
+@pytest.mark.feature("lab-named-head-keeps-mutation")
+def test_the_named_head_check_fails_once_its_mutation_units_go_or_outlive_four_hours() -> None:
+    check = fresh_proof.CHECKS["lab-named-head-keeps-mutation"]
+    assert check()
+    with patch.object(named_heads, "named", return_value=False):
+        assert not check()
+    with patch.object(merged_retirement, "LANE_HELD_MS", 2 * merged_retirement.LANE_HELD_MS):
+        assert not check()
 
 
 @pytest.mark.feature("lab-retired-grade-ends-its-checks")

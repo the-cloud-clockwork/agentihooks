@@ -1361,6 +1361,18 @@ def test_each_process_kind_names_the_repository_module_that_started_it_and_wheth
 
 
 @pytest.mark.feature("dep-escape-reasons")
+def test_a_spawn_that_hands_on_the_environment_object_itself_runs_and_is_recorded(tmp_path: Path) -> None:
+    (tmp_path / "test_spawn.py").write_text(
+        "import os, sys\n"
+        "def test_spawn():\n"
+        "    child = os.posix_spawn(sys.executable, [sys.executable, '-c', 'pass'], os.environ)\n"
+        "    assert os.waitpid(child, 0)[1] == 0\n"
+    )
+    [row] = _recorded_inputs(tmp_path, ["test_spawn.py"])
+    assert (row["escapes"], row.get("reasons")) == (True, [["os.posix_spawn", "test_spawn.py", False]])
+
+
+@pytest.mark.feature("dep-escape-reasons")
 @pytest.mark.parametrize("kind", sorted(ESCAPES))
 def test_every_process_event_the_recorder_escapes_on_is_recorded_with_its_kind_and_the_calling_module(
     tmp_path: Path, kind: str

@@ -133,10 +133,12 @@ def test_a_module_that_fails_to_import_stays_red(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("lab-stale-test-names")
-def test_a_whole_module_that_holds_no_test_is_green(tmp_path: Path) -> None:
+@pytest.mark.parametrize("partitioned", [False, True])
+def test_a_whole_module_that_holds_no_test_is_green(tmp_path: Path, partitioned: bool) -> None:
     tree = _tree(tmp_path / "tree", {MOVED: "def helper():\n    return 1\n"})
 
-    verdict = run_tests.run((MOVED,), tree, VENV, 1, _lab(tmp_path, _manifest({}), {}))
+    member = f"{MOVED}@ci-lab-shard-0-2" if partitioned else MOVED
+    verdict = run_tests.run((member,), tree, VENV, 1, _lab(tmp_path, _manifest({}), {}))
 
     assert (verdict.outcome, verdict.flaky, verdict.attempts) == ("passed", False, 1), verdict.log.read_text()
 

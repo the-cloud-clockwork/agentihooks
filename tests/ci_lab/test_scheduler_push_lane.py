@@ -221,6 +221,49 @@ def test_a_gate_run_of_a_dev_head_with_a_whole_grade_asks_for_no_second_one(lab:
     assert _on_dev(run) == [HEAD_A, HEAD_B]
 
 
+@pytest.mark.feature("lab-named-head-keeps-mutation")
+def test_a_newer_push_to_dev_leaves_the_mutation_units_of_a_head_a_gate_run_names(lab: Callable[..., Run]) -> None:
+    stats, mutant = unit(1, "stats"), unit(2, "mutant")
+    plans = {HEAD_A: plan({"mutation-stats": (stats,), "mutation": (mutant,)}), HEAD_B: plan({"lint": (unit(3),)})}
+    run = lab(plans)
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    named = run.grade(HEAD_A).run
+    plans[HEAD_A] = plan({"lint": (unit(4),)})
+    _gated(run, HEAD_A)
+    run.tick(1100)
+    _pushed(run, HEAD_B)
+    run.tick(1200)
+    assert {scheduler.job_id(HEAD_A, item) for item in (stats, mutant)} <= set(run.engine.queue.pending())
+    assert _on_dev(run) == [HEAD_A]
+    _emptied(run, 1300)
+    whole = run.engine.grade(named)
+    assert whole is not None
+    assert {slot.kind: slot.outcome for slot in whole.units.values()} == {"stats": "passed", "mutant": "passed"}
+    assert run.lab.poster.moves(HEAD_A, "mutation")[-1] == ("completed", "success")
+    _emptied(run, 1400)
+    assert _on_dev(run) == [HEAD_A, HEAD_B]
+
+
+@pytest.mark.feature("lab-named-head-keeps-mutation")
+def test_a_head_a_gate_run_names_lets_its_mutation_units_go_once_its_grade_is_four_hours_old(
+    lab: Callable[..., Run],
+) -> None:
+    mutant = unit(1, "mutant")
+    plans = {HEAD_A: plan({"mutation": (mutant,)}), HEAD_B: plan({"lint": (unit(2),)})}
+    run = lab(plans)
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    plans[HEAD_A] = plan({"lint": (unit(3),)})
+    _gated(run, HEAD_A)
+    _pushed(run, HEAD_B)
+    run.tick(999 + LIMIT)
+    assert scheduler.job_id(HEAD_A, mutant) in run.engine.queue.pending()
+    run.tick(1000 + LIMIT)
+    assert scheduler.job_id(HEAD_A, mutant) not in run.engine.queue.pending()
+    assert run.lab.poster.moves(HEAD_A, "mutation")[-1] == ("completed", "neutral")
+
+
 @pytest.mark.feature("lab-dev-push-window-keeps-its-start")
 def test_a_newer_push_to_dev_starts_at_the_end_of_the_window_of_the_push_it_replaces(lab: Callable[..., Run]) -> None:
     run = lab({HEAD_A: plan({"lint": (unit(1),)}), HEAD_B: plan({"lint": (unit(2),)})}, quiet_ms=500)

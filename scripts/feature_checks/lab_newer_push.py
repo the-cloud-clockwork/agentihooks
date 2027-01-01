@@ -1,6 +1,6 @@
 """Live checks that the installed CI lab ends the pending mutation units of a dev grade once a newer push to dev waits and
-keeps its static unit, and ends every pending unit once that grade is four hours old, asked of its scheduler over
-records in memory."""
+keeps its static unit, keeps the mutation units of a head a gate run names, and ends every pending unit once that grade
+is four hours old, asked of its scheduler over records in memory."""
 
 import json
 from typing import Any, cast
@@ -18,10 +18,17 @@ def let_go() -> bool:
     return young == MUTATION_ENDED and old == dict.fromkeys(MUTATION_ENDED, "dropped")
 
 
-def _outcomes(age_ms: int) -> dict[str, str] | None:
-    """Return the outcome each unit of a dev grade of this age has once a newer push waits, none when the queue still
-    holds a unit that ended or lost one that did not."""
-    from scripts.ci_lab import merged_retirement, scheduler
+def named_kept() -> bool:
+    """Whether a head a gate run names keeps its mutation units until its grade is four hours old."""
+    young, old = _outcomes(LIMIT_MS - 1, named=True), _outcomes(LIMIT_MS, named=True)
+    return young == dict.fromkeys(MUTATION_ENDED, "") and old == dict.fromkeys(MUTATION_ENDED, "dropped")
+
+
+def _outcomes(age_ms: int, named: bool = False) -> dict[str, str] | None:
+    """Return the outcome each unit of a dev grade of this age, its head named by a gate run or not, has once a newer
+    push waits, none when the queue still holds a unit that ended or lost one that did not."""
+    from scripts.ci_lab import merged_retirement, named_heads, scheduler
+    from scripts.ci_lab.intake import GradeRequest
     from scripts.ci_lab.units import Priority, Unit
     from scripts.swarm import fresh_proof
 
@@ -40,6 +47,9 @@ def _outcomes(age_ms: int) -> dict[str, str] | None:
     client.set(f"{scheduler.LANES}{repo}|{scheduler.DEV}|{tier}", state.run)
     newer = {"lane": scheduler.DEV, "request": {"repo": repo, "head": "b" * 40, "tier": tier}}
     client.hset(scheduler.WAITING, "newer", json.dumps(newer))
+    if named:
+        gate = GradeRequest(repo, old, "", Priority.PULL_REQUEST, "app", False, gate=True)
+        named_heads.hold(engine, gate, f"gate/{old}", started)
     own = cast(Any, engine)
     ports = merged_retirement.Ports(engine, own._origins, own._dev_reaches, own._contributions, own._drop, own._forget)
     merged_retirement.overtake(ports, started + age_ms)

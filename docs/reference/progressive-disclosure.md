@@ -52,6 +52,11 @@ A profile holds either a value or the mapping of `start` and `skills`; a mapping
 a home built that way with the switch off prints a warning that names `disclosure: on`. Skills named by a mapping
 elsewhere in the chain still stand in the front door of a compiled home; its `start` list has no effect there.
 
+A `front_door` skill of a `doctrine.yaml` stands in every compiled home. With `roles`, as in
+`{name: audit-ci, roles: [cicd, master]}`, it stands only in the homes of those profiles; the others read it on
+request. Name the profile, `cicd`, not the swarm lane `ci`. Roles join across layers, and a layer that names the
+skill without roles opens it to all.
+
 | Part of the home | What it holds |
 |---|---|
 | `CLAUDE.md`, and the Codex `AGENTS.md` that links to it | The kernel, at most 12,000 characters, and the role, at most 4,000. With its markers and the binding canary the file holds at most 16,000 characters; a longer one refuses the render |
@@ -95,6 +100,18 @@ rules, rules with `paths:` in their front matter, an index of the other document
 The index states the read command and home once at the top. Each row gives the ID and a short description from
 the front matter or first heading. The persona lists slash commands separately when they are Claude-only:
 Codex skips aliases without front matter and those that share a skill name.
+
+In the mapping start index a numbered manifesto names its document once, followed
+by its section numbers and the same title summaries used by standalone rows. Combine the document and section with `#`
+to read it, for example `DELIVERY-REQUIREMENTS-MANIFESTO#3`. The detailed
+`agentihooks doctrine index` output keeps each full id and read command. Stored
+ids, aliases and source text remain unchanged.
+
+A profile's `manifestos.exclude` list keeps those documents out of its whole text
+fallback. A disclosed home still keeps them on demand when its role receives
+them, including their compiled role policies. Explicit includes and manifesto
+role restrictions continue to apply. Exclusion does not remove a document from
+the source record of that disclosed home.
 
 The renderer copies each listed skill, named in `skills` or shipped by an overlay, whole into `skills/<name>/`, with its
 scripts, inner links and execute bits, and copies the remaining skill folders to `doctrine/skills/`. The home's stamp holds a digest of each
@@ -258,6 +275,8 @@ over its budget is printed as a note and leaves the exit code alone:
 - a citation that two documents answer, or of a number the cited manifesto has no heading for;
 - an enforcement or asset of a sidecar that no longer exists;
 - a section of a `doctrine.yaml` whose id or title no heading of its document holds;
+- with a bundle present, a numbered section no `doctrine.yaml` describes, in a document a bundle or profile declares or
+  already describes a section of;
 - a tool trigger, path glob or content pattern that does not compile, the `paths:` of a rule included;
 - an `enforcements` name that is no guard of the package, no enforcement id, no condition name and no
   `conditions:<file>` of the home's layers;
@@ -270,7 +289,9 @@ over its budget is printed as a note and leaves the exit code alone:
   the number.
 
 A section on demand over 8,000 characters and a skill that repeats 240 characters of the persona are printed as a
-`NOTE` and do not fail the check.
+`NOTE` and do not fail the check. So is each undescribed section of a manifesto the package ships while no bundle or
+profile declares it or describes any of its sections, and each one of the Development Manifesto and the Delivery Requirements in every
+case: a bundle of your own need not describe them.
 
 The check reads this session's home, or another one:
 

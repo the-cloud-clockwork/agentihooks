@@ -12,13 +12,13 @@ def _failed(label: str, error: BaseException) -> None:
     log(f"{label} failed", {"error": str(error)})
 
 
-def _recycle(tool_name: str, tool_input: dict, session_id: str) -> str | None:
+def _recycle(tool_name: str, tool_input: dict[str, Any], session_id: str, agent_id: str = "") -> str | None:
     from hooks.context.context_recycle import gate
 
-    return gate(tool_name, tool_input, session_id)
+    return gate(tool_name, tool_input, session_id, agent_id=agent_id)
 
 
-def _claim(tool_name: str, tool_input: dict, session_id: str) -> str | None:
+def _claim(tool_name: str, tool_input: dict[str, Any], session_id: str) -> str | None:
     from hooks.context.claim_watch import check
 
     return check()
@@ -82,7 +82,11 @@ def pretool(tool_name: str, tool_input: dict[str, Any], session_id: str, agent_i
         return None
     for label, gate in (*(() if agent_id else MAIN_GATES), *GATES):
         try:
-            block = gate(tool_name, tool_input, session_id)
+            block = (
+                _recycle(tool_name, tool_input, session_id, agent_id=agent_id)
+                if gate is _recycle
+                else gate(tool_name, tool_input, session_id)
+            )
         except (StoreError, OSError, RuntimeError, ValueError, SystemExit) as e:
             _failed(label, e)
             continue

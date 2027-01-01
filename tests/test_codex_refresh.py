@@ -33,6 +33,12 @@ class Grant:
         return {"access_token": FRESH, "refresh_token": new, "id_token": "id-next"}
 
 
+@pytest.fixture(autouse=True)
+def _installed_authority(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("scripts.codex_authority.configured", lambda: "hive-gq8n")
+    monkeypatch.setattr("scripts.codex_authority.machine", lambda: "hive-gq8n")
+
+
 def _home(slug):
     return Path.home() / ".agentihooks" / "codex" / slug
 

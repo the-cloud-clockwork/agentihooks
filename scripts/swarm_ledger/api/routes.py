@@ -13,12 +13,11 @@ from weakref import WeakKeyDictionary
 
 from scripts.swarm_ledger import heap_snapshot, ledger_closed, ledger_swarm_lane, models, ports, request_metrics
 
-from ..ledger_tasks import TaskUpdateRefusal
 from ..repository import hierarchy, live_rows, refresh
 from ..repository.fragments import Fragment, exported, members
 from ..repository.rows import children, encode
 from . import resources, schemas, summary, task_list
-from .errors import APIError
+from .errors import APIError, error_reply
 from .services import Services
 
 WORKSPACE_RE = re.compile(r"tasks/[\w.-]+/workspace")
@@ -644,13 +643,8 @@ def handle(handler: object, services: Services) -> None:
         if not export_path(ledger_resource(getattr(handler, "path"))):
             resources.bounded(result)
         status = 200
-    except APIError as exc:
-        status, result = exc.status, exc.envelope()
-    except TaskUpdateRefusal as exc:
-        status, result = 409, APIError(409, "operation_refused", f"{exc}; held by {exc.holder}").envelope()
-    except (OSError, ValueError):
-        logging.getLogger(__name__).exception("Ledger API storage failure")
-        status, result = 500, APIError(500, "storage_error", "Resource could not be read or written").envelope()
+    except (OSError, ValueError) as exc:
+        status, result = error_reply(exc, logging.getLogger(__name__))
     encoded = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
     return handler.send(status, encoded, "application/json")
 

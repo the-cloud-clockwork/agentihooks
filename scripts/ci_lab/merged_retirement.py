@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from scripts.ci_lab import pass_times, rerun_rows, retired_checks
+from scripts.ci_lab import named_heads, pass_times, rerun_rows, retired_checks
 from scripts.ci_lab.outcomes import DROPPED
 from scripts.ci_lab.queue_steps import Change
 from scripts.ci_lab.store import PREFIX
@@ -222,7 +222,7 @@ def _dropped(ports: Ports, run: str, head: str, pending: set[str]) -> set[str]:
 def overtake(ports: Ports, now_ms: int) -> list[str]:
     """End the pending stats and mutant units of a live dev grade once a newer push to dev waits, and every pending
     unit once that grade is `LANE_HELD_MS` old, so the grade closes on its other units and the push starts. A unit a
-    worker runs or another live grade holds stays."""
+    worker runs or another live grade holds stays, and a head a gate run names keeps its units until that age."""
     from scripts.ci_lab import scheduler as s
 
     engine = ports.engine
@@ -241,6 +241,8 @@ def overtake(ports: Ports, now_ms: int) -> list[str]:
         if state is None:
             continue
         old = now_ms - state.started_ms >= LANE_HELD_MS
+        if not old and named_heads.named(engine.client, state.repo, state.head):
+            continue
         pending = {job for job in waiting if old or job.split(":")[1] in s.MUTATION_KINDS}
         dropped = _dropped(ports, run, state.head, pending) if pending else set[str]()
         if not dropped:

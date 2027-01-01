@@ -483,7 +483,6 @@ def test_quiesce_excludes_exporter_and_bounds_descendants(supervisor, monkeypatc
 @pytest.mark.parametrize("clean,identifier", [(True, "checkpoint"), (True, None), (False, None)])
 def test_drain_reports_acknowledged_material_only(supervisor, monkeypatch, clean, identifier, already_reaped):
     monkeypatch.setattr(supervisor, "quiesce", lambda: clean)
-    monkeypatch.setattr(runtime.time, "time", lambda: 123.456)
     supervisor.stop = signal.SIGTERM
     supervisor.exits.update(agent=0)
     supervisor.reaped.add(321)
@@ -497,7 +496,7 @@ def test_drain_reports_acknowledged_material_only(supervisor, monkeypatch, clean
     cleanup = Mock()
     monkeypatch.setattr(runtime.trees, "cleanup", cleanup)
     clock = iter([0, 0, 2])
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(runtime, "time", SimpleNamespace(monotonic=lambda: next(clock), time=lambda: 123.456))
     wait = Mock()
     monkeypatch.setattr(supervisor, "wait", wait)
     result = supervisor.drain("termination")

@@ -191,6 +191,27 @@ def test_reused_target_and_live_agent_are_never_signalled(
     assert "live agent" in report["records"][0]["reason"]
 
 
+@pytest.mark.feature("codex-renewal-never-cut")
+@pytest.mark.parametrize(
+    ("argv", "comm", "agent"),
+    [
+        (("/opt/venv/bin/python", "/opt/venv/bin/agentihooks", "codex", "refresh"), "agentihooks", False),
+        (("/usr/bin/agentihooks", "codex", "refresh"), "agentihooks", False),
+        (("/opt/venv/bin/python", "/opt/venv/bin/agentihooks", "codex", "resume"), "agentihooks", True),
+        (("/usr/bin/agentihooks", "codex"), "agentihooks", True),
+        (("/usr/bin/agentihooks", "codex", "refresh"), "codex", True),
+        (("/usr/bin/codex", "agentihooks", "codex", "refresh"), "node", True),
+    ],
+)
+def test_only_our_own_codex_renewal_is_not_read_as_a_live_agent(
+    machine: tuple[Path, Path], argv: tuple[str, ...], comm: str, agent: bool
+) -> None:
+    proc, _ = machine
+    process(proc, 101, 1001, comm)
+    (proc / "101" / "cmdline").write_bytes(b"".join(arg.encode() + b"\0" for arg in argv))
+    assert owned().protected_agent(101, snapshot(proc), proc) is agent
+
+
 @pytest.mark.feature("owned-resource-provenance")
 def test_unknown_kinds_fail_registration(machine: tuple[Path, Path]) -> None:
     proc, home = machine

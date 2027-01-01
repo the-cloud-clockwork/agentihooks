@@ -6,6 +6,7 @@
   "seam": "A nested pytest session under the dependency input recorder, tests.dep_inputs.DepInputs.audit through its runtest protocol, and scripts.dep_manifest.build, pack and unpack",
   "tests": [
     "tests/test_dep_manifest.py::test_each_process_kind_names_the_repository_module_that_started_it_and_whether_a_shared_fixture_carried_it",
+    "tests/test_dep_manifest.py::test_a_spawn_that_hands_on_the_environment_object_itself_runs_and_is_recorded",
     "tests/test_dep_manifest.py::test_every_process_event_the_recorder_escapes_on_is_recorded_with_its_kind_and_the_calling_module",
     "tests/test_dep_manifest.py::test_dynamic_imports_and_collection_spawns_reach_each_importer_named_by_the_module_they_come_from",
     "tests/test_dep_manifest.py::test_the_build_unions_each_tests_escape_reasons_across_reports_and_keeps_a_line_without_them_unknown",

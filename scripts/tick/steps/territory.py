@@ -8,17 +8,20 @@ from importlib import import_module
 from typing import Any
 
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm_ledger import task_dependencies
 
 GHOST = "the swarm is stopping and its runtime never answered"
 
 
 def _parked(task: Any, rows: Any) -> Any:
-    return any(rows.get(dep, {}).get("state") != "done" for dep in task.get("parked_on") or [])  # pyright: ignore[reportUnknownVariableType]
+    parked: list[str] = task.get("parked_on") or []
+    return not all(task_dependencies.finished(rows.get(dep, {}), task) for dep in parked)
 
 
 def _stack_base(task: Any, rows: Any, repo: Any, origin: Any = None) -> Any:
-    deps = [dep for dep in task.get("depends_on") or [] if rows[dep].get("state") != "done"]  # pyright: ignore[reportUnknownVariableType]
-    return [tick._stacked_dep(dep, rows[dep], repo, origin or tick.stack.origin_key) for dep in deps]  # pyright: ignore[reportUnknownVariableType]
+    named: list[str] = task.get("depends_on") or []
+    deps = [dep for dep in named if rows[dep].get("state") != "done" and not task_dependencies.landed(rows[dep])]
+    return [tick._stacked_dep(dep, rows[dep], repo, origin or tick.stack.origin_key) for dep in deps]
 
 
 def _stacked_dep(dep: Any, row: Any, repo: Any, origin: Any) -> Any:

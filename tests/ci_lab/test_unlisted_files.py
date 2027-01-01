@@ -56,9 +56,10 @@ def test_a_complete_list_and_a_deleted_file_add_no_unit(tmp_path: Path) -> None:
 
 @pytest.mark.feature("lab-unlisted-files-get-units")
 @pytest.mark.usefixtures("staticless")
-def test_a_changed_file_whose_listed_tests_all_left_the_lab_gets_one_unit(tmp_path: Path) -> None:
+@pytest.mark.parametrize("marker", ["docker", "network"])
+def test_a_changed_file_whose_listed_tests_all_left_the_lab_gets_one_unit(tmp_path: Path, marker: str) -> None:
     suite = _suite(tmp_path, DELIVERY["lab"])
-    text = "import pytest\n\n\n@pytest.mark.docker\ndef test_second():\n    pass\n\n\ndef test_plain():\n    pass\n"
+    text = f"import pytest\n\n\n@pytest.mark.{marker}\ndef test_second():\n    pass\n\n\ndef test_plain():\n    pass\n"
     head = _commit(suite.repo, {BETA: text})
     found = Port(SUITE_MANIFEST).expander(tmp_path).expand(suite.request(Priority.PROMOTION, head))
     assert [batch.members for batch in found.gates["unit"]].count((BETA,)) == 1
