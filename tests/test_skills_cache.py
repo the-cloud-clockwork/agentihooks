@@ -15,8 +15,6 @@ import pytest
 from scripts import deps_preflight, install
 from tests import test_install as install_tests
 
-pytestmark = pytest.mark.feature("skill-sync-cache")
-
 
 def _skill(root: Path, name: str, text: str = "BODY\n") -> Path:
     folder = root / name
