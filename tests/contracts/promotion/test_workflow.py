@@ -109,7 +109,7 @@ def test_each_dev_push_runs_the_hierarchy_proof_before_promotion_and_never_on_pu
         "repository": "the-cloud-clockwork/agentihooks",
     }
     for job in ("hierarchy", "load"):
-        assert resolve(callee["jobs"][job]["runs-on"], **push) == "anton-oss-batch"
+        assert resolve(callee["jobs"][job]["runs-on"], **push) == "anton-oss"
 
 
 @pytest.mark.feature("tick-scale-gate-wiring")

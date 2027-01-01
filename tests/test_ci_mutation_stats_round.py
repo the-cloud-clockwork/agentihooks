@@ -31,7 +31,7 @@ def test_tests_that_run_the_docker_cli_directly_or_through_a_helper_need_docker(
 
 
 @pytest.mark.feature("mutation-stats-round-runs-to-the-end")
-def test_mutation_stats_takes_the_docker_pool_when_the_plan_selects_docker_tests() -> None:
+def test_mutation_stats_takes_the_docker_pool_whatever_the_plan_selects() -> None:
     from tests.test_ci_anton_runners import event, resolve
 
     jobs = mutation_run.jobs()
@@ -39,7 +39,7 @@ def test_mutation_stats_takes_the_docker_pool_when_the_plan_selects_docker_tests
     runs_on = jobs["mutation-stats"]["runs-on"]
     trusted = event("workflow_dispatch", ref="refs/heads/dev")
     assert resolve(runs_on, {"mutation-plan.docker": "true"}, **trusted) == "anton-oss"
-    assert resolve(runs_on, {"mutation-plan.docker": "false"}, **trusted) == "anton-oss-batch"
+    assert resolve(runs_on, {"mutation-plan.docker": "false"}, **trusted) == "anton-oss"
 
 
 @pytest.mark.feature("mutation-stats-round-runs-to-the-end")

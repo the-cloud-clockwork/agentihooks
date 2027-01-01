@@ -139,7 +139,7 @@ def test_all_four_pools_retain_merge_group_provenance(pool: str) -> None:
     expected = {
         "light": "anton-oss-light",
         "standard": "anton-oss",
-        "batch": "anton-oss-batch",
+        "batch": "anton-oss",
         "queue": "anton-oss",
     }
     assert provenance.decide(case, answers, pool) == (expected[pool], "admitted")
