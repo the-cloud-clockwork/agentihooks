@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -81,6 +82,7 @@ def test_an_expert_queues_and_dequeues_its_pull_request_with_no_task_gate(
     monkeypatch.setattr(cli.done_gate, "require_local", task_gate)
     monkeypatch.setattr(cli, "_require_target", task_gate)
     monkeypatch.setattr(cli, "_queue_intent", task_gate)
+    monkeypatch.setattr(cli, "LedgerClient", lambda: SimpleNamespace(tasks_targeting=lambda slug, url: []))
     monkeypatch.setattr(cli.queue_exit, "require_fresh", lambda url, head: f"fresh {head}" if url == PULL else "")
     assert ran(monkeypatch, EXPERT, "merge", action, PULL) == 0
     assert json.loads(capsys.readouterr().out) == {"action": action, "url": PULL}

@@ -137,7 +137,7 @@ def forget(store, slug, task_id):
     store.redis.hdel(store.key(slug, RECORDS), task_id)
 
 
-def held_record(url, head, worktree, agent, at):
+def held_record(url: str, head: str, worktree: str, agent: str, at: int) -> dict[str, Any]:
     return {
         "url": url,
         "head": head,
@@ -462,18 +462,24 @@ def _held(run: Pass, row: dict[str, Any], found: dict[str, Any], pull: Any) -> l
     return _hold(run, row, found["url"], WORD.format(seat=merge_hold.seat(row)))
 
 
-def _undraft(run: Pass, row: dict[str, Any], url: str) -> tuple[list[str], bool]:
-    """Mark the draft of a released task ready for review; the flag says whether the pass may go on with it."""
+def _undraft(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> tuple[list[str], bool]:
+    """Mark the draft of a released task ready for review, once for each release, so a later draft stays one; the flag
+    says whether the pass may go on with it."""
+    url = found["url"]
+    at = merge_hold.released(row, url)
+    if not at or found.get("undrafted") == at:
+        return [], True
     pull = run.reread(url)
     if pull is None:
         return _hold(run, row, url, UNREAD), False
-    if not pull.draft:
-        return [], True
     try:
-        run.draft(url, False)
+        if pull.draft:
+            run.draft(url, False)
     except SwarmError as exc:
         return [f"could not mark {url} ready for review for task {row['id']}: {exc}"], False
-    return [f"marked {url} ready for review for task {row['id']}"], True
+    found["undrafted"] = at
+    save(run.store, run.slug, row["id"], found)
+    return ([f"marked {url} ready for review for task {row['id']}"] if pull.draft else []), True
 
 
 def _close_fresh(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, Any], closed: set[str]) -> list[str]:
@@ -683,7 +689,7 @@ def _advance(
         return _unmergeable(run, row, found, pull)
     if merge_hold.seat(row):
         return _held(run, row, found, pull)
-    marked, ready_now = _undraft(run, row, url) if pull.draft and merge_hold.released(row) else ([], True)
+    marked, ready_now = _undraft(run, row, found) if pull.draft else ([], True)
     return marked + _pursue(run, rows, row, found, closed, pull) if ready_now else marked
 
 

@@ -4,6 +4,7 @@ that releases it, and the draft state that keeps every other way of merging clos
 import argparse
 import json
 from collections.abc import Iterable
+from importlib import import_module
 from typing import Any
 
 from scripts.swarm import merge_queue
@@ -46,24 +47,25 @@ def set_draft(url: str, draft: bool) -> None:
     merge_queue.graphql(TO_DRAFT if draft else TO_READY, {"id": found["id"]})
 
 
+def _cli() -> Any:
+    """The swarm command line, which imports this module."""
+    return import_module("scripts.swarm.cli")
+
+
 def _by(store: RedisStore, args: argparse.Namespace, seat: str) -> str:
     """The caller's name when it holds ``seat``, or is a master or the operator."""
-    from scripts.gates import Who
-    from scripts.swarm import cli
-
-    typed = args.name or Who.from_env().name
+    cli = _cli()
+    typed = cli._caller(args)
     name = store.names.resolve(typed) if typed else ""
     for agent in store.agents(args.slug):
         if agent.name == name and agent.seat == seat and agent.state != "finished":
             return agent.name
-    refusal = ONLY.format(seat=seat, url=args.url)
-    return cli._master_or_operator(store, args, refusal, frozenset({MASTER}))  # pyright: ignore[reportPrivateUsage]
+    return cli._master_or_operator(store, args, ONLY.format(seat=seat, url=args.url), frozenset({MASTER}))
 
 
 def release(store: RedisStore, args: argparse.Namespace) -> dict[str, Any]:
     """Clear the hold of every task naming the pull request and keep who released it and when."""
-    from scripts.swarm import cli
-
+    cli = _cli()
     ledger = cli.LedgerClient()
     held = [row for row in ledger.tasks_targeting(args.slug, args.url) if merge_hold.seat(row)]
     if not held:
@@ -81,8 +83,7 @@ def release(store: RedisStore, args: argparse.Namespace) -> dict[str, Any]:
 
 def command(store: RedisStore, args: argparse.Namespace) -> None:
     """agentihooks swarm SLUG merge: release a held pull request, or run the other merge actions."""
-    from scripts.swarm import cli
-
+    cli = _cli()
     if args.action == "release":
         print(json.dumps(release(store, args)))
         return
@@ -93,7 +94,7 @@ def command(store: RedisStore, args: argparse.Namespace) -> None:
 
 def _works_a_task(store: RedisStore, args: argparse.Namespace) -> bool:
     """Whether the caller is a worker, whose own target check reads the tasks naming the pull request."""
-    from scripts.swarm import cli, expert_launch
+    from scripts.swarm import expert_launch
 
-    lane: str = cli._me(store, args).lane  # pyright: ignore[reportPrivateUsage]
-    return lane not in {*cli.MASTER_LANES, expert_launch.LANE}
+    cli = _cli()
+    return cli._me(store, args).lane not in {*cli.MASTER_LANES, expert_launch.LANE}

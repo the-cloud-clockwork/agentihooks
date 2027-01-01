@@ -10,7 +10,7 @@ from typing import Any, cast
 
 FIELD = "merge_hold"
 RELEASE = "merge_release"
-SEAT = re.compile(r"(?P<lane>[a-z]+)(?:-\d+)?@[a-z0-9][a-z0-9-]*")
+SEAT = re.compile(r"[a-z]+(?:-\d+)?@[a-z0-9][a-z0-9-]*")
 MASTER = "master"
 SWARM = "swarm"
 OPERATOR = "operator"
@@ -25,9 +25,10 @@ def seat(task: dict[str, Any]) -> str:
     return str(task.get(FIELD) or "")
 
 
-def released(task: dict[str, Any]) -> bool:
-    """Whether a seat's word released the task and no new hold stands."""
-    return bool(task.get(RELEASE)) and not seat(task)
+def released(task: dict[str, Any], url: str) -> int:
+    """When a seat's word released the pull request at ``url``, 0 while it is held or was never released."""
+    release: dict[str, Any] = task.get(RELEASE) or {}
+    return release["at"] if release.get("url") == url and not seat(task) else 0
 
 
 def check(fields: dict[str, Any]) -> None:
@@ -47,20 +48,29 @@ def _named(release: Any) -> bool:
     return len(found) == 4 and all(isinstance(text, str) and text for text in texts) and type(found.get("at")) is int
 
 
-def write_refusal(task: dict[str, Any], fields: dict[str, Any], by: str, lane_of: Callable[[str], str]) -> str:
-    """Why a write that clears or moves a standing hold, or records a release, is refused, empty when it may land."""
+def write_refusal(
+    task: dict[str, Any],
+    fields: dict[str, Any],
+    by: str,
+    lane_of: Callable[[str], str],
+    seat_of: Callable[[str, str], str],
+) -> str:
+    """Why a write that clears or moves a standing hold, or records a release, is refused, empty when it may land.
+    ``seat_of`` reads the seat an agent of a swarm sits in, and is asked only about a release by a writer that is no
+    master."""
     held = seat(task)
     touched = (FIELD in fields and fields[FIELD] != held) or RELEASE in fields
-    if not held or not touched or _clears(held, fields, by, lane_of):
+    if not held or not touched or _clears(held, fields, by, lane_of, seat_of):
         return ""
     return STANDS.format(task=task.get("id"), seat=held)
 
 
-def _clears(held: str, fields: dict[str, Any], by: str, lane_of: Callable[[str], str]) -> bool:
-    release = fields.get(RELEASE) or {}
+def _clears(
+    held: str, fields: dict[str, Any], by: str, lane_of: Callable[[str], str], seat_of: Callable[[str, str], str]
+) -> bool:
+    release: dict[str, Any] = fields.get(RELEASE) or {}
     if fields.get(FIELD) != "" or release.get("seat") != held:
         return False
     if by == SWARM:
         return release["by"] == OPERATOR
-    named = SEAT.fullmatch(held)
-    return release["by"] == by and lane_of(by) in (MASTER, named["lane"] if named else MASTER)
+    return release["by"] == by and (lane_of(by) == MASTER or seat_of(held.partition("@")[2], by) == held)

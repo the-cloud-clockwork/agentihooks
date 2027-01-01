@@ -7,6 +7,8 @@
   "tests": [
     "tests/swarm/test_merge_hold.py::test_a_whole_pass_leaves_a_held_green_task_alone_and_names_the_seat",
     "tests/swarm/test_merge_hold.py::test_a_released_task_is_marked_ready_and_queued_by_the_same_pass",
+    "tests/swarm/test_merge_hold.py::test_a_release_marks_its_pull_request_ready_once_and_no_other",
+    "tests/swarm/test_merge_hold.py::test_a_held_task_whose_stale_red_reads_green_afresh_queues_nothing",
     "tests/swarm/test_merge_hold.py::test_a_task_without_the_field_is_queued_as_before",
     "tests/swarm/test_merge_hold.py::test_a_held_pull_request_marked_ready_goes_back_into_draft",
     "tests/swarm/test_merge_hold.py::test_a_held_pull_request_goes_back_into_draft_before_its_seat_hands_over",
@@ -23,6 +25,7 @@
     "tests/swarm/test_merge_hold.py::test_the_registered_check_passes_and_fails_once_the_pass_ignores_the_hold",
     "tests/swarm_ledger/test_merge_hold_field.py::test_a_release_clears_the_hold_and_keeps_who_and_when",
     "tests/swarm_ledger/test_merge_hold_field.py::test_no_other_write_clears_or_moves_a_standing_hold",
+    "tests/swarm_ledger/test_merge_hold_field.py::test_a_store_that_does_not_answer_releases_nothing_for_a_seat",
     "tests/swarm_ledger/test_merge_hold_field.py::test_a_hold_is_set_on_a_task_that_has_none_and_other_fields_still_change",
     "tests/swarm_ledger/test_merge_hold_field.py::test_a_hold_names_one_seat",
     "tests/swarm_ledger/test_merge_hold_field.py::test_a_release_names_the_seat_who_when_and_the_pull_request",

@@ -9,9 +9,20 @@ from tests.swarm_ledger import test_artifact_lifecycle as lifecycle
 
 SEAT = "slave@sw"
 SLAVE = "slave@a1b2c3-0002"
+OTHER_SLAVE = "slave@a1b2c3-0003"
 AGENT = "engineer@a1b2c3-0001"
 URL = "https://github.com/o/r/pull/7"
 ADD = {"op": "task_add", "id": "t", "by": "master@a1b2c3-0004", "task": "c", "title": "Work", "lane": "eng"}
+
+
+@pytest.fixture(autouse=True)
+def seats(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from scripts.swarm import store
+
+    agents = [SimpleNamespace(name=SLAVE, seat=SEAT), SimpleNamespace(name=OTHER_SLAVE, seat="slave-2@sw")]
+    monkeypatch.setattr(store, "connect", lambda: SimpleNamespace(agents=lambda slug: agents if slug == "sw" else []))
 
 
 def release(by: str) -> dict[str, Any]:
@@ -47,7 +58,8 @@ def test_a_release_clears_the_hold_and_keeps_who_and_when(by: str, name: str) ->
         ("master@a1b2c3-0004", {"merge_hold": ""}),
         (AGENT, {"merge_hold": "eng-1@sw"}),
         (AGENT, release(AGENT)),
-        (SLAVE, release("slave@a1b2c3-0003")),
+        (SLAVE, release(OTHER_SLAVE)),
+        (OTHER_SLAVE, release(OTHER_SLAVE)),
     ],
 )
 def test_no_other_write_clears_or_moves_a_standing_hold(by: str, fields: dict[str, Any]) -> None:
@@ -56,6 +68,17 @@ def test_no_other_write_clears_or_moves_a_standing_hold(by: str, fields: dict[st
         f"tasks/t1 is held for the word of {SEAT}: only that seat, a master or the operator clears it with agentihooks swarm <slug> merge release <url>"
     ]
     assert task["merge_hold"] == SEAT and "merge_release" not in task
+
+
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
+def test_a_store_that_does_not_answer_releases_nothing_for_a_seat(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import store
+
+    def silent() -> None:
+        raise store.SwarmError("no answer")
+
+    monkeypatch.setattr(store, "connect", silent)
+    assert written(SLAVE, release(SLAVE))[0]["merge_hold"] == SEAT
 
 
 @pytest.mark.feature("merge-hold-needs-the-seats-word")

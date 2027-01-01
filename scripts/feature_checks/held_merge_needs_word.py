@@ -18,7 +18,7 @@ def holds() -> bool:
     from scripts.swarm_ledger import merge_hold
 
     agent, slave = naming.build("engineer", "abcdef", 1), naming.build("slave", "abcdef", 2)
-    seat = f"slave@{SLUG}"
+    other, seat = naming.build("slave", "abcdef", 3), f"slave@{SLUG}"
     row: dict[str, Any] = {"id": SLUG, "state": "pr", "awaiting": ready.AWAITING, "pr_url": URL, "claimed_by": agent}
     row[merge_hold.FIELD] = seat
     pull = [PullRequest("OPEN", None, 1, False, True, head=HEAD)]
@@ -34,6 +34,9 @@ def holds() -> bool:
 
     def read(url: str) -> PullRequest:
         return pull[0]
+
+    def seat_of(slug: str, name: str) -> str:
+        return {slave: seat, other: f"slave-2@{slug}"}.get(name, "")
 
     def green(target: str, head: str) -> bool:
         return True
@@ -54,8 +57,8 @@ def holds() -> bool:
     ):
         turn()
         held = not queued and pull[0].draft
-        refused = merge_hold.write_refusal(row, release(agent), agent, naming.lane_of)
-        taken = not merge_hold.write_refusal(row, release(slave), slave, naming.lane_of)
+        refused = merge_hold.write_refusal(row, release(other), other, naming.lane_of, seat_of)
+        taken = not merge_hold.write_refusal(row, release(slave), slave, naming.lane_of, seat_of)
         row.update(release(slave))
         turn()
     return held and seat in refused and taken and queued == ["queue"] and not pull[0].draft

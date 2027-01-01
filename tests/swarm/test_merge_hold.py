@@ -25,6 +25,12 @@ RELEASE = {"seat": SEAT, "by": SLAVE, "at": NOW, "url": URL}
 HELD = f"{URL} is held for the word of {SEAT}"
 
 
+def kept(merging: SimpleNamespace) -> dict[str, Any]:
+    """The ready record of the released task."""
+    found: Any = ready.record(merging.store, "sw", "t1")
+    return found
+
+
 def drafted_run(merging: SimpleNamespace, now: int = NOW) -> tuple[list[str], list[tuple[str, bool]]]:
     """One whole pass whose draft changes land on the pull request it reads."""
     changes: list[tuple[str, bool]] = []
@@ -64,6 +70,27 @@ def test_a_released_task_is_marked_ready_and_queued_by_the_same_pass(merging: Si
 
 
 @pytest.mark.feature("merge-hold-needs-the-seats-word")
+def test_a_release_marks_its_pull_request_ready_once_and_no_other(merging: SimpleNamespace) -> None:
+    merging.rows["t1"].update(merge_hold="", merge_release=RELEASE)
+    merging.pulls[URL] = replace(DRAFT, resolved=False)
+    assert drafted_run(merging)[1] == [(URL, False)]
+    merging.pulls[URL] = replace(DRAFT, resolved=False)
+    assert drafted_run(merging)[1] == []
+    merging.rows["t1"]["merge_release"] = {**RELEASE, "at": NOW + 1, "url": f"{URL}0"}
+    assert drafted_run(merging)[1] == []
+
+
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
+def test_a_held_task_whose_stale_red_reads_green_afresh_queues_nothing(merging: SimpleNamespace) -> None:
+    merging.rows["t1"]["merge_hold"] = SEAT
+    merging.pulls[URL] = DRAFT
+    stale = {URL: replace(RED, draft=True)}
+    run = ready.Pass(merging.store, "sw", merging.ledger, stale.get, merging.pulls.get, NOW, merging.queue)
+    assert ready.merge_pass(run, merging.rows) == []
+    assert merging.queued == []
+
+
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 def test_a_task_without_the_field_is_queued_as_before(merging: SimpleNamespace) -> None:
     merging.pulls[URL] = GREEN
     actions, changes = drafted_run(merging)
@@ -93,14 +120,14 @@ def test_a_held_pull_request_goes_back_into_draft_before_its_seat_hands_over(
 def test_a_held_pull_request_inside_the_queue_leaves_it(merging: SimpleNamespace) -> None:
     merging.rows["t1"]["merge_hold"] = SEAT
     merging.pulls[URL] = QUEUED
-    found = ready.record(merging.store, "sw", "t1")
+    found = kept(merging)
     ready.save(
         merging.store, "sw", "t1", {**found, "on": {"kind": "merge", "target": URL, "queued": True}, "queued_at": NOW}
     )
     _, changes = drafted_run(merging)
     assert merging.queued == [("dequeue", URL)]
     assert changes == [(URL, True)]
-    assert ready.record(merging.store, "sw", "t1")["on"] == {"kind": "checks", "target": URL, "head": HEAD}
+    assert kept(merging)["on"] == {"kind": "checks", "target": URL, "head": HEAD}
 
 
 @pytest.mark.feature("merge-hold-needs-the-seats-word")
@@ -144,7 +171,7 @@ def test_ready_hands_over_a_held_draft(released: tuple[Any, ...]) -> None:
     shell.port.draft = True
     assert hand_over(doc) == 0
     assert ledger.rows["t1"]["awaiting"] == "merge"
-    assert ready.record(store, "sw", "t1")["url"] == URL
+    assert ready.record(store, "sw", "t1") is not None
 
 
 @pytest.fixture

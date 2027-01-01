@@ -728,8 +728,18 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
         or urgent_update_refusal(op, task)
         or ports.swarm().delivery_scope.scope_refusal(task, op["fields"], op["by"])
         or class_refusal(task, op["fields"], op["by"], doc)
-        or merge_hold.write_refusal(task, op["fields"], op["by"], ports.swarm().naming.lane_of)
     )
+
+
+def seat_of(slug: str, name: str) -> str:
+    """The seat agent ``name`` of a swarm sits in, empty when it sits in none or the store does not answer."""
+    from scripts.storage.errors import StoreError
+
+    store = ports.swarm().store
+    try:
+        return next((agent.seat for agent in store.connect().agents(slug) if agent.name == name), "")
+    except (store.SwarmError, StoreError):
+        return ""
 
 
 def class_refusal(task: dict[str, Any], fields: dict[str, Any], by: str, doc: dict[str, Any]) -> str:
@@ -968,7 +978,9 @@ def _gated(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, task: dict[s
         return False
     if _held_block(task, op, ctx) or _guarded(task, op) or task_dependencies.held(task, op, doc["tasks"], ctx.slug):
         return True
-    if refusal := update_refusal(doc, op, ctx.meta):
+    lane_of = ports.swarm().naming.lane_of
+    guarded = merge_hold.write_refusal(task, op["fields"], op["by"], lane_of, seat_of)
+    if refusal := guarded or update_refusal(doc, op, ctx.meta):
         ctx.refused.append(refusal)
         return False
     return None
