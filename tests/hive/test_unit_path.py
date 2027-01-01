@@ -97,6 +97,22 @@ def test_the_renewal_from_the_service_repairs_a_wrong_unit_and_then_writes_the_s
 
 
 @pytest.mark.feature("hive-unit-own-path")
+def test_the_real_folder_of_a_linked_node_is_named_beside_a_system_node_and_kept_by_the_renewal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    system, managed = _program(tmp_path / "system", "node"), _program(tmp_path / "nvm/bin", "node")
+    tools, links = _program(tmp_path / "tools", "herdr"), tmp_path / "links"
+    links.mkdir()
+    (links / "node").symlink_to(managed / "node")
+    monkeypatch.setattr("scripts.dependency_environment.SYSTEM_FOLDERS", (str(system),))
+    monkeypatch.setenv("PATH", f"{tools}:{links}")
+    written = _path(daemon.unit("/installed/bin/agentihooks"))
+    assert written[-2:] == [str(managed), str(tools)]
+    monkeypatch.setenv("PATH", os.pathsep.join(written))
+    assert _path(daemon.unit("/installed/bin/agentihooks")) == written
+
+
+@pytest.mark.feature("hive-unit-own-path")
 def test_the_registered_check_fails_on_a_unit_that_copies_the_path() -> None:
     assert fresh_proof.CHECKS["hive-unit-own-path"] is hive_unit_path.own_path
     assert hive_unit_path.own_path()
