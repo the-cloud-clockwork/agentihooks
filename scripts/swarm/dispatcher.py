@@ -215,7 +215,7 @@ def _merged(task: dict[str, Any], known: dict[str, Any]) -> list[str]:
     return [dep for dep in task.get("depends_on") or [] if task_dependencies.finished(known.get(dep, {}), task)]
 
 
-def guarded(doc: dict, fix: str, back: set[str] | None = None) -> set[str]:
+def guarded(doc: dict[str, Any], fix: str, back: set[str] | None = None) -> set[str]:
     graph, known, deferred = hierarchy.project(doc)[0], {t["id"]: t for t in doc["tasks"]}, _deferred(doc, back)
     queue = freeze.admitted(doc, graph)
     depth = chains({**doc, "tasks": [t for t in doc["tasks"] if not freeze.claim_gate(t, doc, graph, fix, queue)]})
