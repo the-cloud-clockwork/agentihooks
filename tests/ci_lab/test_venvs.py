@@ -1,5 +1,6 @@
 import ast
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -48,9 +49,6 @@ code = config["code"] if config["step"] in ("", sys.argv[1]) else 0
 print("uv answered", code)
 sys.exit(code)
 """
-
-
-import hashlib
 
 
 @dataclass(frozen=True)

@@ -4,6 +4,7 @@ environment. A test unit attempt and a static unit each run on their own writabl
 its entries."""
 
 import fcntl
+import hashlib
 import os
 import re
 import shutil
@@ -14,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from scripts.ci_lab.sandbox import CannotRun, PortAllocator, Sandbox
-from scripts.ci_lab.uv_cache import lent_for
+from scripts.ci_lab.uv_cache import cache_for, lent_for
 from scripts.ci_mutation.stats_cache import EXCLUDES, LOCKFILE
 
 __all__ = [
@@ -70,13 +71,8 @@ MISS = re.compile(
 )
 
 
-import hashlib
-
 BRAIN_LOCK = Path("scripts/packaging/brain.lock")
 BRAIN_CACHE = Path("/opt/ci-lab/brain-cache")
-
-
-from scripts.ci_lab.uv_cache import cache_for
 
 
 @dataclass(frozen=True)
