@@ -16,7 +16,8 @@ def test_a_refused_fetch_ends_only_intake_and_the_next_pass_takes_ordered_heads(
     first, second, third = head(1), head(2), head(3)
     refused = ServiceUnavailableError()
     consumer = Mock(spec=Consumer)
-    consumer.fetch.side_effect = ([[first]] if before else []) + [refused, [second, third], []]
+    replayed = [second, third] if before else [first, second, third]
+    consumer.fetch.side_effect = ([[first]] if before else []) + [refused, replayed, []]
     inbox = BusInbox(consumer, batch=1 if before else 3)
 
     collected = inbox.heads()
@@ -32,14 +33,16 @@ def test_a_refused_fetch_ends_only_intake_and_the_next_pass_takes_ordered_heads(
 
     collected = inbox.heads()
 
-    assert [item.event.head for item in collected] == [second.event.data["head"], third.event.data["head"]]
+    assert [item.event.head for item in collected] == [delivery.event.data["head"] for delivery in replayed]
     assert not second.acked and not third.acked
     inbox.confirm()
-    assert second.acked and third.acked
+    assert all(delivery.acked for delivery in (first, second, third))
 
 
 @pytest.mark.feature("lab-scheduler-service-refusal")
+@pytest.mark.parametrize("already_failed", [False, True])
 def test_a_store_that_stays_unavailable_past_the_intake_bound_still_raises(
+    already_failed: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     now = 100.0
@@ -53,15 +56,16 @@ def test_a_store_that_stays_unavailable_past_the_intake_bound_still_raises(
     consumer.fetch.side_effect = refused
     inbox = BusInbox(consumer)
 
-    assert inbox.heads() == []
-    inbox.confirm()
+    if already_failed:
+        assert inbox.heads() == []
+        inbox.confirm()
     now += 120.0
 
     with pytest.raises(ServiceUnavailableError) as failure:
         inbox.heads()
 
     assert failure.value is refused
-    assert consumer.fetch.call_count == 2
+    assert consumer.fetch.call_count == 1
 
 
 @pytest.mark.feature("lab-scheduler-service-refusal")
@@ -87,7 +91,7 @@ def test_a_successful_empty_fetch_resets_the_intake_outage_bound(monkeypatch: py
         inbox.heads()
 
     assert failure.value is refused
-    assert consumer.fetch.call_count == 4
+    assert consumer.fetch.call_count == 3
 
 
 @pytest.mark.feature("lab-scheduler-service-refusal")
