@@ -146,7 +146,7 @@ def test_a_certificate_library_that_cannot_be_used_leaves_the_start_as_it_was(
             raise OSError(f"{name}: cannot open shared object file")
         return object()
 
-    monkeypatch.setattr(ledger_trust.ctypes, "CDLL", load)
+    monkeypatch.setattr("ctypes.CDLL", load)
     assert browser_trust.program(tmp_path, CHROMIUM) == CHROMIUM
     assert list((tmp_path / ".agentihooks" / "browser" / "trust").iterdir()) == []
 
@@ -155,7 +155,8 @@ def test_a_certificate_library_that_cannot_be_used_leaves_the_start_as_it_was(
 def test_two_sessions_that_start_together_share_the_store_of_the_first(
     address: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    write, first = ledger_trust.write_store, []
+    write = ledger_trust.write_store
+    first: list[str] = []
 
     def overtaken(folder: Path, certificate: bytes) -> None:
         monkeypatch.setattr(ledger_trust, "write_store", write)

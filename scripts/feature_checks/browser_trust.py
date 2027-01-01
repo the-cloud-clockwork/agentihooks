@@ -5,7 +5,7 @@ import sqlite3
 import ssl
 import tempfile
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -71,7 +71,7 @@ class Page(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def page(signer: Authority, folder: Path) -> Iterator[str]:
+def page(signer: Authority, folder: Path) -> Generator[str]:
     """The https address of a page whose certificate this authority signed for HOST."""
     key = ec.generate_private_key(ec.SECP256R1())
     private = key.private_bytes(
