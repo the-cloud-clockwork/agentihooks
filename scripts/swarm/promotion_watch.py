@@ -555,6 +555,43 @@ def _release(redis: StoreClient, slug: str, doc: dict[str, Any], left: set[str])
         redis.hdel(key(slug, "jobs"), *gone)
 
 
+def _late_red_release(repo: str, seen: int, run: Callable[..., Any]) -> dict[str, Any] | None:
+    """The newest release when it ended red after a newer gate was already judged, unless the watch knows it."""
+    newest = max(dev_red.releases(repo, run), key=lambda release: release["id"], default=None)
+    if newest is None or newest["id"] <= seen or newest["conclusion"] not in FAILED:
+        return None
+    return {**newest, "conclusion": "failure"}
+
+
+class Unjudged(NamedTuple):
+    """A run the watch has not judged, its jobs with those of its release, and the marks that say it was judged."""
+
+    last: dict[str, Any]
+    found: list[dict[str, Any]]
+    marks: dict[str, int]
+
+
+def _unjudged(redis: StoreClient, slug: str, repo: str, run: Callable[..., Any]) -> Unjudged | None:
+    """The newest finished gate not judged yet, or a red release that ended after it was; none while its release runs."""
+    last = dev_red.latest(repo, run)
+    if last is None:
+        return None
+    if int(redis.get(key(slug, "seen")) or 0) >= last["id"]:
+        late = _late_red_release(repo, int(redis.get(key(slug, "release-seen")) or 0), run)
+        return Unjudged(late, jobs(repo, late["id"], run), {"release-seen": late["id"]}) if late else None
+    found, marks = jobs(repo, last["id"], run), {"seen": last["id"]}
+    red_names = [j["name"] for j in found if j["conclusion"] not in CLEAN]
+    release = dev_red.release_of(repo, last["id"], run) if dev_red.releasable(red_names) else None
+    if release is None:
+        return Unjudged(last, found, marks)
+    if release["status"] != "completed":
+        return None
+    if release["conclusion"] in FAILED:
+        last = {**last, "conclusion": "failure", "html_url": release["html_url"]}
+        marks["release-seen"] = release["id"]
+    return Unjudged(last, [*found, *jobs(repo, release["id"], run)], marks)
+
+
 def _refresh(
     slug: str,
     config: SwarmConfig,
@@ -570,10 +607,10 @@ def _refresh(
     redis.set(key(slug, "checked"), now_ms)
     try:
         repo = release_wait.named_repository(config)
-        last = dev_red.latest(repo, run)
-        if last is None or int(redis.get(key(slug, "seen")) or 0) >= last["id"]:
+        unjudged = _unjudged(redis, slug, repo, run)
+        if unjudged is None:
             return []
-        found = jobs(repo, last["id"], run)
+        last, found, marks = unjudged
         red_names = [j["name"] for j in found if j["conclusion"] not in CLEAN]
         released = dev_red.released(red_names, promoted(found))
         failed = [] if released else failed_jobs(found)
@@ -604,7 +641,8 @@ def _refresh(
             return actions
         if pins.unread and redis.hincrby(key(slug, "unread-logs"), f"{last['id']}:pins", 1) < UNREAD_PASSES:
             return actions
-    redis.set(key(slug, "seen"), last["id"])
+    for name, number in marks.items():
+        redis.set(key(slug, name), number)
     redis.delete(key(slug, "unread-logs"), key(slug, "closing"))
     return actions
 
@@ -637,7 +675,9 @@ def _untaken(
     read = key(slug, "untaken-read")
     with contextlib.suppress(*dev_red.READ_ERRORS):
         repo = release_wait.named_repository(config)
-        listed = _read(repo, GATE_RUNS, UNTAKEN_RUNS_JQ, run, pages=())
+        gates = _read(repo, GATE_RUNS, UNTAKEN_RUNS_JQ, run, pages=())
+        releases = _read(repo, dev_red.RELEASES, dev_red.RELEASE_JQ, run, pages=())
+        listed = list({last["id"]: last for last in [*gates, *releases]}.values())
         if stale := redis.smembers(read) - {str(r["id"]) for r in listed}:
             redis.srem(read, *stale)
         for last in listed:

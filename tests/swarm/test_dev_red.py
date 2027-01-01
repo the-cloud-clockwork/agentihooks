@@ -107,11 +107,21 @@ def test_a_run_that_promoted_with_its_gate_summary_red_by_mutation_alone_is_not_
     jobs = [
         {"name": "mutation-stats (2)", "conclusion": "failure"},
         {"name": "Gate — Required", "conclusion": "failure"},
-        {"name": "promote / promote", "conclusion": promote},
         *extra,
+    ]
+    title = f"Release of {'c' * 40} from gate"
+    releases = [
+        {"id": 92, "status": "completed", "conclusion": promote, "display_title": f"{title} 41"},
+        {"id": 91, "status": "completed", "conclusion": "failure", "display_title": f"{title} 41"},
+        {"id": 93, "status": "completed", "conclusion": "success", "display_title": f"{title} 141"},
+        {"id": 94, "status": "completed", "conclusion": "success", "display_title": None},
     ]
 
     def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        if "/promote.yml/" in argv[2]:
+            query, given = argv[argv.index("--jq") + 1], json.dumps({"workflow_runs": releases})
+            listed = subprocess.run(["jq", "-r", query], input=given, capture_output=True, text=True, check=True)
+            return subprocess.CompletedProcess(argv, 0, listed.stdout, "")
         if "/jobs?" not in argv[2]:
             return subprocess.CompletedProcess(argv, 0, json.dumps({"id": 41, "conclusion": "failure"}), "")
         assert argv[2].endswith("/runs/41/jobs?per_page=50")
