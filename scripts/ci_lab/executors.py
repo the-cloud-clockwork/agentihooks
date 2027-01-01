@@ -529,7 +529,8 @@ def mutation(pod: Pod, settings: Mutation, lease: Lease, root: Path) -> Finished
     """Run a stats unit with the tree as root and the stats cache, or a mutant unit with the kill memory, budget, cap
     and the tests the stats records of the test files its manifest names show reaching its function, in a private
     tree of the head that holds behind trampolines the functions the head changes against the lease's base,
-    graded by the grader tree's copy of the mutation runner, cutting every request and report folder inside root;
+    graded by the grader tree's copy of the mutation runner, cutting every request and report folder inside root. It
+    runs on a view of the venv that finds the project in that private tree, as a test unit does;
     the report counts the git and uv cache lookups it made and, of a failed unit alone, carries its reason. A lease
     that names a graded commit runs in that commit's tree and traces its changes against the lease's base instead of
     the bare head. A mutant unit whose lease carries no manifest ends missing_manifest before any of that."""
@@ -543,19 +544,21 @@ def mutation(pod: Pod, settings: Mutation, lease: Lease, root: Path) -> Finished
     with (
         pod.trees.shared(lease.grader) as ((grader,), shared),
         pod.trees.owned(reading, lease.base) as (tree, fetched),
+        contextlib.ExitStack() as private,
     ):
         venv, built = venvs.venv_for(lockfile_digest(tree), tree, pod.venvs, pod.build)
+        viewed = private.enter_context(venvs.graded(venv, tree, root))
         written = pod.trampolines.put(tree, lease.base, reading)
         files = list(unit.members) if unit.kind == STATS else _traced(unit, written)
         started = pod.clock()
         named = {"kind": unit.kind, "key": unit.key, "options": list(OPTIONS), "tree": str(tree)}
         stats = {**named, "kind": STATS, "root": str(tree), "cache": str(settings.cache)}
-        result, ran = _recorded(pod, settings, lease, root, grader, venv, {**stats, "members": files})
+        result, ran = _recorded(pod, settings, lease, root, grader, viewed, {**stats, "members": files})
         if result is not None and unit.kind == MUTANT:
             tests = covering(result["stats"], function_of(unit.members[0]))
             graded = {"members": list(unit.members), "killers": str(settings.killers), "tests": tests}
             limits = {"budget": settings.budget, "cap": settings.cap}
-            result, ran = _run(pod, root, grader, venv, {**named, **graded, **limits})
+            result, ran = _run(pod, root, grader, viewed, {**named, **graded, **limits})
         seconds = pod.clock() - started
     rows = (result or {}).get("rows", ())
     living = [f"{row['name']} {row['status']}" for row in rows if row["status"] != KILLED]

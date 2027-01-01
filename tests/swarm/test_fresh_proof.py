@@ -6,10 +6,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, nullcontext
 from importlib import import_module
+from io import BytesIO
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -28,7 +30,6 @@ from tests.swarm.test_hive_image_commit import clone as clone
 READ_PULL = ledger_events.view
 SEAT_LAUNCH_SPAWN = True
 FEATURE = "swarm-fix-fresh-session-proof"
-ROOT = Path(__file__).resolve().parents[2]
 TEST_PACKAGES = {"pytest", "mutmut", "libcst", "coverage"}
 ON_TEST_PACKAGES = ("scripts.ci_mutation.", "scripts.ci_lab.", "scripts.ci_leg_evidence")
 ASK_FOR_COVERAGE = {"coverage-loss-named", "coverage-beside-red-shard"}
@@ -316,7 +317,7 @@ def holding_test_packages() -> set[str]:
 def without_test_packages() -> Generator[None]:
     """Hide test packages with their consumers, lending tick registrations only while their provider modules stay loaded.
     The copy a mutation run tests keeps mutmut, which the header of every changed file loads."""
-    hidden = TEST_PACKAGES - {"mutmut"} if ROOT.name == "mutants" else TEST_PACKAGES
+    hidden = TEST_PACKAGES - {"mutmut"} if "MUTANT_UNDER_TEST" in os.environ else TEST_PACKAGES
     tick_registry.steps()
     aside = {name: name.rpartition(".") for name in holding_test_packages()}
     spaces = {parent: vars(sys.modules[parent]) for parent, _, _ in aside.values()}
@@ -339,6 +340,28 @@ def without_test_packages() -> Generator[None]:
                 space.update(kept[parent])
 
 
+def unmutated(root: Path, folder: Path) -> Path:
+    """This tree without the changes of a mutation run: the tree itself, the one beside GitHub's mutated copy, or its
+    commit written to folder, since the lab mutates a tree of its own in place."""
+    if "MUTANT_UNDER_TEST" not in os.environ or root.name == "mutants":
+        return tracked(root / "scripts", root).parent
+    packed = subprocess.run(["git", "-C", str(root), "archive", "HEAD"], capture_output=True, check=True).stdout
+    with tarfile.open(fileobj=BytesIO(packed)) as archive:
+        archive.extractall(folder, filter="data")
+    return folder
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_tree_mutated_in_place_is_read_from_its_commit(
+    monkeypatch: pytest.MonkeyPatch, source: Path, tmp_path: Path
+) -> None:
+    (source / "f").write_text("mutated")
+    monkeypatch.delenv("MUTANT_UNDER_TEST", raising=False)
+    assert unmutated(source, tmp_path / "plain") == source
+    monkeypatch.setenv("MUTANT_UNDER_TEST", "stats")
+    assert (unmutated(source, tmp_path / "plain") / "f").read_text() == "x"
+
+
 LOADED = f"""
 import sys
 
@@ -355,9 +378,8 @@ print(len(checks))
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
-def test_every_registered_check_loads_in_a_process_without_the_test_packages() -> None:
-    root = Path(__file__).resolve().parents[2]
-    plain = tracked(root / "scripts", root).parent
+def test_every_registered_check_loads_in_a_process_without_the_test_packages(tmp_path: Path) -> None:
+    plain = unmutated(Path(__file__).resolve().parents[2], tmp_path / "plain")
     done = subprocess.run([sys.executable, "-c", LOADED], cwd=plain, capture_output=True, text=True, timeout=120)
     assert done.stdout == f"{len(Register())}\n", done.stderr
 

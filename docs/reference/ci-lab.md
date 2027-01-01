@@ -4430,7 +4430,9 @@ The lab reads no mutmut setting, `source_paths` included: the changed files come
 and the worker trampolines them in their own processes without loading mutmut's config, so neither
 depends on its working directory. The worker writes the bootstrap of the GitHub gate into each such file, so a
 program a test starts loads it too. Each statistics lane and each graded mutant runs in a child that leads a session
-of its own, as a GitHub test worker does, and ends with the runner. A head's `do_not_mutate_patterns` are not applied; its
+of its own, as a GitHub test worker does, and ends with the runner. The runner starts on a view of the venv that finds
+the project in the unit's own tree, as a test unit does, so a program a test starts from a folder with part of the
+project finds the rest. A head's `do_not_mutate_patterns` are not applied; its
 `# pragma: no mutate` lines are.
 
 This repository's `pyproject.toml` holds both:
