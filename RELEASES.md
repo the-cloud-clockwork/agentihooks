@@ -2,6 +2,68 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1610 · 2027-01-01
+
+### 2027-01-01 · 834baae92cc3 · direct commit · @agentihooks hive
+
+**test: a fresh session check asks the lab planner for a case gained only through the parameter source (t-lab-reads-current-case-names, refs #17992)**
+
+This change adds a new test that verifies a freshly started session correctly retrieves the current case names by querying the lab planner, using a case that is only available through the parameter source rather than any cached or default state. It matters because it confirms the session initialization logic properly pulls live case data from the intended source, preventing stale or missing case information from slipping through unnoticed, which could otherwise cause confusing downstream errors in the lab planning workflow.
+
+### 2027-01-01 · 26995a83fdd8 · direct commit · @agentihooks hive
+
+**docs: the lab page gives the measured length of a whole grade, 28 minutes (t-lab-grades-green-gate-heads, Refs #18049)**
+
+I updated the lab documentation to correct the timing note for the Green Gate Heads grade, clarifying that the 28-minute figure represents the measured length of the entire grade rather than a partial segment. This matters because accurate timing information is essential for anyone using this data to plan or assess the grade, and the previous wording could have caused confusion about what the measurement actually covers.
+
+### 2027-01-01 · b95568e55f1a · direct commit · @agentihooks hive
+
+**fix: type scan checkout metadata (t-tests-only-close-knows-scan-rules, Closes #18048)**
+
+This change fixes a typing issue in the scan checkout metadata handling, correcting how the data is typed so it aligns with the expected structure used by the test suite and scan rules. It's a small, targeted one-line fix, but it matters because incorrect typing here could cause downstream type-checking failures or subtle bugs when the scan metadata is consumed elsewhere, so tightening this ensures consistency and reliability across the checkout process.
+
+### 2027-01-01 · f51c59f19fd3 · direct commit · @agentihooks hive
+
+**fix: keep rule proofs typed and isolated (t-tests-only-close-knows-scan-rules, Closes #18048)**
+
+This change tightens how rule proofs are validated and kept separate from unrelated scan results, fixing a bug where a test relying solely on "close" knowing the scan rules was failing. By enforcing stricter typing and isolation on rule proofs, we prevent cross-contamination between test cases and ensure each proof is evaluated against only its intended rule context. This closes out issue #18048 and makes the rule validation logic more predictable and easier to trust going forward, reducing the risk of similar false negatives or flaky test behavior in the future.
+
+### 2027-01-01 · a80bcca25ecb · direct commit · @agentihooks hive
+
+**fix: prove exact rule cases and direct scans (t-tests-only-close-knows-scan-rules, Closes #18048)**
+
+This change adds proof tests covering exact rule cases and direct scans so the scan-rules logic for closing trades is verified rather than assumed. By locking down these edge cases with tests, we catch regressions early if future changes accidentally break how close-only scans interpret rules, keeping trade-closing behavior predictable and trustworthy as the codebase evolves.
+
+### 2027-01-01 · af3a7e810c58 · direct commit · @agentihooks hive
+
+**fix: close tested scan rule landings (t-tests-only-close-knows-scan-rules, Closes #18048)**
+
+This change fixes a bug where scan rule landing pages that had already been tested weren't being properly closed out, meaning the system lost track of which scan rules had completed testing. The update ensures these tested landings are correctly marked as closed once testing finishes, so the scan rule workflow accurately reflects completion status. This matters because leaving tested landings open could cause confusion, duplicate testing effort, or incorrect reporting on which scan rules are actually finished, so the fix keeps the testing lifecycle clean and trustworthy.
+
+### 2027-01-01 · fb4057b1ab6c · direct commit · @agentihooks hive
+
+**fix: close tested scan rule landings (t-tests-only-close-knows-scan-rules, Closes #18048)**
+
+This change fixes an issue where scan rule landing pages weren't being properly closed once they had been tested, which could leave stale or incomplete states lingering in the system. By ensuring the close logic correctly triggers after tests confirm the scan rules, we avoid leftover open landings that could cause confusion or downstream errors. The fix is small and targeted, touching two files, but resolves ticket #18048 and tightens up the reliability of the scan rule testing workflow overall.
+
+### 2027-01-01 · cdabf553063b · direct commit · @agentihooks hive
+
+**test: replay scan rule close proof (t-tests-only-close-knows-scan-rules, Refs #18048)**
+
+This change adds a regression test that confirms the scan-rule closing logic is only triggered through the proper close path, rather than being bypassed or duplicated elsewhere. It replays a captured scenario to prove the close operation correctly applies awareness of active scan rules before finalizing. This matters because it locks in the guarantee that scan rule state is respected at close time, preventing silent regressions where rules could be ignored or double-processed as the codebase evolves.
+
+### 2027-01-01 · 5b8aaa614c5b · direct commit · @agentihooks hive
+
+**test: replay scan rule close proof (t-tests-only-close-knows-scan-rules, Refs #18048)**
+
+This change tightens the test suite that verifies only the close logic is allowed to know about scan rules, ensuring the replay scan rule close proof behaves correctly and stays aligned with ticket #18048. By adjusting two files with a small set of line changes, we reduce the risk of scan rule knowledge leaking into unrelated parts of the codebase, which helps catch regressions early and keeps the separation of concerns intact as the project evolves.
+
+### 2027-01-01 · b8140913562d · direct commit · @agentihooks hive
+
+**test: replay scan rule close proof (t-tests-only-close-knows-scan-rules, Refs #18048)**
+
+This change adds a test suite that replays scan rule closure proofs to verify correctness, covering five files with 188 new lines of test code and no changes to production logic. It works by reconstructing past scan-rule decisions and confirming the close logic reaches the expected conclusions, ensuring the "close knows scan rules" behavior stays correct as the codebase evolves. This matters because it locks in confidence that rule closures are sound before any future refactors, catching regressions early rather than after they reach production.
+
 ## v2.17.1609 · 2027-01-01
 
 ### 2027-01-01 · 0d71b9c261d0 · direct commit · @agentihooks hive
