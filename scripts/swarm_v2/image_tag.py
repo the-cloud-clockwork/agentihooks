@@ -5,6 +5,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from typing import Any
 
 from scripts.swarm.store import SwarmError
 
@@ -21,7 +22,7 @@ TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 TIMEOUT_SECONDS = 10
 
-Opener = Callable[..., object]
+Opener = Callable[..., Any]
 
 
 class ImageUnresolved(SwarmError):
@@ -38,9 +39,7 @@ def _answer(url: str, grant: str, opener: Opener, method: str) -> tuple[str, byt
     if grant:
         request.add_header("Authorization", f"Bearer {grant}")
     with opener(request, timeout=TIMEOUT_SECONDS) as response:
-        digest: str = response.headers.get("Docker-Content-Digest") or ""
-        body: bytes = response.read()
-        return digest, body
+        return response.headers.get("Docker-Content-Digest") or "", response.read()
 
 
 def _grant(challenge: str, host: str, image: str, opener: Opener) -> str:
