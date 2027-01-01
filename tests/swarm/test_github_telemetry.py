@@ -101,6 +101,19 @@ def test_every_service_call_disables_helpers_without_changing_other_options(
     assert os.environ["GH_TELEMETRY"] == "enabled"
 
 
+@pytest.mark.feature("service-github-without-detached-helpers")
+def test_a_call_inherits_the_disabled_helpers_of_its_process_and_keeps_its_options() -> None:
+    observed = []
+
+    def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        observed.append(options)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    github_reads.rest("probe", ["version"], run, timeout=1.25)
+    assert os.environ["GH_TELEMETRY"] == "disabled"
+    assert observed == [{"timeout": 1.25}]
+
+
 @pytest.mark.parametrize("failure", [subprocess.TimeoutExpired(["gh", "version"], 1.25), CancelledError()])
 @pytest.mark.feature("service-github-without-detached-helpers")
 def test_timeouts_and_cancelled_calls_keep_their_exception_and_time_limit(failure: Exception) -> None:

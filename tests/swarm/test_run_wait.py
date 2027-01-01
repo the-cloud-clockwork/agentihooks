@@ -31,7 +31,6 @@ def actions(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     }
 
     def api(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-        assert kwargs.pop("env")["GH_TELEMETRY"] == "disabled"
         state["asked"].append(args)
         assert len(state["asked"]) < 20, "the wait never moves past its finished runs"
         assert 0 < kwargs.pop("timeout") <= 20
