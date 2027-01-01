@@ -2,6 +2,32 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1611 · 2027-01-01
+
+### 2027-01-01 · 3018e0c182d5 · direct commit · @agentihooks hive
+
+**fix: normalize complete scanner proof at the folder boundary (t-tests-only-close-knows-scan-rules, Closes #18048)**
+
+This change fixes a bug where the scanner's completion proof wasn't being normalized correctly once it reached the folder boundary, which could let incomplete or inconsistent scan results slip through undetected. By adding normalization logic at that boundary point, only the close operation now fully understands and enforces the scan rules, keeping this logic isolated and consistent rather than duplicated or mismatched elsewhere. This matters because it prevents subtle correctness bugs where a folder could be treated as fully scanned when it wasn't, and the accompanying test coverage ensures this boundary condition is verified going forward.
+
+### 2027-01-01 · 457d7a430b59 · direct commit · @agentihooks hive
+
+**fix: prove the actual complete scanner execution (t-tests-only-close-knows-scan-rules, Closes #18048)**
+
+This change fixes our test suite so it actually proves the scanner runs its full set of rules end-to-end, rather than a shortcut that only checked the closing step without verifying the rules themselves executed. Previously the test could pass even if the scan logic were broken, giving a false sense of safety. Now it genuinely validates complete scanner behavior, so we catch real regressions in rule execution going forward.
+
+### 2027-01-01 · 822e8cc8729c · direct commit · @agentihooks hive
+
+**fix: prove the actual complete scanner execution (t-tests-only-close-knows-scan-rules, Closes #18048)**
+
+This change strengthens our scanner tests so they verify the real, full execution path rather than a partial or mocked run, closing out issue #18048. Previously the tests only confirmed that the close step knew about scan rules without actually proving the scanner ran end-to-end correctly. Now we exercise the complete scan flow, giving us confidence that the scanner behaves correctly in production rather than just in an isolated, incomplete test scenario, reducing the risk of undetected regressions slipping through.
+
+### 2027-01-01 · aae67688ecae · direct commit · @agentihooks hive
+
+**test: distinguish scanner execution from report reads (t-tests-only-close-knows-scan-rules, Refs #18048)**
+
+This change adds tests that clarify when the scanner actually runs its rule checks versus when it simply reads back an already-generated report. Previously it wasn't clear from the test suite which code paths trigger a fresh scan and which ones just retrieve existing results, risking confusion or bugs where stale reports get reused unintentionally. By separating these behaviors in tests, we ensure future changes to scanning or reporting logic won't silently break the distinction between executing scan rules and fetching prior output.
+
 ## v2.17.1610 · 2027-01-01
 
 ### 2027-01-01 · 834baae92cc3 · direct commit · @agentihooks hive
