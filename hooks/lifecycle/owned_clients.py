@@ -77,11 +77,15 @@ def tcp_clients(sockets: set[str], pid: int, proc: Path, serves: bool = True) ->
     return False if accounted == sockets else None
 
 
+def pipes_and_sockets(server: Path) -> tuple[set[str], set[str]]:
+    links = descriptor_links(server / "fd")
+    pipes = {link for link in links if link.startswith("pipe:[")}
+    return pipes, {link[8:-1] for link in links if link.startswith("socket:[")}
+
+
 def kernel_clients(pid: int, snap: Snapshot, proc: Path, serves: bool = True) -> bool | None:
     try:
-        links = {item.readlink().as_posix() for item in (proc / str(pid) / "fd").iterdir()}
-        pipes = {link for link in links if link.startswith("pipe:[")}
-        sockets = {link[8:-1] for link in links if link.startswith("socket:[")}
+        pipes, sockets = pipes_and_sockets(proc / str(pid))
         if pipes:
             return True if pipe_clients(pipes, pid, snap, proc) else None
         connected = tcp_clients(sockets, pid, proc, serves) if sockets else False
@@ -156,12 +160,10 @@ def undeclared_clients(pid: int, kind: str, proc: Path) -> bool | None:
         }
         if below != helpers or any(children(helper, proc) for helper in helpers):
             return True
-        links = descriptor_links(server / "fd")
-        pipes = {link for link in links if link.startswith("pipe:[")}
+        pipes, sockets = pipes_and_sockets(server)
         held = held_elsewhere(server, pipes, frozenset(map(str, helpers))) if pipes else False
         if held is not False:
             return held
-        sockets = {link[8:-1] for link in links if link.startswith("socket:[")}
         connected = tcp_clients(sockets, pid, proc) if sockets else False
         if connected is not None:
             return connected
@@ -169,8 +171,8 @@ def undeclared_clients(pid: int, kind: str, proc: Path) -> bool | None:
         if internal is None:
             return None
         sockets -= internal
-        listening = {inode for inode in sockets if tcp_clients({inode}, pid, proc) is False}
-        return unix_clients(sockets - listening, server)
+        tcp_listeners = {inode for inode in sockets if tcp_clients({inode}, pid, proc) is False}
+        return unix_clients(sockets - tcp_listeners, server)
     except (OSError, ValueError, IndexError):
         return None
 

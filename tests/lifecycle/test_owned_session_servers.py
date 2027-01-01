@@ -49,6 +49,13 @@ def test_an_ownerless_server_without_a_report_is_ended_and_one_with_a_client_is_
         pytest.param(("socket:[77]",), None, [], None, id="sockets that cannot be read"),
         pytest.param(("socket:[77]", "socket:[79]"), [LISTENS], [row(50000, "01", 79)], True, id="a call outside"),
         pytest.param(("socket:[79]",), [], [row(8642, "0A", 79)], False, id="a port nobody uses"),
+        pytest.param(
+            ("socket:[77]", "socket:[79]"),
+            [LISTENS],
+            [row(8642, "0A", 79)],
+            False,
+            id="a port and a socket nobody uses",
+        ),
         pytest.param(("pipe:[90]",), None, [], False, id="a pipe of its own"),
         pytest.param(("pipe:[91]",), None, [], True, id="a pipe held outside"),
         pytest.param(("pipe:[92]",), None, [], False, id="a pipe to its code mode helper"),

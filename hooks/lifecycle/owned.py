@@ -175,8 +175,11 @@ def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tu
     owner = observation(record.get("owner"), proc, uptime=snap.uptime)
     if owner != "gone":
         return False, "owner alive" if owner == "alive" else "owner uncertain"
-    judged = record["kind"] == "codex-app-server" and record.get("client_mode") is None
-    if target["pid"] in snap.sessions if judged else protected_agent(target["pid"], snap, proc):
+    if record["kind"] == "codex-app-server" and record.get("client_mode") is None:
+        agent = target["pid"] in snap.sessions
+    else:
+        agent = protected_agent(target["pid"], snap, proc)
+    if agent:
         return False, AGENT
     connected = clients(record, snap, home, proc)
     if connected is not False:
