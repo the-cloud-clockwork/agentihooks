@@ -75,6 +75,7 @@ def test_a_refused_lane_change_answers_with_the_rule_and_holder() -> None:
         return doc, rejected
 
     found = MagicMock()
+    found.policy.max_body = 10000
     found.repository.current.return_value = SimpleNamespace(state=doc)
     found.repository.apply_ops.side_effect = apply
     found.ledger.core = ledger_core
