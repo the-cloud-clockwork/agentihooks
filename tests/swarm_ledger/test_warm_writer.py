@@ -38,7 +38,7 @@ TASK = {
     "phase": "p1",
 }
 COMMENT = {"op": "add", "id": "warm-comment", "by": "swarm", "thread": "phases/p1/comments", "text": "Landed"}
-CLOCKS = frozenset({"at", "created_at", "updated_at"})
+CLOCKS = frozenset({"added_at", "at", "created_at", "updated_at"})
 STALE = "0" * 64
 
 
