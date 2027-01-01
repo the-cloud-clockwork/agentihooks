@@ -23,17 +23,17 @@ REPEATED, MANY = "probe-id", 3000
 class _Server:
     """The replica count each stream was last given, on a cluster of so many servers with so many of them up. The first
     ``late`` writes to a new stream find nobody who listens. A repeated id is stored once for as long as its stream has a
-    duplicate window, which is ``own`` when that is set; a window of zero is left out of the answer, as the real one
-    does."""
+    duplicate window, which is ``forced_window`` seconds when that is set; a window of zero is left out of the answer, as
+    the real one does."""
 
     add_consumer: Any = None
 
-    def __init__(self, servers: int, up: int, late: int = 0, own: float = 0) -> None:
+    def __init__(self, servers: int, up: int, late: int = 0, forced_window: float = 0) -> None:
         self.servers, self.up, self.late = servers, up, late
         self.unheard = 0
         self.counts: dict[str, int] = {}
         self.landed = 0
-        self.own = own
+        self.forced_window = forced_window
         self.window: float | None = None
         self.stored: list[tuple[int, str]] = []
 
@@ -46,7 +46,7 @@ class _Server:
         if num_replicas > self.servers:
             raise APIError(code=500, err_code=NOT_CLUSTERED, description="not clustered")
         self.counts[stream.name], self.landed, self.unheard = num_replicas, 0, self.late
-        self.window, self.stored = self.own or stream.duplicate_window or None, []
+        self.window, self.stored = self.forced_window or stream.duplicate_window or None, []
         peers = [SimpleNamespace(offline=number >= self.up) for number in range(1, num_replicas)]
         return SimpleNamespace(
             config=SimpleNamespace(num_replicas=num_replicas, duplicate_window=self.window),
@@ -129,11 +129,11 @@ def _all_land() -> bool:
     from scripts.swarm_v2.backup_jetstream import Refused, Shifted
 
     pauses: list[float] = []
-    turn = asyncio.sleep
+    real_sleep = asyncio.sleep
 
     async def noted(delay: float) -> None:
         pauses.append(delay)
-        await turn(0)
+        await real_sleep(0)
 
     stand_in = _Server(*THREE)
     with patch.object(asyncio, "sleep", noted):
@@ -148,7 +148,7 @@ def _window_refused() -> bool:
     from scripts.swarm_v2.backup_jetstream import Refused, Shifted
 
     try:
-        _played(_Server(*THREE, own=120.0), _repeats())
+        _played(_Server(*THREE, forced_window=120.0), _repeats())
     except (Refused, Shifted) as error:
         return str(error).startswith(f"{PLAIN}: ") and "duplicate detection" in str(error)
     return False
