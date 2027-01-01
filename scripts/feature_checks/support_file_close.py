@@ -1,5 +1,5 @@
-"""Live check that a fix which changed a support file many tests read closes once one green round ran its own selection of
-them, asked of the installed close with GitHub answered from memory."""
+"""Live check that a fix which changed a support file many tests read closes once one green round ran its own selection
+of them, asked of the installed close with GitHub answered from memory."""
 
 import logging
 from typing import Any

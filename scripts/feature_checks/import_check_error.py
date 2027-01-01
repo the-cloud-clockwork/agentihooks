@@ -5,9 +5,9 @@ from tempfile import TemporaryDirectory
 
 from scripts.feature_checks import ledger_light_imports
 
-CODE, SAID = 7, "deliberate failure of a made up command"
+CODE, ERROR = 7, "deliberate failure of a made up command"
 SECRET = f"ghp_{'a' * 36}"
-FAILS = f"import sys; print({SECRET!r}, file=sys.stderr); print({SAID!r}, file=sys.stderr); sys.exit({CODE})"
+FAILS = f"import sys; print({SECRET!r}, file=sys.stderr); print({ERROR!r}, file=sys.stderr); sys.exit({CODE})"
 
 
 def shown() -> bool:
@@ -16,5 +16,5 @@ def shown() -> bool:
             ledger_light_imports.fresh(Path(home), FAILS)
         except AssertionError as error:
             told = str(error)
-            return SAID in told and f"exited with {CODE}" in told and SECRET not in told
+            return ERROR in told and f"exited with {CODE}" in told and SECRET not in told
     return False

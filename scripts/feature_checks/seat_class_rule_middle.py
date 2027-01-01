@@ -43,7 +43,10 @@ def rule_text() -> str:
     text = ""
     if running and running.history and running.history.is_dir():
         command = ["git", "-C", str(running.history), "show", f"{running.revision}:{RULE}"]
-        text = subprocess.run(command, capture_output=True, text=True, timeout=GIT_S).stdout
+        try:
+            text = subprocess.run(command, capture_output=True, text=True, timeout=GIT_S).stdout
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise CannotTell(f"cannot tell, git gave no answer: {type(error).__name__}") from error
     if not text:
         raise CannotTell(f"cannot tell, this machine holds no copy of {RULE}")
     return text

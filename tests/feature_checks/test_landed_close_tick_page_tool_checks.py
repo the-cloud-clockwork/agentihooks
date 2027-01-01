@@ -1,5 +1,5 @@
-"""The session checks eleven landed close, tick, page and tool changes close on: each holds on the code as it is and fails
-once its behaviour is taken back."""
+"""The session checks eleven landed close, tick, page and tool changes close on: each holds on the code as it is and
+fails once its behaviour is taken back."""
 
 from __future__ import annotations
 
@@ -182,7 +182,7 @@ def test_the_rule_is_read_from_the_history_of_a_build_without_a_checkout(
     history, rule = tmp_path / "history", seat_class_rule_middle.rule_text()
     (history / seat_class_rule_middle.RULE).parent.mkdir(parents=True)
     (history / seat_class_rule_middle.RULE).write_text(rule)
-    author = ("-c", "user.name=probe", "-c", "user.email=probe@example.com")
+    author = ("-c", "user.name=probe", "-c", "user.email=probe@example.com", "-c", "commit.gpgsign=false")
     for command in (("init", "-q"), ("add", "-A"), (*author, "commit", "-q", "-m", "probe")):
         subprocess.run(["git", *command], cwd=history, check=True, timeout=30)
     (history / seat_class_rule_middle.RULE).unlink()

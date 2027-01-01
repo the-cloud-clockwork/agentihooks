@@ -28,7 +28,7 @@ def deferred() -> bool:
         return part
 
     def stored(part: str) -> list[str]:
-        return list(rows.values()) if part == RECORDS else list(ROWS) if part == ENDPOINTS else []
+        return {RECORDS: list(rows.values()), ENDPOINTS: list(ROWS)}.get(part, [])
 
     def delete(_: str, *names: str) -> None:
         for name in names:
