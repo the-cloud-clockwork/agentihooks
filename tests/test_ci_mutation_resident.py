@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from textwrap import dedent
 from typing import Any
@@ -51,7 +52,7 @@ for outcome in (0, 1, 38):
         if outcome != 38:
             time.sleep(0.35)
             os._exit(outcome)
-        greedy = "import time; blocks=[]\nfor _ in range(256):\n blocks.append(bytearray(1024*1024)); time.sleep(0.008)"
+        greedy = "import time; blocks=[]\\nfor _ in range(256):\\n blocks.append(bytearray(1024*1024)); time.sleep(0.008)"
         if descendant:
             child = subprocess.Popen([sys.executable, '-c', greedy])
             Path('greedy-pid').write_text(str(child.pid))
@@ -142,7 +143,9 @@ print(json.dumps({'failed': failed, 'healthy': json.loads(Path('stats-0.json').r
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
-def test_child_exit_events_do_not_add_a_resident_sample_delay(tmp_path: Path) -> None:
+def test_child_exit_events_do_not_add_a_resident_sample_delay(
+    tmp_path: Path, record_property: Callable[[str, object], None]
+) -> None:
     result = resident_program(
         tmp_path,
         """
@@ -164,5 +167,6 @@ for _ in range(5):
 print(json.dumps({'plain_seconds': median(plain), 'bounded_seconds': median(bounded)}))
 """,
     )
-    print(json.dumps(result, sort_keys=True))
+    record_property("plain_seconds", result["plain_seconds"])
+    record_property("bounded_seconds", result["bounded_seconds"])
     assert result["bounded_seconds"] <= result["plain_seconds"] + 0.05

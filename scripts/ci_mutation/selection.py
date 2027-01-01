@@ -587,7 +587,35 @@ def collect_and_exit(runner, test_runner, tests: list[str], output: Path, basete
     os._exit(code)
 
 
-def run_stats_buckets(runner, test_runner, shards: list[list[str]], work: Path) -> list[dict]:
+def wait_resident_stats(processes: list[tuple[Any, Path]], watch: Any) -> set[int]:
+    limited: set[int] = set()
+    pending = list(processes)
+    while pending:
+        watch.sample()
+        for process, output in list(pending):
+            process.join(timeout=0)
+            if process.exitcode is not None:
+                assert process.pid is not None
+                if watch.finish(process.pid):
+                    limited.add(process.pid)
+                pending.remove((process, output))
+        if pending:
+            watch.pause()
+    return limited
+
+
+def run_stats_buckets(
+    runner: Any,
+    test_runner: Any,
+    shards: list[list[str]],
+    work: Path,
+    *,
+    resident_limit: int | None = None,
+) -> list[dict[str, Any]]:
+    from scripts.ci_mutation.memory import MEMORY_EXIT, RESIDENT_BYTES, ResidentWatch
+
+    allowance = RESIDENT_BYTES if resident_limit is None else resident_limit
+    watch = ResidentWatch(allowance) if allowance is not None else None
     context = multiprocessing.get_context("fork")
     processes = []
     for index, tests in enumerate(shards):
@@ -596,10 +624,17 @@ def run_stats_buckets(runner, test_runner, shards: list[list[str]], work: Path) 
         process = context.Process(target=collect_and_exit, args=(runner, test_runner, tests, output, basetemp))
         process.start()
         processes.append((process, output))
+        if watch is not None:
+            assert process.pid is not None
+            watch.add(process.pid)
+    limited = wait_resident_stats(processes, watch) if watch is not None else set()
     results = []
     for process, output in processes:
         process.join()
-        results.append(json.loads(output.read_text()) if process.exitcode == 0 else {"status": process.exitcode})
+        code = MEMORY_EXIT if process.pid in limited else process.exitcode
+        results.append(json.loads(output.read_text()) if code == 0 else {"status": code})
+    if limited:
+        print("memory limit in clean statistics", flush=True)
     if failed := [result["status"] for result in results if result["status"] != 0]:
         print(f"failed to collect stats. runner returned {failed}", flush=True)
         raise SystemExit(1)
@@ -787,8 +822,16 @@ def run_unit(
 
 
 def forked_children(
-    retry: Callable[[int, int], int | None] | None = None, *, memory_limit: int | None = None
+    retry: Callable[[int, int], int | None] | None = None,
+    *,
+    memory_limit: int | None = None,
+    resident_limit: int | None = None,
 ) -> ModuleType:
+    from scripts.ci_mutation.memory import MEMORY_EXIT, RESIDENT_BYTES, ResidentWatch
+
+    allowance = RESIDENT_BYTES if resident_limit is None else resident_limit
+    watch = ResidentWatch(allowance) if allowance is not None else None
+
     class ForkedChildren(ModuleType):
         def __init__(self) -> None:
             super().__init__(os.__name__)
@@ -802,13 +845,27 @@ def forked_children(
             pid = os.fork()
             if pid:
                 self.pids.add(pid)
-            elif memory_limit is not None:
-                limit_process(memory_limit)
+                if watch is not None:
+                    watch.add(pid)
+            else:
+                if watch is not None:
+                    watch.close()
+                if memory_limit is not None:
+                    limit_process(memory_limit)
             return pid
 
         def wait(self) -> tuple[int, int]:
             while True:
-                pid, status = os.wait()
+                if watch is None:
+                    pid, status = os.wait()
+                else:
+                    watch.sample()
+                    pid, status = os.waitpid(-1, os.WNOHANG)
+                    if not pid:
+                        watch.pause()
+                        continue
+                    if watch.finish(pid):
+                        status = MEMORY_EXIT << 8
                 if pid in self.retries:
                     self.pids.discard(pid)
                     return self.retries.pop(pid), status
@@ -821,7 +878,11 @@ def forked_children(
 
         def kill(self, pid: int, sig: int) -> None:
             targets = dict(zip(self.retries.values(), self.retries, strict=True))
-            os.kill(targets.get(pid, pid), sig)
+            target = targets.get(pid, pid)
+            if watch is None:
+                os.kill(target, sig)
+            else:
+                watch.kill(target, sig)
 
     return ForkedChildren()
 
