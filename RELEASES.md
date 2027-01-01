@@ -2,6 +2,38 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1609 · 2027-01-01
+
+### 2027-01-01 · 0d71b9c261d0 · direct commit · @agentihooks hive
+
+**fix: a green gate end holds a place only for a trusted actor's head; the fresh check is typed (t-lab-grades-green-gate-heads, Refs #18049)**
+
+This change tightens the green gate logic so that a passing end-of-pipeline state only counts when it actually points to a commit authored by a trusted actor, and the freshness check behind that verification now enforces proper typing instead of relying on loose comparisons. In practice, this closes a gap where a stale or mismatched reference could be mistaken for a valid green gate head, reducing the risk of incorrectly trusting build results tied to the wrong commit or actor.
+
+### 2027-01-01 · 8124e94d6317 · direct commit · @agentihooks hive
+
+**fix: a dev head whose full gate ended green keeps its place in the lab until it is graded whole; 9f8bc7b475 lost its to two later gate runs; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/53117290893 (t-lab-grades-green-gate-heads, Refs #18049)**
+
+This fix ensures a development head that completes its full gate run successfully retains its position in the lab queue until it has been fully graded, rather than being bumped by later gate runs. Previously, commit 9f8bc7b475 lost its slot to two subsequent gate runs despite passing, as shown by the failing run linked above, which caused green builds to be incorrectly displaced and risked masking real grading results. The change adds proper tracking so a successful full-gate head holds its place reliably, keeping CI results trustworthy and preventing wasted reruns or misleading red statuses in the pipeline.
+
+### 2027-01-01 · c1867d44f22b · direct commit · @agentihooks hive
+
+**fix: a dev head whose full gate ended green keeps its place in the lab until it is graded whole; 9f8bc7b475 lost its to two later gate runs; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/53117290893 (t-lab-grades-green-gate-heads, Refs #18049)**
+
+This fix ensures that once a development head passes its full gate run with a green result, it keeps its reserved spot in the lab queue until it actually receives a full grade, rather than being displaced by later gate runs. Previously, commit 9f8bc7b475 lost its place to two subsequent gate runs, leading to a red failure visible in the linked CI run. By preserving priority for heads that have already succeeded, this change prevents wasted work, avoids flaky re-grading races, and keeps the lab's scheduling behavior consistent with the intended promotion rules tracked in issue #18049.
+
+### 2027-01-01 · 8fac35b88eb9 · direct commit · @agentihooks hive
+
+**test: play the order of 1 January, a green gate head that loses its whole lab grade to two later gate runs (t-lab-grades-green-gate-heads, Refs #18049)**
+
+This change adds a test that walks through a specific scenario on January 1st where a green gate head ends up losing its entire lab grade because two later gate runs supersede it. It's a small addition, just three lines, but it helps lock in correct behavior for how lab grades are tracked and overridden across sequential gate runs, guarding against regressions in that edge case going forward.
+
+### 2027-01-01 · 5e29c5a3f6cd · direct commit · @agentihooks hive
+
+**test: play the order of 1 January, a green gate head that loses its whole lab grade to two later gate runs (t-lab-grades-green-gate-heads, Refs #18049)**
+
+This change adds a new test case simulating the lab grade calculation for an order placed on January 1st, where a green gate head loses its entire lab grade due to two subsequent gate runs. It ensures the scoring logic correctly accounts for sequential gate head failures, preventing miscalculated lab grades that could misrepresent actual performance outcomes and help catch regressions in how cumulative grade losses are tracked over time.
+
 ## v2.17.1608 · 2027-01-01
 
 ### 2027-01-01 · e5d3687d6f35 · direct commit · @agentihooks hive
