@@ -5,8 +5,6 @@
   "behaviour": "The browser the agents' server starts opens the ledger page at its house address. At the first browser call the server reads the certificate the ledger serves, verified against the authority the install keeps and the host name, and starts Chromium with a certificate store of its own that trusts that one certificate and no authority. Another certificate of the same authority and a foreign one stay refused, and the store the user's own browser reads is never written. With no kept authority, no https, no answer or an unreadable file the start is as before. A fresh session check reads the store the start makes for a page served beside it.",
   "seam": "scripts.profiles.browser.parameters",
   "tests": [
-    "tests/profiles/test_ledger_trust.py::test_the_browser_opens_the_ledger_page_and_refuses_every_other_certificate",
-    "tests/profiles/test_ledger_trust.py::test_without_the_kept_authority_the_browser_refuses_the_ledger_page",
     "tests/profiles/test_ledger_trust.py::test_the_trust_leaves_the_store_of_the_user_alone_and_is_kept_for_the_next_start",
     "tests/profiles/test_ledger_trust.py::test_the_launcher_hands_its_arguments_on_and_moves_only_the_home",
     "tests/profiles/test_ledger_trust.py::test_a_ledger_that_cannot_be_trusted_leaves_the_start_as_it_was",

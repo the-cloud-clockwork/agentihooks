@@ -60,7 +60,6 @@ def opened(playwright: "Playwright", tmp_path: Path, *addresses: str) -> list[st
 
 
 @pytest.mark.browser
-@pytest.mark.feature("agent-browser-ledger-trust")
 def test_the_browser_opens_the_ledger_page_and_refuses_every_other_certificate(
     playwright: "Playwright", ledger: browser_trust.Authority, address: str, tmp_path: Path
 ) -> None:
@@ -73,7 +72,6 @@ def test_the_browser_opens_the_ledger_page_and_refuses_every_other_certificate(
 
 
 @pytest.mark.browser
-@pytest.mark.feature("agent-browser-ledger-trust")
 def test_without_the_kept_authority_the_browser_refuses_the_ledger_page(
     playwright: "Playwright", address: str, tmp_path: Path
 ) -> None:
