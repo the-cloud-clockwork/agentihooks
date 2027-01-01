@@ -108,6 +108,9 @@ def arithmetic(node: ast.BinOp, left: int, right: int) -> int:
     return result
 
 
+def numeric(node: ast.AST) -> int:
+    return 16 if isinstance(node, ast.Constant) and type(node.value) in (int, float) else 0
+
 def fixed_processor(values: list[int]) -> bool:
     return any(value & 12 for value in values) and any(value & 16 and not value & 12 for value in values)
 
@@ -215,8 +218,6 @@ class Timing:
         if key in seen:
             return 0
         seen = seen | {key}
-        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-            return 16
         if isinstance(node, ast.Name):
             arguments = [
                 item[2]
@@ -262,7 +263,7 @@ class Timing:
             return combined(self.value(arg, function, seen) for arg in node.args)
         if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
             return self.indexed(node.value, node.slice.value, function, seen)
-        return combined(self.value(child, function, seen) for child in ast.iter_child_nodes(node))
+        return numeric(node) | combined(self.value(child, function, seen) for child in ast.iter_child_nodes(node))
 
     def indexed(self, node: ast.AST, index: object, function: ast.AST, seen: frozenset[tuple[Any, ...]]) -> int:
         key = (node, function, index)
