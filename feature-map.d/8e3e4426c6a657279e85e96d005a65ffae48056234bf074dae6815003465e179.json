@@ -16,6 +16,7 @@
     "tests/ci_lab/test_expand_tests.py::test_a_parameter_source_change_runs_every_current_case_of_an_unchanged_module",
     "tests/ci_lab/test_expand_tests.py::test_a_parameterized_file_unit_rekeys_on_unrecorded_collection_data",
     "tests/ci_lab/test_expand_tests.py::test_a_parameterized_file_runs_once_instead_of_its_old_split_batches",
-    "tests/ci_lab/test_expand_tests.py::test_parameterized_file_units_join_small_files_and_reuse_after_unrelated_document_changes"
+    "tests/ci_lab/test_expand_tests.py::test_parameterized_file_units_join_small_files_and_reuse_after_unrelated_document_changes",
+    "tests/ci_lab/test_collection_inputs.py::test_named_collection_inputs_follow_folder_contents_and_ignore_unrelated_files"
   ]
 }
