@@ -792,6 +792,23 @@ def test_a_parameter_source_change_runs_every_current_case_of_an_unchanged_modul
     assert selected == current
 
 
+@pytest.mark.feature("lab-stale-test-names")
+def test_a_parameterized_file_unit_rekeys_on_unrecorded_collection_data() -> None:
+    path = "tests/test_parameters.py"
+    data = "profiles/cases.json"
+    manifest = {"units": [], **_manifest(f"{path}::test_value[1]")}
+    tree = {path: b"def test_value():\n    pass\n", data: b"[1]"}
+    former = {path: "same-module", data: "old-data"}
+    old = expand_tests.units(manifest, tree, former, {}, TOOLCHAIN, former)
+
+    current = expand_tests.units(
+        manifest, {**tree, data: b"[1, 2]"}, {**former, data: "new-data"}, {}, TOOLCHAIN, former
+    )
+
+    assert old[0].members == current[0].members == (path,)
+    assert old[0].key != current[0].key
+
+
 @pytest.mark.feature("lab-scheduler-test-units")
 @pytest.mark.parametrize(
     ("path", "rekeyed"),
