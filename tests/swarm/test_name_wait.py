@@ -220,6 +220,20 @@ def test_a_park_with_no_open_dependency_of_a_landing_with_no_check_name_ends_its
     assert seat_state(store) == "finished"
 
 
+@pytest.mark.feature("landed-task-frees-waiters")
+def test_a_landing_without_a_check_name_waits_for_it_behind_a_landed_piece(
+    parked: tuple[Any, ...],  # noqa: F811
+    landing: tuple[Path, str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rows = parked[1]
+    rows.rows["a"].update(state="open", claimed_by="", awaiting=fresh_proof.FRESH, pr_url=COMMIT)
+    rows.rows["t1"]["depends_on"] = ["a"]
+    capsys.readouterr()
+    assert park(parked[4]) == 0, capsys.readouterr().err
+    assert held(rows) == ("open", "", fresh_proof.FRESH, landing[1])
+
+
 @pytest.mark.feature("landed-fix-waits-for-name")
 @pytest.mark.parametrize(
     ("marks", "message"),
