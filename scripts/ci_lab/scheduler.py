@@ -97,7 +97,7 @@ from scripts.ci_lab import (
 from scripts.ci_lab.beside import Beside
 from scripts.ci_lab.capacity import Load
 from scripts.ci_lab.checks import GATE_REQUIRED, Checks, MoveRefused, Output, PostInvalid, PostRefused, Token
-from scripts.ci_lab.collection_inputs import cached_cases
+from scripts.ci_lab.collection_inputs import cached_cases, cases_of
 from scripts.ci_lab.delivery import CLASSES, DELIVERY, authoritative_gates, lab_block, load_runtime
 from scripts.ci_lab.digests import GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
 from scripts.ci_lab.grade_hash import StoredGrade, closed_fields, grade_document, grade_fields
@@ -1956,7 +1956,7 @@ class Scheduler:
             rows = "".join(json.dumps(row) + "\n" for row in flakes)
             self.objects.write_once(flakes_path(verdict.kind, verdict.key), rows.encode())
         if report.get("outside") and state.manifest:
-            note_outside(self.objects, state.repo, state.manifest, job.unit.members, report["outside"])
+            note_outside(self.objects, state.repo, state.manifest, cases_of(self.objects, job.unit), report["outside"])
         return flaky
 
     def _drop_pending(self, head: str, drop: Callable[[str], list[str]]) -> list[str]:

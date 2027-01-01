@@ -204,8 +204,10 @@ def _is_file(path: Path) -> bool:
 
 def outside(opened: set[str], batch: Sequence[str], tree: Path, manifest: Mapping[str, Any]) -> tuple[str, ...]:
     """Return the tree files the batch opened that neither its manifest records nor the inputs every test shares hold;
-    a batch member the manifest does not list, such as a test module path, records none."""
-    listed = {path for test in batch for path in manifest["tests"].get(test, {}).get("files", ())}
+    a member naming a test module or a part of one holds the records of the module's manifest tests, if any."""
+    members = {member if "::" in member else member.partition(batch_record.SHARD_TAG)[0] for member in batch}
+    records = (record for test, record in manifest["tests"].items() if {test, module_of(test)} & members)
+    listed = {path for record in records for path in record.get("files", ())}
     found = (path for path in opened if path not in listed and not _shared(path) and _is_file(tree / path))
     return tuple(sorted(found))
 

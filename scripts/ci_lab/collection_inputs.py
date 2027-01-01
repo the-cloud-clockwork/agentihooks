@@ -4,6 +4,7 @@ import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import PurePosixPath
 
+from scripts.ci_lab.objects import Objects, unit_path
 from scripts.ci_lab.units import Unit
 
 
@@ -51,6 +52,12 @@ def cached_cases(units: Sequence[Unit], verdicts: Callable[[str, str], object | 
         if verdicts(unit.kind, unit.key) is not None
         for test in (json.loads(unit.manifest).get("tests") if unit.manifest else None) or unit.members
     }
+
+
+def cases_of(objects: Objects, unit: Unit) -> Sequence[str]:
+    """Return the recorded cases a unit's stored manifest holds, or its members when it holds none."""
+    path = unit_path(unit.kind, unit.key, "manifest")
+    return list(json.loads(objects.read(path))["tests"] if objects.exists(path) else ()) or unit.members
 
 
 def partition_of(test: str, count: int) -> int:
