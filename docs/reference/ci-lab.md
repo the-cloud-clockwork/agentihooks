@@ -1946,6 +1946,8 @@ once. A check is acknowledged once it is recorded; one that fails is named as `l
 delivered again after 30 seconds, five times at most. While 300 checks (`beside.WAITING`) wait for that thread, intake
 fetches no further batch.
 
+`ServiceUnavailableError` ends only intake; `BusInbox.heads` raises the kept error before another pull after `inbox.UNAVAILABLE_S` (120 seconds) without a successful fetch.
+
 The receiver also records every completed check run as `ci.lab.head.check_completed`, for the
 [shadow comparison](#shadow-comparison). The scheduler reads the passed `lab-authority` job of GitHub
 Actions among them as a gate head: a gate run on `dev` asks for a grade of the commit its title names
