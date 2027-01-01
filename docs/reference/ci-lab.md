@@ -6587,7 +6587,7 @@ uses the original dependency digest; its warming protocol does not change. Baked
 requires both the dependency marker and the image brain cache marker to match.
 
 After the project install, preparation installs the pinned brain archive with
-`uv pip install --python <venv>/bin/python --offline --cache-dir <brain-cache-copy> --no-deps --require-hashes -r <tree>/scripts/packaging/brain.lock`.
+`uv pip install --python <venv>/bin/python --offline --cache-dir <brain-cache-copy> --no-deps --require-hashes -r scripts/packaging/brain.lock`, run from the tree.
 The image keeps the verified archive under its source hash and the wheel uv built from it in
 `/opt/ci-lab/brain-cache`. Preparation copies this cache once per image warming under
 `root/brain/uv-cache`, using the existing cache copy lock. Reusing an environment runs no

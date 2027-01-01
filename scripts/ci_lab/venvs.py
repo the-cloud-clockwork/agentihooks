@@ -71,7 +71,7 @@ MISS = re.compile(
 )
 
 
-BRAIN_LOCK = Path("scripts/packaging/brain.lock")
+BRAIN_LOCK = "scripts/packaging/brain.lock"
 BRAIN_CACHE = Path("/opt/ci-lab/brain-cache")
 
 
@@ -156,8 +156,7 @@ def _sync(tree: Path, venv: Path, root: Path, build: Build, digest: str) -> None
         "venv": [uv, "venv", "--clear", "--python", sys.executable, str(venv)],
         "pip install": [uv, "pip", "install", "--python", str(venv / "bin" / "python"), *constraints, *project],
     }
-    brain = tree / BRAIN_LOCK
-    if brain.is_file():
+    if (tree / BRAIN_LOCK).is_file():
         cache = cache_for(BRAIN_CACHE, root / "brain")
         steps["brain install"] = [
             uv,
@@ -171,7 +170,7 @@ def _sync(tree: Path, venv: Path, root: Path, build: Build, digest: str) -> None
             "--no-deps",
             "--require-hashes",
             "-r",
-            str(brain),
+            BRAIN_LOCK,
         ]
     _install(steps, tree, root, build, digest)
 

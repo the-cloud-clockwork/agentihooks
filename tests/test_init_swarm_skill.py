@@ -47,7 +47,7 @@ def test_every_command_exists():
 
 def test_the_skill_describes_stacked_claims_and_territory_as_order_only():
     text = " ".join(SKILL.read_text().split())
-    assert "claimed or in review with a recorded branch" in text
+    assert "claimed or in review with a pushed branch in a repository the task itself works in" in text
     assert "`swarm park`" in text and "`swarm restack`" in text
     assert "Territory only orders claims" in text
     assert "never while its territory overlaps" not in text
