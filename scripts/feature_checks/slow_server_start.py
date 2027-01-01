@@ -1,5 +1,6 @@
 """Live check that the installed build waits for a tool server that answers late: a second session start keeps its
-process, and init ends well. The server is a slow stand-in on a free port with a home of its own."""
+process, and init and the start and restart commands end well. The server is a slow stand-in on a free port with a
+home of its own."""
 
 import os
 import socket
@@ -47,8 +48,10 @@ try:
     first = session_start()
     kept = first is not None and session_start() == first
     mcp_daemon.stop()
+    ended = [mcp_daemon.main(action, sys.executable, sys.argv[1]) for action in ("start", "restart")]
+    mcp_daemon.stop()
     install._ensure_mcp_daemon("http")
-    print(kept and mcp_daemon.healthy())
+    print(kept and ended == [0, 0] and mcp_daemon.healthy())
 finally:
     mcp_daemon.stop()
 """
@@ -61,7 +64,7 @@ def _free_port() -> int:
 
 
 def waited() -> bool:
-    """Whether two session starts beside a slow server leave one process, and init then ends well with an answer."""
+    """Whether two session starts beside a slow server leave one process, and both commands and init end well."""
     with TemporaryDirectory() as folder:
         hooks = Path(folder) / "checkout" / "hooks"
         hooks.mkdir(parents=True)

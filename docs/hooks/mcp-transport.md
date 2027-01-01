@@ -49,10 +49,10 @@ pidfile fallback when the user bus is unavailable. An open TCP port or live proc
 readiness. Both systemd and pidfile startup wait for HTTP health. `agentihooks mcp restart` always restarts.
 
 **A living server that has not answered yet is still starting.** That holds until the start limit,
-`START_LIMIT_SECONDS`, 60 seconds after its start. Init waits that long and fails earlier only when the process
-ended or another container holds the port. A session start waits at most four seconds and leaves such a server
-running, so the session may open before its tools answer. A server past the limit that misses a health look gets two
-more seconds to answer; only one that stays silent is replaced.
+`START_LIMIT_SECONDS`, 60 seconds after its start. Init, `agentihooks mcp start` and `agentihooks mcp restart` wait
+that long and fail earlier only when the process ended or another container holds the port. A session start waits at
+most four seconds and leaves such a server running, so the session may open before its tools answer. A server past the
+limit that misses a health look gets two more seconds to answer; only one that stays silent is replaced.
 
 Measured on 29 December 2026 on a CI runner with three processors, first start of a fresh install, three starts at
 each level: 2.4 to 2.6 seconds with nothing beside the tests, 5.1 to 7.1 with four busy processes and 12.2 to 26.8
