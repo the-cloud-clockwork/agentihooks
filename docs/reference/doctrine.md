@@ -56,5 +56,5 @@ paths and content patterns stand in the `doctrine://index` resource and in the a
 ## Kernel entries from a file
 
 An entry under `kernel` holds its `text`, or names a `path` and a `heading` and takes that part of the file word for word.
-With a `path` alone it takes the whole file. A manifesto is refused here, since its text stays on demand. An `always`
+With a `path` alone it takes the whole file. A profile `CLAUDE.md` selected this way is kept word for word in the kernel and omitted from role text; a heading or inline text leaves its role source in place. The doctrine check recognizes a request from that same file as already present in the kernel. A manifesto is refused here, since its text stays on demand. An `always`
 section with the id of a kernel entry does not print its digest again.

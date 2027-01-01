@@ -153,8 +153,11 @@ def compile(
         if section.level == "always" and not section.paths and section.id not in floors
     )
     kernel.extend(part for part in (discovery, MCP_POINTER) if part)
+    whole = slicer.whole_paths(kernel_entries.values())
     role_sources = [
-        (name, source.read_bytes().decode() if isinstance(source, Path) else source) for name, source in chain_roles
+        (name, source.read_bytes().decode() if isinstance(source, Path) else source)
+        for name, source in chain_roles
+        if not isinstance(source, Path) or source.resolve() not in whole
     ]
     role = [source for _, source in role_sources]
     role.extend(section.digest for section in sections if section.level == "role")
