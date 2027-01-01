@@ -1,0 +1,21 @@
+{
+  "id": "landed-close-tick-page-tool-checks",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landed-fixes-get-their-check-six",
+  "behaviour": "Eleven landed close, tick, page and tool changes that named no fresh session check each close on a registered one that holds on the code as it is and fails once the behaviour is taken back.",
+  "seam": "scripts.swarm.fresh_proof.CHECKS over the installed code and the rule file of its history",
+  "tests": [
+    "tests/feature_checks/test_landed_close_tick_page_tool_checks.py::test_the_support_file_check_fails_once_every_reader_has_to_run",
+    "tests/feature_checks/test_landed_close_tick_page_tool_checks.py::test_the_reload_check_fails_once_the_command_loads_the_canary",
+    "tests/feature_checks/test_landed_close_tick_page_tool_checks.py::test_the_ended_row_check_fails_once_a_busy_claim_stops_the_sweep",
+    "tests/feature_checks/test_landed_close_tick_page_tool_checks.py::test_the_package_check_fails_once_a_fresh_package_is_emptied",
+    "tests/feature_checks/test_landed_close_tick_page_tool_checks.py::test_the_phone_check_fails_once_a_gap_or_the_class_is_gone",
+    "tests/feature_checks/test_landed_close_tick_page_tool_checks.py::test_the_step_profile_check_fails_once_every_thread_is_counted",
+    "tests/feature_checks/test_landed_close_tick_page_tool_checks.py::test_the_turn_end_check_fails_once_markers_pass_the_connector_by",
+    "tests/feature_checks/test_landed_close_tick_page_tool_checks.py::test_the_import_check_fails_once_the_error_is_lost_or_a_secret_shows",
+    "tests/feature_checks/test_landed_close_tick_page_tool_checks.py::test_the_docs_check_fails_once_a_push_may_leave_a_removed_name",
+    "tests/feature_checks/test_landed_close_tick_page_tool_checks.py::test_the_rule_check_fails_once_the_rule_sees_only_the_ends",
+    "tests/feature_checks/test_landed_close_tick_page_tool_checks.py::test_the_rule_is_read_from_the_history_of_a_build_without_a_checkout",
+    "tests/feature_checks/test_landed_close_tick_page_tool_checks.py::test_the_launch_check_fails_once_every_file_is_searched_for_a_recorder"
+  ]
+}
