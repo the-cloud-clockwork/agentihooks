@@ -65,9 +65,9 @@ def shard_options(members: Sequence[str]) -> list[str]:
 
 
 @pytest.hookimpl(trylast=True)
-def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+def _partition(config: pytest.Config, items: list[pytest.Item]) -> None:
     rules: dict[str, tuple[int, int]] = {}
-    for option in config.getoption(SHARD_OPTION):
+    for option in config.getoption(SHARD_OPTION) or ():
         path, index, count = option.rsplit(":", 2)
         rules[path] = int(index), int(count)
     if not rules:
@@ -94,6 +94,10 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    if config.getoption(SHARD_OPTION):
+        plugin = ModuleType("lab_case_partitions")
+        vars(plugin).update(pytest_collection_modifyitems=_partition)
+        config.pluginmanager.register(plugin, "lab-case-partitions")
     path = config.getoption(OPTION)
     if path and not hasattr(config, "workerinput"):
         config.pluginmanager.register(Record(Path(path)).plugin(), "lab-batch-record")
