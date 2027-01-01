@@ -60,14 +60,13 @@ def test_released_swarm_reopens_at_its_saved_reader_position(tmp_path: Path) -> 
 
 
 def command(*args: str) -> None:
+    code = (
+        "import sys; from scripts.swarm import cli; "
+        "parser = cli.build_parser(); parser.set_defaults(tick=lambda *_: []); "
+        "cli.build_parser = lambda: parser; sys.exit(cli.main(sys.argv[1:]))"
+    )
     result = subprocess.run(
-        [
-            sys.executable,
-            "-I",
-            "-c",
-            "import sys; from scripts.swarm.cli import main; sys.exit(main(sys.argv[1:]))",
-            *args,
-        ],
+        [sys.executable, "-I", "-c", code, *args],
         capture_output=True,
         text=True,
         timeout=90,
