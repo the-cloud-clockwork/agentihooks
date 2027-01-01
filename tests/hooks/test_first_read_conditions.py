@@ -312,8 +312,7 @@ def test_variable_page_lengths_fit_at_every_start(monkeypatch: pytest.MonkeyPatc
     for start in range(len(lines)):
         assert len(("\n".join(lines[start : start + size]) + "\n").encode()) <= budget
     assert any(
-        len(("\n".join(lines[start : start + size + 1]) + "\n").encode()) > budget
-        for start in range(len(lines) - size)
+        len(("\n".join(lines[start : start + size + 1]) + "\n").encode()) > budget for start in range(len(lines) - size)
     )
 
 
