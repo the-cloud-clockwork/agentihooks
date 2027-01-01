@@ -30,7 +30,6 @@ class PullHead(NamedTuple):
 
 
 def task_branch(branch: str) -> str:
-    """Return the branch swarm branch records on a task, refusing a base branch."""
     if branch in continuation.PROTECTED:
         raise SwarmError(f"swarm branch runs in the task worktree; this checkout is on the base branch {branch}")
     return branch
