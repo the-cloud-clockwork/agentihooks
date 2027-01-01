@@ -76,6 +76,30 @@ task workspace (`AGENTIHOOKS_SWARM`, `AGENTIHOOKS_SWARM_TASK`, or the master
 folder when no task is set), else `~/.agentihooks/browser`. A `filename`
 argument keeps only its base name, so a call cannot write outside that folder.
 
+## Trust in the ledger page
+
+A hosted ledger at a house address serves a certificate of its own authority,
+which no browser knows. At the first tool call the server reads that
+certificate, verified against the authority the install keeps (`ledger-ca.pem`
+in the agentihooks home, or `LEDGER_CA_FILE` or `LEDGER_CA_PEM`) and against the
+host name. It then starts Chromium with a certificate store of its own that
+trusts that one certificate and no authority.
+
+- **What it opens:** the ledger's address, and any other name the ledger's own
+  certificate carries.
+- **What it refuses:** every other certificate, one signed by the same
+  authority included.
+- **Where the store lives:** `~/.agentihooks/browser/trust`, one folder for each
+  ledger certificate and browser build. Only that Chromium has the folder as its
+  `HOME`, so `~/.pki` and `~/.local/share/pki` are neither read nor written.
+  A certificate you added there is not trusted by this browser.
+- **When nothing changes:** with no kept authority, no https address, no answer
+  from the ledger within two seconds of connecting, or a system other than
+  Linux, Chromium starts without the extra trust. A failure is named on the
+  server's stderr.
+
+A renewed ledger certificate is trusted from the next start of the browser.
+
 ## Tool list cache
 
 The cache is one file shared by every session on the machine:

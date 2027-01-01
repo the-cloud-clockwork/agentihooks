@@ -12,8 +12,6 @@ from scripts.swarm import fresh_proof
 if TYPE_CHECKING:
     from playwright.sync_api import Playwright
 
-pytestmark = pytest.mark.feature("agent-browser-ledger-trust")
-
 CHROMIUM = "/browser/chromium"
 REFUSED = "ERR_CERT_AUTHORITY_INVALID"
 
@@ -62,6 +60,7 @@ def opened(playwright: "Playwright", tmp_path: Path, *addresses: str) -> list[st
 
 
 @pytest.mark.browser
+@pytest.mark.feature("agent-browser-ledger-trust")
 def test_the_browser_opens_the_ledger_page_and_refuses_every_other_certificate(
     playwright: "Playwright", ledger: browser_trust.Authority, address: str, tmp_path: Path
 ) -> None:
@@ -74,6 +73,7 @@ def test_the_browser_opens_the_ledger_page_and_refuses_every_other_certificate(
 
 
 @pytest.mark.browser
+@pytest.mark.feature("agent-browser-ledger-trust")
 def test_without_the_kept_authority_the_browser_refuses_the_ledger_page(
     playwright: "Playwright", address: str, tmp_path: Path
 ) -> None:
@@ -81,6 +81,7 @@ def test_without_the_kept_authority_the_browser_refuses_the_ledger_page(
     assert opened(playwright, tmp_path, address) == [REFUSED]
 
 
+@pytest.mark.feature("agent-browser-ledger-trust")
 def test_the_trust_leaves_the_store_of_the_user_alone_and_is_kept_for_the_next_start(
     address: str, tmp_path: Path
 ) -> None:
@@ -96,6 +97,7 @@ def test_the_trust_leaves_the_store_of_the_user_alone_and_is_kept_for_the_next_s
     assert not (tmp_path / ".local" / "share" / "pki").exists()
 
 
+@pytest.mark.feature("agent-browser-ledger-trust")
 def test_the_launcher_hands_its_arguments_on_and_moves_only_the_home(
     address: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -118,6 +120,7 @@ def test_the_launcher_hands_its_arguments_on_and_moves_only_the_home(
 
 
 @pytest.mark.parametrize("reason", ["foreign authority", "no answer", "plain http", "broken file"])
+@pytest.mark.feature("agent-browser-ledger-trust")
 def test_a_ledger_that_cannot_be_trusted_leaves_the_start_as_it_was(
     reason: str, address: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -134,6 +137,7 @@ def test_a_ledger_that_cannot_be_trusted_leaves_the_start_as_it_was(
     assert not (tmp_path / ".agentihooks" / "browser" / "trust").exists()
 
 
+@pytest.mark.feature("agent-browser-ledger-trust")
 def test_the_fresh_session_check_fails_without_the_trust(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.profiles import ledger_trust
 
