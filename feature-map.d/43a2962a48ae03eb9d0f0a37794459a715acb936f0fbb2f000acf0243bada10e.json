@@ -1,7 +1,7 @@
 {
   "id": "first-read-codex-saved-brief",
   "origin": "regression",
-  "behaviour": "On a store outage the seat brief command exits one and saves the notice it printed. The seat brief command saves the brief it printed to a gate owned file for its session, and a brief truncated by the Codex output cap is taken from that file without reading the swarm store; with no newly saved file it is rendered whole into the same file. The refusal names the file with a page length in lines sized from the Codex tool output token limit; literal cat or sed page reads of that file alone unlock the session once they cover every line.",
+  "behaviour": "On a store outage the seat brief command exits one and saves the notice it printed. The seat brief command saves the brief it printed to a gate owned file for its session, and a brief truncated by the Codex output cap is taken from that file without reading the swarm store; with no newly saved file it is rendered whole into the same file. The refusal names the file with a page length sized from actual consecutive line bytes within three quarters of the Codex tool output budget at every starting line, so a whole brief that fits takes one saved read; literal cat or sed page reads of that file alone unlock the session once they cover every line.",
   "seam": "scripts.seat_brief.main, scripts.gates.first_read mark and FirstRead.decide through the package post Bash condition",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-read-paged-brief",
   "tests": [

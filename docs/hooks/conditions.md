@@ -440,8 +440,10 @@ names it with a page length in lines. Only when the command saved no new file
 does the condition render the brief again and write it there. Codex cuts a
 tool output by tokens: `tool_output_token_limit` in the Codex `config.toml` when
 set, else 10000 tokens, counted at four bytes per token. The page length is three
-quarters of that byte budget, a quarter held back as margin, divided by the
-longest line of the brief; a single line longer than the budget cannot fit.
+quarters of that byte budget, a quarter held back as margin. The page length
+is the largest line count whose consecutive lines fit that budget at every
+starting line, counting their UTF-8 bytes and newlines. A whole brief that fits
+the budget takes one page; a single line longer than the budget cannot fit.
 Codex reads files through its
 shell, so for that file alone the gate allows `cat <path>` and
 `sed -n 'FIRST,LASTp' <path>` with the exact absolute path from the refusal; their
