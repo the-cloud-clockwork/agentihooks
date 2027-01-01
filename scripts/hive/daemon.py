@@ -636,7 +636,7 @@ def unit(binary: str) -> str:
     return (
         "[Unit]\nDescription=agentihooks hive heartbeat\n\n"
         "[Service]\nType=simple\n"
-        f"Environment={json.dumps('PATH=' + dependency_environment.executable_path().replace('%', '%%'))}\n"
+        f"Environment={json.dumps('PATH=' + dependency_environment.service_path(binary).replace('%', '%%'))}\n"
         "EnvironmentFile=-%h/.agentihooks/.env\n"
         "EnvironmentFile=-%h/.agentihooks/hive.env\n"
         "EnvironmentFile=-%h/.agentihooks/root-bus/bus.env\n"

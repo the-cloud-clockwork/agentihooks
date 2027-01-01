@@ -10,9 +10,12 @@ Linux display and audio settings, and omits the interoperation variables. Agent
 launchers export the filtered path after loading their environment sources.
 Native Windows target installation and command wrappers keep their Windows behavior.
 
-Service unit generation filters the executable search path before discovering
-tools. The hive unit and native children receive the same Linux path even when
-the installing shell inherited drive folders. An installed hive unit renews
+The hive unit carries a search path of its own, never a copy of the one of the
+session that writes it: the folder of the `agentihooks` program, `~/.local/bin`,
+`~/.cargo/bin` and the system folders, then each folder of the writer's path
+where alone a program the service starts is found, such as a version manager's
+`node` folder. A folder below a rendered profile home or below `/mnt` is never
+searched nor written. An installed hive unit renews
 itself: when an install moves the checkout, the hive service runs `hive install`
 on the new code before its one restart, so a unit written by older code is
 replaced and an equal one is left alone. A unit written before a release with
