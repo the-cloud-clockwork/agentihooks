@@ -297,6 +297,8 @@ class Timing:
     def bounds(self, function: ast.AST) -> list[tuple[int, bool]]:
         result = []
         for node in statements(function):
+            if not isinstance(node, (ast.Assert, ast.Call)):
+                continue
             groups = list(self.comparisons(node, function))
             if any(value & 2 for group in groups for value in group):
                 result.append((node.lineno, False))
