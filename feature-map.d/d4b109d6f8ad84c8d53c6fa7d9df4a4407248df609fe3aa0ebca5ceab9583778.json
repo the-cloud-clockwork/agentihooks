@@ -49,6 +49,7 @@
     "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_a_name_that_only_starts_like_a_script_counts",
     "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_a_computed_import_is_let_through",
     "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_every_landing_gets_one_answer",
-    "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_a_run_counts_without_the_changed_tests"
+    "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_a_run_counts_without_the_changed_tests",
+    "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_an_older_green_run_counts_without_the_changed_tests"
   ]
 }
