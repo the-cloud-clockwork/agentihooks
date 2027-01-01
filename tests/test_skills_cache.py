@@ -207,6 +207,35 @@ def test_a_recorded_link_becomes_a_copy_and_a_broken_one_leaves(layer: Path, ski
 
 
 @pytest.mark.feature("skill-sync-cache")
+def test_a_sync_leaves_no_older_link_in_the_shared_folder_and_no_record_of_a_link_that_is_gone(
+    layer: Path, tmp_path: Path
+) -> None:
+    from scripts.profiles import skills_cache
+    from scripts.targets._common import agents_skills_home
+
+    shared, elsewhere = agents_skills_home(), tmp_path / "elsewhere"
+    shared.mkdir(parents=True, exist_ok=True)
+    elsewhere.mkdir()
+    _skill(layer, "deploy")
+    dropped = _skill(layer, "dropped")
+    for folder in (shared, elsewhere):
+        (folder / "dropped").symlink_to(dropped)
+        install._state_record_link(folder / "dropped", dropped, "skills")
+    install._state_record_link(tmp_path / "ended" / "deploy", layer / "deploy", "skills")
+    install._state_record_link(tmp_path / "ended" / "rule.md", layer / "rule.md", "rules")
+    (shared / "mine").symlink_to(dropped)
+    (elsewhere / "theirs").symlink_to(dropped)
+    install._state_record_link(elsewhere / "theirs", layer / "deploy", "skills")
+
+    report = skills_cache.sync(["deploy"], [layer], shared, "codex")
+
+    assert report.removed == ("dropped",)
+    assert not (shared / "dropped").exists() and (shared / "mine").is_symlink()
+    assert (elsewhere / "dropped").is_symlink() and (elsewhere / "theirs").is_symlink()
+    assert set(install._state_links()) == {str(elsewhere / "dropped"), str(tmp_path / "ended" / "rule.md")}
+
+
+@pytest.mark.feature("skill-sync-cache")
 def test_a_folder_an_earlier_install_recorded_among_the_links_is_still_ours(layer: Path, skills: Path) -> None:
     from scripts.profiles import skills_cache
 
