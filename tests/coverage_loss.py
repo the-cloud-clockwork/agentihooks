@@ -168,7 +168,6 @@ def plan(root: Path, landing: str, before: str, repository: str, out: Path) -> d
 
 
 def warning(text: str, out: Path) -> None:
-    text = "".join(line for line in text.splitlines(keepends=True) if "and no head test runs it" not in line)
     out.mkdir(parents=True, exist_ok=True)
     (out / "report.txt").write_text(text)
     print(text)
