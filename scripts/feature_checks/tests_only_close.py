@@ -42,8 +42,8 @@ CONSUMERS: dict[str, Any] = {"units": [], "tests": {f"{TEST}::test_probe": {"uni
 
 
 def reads() -> bool:
-    """Whether tests alone and a source only CI runs close on a run that executed the tests and on no other run, four
-    older green runs without the tests beside it or not, a workflow closes on a run of the job it changed, and a runtime file,
+    """Whether tests alone, also behind four older green runs without them, and a source only CI runs, close on a run
+    that executed the tests and on no other run, a workflow closes on a run of the job it changed, and a runtime file,
     also beside that workflow, or that source once a runtime module computes its name, asks for a registered check."""
     from scripts.swarm import fresh_proof
 
