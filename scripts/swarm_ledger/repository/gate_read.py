@@ -29,8 +29,8 @@ FROM fields m
 LEFT JOIN fields r ON r.slug=m.slug AND r.path=substr(m.path, 1, length(m.path)-1) || ?
 LEFT JOIN fields c ON c.slug=m.slug AND c.path=substr(m.path, 1, length(m.path)-1) || ?
 LEFT JOIN fields v ON v.slug=m.slug AND v.parent=c.path
-WHERE m.slug=? AND {} ORDER BY m.position, v.position
-"""
+WHERE m.slug=? AND """
+IN_CREW_ORDER = " ORDER BY m.position, v.position"
 
 
 def lead(connection: Any, slug: str) -> str | None:
@@ -58,7 +58,7 @@ def claimants(connection: Any, slug: str, targets: set[str]) -> set[str]:
 
 def needed(connection: Any, slug: str, events: list[dict[str, Any]]) -> set[str] | None:
     """The members owner() can name or ask about for these events; None while the store has no index to find them."""
-    if connection.execute(CREW_BUILT).fetchone() is None:
+    if not list(connection.execute(CREW_BUILT)):
         return None
     mentions = [ledger_gate.mentioned(event) for event in events if ledger_gate.about_crew(event.get("target", ""))]
     targets = {target for event in events if (target := event.get("target", "")).startswith("tasks/")}
@@ -77,7 +77,7 @@ def ownership(connection: Any, slug: str, names: set[str] | None = None) -> dict
         chosen = f"m.path IN ({','.join('?' * len(wanted))})"
     parameters = (',"role"]', ',"claims"]', slug, *wanted)
     for key, role_kind, role, kind, value, _position, child_kind, child_value in connection.execute(
-        OWNERS.format(chosen), parameters
+        OWNERS + chosen + IN_CREW_ORDER, parameters
     ):
         name = json.loads(key)
         if name not in found:

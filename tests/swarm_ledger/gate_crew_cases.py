@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from typing import Any, cast
 
@@ -21,7 +21,7 @@ def agent(role: str, number: int) -> str:
     return naming.build(role, "abcdef", number)
 
 
-ME, IDLE, CLAIMANT, LATER = (agent("engineer", number) for number in range(1, 5))
+ME, IDLE, CLAIMANT, LATER, SILENT = (agent("engineer", number) for number in range(1, 6))
 MASTER, SECOND = agent("master", 1), agent("master", 2)
 LEAD = "lead@a1-0"
 
@@ -45,6 +45,7 @@ EVENTS = [
     operator(8, "chat", kind="sync requested"),
     operator(9, "chat", kind="chat cleared"),
     operator(10, "phases/p1"),
+    operator(11, "tasks/t4"),
 ]
 CREWS: dict[str, dict[str, dict[str, Any]]] = {
     "a plain crew": {
@@ -54,6 +55,7 @@ CREWS: dict[str, dict[str, dict[str, Any]]] = {
         CLAIMANT: idle(claims=["tasks/t2"]),
         LATER: idle(claims=["tasks/t2", "tasks/t3"]),
     },
+    "a claimant nobody mentions and without claims": {MASTER: lead(), SILENT: idle()},
     "a lead outside the master lane joined first": {LEAD: lead(), IDLE: idle(), SECOND: lead(), MASTER: lead()},
     "no lead in the master lane": {IDLE: idle(), LEAD: lead(), "other@a1-1": lead()},
     "many leads before the first master": {
@@ -75,8 +77,13 @@ def document(crew: dict[str, dict[str, Any]], events: list[dict[str, Any]]) -> d
     return {
         "phases": [{"id": "p1"}],
         "followups": [],
-        "tasks": [{"id": "t1", "claimed_by": IDLE}, {"id": "t2"}, {"id": "t3", "claimed_by": agent("engineer", 98)}],
-        "_meta": {"rev": 10, "members": members, "events": events},
+        "tasks": [
+            {"id": "t1", "claimed_by": IDLE},
+            {"id": "t2"},
+            {"id": "t3", "claimed_by": agent("engineer", 98)},
+            {"id": "t4", "claimed_by": SILENT},
+        ],
+        "_meta": {"rev": 11, "members": members, "events": events},
     }
 
 
@@ -87,7 +94,7 @@ def stored(repository: Any, crew: dict[str, dict[str, Any]], events: list[dict[s
     return slug, json.loads(json.dumps(state))
 
 
-def assert_same_answers(repository: Any, directory: object, case: str) -> None:
+def assert_same_answers(repository: Any, directory: Any, case: str) -> None:
     slug, whole = stored(repository, CREWS[case], EVENTS)
     for name in whole["_meta"]["members"]:
         for state in (storage.read_gate(directory, slug, name), storage.read_prompt(directory, slug, name, ())[0]):
@@ -114,12 +121,12 @@ def large_crew(departed: int) -> dict[str, dict[str, Any]]:
 
 
 @contextmanager
-def watched(monkeypatch: pytest.MonkeyPatch, watch: Callable[[Any], Any]) -> Iterator[None]:
+def watched(monkeypatch: pytest.MonkeyPatch, watch: Callable[[Any], Any]) -> Generator[None]:
     """Every connection the gate opens goes through watch."""
     original = cast(Any, sqlite).read_only
 
     @contextmanager
-    def opened(directory: object) -> Iterator[Any]:
+    def opened(directory: object) -> Generator[Any]:
         with original(directory) as connection:
             yield watch(connection)
 
@@ -142,7 +149,7 @@ class PagesRead:
         return self.connection.__exit__(*details)
 
     def execute(self, sql: str, parameters: tuple[Any, ...] = ()) -> Any:
-        if sql.lstrip().startswith("SELECT"):
+        if sql.lstrip().startswith("SELECT") and "sqlite_master" not in sql:
             explained = self.connection.execute(f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {sql}", parameters)
             plan = explained.fetchone()[0][0]["Plan"]
             self.pages.append(plan["Shared Hit Blocks"] + plan["Shared Read Blocks"])

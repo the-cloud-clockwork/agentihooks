@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,8 +14,8 @@ def _document(departed: int) -> dict[str, Any]:
     def agent(role: str, number: int) -> str:
         return naming.build(role, "abcdef", number)
 
-    idle = {"role": "member", "handled_rev": 0, "claims": []}
-    lead = {**idle, "role": "orchestrator"}
+    idle: dict[str, Any] = {"role": "member", "handled_rev": 0, "claims": []}
+    lead: dict[str, Any] = {**idle, "role": "orchestrator"}
     gone = {
         agent("master" if number % 6 == 0 else "engineer", number): lead if number % 6 == 0 else idle
         for number in range(100, 100 + departed)
@@ -54,7 +54,7 @@ def holds() -> bool:
         return 0
 
     @contextmanager
-    def watched(directory: object) -> Iterator[Any]:
+    def watched(directory: object) -> Generator[Any]:
         with opened(directory) as connection:
             connection.set_progress_handler(step, 100)
             yield connection
