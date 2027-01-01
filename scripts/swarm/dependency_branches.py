@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import time
 from datetime import datetime
@@ -28,9 +29,56 @@ def repository_key(repository: str) -> str:
     return stack.origin_key(repository) if Path(repository).is_absolute() else stack.repo_key(repository)
 
 
+def _located(repository: str, home: str) -> str:
+    """The origin of a recorded repository; on a host without that checkout, the one the swarm's owner keeps under the
+    checkout's name."""
+    return repository_key(repository) or f"{home.rpartition('/')[0]}/{Path(repository).name.lower()}"
+
+
+@lru_cache(maxsize=256)
+def registered_origins(home: str, window: int) -> frozenset[str]:
+    """The repositories the hives registered; none when the store gives no answer."""
+    from scripts.hive import registry
+
+    try:
+        records = registry.hives(store.connect().redis)
+    except (OSError, ValueError, store.SwarmError, *store.store_errors()):
+        return frozenset()
+    return frozenset(name for record in records for name in record.get("repos") or [])
+
+
+def _territory_origins(task: dict[str, Any], home: str) -> tuple[str, ...]:
+    """The registered repositories of the swarm's owner that open a territory entry; a name with a leading dot is a
+    folder such as .github."""
+    words = [re.split(r"[\s/:]", entry.strip(), maxsplit=1)[0].lower() for entry in task.get("territory") or []]
+    named = {f"{home.rpartition('/')[0]}/{word}": None for word in words if word and not word.startswith(".")}
+    if not named:
+        return ()
+    registered = registered_origins(home, int(time.monotonic() // FRESH_SECONDS))
+    return tuple(origin for origin in named if origin in registered)
+
+
+def own_origins(task: dict[str, Any], home: str) -> tuple[str, ...]:
+    """The repositories a task works in: the declared ones, else those of its recorded branches, else those its
+    territory names, else its issue's, else the swarm's own, ``home``."""
+    if declared := cast(list[str], task.get("repositories") or []):
+        return tuple(repository_key(repository) for repository in declared)
+    recorded = [*(task.get("repository_branches") or {}), task.get("branch_repo") or ""]
+    if origins := tuple(dict.fromkeys(_located(repository, home) for repository in recorded if repository)):
+        return origins
+    repository, found, _ = (task.get("issue_url") or "").partition("/issues/")
+    return _territory_origins(task, home) or (stack.repo_key(repository) if found else home,)
+
+
+def shared_branch(dependency: dict[str, Any], task: dict[str, Any], home: str) -> tuple[str, str] | None:
+    """The first repository both tasks work in and the dependency's branch there."""
+    found = ((origin, recorded_branch(dependency, origin)) for origin in own_origins(task, home) if origin)
+    return next(((origin, branch) for origin, branch in found if branch), None)
+
+
 def recorded_branch(dependency: dict[str, Any], origin: str) -> str:
     for repository, branch in cast(dict[str, str], dependency.get("repository_branches") or {}).items():
-        if repository_key(repository) == origin:
+        if _located(repository, origin) == origin:
             return branch
     recorded = dependency.get("branch_repo") or ""
     if recorded and repository_key(recorded) != origin:
@@ -83,16 +131,14 @@ def delivery(task: dict[str, Any], origin: str, own: str) -> tuple[str, str]:
 
 
 def published(dependency: dict[str, Any], task: dict[str, Any], slug: str) -> bool:
+    """Whether the dependency has pushed work in every repository the task declares, or in one of those it works in
+    when it declares none."""
     if not dependency.get("branch") and not dependency.get("repository_branches"):
         return False
     window = int(time.monotonic() // FRESH_SECONDS)
-    repositories = cast(list[str], task.get("repositories") or [])
-    origins = (
-        tuple(repository_key(repository) for repository in repositories)
-        if repositories
-        else (default_origin(slug, window),)
-    )
-    return all(
-        origin and (branch := recorded_branch(dependency, origin)) and ahead(origin, branch, window)
-        for origin in origins
+    declared = bool(task.get("repositories"))
+    enough = all if declared else any
+    return enough(
+        bool(origin and (branch := recorded_branch(dependency, origin)) and ahead(origin, branch, window))
+        for origin in own_origins(task, "" if declared else default_origin(slug, window))
     )

@@ -18,15 +18,27 @@ from scripts.swarm_ledger import ledger_swarm_lane
 NAMES = ("depends_on", "parked_on", "group_members")
 RUNNING = ("claimed", "pr")
 BRANCH_FIELDS = ("branch", "branch_repo", "pr_url")
-RUNNING_FIELDS = ("state", "claimed_by", "awaiting", "done", "territory", "branch", "branch_repo", "pr_url")
+RUNNING_FIELDS = (
+    "state",
+    "claimed_by",
+    "awaiting",
+    "done",
+    "territory",
+    "branch",
+    "branch_repo",
+    "repository_branches",
+    "pr_url",
+)
 WAITING_FIELDS = (
     "awaiting",
     "branch",
+    "branch_repo",
     "claimed_by",
     "contract",
     "depends_on",
     "group_members",
     "hive",
+    "issue_url",
     "kind",
     "lane",
     "merged_into",
@@ -36,8 +48,11 @@ WAITING_FIELDS = (
     "phase",
     "pr_url",
     "rank",
+    "repositories",
+    "repository_branches",
     "slice",
     "state",
+    "territory",
     "workstation",
 )
 RELATED_FIELDS = tuple(sorted({*RUNNING_FIELDS, *WAITING_FIELDS, "title", "description", "proof"}))
