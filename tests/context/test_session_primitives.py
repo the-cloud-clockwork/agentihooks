@@ -44,6 +44,8 @@ class Mail:
 
 @pytest.fixture(autouse=True)
 def _homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import inbox_delivery
+
     home = tmp_path / "home"
     home.mkdir()
     (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"render": {"chain": ["anton"], "overlays": []}}))
@@ -59,7 +61,7 @@ def _homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("hooks.context.session_crons.jobs", lambda now=None: {})
     monkeypatch.setattr("scripts.scheduler.Scheduler", lambda: Held([]))
     monkeypatch.setattr("scripts.inbox.cli.identity", lambda _environ=None: SESSION)
-    monkeypatch.setattr("hooks.context.inbox_delivery.connect", lambda _environ: Mail([]))
+    monkeypatch.setattr(inbox_delivery, "connect", lambda _environ: Mail([]))
 
 
 def event(tmp_path: Path, **more: Any) -> dict[str, Any]:
