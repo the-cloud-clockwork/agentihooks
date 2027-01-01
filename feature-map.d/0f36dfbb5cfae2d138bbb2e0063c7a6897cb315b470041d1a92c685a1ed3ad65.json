@@ -1,0 +1,16 @@
+{
+  "id": "ledger-claim-reads-before-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-claim-reads-before-ledger-lock",
+  "behaviour": "A hub claim reads the stored alerts and operation records on a connection of its own before it waits for the ledger's lock, and under the lock reads again only the rows of them written since, so the time it holds the lock does not grow with either; it reads them whole under the lock when the writes since are not all on record or the ledger was set back, and it stores what the whole ledger write stores whatever another writer did in between.",
+  "seam": "scripts.swarm_ledger.repository.sqlite.SQLiteLedgerRepository.apply_task_update on a stored ledger",
+  "tests": [
+    "tests/swarm_ledger/test_claim_reads_before_lock.py::test_a_claim_holds_the_lock_for_few_rows_however_many_operations_and_alerts_are_stored",
+    "tests/swarm_ledger/test_claim_reads_before_lock.py::test_a_writer_between_the_read_and_the_lock_loses_nothing",
+    "tests/swarm_ledger/test_claim_reads_before_lock.py::test_a_close_that_moves_every_stored_alert_between_the_read_and_the_lock_stays",
+    "tests/swarm_ledger/test_claim_reads_before_lock.py::test_a_claim_reads_everything_again_once_the_change_log_no_longer_reaches_back",
+    "tests/swarm_ledger/test_claim_reads_before_lock.py::test_a_claim_reads_everything_again_when_the_ledger_was_set_back",
+    "tests/swarm_ledger/test_claim_reads_before_lock.py::test_a_claim_ends_its_read_before_it_opens_the_connection_it_locks",
+    "tests/swarm/test_claim_write_rows_check.py::test_the_check_fails_once_a_claim_reads_every_alert_and_operation_under_the_lock"
+  ]
+}

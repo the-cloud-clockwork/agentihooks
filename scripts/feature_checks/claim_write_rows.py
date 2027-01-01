@@ -1,5 +1,5 @@
 """Live check that a hub claim fetches no more ledger rows for a long discussed phase, for the stamps of other tasks or
-for a long event log. It writes throwaway SQLite ledgers in a child whose home is a temporary folder and that knows no
+for a long event log, and few rows under the ledger lock however many operation records and alerts are stored. It writes throwaway SQLite ledgers in a child whose home is a temporary folder and that knows no
 ledger database."""
 
 import os
@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
 
@@ -60,6 +61,68 @@ class Counted:
         return getattr(self.connection, name)
 
 
+class Held(Counted):
+    """A connection that also counts the rows handed over after it took the ledger's write lock."""
+
+    def __init__(self, connection: Any, beside: int) -> None:
+        super().__init__(connection)
+        self.beside = beside
+        self.began = False
+        self.under = 0
+
+    def execute(self, sql: str, parameters: Any = ()) -> Answer:
+        answer = super().execute(sql, parameters)
+        self.began = self.began or sql == "BEGIN IMMEDIATE"
+        self.under += len(answer.rows) if self.began else 0
+        return answer
+
+    def __enter__(self) -> "Held":
+        self.connection.__enter__()
+        return self
+
+    def __exit__(self, *raised: Any) -> Any:
+        return self.connection.__exit__(*raised)
+
+
+def watched(repository: Any) -> list[Held]:
+    """The connections the repository opens from now on, each with how many were open beside it."""
+    connect, opened, live = repository.connect, [], []
+
+    @contextmanager
+    def counted() -> Iterator[Held]:
+        with connect() as connection:
+            held = Held(connection, len(live))
+            opened.append(held)
+            live.append(held)
+            try:
+                yield held
+            finally:
+                live.remove(held)
+
+    repository.connect = counted
+    return opened
+
+
+def bulky(document: dict[str, Any], count: int = MANY) -> None:
+    """Fill the ledger with count stored operation records and MANY open alerts."""
+    document["_meta"]["api_operations"] = {
+        str(seq): {"seq": seq, "operation_id": f"o{seq}", "digest": "d" * 64, "results": {f"o{seq}": True}}
+        for seq in range(count)
+    }
+    document["alerts"] = [
+        {
+            "id": f"al-5-{index}",
+            "text": f"alert {index}",
+            "source": "seat",
+            "target": "master",
+            "state": "open",
+            "at": 5,
+            "rev": 1,
+        }
+        for index in range(MANY)
+    ]
+
+
 def quiet(document: dict[str, Any]) -> None:
     document["phases"][0]["comments"] = []
 
@@ -101,10 +164,29 @@ def fetched(folder: Path, grow: Callable[[dict[str, Any]], None]) -> int | None:
     return counted.fetched if stored else None
 
 
+def under_lock(folder: Path) -> int | None:
+    """How many rows a claim fetches while it holds the lock of a ledger full of operation records and alerts, None
+    when the claim is not stored."""
+    from scripts.swarm_ledger import storage
+
+    repository = cast(Any, storage.build(folder / "bulky" / "ledger.sqlite3"))
+    repository.create(SLUG, CONTENT, size="swarm")
+    document = repository.export_document(SLUG)
+    bulky(document)
+    repository.import_document(SLUG, document, replace=True)
+    repository.apply_ops(SLUG, ops=[{"op": "add", "id": "settle", "thread": "chat", "text": "settle"}])
+    repository.current(SLUG)
+    opened = watched(repository)
+    written = repository.apply_task_update(SLUG, CLAIM)
+    stored = written is not None and not written.rejected and written.task.get("state") == "claimed"
+    return sum(connection.under for connection in opened) if stored else None
+
+
 def steady() -> bool:
     with tempfile.TemporaryDirectory() as home:
         counts = [fetched(Path(home), grow) for grow in (quiet, discussed, stamped, logged)]
-    return counts[0] is not None and len(set(counts)) == 1
+        held = under_lock(Path(home))
+    return counts[0] is not None and len(set(counts)) == 1 and held is not None and held < MANY
 
 
 def few_rows() -> bool:
