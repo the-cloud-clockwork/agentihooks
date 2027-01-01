@@ -5,11 +5,14 @@ whose store trusts that certificate alone, and the store the user's own browser 
 certificate of the same authority stays refused.
 """
 
+import contextlib
 import ctypes
 import hashlib
+import os
 import shlex
 import shutil
 import socket
+import ssl
 import sys
 import tempfile
 from pathlib import Path
@@ -18,6 +21,9 @@ from urllib.parse import urlsplit
 from scripts.swarm_ledger import ledger_link
 
 WAIT_S = 2
+PORT = 8765
+HOUSE_LEDGER = "AGENTIHOOKS_HIVE_LAN_LEDGER_URL"
+HOUSE_SERVICES = ("AGENTIHOOKS_BUS_URL", "AGENTIHOOKS_SWARM_DATABASE_URL")
 TRUSTED_SITE = 0b11
 LAUNCHER = """#!/bin/sh
 export XDG_CACHE_HOME="${{XDG_CACHE_HOME:-$HOME/.cache}}"
@@ -36,17 +42,53 @@ class Trust(ctypes.Structure):
     _fields_ = [("ssl", ctypes.c_uint), ("email", ctypes.c_uint), ("signing", ctypes.c_uint)]
 
 
-def served() -> bytes | None:
-    """The certificate at the ledger's https address, once the kept authority and the host name vouch for it."""
-    context = ledger_link.transport().get("context")
-    address = urlsplit(ledger_link.base())
-    if context is None or address.scheme != "https" or not address.hostname:
+def _authority() -> ssl.SSLContext | None:
+    """A context that trusts the kept authority and no public one. The kept file may be a bundle with the public ones,
+    so those of this machine are left out, unless that leaves none."""
+    pem, file = os.environ.get(ledger_link.CA_ENV, "").strip(), ledger_link.ca_file()
+    if not pem and not file.is_file():
         return None
-    with (
-        socket.create_connection((address.hostname, address.port or 443), WAIT_S) as link,
-        context.wrap_socket(link, server_hostname=address.hostname) as secure,
-    ):
-        return secure.getpeercert(binary_form=True)
+    kept = ssl.create_default_context(cadata=pem) if pem else ssl.create_default_context(cafile=str(file))
+    public = set(ssl.create_default_context().get_ca_certs(binary_form=True))
+    own = [found for found in kept.get_ca_certs(binary_form=True) if found not in public]
+    return ssl.create_default_context(cadata=b"".join(own)) if own else kept
+
+
+def _page(address: str) -> list[tuple[str, int]]:
+    page = urlsplit(address)
+    return [(page.hostname, page.port or 443)] if page.scheme == "https" and page.hostname else []
+
+
+def _addresses() -> list[tuple[str, int]]:
+    """Where the ledger may serve the kept authority's certificate: the house address this machine's settings name,
+    then the session's own ledger address, which can be the public page."""
+    services = []
+    for name in HOUSE_SERVICES:
+        with contextlib.suppress(ValueError):
+            if host := urlsplit(os.environ.get(name, "")).hostname:
+                services.append((host, PORT))
+    return list(dict.fromkeys([*_page(os.environ.get(HOUSE_LEDGER, "")), *services, *_page(ledger_link.base())]))
+
+
+def served() -> bytes | None:
+    """The certificate the ledger serves, from the first address where the kept authority and the host name vouch for
+    it."""
+    authority = _authority()
+    if authority is None:
+        return None
+    refused = []
+    for host, port in _addresses():
+        try:
+            with (
+                socket.create_connection((host, port), WAIT_S) as link,
+                authority.wrap_socket(link, server_hostname=host) as secure,
+            ):
+                return secure.getpeercert(binary_form=True)
+        except (OSError, ValueError) as exc:
+            refused.append(str(exc))
+    if refused:
+        raise OSError("; ".join(refused))
+    return None
 
 
 def _library() -> ctypes.CDLL:

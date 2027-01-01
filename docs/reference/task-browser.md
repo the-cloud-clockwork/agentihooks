@@ -79,23 +79,34 @@ argument keeps only its base name, so a call cannot write outside that folder.
 ## Trust in the ledger page
 
 A hosted ledger at a house address serves a certificate of its own authority,
-which no browser knows. At the first tool call the server reads that
-certificate, verified against the authority the install keeps (`ledger-ca.pem`
-in the agentihooks home, or `LEDGER_CA_FILE` or `LEDGER_CA_PEM`) and against the
-host name. It then starts Chromium with a certificate store of its own that
-trusts that one certificate and no authority.
+which no browser knows. At the first tool call the server looks for that
+certificate at these addresses, in order, and takes the first one that the
+authority the install keeps (`ledger-ca.pem` in the agentihooks home, or
+`LEDGER_CA_FILE` or `LEDGER_CA_PEM`) and the host name vouch for:
 
-- **What it opens:** the ledger's address, and any other name the ledger's own
-  certificate carries.
+1. `AGENTIHOOKS_HIVE_LAN_LEDGER_URL`, where the machine has it.
+2. Port 8765 at the host of `AGENTIHOOKS_BUS_URL`, then at the host of
+   `AGENTIHOOKS_SWARM_DATABASE_URL`.
+3. The session's own ledger address, such as `AGENTIHOOKS_HOSTED_LEDGER_URL`.
+
+Only the kept authority counts here. Where the kept file is a bundle, the public
+authorities the machine trusts are left out, unless the machine's own list holds
+all of the file. On a workstation whose session address is the public page, the
+certificate at the house address is trusted and the public one is not added.
+Chromium then starts with a certificate store of its own that trusts that one
+certificate and no authority.
+
+- **What it opens:** the ledger's house address, and any other name the ledger's
+  own certificate carries. The public page opens as in any browser.
 - **What it refuses:** every other certificate, one signed by the same
   authority included.
 - **Where the store lives:** `~/.agentihooks/browser/trust`, one folder for each
   ledger certificate and browser build. Only that Chromium has the folder as its
   `HOME`, so `~/.pki` and `~/.local/share/pki` are neither read nor written.
   A certificate you added there is not trusted by this browser.
-- **When nothing changes:** with no kept authority, no https address, no answer
-  from the ledger within two seconds of connecting, or a system other than
-  Linux, Chromium starts without the extra trust. A failure is named on the
+- **When nothing changes:** with no kept authority, no address that serves a
+  certificate it vouches for within two seconds of connecting, or a system other
+  than Linux, Chromium starts without the extra trust. A failure is named on the
   server's stderr.
 
 A renewed ledger certificate is trusted from the next start of the browser.
