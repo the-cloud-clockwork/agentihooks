@@ -448,8 +448,10 @@ def _mcp_servers(target: str, bundle: Path | None, dirs: list[tuple[str, Path]])
         else server
         for name, server in servers.items()
     }
+    from scripts.targets.mcp_platform import servers_for_host
+
     return cast(Callable[[dict[str, Any], Mapping[str, str]], dict[str, Any]], brain_binding.apply)(
-        browser.configure(servers, [name for name, _ in dirs]), os.environ
+        browser.configure(servers_for_host(servers), [name for name, _ in dirs]), os.environ
     )
 
 

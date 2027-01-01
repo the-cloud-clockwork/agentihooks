@@ -33,7 +33,7 @@ BROWSER = {
     "command": "cmd.exe",
     "args": ["/c", "npx", "@playwright/mcp@latest", "--browser", "chrome", "--isolated"],
     "platform_overrides": {
-        "linux": {"command": "npx", "args": ["-y", "@playwright/mcp@latest", "--headless", "--isolated"]}
+        "linux": {"command": "npx", "args": ["-y", "@playwright/mcp@latest", "--browser", "chromium", "--headless", "--isolated"]}
     },
 }
 
@@ -61,6 +61,22 @@ def test_a_linux_override_cannot_fall_back_to_windows(monkeypatch: pytest.Monkey
     monkeypatch.setattr(sys, "platform", "linux")
     invalid = BROWSER | {"platform_overrides": {"linux": {"args": ["--headless"]}}}
     assert mcp_platform.for_host(invalid) is None
+
+
+@pytest.mark.feature("linux-tool-servers")
+@pytest.mark.parametrize("target", TARGETS)
+@pytest.mark.parametrize("host", ["linux", "win32"])
+def test_rendered_profile_servers_follow_the_host(
+    machine: Any, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, target: str, host: str
+) -> None:
+    from scripts.profiles import render
+
+    _sources(world, WINDOWS | LINUX | {"playwright-cmd": BROWSER})
+    monkeypatch.setattr(sys, "platform", host)
+    servers = render._mcp_servers(target, world["bundle"], [("plain", world["bundle"] / "profiles/engineer")])
+    assert set(LINUX) <= servers.keys()
+    assert (set(WINDOWS) <= servers.keys()) if host == "win32" else not (set(WINDOWS) & servers.keys())
+    assert servers["playwright-cmd"]["command"] == ("npx" if host == "linux" else "cmd.exe")
 
 
 @pytest.mark.feature("linux-tool-servers")
