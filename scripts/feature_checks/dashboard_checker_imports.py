@@ -13,7 +13,6 @@ from scripts.feature_checks import shipped_file
 
 WORKFLOW, LOCK = ".github/workflows/test.yml", ".github/ci-tools/parser.lock"
 INSTALL = '"$RUNNER_TEMP/columns/bin/python" -m pip install'
-PIN = re.compile(r"(?<=\s)[\w.-]+==[\w.]+")
 PARSER = "tree-sitter"
 IMPORTED = ("scripts.swarm.metrics", "scripts.gates.identity")
 OURS = {"hooks", "scripts", "profiles"}
@@ -24,7 +23,8 @@ SECONDS = 50
 def holds() -> bool:
     """Whether both modules import with the packages of the install line, whose parser pins the lock holds too."""
     (line,) = [line for line in shipped_file.kept(WORKFLOW).splitlines() if INSTALL in line]
-    pins, locked = PIN.findall(line), shipped_file.kept(LOCK).splitlines()
+    pins = [word.rstrip(";") for word in line.split() if "==" in word]
+    locked = shipped_file.kept(LOCK).splitlines()
     if not {pin for pin in pins if pin.startswith(PARSER)}.issubset(locked):
         return False
     command = [sys.executable, "-m", "scripts.feature_checks.dashboard_checker_imports"]
