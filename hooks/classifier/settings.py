@@ -5,9 +5,8 @@ from dataclasses import dataclass
 
 from hooks.classifier.api import KEY_VAR
 
-DEFAULT_MODELS = ("liquid-d1", "jev-1.13", "pplx-decider-v1-27b")
+DEFAULT_MODELS = ("liquid-d1", "jev-1.13")
 MODEL_CONTEXT_TOKENS = {
-    "pplx-decider-v1-27b": 262_144,
     "liquid-d1": 32_768,
     "jev-1.13": 32_768,
 }
