@@ -1,6 +1,5 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Any
 
 from hooks.classifier import code_rules, decide, decision_log
 from hooks.classifier.definitions import Definition, DefinitionError, QuestionSpec, load
@@ -111,9 +110,7 @@ def run(
     *,
     decider: Callable[..., DecisionResult] | None = None,
     environ: dict | None = None,
-    asking: Mapping[str, Any] | None = None,
 ) -> RunResult:
-    """Decide one definition; asking holds decide options the caller sets over the definition's own."""
     try:
         definition = load(name, environ=environ)
         rule = code_rules.rule_for(definition)
@@ -127,7 +124,6 @@ def run(
         "purpose": definition.purpose,
         "harness": harness,
         "fallbacks": None if definition.fallbacks == "cli" else [],
-        **(asking or {}),
     }
     if decider is None:
         decider = decide
