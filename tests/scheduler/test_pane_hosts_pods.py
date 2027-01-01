@@ -104,6 +104,9 @@ def test_an_unreachable_machine_whose_notice_fails_leaves_the_next_machine_watch
         scoped.setattr(herdr, broken, Mock(side_effect=RuntimeError("the store is away")))
         watch(tmp_path, herdr).run_pass(1300)
     assert herdr.actions == [("local", "p1", "reopen")]
+    failed = [row for row in watch(tmp_path, herdr).last_day(1300) if row["kind"] == "dead-pane-notice"]
+    assert [(row["machine"], row["outcome"]) for row in failed] == [("remote", "failed")]
+    assert "the store is away" in failed[0]["reason"]
     watch(tmp_path, herdr).run_pass(1420)
     assert len(herdr.messages) == 1
 
