@@ -22,13 +22,7 @@ pytestmark = pytest.mark.unit
         ("dev-push.yml", "\njobs:\n", "\njobs:\n  gate-two:\n    uses: ./.github/workflows/promote.yml\n"),
         ("dev-short.yml", "\njobs:\n", "\njobs:\n  mutation:\n    runs-on: ubuntu-latest\n"),
         ("pages.yml", "\njobs:\n", "\njobs:\n  promote:\n    uses: ./.github/workflows/promote.yml\n"),
-        ("promote.yml", "\non:\n", "\non:\n  workflow_call:\n"),
-        ("promote.yml", " && github.ref == 'refs/heads/dev'\n", "\n"),
-        (
-            "pages.yml",
-            "\njobs:\n",
-            "\njobs:\n  two:\n    steps:\n      - run: python -m scripts.ci_gate_dispatch start-release\n",
-        ),
+        ("promote.yml", "\non:\n", "\non:\n  workflow_dispatch:\n"),
         ("test.yml", " && needs.promotion-ready.result == 'success'", ""),
         ("test.yml", "promotion-ready]\n    if: ${{ ", "promotion-ready]\n    if: ${{ true || "),
         (

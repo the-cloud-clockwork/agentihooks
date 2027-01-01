@@ -12657,10 +12657,10 @@
       "id": "promotion-current-job-not-completed",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-promote-wait-poll-log",
-      "behaviour": "The release of a gate waits for the gate job that started it, whether that job is still queued, waiting, pending or running, and merges once it ended green and every other grading check holds.",
+      "behaviour": "Promotion counts its exact triggering run promotion job whenever it is not completed, including a queued listing after execution starts, while retaining unique current job identity and all other grading checks.",
       "seam": "snapshotGradeComplete in .github/scripts/promote.cjs through the promotion API contract harness",
       "tests": [
-        "tests/contracts/promotion/test_promote.py::test_the_release_waits_for_the_job_that_started_it"
+        "tests/contracts/promotion/test_promote.py::test_noncompleted_triggering_promotion_job_merges"
       ]
     },
     {

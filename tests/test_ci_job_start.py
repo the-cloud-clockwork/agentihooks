@@ -21,7 +21,7 @@ _ORDER_EDGE_REASONS = {
     ("queue-fail-fast", "shard-check"): "The queue verifier reads the shard-check result via the jobs API.",
     ("coverage-baseline", "coverage-ratchet"): "A baseline is published only from a passed ratchet.",
     ("mutation-start", "gate-required"): "Only a green grade starts the mutation run.",
-    ("mutation-start", "promote"): "The mutation run is sent only after the release was.",
+    ("mutation-start", "promote"): "The mutation run takes no runner before the promotion ended.",
 }
 
 

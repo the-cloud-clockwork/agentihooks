@@ -16,13 +16,13 @@ def test_promotion_api_contracts() -> None:
 
 
 @pytest.mark.feature("promotion-current-job-not-completed")
-def test_the_release_waits_for_the_job_that_started_it() -> None:
+def test_noncompleted_triggering_promotion_job_merges() -> None:
     result = subprocess.run(
         [
             "node",
             "--test",
             "--test-reporter=tap",
-            "--test-name-pattern=^holds the release until the job that started it ended",
+            "--test-name-pattern=^a noncompleted triggering promote job merges",
             str(Path(__file__).with_name("promote.cjs")),
         ],
         capture_output=True,
@@ -30,26 +30,6 @@ def test_the_release_waits_for_the_job_that_started_it() -> None:
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert re.search(r"^# pass 4$", result.stdout, re.MULTILINE), result.stdout
-
-
-@pytest.mark.feature("release-run-of-its-own")
-def test_a_release_proves_the_gate_run_it_is_given() -> None:
-    names = (
-        "^(refuses a gate run |refuses a release that names no gate run|compares the workflow files with the commit)"
-    )
-    result = subprocess.run(
-        [
-            "node",
-            "--test",
-            "--test-reporter=tap",
-            f"--test-name-pattern={names}",
-            str(Path(__file__).with_name("promote.cjs")),
-        ],
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert re.search(r"^# pass 11$", result.stdout, re.MULTILINE), result.stdout
 
 
 @pytest.mark.feature("promotion-changing-grade-poll-diagnostics")
@@ -66,7 +46,7 @@ def test_changed_promotion_grade_polls_are_logged() -> None:
         text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert re.search(r"^# pass 2$", result.stdout, re.MULTILINE), result.stdout
+    assert re.search(r"^# pass 4$", result.stdout, re.MULTILINE), result.stdout
 
 
 @pytest.mark.feature("promotion-unstable-snapshot-ignores-dev-commit")

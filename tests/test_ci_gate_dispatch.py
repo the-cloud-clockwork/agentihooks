@@ -41,12 +41,6 @@ def _title(head: str) -> str:
     return f"Tests of {head} since {'0' * 40}"
 
 
-def _release(gate_id: int, number: int = 70, conclusion: str | None = "success") -> dict[str, Any]:
-    status = "completed" if conclusion else "in_progress"
-    title = f"Release of {'c' * 40} from gate {gate_id}"
-    return {"id": number, "status": status, "conclusion": conclusion, "display_title": title}
-
-
 def _answers(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -64,8 +58,8 @@ def _answers(
 
     def api(path: str) -> Any:
         asked.append(path)
-        if "/promote.yml/" in path:
-            return {"workflow_runs": [_release(run["id"]) for run in [{**STARTED, **run} for run in gates or []]]}
+        if "/check-suites/" in path:
+            return {"check_runs": [{"conclusion": "success"}]}
         if "/check-runs?" in path:
             commit = path.split("/commits/")[1].split("/")[0]
             return {"check_runs": [{"conclusion": "success" if commit in (green or set()) else "failure"}]}
@@ -441,7 +435,7 @@ def test_no_other_gate_holds_a_proven_commit_back(
     [
         {"status": "queued", "conclusion": None},
         {"status": "in_progress", "conclusion": None},
-        {"status": "completed", "conclusion": "success"},
+        {"status": "completed", "conclusion": "success", "check_suite_id": 7},
     ],
 )
 def test_a_head_the_gate_already_holds_is_not_graded_twice(
@@ -465,17 +459,14 @@ def _start_job(
     when the job was skipped."""
     tools, started = root / "tools", root / "started"
     tools.mkdir()
-    before = {"head_sha": commits[3], **STARTED, **gate_run}
+    before = {"head_sha": commits[3], "check_suite_id": 7, **STARTED, **gate_run}
     after = _reservation(90, commits[2], commits[3], commits[1], actor=CI)
     answers = {
         "*/commits/main": {"commit": {"message": f"Graded dev revision: {commits[1]}"}},
         "*/commits/dev": {"sha": commits[3]},
         "*/git/trees/*": {"tree": [{"path": ".github", "sha": "same"}]},
-        "*/workflows/promote.yml/runs*": {
-            "workflow_runs": [
-                _release(11 * before["id"]),
-                *(_release(before["id"], conclusion=ended or None) for ended in promotion),
-            ]
+        f"repos/{REPOSITORY}/check-suites/7/check-runs?check_name=promote%20%2F%20promote": {
+            "check_runs": [{"conclusion": ended} for ended in promotion]
         },
     }
     cases = "\n".join(f"  {path}) echo {shlex.quote(json.dumps(answer))};;" for path, answer in answers.items())
@@ -532,62 +523,15 @@ def test_the_start_job_run_again_after_a_green_gate_that_did_not_promote_starts_
 
 
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
-@pytest.mark.parametrize("release", ["success", ""], ids=["passed", "still-open"])
 def test_the_start_job_run_again_after_a_gate_that_promoted_starts_no_second_one(
-    commits: list[str], tmp_path: Path, release: str
+    commits: list[str], tmp_path: Path
 ) -> None:
     green = {"status": "completed", "conclusion": "success", "display_title": _title(commits[2])}
-    said, started = _start_job(tmp_path, commits, green, (release,))
+    said, started = _start_job(tmp_path, commits, green, ("success",))
     assert (said, started) == (f"The gate already has a run for {commits[2]}", [])
 
 
 GRADED = {"mutation-report": {"files": [], "not_mutated": []}}
-
-
-def _releases(monkeypatch: pytest.MonkeyPatch, listed: list[dict[str, Any]], later: int) -> list[tuple[str, ...]]:
-    """GitHub over release runs; one sent to it is listed after so many more reads."""
-    ran: list[tuple[str, ...]] = []
-    reads = 0
-
-    def api(path: str) -> Any:
-        nonlocal reads
-        assert path == "repos/o/r/actions/workflows/promote.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"
-        reads += bool(ran)
-        return {"workflow_runs": [*([_release(41, 99, None)] if reads > later else []), *listed]}
-
-    monkeypatch.setattr(gate, "_api", api)
-    monkeypatch.setattr(gate, "_run", lambda *command: ran.append(command) or "")
-    monkeypatch.setattr(gate.time, "sleep", lambda seconds: None)
-    return ran
-
-
-@pytest.mark.feature("release-run-of-its-own")
-@pytest.mark.parametrize("earlier", [[], [_release(41, conclusion="failure")], [_release(141)]])
-def test_a_green_gate_starts_one_release_and_waits_until_it_is_listed(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], earlier: list[dict[str, Any]]
-) -> None:
-    ran = _releases(monkeypatch, earlier, later=2)
-    assert gate.main(["start-release", "--repository", REPOSITORY, "--head", "abc", "--gate", "41"]) == 0
-    assert capsys.readouterr().out == "Started the release of abc from gate 41\n"
-    started = ("gh", "workflow", "run", "promote.yml", "--repo", REPOSITORY, "--ref", "dev")
-    assert ran == [(*started, "-f", "head=abc", "-f", "gate=41")]
-
-
-@pytest.mark.feature("release-run-of-its-own")
-@pytest.mark.parametrize("conclusion", ["success", None])
-def test_a_gate_with_an_open_or_passed_release_starts_no_second_one(
-    monkeypatch: pytest.MonkeyPatch, conclusion: str | None
-) -> None:
-    ran = _releases(monkeypatch, [_release(41, conclusion=conclusion)], later=0)
-    assert gate.start_release(REPOSITORY, "abc", 41) == "The gate 41 already has a release run"
-    assert ran == []
-
-
-@pytest.mark.feature("release-run-of-its-own")
-def test_a_release_github_never_lists_ends_the_start_red(monkeypatch: pytest.MonkeyPatch) -> None:
-    _releases(monkeypatch, [], later=1000)
-    with pytest.raises(SystemExit, match="GitHub lists no run of it"):
-        gate.start_release(REPOSITORY, "abc", 41)
 
 
 def _mutation(head: str, base: str, status: str = "completed", conclusion: str | None = "failure") -> dict[str, Any]:
@@ -873,9 +817,7 @@ def test_the_selection_action_answers_the_workflow(
 
 
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
-@pytest.mark.parametrize(
-    "arguments", [["start"], ["promote", "--head", "abc"], ["--head", "abc"], ["start-release", "--head", "abc"]]
-)
+@pytest.mark.parametrize("arguments", [["start"], ["promote", "--head", "abc"], ["--head", "abc"]])
 def test_an_incomplete_or_unknown_action_is_refused(monkeypatch: pytest.MonkeyPatch, arguments: list[str]) -> None:
     monkeypatch.setattr(gate, "start", lambda repository, head: pytest.fail(f"started for {head}"))
     with pytest.raises(SystemExit) as refused:

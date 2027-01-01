@@ -3243,9 +3243,8 @@ read JSON quoted keys and added the checked worktree to readiness refusals.
 The tick runs the promotion watch for every swarm, each pass. The watch reads the newest finished gate run of Tests on
 `dev`. For a red run it files one urgent `ci` task per failed job with a new cause. When it files, or no promotion
 alert is live, it raises a promotion alert on the ledger, and it sends the master an inbox item for the new tasks. The
-tasks are named `promo-<run id>-<n>`. For a later green run whose release run succeeded it closes
-those tasks and the alert; a green run whose release was cancelled or is missing leaves them open. While the release runs the watch waits and reads the gate again;
-a red release raises the alert and files its task like a red gate job.
+tasks are named `promo-<run id>-<n>`. For a later green run whose `promote` job concluded success it closes
+those tasks and the alert; a green run whose `promote` job was skipped, cancelled or missing leaves them open.
 Several swarms can watch one repository, a watched swarm and its Doctor most often. Only one of them, the intake
 owner, files and closes promotion fixer tasks for that repository. A failed check of one run is filed once, in the
 owner's ledger.
@@ -3324,7 +3323,7 @@ Every promotion task the watch files maps its id to its cause in the swarm's pro
 in every former owner's ledger. A cause counts as held while its record entry survives and its task is not done in that
 ledger. A failed job whose cause is held files no task, so a fixer already at work is not filed twice.
 
-A green dev gate run clears that hold. A run whose release run succeeded counts as green when its only red jobs are
+A green dev gate run clears that hold. A run whose `promote` job succeeded counts as green when its only red jobs are
 mutation jobs and the `Gate — Required` summary. For the owner and for each former owner, the watch:
 
 1. Closes the promotion tasks that are `open` or `blocked` and need no further test, with the comment `A later dev gate

@@ -56,7 +56,6 @@ MOVED = {
     ("promote.yml", "promote"): LIGHT,
     ("protected-execution-proof.yml", "verify"): LIGHT,
     ("swarm-dev-images.yml", "batch"): LIGHT,
-    ("test.yml", "promote"): LIGHT,
     ("test.yml", "promotion-ready"): LIGHT,
     ("proofs.yml", "lab-plants"): LIGHT,
     ("proofs.yml", "lab-plants-plan"): LIGHT,

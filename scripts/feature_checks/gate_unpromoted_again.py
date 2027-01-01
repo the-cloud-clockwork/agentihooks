@@ -7,19 +7,18 @@ from unittest.mock import Mock, patch
 PROMOTED, HEAD = "a" * 40, "b" * 40
 
 
-def _starts(status: str, conclusion: str | None, *release: str) -> bool:
-    """Whether the installed start begins a new gate for a commit that has one gate run. The release is how the release
-    run of that gate ended, and is left out when it has none. A run the start sends is listed as reserved."""
+def _starts(status: str, conclusion: str | None, *promotion: str) -> bool:
+    """Whether the installed start begins a new gate for a commit that has one gate run. The promotion is how that run's
+    promotion job ended, and is left out when the job was skipped. A run the start sends is listed as reserved."""
     from scripts import ci_gate_dispatch
 
-    listed = [{"id": 1, "run_attempt": 2, "status": status, "conclusion": conclusion}]
+    listed = [{"id": 1, "run_attempt": 2, "status": status, "conclusion": conclusion, "check_suite_id": 7}]
     sent: list[str] = []
 
     def api(path: str) -> Any:
-        if f"/{ci_gate_dispatch.RELEASE}/" in path:
-            other = {"status": "completed", "conclusion": "success", "display_title": f"Release of {HEAD} from gate 11"}
-            own = {"status": "completed", "display_title": f"Release of {HEAD} from gate 1"}
-            return {"workflow_runs": [other, *({**own, "conclusion": ended} for ended in release)]}
+        if "/check-suites/7/" in path:
+            ends = promotion if path.endswith("?check_name=promote%20%2F%20promote") else ("skipped",)
+            return {"check_runs": [{"conclusion": ended} for ended in ends]}
         if "/test.yml/" in path:
             made = {"head_sha": HEAD, "actor": {"login": ci_gate_dispatch.STARTER}}
             return {"workflow_runs": [{**made, **run} for run in listed]}

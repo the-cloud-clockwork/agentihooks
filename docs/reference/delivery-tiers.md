@@ -216,10 +216,9 @@ gate always finishes; a newer gate replaces only what waits behind it, and
 `Start the gate` starts none for a commit older than one a proven gate already
 holds. A rerun by hand uses `queue: max` and replaces nothing. A red run holds
 only what waits behind it. The
-release run's `release-version` group serializes the release writes, and a
+promotion job's `release-version` group serializes the release writes, and a
 graded head that is not ahead of the last promoted revision is refused, so an
-older run cannot overwrite a newer `main`. The release runs in a workflow run of
-its own, so the next gate does not wait for it. A running proof is not cancelled
+older run cannot overwrite a newer `main`. A running proof is not cancelled
 merely because another pull request merges.
 
 When called by Tests, the proof uses `hierarchy-cpu-<caller run id>` as its own
@@ -283,7 +282,7 @@ R=repos/the-cloud-clockwork/agentihooks
 read -r RUN ATTEMPT < <(gh api "$R/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=100" \
   --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0] // error("No finished gate run on dev") | "\(.id) \(.run_attempt)"')
 gh api --paginate "$R/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
-  --jq '.jobs[] | select(.name | startswith("hierarchy-cpu /") or . == "release start") | {id,name,conclusion,labels,runner_name,created_at,started_at,completed_at}'
+  --jq '.jobs[] | select(.name | startswith("hierarchy-cpu /") or startswith("promote /")) | {id,name,conclusion,labels,runner_name,created_at,started_at,completed_at}'
 ```
 
 Use a returned job id to read its logs with

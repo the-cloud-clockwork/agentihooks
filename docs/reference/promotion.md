@@ -20,7 +20,7 @@ The gate is reserved at the push. The `reserve` job (`Reserve the gate`) needs n
 
 ## When promotion runs
 
-The release runs in a workflow run of its own, `.github/workflows/promote.yml`, titled `Release of <commit> from gate <run id>`, so the next gate starts once the grading ends and not once the release does. The `promote` job in `.github/workflows/test.yml` (`release start`) starts it with `python -m scripts.ci_gate_dispatch start-release`, hands it the graded commit and the id of its own gate run, and ends once GitHub lists the release run. It starts no second release while one of the same gate is open or passed. That gate run is the Tests workflow, dispatched on `dev` by the `gate` job of `dev-push.yml` above. The job runs only when all of these hold:
+The `promote` job in `.github/workflows/test.yml` is the last job of a gate run: the Tests workflow, dispatched on `dev` by the `gate` job of `dev-push.yml` above. It calls the reusable `.github/workflows/promote.yml` only when all of these hold:
 
 | Condition | Source |
 |---|---|
@@ -45,10 +45,10 @@ Every gate joins the single `promotion-dev` concurrency group, with `cancel-in-p
 
 ## What a promotion does
 
-The release job runs in the `release` environment, which deploys only from `dev`, with a 40 minute timeout. It holds the `release-version` concurrency group without cancelling, so two version computations never overlap.
+The job runs on `ubuntu-latest` in the `release` environment, which deploys only from `dev`, with a 40 minute timeout. It holds the `release-version` concurrency group without cancelling, so two version computations never overlap.
 
 1. **Mint an App token.** `actions/create-github-app-token` uses the `TCC_CI_CLIENT_ID` and `TCC_CI_APP_PRIVATE_KEY` secrets, scoped to this repository with metadata, actions, checks and statuses read and contents, pull requests and workflows write. The token cannot post a commit status or a check run.
-   Before anything else `promote.cjs`, checked out from the release run's own commit and never from `head`, reads the gate run it was given. It must be a run of `test.yml` on `dev` of this repository, dispatched by CI, whose title or commit names `head`, and its `Promotion ready` job must have passed. Then it checks `head`: a full commit in the history of `dev`, the same `.github` as the commit of the gate run, a `Short set` job that ended green in a push run of `dev-push.yml` on it, and ahead of the revision `main` names, or that revision itself on a rerun. Anything else fails the step with nothing written. From there the graded revision is `head`. A newer green run counts for the head its title names, under the same checks.
+   Before anything else `promote.cjs`, checked out from the run's own commit and never from `head`, checks a sent `head` by itself: a full commit in the history of `dev`, the same `.github` as the run's commit, a `Short set` job that ended green in a push run of `dev-push.yml` on it, and ahead of the revision `main` names, or that revision itself on a rerun. Anything else fails the step with nothing written. From there the graded revision is `head`. A newer green run counts for the head its title names, under the same checks.
 2. **Compare trees.** When `main` already carries the graded tree, no pull request is made and the job goes straight to release. When the `main` commit message names an earlier graded revision (`Graded dev revision: <sha>`), the graded revision must descend from it on `dev`. A revision that is that revision, an ancestor of it or diverged from it ends superseded: the step sets the `superseded` output to the revision `main` names, writes a `Promotion superseded` summary, and merges, tags and releases nothing, so a rerun of an old run never rolls `main` back. The check needs that line on the current `main` commit, which every promotion made by this job writes; a `main` commit without it skips the check.
 3. **Snapshot the graded tree on `main`.** The pull request never uses `dev` as its head, because `dev` keeps moving, and never the graded commit itself: each squash promotion puts a commit on `main` that `dev` does not contain, so a later `dev` commit would conflict with it on every file changed again. The head is a snapshot branch `promotion/<graded sha>` holding one commit whose tree is the graded tree and whose only parent is the current `main`. The job always reads the snapshot from that branch; it creates the commit and branch only when the branch is missing and no promotion pull request from it is open. The job fails with `Promotion snapshot is not the graded tree on main` when the snapshot commit has another tree or any parents other than exactly the current `main`.
 4. **Open or reuse the pull request.** An open pull request from the snapshot branch into `main` is reused; otherwise one is created titled `Promote green dev to main`, whose body names the graded revision and links the Tests run. The job fails when the pull request head is not the snapshot commit, its head repository is not this repository, or its base is not `main`.
@@ -112,7 +112,7 @@ R=The-Cloud-Clockwork/agentihooks
 gh run list -R "$R" -w Tests -e workflow_dispatch -b dev -L 5                      # pick a run id
 RUN=<gate run id on dev>
 gh api --paginate "repos/$R/actions/runs/$RUN/jobs?per_page=100" --jq '
-  .jobs[] | select(.name == "promote") | .steps[]
+  .jobs[] | select(.name == "promote / promote") | .steps[]
   | select((.name | startswith("Squash the graded")) or (.name | test("Tag and verify|Create the release")))
   | {name, conclusion, seconds: ((.completed_at | fromdate) - (.started_at | fromdate))}'
 ```
@@ -126,7 +126,7 @@ gh api --paginate "repos/$R/commits/$GRADED/check-runs?per_page=100" \
   --jq '.check_runs[] | [.completed_at, .name] | @tsv' | sort | tail -5
 ```
 
-Checks completing after the promotion pull request's `merged_at`, such as the release job itself, played no part; the last line before `merged_at` is the check that held the merge. Check the tree identity with the commands under [Checking a promotion](#checking-a-promotion).
+Checks completing after the promotion pull request's `merged_at`, such as `promote / promote` itself, played no part; the last line before `merged_at` is the check that held the merge. Check the tree identity with the commands under [Checking a promotion](#checking-a-promotion).
 
 ## Reruns and repeats
 
@@ -143,7 +143,7 @@ A rerun after another promotion moved `main` ends superseded before any snapshot
 
 | Situation | Outcome |
 |---|---|
-| `Gate — Required` or any promotion dependency is red or cancelled | The `promote` job is skipped and no release run starts. `main` stays on the last promoted head; `dev` keeps merging. |
+| `Gate — Required` or any promotion dependency is red or cancelled | The `promote` job is skipped. `main` stays on the last promoted head; `dev` keeps merging. |
 | Sonar refuses the run's analysis as older than the last known one | `sonar-after-unit` ends green with a notice and no analysis, so `Promotion ready` and `promote` are skipped; nothing is merged or tagged. Rerun `Start the gate` of that commit's Dev push run to grade it again. |
 | A newer gate run was dispatched while one was pending | The pending run is replaced and never runs; the running run still finishes and promotes its own revision when green. |
 | The snapshot commit has another tree or parents other than exactly the current `main`, or the pull request conflicts or its head differs from the snapshot commit, or it is not mergeable and `clean` or `unstable` within 30 minutes | The job fails and nothing is merged or tagged. |

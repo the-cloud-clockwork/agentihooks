@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github/workflows"
 HEAD, TIP, BASE = "a" * 40, "b" * 40, "c" * 40
 ELSEWHERE = {
-    ("test.yml", "promote"),
+    ("promote.yml", "promote"),
     ("test.yml", "queue-order"),
     ("test.yml", "reuse"),
     ("test.yml", "select"),

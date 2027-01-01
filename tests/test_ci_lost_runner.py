@@ -714,7 +714,6 @@ def test_main_watches_the_gate_and_the_mutation_runs_of_proofs_and_no_other_proo
         "test.yml": [{**GATE_RUN, "id": 5}],
         "proofs.yml": [{**MUTATION_RUN, "id": 6}, {**GATE_RUN, "id": 9, "display_title": "Proofs"}],
         "dev-push.yml": [{**DEV_ROUND, "id": 4}],
-        "promote.yml": [{**GATE_RUN, "path": ".github/workflows/promote.yml", "id": 7}],
     }
     seen: list[tuple[int, bool]] = []
 
@@ -729,8 +728,8 @@ def test_main_watches_the_gate_and_the_mutation_runs_of_proofs_and_no_other_proo
     monkeypatch.setattr(ci_lost_runner, "first_look", look)
     monkeypatch.chdir(ROOT)
     assert ci_lost_runner.main(["--repo", "o/r"]) == 0
-    assert seen == [(5, False), (6, True), (4, False), (7, False)]
-    assert len(capsys.readouterr().out.splitlines()) == 4
+    assert seen == [(5, False), (6, True), (4, False)]
+    assert len(capsys.readouterr().out.splitlines()) == 3
 
 
 @pytest.mark.feature("mutation-run-beside-the-next-gate")

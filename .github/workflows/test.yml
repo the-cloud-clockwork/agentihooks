@@ -44,6 +44,14 @@ jobs:
     steps:
       - run: echo 'All promotion dependencies graded this development revision.'
 
+  promote:
+    needs: [gate-required, refresh-durations, coverage-baseline, flake-budget, sonar, sonar-after-unit, ledger-equivalence, power-cut-whole, hierarchy-cpu, power-cut, tick-scale, feature-suite, tick-pattern-tree, type-gate-tree, promotion-ready]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.gate-required.result == 'success' && needs.ledger-equivalence.result == 'success' && needs.hierarchy-cpu.result == 'success' && needs.power-cut.result == 'success' && needs.power-cut-whole.result == 'success' && needs.tick-scale.result == 'success' && needs.feature-suite.result == 'success' && needs.tick-pattern-tree.result == 'success' && needs.type-gate-tree.result == 'success' && needs.promotion-ready.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.sonar-after-unit.outputs.analysis != '' }}
+    uses: ./.github/workflows/promote.yml
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
   admission:
     if: github.event_name == 'workflow_dispatch' && !(github.ref == 'refs/heads/dev' && github.run_attempt == 1)
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
@@ -3828,55 +3836,6 @@ jobs:
           BASE: ${{ inputs.base }}
           HEAD: ${{ inputs.head || github.sha }}
         run: python -m scripts.ci_gate_dispatch start-mutation --before "$BASE" --head "$HEAD"
-
-  promote:
-    name: release start
-    needs: [gate-required, refresh-durations, coverage-baseline, flake-budget, sonar, sonar-after-unit, ledger-equivalence, power-cut-whole, hierarchy-cpu, power-cut, tick-scale, feature-suite, tick-pattern-tree, type-gate-tree, promotion-ready]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.gate-required.result == 'success' && needs.ledger-equivalence.result == 'success' && needs.hierarchy-cpu.result == 'success' && needs.power-cut.result == 'success' && needs.power-cut-whole.result == 'success' && needs.tick-scale.result == 'success' && needs.feature-suite.result == 'success' && needs.tick-pattern-tree.result == 'success' && needs.type-gate-tree.result == 'success' && needs.promotion-ready.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.sonar-after-unit.outputs.analysis != '' }}
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: Check out the start script
-        id: checkout
-        continue-on-error: true
-        uses: actions/checkout@v4
-        env: *low-speed
-        with: &release-start-checkout
-          ref: ${{ github.sha }}
-          sparse-checkout: |
-            /scripts/__init__.py
-            /scripts/gh_config.py
-            /scripts/ci_gate_dispatch.py
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-
-      - name: Check out the start script, attempt 2
-        if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@v4
-        env: *low-speed
-        with: *release-start-checkout
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Mint the tcc main ci App token
-        id: app-token
-        uses: actions/create-github-app-token@v3.2.0
-        with:
-          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
-          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-          repositories: ${{ github.event.repository.name }}
-          permission-actions: write
-          permission-contents: read
-
-      - name: Start the release of this gate in a run of its own
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          HEAD: ${{ inputs.head || github.sha }}
-        run: python -m scripts.ci_gate_dispatch start-release --head "$HEAD" --gate "$GITHUB_RUN_ID"
 
   flake-budget:
     needs: [unit, admission]

@@ -103,39 +103,14 @@ class Ledger:
         next(a for a in self.alerts if a["id"] == alert_id)["state"] = "done"
 
 
-PROMOTED = [{"name": "promote", "conclusion": "success"}]
-RELEASE_IDS = 1_000_000
-
-
-def release_rows(runs: list[dict[str, Any]], conclusion: str | None, status: str = "completed") -> list[dict[str, Any]]:
-    """The release runs GitHub lists for the gate runs, each named after its gate."""
-    return [
-        {
-            "id": RELEASE_IDS + row["id"],
-            "status": status,
-            "conclusion": conclusion,
-            "html_url": f"https://github.com/o/r/actions/runs/{RELEASE_IDS + row['id']}",
-            "head_sha": "c" * 40,
-            "display_title": f"Release of {'c' * 40} from gate {row['id']}",
-        }
-        for row in runs
-    ]
+PROMOTED = [{"name": "promote / promote", "conclusion": "success"}]
 
 
 def gh(runs, jobs=PROMOTED, calls=None):
-    """GitHub over gate runs and their jobs; a job named promote is the job of the release run of each gate."""
-    released = [job for job in jobs if job["name"] == "promote" and job["conclusion"] != "skipped"]
-    releases = release_rows(runs, released[0]["conclusion"]) if released else []
-
     def run(argv, **kwargs):
         if calls is not None:
             calls.append((argv, kwargs))
-        body = runs
-        if "/promote.yml/" in argv[2]:
-            body = releases
-        elif "/jobs" in argv[2]:
-            number = int(argv[2].split("/runs/")[1].split("/")[0])
-            body = released if number >= RELEASE_IDS else [job for job in jobs if job not in released]
+        body = jobs if "/jobs" in argv[2] else runs
         return subprocess.CompletedProcess(argv, 0, "\n".join(json.dumps(item) for item in body), "")
 
     return run
@@ -767,7 +742,7 @@ def test_a_mutation_job_no_runner_took_never_counts_as_waiting() -> None:
     "promote",
     [
         [{"name": "promote", "conclusion": "skipped"}],
-        [{"name": "promote", "conclusion": "cancelled"}],
+        [{"name": "promote / promote", "conclusion": "cancelled"}],
         [],
     ],
 )
@@ -785,60 +760,6 @@ def test_a_green_run_whose_promote_did_not_succeed_keeps_the_promotion_red_open(
     refresh(store, ledger, gh([{**GREEN, "id": 902}]), NOW * 2)
     assert ledger.tasks[0]["state"] == "done" and ledger.alerts[0]["state"] == "done"
     assert filed(store) == {}
-
-
-@pytest.mark.feature("release-run-of-its-own")
-def test_a_red_release_of_a_green_gate_raises_the_alert_and_files_its_task(store: RedisStore) -> None:
-    ledger = Ledger()
-    refresh(store, ledger, gh([GREEN], [{"name": "promote", "conclusion": "failure"}]))
-    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: promote"]
-    assert f"/actions/runs/{RELEASE_IDS + 901}" in ledger.added[0][1]["description"]
-    assert [source for _, source, _ in ledger.raised] == ["promotion"]
-    assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "901"
-
-
-@pytest.mark.feature("release-run-of-its-own")
-@pytest.mark.parametrize("status", ["queued", "pending", "in_progress"])
-def test_a_gate_whose_release_still_runs_is_read_again_later(store: RedisStore, status: str) -> None:
-    ledger = Ledger([{"id": "promo-900-0", "title": "Promotion red: helm-kind", "state": "open"}])
-    settled = gh([GREEN])
-
-    def still_open(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        if "/promote.yml/" in argv[2]:
-            return subprocess.CompletedProcess(argv, 0, json.dumps(release_rows([GREEN], None, status)[0]), "")
-        return settled(argv, **kwargs)
-
-    assert refresh(store, ledger, still_open) == []
-    assert store.redis.get(promotion_watch.key(SLUG, "seen")) is None
-    assert ledger.tasks[0]["state"] == "open" and ledger.raised == []
-    refresh(store, ledger, settled, NOW * 2)
-    assert ledger.tasks[0]["state"] == "done"
-
-
-@pytest.mark.feature("release-run-of-its-own")
-def test_a_release_that_ends_red_after_a_newer_gate_was_judged_files_its_task_once(store: RedisStore) -> None:
-    ledger = Ledger()
-    red_gate = {**RED, "id": 902}
-    release = release_rows([GREEN], None, "in_progress")[0]
-
-    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        body: list[dict[str, Any]] = [red_gate]
-        if "/promote.yml/" in argv[2]:
-            body = [release]
-        elif f"/runs/{release['id']}/jobs" in argv[2]:
-            body = [{"name": "promote", "conclusion": "failure"}]
-        elif "/jobs" in argv[2]:
-            body = [{"name": "lint", "conclusion": "failure"}]
-        return subprocess.CompletedProcess(argv, 0, "\n".join(json.dumps(item) for item in body), "")
-
-    refresh(store, ledger, run)
-    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: lint"]
-    assert refresh(store, ledger, run, NOW * 2) == []
-    release.update(status="completed", conclusion="failure")
-    refresh(store, ledger, run, NOW * 3)
-    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: lint", "Promotion red: promote"]
-    assert refresh(store, ledger, run, NOW * 4) == []
-    assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "902"
 
 
 def test_only_the_promote_job_and_its_called_jobs_decide_whether_a_green_run_clears(store):
@@ -2343,7 +2264,7 @@ PROMOTED_BESIDE_RED = [
     {"name": "Promotion ready", "conclusion": "success"},
     {"name": "tick-pattern-tree", "conclusion": "failure"},
     {"name": "Gate — Required", "conclusion": "failure"},
-    {"name": "promote", "conclusion": "success"},
+    {"name": "promote / promote", "conclusion": "success"},
 ]
 
 

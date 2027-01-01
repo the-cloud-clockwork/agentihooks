@@ -18,8 +18,7 @@ PROVEN = {
     "type-gate-tree",
     "promotion-ready",
 }
-RELEASES_ON = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
-ON_DEV = f"!cancelled() && {RELEASES_ON} && "
+ON_DEV = "!cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && "
 
 
 def _events(workflow: dict[Any, Any]) -> set[str]:
@@ -37,11 +36,6 @@ def _short_only(push: dict[Any, Any], short: dict[Any, Any], gate: dict[Any, Any
     )
 
 
-def _starts_release(job: dict[str, Any]) -> bool:
-    steps: list[dict[str, Any]] = job.get("steps", [])
-    return any("ci_gate_dispatch start-release" in str(step.get("run")) for step in steps)
-
-
 def _gate_promotes(workflows: dict[str, dict[Any, Any]]) -> bool:
     callers = {
         (name, job)
@@ -49,18 +43,7 @@ def _gate_promotes(workflows: dict[str, dict[Any, Any]]) -> bool:
         for job, body in workflow["jobs"].items()
         if "/promote.yml" in body.get("uses", "")
     }
-    starters = {
-        (name, job)
-        for name, workflow in workflows.items()
-        for job, body in workflow["jobs"].items()
-        if _starts_release(body)
-    }
-    if (
-        callers
-        or starters != {("test.yml", "promote")}
-        or _events(workflows["promote.yml"]) != {"workflow_dispatch"}
-        or workflows["promote.yml"]["jobs"]["promote"]["if"] != RELEASES_ON
-    ):
+    if callers != {("test.yml", "promote")} or _events(workflows["promote.yml"]) != {"workflow_call"}:
         return False
     promote = workflows["test.yml"]["jobs"]["promote"]
     condition = promote["if"].removeprefix("${{").strip()
