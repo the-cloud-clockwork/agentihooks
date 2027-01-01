@@ -43,12 +43,11 @@ class Trust(ctypes.Structure):
 
 
 def _authority() -> ssl.SSLContext | None:
-    """A context that trusts the kept authority and no public one. The kept file may be a bundle with the public ones,
-    so those of this machine are left out, unless that leaves none."""
-    pem, file = os.environ.get(ledger_link.CA_ENV, "").strip(), ledger_link.ca_file()
-    if not pem and not file.is_file():
+    """A context that trusts the kept authority and no public one. The public ones are those this machine trusts; where
+    the kept one is among them it cannot be told apart and all count."""
+    kept = ledger_link.transport().get("context")
+    if kept is None:
         return None
-    kept = ssl.create_default_context(cadata=pem) if pem else ssl.create_default_context(cafile=str(file))
     public = set(ssl.create_default_context().get_ca_certs(binary_form=True))
     own = [found for found in kept.get_ca_certs(binary_form=True) if found not in public]
     return ssl.create_default_context(cadata=b"".join(own)) if own else kept
@@ -65,7 +64,7 @@ def _page(address: str) -> list[tuple[str, int]]:
 def _addresses() -> list[tuple[str, int]]:
     """Where the ledger may serve the kept authority's certificate: the house address this machine's settings name,
     then the session's own ledger address, which can be the public page."""
-    services = []
+    services: list[tuple[str, int]] = []
     for name in HOUSE_SERVICES:
         with contextlib.suppress(ValueError):
             if host := urlsplit(os.environ.get(name, "")).hostname:
@@ -79,7 +78,7 @@ def served() -> bytes | None:
     authority = _authority()
     if authority is None:
         return None
-    refused = []
+    refused: list[str] = []
     for host, port in _addresses():
         try:
             with (

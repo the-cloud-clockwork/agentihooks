@@ -89,9 +89,9 @@ authority the install keeps (`ledger-ca.pem` in the agentihooks home, or
    `AGENTIHOOKS_SWARM_DATABASE_URL`.
 3. The session's own ledger address, such as `AGENTIHOOKS_HOSTED_LEDGER_URL`.
 
-Only the kept authority counts here. Where the kept file is a bundle, the public
-authorities the machine trusts are left out, unless the machine's own list holds
-all of the file. On a workstation whose session address is the public page, the
+Only the kept authority counts here: the public authorities the machine trusts
+are left out, also where the kept file is a bundle that holds them. Where the
+machine's own list holds the kept authority too, all of them count. On a workstation whose session address is the public page, the
 certificate at the house address is trusted and the public one is not added.
 Chromium then starts with a certificate store of its own that trusts that one
 certificate and no authority.
