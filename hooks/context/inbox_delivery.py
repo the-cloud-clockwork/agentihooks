@@ -4,11 +4,9 @@ from collections.abc import Mapping, MutableMapping
 from hooks.context import drain_order, quota_refresh, worker_mode
 from hooks.targets import is_codex_memory_thread
 from scripts.inbox import cron_text
-from scripts.inbox.cli import identity
 from scripts.inbox.seen import claim
 from scripts.inbox.store import InboxError, InboxStore, Item, now_ms
 from scripts.inbox.store import connect as open_inbox
-from scripts.inbox.wake import window_ms
 from scripts.swarm import seat_fence
 
 CLOSE_HINT = "done|handoff <address>|blocked <what>|cancel [why]"
@@ -53,6 +51,15 @@ def forget_cron_texts(session_id: str, environ: Mapping[str, str] | None = None)
         cron_text.forget(receiver[1])
 
 
+def identity(environ: Mapping[str, str]) -> str:
+    """The session's name; the message command, which loads far more, is asked only where the environment holds none."""
+    if name := environ.get("AGENTIHOOKS_AGENT_NAME"):
+        return name
+    from scripts.inbox import cli
+
+    return cli.identity(environ)
+
+
 def _receiver(session_id, environ):
     env = dict(os.environ if environ is None else environ)
     env["CLAUDE_CODE_SESSION_ID"] = env.get("CLAUDE_CODE_SESSION_ID") or session_id
@@ -81,6 +88,10 @@ def _render(item):
 
 
 def _settlement_context(store: InboxStore, me: str, held: list[Item], started: int, environ: Mapping[str, str]) -> str:
+    if not held:
+        return ""
+    from scripts.inbox.wake import window_ms
+
     window = window_ms(environ)
     items = [item for item in held if item.updated_at <= started - window]
     if not items:
