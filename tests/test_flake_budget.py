@@ -151,7 +151,8 @@ def test_a_dev_push_keeps_the_flake_history_and_publishes_the_budget() -> None:
     assert job["needs"] == ["unit", "admission"]
     assert job["if"] == (
         "${{ !cancelled() && github.event_name == 'workflow_dispatch'"
-        ' && contains(fromJSON(\'["refs/heads/dev","refs/heads/main"]\'), github.ref)'
+        " && !(!(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')"
+        " && github.ref != 'refs/heads/main')"
         " && needs.admission.result == 'success' }}"
     )
     assert job["permissions"] == {"contents": "read"}
