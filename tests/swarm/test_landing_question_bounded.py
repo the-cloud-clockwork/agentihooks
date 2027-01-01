@@ -123,8 +123,9 @@ def test_a_pass_that_spends_its_budget_on_other_rows_keeps_the_landings_for_the_
 
 
 @pytest.mark.feature("landing-question-bounded")
+@pytest.mark.parametrize("cut", [False, True], ids=["pass ended", "pass raised"])
 def test_the_dependents_of_a_landing_closed_after_its_question_are_told_in_the_next_pass(
-    play: Play, monkeypatch: pytest.MonkeyPatch
+    play: Play, monkeypatch: pytest.MonkeyPatch, cut: bool
 ) -> None:
     told: list[str] = []
 
@@ -139,7 +140,18 @@ def test_the_dependents_of_a_landing_closed_after_its_question_are_told_in_the_n
     monkeypatch.setattr(tests_only_proof, "require", shown)
     monkeypatch.setattr(ready, "_dependents", dependents)
     play.merging.rows["behind"] = {"id": "behind", "state": "claimed", "depends_on": [SLOW[0]]}
-    assert f"task {SLOW[0]} done, a fresh session showed its fix" in play.run()
+    if cut:
+
+        def broken(url: str, finished: list[str], view: Any) -> list[str]:
+            raise OSError("GitHub is gone")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(linked_issues, "settle", broken)
+            with pytest.raises(OSError, match="GitHub is gone"):
+                play.run()
+    else:
+        assert f"task {SLOW[0]} done, a fresh session showed its fix" in play.run()
+    assert play.merging.rows[SLOW[0]]["state"] == "done"
     assert told == []
     play.run()
     assert told == ["behind"]

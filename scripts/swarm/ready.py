@@ -448,9 +448,10 @@ def _ask_landings(
             actions += _merge_row(run, rows, task_id, dict(row), late, parts)
         except LedgerRefused as exc:
             actions.append(parts.refused(task_id, str(exc)))
-        if late:
-            state = {"rows": None, "closed": sorted(late), "dependents": None}
-            store.redis.set(store.key(run.slug, "merge_remaining"), json.dumps(state))
+        finally:
+            if late:
+                state = {"rows": None, "closed": sorted(late), "dependents": None}
+                store.redis.set(store.key(run.slug, "merge_remaining"), json.dumps(state))
     return actions
 
 
