@@ -39,6 +39,28 @@ limit = int(fields['VmRSS'].split()[0]) * 1024 + 64 * 1024 * 1024
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
+def test_the_production_allowance_is_shared_by_mutant_and_clean_forks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.ci_mutation import memory, selection
+
+    assert memory.RESIDENT_BYTES == 1024 * 1024**2
+    amounts: list[int | None] = []
+    watcher = memory.ResidentWatch
+
+    def observe(amount: int | None) -> memory.ResidentWatch:
+        amounts.append(amount)
+        return watcher(amount)
+
+    monkeypatch.setattr(memory, "ResidentWatch", observe)
+    children = selection.forked_children()
+    assert children.watch is not None
+    assert children.watch.amount == memory.RESIDENT_BYTES
+    assert selection.run_stats_buckets(None, None, [], tmp_path) == []
+    assert amounts == [memory.RESIDENT_BYTES, memory.RESIDENT_BYTES]
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
 def test_an_unset_figure_still_records_the_sampled_tree_peak(tmp_path: Path) -> None:
     result = resident_program(
         tmp_path,

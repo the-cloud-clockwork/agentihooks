@@ -1212,6 +1212,32 @@ def test_configuration_collector_fixture_and_binary_resource_changes_recollect_s
     assert calls == [files, files]
 
 
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_enabling_the_memory_policy_recollects_unlimited_clean_statistics(tmp_path: Path) -> None:
+    from scripts.ci_mutation.stats_cache import collect_cached_stats
+
+    root = tmp_path / "repo"
+    files = ["tests/test_sample.py"]
+    _repository(
+        root, {files[0]: "def test_sample():\n    pass\n", "scripts/ci_mutation/memory.py": "RESIDENT_BYTES = None\n"}
+    )
+    calls: list[list[str]] = []
+
+    def collect(chosen: list[str]) -> list[dict]:
+        calls.append(chosen)
+        return [{"status": 0, "tests": {}, "durations": {}, "cpu": 1}]
+
+    cache = tmp_path / "cache"
+    collect_cached_stats(root, cache, {}, files, [], collect)
+    collect_cached_stats(root, cache, {}, files, [], collect)
+    assert calls == [files]
+    (root / "scripts/ci_mutation/memory.py").write_text("RESIDENT_BYTES = 1024 * 1024**2\n")
+    collect_cached_stats(root, cache, {}, files, [], collect)
+    assert calls == [files, files]
+    collect_cached_stats(root, cache, {}, files, [], collect)
+    assert calls == [files, files]
+
+
 @pytest.mark.feature("tracked-test-lock-cache-keys")
 def test_a_test_requirements_lock_change_recollects_stats(tmp_path: Path) -> None:
     from scripts.ci_mutation.stats_cache import collect_cached_stats
