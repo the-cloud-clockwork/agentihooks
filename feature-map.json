@@ -19042,6 +19042,18 @@
       ]
     },
     {
+      "id": "codex-store-silence-session-check",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/bug-hives-all-reconnect",
+      "behaviour": "One installed session check exercises Codex inbox lease recovery and optional launch log publication without live resources, rejecting lost recovery, missing successor or execution fencing, fatal publication and lost child output or exit status.",
+      "seam": "fresh_proof.CHECKS codex-pump-outlives-store-silence calling Pump._renew and launch_logs.main",
+      "tests": [
+        "tests/feature_checks/test_codex_store_silence.py::test_the_store_silence_check_is_registered_and_passes",
+        "tests/feature_checks/test_codex_store_silence.py::test_the_check_refuses_removed_lease_recovery_or_execution_fences",
+        "tests/feature_checks/test_codex_store_silence.py::test_the_check_refuses_fatal_publication_or_lost_child_output_and_exit"
+      ]
+    },
+    {
       "id": "codex-survives-workstation-freeze",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/bug-hives-all-reconnect",
