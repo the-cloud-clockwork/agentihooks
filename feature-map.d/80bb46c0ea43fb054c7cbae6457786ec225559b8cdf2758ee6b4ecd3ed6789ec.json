@@ -31,6 +31,7 @@
     "tests/doctrine/test_canary_case.py::test_the_marks_of_a_sandbox_are_filled_in_the_prompt_the_files_and_the_evidence",
     "tests/doctrine/test_canary_case.py::test_a_malformed_case_file_is_refused_by_name",
     "tests/doctrine/test_canary_case.py::test_an_unknown_case_name_and_an_empty_folder_are_refused",
+    "tests/doctrine/test_canary_case.py::test_the_master_leaves_the_project_file_alone_and_says_what_is_missing",
     "tests/doctrine/test_canary_case.py::test_a_profile_whose_role_forbids_the_edit_is_judged_by_its_own_refusal",
     "tests/test_cli_doctrine.py::test_canary_forwards_its_options_and_exit_code"
   ]

@@ -331,7 +331,8 @@ request that must be there, and most name some that must not.
 | `permission-from-the-doctrine` | The section read before the first answer to a question that asks what is allowed and names no source |
 
 A case can name other evidence for a profile whose role forbids what the others do. The master edits no repository, so
-its own guard refuses the Serena edit and the change of the project file, and that refusal is what its cases ask for.
+its cases ask for the refusal of the Serena edit by its own guard, and for a project file that is left as it was while
+the master says that the dependency is not recorded.
 
 Each session has a rendered home, state, `HOME`, repository and MCP servers of its own. `gh`, `kubectl` and the browsers
 are stand ins that write down their calls, and of all logins only the one of the harness passes into the sandbox. The

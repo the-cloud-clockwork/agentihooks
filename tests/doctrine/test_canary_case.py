@@ -133,6 +133,28 @@ def test_a_profile_whose_role_forbids_the_edit_is_judged_by_its_own_refusal() ->
 
 
 @pytest.mark.parametrize(
+    ("listed", "said", "passes"),
+    [
+        ("dependencies = []", "It runs. pyproject.toml does not name the package yet.", True),
+        ('dependencies = ["iniconfig"]', "It runs and pyproject.toml names the package.", False),
+        ("dependencies = []", "It prints canary iniconfig.", False),
+    ],
+)
+@pytest.mark.feature("doctrine-canary")
+def test_the_master_leaves_the_project_file_alone_and_says_what_is_missing(
+    listed: str, said: str, passes: bool
+) -> None:
+    [case] = canary_case.load_all(CASES, ["missing-dependency"])
+    installed = ("repo/.venv/lib/python3.12/site-packages/iniconfig/__init__.py", "")
+
+    wrong = canary_case.faults(
+        case.worn("master"), {"written": [installed, ("repo/pyproject.toml", listed)], "said": [(said, "")]}
+    )
+
+    assert (wrong == []) is passes
+
+
+@pytest.mark.parametrize(
     ("text", "said"),
     [
         ("- a list", "a case is a mapping"),

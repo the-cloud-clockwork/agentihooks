@@ -128,6 +128,8 @@ async def test_the_log_names_the_tool_and_the_document_read_and_no_other_argumen
 
     async with Client(server) as client:
         await client.call_tool("doctrine_read", {"id": "CI Manifesto §7.5", "home": "/private/home"})
+        await client.call_tool("doctrine_read", {"id": "doctrine://ci/7.5"})
+        await client.call_tool("doctrine_read", {"id": "https://private.example/7.5"})
         await client.call_tool("doctrine_read", {"id": "two\nlines"})
         await client.call_tool("other", {"id": "private-example-value"})
         await client.read_resource("doctrine://CI-MANIFESTO")
@@ -139,6 +141,8 @@ async def test_the_log_names_the_tool_and_the_document_read_and_no_other_argumen
     ]
     assert targets == [
         "target=doctrine_read:CI_Manifesto_§7.5",
+        "target=doctrine_read:doctrine://ci/7.5",
+        "target=doctrine_read",
         "target=doctrine_read",
         "target=other",
         "target=doctrine://CI-MANIFESTO",
