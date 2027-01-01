@@ -1,3 +1,4 @@
+import argparse
 import json
 import subprocess
 import sys
@@ -442,17 +443,26 @@ def test_a_refused_landing_preserves_the_tasks_owned_branch(bench: Bench, monkey
 
 
 @pytest.mark.feature("landing-current-branch-proof")
-@pytest.mark.parametrize("recorded", [None, "engineer-a1b2c3-0001"])
+@pytest.mark.parametrize("recorded", ["", "engineer-test"])
 @pytest.mark.parametrize("base", ["dev", "main", "master", "v1"])
-def test_a_checkout_on_a_base_branch_never_records_it_as_the_task_branch(base: str, recorded: str | None) -> None:
-    answers = {"branch": f"{base}\n", "rev-parse": f"origin/{base}\n", "ls-remote": "abc\trefs/heads/x\n"}
-
-    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(argv, 0, answers[argv[1]], "")
+def test_a_checkout_on_a_base_branch_never_records_it_as_the_task_branch(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, base: str, recorded: str
+) -> None:
+    first = bench.root.parent / "first"
+    git(first, "push", "-q", "origin", f"HEAD:refs/heads/{base}")
+    git(first, "checkout", "-q", "-B", base)
+    row = {"id": "t1", "branch": recorded, "repository_branches": {str(first): recorded}}
+    ledger = SimpleNamespace(task=lambda slug, task_id: row, update_task=lambda *args, **kwargs: row.update(args[2]))
+    monkeypatch.setattr(cli, "LedgerClient", lambda: ledger)
+    monkeypatch.setattr(cli, "_worker", lambda store, args: AgentRecord("engineer@test", "eng", "t1"))
+    monkeypatch.chdir(first)
+    store_stub: Any = SimpleNamespace(config=lambda slug: SimpleNamespace(repo=str(first)))
 
     with pytest.raises(SwarmError) as refused:
-        cli.worktree_branch(recorded, run=run)
+        cli.cmd_branch(store_stub, argparse.Namespace(slug="sw"))
+
     assert str(refused.value) == f"swarm branch runs in the task worktree; this checkout is on the base branch {base}"
+    assert publish.repository_task(first, row)["branch"] == row["branch"] == recorded
 
 
 @pytest.mark.feature("one-landing-step")
