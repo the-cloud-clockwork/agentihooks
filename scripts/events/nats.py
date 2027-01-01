@@ -36,7 +36,7 @@ from nats.js.errors import (
 )
 from nats.js.kv import KeyValue
 
-from . import nats_batch, nats_payload, nats_remove, nats_replicas, nkey, request_counts
+from . import nats_again, nats_batch, nats_payload, nats_remove, nats_replicas, nkey, request_counts
 from .bus import (
     CALLS_UNTIL,
     NO_RESPONDERS,
@@ -158,9 +158,12 @@ class Refusals:
         return record
 
     def ending(self, ask: Callable[..., Awaitable[dict[str, Any]]]) -> Callable[..., Awaitable[dict[str, Any]]]:
-        """The request, raising Refused where it had no answer because the server refused its own subject."""
+        """The request, raising Refused where it had no answer because the server refused its own subject. One that only
+        reads is asked again when its connection fell or its stream is offline for a moment."""
+        js = getattr(ask, "__self__", None)
+        nc, prefix = getattr(js, "_nc", None), getattr(js, "_prefix", nkey.DEFAULT_API)
 
-        async def asked(subject: str, req: bytes = b"", timeout: float = 5) -> dict[str, Any]:
+        async def once(subject: str, req: bytes, timeout: float) -> dict[str, Any]:
             since, named = time.monotonic(), f'"{subject.lower()}"'
             try:
                 return await ask(subject, req, timeout=timeout)
@@ -168,6 +171,11 @@ class Refusals:
                 if any(at >= since and named in text for at, text in self._seen):
                     raise nats_replicas.Refused from error
                 raise
+
+        async def asked(subject: str, req: bytes = b"", timeout: float = 5) -> dict[str, Any]:
+            if not nats_again.reads(subject, prefix):
+                return await once(subject, req, timeout)
+            return await nats_again.ask(nc, lambda: once(subject, req, timeout))
 
         return asked
 
@@ -205,8 +213,9 @@ class _Lifecycle:
             _log.warning("NATS bus disconnected")
 
     async def reconnected(self) -> None:
-        """Log that the shared bus connection came back."""
+        """Log that the shared bus connection came back and have what was asked on the old one asked again."""
         _log.info("NATS bus reconnected")
+        nats_again.reconnected(self.client)
 
 
 def connection_name() -> str:
@@ -544,12 +553,20 @@ class NatsConsumer:
 
 
 async def _publish(js: Any, subject: str, stream: str, event: Envelope, copy: str = "") -> bool:
-    headers = {MSG_ID: copy or event.id}
+    """Whether the stream did not hold the event yet. One sent again that it holds by then counts as stored by this
+    call, because its first sending lost the answer."""
+    headers, sent = {MSG_ID: copy or event.id}, 0
+
+    async def send() -> api.PubAck:
+        nonlocal sent
+        sent += 1
+        return await nats_payload.publish(js, subject, event.encode(), stream=stream, headers=headers)
+
     try:
-        ack = await nats_payload.publish(js, subject, event.encode(), stream=stream, headers=headers)
+        ack = await nats_again.ask(getattr(js, "_nc", None), send)
     except NoStreamResponseError as error:
         raise NoStream(subject) from error
-    return not ack.duplicate
+    return not ack.duplicate or sent > 1
 
 
 async def _publish_dead(
@@ -1021,7 +1038,7 @@ class NatsStateStore:
     def delete(self, key: str, revision: int) -> int:
         async def erase() -> int:
             try:
-                await self._kv.delete(key, last=revision)
+                await nats_again.guarded(self._js._nc, lambda: self._kv.delete(key, last=revision))
             except APIError as error:
                 if error.err_code == WRONG_LAST_SEQUENCE:
                     raise StateConflict(f"state key {key!r} is not at revision {revision}") from error
@@ -1035,7 +1052,10 @@ class NatsStateStore:
         part = functools.partial(self._create_chunk, key)
         value = await nats_payload.encode(part, value, limit, nats_payload.scope(key, last), chunked=self._chunked)
         try:
-            revision = await (self._kv.update(key, value, last=last) if last else self._kv.create(key, value))
+            revision = await nats_again.guarded(
+                self._js._nc,
+                lambda: self._kv.update(key, value, last=last) if last else self._kv.create(key, value),
+            )
         except KeyWrongLastSequenceError as err:
             await nats_payload.discard(self._js, f"KV_{self._bucket}", f"$KV.{self._bucket}.", value)
             raise StateConflict(conflict) from err

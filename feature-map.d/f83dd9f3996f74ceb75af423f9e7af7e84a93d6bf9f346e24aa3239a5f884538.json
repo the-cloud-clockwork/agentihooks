@@ -2,7 +2,7 @@
   "id": "pass-survives-server-restart",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-pass-survives-server-restart",
-  "behaviour": "A read whose connection fell, or whose stream is offline for a moment, is asked again on the new connection for up to 10 seconds, and so is a write that names the revision it expects or its own message id; a step that landed before the drop is told as stored and runs once. A store that stays away fails with the error it always gave, and a write without such a guard, a changing request and a refused right are sent once.",
+  "behaviour": "A read whose connection fell, or whose stream is offline for a moment, is asked again on the new connection for up to 10 seconds and never past the end of the tick step that asks, and so is a write that names the revision it expects or its own message id; a step that landed before the drop is told as stored and runs once. A store that stays away fails with the error it always gave, and a write without such a guard, a changing request and a refused right are sent once.",
   "seam": "scripts.events.nats.Refusals.ending, scripts.events.nats.NatsStateStore and scripts.inbox.records.Records over a real NATS server that stops and starts",
   "tests": [
     "tests/events/test_nats_again.py::test_a_read_of_a_stream_that_is_offline_once_gets_its_answer",
@@ -16,6 +16,10 @@
     "tests/inbox/test_records_restart_nats.py::test_a_read_of_a_store_that_stays_away_ends_as_silent",
     "tests/inbox/test_records_restart_nats.py::test_a_step_whose_server_restarts_before_it_took_the_commit_is_stored",
     "tests/inbox/test_records_restart_nats.py::test_a_step_that_landed_before_the_drop_is_told_as_stored_once",
-    "tests/inbox/test_records_restart_nats.py::test_a_write_without_a_guard_is_sent_once"
+    "tests/inbox/test_records_restart_nats.py::test_a_write_without_a_guard_is_sent_once",
+    "tests/swarm/test_pass_survives_restart_check.py::test_the_registered_check_holds_on_the_bus_as_it_is",
+    "tests/swarm/test_pass_survives_restart_check.py::test_the_check_fails_once_a_read_is_asked_only_once",
+    "tests/swarm/test_pass_survives_restart_check.py::test_the_check_fails_once_every_request_is_sent_again",
+    "tests/tick/test_asking_again_fits_step.py::test_a_step_stops_asking_an_offline_stream_at_its_own_budget"
   ]
 }

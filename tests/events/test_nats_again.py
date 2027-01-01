@@ -134,6 +134,6 @@ def test_an_event_lost_with_its_connection_is_stored_once(
     event = Envelope("e1", "task.claimed", "s", "task", "t1", 1, 0, "a", {})
     lost, sent = losing(bus, bus._js.publish, lands)
     monkeypatch.setattr(bus._js, "publish", lost)
-    assert bus.events.publish("task.claimed", event)
+    assert bus.events.publish("swarm.s.task.claimed", event)
     assert len(sent) == 2
     assert bus._loop.run(bus._js.stream_info(nats.EVENT_STREAM)).state.messages == 1
