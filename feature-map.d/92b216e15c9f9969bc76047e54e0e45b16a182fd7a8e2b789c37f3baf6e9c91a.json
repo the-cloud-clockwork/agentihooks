@@ -26,6 +26,7 @@
     "tests/doctrine/test_kernel_profile_file.py::test_profile_compilation_removes_only_the_kernel_owned_file",
     "tests/doctrine/test_kernel_profile_file.py::test_partial_or_inline_kernel_entries_keep_the_profile_role",
     "tests/doctrine/test_kernel_profile_file.py::test_a_kernel_owned_profile_is_not_a_duplicate_of_its_request",
-    "tests/doctrine/test_kernel_profile_file.py::test_a_different_file_with_the_same_words_still_reports_a_duplicate"
+    "tests/doctrine/test_kernel_profile_file.py::test_a_different_file_with_the_same_words_still_reports_a_duplicate",
+    "tests/doctrine/test_kernel_profile_file.py::test_kernel_ownership_does_not_hide_duplicates_in_other_outputs"
   ]
 }

@@ -262,9 +262,10 @@ def _duplicates(doctrine: Doctrine, compiled: Compiled) -> Iterator[Finding]:
     entries = _entries(doctrine)
     for key, request in compiled.requests.items():
         section = entries.get(key)
-        if section and not section.text and section.path is not None and section.path.resolve() in whole:
-            continue
+        owned = bool(section and not section.text and section.path is not None and section.path.resolve() in whole)
         for name, run in _longest(_plain(request), index, outputs).items():
+            if owned and name == "kernel":
+                continue
             message = f"the {name} output and {key} share {len(run)} characters: {run[:60].strip()}"
             yield Finding("duplicate", key, message, soft=key.startswith("skill/"))
 

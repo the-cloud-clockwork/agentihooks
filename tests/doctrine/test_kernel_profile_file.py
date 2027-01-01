@@ -97,3 +97,16 @@ def test_a_different_file_with_the_same_words_still_reports_a_duplicate(profile:
     layers = [Layer("brain", profile)]
 
     assert any(finding.kind == "duplicate" for finding in gate.check(loader.load(layers), layers))
+
+
+@pytest.mark.feature("doctrine-index-by-document")
+@pytest.mark.parametrize("output", ["role", "trigger"])
+def test_kernel_ownership_does_not_hide_duplicates_in_other_outputs(profile: Path, output: str) -> None:
+    layers = [Layer("brain", profile)]
+    text = (profile / "CLAUDE.md").read_text()
+    home = gate.Compiled({"kernel": text, output: text}, {"brain/contract": text})
+
+    findings = [finding for finding in gate.check(loader.load(layers), layers, home) if finding.kind == "duplicate"]
+
+    assert len(findings) == 1
+    assert f"the {output} output" in findings[0].message
