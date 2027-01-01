@@ -1,5 +1,5 @@
-"""Live check that a lab running a build overtaken more than one hour ago is one finding that clears once the lab runs
-the published build, played by the installed code over a store held in memory."""
+"""Live check that a lab running a build overtaken two hours ago is no finding, one overtaken past its three hour step is
+one, and it clears once the lab runs the published build, played by the installed code over a store held in memory."""
 
 import json
 from io import BytesIO
@@ -15,7 +15,8 @@ MINUTE = 60_000
 
 
 def told() -> bool:
-    """Whether the finding is absent at one hour, stands a minute later and is gone once the lab is level."""
+    """Whether the finding is absent at two hours and at the limit, stands a minute later and is gone once the lab is
+    level."""
     from scripts.ci_lab.capacity import Load, document
     from scripts.swarm import lab_capacity
     from scripts.swarm.health import lab_build
@@ -39,4 +40,5 @@ def told() -> bool:
             lab_capacity.capture(store, SLUG, URL, now_ms)
         return len(lab_build.findings(store, SLUG, now_ms))
 
-    return [standing(OLD, 0), standing(OLD, 60), standing(OLD, 61), standing(NEW, 62)] == [0, 0, 1, 0]
+    moments = ((OLD, 0), (OLD, 120), (OLD, 190), (OLD, 191), (NEW, 192))
+    return [standing(digest, minutes) for digest, minutes in moments] == [0, 0, 0, 1, 0]
