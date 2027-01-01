@@ -93,11 +93,15 @@ class GitHub:
         ]
         self.logs.update(jobs)
 
-    def short(self, run_id: int) -> str:
-        """How the Short set job of a round ended, skipped for a round that was dropped while it waited."""
+    def jobs(self, run_id: int, jq: str) -> list[dict[str, Any]]:
+        """The select job of a round, its Short set job, skipped for a round dropped while it waited, or its failed jobs."""
+        if "/ select /" in jq:
+            return [{"id": SELECT_JOB + run_id}]
+        if '== "Short set"' not in jq:
+            return self.failed[run_id]
         (found,) = [run for run in self.runs if run["id"] == run_id]
         ended = "skipped" if found["conclusion"] == "cancelled" else found["conclusion"]
-        return found.get("short") or ended
+        return [{"conclusion": found.get("short") or ended}]
 
     def __call__(self, argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         path = argv[2]
@@ -124,10 +128,7 @@ class GitHub:
             runs = self.scheduled if "/antoncore/" in path else self.own_scheduled
             rows = [run for run in runs if f"event={run['event']}&" in path]
         elif "/jobs?" in path:
-            run_id = int(path.split("/")[-2])
-            rows = [{"id": SELECT_JOB + run_id}] if "/ select /" in jq else self.failed[run_id]
-            if '== "Short set"' in jq:
-                rows = [{"conclusion": self.short(run_id)}]
+            rows = self.jobs(int(path.split("/")[-2]), jq)
         elif "/runs?" in path:
             rows = [run for run in self.runs if f'"{run["conclusion"] or run["status"]}"' in jq]
         elif "/compare/" in path:
