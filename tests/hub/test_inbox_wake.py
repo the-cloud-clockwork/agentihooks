@@ -834,7 +834,9 @@ def test_idle_hub_never_sweeps_the_wake_ladder(
         "idle-proof",
         clock=lambda: rig.clock.now,
     )
-    timer_store.get(INDEX)
+    hub.run_once(timeout_ms=0)
+    callbacks.reset_mock()
+    timer_store.reset_mock()
     for _ in range(6):
         hub.run_once(timeout_ms=0)
     assert not any(scan.called for scan in scans)

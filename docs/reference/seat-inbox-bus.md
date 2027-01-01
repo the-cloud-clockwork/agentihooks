@@ -71,6 +71,13 @@ raised once to the master and once to the operator as a ledger alert. These
 controlled checks complement deployed configuration, restart and consumer
 observations; they do not measure production counts.
 
+The idle isolation test also records work after startup reconciliation, with
+both an empty inbox and one item whose next deadline is in the future. Six
+idle rounds must perform six timer store reads, no other timer store calls,
+no inbox event callbacks and no item wakes. These are controlled test counts
+for the timer reactor, excluding hub leases and inbox maintenance; they are
+separate from production callback costs and pending deadline counts.
+
 ## Claude channel and Codex pump
 
 With `AGENTIHOOKS_BUS=nats` (and `AGENTIHOOKS_BUS_URL`), `InboxStore.send`
