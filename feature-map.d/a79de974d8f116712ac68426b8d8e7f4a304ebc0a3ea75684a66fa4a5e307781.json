@@ -1,0 +1,11 @@
+{
+  "id": "hub-hive-lab-landed-checks",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landed-fixes-get-their-check-five",
+  "behaviour": "Eight landed hub, hive and lab changes that named no fresh session check each close on a registered one that holds on the code as it is and fails once the behaviour is taken back.",
+  "seam": "scripts.swarm.fresh_proof.CHECKS over the installed code, its stores and buses held in memory",
+  "tests": [
+    "tests/feature_checks/test_hub_hive_lab_landed_checks.py::test_the_check_fails_once_its_behaviour_is_taken_back",
+    "tests/feature_checks/test_hub_hive_lab_landed_checks.py::test_the_name_check_fails_once_the_chart_asks_the_search_domains_first"
+  ]
+}
