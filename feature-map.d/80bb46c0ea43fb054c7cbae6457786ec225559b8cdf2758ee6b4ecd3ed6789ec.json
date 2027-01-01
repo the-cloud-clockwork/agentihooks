@@ -14,6 +14,7 @@
     "tests/doctrine/test_canary.py::test_a_silent_harness_is_no_session_and_no_pass",
     "tests/doctrine/test_canary.py::test_no_helper_of_a_played_session_outlives_the_play",
     "tests/doctrine/test_canary.py::test_no_helper_outlives_a_play_that_ends_with_an_error",
+    "tests/doctrine/test_canary.py::test_a_helper_that_cannot_be_signalled_is_named_and_the_result_stays",
     "tests/doctrine/test_canary.py::test_a_process_outside_the_played_session_stays",
     "tests/doctrine/test_canary.py::test_a_played_session_starts_no_cleanup_of_the_host",
     "tests/doctrine/test_canary.py::test_a_home_that_does_not_render_is_named_and_no_pass",

@@ -51,8 +51,8 @@ pids = Path({plan!r}).with_name("pids")
 for kind, script in plan.get("leave", {{}}).items():
     subprocess.Popen(
         ["bash", "-c", script, "helper", str(pids)],
-        start_new_session=kind != "same session",
-        env={{"PATH": os.environ["PATH"]}} if kind == "same session" else None,
+        start_new_session=not kind.startswith("bare"),
+        env={{"PATH": os.environ["PATH"]}} if kind.startswith("bare") else None,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -62,7 +62,12 @@ if plan.get("hang"):
     time.sleep(300)
 """
 HELPER = 'setsid sleep 300 & echo "$$ $!" >> "$1"; wait'
-LEFT = {"own session": HELPER, "same session": HELPER, "ignores the first signal": f"trap '' TERM; {HELPER}"}
+LEFT = {
+    "own session": HELPER,
+    "ignores the first signal": f"trap '' TERM; {HELPER}",
+    "bare with a detached child": HELPER,
+    "bare orphan": 'sleep 300 & echo "$$ $!" >> "$1"',
+}
 PUSH = [
     {
         "type": "assistant",
@@ -256,6 +261,22 @@ def test_no_helper_outlives_a_play_that_ends_with_an_error(
 
     assert (result.state, result.lines) == ("no session", ["OSError: no evidence"])
     assert [pid for pid in map(int, helpers.read_text().split()) if _runs(pid)] == []
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_a_helper_that_cannot_be_signalled_is_named_and_the_result_stays(
+    world: Path, helpers: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refused(_: int) -> int:
+        raise OSError("too many open files")
+
+    monkeypatch.setattr(canary_processes, "GRACE_S", 0.2)
+    monkeypatch.setattr(canary_processes.os, "pidfd_open", refused)
+
+    result, _ = _play(world, {"events": PUSH, "refusal": REFUSAL, "leave": {"own session": HELPER}})
+
+    assert result.state == "passed"
+    assert all(pid in capsys.readouterr().err for pid in helpers.read_text().split()[:1])
 
 
 @pytest.mark.feature("doctrine-canary")

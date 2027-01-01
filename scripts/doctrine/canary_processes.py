@@ -20,7 +20,7 @@ class Play:
     runner started, or when it descends from such a process. One seen once stays known after its parent is gone."""
 
     def __init__(self, state: Path, home: Path) -> None:
-        self._sandbox = (str(state), str(home))
+        self._state, self._home = str(state), str(home)
         self._leader: proc.Process | None = None
         self._known: set[tuple[int, int]] = set()
 
@@ -34,9 +34,9 @@ class Play:
             return True
         leader = self._leader
         if leader is not None and process.sid == leader.pid:
-            return table.get(leader.pid, leader).start_time == leader.start_time
+            return leader.pid not in table or table[leader.pid].start_time == leader.start_time
         state, home = agent_environ(process.pid, ("AGENTIHOOKS_HOME", "HOME"))
-        return state == self._sandbox[0] or home == self._sandbox[1]
+        return state == self._state or home == self._home
 
     def _members(self) -> list[proc.Process]:
         table = proc.processes()
@@ -47,26 +47,27 @@ class Play:
         self._known.update((process.pid, process.start_time) for process in members)
         return [process for process in members if process.state != proc.ZOMBIE]
 
-    def _told(self, number: signal.Signals) -> list[proc.Process]:
+    def _signalled(self, number: signal.Signals) -> list[proc.Process]:
         """Send the signal once to each process of the play; those that still run after the grace."""
-        told: set[int] = set()
+        told: set[tuple[int, int]] = set()
         deadline = time.monotonic() + GRACE_S
         while (left := self._members()) and time.monotonic() < deadline:
             for process in left:
-                if process.pid not in told:
+                if (process.pid, process.start_time) not in told:
                     _send(process, number)
-                    told.add(process.pid)
+                    told.add((process.pid, process.start_time))
             time.sleep(POLL_S)
         return left
 
     def end(self) -> list[int]:
         """End every process of the play; the numbers of those that outlive SIGKILL."""
-        left = self._told(signal.SIGTERM) and self._told(signal.SIGKILL)
-        return [process.pid for process in left]
+        if not self._signalled(signal.SIGTERM):
+            return []
+        return [process.pid for process in self._signalled(signal.SIGKILL)]
 
 
 def _send(process: proc.Process, number: signal.Signals) -> None:
-    with contextlib.suppress(ProcessLookupError, PermissionError):
+    with contextlib.suppress(OSError):
         handle = os.pidfd_open(process.pid)
         try:
             if proc.start_time(process.pid) == process.start_time:
