@@ -1562,11 +1562,7 @@ def _review_rewrite(
     from hooks.context.progress_email_review import pretool
 
     updated = {**payload, "tool_input": {**payload.get("tool_input", {}), **(patch[0] if patch else {})}}
-    try:
-        reading = pretool(updated)
-    except Exception as exc:
-        log("progress mail reading proof failed", {"error": str(exc)})
-        return patch
+    reading = pretool(updated)
     if reading is None:
         return patch
     return {**(patch[0] if patch else {}), **reading}, patch[1] if patch else "", patch[2] if patch else None
