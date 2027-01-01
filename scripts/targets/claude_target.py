@@ -470,6 +470,11 @@ class ClaudeAdapter:
         if subdir == "rules":
             _install_rule_files(dst, [src for _, src in layers], filter_fn)
             return
+        if subdir == "skills":
+            from scripts.targets._common import copy_skills
+
+            copy_skills(layers, filter_fn, dst, self.name)
+            return
         for label, src in layers:
             _i._symlink_dir_contents(src, dst, label=label, filter_fn=filter_fn)
 

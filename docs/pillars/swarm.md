@@ -1716,7 +1716,7 @@ replacement; role default plugins and the bundle global layer never count. The r
 | `impeccable` | the `impeccable` skill fetched into `~/.agentihooks/codex-skills/` by the bundle's `impeccable-codex` dependency |
 | `playwright` | the swarm browser MCP, which every base role chain carries |
 
-The Codex render links each replacement into the profile's Codex `skills/` folder and records it in the
+The Codex render copies each replacement into the profile's Codex `skills/` folder and records it in the
 render stamp, so a later fetch re-renders the home. A plugin with none of these keeps the profile on
 Claude, and a `codex-only` lane refuses it.
 

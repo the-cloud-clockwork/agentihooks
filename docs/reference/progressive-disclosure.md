@@ -116,12 +116,12 @@ the source record of that disclosed home.
 The renderer copies each listed skill, named in `skills` or shipped by an overlay, whole into `skills/<name>/`, with its
 scripts, inner links and execute bits, and copies the remaining skill folders to `doctrine/skills/`. The home's stamp holds a digest of each
 folder: a changed, missing or extra file makes the next launch render the home anew. A `__pycache__` folder does not
-count. A script of a skill must find its files inside its own folder. Each deferred skill keeps a folder `skills/<name>/` in the home that links every entry of
-its copy except `SKILL.md`: a path through the home's skills folder, such as
+count. A script of a skill must find its files inside its own folder. Each deferred skill keeps a folder `skills/<name>/` in the home that holds a copy of all its
+files except `SKILL.md`, and no link: a path through the home's skills folder, such as
 `"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/skills/<name>/scripts/...`, still resolves, and the harness, which lists a
-skill by its `SKILL.md`, does not list it. A home rendered before these folders existed is rendered again.
+skill by its `SKILL.md`, does not list it. A home that still holds links there is rendered again.
 The skills of an enabled plugin take no index row and no copy unless the front door names them: Claude lists
-them through its plugin loader, and a disclosed Codex or Copilot home links them into its skills folder.
+them through its plugin loader, a disclosed Codex home copies them into its skills folder and a Copilot home links them.
 A skill text that names `~/.claude/skills/<name>` does not go through the rendered home: it resolves only
 where that skill is also installed globally. Codex also keeps its slash command aliases. Codex and Copilot link to the Claude home's
 `doctrine/` folder. Codex retains its master wait instructions and raises `project_doc_max_bytes` only when
@@ -131,7 +131,7 @@ the final `AGENTS.md` exceeds 32 KiB.
 
 `agentihooks init` of a chain that declares `disclosure` writes the same compiled output into `~/.claude`, `~/.codex`
 or `~/.copilot`: the start persona, the `doctrine/` folder and the skill folders. It copies no rule files and appends
-no manifestos. A chain without the key installs whole instructions and linked skills.
+no manifestos. A chain without the key installs whole instructions and every skill as a listed folder.
 
 | What is there already | What the install does |
 |---|---|
@@ -142,11 +142,10 @@ no manifestos. A chain without the key installs whole instructions and linked sk
 
 The chain is compiled before the first write. The skills move in, and the rule files of an inline Claude home leave,
 only once the persona is written, so an install that fails leaves the last good persona, doctrine, skills and rules.
-`agentihooks deps ensure` checks the installed folders and
-writes a damaged one again from its source; `init` runs it, and so does the start of a session once the last run is six
-hours old. Codex and Copilot share `~/.agents/skills`: a folder stays until neither needs it, and when only one of the
-two chains declares `disclosure`, the other keeps its linked skills. When both ship a skill of the same name, the
-last install wins, as it does with links.
+`agentihooks deps check` reports an installed
+folder that is missing or changed, and the next `init` writes it again from its source. Codex and Copilot share `~/.agents/skills`: a folder stays until neither needs it, and when only one of the
+two chains declares `disclosure`, the other keeps its skills listed. When both ship a skill of the same name, the
+last install wins.
 
 Taking the key out and running `init` returns to the inline install. `agentihooks uninstall` removes the compiled
 output and leaves everything agentihooks did not write.
@@ -154,7 +153,7 @@ output and leaves everything agentihooks did not write.
 ## Homes still on the inline layout
 
 Disclosure is a choice of the profile, not the default. These homes still get whole instructions with the manifestos
-appended, copied rule files, linked skills with their repair, and the whole text again after `doctrine reload`:
+appended, copied rule files, every skill listed, and the whole text again after `doctrine reload`:
 
 | Home | What ends it |
 |---|---|
