@@ -879,10 +879,12 @@ class ForkedChildren(ModuleType):
                 self.retries[replacement] = pid
 
     def kill(self, pid: int, sig: int) -> None:
+        from scripts.ci_mutation.memory import signal_process
+
         targets = dict(zip(self.retries.values(), self.retries, strict=True))
         target = targets.get(pid, pid)
         if self.watch is None:
-            os.kill(target, sig)
+            signal_process(target, sig)
         else:
             self.watch.kill(target, sig)
 

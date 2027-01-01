@@ -12,6 +12,32 @@ RESIDENT_BYTES: int | None = None
 RESIDENT_INTERVAL = 0.2
 
 
+def signal_process(pid: int, sig: int) -> None:
+    import signal
+
+    descriptor = os.pidfd_open(pid)
+    try:
+        signal.pidfd_send_signal(descriptor, sig)
+    finally:
+        os.close(descriptor)
+
+
+def wait_for_exits(descriptors: list[int]) -> None:
+    import select
+    from math import ceil
+    from time import monotonic
+
+    poll = select.poll()
+    pending = set(descriptors)
+    for descriptor in pending:
+        poll.register(descriptor, select.POLLIN)
+    deadline = monotonic() + RESIDENT_INTERVAL
+    while pending and (remaining := deadline - monotonic()) > 0:
+        for descriptor, _ in poll.poll(ceil(remaining * 1000)):
+            poll.unregister(descriptor)
+            pending.discard(descriptor)
+
+
 def process_exited(descriptor: int) -> bool:
     import select
 
@@ -115,6 +141,7 @@ class ResidentWatch:
         if root in self.members:
             self.kill(root, 9)
             members = self.members.pop(root)
+            wait_for_exits(list(members.values()))
             self.poll.unregister(members[root])
             for descriptor in members.values():
                 os.close(descriptor)
