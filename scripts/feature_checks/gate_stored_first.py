@@ -40,6 +40,7 @@ def kept() -> bool:
     consumer: Any = MagicMock()
     consumer.fetch.return_value = [delivery]
     lab: Any = MagicMock()
+    lab.client.get.return_value = None
     lab.ports.inbox = scheduler.BusInbox(consumer)
     lab.ports.hotfixes.return_value = frozenset[str]()
     lab.settings.served, lab.settings.trusted = None, frozenset({"probe"})

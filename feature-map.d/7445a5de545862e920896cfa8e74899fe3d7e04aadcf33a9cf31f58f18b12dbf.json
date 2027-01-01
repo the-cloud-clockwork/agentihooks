@@ -1,0 +1,11 @@
+{
+  "id": "doctrine-declared-id-fresh-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-doctrine-id-of-declared-document",
+  "behaviour": "A fresh session proves that a bundle entry named by the document id the package sidecar declares lands on its section, that the entry is skipped for a role without the manifesto, and that an unknown id is refused in both cases.",
+  "seam": "scripts.feature_checks.doctrine_declared_id.read and scripts.feature_checks.register.Register",
+  "tests": [
+    "tests/feature_checks/test_doctrine_declared_id.py::test_the_registered_declared_id_check_passes_in_a_fresh_process",
+    "tests/feature_checks/test_doctrine_declared_id.py::test_the_declared_id_check_refuses_each_fault"
+  ]
+}

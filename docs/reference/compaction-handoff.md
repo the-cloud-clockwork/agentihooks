@@ -57,7 +57,8 @@ processes of one session lose no update.
 A row under `compactions` is written at the event before a compaction, with `at`, `trigger`
 and `context_tokens`, so it names a compaction the harness prepared. The session start with
 source `compact` confirms the last row that waits: it takes `confirmed_at` and
-`context_tokens_at_cut`, the size the harness last reported before the cut, and the state
+`context_tokens_at_cut`, the largest size the harness reported until then, since Codex
+already reports the size after the compaction at that start, and the state
 is written again, because the event can lie 80 thousand tokens back. When no row waits, that
 session start writes a confirmed row itself. A row without `confirmed_at` did not happen,
 and `compactions` under `numbers` counts confirmed rows only.
@@ -123,8 +124,13 @@ calls are refused until the agent has written its `compaction-handoff.md`: the r
 names the file. Reading, writing that file, the inbox and a seat handoff pass. The gate
 opens when the file is newer than the first refusal, and asks again only at the next
 approach, after the context fell below the edge. A swarm or quick swarm seat is never
-asked: it hands over earlier. The gate needs the context size the harness reports; a
-session whose size is unknown is not held. `AGENTIHOOKS_COMPACTION_GATE` switches this
+asked: it hands over earlier. The size comes from the statusline in Claude Code and from
+the last token count of the session record in Codex, where the limit is the lower of the
+setting and the point at which Codex compacts by itself: 90 percent of the window of its
+model, while its record reports 95 percent of that window, so 784800 tokens for a reported
+828400. A
+session whose size is unknown is not held. A patch that names the Markdown among its files
+counts as writing it. `AGENTIHOOKS_COMPACTION_GATE` switches this
 gate off too.
 
 ## After a compaction

@@ -130,6 +130,27 @@ def test_the_registered_check_names_each_planted_fault(
     assert brain_feed_read.read_at_start_only() is False
 
 
+LOSES_ITS_BRAIN = """
+from scripts.swarm import brain_binding
+
+brain_binding.audience = lambda environ: False
+"""
+
+
+@pytest.mark.feature("brain-feed-read-at-start")
+def test_the_start_of_a_hive_session_tells_the_feed_once(tmp_path: Path) -> None:
+    assert brain_feed_read.told_on_a_hive(tmp_path) == 1
+
+
+@pytest.mark.feature("brain-feed-read-at-start")
+def test_the_registered_check_fails_when_a_hive_session_is_told_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(brain_feed_read, "HIVE_SESSION", LOSES_ITS_BRAIN + brain_feed_read.HIVE_SESSION)
+    assert brain_feed_read.told_on_a_hive(tmp_path) == 0
+    assert brain_feed_read.read_at_start_only() is False
+
+
 HOLDS_THE_WRITER = """
 from hooks import _async
 

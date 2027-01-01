@@ -3,11 +3,11 @@ import os
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from hooks import config
 from hooks.context import compaction_handoff as handoff
-from hooks.context import context_usage, session_primitives, shell_commands
+from hooks.context import session_primitives, shell_commands
 from hooks.targets import current_target
 from hooks.targets.capabilities import tells_instruction_loads
 from hooks.targets.normalizer import exec_calls
@@ -113,16 +113,21 @@ def _open(marker: Path, session: str) -> None:
 def _writes(tool_name: str, tool_input: Mapping[str, Any], markdown: Path) -> bool:
     if tool_name not in WRITE_TOOLS:
         return False
-    named = str(tool_input.get("file_path") or "")
-    return Path(named) == markdown if named else str(markdown) in str(tool_input.get("content") or "")
+    listed = tool_input.get("file_paths")
+    more = cast("list[Any]", listed) if isinstance(listed, list) else []
+    named = [str(name) for name in (tool_input.get("file_path"), *more) if name]
+    if named:
+        return any(Path(name) == markdown for name in named)
+    return str(markdown) in str(tool_input.get("content") or "")
 
 
 def _prepare(tool_name: str, tool_input: Mapping[str, Any], words: list[str], session: str) -> str | None:
     if not config.COMPACTION_HANDOFF or any(os.environ.get(name) for name in HANDS_OVER):
         return None
     asked = Path(config.AGENTIHOOKS_HOME) / "compaction-prepare" / session
-    edge, tokens = config.AUTO_COMPACT_AT - config.COMPACTION_MARGIN, context_usage.used_tokens(session) or 0
-    if tokens < edge * 1000:
+    used, limit = handoff.size(session)
+    edge, tokens = limit - config.COMPACTION_MARGIN * 1000, used or 0
+    if tokens < edge:
         asked.unlink(missing_ok=True)
         return None
     found = handoff.own_pair(session, "", os.environ)
@@ -138,7 +143,7 @@ def _prepare(tool_name: str, tool_input: Mapping[str, Any], words: list[str], se
         return None
     if _writes(tool_name, tool_input, markdown):
         return None
-    return PREPARE.format(used=tokens // 1000, edge=edge, limit=config.AUTO_COMPACT_AT, markdown=markdown)
+    return PREPARE.format(used=tokens // 1000, edge=edge // 1000, limit=limit // 1000, markdown=markdown)
 
 
 def check(tool_name: str, tool_input: Mapping[str, Any], session_id: str) -> str | None:

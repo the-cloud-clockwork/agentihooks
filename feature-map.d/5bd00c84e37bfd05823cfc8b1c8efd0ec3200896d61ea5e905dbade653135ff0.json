@@ -2,14 +2,18 @@
   "id": "brain-feed-read-at-start",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-brain-feed-count-read-gone",
-  "behaviour": "The brain feed is read when a session or a sub-agent starts and on no tool call. A source that is away leaves the feed kept last and its age as they are, and the fleet panel takes the age of the feed from the last good read.",
-  "seam": "hooks.hook_manager.on_pre_tool_use, hooks.connectors.lifecycle.start and scripts.swarm.metrics_fleet.feed_at_ms",
+  "behaviour": "The brain feed is read when a session or a sub-agent starts and on no tool call. A source that is away leaves the feed kept last and its age as they are, and the fleet panel takes the age of the feed from the last good read. The start of a session bound to its swarm's brain on a hive tells the feed once, though the session does not see that it runs in a cluster.",
+  "seam": "hooks.hook_manager.on_pre_tool_use, hooks.connectors.lifecycle.start, scripts.swarm.brain_binding.audience and scripts.swarm.metrics_fleet.feed_at_ms",
   "tests": [
     "tests/context/test_brain_feed_read_at_start.py::test_forty_tool_calls_read_no_feed",
     "tests/context/test_brain_feed_read_at_start.py::test_a_start_reads_the_feed_and_the_panel_takes_its_age_from_that_read",
     "tests/context/test_brain_feed_read_at_start.py::test_a_start_with_the_source_away_leaves_the_kept_feed_and_its_age",
     "tests/context/test_brain_feed_read_at_start.py::test_the_registered_check_passes",
     "tests/context/test_brain_feed_read_at_start.py::test_the_registered_check_names_each_planted_fault",
-    "tests/context/test_brain_feed_read_at_start.py::test_the_session_ends_after_the_last_writer_it_left_behind"
+    "tests/context/test_brain_feed_read_at_start.py::test_the_session_ends_after_the_last_writer_it_left_behind",
+    "tests/context/test_brain_feed_read_at_start.py::test_the_start_of_a_hive_session_tells_the_feed_once",
+    "tests/context/test_brain_feed_read_at_start.py::test_the_registered_check_fails_when_a_hive_session_is_told_nothing",
+    "tests/test_swarm_brain_binding.py::test_a_session_that_does_not_see_its_cluster_keeps_the_brain_it_was_bound_to_there",
+    "tests/test_swarm_brain_binding.py::test_the_hooks_of_a_hive_session_keep_the_address_of_its_brain"
   ]
 }

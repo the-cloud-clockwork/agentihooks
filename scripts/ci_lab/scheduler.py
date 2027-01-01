@@ -71,6 +71,7 @@ from scripts.ci_lab import (
     merges,
     metrics,
     mutation_build,
+    named_heads,
     old_grades,
     open_pulls,
     pass_times,
@@ -1145,6 +1146,7 @@ class Scheduler:
                 actions.append(f"ignored {request.head}: a push that named no branch asks for no grade")
                 continue
             actions.append(self._hold(request, head.lane, DEV_REF if request.gate else head.ref, now_ms, limit))
+            actions.extend(named_heads.hold(self, request, head.lane, now_ms))
             head_order.taken(self.client, head.event, head.lane)
         self.ports.inbox.confirm()
         self._reconciled(reconciled, now_ms)
@@ -1338,17 +1340,19 @@ class Scheduler:
     ) -> tuple[list[GradeRequest], list[tuple[str, str, dict[str, Any], GradeRequest]], list[GradeRequest]]:
         """Return the waiting heads no pause and no rate limit holds by urgency and age: quiet requests, due entries and
         all requests for manifest read-ahead. Hotfix heads and gate heads with a resolved base have no quiet window. A
-        push to dev is only in the third list while the lab grades an earlier one, whose pending mutation units, and all
-        pending units once it is old, `merged_retirement.overtake` ends."""
+        push to dev is only in the third list while a head a gate run names waits or the lab grades an earlier one, whose
+        pending mutation units, and all pending units once it is old, `merged_retirement.overtake` ends."""
         pauses = control.paused(self.client)
         windowed: list[GradeRequest] = []
         ahead: list[GradeRequest] = []
         due: list[tuple[str, str, dict[str, Any], GradeRequest]] = []
-        for name, raw in sorted(self.client.hgetall(WAITING).items(), key=_urgency):
+        entries = self.client.hgetall(WAITING)
+        for name, raw in sorted(entries.items(), key=_urgency):
             held = json.loads(raw)
             request = _request(held["request"])
             lane, tier = held["lane"], request.tier
-            waits = lane == DEV and tier == Priority.PROMOTION and self._grades_another(request, lane)
+            behind = named_heads.waits_behind(entries, name, request.repo)
+            waits = lane == DEV and tier == Priority.PROMOTION and (behind or self._grades_another(request, lane))
             if control.holds(pauses, CLASSES[tier], request.head, lane) or now_ms < held.get("limited_ms", 0):
                 continue
             ready_gate = request.gate and bool(request.base)

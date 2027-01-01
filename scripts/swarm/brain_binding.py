@@ -16,6 +16,7 @@ import shlex
 import stat
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 VARIABLE = "AGENTIHOOKS_SWARM_BRAIN"
@@ -94,13 +95,16 @@ def credential(doc: dict, kind: str) -> dict:
     return {f"{kind}_header": header, f"{kind}_scheme": scheme, f"{kind}_env": reference}
 
 
-def resolve(environ: Mapping[str, str], credentials: Mapping[str, str] | None = None) -> dict:
+def resolve(
+    environ: Mapping[str, str], credentials: Mapping[str, str] | None = None, bound_at: str | None = None
+) -> dict[str, Any]:
     """The bound connection for this launch; Refused names why there is none.
 
     ``credentials`` is where the credential variables must be set, when that is not ``environ`` itself.
+    ``bound_at`` is the site of a binding made before, for a session that does not see where it runs.
     """
     doc = _operator_file(path(environ))
-    where = site(environ)
+    where = bound_at or site(environ)
     origins = (doc.get("origins") or {}).get(where)
     if not isinstance(origins, dict):
         raise Refused(f"the binding has no {where} origins")
@@ -126,7 +130,7 @@ def decide(environ: Mapping[str, str], credentials: Mapping[str, str] | None = N
         return {"status": REFUSED, "reason": str(exc)}
 
 
-def current(environ: Mapping[str, str]) -> dict | None:
+def current(environ: Mapping[str, str]) -> dict[str, Any] | None:
     raw = environ.get(VARIABLE)
     return json.loads(raw) if raw else None
 
@@ -200,7 +204,7 @@ def audience(environ: Mapping[str, str]) -> bool:
     if binding is None or binding.get("status") != BOUND:
         return False
     try:
-        bound = resolve(environ)
+        bound = resolve(environ, bound_at=binding.get("site"))
     except Refused:
         return False
     url = environ.get("BRAIN_URL")

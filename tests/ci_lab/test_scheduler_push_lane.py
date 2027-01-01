@@ -8,6 +8,7 @@ first pass of a scheduler retires the promotion work stored under its own head a
 import json
 import weakref
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ from scripts.ci_lab import expand_tests, rerun_rows, scheduler, webhooks
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.units import Priority
-from scripts.ci_lab.webhooks import envelope
+from scripts.ci_lab.webhooks import HeadEvent, envelope
 from tests.ci_lab.test_scheduler import (
     ACTOR,
     BASE,
@@ -150,6 +151,74 @@ def test_a_newer_push_to_dev_waits_for_the_dev_grade_before_it_and_the_newest_go
     assert any(action.startswith("completed") and action.endswith("success") for action in actions)
     assert run.grade(HEAD_C).lane == "dev"
     assert run.engine.queue.pending() == [scheduler.job_id(HEAD_C, third)]
+
+
+def _gated(run: Run, head: str) -> None:
+    """Hand the lab the head of a gate run on dev, whose own grade runs no test unit."""
+    run.lab.inbox.pending.append(
+        scheduler.Head(HeadEvent("gate", REPO, head, BASE, ACTOR, "completed"), f"gate/{head}")
+    )
+
+
+def _on_dev(run: Run) -> list[str]:
+    """The heads graded on the dev lane, the first begun first."""
+    return [grade.head for grade in sorted(run.grades(), key=lambda grade: grade.started_ms) if grade.lane == "dev"]
+
+
+def _emptied(run: Run, at: int) -> None:
+    """Pass every unit that waits and let the grades close."""
+    for lease in run.lease(slots=10):
+        run.finish(lease, "passed", {})
+    for later in range(3):
+        run.tick(at + later)
+
+
+@pytest.mark.feature("lab-gate-head-whole-grade-first")
+def test_a_free_lab_grades_the_dev_head_a_gate_run_names_before_a_newer_push(lab: Callable[..., Run]) -> None:
+    run = lab(
+        {head: plan({"lint": (unit(number),)}) for number, head in enumerate((HEAD_A, HEAD_B, HEAD_C), start=1)},
+    )
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    _pushed(run, HEAD_B)
+    run.tick(1100)
+    _pushed(run, HEAD_C)
+    run.tick(1200)
+    _gated(run, HEAD_B)
+    run.tick(1300)
+    assert _on_dev(run) == [HEAD_A]
+    _emptied(run, 1400)
+    _emptied(run, 1500)
+    assert _on_dev(run) == [HEAD_A, HEAD_B, HEAD_C]
+    assert run.lab.client.hgetall(scheduler.WAITING) == {}
+
+
+@pytest.mark.feature("lab-gate-head-whole-grade-first")
+def test_the_newest_push_a_gate_run_names_against_another_base_is_graded_whole_once(lab: Callable[..., Run]) -> None:
+    named = replace(plan({"lint": (unit(2),)}), grader="9" * 40)
+    run = lab({HEAD_A: plan({"lint": (unit(1),)}), HEAD_B: named})
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    _pushed(run, HEAD_B)
+    run.tick(1100)
+    _gated(run, HEAD_B)
+    run.tick(1200)
+    _emptied(run, 1300)
+    _emptied(run, 1400)
+    assert _on_dev(run) == [HEAD_A, HEAD_B]
+
+
+@pytest.mark.feature("lab-gate-head-whole-grade-first")
+def test_a_gate_run_of_a_dev_head_with_a_whole_grade_asks_for_no_second_one(lab: Callable[..., Run]) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)}), HEAD_B: plan({"lint": (unit(2),)})})
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    _emptied(run, 1100)
+    _gated(run, HEAD_A)
+    _pushed(run, HEAD_B)
+    run.tick(1200)
+    run.tick(1300)
+    assert _on_dev(run) == [HEAD_A, HEAD_B]
 
 
 @pytest.mark.feature("lab-dev-push-window-keeps-its-start")

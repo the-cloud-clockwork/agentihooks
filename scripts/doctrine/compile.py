@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TypeVar
 
@@ -9,7 +9,7 @@ import yaml
 
 from hooks.context import tool_matcher
 from hooks.context.injection_budget import units
-from hooks.doctrine import budget, index
+from hooks.doctrine import budget, index, slicer
 from hooks.doctrine.schema import (
     Doctrine,
     DoctrineError,
@@ -23,7 +23,10 @@ from hooks.doctrine.schema import (
 from scripts.targets import _common
 
 T = TypeVar("T", bound=Document | Section | KernelEntry | TemplateEntry)
-MCP_POINTER = "Read doctrine on demand with the agentihooks MCP doctrine_read tool using the doctrine:// address."
+MCP_POINTER = (
+    "Read doctrine on demand with the agentihooks MCP doctrine_read tool using the doctrine:// address, "
+    f"with a name of its row in place of the {index.MARK}"
+)
 
 
 @dataclass(frozen=True)
@@ -44,13 +47,19 @@ class Compiled:
     triggers: Mapping[str, Trigger]
     index: str
     front_door: FrontDoor
+    manifestos: Mapping[str, str] = field(default_factory=dict[str, str])
 
 
-def _ordered(groups: Sequence[Mapping[str, T]]) -> dict[str, T]:
+def _ranked(groups: Sequence[Mapping[str, T]]) -> dict[str, tuple[int, int, T]]:
     held: dict[str, tuple[int, int, T]] = {}
     for layer, group in enumerate(groups):
         for identifier, item in group.items():
             held[identifier] = (layer, item.layer_rank, item)
+    return held
+
+
+def _ordered(groups: Sequence[Mapping[str, T]]) -> dict[str, T]:
+    held = _ranked(groups)
     return {
         identifier: held[identifier][2]
         for identifier in sorted(held, key=lambda key: (held[key][0], held[key][1], key))
@@ -66,25 +75,38 @@ def _check(kind: str, text: str, sources: Sequence[tuple[str, str]] = ()) -> str
     return text
 
 
-def _sections(layers: Sequence[Doctrine], roles: set[str]) -> list[Section]:
-    documents = _ordered([layer.documents for layer in layers])
-    sections = _ordered([dict(layer.sections) | dict(layer.rules) for layer in layers])
-    result: list[Section] = []
-    for identifier, item in sections.items():
-        owner = item.document or next(
-            (
-                name
-                for name in sorted(documents, key=lambda name: (-len(name), name))
-                if identifier.startswith(f"{name}.")
-            ),
-            "",
-        )
+def folded(items: Sequence[Section]) -> Section:
+    """One rule from the entries the layers write for it, first layer first: the last words, and what the last
+    declared rule entry says of level, tools, paths and roles."""
+    chosen = next((item for item in reversed(items) if isinstance(item, RuleEntry)), items[-1])
+    return replace(
+        chosen,
+        id=index.canonical(chosen.id),
+        digest=next((item.digest for item in reversed(items) if item.digest), ""),
+        title=next((item.title for item in reversed(items) if item.title), ""),
+    )
+
+
+def fold(sections: Iterable[tuple[tuple[int, int], Section]]) -> list[Section]:
+    """The sections with each rule under one id, in layer then id order."""
+    held: dict[str, list[tuple[tuple[int, int], Section]]] = {}
+    for place, section in sections:
+        held.setdefault(index.canonical(section.id), []).append((place, section))
+    ranked = sorted((max(place for place, _ in items), name) for name, items in held.items())
+    return [folded([item for _, item in sorted(held[name], key=lambda row: row[0])]) for _, name in ranked]
+
+
+def _sections(layers: Sequence[Doctrine], roles: set[str], documents: Mapping[str, Document]) -> list[Section]:
+    sections = _ranked([dict(layer.sections) | dict(layer.rules) for layer in layers])
+    result: list[tuple[tuple[int, int], Section]] = []
+    for identifier, (layer, rank, item) in sections.items():
+        held = index.owner(identifier, documents, item.document)
         selected = item.roles
         if selected is None:
-            selected = documents[owner].roles if owner in documents else ()
+            selected = documents[held].roles if held in documents else ()
         if not selected or roles.intersection(selected):
-            result.append(replace(item, id=identifier, roles=selected))
-    return result
+            result.append(((layer, rank), replace(item, id=identifier, roles=selected)))
+    return fold(result)
 
 
 def _front_door(layers: Sequence[Doctrine]) -> FrontDoor:
@@ -94,6 +116,10 @@ def _front_door(layers: Sequence[Doctrine]) -> FrontDoor:
         tuple(dict.fromkeys(key for layer in layers for key in sorted(layer.front_door.templates))),
         tuple(dict.fromkeys(key for layer in layers for key in sorted(layer.front_door.skills))),
     )
+
+
+def _by_path(section: Section) -> bool:
+    return bool(section.paths) and isinstance(section, RuleEntry)
 
 
 def _path_rule(section: Section) -> str:
@@ -115,11 +141,17 @@ def compile(
         raise DoctrineError(f"unsupported disclosure harness: {harness}")
     layers = [doctrine] if isinstance(doctrine, Doctrine) else list(doctrine)
     names = [name for name, _ in chain_roles]
-    sections = _sections(layers, set(names))
-    discovery = index.build(sections)
+    documents = _ordered([layer.documents for layer in layers])
+    sections = _sections(layers, set(names), documents)
+    discovery = index.build(sections, documents)
     kernel_entries = _ordered([layer.kernel for layer in layers])
-    kernel = [_identity(names), *(entry.text for entry in kernel_entries.values())]
-    kernel.extend(section.digest for section in sections if section.level == "always" and not section.paths)
+    floors = {index.canonical(identifier) for identifier in kernel_entries}
+    kernel = [_identity(names), *(slicer.kernel_text(entry) for entry in kernel_entries.values())]
+    kernel.extend(
+        section.digest
+        for section in sections
+        if section.level == "always" and not section.paths and section.id not in floors
+    )
     kernel.extend(part for part in (discovery, MCP_POINTER) if part)
     role_sources = [
         (name, source.read_bytes().decode() if isinstance(source, Path) else source) for name, source in chain_roles
@@ -128,7 +160,7 @@ def compile(
     role.extend(section.digest for section in sections if section.level == "role")
     triggers: dict[str, Trigger] = {}
     for section in sections:
-        if section.level == "trigger":
+        if section.level == "trigger" or (section.level == "request" and _by_path(section)):
             for token in section.triggers:
                 tool_matcher.parse(token)
             triggers[section.id] = Trigger(
@@ -146,10 +178,11 @@ def compile(
         {
             section.id: _path_rule(section)
             for section in sections
-            if section.paths and (isinstance(section, RuleEntry) or section.level != "trigger")
+            if _by_path(section) or (section.paths and section.level != "trigger")
         },
         instructions,
         triggers,
         discovery,
         _front_door(layers),
+        index.manifestos(documents),
     )

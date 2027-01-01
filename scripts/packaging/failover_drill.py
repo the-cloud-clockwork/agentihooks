@@ -529,6 +529,12 @@ def cleanup_proof(image: str, output: Path) -> None:
     (output / "interruption.json").write_text(json.dumps({"signal": "SIGTERM", "exit": 143, "remaining": 0}) + "\n")
 
 
+def automation_proof(name: str, image: str, output: Path) -> None:
+    from scripts.packaging.automation_drill import run
+
+    run(name, image, output)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
@@ -547,6 +553,7 @@ def main() -> None:
             with watched_load(args.output / "machine-load.jsonl"):
                 start_services(name, image, args.output)
                 suite(name, image, args.output)
+                automation_proof(name, image, args.output)
     finally:
         cleanup_resources(name)
     if not args.interrupt_proof:

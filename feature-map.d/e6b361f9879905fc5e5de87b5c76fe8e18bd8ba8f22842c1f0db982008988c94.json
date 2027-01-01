@@ -2,9 +2,13 @@
   "id": "connector-documentation",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t6-3",
-  "behaviour": "The package FastMCP connector section resolves independently, has a nonempty body and cites the implemented connector protocol in hooks.connectors.contract. The connector reference documents the protocol, host rules, discovery, settings namespace, mounting and a connector for another project; the context pillar tells what the brain says at each event.",
-  "seam": "Package doctrine fastmcp.13 through hooks.doctrine.slicer.slice and the connector contract citation",
+  "behaviour": "The package FastMCP connector section resolves independently, has a nonempty body and cites the implemented connector protocol in hooks.connectors.contract. The connector reference documents the protocol, host rules, discovery, settings namespace, mounting and a connector for another project; the context pillar tells what the brain says at each event. A fresh session check reads the installed section and refuses one that does not name the protocol, its module and the entry point group under the names the running code has.",
+  "seam": "Package doctrine fastmcp.13 through hooks.doctrine.slicer.slice and the connector contract citation; scripts.feature_checks.fastmcp_connector_section.read",
   "tests": [
-    "tests/test_package_doctrine.py::TestPackageContent::test_connectors_section_cites_the_runtime_contract"
+    "tests/test_package_doctrine.py::TestPackageContent::test_connectors_section_cites_the_runtime_contract",
+    "tests/feature_checks/test_fastmcp_connector_section.py::test_the_registered_check_reads_the_shipped_section",
+    "tests/feature_checks/test_fastmcp_connector_section.py::test_the_check_refuses_a_section_that_does_not_name_the_contract",
+    "tests/feature_checks/test_fastmcp_connector_section.py::test_the_check_refuses_a_section_that_names_what_the_code_no_longer_has",
+    "tests/feature_checks/test_fastmcp_connector_section.py::test_a_manifesto_without_the_section_gets_no_pass"
   ]
 }
