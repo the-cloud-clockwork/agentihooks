@@ -23,14 +23,17 @@ CHILD = f"import time; time.sleep({OUTLIVED_S}); print({OUTLIVED!r})"
 def ended(root: Path = ROOT) -> bool:
     """Whether the worker of this tree ends red with its report, and its output closes before the held child speaks."""
     with TemporaryDirectory() as folder:
-        done = subprocess.run(
-            [sys.executable, "-m", __name__],
-            cwd=root,
-            env={"PATH": os.defpath, "CI_LEG_EVIDENCE": folder},
-            capture_output=True,
-            text=True,
-            timeout=GIVE_UP_S,
-        )
+        try:
+            done = subprocess.run(
+                [sys.executable, "-m", __name__],
+                cwd=root,
+                env={"PATH": os.defpath, "CI_LEG_EVIDENCE": folder},
+                capture_output=True,
+                text=True,
+                timeout=GIVE_UP_S,
+            )
+        except subprocess.TimeoutExpired:
+            return False
         reports = [path.read_text() for path in Path(folder).glob("timeout-*.txt")]
     told = [f"Timeout: probe ran past its {LIMIT_S} second limit\n"]
     return (done.returncode, done.stdout, reports) == (RED, f"{HELD}\n", told)
@@ -47,7 +50,11 @@ def worker() -> None:
     """Play one test that holds a child past its limit. The ending waits until the child is there."""
     os.setsid()
     held = Event()
-    plugins = SimpleNamespace(get_plugin=lambda _: held.wait(OUTLIVED_S) and None)
+
+    def get_plugin(_: str) -> None:
+        held.wait(OUTLIVED_S)
+
+    plugins = SimpleNamespace(get_plugin=get_plugin)
     config = SimpleNamespace(workerinput={"testrunuid": "probe", "workerid": "gw0"}, pluginmanager=plugins)
     with patch.dict(sys.modules, _stand_ins()):
         ending = import_module("scripts.ci_leg_evidence")
