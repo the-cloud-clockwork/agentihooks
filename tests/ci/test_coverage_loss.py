@@ -423,6 +423,7 @@ def test_stamp_keeps_the_dynamic_expected_count(tmp_path: Path, monkeypatch: pyt
 
 
 @pytest.mark.feature("coverage-loss-proof-on-dev")
+@pytest.mark.feature("coverage-ratchet-helper-mutation-verdict")
 def test_planning_works_with_only_the_declared_planner_dependencies(tmp_path: Path) -> None:
     import importlib.util
 
