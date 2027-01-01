@@ -1,4 +1,5 @@
 import os
+import sys
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -53,9 +54,12 @@ def test_closing_after_worker_failure_never_requests_parent_health_compute(
 
 
 @pytest.mark.feature("tick-health-findings-worker")
+@pytest.mark.parametrize("with_test_directory", [True, False])
 def test_slow_health_child_expires_while_reap_and_experts_progress_without_late_publication(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, with_test_directory: bool
 ) -> None:
+    if not with_test_directory:
+        monkeypatch.setattr(sys, "path", [entry for entry in sys.path if Path(entry).resolve() != Path(__file__).parent])
     snapshot = _snapshot()
     started = tmp_path / "health-started"
     snapshot.ledger["health_started"] = str(started)
