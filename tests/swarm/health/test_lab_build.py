@@ -92,7 +92,9 @@ def test_a_digest_only_lab_level_with_the_lab_tag_is_level_while_dev_is_ahead(ri
     assert rig.tick(NOW) == []
     assert rig.tick(NOW + 4 * HOUR) == []
     assert rig.asked == [(NAME, "lab")] * 2
-    build = lab_capacity.status(rig.store, "sw")["build"]
+    block = lab_capacity.status(rig.store, "sw")
+    assert block is not None
+    build = block["build"]
     assert build["published"] == OLD
     assert build["since"] == 0
 
