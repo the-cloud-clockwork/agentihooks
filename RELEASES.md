@@ -2,6 +2,56 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1608 · 2027-01-01
+
+### 2027-01-01 · e5d3687d6f35 · direct commit · @agentihooks hive
+
+**test: the stand in session of the live checks (t-search-router-unit-own-path, Refs #18046)**
+
+This change adds a new unit test that stands in for a live check on the search router's own-path handling, covering the scenario directly in the test suite rather than relying solely on a runtime check. It's a small, isolated addition—28 lines in one file—that strengthens confidence in the routing logic by catching regressions earlier in CI, reducing the risk of issues surfacing only during live operation and making this specific behavior easier to verify going forward.
+
+### 2027-01-01 · a2b3eb0a3fa7 · direct commit · @agentihooks hive
+
+**refactor: the live checks of both service units share one stand in session (t-search-router-unit-own-path, Refs #18046)**
+
+This change consolidates the live health checks for both service units so they now share a single standing session instead of each maintaining its own, reducing duplicate connection overhead and simplifying the lifecycle management for the search router unit path checks. By merging the session handling, the code is more maintainable and consistent, lowering the risk of mismatched state between the two units while cutting down redundant setup and teardown logic, which should also slightly improve performance during repeated health verification cycles.
+
+### 2027-01-01 · 52a1235e91e0 · direct commit · @agentihooks hive
+
+**test: the refused check end is read from the lab's own logger (t-lab-mutation-groups-dropped, Refs #17998)**
+
+This change updates the mutation-groups-dropped lab test so the "refused" check reads its end marker from the lab's own logger instead of a shared or external source. It matters because pulling the value from the correct logger ensures the test accurately reflects what that specific lab recorded, avoiding false positives or mismatches caused by reading stale or unrelated log data, keeping the test reliable as referenced in issue #17998.
+
+### 2027-01-01 · fee413c91010 · direct commit · @agentihooks hive
+
+**fix: a refused end of a replaced grade's check is logged (t-lab-mutation-groups-dropped, Refs #17998)**
+
+This change makes sure that when a grade check's replacement is rejected, the refusal is properly recorded in the log instead of being silently dropped. Previously, these refused checks on replaced grades could disappear without a trace, making it hard to audit what actually happened during mutation. Now every refusal is logged, giving a clearer, more reliable history of grade-related decisions and helping catch issues tied to the t-lab-mutation-groups-dropped bug going forward.
+
+### 2027-01-01 · df5617e3f65a · direct commit · @agentihooks hive
+
+**test: a gate run's own grade holds no mutation unit in the named head tests (t-lab-mutation-groups-dropped, Refs #17998)**
+
+This change adds a focused test, t-lab-mutation-groups-dropped (Refs #17998), confirming that a gate run's own grade does not retain a mutation unit within the named head tests. It strengthens our coverage around grading and mutation tracking logic, guarding against a regression where leftover mutation units could wrongly persist in a run's grade. With just one file touched and a small, targeted addition, this keeps the safety net around gate grouping behavior current and reliable without introducing risk elsewhere in the codebase.
+
+### 2027-01-01 · 2107b5187294 · direct commit · @agentihooks hive
+
+**fix: the live check of a named head reads its grades through typed maps (t-lab-mutation-groups-dropped, Refs #17998)**
+
+This change fixes a bug in how the live check for a named head retrieves its grades, switching the lookup to use typed maps instead of a generic or untyped structure. Previously, grades could be read incorrectly or fail silently due to type mismatches, risking inaccurate validation results. By reading through typed maps, the check now reliably accesses the correct grade data tied to each named head, ensuring the live check behaves correctly and reduces the chance of subtle bugs slipping through during mutation testing (Refs #17998).
+
+### 2027-01-01 · 8bae1fb4621c · direct commit · @agentihooks hive
+
+**fix: a head a gate run names after its mutation units went gets a new whole grade that reuses every stored verdict; 83bc58b8e1, 2eb26c8a4d and fdaf816e81 lost theirs one to two minutes before their gate run (t-lab-mutation-groups-dropped, Refs #17998)**
+
+This fix addresses a bug where mutation test groups for commits 83bc58b8e1, 2eb26c8a4d, and fdaf816e81 were losing their stored verdicts one to two minutes before their gate run completed, forcing the system to recompute grades from scratch instead of reusing prior results. Now, when a gate run finishes after its mutation units have already been scored, it correctly fetches and reuses every stored verdict for the group rather than discarding them prematurely. This matters because losing verdicts mid-run wasted computation, caused inconsistent grading, and risked inaccurate or flaky quality gate outcomes for affected commits.
+
+### 2027-01-01 · fd6fde64a380 · direct commit · @agentihooks hive
+
+**test: a head a gate run names after its mutation units went gets a result for each, red before the repair (t-lab-mutation-groups-dropped, Refs #17998)**
+
+This change adds a failing-first test that runs a head-to-gate pass across every mutation unit in a named group and checks that a result comes back for each one, confirming the current code silently drops some groups before any fix is applied. Capturing the bug as a red test first matters because it locks in the exact expected behavior, gives a clear reproduction for issue #17998, and will let us confirm the upcoming repair actually resolves the dropped-groups problem without guessing.
+
 ## v2.17.1607 · 2027-01-01
 
 ### 2027-01-01 · b45849f161cc · direct commit · @agentihooks hive
