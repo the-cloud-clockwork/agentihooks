@@ -22,6 +22,8 @@ NOTICE = "notice"
 PLANT = "plant"
 GATE = "gate"
 GATE_JOB = "lab-authority"
+GREEN_JOB = "Promotion ready"
+GREEN = "green"
 ACTIONS = "github-actions"
 PUSHED = "pushed"
 COMPLETED = "completed"
@@ -132,21 +134,21 @@ def _completed(payload: Mapping[str, Any]) -> CheckEvent:
 
 
 def names_gate(delivery: Mapping[str, Any]) -> bool:
-    """Whether a recorded completed check is the passed `GATE_JOB` check of GitHub Actions, the only one that names a
-    gate head."""
+    """Whether a recorded completed check is a passed `GATE_JOB` or `GREEN_JOB` check of GitHub Actions, the only ones
+    that name a gate head: the first when a gate run starts, the second once every gate a promotion needs was green."""
     run = delivery["check_run"]
-    return (run["name"], run["app"]["slug"], run["conclusion"]) == (GATE_JOB, ACTIONS, "success")
+    return run["name"] in (GATE_JOB, GREEN_JOB) and (run["app"]["slug"], run["conclusion"]) == (ACTIONS, "success")
 
 
 def gate_heads(delivery: Mapping[str, Any], actor: str) -> list[HeadEvent]:
-    """Return the gate head a recorded completed check names: that of the passed `GATE_JOB` check of GitHub Actions,
-    sent by the actor, with the base its run names. The scheduler bases a head whose run names none on the revision main
-    last promoted."""
+    """Return the gate head a recorded completed check names, sent by the actor, with the base its run names and, for a
+    `GREEN_JOB` check, `GREEN` as its action. The scheduler bases a head whose run names none on the revision main last
+    promoted."""
     if not names_gate(delivery):
         return []
     run = delivery["check_run"]
     repo, base = delivery["repository"]["html_url"], run.get("base_sha", "")
-    return [HeadEvent(GATE, repo, run["head_sha"], base, actor, COMPLETED)]
+    return [HeadEvent(GATE, repo, run["head_sha"], base, actor, GREEN if run["name"] == GREEN_JOB else COMPLETED)]
 
 
 def _check_run(payload: Mapping[str, Any]) -> list[HeadEvent | CheckEvent]:
