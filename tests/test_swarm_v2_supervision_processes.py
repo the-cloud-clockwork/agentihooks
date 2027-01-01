@@ -6,6 +6,7 @@ import pytest
 
 from hooks.proc import Process
 from scripts.swarm_v2 import supervision_processes as trees
+from tests import own_clock
 
 
 def process(pid, parent, start=1, state="S"):
@@ -79,11 +80,13 @@ def test_reap_handles_no_children(monkeypatch):
 
 
 @pytest.mark.parametrize("remaining,expected", [(True, False), (False, True)])
-def test_cleanup_escalates_only_after_deadline(monkeypatch, remaining, expected):
+def test_cleanup_escalates_only_after_deadline(
+    monkeypatch: pytest.MonkeyPatch, remaining: bool, expected: bool
+) -> None:
     child = {2: process(2, 1)}
     clock = [0.0]
-    monkeypatch.setattr(trees.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(trees.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    own_clock.play(monkeypatch, trees, monotonic=lambda: clock[0])
+    own_clock.play(monkeypatch, trees, sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
 
     def living(root):
         assert root == 1

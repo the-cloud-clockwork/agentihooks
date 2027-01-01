@@ -398,6 +398,7 @@ def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grade
         ".semgrep-incidents/package-copy-takes-the-python-cache.yml",
         ".semgrep-incidents/module-constant-assigned-twice.yml",
         ".semgrep-incidents/terminal-size-stub-refuses-fallback.yml",
+        ".semgrep-incidents/supervision-clock-replaced-process-wide.yml",
     ]
     configs = " ".join(f"--config {rule} --config {tmp_path}/grader/{rule}" for rule in rules)
     assert _run_test_rules(tmp_path, graded=True) == (
@@ -551,6 +552,15 @@ def test_the_package_copy_rule_reaches_every_test_file_and_names_the_folders_tha
 def test_the_terminal_size_rule_reaches_every_test_file() -> None:
     name = ".semgrep-incidents/terminal-size-stub-refuses-fallback.yml"
     assert name in _test_rules_step()["env"]["RULES"].split()
+
+
+@pytest.mark.feature("supervision-clock-played-in-its-module")
+def test_the_supervision_clock_rule_reaches_every_test_file() -> None:
+    name = ".semgrep-incidents/supervision-clock-replaced-process-wide.yml"
+    assert name in _test_rules_step()["env"]["RULES"].split()
+    workflow = yaml.safe_load((_ROOT / ".github/workflows/proofs.yml").read_text())
+    step = next(step for step in workflow["jobs"]["branch-own-rules"]["steps"] if "TEST_RULES" in step.get("env", {}))
+    assert name in step["env"]["TEST_RULES"].split()
 
 
 WAIT_BOUNDS = "New test waits keep a bound of ten seconds or more"

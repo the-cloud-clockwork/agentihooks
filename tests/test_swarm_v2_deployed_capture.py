@@ -1,14 +1,19 @@
 import json
 from contextlib import contextmanager
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
+
+from tests import own_clock
 
 pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("capture_at,status", [(39, "complete"), (40, "incomplete")])
-def test_production_remote_capture_completes_within_its_pod_grace(tmp_path, monkeypatch, capture_at, status):
+def test_production_remote_capture_completes_within_its_pod_grace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capture_at: int, status: str
+) -> None:
     from scripts.swarm_v2 import deployed, supervision_protocol, supervision_runtime
     from scripts.swarm_v2.auth_context import Registration
     from scripts.swarm_v2.broadcast_bridge import grant_path
@@ -19,8 +24,6 @@ def test_production_remote_capture_completes_within_its_pod_grace(tmp_path, monk
     from tests.test_swarm_v2_deployed_runtime import SLUG, Pods, _store, _workers
 
     attempt, _, environ, newest = portable.__wrapped__(tmp_path, monkeypatch)
-    from pathlib import Path
-
     old_home = Path(environ["CLAUDE_CONFIG_DIR"])
     home = attempt / "homes" / "claude"
     home.parent.mkdir(parents=True)
@@ -60,7 +63,7 @@ def test_production_remote_capture_completes_within_its_pod_grace(tmp_path, monk
         monkeypatch.setattr(owner, "quiesce", lambda: True)
         monkeypatch.setattr(supervision_runtime.trees, "cleanup", lambda *_: None)
         elapsed = [0]
-        monkeypatch.setattr(supervision_runtime.time, "monotonic", lambda: elapsed[0])
+        own_clock.play(monkeypatch, supervision_runtime, monotonic=lambda: elapsed[0])
 
         def export():
             elapsed[0] += 1

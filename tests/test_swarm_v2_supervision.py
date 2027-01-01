@@ -18,6 +18,7 @@ from scripts.swarm_v2.supervision_agent import native_command
 from scripts.swarm_v2.supervision_protocol import checkpoint, write
 from scripts.swarm_v2.supervision_runtime import Supervisor, main
 from scripts.swarm_v2.worker import lease_renewal
+from tests import own_clock
 
 
 def launch_files(tmp_path):
@@ -347,7 +348,9 @@ def assert_stale_acknowledgement_rejected(attempt, root, checkpoint_seconds):
 
 
 @pytest.mark.parametrize("polls", [0, 1])
-def test_quiescence_checks_current_processes_after_its_deadline(tmp_path, monkeypatch, polls):
+def test_quiescence_checks_current_processes_after_its_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, polls: int
+) -> None:
     attempt, path, spec = launch_files(tmp_path)
     spec["quiesce_seconds"] = 1
     path.write_text(json.dumps(spec))
@@ -358,7 +361,7 @@ def test_quiescence_checks_current_processes_after_its_deadline(tmp_path, monkey
     signals = []
     monkeypatch.setattr(supervision_runtime.trees, "living", lambda *args: next(snapshots, {}))
     monkeypatch.setattr(supervision_runtime.trees, "send", lambda table, signum: signals.append(signum))
-    monkeypatch.setattr(supervision_runtime.time, "monotonic", lambda: next(clock, 2))
+    own_clock.play(monkeypatch, supervision_runtime, monotonic=lambda: next(clock, 2))
     monkeypatch.setattr(supervisor, "wait", lambda: None)
     assert supervisor.quiesce() is True
     assert signals == [signal.SIGTERM]
