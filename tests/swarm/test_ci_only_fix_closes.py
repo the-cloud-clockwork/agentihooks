@@ -1,9 +1,12 @@
 """A fix whose whole landing lives in CI files closes on a green dev run of each job it changed, and on nothing less."""
 
 import json
+import os
+import subprocess
 from typing import Any
 
 import pytest
+import yaml
 
 from scripts import ci_test_plan
 from scripts.feature_checks import close_search_bounded
@@ -529,6 +532,32 @@ def test_the_outage_rules_proof_job_of_this_repository_closes_on_its_own_run(
     assert f"{WAITS}job {key} of {WORKFLOW} before it closes" in refusal()
     github.jobs[1]["conclusion"] = "success"
     assert refusal() == ""
+
+
+def verdict(text: str, **results: str) -> str:
+    """How the job landing of a proofs workflow ends on dev, where the type gate refuses, beside these results."""
+    step = yaml.safe_load(text)["jobs"]["landing"]["steps"][0]
+    passed = {name: "true" if name.endswith("ADMITTED") else "success" for name in step["env"]}
+    values = {**passed, "TYPE": "failure", "ON_DEV": "true", **results}
+    ran = subprocess.run(["bash", "-e", "-c", step["run"]], env={**os.environ, **values}, capture_output=True)
+    return "failure" if ran.returncode else "success"
+
+
+@pytest.mark.parametrize("half", ["success", "failure", "skipped"])
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
+def test_a_task_that_changed_the_landing_proof_closes_on_its_dev_run(
+    github: GitHub, dev: dict[str, str], half: str
+) -> None:
+    """Task t-landing-proof-second-job, run 53153492988: the verdict and one test half changed, and the half runs on
+    dev."""
+    before = dev[WORKFLOW]
+    for key in ("landing", "landing-session-tests"):
+        before = before.replace(f"\n  {key}:\n", f"\n  {key}:\n    name: {key}\n")
+    github.sources, github.changed, github.before = dev, [WORKFLOW], {WORKFLOW: before}
+    ended = verdict(dev[WORKFLOW], SESSION_TESTS=half)
+    rows(github, **{"branch-type-gate": "failure", "landing-session-tests__execute_job": half, "landing": ended})
+    jobs = f"job landing of {WORKFLOW} and job landing-session-tests of {WORKFLOW}"
+    assert refusal() == "" if half == "success" else f"{WAITS}{jobs} before it closes" in refusal()
 
 
 @pytest.mark.feature("ci-only-fix-closes-on-its-jobs")

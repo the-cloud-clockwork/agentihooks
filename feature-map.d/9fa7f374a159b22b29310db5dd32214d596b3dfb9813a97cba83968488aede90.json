@@ -2,7 +2,7 @@
   "id": "landing-proof",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-landing-proof-in-one-run",
-  "behaviour": "A single landing proof runs type and static checks beside two parallel disjoint regression jobs covering the complete canonical selection once, with the whole fresh session check file separate, and accepts only both admitted successful test jobs and every static check.",
+  "behaviour": "A single landing proof runs type and static checks beside two parallel disjoint regression jobs covering the complete canonical selection once, with the whole fresh session check file separate, and accepts only both admitted successful test jobs and every static check. On a run of dev itself the type gate, which refuses a head already on dev, is not needed for the verdict, and such a run never counts as the proof of a branch.",
   "seam": "Proofs dispatch and focused tests carrier",
   "tests": [
     "tests/test_ci_anton_runners.py::test_trusted_reruns_of_queue_runs_keep_the_classified_anton_pool",
@@ -23,6 +23,8 @@
     "tests/swarm/test_landing_aggregate_check.py::test_the_registered_check_fails_once_a_landing_asks_for_the_type_job",
     "tests/swarm/test_landing_aggregate_check.py::test_the_registered_check_fails_once_the_answer_never_changes",
     "tests/test_ci_prepush_type_proof.py::test_a_landing_is_told_of_its_failed_combined_proof_beside_a_green_type_job",
-    "tests/test_ci_landing_proof.py::test_landing_jobs_cover_the_full_selection_once"
+    "tests/test_ci_landing_proof.py::test_landing_jobs_cover_the_full_selection_once",
+    "tests/test_ci_landing_proof.py::test_only_a_run_of_dev_itself_needs_no_type_gate",
+    "tests/test_landing_proof.py::test_a_green_run_of_dev_with_the_same_tree_proves_no_branch"
   ]
 }
