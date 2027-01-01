@@ -12,6 +12,8 @@
     "tests/ci_lab/test_lint_landing.py::test_only_lint_holds_the_landing_and_conflicting_red_evidence_wins",
     "tests/ci_lab/test_lint_landing.py::test_incompatible_rule_and_record_are_refused_with_the_split_recovery",
     "tests/ci_lab/test_lint_landing.py::test_a_rebased_head_cannot_reuse_the_previous_heads_green",
-    "tests/ci_lab/test_lint_landing.py::test_rule_configuration_and_workflow_changes_are_detected"
+    "tests/ci_lab/test_lint_landing.py::test_rule_configuration_and_workflow_changes_are_detected",
+    "tests/ci_lab/test_lint_landing.py::test_the_historical_dead_code_rule_refuses_the_pair_but_the_split_ends_green",
+    "tests/swarm/test_landing.py::test_changed_lint_is_checked_after_rebase_before_any_landing_push"
   ]
 }
