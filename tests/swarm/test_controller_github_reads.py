@@ -81,5 +81,5 @@ def test_a_window_read_by_owner_and_name_points_every_gh_call_at_it_and_a_path_k
         [],
     )
     assert len(pathed) == 3
-    assert all(options["cwd"] == str(tmp_path) and "GH_REPO" not in options["env"] for options in pathed)
-    assert all(options["env"]["GH_TELEMETRY"] == "disabled" for options in [*named, *pathed])
+    assert all(options["cwd"] == str(tmp_path) and "env" not in options for options in pathed)
+    assert all(options["env"]["GH_TELEMETRY"] == "disabled" for options in named)
