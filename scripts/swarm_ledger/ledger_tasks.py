@@ -12,6 +12,7 @@ from scripts.swarm_ledger import (
     ledger_rank,
     ledger_refuted,
     ledger_swarm_lane,
+    merge_hold,
     ports,
     task_dependencies,
 )
@@ -72,6 +73,8 @@ UPDATABLE = (
     "intended_files",
     "watchdog",
     "swarm_lane",
+    "merge_hold",
+    "merge_release",
     "recovery",
     "review_rounds",
     "review_reader_launches",
@@ -136,6 +139,7 @@ OBJECT_FIELDS = (
     "pending_comments",
     "pending_release",
     "batching_oversize",
+    "merge_release",
 )
 MASTER_RECORDS = frozenset({"batching_oversize"})
 PULL_SCOPE_KINDS = ("stage", "prerequisite")
@@ -229,6 +233,7 @@ def check(op: dict[str, Any]) -> None:
         check_difficulty(op)
         ledger_kinds.check(op)
         ports.swarm().change_class.check(op)
+        merge_hold.check(op)
         check_lane(op)
         gain = op.get("gain", 0)
         if isinstance(gain, bool) or not isinstance(gain, (int, float)) or gain < 0:
@@ -240,6 +245,7 @@ def check(op: dict[str, Any]) -> None:
         raise ValueError("task_update needs item tasks/<id> and fields")
     _check_oversize(by, fields)
     check_difficulty(fields)
+    merge_hold.check(fields)
     typed = LIST_FIELDS + OBJECT_FIELDS + BOOL_FIELDS + NUMBER_FIELDS + (GENERATION,)
     strings = {k: v for k, v in fields.items() if k not in typed}
     if set(fields) - {*UPDATABLE, GENERATION} or not all(isinstance(v, str) for v in strings.values()):
@@ -590,6 +596,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         "needs",
         "covers_job",
         "swarm_lane",
+        merge_hold.FIELD,
         *CLASS_FIELDS,
         *ledger_kinds.WORKFLOW_FIELDS,
     ):
@@ -721,6 +728,7 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
         or urgent_update_refusal(op, task)
         or ports.swarm().delivery_scope.scope_refusal(task, op["fields"], op["by"])
         or class_refusal(task, op["fields"], op["by"], doc)
+        or merge_hold.write_refusal(task, op["fields"], op["by"], ports.swarm().naming.lane_of)
     )
 
 

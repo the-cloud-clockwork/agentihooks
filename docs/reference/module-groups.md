@@ -270,7 +270,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Publishing and landing of agent work
 
-- `scripts/swarm`: `after_save`, `automated_gc`, `close_outcome`, `close_steps`, `git_https`, `github_reads`, `github_sampler`, `gitlab_pull`, `landing`, `landing_stop`, `linked_issues`, `live_proof`, `name_wait`, `publish`, `publish_gate`, `publish_queue`, `pull_head`, `push`, `ready`, `review_rounds`, `stack`
+- `scripts/swarm`: `after_save`, `automated_gc`, `close_outcome`, `close_steps`, `git_https`, `github_reads`, `github_sampler`, `gitlab_pull`, `landing`, `landing_stop`, `linked_issues`, `live_proof`, `merge_release`, `name_wait`, `publish`, `publish_gate`, `publish_queue`, `pull_head`, `push`, `ready`, `review_rounds`, `stack`
 - `scripts/tick/steps`: `review`
 
 ### Merge queue upkeep
@@ -473,7 +473,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Ledger tasks, phases and plans
 
-- `scripts/swarm_ledger`: `dependency_audit`, `ledger_core`, `ledger_duplicates`, `ledger_freezes`, `ledger_groups`, `ledger_kinds`, `ledger_orders`, `ledger_phase_cli`, `ledger_phases`, `ledger_plans`, `ledger_publish`, `ledger_rank`, `ledger_refuted`, `ledger_splits`, `ledger_swarm_lane`, `ledger_task_duplicates`, `ledger_tasks`, `ledger_workspace`, `plan_evidence`, `plan_packages`, `plan_ranges`, `plan_read`, `plan_shape`, `proof_ledger`, `task_branches`, `task_dependencies`, `workflow_task`
+- `scripts/swarm_ledger`: `dependency_audit`, `ledger_core`, `ledger_duplicates`, `ledger_freezes`, `ledger_groups`, `ledger_kinds`, `ledger_orders`, `ledger_phase_cli`, `ledger_phases`, `ledger_plans`, `ledger_publish`, `ledger_rank`, `ledger_refuted`, `ledger_splits`, `ledger_swarm_lane`, `ledger_task_duplicates`, `ledger_tasks`, `ledger_workspace`, `merge_hold`, `plan_evidence`, `plan_packages`, `plan_ranges`, `plan_read`, `plan_shape`, `proof_ledger`, `task_branches`, `task_dependencies`, `workflow_task`
 
 ### Ledger backfills
 

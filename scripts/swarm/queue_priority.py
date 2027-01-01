@@ -8,7 +8,16 @@ from pathlib import Path
 from typing import Any
 
 from scripts.inbox.store import InboxError, InboxStore
-from scripts.swarm import freeze, lab_control, merge_queue, queue_admission, queue_record, ready, staged_compatibility
+from scripts.swarm import (
+    freeze,
+    lab_control,
+    merge_queue,
+    merge_release,
+    queue_admission,
+    queue_record,
+    ready,
+    staged_compatibility,
+)
 from scripts.swarm.ledger_client import LedgerOffline
 from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_alerts
@@ -226,6 +235,7 @@ def reorder(
 
 
 def request(store: RedisStore, slug: str, url: str, sender: str, tasks: list[dict], lift: bool) -> dict:
+    merge_release.refuse(tasks, url)
     journal = queue_record.Journal(url)
     if lift:
         journal.write("priority-lift", url, "", None, None)

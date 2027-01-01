@@ -98,6 +98,7 @@ from scripts.swarm import (
     master_queue,
     master_refusals,
     merge_queue,
+    merge_release,
     model_pick,
     name_wait,
     naming,
@@ -2244,10 +2245,9 @@ def _require_target(store: object, args: argparse.Namespace, agent: AgentRecord)
     """Refuse a final integration the claimant's task does not name and the claimant did not open, reading only its
     own task and the tasks naming the pull request, never the whole tasks collection."""
     ledger = LedgerClient()
-    own = ledger.task(args.slug, agent.task)
-    rows: list[dict[str, object]] = [own] if own else []
-    targeting = rows + ledger.tasks_targeting(args.slug, args.url)
-    done_gate.require_target(store, args.slug, agent.task, args.url, targeting, agent.name)
+    rows = [row for row in (ledger.task(args.slug, agent.task),) if row]
+    rows += merge_release.admitted(args, ledger.tasks_targeting(args.slug, args.url))
+    done_gate.require_target(store, args.slug, agent.task, args.url, rows, agent.name)
 
 
 def cmd_merge(store: Any, args: argparse.Namespace) -> None:

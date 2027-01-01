@@ -27,6 +27,7 @@ from scripts.swarm import (
     landing_stop,
     linked_issues,
     merge_queue,
+    merge_release,
     name_wait,
     outage,
     pull_head,
@@ -39,7 +40,7 @@ from scripts.swarm import (
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import ASSIST, MANUAL, AgentRecord, RedisStore, SwarmError
-from scripts.swarm_ledger import ledger_alerts, ledger_kinds
+from scripts.swarm_ledger import ledger_alerts, ledger_kinds, merge_hold
 from scripts.tick.deadline import Deadline
 
 AWAITING = "merge"
@@ -103,6 +104,7 @@ HEAD_MOVED = "its head moved, so its checks are read again on the new head"
 NOT_GREEN = "GitHub does not read every required check green on its head"
 IN_QUEUE = "it waits in the merge queue"
 BACKOFF = "it queues again after its backoff"
+WORD = "it is held for the word of {seat}"
 RESTACK = "its owner was told to restack it: {problem}"
 CLEARED = "its merge problem cleared on a fresh read"
 OWNED = "a live agent still owns it"
@@ -190,7 +192,7 @@ def check(
         raise SwarmError(f"pull request {url} is merged; close the task with swarm done")
     if pull.state != "OPEN":
         raise SwarmError(f"pull request {url} is {pull.state.lower()}; swarm ready carries an open pull request")
-    refusal = _draft_refusal(url, pull)
+    refusal = "" if merge_hold.seat(row) else _draft_refusal(url, pull)
     if refusal:
         raise SwarmError(refusal)
     staged_compatibility.require(url, pull.head, pull.body)
@@ -305,6 +307,7 @@ class Pass:
     exits: Callable = queue_exit.own_failures
     journal: Callable = queue_record.Journal
     room: Room = field(default_factory=Room)
+    draft: Callable[[str, bool], None] = merge_release.set_draft
 
 
 @dataclass
@@ -407,8 +410,9 @@ def _merge_row(
             with parts.timed(NAMED if row.get(fresh_proof.FIELD) else UNNAMED):
                 return _close_fresh(run, rows, row, closed)
         return []
+    redrafted = _redraft(run, row)
     if row.get("awaiting") != AWAITING:
-        actions: list[str] = []
+        actions = redrafted
         if row.get("state") == "pr" and row.get("pr_url"):
             pull = run.github(row["pr_url"])
             if pull is not None and pull.state == "OPEN" and pull.merge_problem:
@@ -421,9 +425,55 @@ def _merge_row(
         return actions
     found = record(run.store, run.slug, task_id)
     if not awaiting(row) or found is None or found["agent"] != row.get("claimed_by"):
-        return _leave(run, task_id, row)
+        return redrafted + _leave(run, task_id, row)
     with parts.timed(ADVANCES):
-        return _advance(run, rows, row, found, closed)
+        return redrafted + _advance(run, rows, row, found, closed)
+
+
+def _redraft(run: Pass, row: dict[str, Any]) -> list[str]:
+    """Take the open pull request of a held task out of the merge queue and put it back into draft."""
+    url = row.get("pr_url") or ""
+    if not merge_hold.seat(row) or not url or row.get("state") not in ("claimed", "pr"):
+        return []
+    cached = run.github(url)
+    if cached is None or cached.state != "OPEN" or (cached.draft and not cached.queued):
+        return []
+    pull = run.reread(url)
+    if pull is None or pull.state != "OPEN" or (pull.draft and not pull.queued):
+        return []
+    try:
+        if pull.queued:
+            run.queue("dequeue", url, journal=_journal(run, row["id"], url))
+        if not pull.draft:
+            run.draft(url, True)
+    except SwarmError as exc:
+        return [f"could not put {url} of held task {row['id']} back into draft: {exc}"]
+    return [f"put {url} of held task {row['id']} back into draft"]
+
+
+def _held(run: Pass, row: dict[str, Any], found: dict[str, Any], pull: Any) -> list[str]:
+    """Keep a handed over task until the word of its seat: red checks still reopen it, green ones queue nothing."""
+    found.pop("green_since", None)
+    if found["on"]["kind"] != "checks":
+        found["on"] = {"kind": "checks", "target": found["url"], "head": pull.head}
+    if pull.red:
+        return _checks(run, row, found, pull)
+    save(run.store, run.slug, row["id"], found)
+    return _hold(run, row, found["url"], WORD.format(seat=merge_hold.seat(row)))
+
+
+def _undraft(run: Pass, row: dict[str, Any], url: str) -> tuple[list[str], bool]:
+    """Mark the draft of a released task ready for review; the flag says whether the pass may go on with it."""
+    pull = run.reread(url)
+    if pull is None:
+        return _hold(run, row, url, UNREAD), False
+    if not pull.draft:
+        return [], True
+    try:
+        run.draft(url, False)
+    except SwarmError as exc:
+        return [f"could not mark {url} ready for review for task {row['id']}: {exc}"], False
+    return [f"marked {url} ready for review for task {row['id']}"], True
 
 
 def _close_fresh(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, Any], closed: set[str]) -> list[str]:
@@ -619,7 +669,7 @@ def _leave(run, task_id, row):
 def _advance(
     run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, Any], found: dict[str, Any], closed: set[str]
 ) -> list[str]:
-    url, held = found["url"], found["on"]
+    url = found["url"]
     pull = run.github(url)
     if pull is None:
         return _hold(run, row, url, UNREAD)
@@ -631,6 +681,22 @@ def _advance(
         return _hold(run, row, url, DEPENDS.format(target=found["dependency"].get("target")))
     if pull.merge_problem:
         return _unmergeable(run, row, found, pull)
+    if merge_hold.seat(row):
+        return _held(run, row, found, pull)
+    marked, ready_now = _undraft(run, row, url) if pull.draft and merge_hold.released(row) else ([], True)
+    return marked + _pursue(run, rows, row, found, closed, pull) if ready_now else marked
+
+
+def _pursue(
+    run: Pass,
+    rows: Mapping[str, dict[str, Any]],
+    row: dict[str, Any],
+    found: dict[str, Any],
+    closed: set[str],
+    pull: Any,
+) -> list[str]:
+    """Carry a mergeable pull request nobody holds through its recovery, checks or merge wait."""
+    url, held = found["url"], found["on"]
     if held["kind"] == RECOVER:
         return _recover(run, row, found)
     stalled = _green_hold(run, row, found, pull)
@@ -749,6 +815,8 @@ def _priority(run: Pass, url: str) -> Callable[[], dict[str, Any] | None]:
 
 def _queue(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]:
     task_id, url = row["id"], found["url"]
+    if merge_hold.seat(row):
+        return _hold(run, row, url, WORD.format(seat=merge_hold.seat(row)))
     if _roomless(run, row, found):
         return []
     try:

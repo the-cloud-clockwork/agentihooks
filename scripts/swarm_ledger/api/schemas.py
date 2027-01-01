@@ -107,7 +107,7 @@ FIELDS = {
     "priority_clear": "by target reason",
     "notification_clear": "target",
     "notice": "by text",
-    "task_add": "by task title lane phase description depends_on territory overlays repositories kind contract proof workspace artifact profile plan_url plan_slice rank gain difficulty difficulty_source difficulty_confidence not_duplicate slice follow_up critical quote workstation requires_harness needs workflow case covers_job repository_ids doc_items seams intended_files change repairs fresh_check swarm_lane",
+    "task_add": "by task title lane phase description depends_on territory overlays repositories kind contract proof workspace artifact profile plan_url plan_slice rank gain difficulty difficulty_source difficulty_confidence not_duplicate slice follow_up critical quote workstation requires_harness needs workflow case covers_job repository_ids doc_items seams intended_files change repairs fresh_check swarm_lane merge_hold",
     "task_update": "by item fields if_state if_match if_plan_lines_missing quote",
     "task_rank": "by item rank if_owned",
     "swarm_lane_set": "by item lane",

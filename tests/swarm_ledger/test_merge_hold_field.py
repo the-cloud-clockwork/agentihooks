@@ -53,7 +53,7 @@ def test_a_release_clears_the_hold_and_keeps_who_and_when(by: str, name: str) ->
 def test_no_other_write_clears_or_moves_a_standing_hold(by: str, fields: dict[str, Any]) -> None:
     task, refused = written(by, fields)
     assert refused == [
-        f"tasks/t1 is held for the word of {SEAT}: only that seat, a master or the operator clears it with agentihooks swarm SLUG merge release URL"
+        f"tasks/t1 is held for the word of {SEAT}: only that seat, a master or the operator clears it with agentihooks swarm <slug> merge release <url>"
     ]
     assert task["merge_hold"] == SEAT and "merge_release" not in task
 
