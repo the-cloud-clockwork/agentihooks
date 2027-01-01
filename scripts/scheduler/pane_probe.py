@@ -127,12 +127,15 @@ def departed(
     return rows
 
 
-def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[dict[str, Any]]:
-    store = store or connect()
-    panes = {row["pane_id"]: row for row in call(["pane", "list"], environ).get("panes", [])}
+def recorded(
+    store: RedisStore,
+    panes: dict[str, dict[str, Any]],
+    launched: list[herdr_panes.PaneRecord],
+    table: dict[int, Process],
+    environ: dict[str, str],
+) -> list[dict[str, Any]]:
+    """The rows of the panes an agent or transport record of any swarm claims."""
     bindings = BindingStore(store)
-    launched = herdr_panes.load(environ)
-    table = process_table()
     rows: list[dict[str, Any]] = []
     for slug in store.slugs():
         agents = {agent.execution_id: agent for agent in store.agents(slug)}
@@ -201,6 +204,15 @@ def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[di
                         "viewer_alive": viewer,
                     }
                 )
+    return rows
+
+
+def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[dict[str, Any]]:
+    store = store or connect()
+    panes = {row["pane_id"]: row for row in call(["pane", "list"], environ).get("panes", [])}
+    launched = herdr_panes.load(environ)
+    table = process_table()
+    rows = recorded(store, panes, launched, table, environ)
     for slug in store.slugs():
         claimed = {row["pane"] for row in rows}
         unclaimed = {pane: row.get("terminal_id", "") for pane, row in panes.items() if pane not in claimed}
