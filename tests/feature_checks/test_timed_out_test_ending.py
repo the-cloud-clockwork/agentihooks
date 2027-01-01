@@ -15,6 +15,7 @@ PLAYED = (
     "scripts/ci_test_processes.py",
     "scripts/feature_checks/__init__.py",
     "scripts/feature_checks/timed_out_test_ending.py",
+    "scripts/feature_checks/loaded_modules.py",
 )
 
 

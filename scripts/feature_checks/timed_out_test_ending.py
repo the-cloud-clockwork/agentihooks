@@ -12,7 +12,9 @@ from tempfile import TemporaryDirectory
 from threading import Event
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
+
+from scripts.feature_checks import loaded_modules
 
 ROOT = Path(__file__).resolve().parents[2]
 LIMIT_S, OUTLIVED_S, GIVE_UP_S = 1, 10, 50
@@ -70,7 +72,7 @@ def worker() -> None:
 
     plugins = SimpleNamespace(get_plugin=get_plugin)
     config = SimpleNamespace(workerinput={"testrunuid": "probe", "workerid": "gw0"}, pluginmanager=plugins)
-    with patch.dict(sys.modules, _stand_ins()):
+    with loaded_modules.lent(_stand_ins()):
         ending = import_module("scripts.ci_leg_evidence")
         item = SimpleNamespace(nodeid="probe", config=config)
         ending.pytest_timeout_set_timer(item, SimpleNamespace(timeout=LIMIT_S, method="thread"))
