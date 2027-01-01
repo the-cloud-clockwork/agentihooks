@@ -7,11 +7,39 @@ delivery:
       words: Twst worked on besides. Yes it can go to release
       reason: >-
         Surviving mutants are worked off beside a release and hold none. Gate Required neither needs nor reads the
-        mutation jobs and decides the release; every other job still holds it by name. The mutation jobs run in a run of
-        their own in Proofs, started after a green gate, and keep their own colour there; the status on main says that
-        mutation is not graded in the gate.
+        mutation jobs and decides the release; every other job still holds it by name. The Gate Required that main asks
+        for is the CI lab's, which runs no mutation there. The mutation jobs run in a run of their own in Proofs, started
+        after a green gate, and keep their own colour there; the promotion summary says that mutation is not graded in
+        the gate.
 lab:
   authoritative: [lint, type-gate, test-count]
+  gate_required: true
+  left_to_gate_run:
+    select: The gate run selects its test scope and establishes its trusted inputs.
+    split: The gate run plans its complete unit test shards.
+    unit: The gate run executes the unit test shards and collects their coverage.
+    unit-lost: The gate run recovers shards lost with a runner.
+    unit-rerun: The gate run retries failed shards under its recovery policy.
+    shard-check: The gate run verifies every planned shard reported its results.
+    collect: The gate run collects the test results and coverage artifacts.
+    coverage-ratchet: The gate run compares coverage with its protected baseline.
+    lint-actions: The gate run validates workflow syntax and action contracts.
+    docs: The gate run builds and checks the documentation.
+    sonar: The gate run uploads its coverage and checks the Sonar quality gate.
+    dep-manifest: The gate run verifies dependency manifests.
+    swarm-image: The gate run builds and smoke tests the swarm image.
+    worker-image: The gate run builds and smoke tests the worker image.
+    brain-smoke: The gate run exercises the brain integration smoke checks.
+    writer-lock: The gate run proves the shared writer lock behavior.
+    install-smoke: The gate run checks installation from built distributions.
+    kind-due: The gate run determines whether the Kubernetes integration check is due.
+    helm-kind: The gate run validates the Helm deployment in Kubernetes.
+    semgrep: The gate run executes every rule scan, including those needing the network.
+    ledger-load: The gate run measures the ledger under load.
+    stage-budget: The gate run checks its stage duration budgets.
+    reuse: The gate run verifies reused results against their declared inputs.
+    queue-fail-fast: The gate run checks its queue failure policy.
+    lab-verdict: The gate run verifies the lab verdict for the graded revision.
   mutation:
     run_on: every_push
     mutants_per_changed_line: all
