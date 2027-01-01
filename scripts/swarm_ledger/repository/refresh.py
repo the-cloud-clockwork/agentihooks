@@ -7,9 +7,14 @@ from typing import Any, cast
 
 from .rows import TABLES, children, encode
 
+# an index condition that names the value column would end in place updates of every row of the table
+CREW = f"parent='{encode(['_meta', 'members'])}'"
+CLAIMS = """(parent LIKE '%,"claims"]' OR (key='"claims"' AND kind='value'))"""
 SCHEMA = (
     "CREATE TABLE IF NOT EXISTS row_changes (slug TEXT, generation INTEGER, paths TEXT, PRIMARY KEY(slug,generation));\n"
     + "".join(f"CREATE INDEX IF NOT EXISTS {table}_parent ON {table}(slug,parent);\n" for table in TABLES)
+    + f"CREATE INDEX IF NOT EXISTS fields_claims ON fields(slug,path) WHERE {CLAIMS};\n"
+    + f"CREATE INDEX IF NOT EXISTS fields_crew ON fields(slug,position) WHERE {CREW};\n"
 )
 RECORD = "INSERT INTO row_changes VALUES (?, ?, ?)"
 PRUNE = "DELETE FROM row_changes WHERE slug=? AND generation<=?"

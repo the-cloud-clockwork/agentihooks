@@ -55,11 +55,14 @@ SESSION = {
 READ_SNAPSHOT = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
 # the first start after an upgrade builds row indexes over every stored ledger
 SCHEMA_STATEMENTS_UNTIMED = "SET LOCAL statement_timeout = 0"
+# parallel builders need shared memory, which the database pod has little of
+SCHEMA_STATEMENTS_SERIAL = "SET LOCAL max_parallel_maintenance_workers = 0"
 TABLES = "SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema()"
 STATEMENTS = {
     BEGIN_IMMEDIATE: f"SELECT pg_advisory_xact_lock({WRITER_LOCK})",
     TABLES_SQL: TABLES,
     "SELECT 1 FROM sqlite_master WHERE name='hosted_fences'": f"{TABLES} AND table_name='hosted_fences'",
+    "SELECT 1 FROM sqlite_master WHERE name='fields_crew'": "SELECT 1 WHERE to_regclass('fields_crew') IS NOT NULL",
 }
 REWRITES = (
     (
@@ -647,6 +650,7 @@ class PostgresLedgerRepository(SQLiteLedgerRepository):
             with connection:
                 connection.execute(BEGIN_IMMEDIATE)
                 connection.execute(SCHEMA_STATEMENTS_UNTIMED)
+                connection.execute(SCHEMA_STATEMENTS_SERIAL)
                 connection.executescript(
                     SCHEMA + OUTBOX_SCHEMA + hierarchy.SCHEMA + ROWS_SCHEMA + refresh.SCHEMA + FLOOR_SCHEMA
                 )
