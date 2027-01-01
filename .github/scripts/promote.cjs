@@ -91,6 +91,7 @@ async function supersededBy(github, api, graded, main) {
 const gradedHead = run => /^Tests of ([0-9a-f]{40}) since /.exec(run.display_title || '')?.[1] || run.head_sha;
 
 async function gateOf(github, context, api, repository) {
+  if (context.actor !== STARTER) throw new Error(`The release was started by ${context.actor}, only CI starts one`);
   const { head, gate } = context.payload.inputs || {};
   if (!/^[0-9]+$/.test(gate || '')) throw new Error('The release names no gate run');
   const run = (await github.rest.actions.getWorkflowRun({ ...api, run_id: Number(gate) })).data;
