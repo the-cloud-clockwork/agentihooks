@@ -1,0 +1,299 @@
+import io
+import json
+import logging
+import sqlite3
+import threading
+import urllib.error
+from collections.abc import Iterator
+from email.message import Message
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.swarm_ledger import lock_timing, request_metrics, write_parts
+from scripts.swarm_ledger.api import client
+from scripts.swarm_ledger.repository import postgres
+from tests.swarm_ledger.narrow_write_cases import claim_op
+from tests.swarm_ledger.test_ledger_lock_timing import Clock, Raw, connection
+from tests.swarm_ledger.test_ledger_lock_timing import measured as measured
+from tests.swarm_ledger.test_task_update_narrow_write import LARGE, large
+
+OPERATIONS = "/api/v1/ledgers/swarm-one/operations"
+Held = tuple[lock_timing.Hold, list[dict[str, Any]]]
+Measured = tuple[Clock, list[dict[str, Any]]]
+
+
+def refusal(code: int, name: str) -> urllib.error.HTTPError:
+    body = json.dumps({"error": {"code": name, "details": {}}}).encode()
+    return urllib.error.HTTPError(OPERATIONS, code, "refused", Message(), io.BytesIO(body))
+
+
+def slow_lines(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
+    marked = [row.message for row in caplog.records if row.message.startswith("ledger-write ")]
+    return [json.loads(message.removeprefix("ledger-write ")) for message in marked]
+
+
+@pytest.mark.feature("ledger-write-parts")
+def test_a_slow_write_names_its_waits_and_its_work_in_one_line_and_to_its_caller(
+    measured: Measured, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock, _ = measured
+    with caplog.at_level(logging.WARNING), write_parts.collecting() as parts:
+        with request_metrics.command("POST", OPERATIONS):
+            with request_metrics.waiting():
+                clock.advance(1.5)
+            with request_metrics.step("connect"):
+                clock.advance(0.25)
+            with request_metrics.step("apply_locked"), request_metrics.postgres():
+                clock.advance(0.5)
+            with request_metrics.step("publish"):
+                pass
+    [line] = slow_lines(caplog)
+    assert parts == [
+        {
+            "request": "POST operations",
+            "outcome": "ok",
+            "wall_ms": 2250,
+            "waited_ms": 1750,
+            "worked_ms": 500,
+            "lock_ms": 1500,
+            "database_ms": 500,
+            "steps": {"connect": 250, "apply_locked": 500},
+        }
+    ]
+    assert {key: line[key] for key in parts[0]} == parts[0]
+    assert line["ledger"] == "swarm-one"
+    assert line["native_thread_id"] == threading.get_native_id()
+
+
+@pytest.mark.feature("ledger-write-parts")
+def test_a_short_write_and_a_slow_read_leave_no_line(measured: Measured, caplog: pytest.LogCaptureFixture) -> None:
+    clock, _ = measured
+    with caplog.at_level(logging.WARNING), write_parts.collecting() as parts:
+        with request_metrics.command("POST", OPERATIONS):
+            clock.advance(0.5)
+        with request_metrics.command("GET", "/api/v1/ledgers/swarm-one/tasks/t1"):
+            clock.advance(9.0)
+    assert slow_lines(caplog) == []
+    assert [(part["request"], part["wall_ms"]) for part in parts] == [
+        ("POST operations", 500),
+        ("GET tasks/:item", 9000),
+    ]
+
+
+@pytest.mark.feature("ledger-write-parts")
+def test_a_refused_request_names_its_status_and_an_error_its_kind(measured: Measured) -> None:
+    with write_parts.collecting() as parts:
+        with pytest.raises(urllib.error.HTTPError), request_metrics.command("POST", OPERATIONS):
+            raise refusal(409, "revision_conflict")
+        with pytest.raises(sqlite3.OperationalError), request_metrics.command("POST", OPERATIONS):
+            raise sqlite3.OperationalError("PRIVATE PAYLOAD")
+    assert [part["outcome"] for part in parts] == ["409", "OperationalError"]
+
+
+@pytest.mark.feature("ledger-write-parts")
+def test_each_retry_of_a_write_names_its_cause_and_its_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers: list[Any] = [refusal(409, "revision_conflict"), {"applied": ["one"]}]
+    slept: list[float] = []
+
+    def transport(slug: str, path: str, payload: dict[str, Any] | None) -> dict[str, Any]:
+        if path != "operations":
+            return {"revision": "r1"}
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def longest(low: float, high: float) -> float:
+        return high
+
+    monkeypatch.setattr(client.time, "sleep", slept.append)
+    monkeypatch.setattr(client.random, "uniform", longest)
+    edit = {"op": "task_update", "id": "one", "by": "swarm", "item": "tasks/t1", "fields": {"state": "claimed"}}
+    with write_parts.collecting() as parts:
+        assert client.ResourceClient("", {}, transport=transport).mutate("swarm-one", [edit]) == {"applied": ["one"]}
+    assert parts == [{"retry": "revision_conflict", "pause_ms": 250}]
+    assert slept == [0.25]
+
+
+@pytest.mark.feature("ledger-write-parts")
+def test_parts_reach_only_the_caller_that_collects_them() -> None:
+    write_parts.add({"retry": "nobody"})
+    with write_parts.collecting() as outer:
+        write_parts.add({"retry": "outer"})
+        with write_parts.collecting() as inner:
+            write_parts.add({"retry": "inner"})
+    write_parts.add({"retry": "nobody"})
+    assert (outer, inner) == ([{"retry": "outer"}], [{"retry": "inner"}])
+
+
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_a_slow_hold_counts_its_database_statements_by_phase(measured: Measured) -> None:
+    clock, records = measured
+    found = connection(Raw(clock))
+    found.lock_ledger("test-ledger")
+    with request_metrics.step("apply_locked"):
+        found.execute("SELECT 1")
+        with request_metrics.step("row_reads"):
+            found.execute("SELECT 2")
+            found.execute("SELECT 3")
+        found.execute("SELECT 4")
+    found.commit()
+    twice = {"count": 2, "wall_ms": pytest.approx(6000), "longest_ms": pytest.approx(3000)}
+    assert records[0]["statements"] == {"apply_locked": twice, "row_reads": twice}
+
+
+@pytest.fixture
+def held(monkeypatch: pytest.MonkeyPatch) -> Iterator[Held]:
+    records: list[dict[str, Any]] = []
+    monkeypatch.setattr(lock_timing, "emit", records.append)
+    hold = lock_timing.begin(Raw(Clock()), "controller@test-host", "ledger", "test-ledger")
+    assert hold is not None
+    hold.started = lock_timing.Stamp(hold.started.wall - 5, 0, None, hold.started.at)
+    yield hold, records
+    lock_timing.finish(hold, "commit")
+
+
+def joined(hold: lock_timing.Hold) -> None:
+    watcher = hold.watcher
+    assert watcher is not None
+    watcher.join(10)
+    assert not watcher.is_alive()
+
+
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_a_hold_past_its_limit_looks_at_its_own_backend_and_keeps_what_it_waited_on(
+    held: Held, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hold, records = held
+    asked: list[int] = []
+    closed: list[bool] = []
+    monkeypatch.setattr(lock_timing, "LOOK_AFTER_S", 0)
+    monkeypatch.setattr(lock_timing, "LOOK_EVERY_S", 0)
+
+    def looks(backend: int) -> Iterator[dict[str, Any]]:
+        asked.append(backend)
+        try:
+            yield {"wait_type": "IO", "wait_event": "DataFileRead"}
+            yield {"wait_type": "Lock", "wait_event": "transactionid"}
+        finally:
+            closed.append(True)
+
+    with request_metrics.step("row_writes"):
+        lock_timing.watch(hold, looks)
+        joined(hold)
+    lock_timing.finish(hold, "commit")
+    assert (asked, closed) == ([42], [True])
+    [record] = records
+    assert [(look["phase"], look["wait_event"]) for look in record["backend"]] == [
+        ("row_writes", "DataFileRead"),
+        ("row_writes", "transactionid"),
+    ]
+
+
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_a_look_that_fails_names_its_error_kind_and_never_reaches_the_write(
+    held: Held, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hold, records = held
+    monkeypatch.setattr(lock_timing, "LOOK_AFTER_S", 0)
+
+    def looks(backend: int) -> Iterator[dict[str, Any]]:
+        raise OSError("PRIVATE CONNECTION ADDRESS")
+
+    lock_timing.watch(hold, looks)
+    joined(hold)
+    lock_timing.finish(hold, "commit")
+    assert [look["failed"] for look in records[0]["backend"]] == ["OSError"]
+    assert "PRIVATE" not in json.dumps(records)
+
+
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_a_hold_that_ends_in_time_is_never_looked_at(held: Held, monkeypatch: pytest.MonkeyPatch) -> None:
+    hold, records = held
+    monkeypatch.setattr(lock_timing, "LOOK_AFTER_S", 30)
+    asked: list[int] = []
+
+    def looks(backend: int) -> Iterator[dict[str, Any]]:
+        asked.append(backend)
+        yield {}
+
+    lock_timing.watch(hold, looks)
+    lock_timing.finish(hold, "commit")
+    joined(hold)
+    assert asked == []
+    assert records[0]["backend"] == []
+
+
+class Backend:
+    """A second connection that answers one look at the writer's backend."""
+
+    def __init__(self) -> None:
+        self.autocommit = self.closed = False
+        self.asked: list[tuple[str, tuple[Any, ...]]] = []
+
+    def cursor(self) -> "Backend":
+        return self
+
+    def __enter__(self) -> "Backend":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        pass
+
+    def execute(self, sql: str, parameters: tuple[Any, ...]) -> None:
+        self.asked.append((sql, parameters))
+
+    def fetchone(self) -> tuple[Any, ...]:
+        return "active", "Lock", "transactionid", 1900, "records@host", 7
+
+    def close(self) -> None:
+        self.closed = True
+
+
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_a_backend_look_reads_the_wait_on_a_short_connection_of_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = Backend()
+    given: list[tuple[str, int]] = []
+
+    def connect(address: str, **options: Any) -> Backend:
+        given.append((address, options["connect_timeout"]))
+        return raw
+
+    monkeypatch.setattr(postgres.errors(), "connect", connect)
+    looks = postgres.backend_looks("address", 42)
+    look = next(looks)
+    looks.close()
+    assert given == [("address", 2)]
+    assert raw.closed and raw.autocommit
+    assert raw.asked == [(postgres.BACKEND_LOOK, (42,))]
+    assert {key: look[key] for key in ("state", "wait_type", "wait_event", "statement_ms", "blockers", "active")} == {
+        "state": "active",
+        "wait_type": "Lock",
+        "wait_event": "transactionid",
+        "statement_ms": 1900,
+        "blockers": "records@host",
+        "active": 7,
+    }
+
+
+@pytest.mark.feature("claim-write-phase-timing")
+def test_every_step_after_a_claim_is_applied_has_a_phase_of_its_own(tmp_path: Path, measured: Measured) -> None:
+    clock, records = measured
+    writer = large(tmp_path, tasks=3)
+    backend = connection(Raw(clock))
+    backend.lock_ledger(LARGE)
+    clock.advance(1.1)
+    assert writer.apply_task_update(LARGE, claim_op()) is not None
+    backend.commit()
+    named = {
+        "writer_check",
+        "diff",
+        "placing",
+        "row_writes",
+        "generation_read",
+        "summary_read",
+        "ledger_update",
+    }
+    assert named <= records[0]["phases"].keys()

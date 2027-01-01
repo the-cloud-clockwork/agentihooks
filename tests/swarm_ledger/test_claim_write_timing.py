@@ -21,6 +21,11 @@ from tests.swarm_ledger.test_task_update_narrow_write import LARGE, large
         (task_write, "claim_context", "row_reads"),
         (SQLiteLedgerRepository, "event_log", "event_load"),
         (mutation, "narrow", "mutation_apply"),
+        (SQLiteLedgerRepository, "admit", "writer_check"),
+        (task_write, "diff", "diff"),
+        (task_write, "placed", "placing"),
+        (task_write, "write_rows", "row_writes"),
+        (task_write, "stored_generation", "generation_read"),
         (Raw, "commit", "commit"),
     ],
 )
