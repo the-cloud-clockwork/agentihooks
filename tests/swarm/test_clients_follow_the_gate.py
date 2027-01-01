@@ -17,6 +17,7 @@ CLIENTS = {
     "scripts/feature_checks/held_draft_wake.py": "records held in memory for a live check",
     "scripts/feature_checks/inbox_idle_look.py": "records held in memory for a live check",
     "scripts/feature_checks/own_checks_wait.py": "records held in memory for a live check",
+    "scripts/feature_checks/pane_watch_machines_stand_together.py": "records held in memory for a live check",
     "scripts/feature_checks/quiet_steady_work.py": "records held in memory for a live check",
     "scripts/feature_checks/refused_login_seats.py": "records held in memory for a live check",
     "scripts/feature_checks/scheduler_dead_history.py": "records held in memory for a live check",

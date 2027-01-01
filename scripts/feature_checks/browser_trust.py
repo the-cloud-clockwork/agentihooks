@@ -113,19 +113,46 @@ def house(home: Path, address: str) -> dict[str, str]:
         "HOME": str(home),
         "AGENTIHOOKS_HOME": str(home),
         "AGENTIHOOKS_HOSTED_LEDGER_URL": address,
+        "AGENTIHOOKS_HIVE_LAN_LEDGER_URL": "",
+        "AGENTIHOOKS_BUS_URL": "",
+        "AGENTIHOOKS_SWARM_DATABASE_URL": "",
         "LEDGER_CA_PEM": "",
         "LEDGER_CA_FILE": "",
     }
 
 
+def outside(folder: Path, public: Authority, address: str) -> dict[str, str]:
+    """The settings of a session whose ledger address is a public page, signed by an authority every machine trusts."""
+    known = folder / "public-authorities.pem"
+    known.write_text(public.pem)
+    return {"AGENTIHOOKS_HOSTED_LEDGER_URL": address, "SSL_CERT_FILE": str(known)}
+
+
+def port_of(address: str) -> int:
+    return int(address.rpartition(":")[2])
+
+
+def certificate(address: str) -> bytes:
+    """The certificate the page at this address serves."""
+    return ssl.PEM_cert_to_DER_cert(ssl.get_server_certificate(("127.0.0.1", port_of(address))))
+
+
 def holds() -> bool:
-    """Whether the ledger's own certificate is the only one trusted, and none is without a kept authority."""
+    """Whether the house certificate is the only one trusted, also for a session whose ledger address is the public
+    page, and none is without a kept authority."""
+    from scripts.profiles import ledger_trust
+
     with tempfile.TemporaryDirectory() as folder:
         home = Path(folder)
-        browser, ledger = str(home / "chromium"), authority("ledger")
-        with page(ledger, home) as address, patch.dict(os.environ, house(home, address)):
+        browser, ledger, public = str(home / "chromium"), authority("ledger"), authority("public")
+        with (
+            page(ledger, home) as address,
+            page(public, home) as public_page,
+            patch.dict(os.environ, house(home, address)),
+            patch.object(ledger_trust, "PORT", port_of(address)),
+        ):
             plain = program(home, browser)
             (home / "ledger-ca.pem").write_text(ledger.pem)
-            port = int(address.rpartition(":")[2])
-            served = ssl.PEM_cert_to_DER_cert(ssl.get_server_certificate(("127.0.0.1", port)))
-            return plain == browser and trusted(program(home, browser)) == [served]
+            inside = trusted(program(home, browser))
+            os.environ.update(outside(home, public, public_page), AGENTIHOOKS_BUS_URL=f"nats://{HOST}:4222")
+            return plain == browser and inside == trusted(program(home, browser)) == [certificate(address)]

@@ -154,7 +154,7 @@ jobs:
       - name: Shared Thread and outage scans run concurrently
         env:
           BASE: ${{ inputs.base }}
-          RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml .semgrep-incidents/test-server-close-leaves-request-threads.yml .semgrep-incidents/package-copy-takes-the-python-cache.yml .semgrep-incidents/module-constant-assigned-twice.yml .semgrep-incidents/terminal-size-stub-refuses-fallback.yml
+          RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml .semgrep-incidents/test-server-close-leaves-request-threads.yml .semgrep-incidents/package-copy-takes-the-python-cache.yml .semgrep-incidents/module-constant-assigned-twice.yml .semgrep-incidents/terminal-size-stub-refuses-fallback.yml .semgrep-incidents/supervision-clock-replaced-process-wide.yml
         run: exec bash .github/scripts/semgrep-guarded.sh parallel
 
       - name: Retain every shared Thread patch identity

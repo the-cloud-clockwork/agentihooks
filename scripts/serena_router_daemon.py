@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from scripts import local_secret, mcp_daemon, owned_launches, tool_deps
+from scripts import dependency_environment, local_secret, mcp_daemon, owned_launches, tool_deps
 
 UNIT_NAME = "agentihooks-serena-router.service"
 HOST = "127.0.0.1"
@@ -64,7 +64,7 @@ def render_unit(python: str) -> str:
         "__PORT__": str(port()),
         "__SERENA__": shutil.which("serena") or "serena",
         "__CONTEXT_ARGS__": " ".join(_context_args()),
-        "__PATH__": os.environ.get("PATH", ""),
+        "__PATH__": dependency_environment.service_path(python).replace("%", "%%"),
     }
     text = TEMPLATE.read_text()
     for placeholder, value in replacements.items():

@@ -14,6 +14,7 @@ from scripts.hive import machine, registry
 from scripts.inbox.cli import SWARM
 from scripts.scheduler import pane_probe
 from scripts.scheduler.pane_watch import Watch
+from scripts.swarm.health.pane_watch import KEY, UNNAMED, fresh
 from scripts.swarm_v2.herdr import publications
 
 TIMEOUT = 8
@@ -252,14 +253,20 @@ def once(environ: dict[str, str]) -> int:
     backend = Hosts(environ)
     watch = Watch(root(environ), backend)
     watch.run_pass()
-    store = publications.connect(environ)
-    payload = json.dumps(
-        {
-            "at": time.time(),
-            "findings": [finding.as_dict() | {"measure": finding.measure} for finding in watch.findings()],
-        }
-    )
-    store.redis.set("swarm:pane-watch", payload, ex=86400)
+    at = time.time()
+    own = {
+        "at": at,
+        "findings": [finding.as_dict() | {"measure": finding.measure} for finding in watch.findings()],
+    }
+
+    def keep(pipe: Any) -> None:
+        """Every machine writes this one key, the only one a hive member's login may, so the others' parts stay."""
+        machines = fresh(pipe.get(KEY), at)
+        machines.pop(UNNAMED, None)
+        pipe.multi()
+        pipe.set(KEY, json.dumps({"machines": {**machines, registry.member_name(): own}}), ex=86400)
+
+    publications.connect(environ).redis.transaction(keep, KEY)
     return 0
 
 

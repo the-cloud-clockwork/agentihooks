@@ -1,0 +1,3 @@
+from scripts.feature_checks import pane_watch_machines_stand_together
+
+check = pane_watch_machines_stand_together.holds

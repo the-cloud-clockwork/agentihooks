@@ -1,0 +1,32 @@
+rules:
+  - id: supervision-clock-replaced-process-wide
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A test replaces a function of the time module through the worker supervisor, so every thread of the test worker
+      reads that clock. Another thread uses up its few values and the test fails without a fault, as the drain test
+      did on 31 December. Play the clock in the module alone: own_clock.play(monkeypatch, runtime, monotonic=...).
+    paths:
+      include:
+        - /tests/
+        - supervision-clock-replaced-process-wide.py
+    pattern-either:
+      - pattern: $PATCH.setattr(scripts.swarm_v2.supervision_runtime.time, ...)
+      - pattern: $PATCH.setattr(scripts.swarm_v2.supervision_runtime.trees.time, ...)
+      - pattern: $PATCH.setattr(scripts.swarm_v2.supervision_processes.time, ...)
+      - pattern: setattr(scripts.swarm_v2.supervision_runtime.time, ...)
+      - pattern: setattr(scripts.swarm_v2.supervision_runtime.trees.time, ...)
+      - pattern: setattr(scripts.swarm_v2.supervision_processes.time, ...)
+      - pattern: unittest.mock.patch.object(scripts.swarm_v2.supervision_runtime.time, ...)
+      - pattern: unittest.mock.patch.object(scripts.swarm_v2.supervision_runtime.trees.time, ...)
+      - pattern: unittest.mock.patch.object(scripts.swarm_v2.supervision_processes.time, ...)
+      - pattern: scripts.swarm_v2.supervision_runtime.time.$NAME = $VALUE
+      - pattern: scripts.swarm_v2.supervision_runtime.trees.time.$NAME = $VALUE
+      - pattern: scripts.swarm_v2.supervision_processes.time.$NAME = $VALUE
+      - patterns:
+          - pattern-either:
+              - pattern: $PATCH.setattr("$TARGET", ...)
+              - pattern: unittest.mock.patch("$TARGET", ...)
+          - metavariable-regex:
+              metavariable: $TARGET
+              regex: ^scripts\.swarm_v2\.(supervision_runtime(\.trees)?|supervision_processes)\.time\.\w+$

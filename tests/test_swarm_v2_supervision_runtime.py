@@ -17,6 +17,7 @@ from scripts.swarm_v2 import supervision_agent as agent
 from scripts.swarm_v2 import supervision_protocol as protocol
 from scripts.swarm_v2 import supervision_runtime as runtime
 from scripts.swarm_v2.supervision import Budgets, Launch, LaunchRefused
+from tests import own_clock
 
 
 @pytest.fixture
@@ -105,10 +106,10 @@ def test_observe_ignores_an_unbound_or_nonnumeric_agent_receipt(supervisor, monk
     probe.assert_not_called()
 
 
-def test_wait_observes_after_bounded_sleep(supervisor, monkeypatch):
+def test_wait_observes_after_bounded_sleep(supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch) -> None:
     sleep = Mock()
     observe = Mock()
-    monkeypatch.setattr(runtime.time, "sleep", sleep)
+    own_clock.play(monkeypatch, runtime, sleep=sleep)
     monkeypatch.setattr(supervisor, "observe", observe)
     supervisor.wait()
     sleep.assert_called_once_with(0.05)
@@ -164,9 +165,11 @@ def test_the_mounted_account_token_reaches_the_agent_as_the_claude_oauth_token(t
 
 
 @pytest.mark.parametrize("role", ["agent", "exporter"])
-def test_ready_requires_bound_receipt(supervisor, monkeypatch, role):
+def test_ready_requires_bound_receipt(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch, role: str
+) -> None:
     monkeypatch.setattr(supervisor, "observe", lambda: None)
-    monkeypatch.setattr(runtime.time, "monotonic", Mock(side_effect=[0, 0, 2]))
+    own_clock.play(monkeypatch, runtime, monotonic=Mock(side_effect=[0, 0, 2]))
     protocol.write(supervisor.root / f"{role}.json", {**supervisor.scope, "status": "ready"})
     assert supervisor.ready(role, 1)
     protocol.write(supervisor.root / f"{role}.json", {**supervisor.scope, "incarnation": "old", "status": "ready"})
@@ -174,8 +177,10 @@ def test_ready_requires_bound_receipt(supervisor, monkeypatch, role):
     assert not supervisor.ready(role, 1)
 
 
-def test_ready_retries_transport_failure_until_stopped(supervisor, monkeypatch):
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: 0)
+def test_ready_retries_transport_failure_until_stopped(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    own_clock.play(monkeypatch, runtime, monotonic=lambda: 0)
     monkeypatch.setattr(supervisor, "observe", lambda: None)
     herdr = Mock(side_effect=subprocess.TimeoutExpired("herdr", 0.5))
     monkeypatch.setattr(supervisor, "herdr", herdr)
@@ -184,8 +189,8 @@ def test_ready_retries_transport_failure_until_stopped(supervisor, monkeypatch):
     herdr.assert_called_once_with(["workspace", "list"], 0.5)
 
 
-def test_ready_fails_on_service_exit(supervisor, monkeypatch):
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: 0)
+def test_ready_fails_on_service_exit(supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch) -> None:
+    own_clock.play(monkeypatch, runtime, monotonic=lambda: 0)
     monkeypatch.setattr(supervisor, "observe", lambda: supervisor.exits.update(exporter=9))
     assert not supervisor.ready("exporter", 1)
 
@@ -199,9 +204,11 @@ def test_ready_fails_on_service_exit(supervisor, monkeypatch):
         (None, None),
     ],
 )
-def test_start_handshakes_before_launching_agent(supervisor, monkeypatch, failed, reason):
+def test_start_handshakes_before_launching_agent(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch, failed: str | None, reason: str | None
+) -> None:
     calls = []
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: 0)
+    own_clock.play(monkeypatch, runtime, monotonic=lambda: 0)
     monkeypatch.setattr(supervisor, "spawn", lambda role, command: calls.append(("spawn", role, command)))
     monkeypatch.setattr(
         supervisor, "ready", lambda role, deadline: calls.append(("ready", role, deadline)) or role != failed
@@ -252,10 +259,12 @@ def test_start_reports_termination_during_handshake(supervisor, monkeypatch):
     assert supervisor.start() == "termination"
 
 
-def test_start_without_an_exporter_launches_the_agent_after_herdr_alone(supervisor, monkeypatch):
+def test_start_without_an_exporter_launches_the_agent_after_herdr_alone(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
     supervisor.launch = replace(supervisor.launch, exporter=None)
     calls = []
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: 0)
+    own_clock.play(monkeypatch, runtime, monotonic=lambda: 0)
     monkeypatch.setattr(supervisor, "spawn", lambda role, command: calls.append(("spawn", role, command)))
     monkeypatch.setattr(supervisor, "ready", lambda role, deadline: calls.append(("ready", role, deadline)) or True)
     monkeypatch.setattr(runtime, "native_command", Mock(return_value=supervisor.launch.agent))
@@ -281,7 +290,7 @@ def test_an_mcp_server_that_uses_its_whole_window_leaves_the_agent_its_startup_t
         clock[0] += timeout
         raise subprocess.TimeoutExpired(command, timeout)
 
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: clock[0])
+    own_clock.play(monkeypatch, runtime, monotonic=lambda: clock[0])
     monkeypatch.setattr(runtime.mcp_daemon, "resolve_backend", lambda: "pidfile")
     monkeypatch.setattr(runtime.subprocess, "run", hang)
     monkeypatch.setattr(supervisor, "spawn", lambda role, command: None)
@@ -319,8 +328,10 @@ def test_a_stop_during_the_mcp_server_start_launches_no_agent(
     herdr.assert_not_called()
 
 
-def started(supervisor, monkeypatch, ready=True):
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: 0)
+def started(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch, ready: bool = True
+) -> tuple[str | None, Mock, Mock]:
+    own_clock.play(monkeypatch, runtime, monotonic=lambda: 0)
     monkeypatch.setattr(supervisor, "spawn", lambda role, command: None)
     monkeypatch.setattr(supervisor, "ready", lambda role, deadline: role != "agent" or ready)
     native = Mock(return_value=supervisor.launch.agent)
@@ -461,7 +472,9 @@ def test_running_prioritizes_requested_termination(supervisor, monkeypatch):
 
 
 @pytest.mark.parametrize("forced", [False, True])
-def test_quiesce_excludes_exporter_and_bounds_descendants(supervisor, monkeypatch, forced):
+def test_quiesce_excludes_exporter_and_bounds_descendants(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch, forced: bool
+) -> None:
     supervisor.children["exporter"] = SimpleNamespace(pid=321)
     remaining = [SimpleNamespace(pid=123)]
     living = Mock(side_effect=[remaining, remaining, remaining, []] if forced else [remaining, [], []])
@@ -470,7 +483,7 @@ def test_quiesce_excludes_exporter_and_bounds_descendants(supervisor, monkeypatc
     monkeypatch.setattr(runtime.trees, "send", send)
     monkeypatch.setattr(supervisor, "wait", lambda: None)
     clock = iter([0, 0, 2, 2]) if forced else iter([0, 0])
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: next(clock))
+    own_clock.play(monkeypatch, runtime, monotonic=lambda: next(clock))
     assert supervisor.quiesce() is (not forced)
     assert all(call.args == (os.getpid(), 321) for call in living.call_args_list)
     assert send.call_args_list[0].args == (remaining, signal.SIGTERM)
@@ -757,7 +770,9 @@ def test_scope_and_runtime_environment_are_attempt_local(supervisor):
     assert supervisor.failure_class is None
 
 
-def test_herdr_command_preserves_prefix_environment_and_call_budget(supervisor, monkeypatch):
+def test_herdr_command_preserves_prefix_environment_and_call_budget(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
     launch = supervisor.launch
     supervisor.launch = Launch(
         launch.execution,
@@ -770,7 +785,7 @@ def test_herdr_command_preserves_prefix_environment_and_call_budget(supervisor, 
     )
     run = Mock(return_value=SimpleNamespace(stdout=b'{"result": {"ready": true}}'))
     monkeypatch.setattr(runtime.subprocess, "run", run)
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: 3)
+    own_clock.play(monkeypatch, runtime, monotonic=lambda: 3)
     assert supervisor.herdr(["workspace", "list"], 10) == {"result": {"ready": True}}
     run.assert_called_once_with(
         ["python", "fixture", "herdr", "workspace", "list"],
@@ -790,10 +805,12 @@ def test_a_delayed_workspace_command_succeeds_within_the_remaining_startup_budge
 
 
 @pytest.mark.parametrize("now", [10, 11])
-def test_a_spent_startup_budget_refuses_the_workspace_command_without_running_it(supervisor, monkeypatch, now):
+def test_a_spent_startup_budget_refuses_the_workspace_command_without_running_it(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch, now: float
+) -> None:
     run = Mock()
     monkeypatch.setattr(runtime.subprocess, "run", run)
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: now)
+    own_clock.play(monkeypatch, runtime, monotonic=lambda: now)
     with pytest.raises(subprocess.TimeoutExpired) as refused:
         supervisor.herdr(["workspace", "create"], 10)
     run.assert_not_called()
@@ -801,10 +818,12 @@ def test_a_spent_startup_budget_refuses_the_workspace_command_without_running_it
     assert refused.value.timeout == 0
 
 
-def test_a_sliver_of_startup_budget_still_runs_the_workspace_command(supervisor, monkeypatch):
+def test_a_sliver_of_startup_budget_still_runs_the_workspace_command(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run = Mock(return_value=SimpleNamespace(stdout=b""))
     monkeypatch.setattr(runtime.subprocess, "run", run)
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: 9.75)
+    own_clock.play(monkeypatch, runtime, monotonic=lambda: 9.75)
     assert supervisor.herdr(["workspace", "create"], 10) == {}
     assert run.call_args.kwargs["timeout"] == 0.25
 
@@ -820,33 +839,39 @@ def test_a_hanging_workspace_command_still_fails_at_the_startup_deadline(supervi
     assert runtime.time.monotonic() - started < 10
 
 
-def test_ready_accepts_agent_handshake_even_after_agent_exit(supervisor, monkeypatch):
+def test_ready_accepts_agent_handshake_even_after_agent_exit(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
     supervisor.exits["agent"] = 0
     protocol.write(supervisor.root / "agent.json", {**supervisor.scope, "status": "ready"})
     monkeypatch.setattr(supervisor, "observe", lambda: None)
-    monkeypatch.setattr(runtime.time, "monotonic", Mock(side_effect=[0]))
+    own_clock.play(monkeypatch, runtime, monotonic=Mock(side_effect=[0]))
     assert supervisor.ready("agent", 1)
 
 
-def test_exporter_readiness_cannot_mask_service_failure(supervisor, monkeypatch):
+def test_exporter_readiness_cannot_mask_service_failure(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
     supervisor.exits["herdr"] = 9
     protocol.write(supervisor.root / "exporter.json", {**supervisor.scope, "status": "ready"})
     monkeypatch.setattr(supervisor, "observe", lambda: None)
-    monkeypatch.setattr(runtime.time, "monotonic", Mock(side_effect=[0]))
+    own_clock.play(monkeypatch, runtime, monotonic=Mock(side_effect=[0]))
     assert not supervisor.ready("exporter", 1)
 
 
-def test_ready_accepts_successful_herdr_transport(supervisor, monkeypatch):
+def test_ready_accepts_successful_herdr_transport(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(supervisor, "observe", lambda: None)
-    monkeypatch.setattr(runtime.time, "monotonic", Mock(side_effect=[0, 0.75]))
+    own_clock.play(monkeypatch, runtime, monotonic=Mock(side_effect=[0, 0.75]))
     transport = Mock(return_value={})
     monkeypatch.setattr(supervisor, "herdr", transport)
     assert supervisor.ready("herdr", 1)
     transport.assert_called_once_with(["workspace", "list"], 1)
 
 
-def test_readiness_closes_at_deadline(supervisor, monkeypatch):
-    monkeypatch.setattr(runtime.time, "monotonic", Mock(side_effect=[1]))
+def test_readiness_closes_at_deadline(supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch) -> None:
+    own_clock.play(monkeypatch, runtime, monotonic=Mock(side_effect=[1]))
     observe = Mock()
     monkeypatch.setattr(supervisor, "observe", observe)
     assert not supervisor.ready("exporter", 1)
@@ -886,23 +911,25 @@ def test_observe_rejects_agent_from_stale_incarnation(supervisor, monkeypatch):
     assert supervisor.exits == {}
 
 
-def test_quiescence_closes_both_windows_at_the_deadline(supervisor, monkeypatch):
+def test_quiescence_closes_both_windows_at_the_deadline(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
     remaining = {123: SimpleNamespace(pid=123)}
     monkeypatch.setattr(runtime.trees, "living", lambda *_: remaining)
     send = Mock()
     monkeypatch.setattr(runtime.trees, "send", send)
     wait = Mock(side_effect=AssertionError("wait after deadline"))
     monkeypatch.setattr(supervisor, "wait", wait)
-    monkeypatch.setattr(runtime.time, "monotonic", Mock(side_effect=[0, 1, 1, 2]))
+    own_clock.play(monkeypatch, runtime, monotonic=Mock(side_effect=[0, 1, 1, 2]))
     assert not supervisor.quiesce()
     wait.assert_not_called()
     assert [call.args for call in send.call_args_list] == [(remaining, signal.SIGTERM), (remaining, signal.SIGKILL)]
 
 
-def test_checkpoint_window_closes_at_deadline(supervisor, monkeypatch):
+def test_checkpoint_window_closes_at_deadline(supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(supervisor, "quiesce", lambda: True)
     monkeypatch.setattr(runtime.trees, "cleanup", lambda *_: None)
-    monkeypatch.setattr(runtime.time, "monotonic", Mock(side_effect=[0, 1]))
+    own_clock.play(monkeypatch, runtime, monotonic=Mock(side_effect=[0, 1]))
     checkpoint = Mock()
     monkeypatch.setattr(runtime, "checkpoint", checkpoint)
     assert supervisor.drain("termination")["checkpoint_status"] == "incomplete"
@@ -948,22 +975,26 @@ def test_remote_validation_cannot_extend_the_checkpoint_deadline(supervisor, mon
         release.set()
 
 
-def test_remote_validation_finishing_at_the_checkpoint_deadline_is_incomplete(supervisor, monkeypatch):
+def test_remote_validation_finishing_at_the_checkpoint_deadline_is_incomplete(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
     supervisor.environment[runtime.checkpoint_runtime.REMOTE] = "true"
     monkeypatch.setattr(supervisor, "quiesce", lambda: True)
     monkeypatch.setattr(runtime, "checkpoint", lambda *_: "checkpoint")
     monkeypatch.setattr(runtime.checkpoint_runtime, "validate_export", lambda *_: True)
     monkeypatch.setattr(runtime.trees, "cleanup", lambda *_: None)
-    monkeypatch.setattr(runtime.time, "monotonic", Mock(side_effect=[0, 0, 0, 1]))
+    own_clock.play(monkeypatch, runtime, monotonic=Mock(side_effect=[0, 0, 0, 1]))
     result = supervisor.drain("termination")
     assert result["checkpoint_status"] == "incomplete"
     assert result["checkpoint_id"] is None
 
 
-def test_exporter_exit_ends_checkpoint_wait_and_stale_agent_is_not_counted(supervisor, monkeypatch):
+def test_exporter_exit_ends_checkpoint_wait_and_stale_agent_is_not_counted(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(supervisor, "quiesce", lambda: True)
     monkeypatch.setattr(runtime.trees, "cleanup", lambda *_: None)
-    monkeypatch.setattr(runtime.time, "monotonic", Mock(side_effect=[0, 0]))
+    own_clock.play(monkeypatch, runtime, monotonic=Mock(side_effect=[0, 0]))
     monkeypatch.setattr(runtime, "checkpoint", lambda *_: None)
     supervisor.exits.update(exporter=9, agent=0)
     protocol.write(supervisor.root / "agent.json", {**supervisor.scope, "incarnation": "old", "pid": 123})
@@ -1001,11 +1032,13 @@ def test_main_routes_the_admitted_paths(monkeypatch, tmp_path, implicit):
     run.assert_called_once_with()
 
 
-def test_forced_quiescence_waits_for_the_kill_window(supervisor, monkeypatch):
+def test_forced_quiescence_waits_for_the_kill_window(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
     remaining = {123: SimpleNamespace(pid=123)}
     monkeypatch.setattr(runtime.trees, "living", Mock(side_effect=[remaining, remaining, remaining, []]))
     monkeypatch.setattr(runtime.trees, "send", lambda *_: None)
-    monkeypatch.setattr(runtime.time, "monotonic", Mock(side_effect=[0, 1, 1, 1]))
+    own_clock.play(monkeypatch, runtime, monotonic=Mock(side_effect=[0, 1, 1, 1]))
     wait = Mock()
     monkeypatch.setattr(supervisor, "wait", wait)
     assert not supervisor.quiesce()
