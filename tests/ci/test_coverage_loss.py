@@ -323,3 +323,57 @@ def test_a_leg_judges_the_restored_list_and_invents_no_duration(tmp_path: Path, 
     assert result.returncode == 0, result.stdout + result.stderr
     expected = {**merged, "tests/test_new.py::test_c": 3.0} if restored else committed
     assert json.loads((tmp_path / ".test_durations").read_text()) == expected
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_measured_legs_keep_every_file_and_route_docker(tmp_path: Path) -> None:
+    suite = tmp_path / "tests"
+    suite.mkdir()
+    durations = {}
+    for n in range(12):
+        path = suite / f"test_{n}.py"
+        path.write_text("def test_one(): pass\n")
+        durations[f"tests/test_{n}.py::test_one"] = 200.0
+    (suite / "test_docker.py").write_text("import pytest\npytestmark = pytest.mark.docker\ndef test_image(): pass\n")
+    (suite / "test_new.py").write_text("def test_new(): pass\n")
+    durations["tests/test_docker.py::test_image"] = 900.0
+    legs = module().head_legs(tmp_path, durations)
+    selections = [path for leg in legs for path in leg["paths"]]
+    assert len(selections) == len(set(selections)) == 14
+    assert set(selections) == {path.relative_to(tmp_path).as_posix() for path in suite.glob("test_*.py")}
+    assert len(legs) > len(module().head_legs(tmp_path, {node: 1.0 for node in durations}))
+    for leg in legs:
+        assert leg["pool"] == ("standard" if "tests/test_docker.py" in leg["paths"] else "batch")
+        assert leg["minutes"] * 60 >= 2 * leg["seconds"] + 300
+    assert [leg["leg"] for leg in legs] == list(range(1, len(legs) + 1))
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_coverage_matrix_runs_the_persisted_selection_and_budget() -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]
+    job = jobs["coverage-loss-head"]["with"]
+    assert job["pool"] == "${{ matrix.pool }}"
+    assert '"minutes": ${{ matrix.minutes }}' in job["command"]
+    steps = proof_steps("focused-tests")
+    choose = next(step for step in steps if "tests.coverage_loss select" in step.get("run", ""))
+    validate = next(step for step in steps if step.get("name") == "Require explicit test paths")
+    assert steps.index(choose) < steps.index(validate)
+    measure = next(step for step in steps if step.get("name", "").startswith("Measure every test"))
+    assert "--shard " not in measure["run"]
+    stamp = next(step for step in steps if "tests.coverage_loss stamp" in step.get("run", ""))
+    assert "--plan " in stamp["run"]
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_stamp_keeps_the_dynamic_expected_count(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    proof = module()
+    monkeypatch.setattr(proof, "git", lambda *args, **kwargs: "measured-head")
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"head": "measured-head", "shards": 2, "legs": [{"leg": 1}, {"leg": 2}]}))
+    out = tmp_path / "coverage-loss-head-2"
+    assert proof.main(["stamp", "--shard", "2", "--plan", str(plan), "--out", str(out)]) == 0
+    receipt = json.loads((out / "measurement.json").read_text())
+    assert receipt == {"head": "measured-head", "shard": 2, "shards": 2, "complete": True}
+    (out / "executed-lines.json").write_text("{}")
+    with pytest.raises(Unmeasured, match="shard 1"):
+        proof.measurements(tmp_path, "measured-head", 2)
