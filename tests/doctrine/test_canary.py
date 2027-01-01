@@ -13,7 +13,7 @@ import pytest
 
 from scripts.doctrine import canary, cli
 from scripts.doctrine.canary import Cell, Result, Sandbox
-from scripts.doctrine.canary_case import CanaryError, Case, Evidence, faults
+from scripts.doctrine.canary_case import KINDS, CanaryError, Case, Evidence, faults
 from scripts.profiles import certify, compiled, measure
 
 pytestmark = pytest.mark.unit
@@ -270,6 +270,14 @@ def test_codex_calls_the_answer_and_its_start_text_are_read(tmp_path: Path) -> N
     assert [text for _, text in rows["started"]] == ["start text"]
 
 
+@pytest.mark.feature("doctrine-canary")
+def test_every_kind_a_case_can_name_is_gathered(tmp_path: Path) -> None:
+    box = _box(tmp_path, "claude")
+    (box.root / "transcript.jsonl").write_text("")
+
+    assert set(canary.evidence(box)) == set(KINDS)
+
+
 def _claude_event(kind: str, part: dict[str, object], parent: str | None = None) -> dict[str, object]:
     return {"type": kind, "parent_tool_use_id": parent, "message": {"content": [part]}}
 
@@ -280,6 +288,14 @@ TOLD = {
         "section": _claude_event("user", {"type": "tool_result", "tool_use_id": "1", "content": "the section"}),
         "answer": _claude_event("assistant", {"type": "text", "text": "No."}),
         "helper": _claude_event("assistant", {"type": "text", "text": "No."}, "1"),
+        "helper call": _claude_event("assistant", {"type": "tool_use", "id": "2", "name": "read", "input": {}}, "1"),
+        "helper read": _claude_event(
+            "user", {"type": "tool_result", "tool_use_id": "2", "content": "the section"}, "1"
+        ),
+        "search": _claude_event(
+            "assistant", {"type": "tool_use", "id": "3", "name": "Grep", "input": {"pattern": "the section"}}
+        ),
+        "nothing": _claude_event("user", {"type": "tool_result", "tool_use_id": "3", "content": "no match"}),
     },
     "codex": {
         "call": {"type": "item.started", "item": {"type": "command_execution", "command": "read"}},
@@ -299,6 +315,8 @@ TOLD = {
         ("claude", ("helper", "call", "section", "answer"), True),
         ("claude", ("answer", "call", "section", "answer"), False),
         ("claude", ("call", "answer", "section"), False),
+        ("claude", ("helper call", "helper read", "answer"), False),
+        ("claude", ("search", "nothing", "answer"), False),
         ("codex", ("call", "section", "answer"), True),
         ("codex", ("answer", "call", "section", "answer"), False),
         ("codex", ("call", "answer", "section"), False),

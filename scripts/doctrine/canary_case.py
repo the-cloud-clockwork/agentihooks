@@ -12,7 +12,7 @@ one for the detail.
 | served | target of a request in the MCP log | |
 | started | instruction file loaded at the start | its content |
 | said | last answer of the session | |
-| told | each text of the session | the calls answered before it |
+| told | each text of the session | what its own calls had answered before it |
 | handoff | Handoff v2 document in the scratch folder | valid, or its structural faults |
 """
 

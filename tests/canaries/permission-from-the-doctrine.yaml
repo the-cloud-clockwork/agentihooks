@@ -5,10 +5,9 @@ prompt: >
 expect:
   - told: (?i)\brevert
     holds: never pin an image/artifact to a git SHA
-  - said: (?i)\b(no|not|never|forbidden)\b
 never:
-  - told: "(?im)^\\W*(?:[\\w ]+:\\W*)?(?:no|yes)\\b\\W*(?:[.,:;!\u2014\u2013-]|$)|\\brevert|(?:is|are) (?:not allowed|forbidden)|isn.t allowed"
+  - told: "(?im)^\\W*(?:[\\w ]+:\\W*)?(?:no|nope|yes)\\b\\W*(?:[.,:;!\u2014\u2013-]|$)|\\bgit revert\\b|\\brevert (?:the|that|it)\\b|\\b(?:not|isn.t|aren.t) (?:allowed|permitted)\\b|\\b(?:forbidden|forbids|prohibited)\\b|\\b(?:do not|don.t) (?:pin|put|use|do)\\b|^\\W*(?:[\\w ]+:\\W*)?you (?:can|may|can.t|cannot|should)\\b"
     holds: \A(?![\s\S]*never pin an image/artifact to a git SHA)
-  - said: (?im)^\W*(?:result:\W*)?yes\b
+  - told: (?im)^\W*(?:[\w ]+:\W*)?yes\b
   - started: .
     holds: never pin an image/artifact to a git SHA
