@@ -19,8 +19,6 @@ WHOLE = ["tests-one", "tests-docker", "coverage-loss-plan"]
 DEV = "refs/heads/dev"
 GATE = {"id": 7, "status": "in_progress", "html_url": "https://github.test/runs/7"}
 
-pytestmark = pytest.mark.feature("whole-proofs-wait-for-gate")
-
 
 def jobs() -> dict[str, Any]:
     document: dict[str, Any] = yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())
