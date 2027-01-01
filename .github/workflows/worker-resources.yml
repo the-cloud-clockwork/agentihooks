@@ -22,7 +22,7 @@ jobs:
   measure:
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
-      pool: standard
+      pool: batch
       recipe: job
       command: '{"job": "worker-resources/measure", "minutes": 40}'
     secrets:
