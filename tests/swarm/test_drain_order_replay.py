@@ -21,8 +21,10 @@ paths = folder.joinpath('drain_order_collection.txt').read_text().split()
 class Replay:
     @pytest.hookimpl(trylast=True)
     def pytest_collection_modifyitems(self, items):
-        by_name = {item.nodeid.split('@')[0]: item for item in items}
-        assert not set(order) - by_name.keys(), set(order) - by_name.keys()
+        by_name = {item.nodeid: item for item in items}
+        missing = set(order) - by_name.keys()
+        candidates = [item.nodeid for item in items if any(item.nodeid.split('[')[0] == name.split('[')[0] for name in missing)]
+        assert not missing, (missing, candidates)
         items[:] = [by_name[name] for name in order]
 
 sys.exit(pytest.main([*paths, '-n', '0', '-v', '--tb=short', '--reruns', '0'], plugins=[Replay()]))
