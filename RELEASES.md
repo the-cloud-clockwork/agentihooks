@@ -2,6 +2,74 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1600 · 2027-01-01
+
+### 2027-01-01 · 9c8636301f5a · direct commit · @agentihooks hive
+
+**fix: a refused login by name is tried again after five minutes, and a host name with a capital letter is not used (t-pane-watch-automation-login, Refs #17986)**
+
+This update fixes automated login handling so that a login attempt refused under a given name will now be retried after five minutes instead of being permanently blocked, and ensures hostnames containing capital letters are properly normalized so they aren't silently ignored during authentication. Without this fix, operators could find legitimate hosts failing to log in indefinitely due to case-sensitive name mismatches or an overly strict retry cooldown, causing unnecessary manual intervention and service interruptions.
+
+### 2027-01-01 · 2d67dc99c8d4 · direct commit · @agentihooks hive
+
+**test: the ssh settings of the named login tests stand in the home folder of the test run (t-pane-watch-automation-login, Refs #17986)**
+
+This change adjusts the named login test (t-pane-watch-automation-login) so its SSH settings are written to the home folder belonging to the current test run rather than a shared or incorrect location. It matters because it prevents test runs from interfering with each other or leaving stale SSH configuration behind, making the automation login test more isolated, reliable, and repeatable when run alongside other tests.
+
+### 2027-01-01 · d702f032694c · direct commit · @agentihooks hive
+
+**docs: the module groups page lists the ssh names reader (t-pane-watch-automation-login, Refs #17986)**
+
+This change adds a listing for the SSH names reader module, t-pane-watch-automation-login, to the module groups documentation page, referenced under ticket #17986. It's a small one-line documentation fix ensuring the module groups page accurately reflects all available modules, which helps keep the docs in sync with the codebase and avoids confusion for anyone browsing module groups to find this component.
+
+### 2027-01-01 · 127f735349b2 · direct commit · @agentihooks hive
+
+**fix: the saved herdr machine of a hive carries the host name of the ssh settings, and an entry with the address is renewed (t-pane-watch-automation-login, Closes #17986)**
+
+This update fixes an issue where a hive's saved herder machine entry incorrectly stored the hostname from SSH settings instead of its actual address, causing stale or mismatched entries during automated login checks. Now, when the watch-automation-login pane runs, it properly renews the machine record using the correct address, ensuring the saved configuration accurately reflects the real connection details. This matters because incorrect host references could lead to failed or inconsistent automated logins across hives, undermining reliability of the automation workflow and making it harder to trust saved machine data during routine checks.
+
+### 2027-01-01 · 9cc4ba350233 · direct commit · @agentihooks hive
+
+**test: a hive machine with a named host in the ssh settings is saved under the name, red (t-pane-watch-automation-login, Refs #17986)**
+
+This change adds a test confirming that when a hive machine's SSH settings include a named host, the machine is saved and identified by that name rather than a default or generic identifier. It's a currently failing (red) test written as part of the t-pane-watch-automation-login work tracked in issue #17986, establishing the expected behavior before the underlying fix is implemented, which helps guide development and prevents regressions once the feature is corrected.
+
+### 2027-01-01 · 8fe8c7d1ce90 · direct commit · @agentihooks hive
+
+**test: a hive machine with a named host in the ssh settings is saved under the name, red (t-pane-watch-automation-login, Refs #17986)**
+
+This change adds tests verifying that a hive machine configured with a named host in its SSH settings gets saved and identified by that name rather than by IP or another default identifier. It matters because correctly naming machines ensures automation logins and monitoring tools consistently reference the right target, preventing confusion or misrouted actions when multiple machines are managed together. These tests also serve as a safeguard against future regressions in how host naming is handled during machine setup.
+
+### 2027-01-01 · 0a5380b9b7ae · direct commit · @agentihooks hive
+
+**fix: use the fresh check export and public refusal seam (t-removal-sees-records-backup, Refs #17984)**
+
+This change updates the removal-sees-records-backup test to call the freshly exported check function and route through the public refusal seam instead of a stale or internal reference. In practice this means the test now exercises the same code path real callers use, so if the refusal logic regresses, this test will actually catch it. It's a small fix but it closes a gap where the test could pass while the real behavior was silently broken.
+
+### 2027-01-01 · 0edd2e6103fa · direct commit · @agentihooks hive
+
+**fix: use the fresh check export and public refusal seam (t-removal-sees-records-backup, Refs #17984)**
+
+This change updates the removal flow so it now calls the current check export function along with the public refusal seam, rather than relying on stale or internal references. Previously the logic risked pulling outdated check data or bypassing the proper refusal path, which could cause inconsistent behavior when records were flagged for removal. By wiring in the fresh export and the correct public entry point, the check and refusal behavior stays accurate and consistent with how the rest of the system expects it to work, closing out issue #17984.
+
+### 2027-01-01 · e6f3d50d790a · direct commit · @agentihooks hive
+
+**fix: see running records backup pods before server removal (t-removal-sees-records-backup, Closes #17984)**
+
+This change makes the server removal process check for running records-backup pods before allowing a server to be taken out, preventing a situation where a backup job gets silently interrupted or lost mid-run. Previously removal could proceed without this visibility, risking data loss or incomplete backups if timing overlapped. Now removal logic properly detects and accounts for active backup pods, closing issue #17984 and making removals safer when backups are in progress.
+
+### 2027-01-01 · 1e9e03690853 · direct commit · @agentihooks hive
+
+**test: expose missing records backup pod refusal (t-removal-sees-records-backup, Refs #17984)**
+
+This change adds a test case that confirms the system correctly refuses to remove a backup pod when it still holds records that haven't been accounted for elsewhere, guarding against accidental data loss during pod cleanup. It strengthens our test coverage around the removal safety checks referenced in issue #17984, ensuring that future code changes can't silently break this protection without the test suite catching it.
+
+### 2027-01-01 · 075b96f7948f · direct commit · @agentihooks hive
+
+**test: expose missing records backup pod refusal (t-removal-sees-records-backup, Refs #17984)**
+
+This change adds a test that confirms the system correctly refuses to remove a pod when its records backup is missing, guarding against silent data loss during pod removal. By asserting this refusal explicitly, we catch regressions where removal logic might proceed without a valid backup in place. It's a safety-net test tied to issue #17984, ensuring future changes to the removal flow can't accidentally bypass this critical backup check.
+
 ## v2.17.1599 · 2027-01-01
 
 ### 2027-01-01 · 427511074dfa · direct commit · @agentihooks hive
