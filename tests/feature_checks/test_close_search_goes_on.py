@@ -70,6 +70,25 @@ def test_reports_listed_late_are_found_by_a_later_try() -> None:
 
 
 @pytest.mark.feature("close-search-goes-on")
+def test_slow_archives_do_not_hide_that_no_run_executed_the_changed_test() -> None:
+    search = Search(log="")
+    search.close()
+    refusal = search.close()
+    assert f"executed {TEST} before" in refusal
+    assert "run the same command again" not in refusal
+    assert not [path for path in search.asked if "/tarball/" in path]
+
+
+@pytest.mark.feature("close-search-goes-on")
+@pytest.mark.parametrize(("files", "alone"), [(8, True), (9, False)])
+def test_a_landing_of_many_test_files_reads_one_archive_instead(files: int, alone: bool) -> None:
+    search = Search(landed=(TEST, *(f"tests/test_more_{number}.py" for number in range(files - 1))))
+    search.close()
+    search.close()
+    assert any("/contents/tests/" in path for path in search.asked) is alone
+
+
+@pytest.mark.feature("close-search-goes-on")
 @pytest.mark.parametrize("cause", ["not-executed", "expired-since"])
 def test_a_kept_report_proves_no_execution(cause: str) -> None:
     search = Search(log="" if cause == "not-executed" else RAN)

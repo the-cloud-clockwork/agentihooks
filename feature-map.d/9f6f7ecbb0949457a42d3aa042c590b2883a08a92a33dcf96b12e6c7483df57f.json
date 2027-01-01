@@ -2,7 +2,7 @@
   "id": "close-search-goes-on",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-close-check-reads-changed-files-only",
-  "behaviour": "The close of a fix that changed only tests keeps the report listing of each finished proof run and what each report selected. When GitHub is slow and a try ends at its 90 seconds, the next try reads none of them again and goes on to the run that executed the changed tests. A kept answer proves no execution, and an unreadable report or an empty listing is not kept.",
+  "behaviour": "The close of a fix that changed only tests keeps the report listing of each finished proof run and what each report selected. When GitHub is slow and a try ends at its 90 seconds, the next try reads none of them again and goes on to the run that executed the changed tests. A kept answer proves no execution, and an unreadable report or an empty listing is not kept. Up to eight changed test files are read one by one, and the source archive only to find the importer of a helper, for more files, for rules, or when a file did not answer.",
   "seam": "scripts.swarm.tests_only_proof.require",
   "tests": [
     "tests/feature_checks/test_close_search_goes_on.py::test_the_registered_check_passes_and_asks_neither_github_nor_the_store",
@@ -11,6 +11,9 @@
     "tests/feature_checks/test_close_search_goes_on.py::test_the_store_holds_no_archive",
     "tests/feature_checks/test_close_search_goes_on.py::test_an_unreadable_report_is_read_again",
     "tests/feature_checks/test_close_search_goes_on.py::test_reports_listed_late_are_found_by_a_later_try",
-    "tests/feature_checks/test_close_search_goes_on.py::test_a_kept_report_proves_no_execution"
+    "tests/feature_checks/test_close_search_goes_on.py::test_a_kept_report_proves_no_execution",
+    "tests/feature_checks/test_close_search_goes_on.py::test_slow_archives_do_not_hide_that_no_run_executed_the_changed_test",
+    "tests/feature_checks/test_close_search_goes_on.py::test_a_landing_of_many_test_files_reads_one_archive_instead",
+    "tests/swarm/test_imported_helper_proof.py::test_a_helper_read_by_itself_still_needs_its_importer_from_the_archive"
   ]
 }

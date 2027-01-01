@@ -2,6 +2,7 @@
 run reports it has read when GitHub is slow, asked of the installed judge with GitHub and the store answered from
 memory."""
 
+import base64
 import io
 import json
 import logging
@@ -17,8 +18,10 @@ from scripts.feature_checks.source_answer_kept import REPO, Memory
 from scripts.feature_checks.tests_only_close import LANDED, RAN, REPORT, RUN, SUMMED, TASK, TEST
 
 READ_S, ARCHIVE_S = 1.5, 25.0
+SOURCE = "def test_probe():\n    pass\n"
 FILLER = "".join(sha256(str(number).encode()).hexdigest() for number in range(200))
 NEWEST = 400
+AGAIN = "run the same command again"
 RUNS = [{**RUN, "id": number, "head_sha": f"{number:040x}"} for number in range(NEWEST, NEWEST - 20, -1)]
 
 
@@ -31,6 +34,7 @@ class Search:
     expired: bool = False
     broken: bool = False
     unlisted: bool = False
+    landed: tuple[str, ...] = (TEST,)
     clock: list[float] = field(default_factory=lambda: [0.0])
     store: Memory = field(default_factory=Memory)
     asked: list[str] = field(default_factory=list[str])
@@ -44,6 +48,10 @@ class Search:
             return {"status": "ahead"}
         if "/jobs?" in path:
             return {"jobs": [{"id": 8, "name": "tests leg 1", "conclusion": "success"}]}
+        if path.startswith(f"repos/{REPO}/commits/{LANDED}?"):
+            return {"files": [{"filename": name} for name in self.landed]}
+        if f"/contents/{TEST}?" in path:
+            return {"content": base64.b64encode(SOURCE.encode()).decode()}
         if "/artifacts?" in path and self.unlisted:
             return {"artifacts": []}
         if "/artifacts?" in path:
@@ -62,7 +70,7 @@ class Search:
         self.clock[0] += ARCHIVE_S if "/tarball/" in path else READ_S
         deadline.live()
         if "/tarball/" in path:
-            return tests_only_close.archive({TEST: "def test_probe():\n    pass\n", "data.txt": FILLER})
+            return tests_only_close.archive({TEST: SOURCE, "data.txt": FILLER})
         if self.broken:
             return b"no report"
         number, leg = divmod(int(path.split("/artifacts/")[1].split("/")[0]), 10)
@@ -91,9 +99,11 @@ class Search:
 
 
 def holds() -> bool:
-    """Whether a close whose first try ran out of time in the search closes on the second, and one whose tests the
-    newest run did not execute stays refused."""
+    """Whether a close whose first try ran out of time in the search closes on the second, and one whose tests no run
+    executed is refused on the second for that reason, without a source archive and not for want of time."""
     shown, unproven = Search(), Search(log="")
     first, second = shown.close(), shown.close()
     unproven.close()
-    return "run the same command again" in first and second == "" and TEST in unproven.close()
+    refused = unproven.close()
+    told = TEST in refused and AGAIN not in refused
+    return AGAIN in first and second == "" and told and not any("/tarball/" in path for path in unproven.asked)
