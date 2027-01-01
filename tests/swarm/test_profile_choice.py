@@ -166,7 +166,12 @@ def test_unpinned_engineering_task_asks_one_typed_choice_with_public_behaviour_a
     calls = asked("frontend", confidence=0.83)
     decision = _choose("eng", {"profile": "engineer"}, TASK, {})
     state, questions, kwargs = calls[0]
-    assert kwargs == {"purpose": "profile-pick"}
+    assert kwargs == {
+        "purpose": "profile-pick",
+        "fallbacks": (),
+        "limit_s": 2.0,
+        "rule": "eng lane default profile engineer",
+    }
     assert set(questions) == {"responsibility"}
     question = questions["responsibility"]
     assert question.type == "choice"

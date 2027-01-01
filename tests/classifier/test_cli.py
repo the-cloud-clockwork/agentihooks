@@ -117,6 +117,7 @@ def test_stats_counts_sources_fallback_rate_and_latency(monkeypatch, files, caps
         "fallback_rate": 0.25,
         "latency_ms": {"p50": 200, "p90": 4000, "p99": 4000},
         "cost": 1.5,
+        "rule_starts": {},
     }
     assert cli.classifier_main(["stats"]) == 0
     everything = json.loads(capsys.readouterr().out)
