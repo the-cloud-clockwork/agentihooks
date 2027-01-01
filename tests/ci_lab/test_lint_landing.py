@@ -476,7 +476,8 @@ def test_an_http_grade_refusal_is_not_an_unreachable_service(repository: tuple[P
         patch("scripts.ci_lab.lint_landing.promoted", return_value=base),
         patch.dict("os.environ", {"CI_LAB_URL": "http://scheduler:8800"}),
         patch(
-            "scripts.swarm.publish.urllib.request.urlopen", side_effect=HTTPError(url, status, "refused", Message(), None)
+            "scripts.swarm.publish.urllib.request.urlopen",
+            side_effect=HTTPError(url, status, "refused", Message(), None),
         ),
         pytest.raises(SwarmError, match="could not be read"),
     ):
