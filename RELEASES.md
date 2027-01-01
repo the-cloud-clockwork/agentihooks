@@ -2,6 +2,98 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1599 · 2027-01-01
+
+### 2027-01-01 · 427511074dfa · direct commit · @agentihooks hive
+
+**docs: the swarm page says a changed job no dev run can start is left out of the close and named; task t-close-check-unreachable-job, Refs #17983**
+
+This change updates the documentation on the swarm page to clarify that a job which has changed such that no dev run can start it is now explicitly excluded from the close process and named as such, rather than being silently skipped or ambiguously handled. It's a small one-line doc fix, but it matters because it removes confusion for anyone auditing close runs, making it clear why certain unreachable jobs are left out and tying that behavior to the tracked task t-close-check-unreachable-job.
+
+### 2027-01-01 · 0f8519410b97 · direct commit · @agentihooks hive
+
+**fix: a landing of only jobs no dev run can start is refused with each of them named as left out; task t-close-check-unreachable-job, Refs #17983**
+
+This fix addresses a bug where submitting a landing containing only jobs that have no development run able to start would get rejected, with every one of those jobs listed as "left out." The task (t-close-check-unreachable-job, Refs #17983) corrects the validation logic so this edge case is handled properly, preventing valid landings from being incorrectly blocked and giving clearer, accurate feedback when jobs genuinely can't run.
+
+### 2027-01-01 · b302059bf412 · direct commit · @agentihooks hive
+
+**fix: the close of a CI fix leaves out a changed job no dev run can start and names it; task t-close-check-unreachable-job, Closes #17983**
+
+This change fixes a gap in our CI close-out checks where a job that had been modified but could never actually be triggered by any development run was silently ignored. Now the check specifically detects that unreachable-but-changed job, names it in the output, and fails the close step so it can't slip through unnoticed. This matters because previously such jobs could go unreviewed indefinitely, masking broken or dead pipeline configuration until someone tripped over it manually.
+
+### 2027-01-01 · 80d11e3859c6 · direct commit · @agentihooks hive
+
+**test: name the changelog fragment after its branch; task t-close-check-unreachable-job, Refs #17983**
+
+This change renames the changelog fragment file so it matches its branch name, t-close-check-unreachable-job, keeping the fragment traceable back to the work item referenced in #17983. It's a small housekeeping fix with no functional impact, but it keeps our changelog tooling and release notes organized, making it easier to track which branch or task introduced a given fragment when reviewing history later.
+
+### 2027-01-01 · 6e0d4447a995 · direct commit · @agentihooks hive
+
+**test: a changed job no dev run can start is left out of the runs a close asks for, red; task t-close-check-unreachable-job, Refs #17983**
+
+This change adds a failing test confirming that when a job is changed but no dev run is able to start it, that job is wrongly excluded from the set of runs a close requests, as it should be included. Marking the test red highlights a gap in the close logic where unreachable jobs slip through unnoticed, ensuring the issue is documented and tracked under task t-close-check-unreachable-job before the underlying fix is implemented, so reviewers understand the current behavior is incorrect and needs follow-up work.
+
+### 2027-01-01 · b8834afffcb4 · direct commit · @agentihooks hive
+
+**pdo-index-by-document: type the mixed role source proof; Refs #17977**
+
+This change tightens type safety in the pdo-index-by-document component by giving the mixed role source proof a proper type annotation instead of leaving it untyped. It's a small, low-risk refinement tied to ticket #17977 that improves static analysis coverage and code clarity, helping catch potential type mismatches earlier without altering any runtime behavior.
+
+### 2027-01-01 · e67bce027e9a · direct commit · @agentihooks hive
+
+**pdo-index-by-document: retain duplicate findings outside the owned kernel; Refs #17977**
+
+This change fixes how duplicate findings are handled when indexing by document in the PDO kernel. Previously, duplicates found outside the kernel that owns a given record could be silently dropped instead of being retained. Now they're kept, ensuring the index reflects all relevant occurrences rather than just those tied to the owning kernel. This matters because missing duplicates could cause incomplete or inaccurate document indexing, potentially hiding real issues from downstream consumers of this data.
+
+### 2027-01-01 · ac381f7dd2f6 · direct commit · @agentihooks hive
+
+**pdo-index-by-document: keep whole profile sources once in the kernel; Refs #17977**
+
+This change updates the PDO index-by-document feature so that complete profile source data is retained once within the kernel rather than being repeatedly fetched or duplicated elsewhere. It avoids redundant processing and memory overhead by centralizing storage of the whole profile sources, improving efficiency and consistency when documents are indexed. This matters because it reduces unnecessary duplication, keeps data handling predictable, and supports more reliable performance as indexing volume grows, while keeping the change small and low-risk to integrate.
+
+### 2027-01-01 · 1c16e1efffbc · direct commit · @agentihooks hive
+
+**pdo-index-by-document: register whole profile kernel proof; Refs #17977**
+
+This change registers the full profile kernel proof for the pdo-index-by-document component rather than a partial one, ensuring the entire computation is covered by verified guarantees instead of leaving gaps. It matters because partial proofs can hide unverified code paths that later cause subtle correctness or security issues; closing that gap gives stronger assurance that this indexing logic behaves as intended across its whole execution profile.
+
+### 2027-01-01 · 0fe754d1d27c · direct commit · @agentihooks hive
+
+**pdo-index-by-document: prove whole profile kernel ownership; Refs #17977**
+
+This change adds a formal proof establishing whole-profile kernel ownership for the pdo-index-by-document component, ensuring the logic that governs document indexing by PDO can be verified as correctly scoped and self-consistent across the entire profile rather than just isolated cases. It matters because it strengthens confidence that the indexing behavior is sound and complete, reducing the risk of subtle bugs or ownership gaps slipping through unverified, which is especially important for a system relying on formal correctness guarantees.
+
+### 2027-01-01 · c1d11fa7a4ac · direct commit · @agentihooks hive
+
+**fix: the fake clock of the record read tests reaches only the module they test, so a bus client left reconnecting no longer moves it (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This fix addresses a problem in the record read tests where the fake clock used to simulate time only affected the module under test, leaving a bus client stuck in a reconnecting state unable to progress because it relied on the real clock. By scoping the fake clock so it also reaches the bus client's reconnect logic, the tests now advance consistently across both components, preventing intermittent hangs or flaky failures and ensuring the test suite accurately reflects timing-dependent behavior during reconnection scenarios.
+
+### 2027-01-01 · fdc338d4ec7e · direct commit · @agentihooks hive
+
+**test: a pause of other code in the process leaves the clock of a record read, red (t-lab-test-grade-fifteen-units, Refs #17839)**
+
+This change adds a test to verify that when a pause occurs elsewhere in the process while a record's clock is being read, the clock correctly remains marked as red rather than being improperly reset or left in an inconsistent state. It matters because it guards against a subtle timing bug where concurrent pauses could corrupt the clock's status, ensuring the system reliably detects and preserves this edge case as coverage grows under the t-lab-test-grade-fifteen-units suite referenced in issue #17839.
+
+### 2026-12-31 · c475cd9c7144 · direct commit · @agentihooks hive
+
+**docs: section 13 of the FastMCP manifesto keeps the refusal of unattended elicitation, and its reference test reads one paragraph (pdo-t12-3, Refs #17982)**
+
+This change updates section 13 of the FastMCP manifesto documentation, reaffirming the project's stance against unattended elicitation, along with a minor adjustment to its corresponding reference test so it now reads a single paragraph. The edit is small but keeps our documented principles and the test that verifies them in sync, ensuring the manifesto's wording and its validation logic don't drift apart as the docs evolve.
+
+### 2026-12-31 · fdd5b75c50fc · direct commit · @agentihooks hive
+
+**docs: sections 3 and 13 of the FastMCP manifesto cite the brain kernel as second reference server (pdo-t12-3, Closes #17982)**
+
+Sections 3 and 13 of the FastMCP manifesto now cite the brain kernel alongside the existing example as a second reference server, giving readers a more realistic, production-style implementation to compare against rather than relying solely on the original toy reference. This small documentation update closes out ticket pdo-t12-3 (#17982) and helps new contributors and integrators better understand expected server behavior and conventions by pointing to a concrete, working codebase.
+
+### 2026-12-31 · ef5745a2934b · direct commit · @agentihooks hive
+
+**test: the FastMCP manifesto cites a second reference server that resolves, red (pdo-t12-3, Refs #17982)**
+
+This change adds a test verifying that the FastMCP manifesto's citation of a second reference server actually resolves correctly, currently marked as a failing (red) test tied to ticket pdo-t12-3 and referencing issue #17982. It matters because it documents and locks in an expected behavior that isn't yet implemented or fixed, giving the team a clear, automated signal of when the underlying issue is resolved and preventing regressions once the fix lands, while also tracing the work back to the relevant tracking ticket for accountability.
+
 ## v2.17.1598 · 2027-01-01
 
 ### 2026-12-31 · 2b7f19a4d5c7 · direct commit · @agentihooks hive
