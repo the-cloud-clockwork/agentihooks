@@ -19,9 +19,33 @@ def let_go() -> bool:
 
 
 def named_kept() -> bool:
-    """Whether a head a gate run names keeps its mutation units until its grade is four hours old."""
+    """Whether a head a gate run names keeps its mutation units until its grade is four hours old, and one named after
+    its units went is held for a new whole grade while one that has every result is not."""
     young, old = _outcomes(LIMIT_MS - 1, named=True), _outcomes(LIMIT_MS, named=True)
-    return young == dict.fromkeys(MUTATION_ENDED, "") and old == dict.fromkeys(MUTATION_ENDED, "dropped")
+    kept = young == dict.fromkeys(MUTATION_ENDED, "") and old == dict.fromkeys(MUTATION_ENDED, "dropped")
+    return kept and _held_again("dropped") and not _held_again("passed")
+
+
+def _held_again(outcome: str) -> bool:
+    """Whether the lab holds a head again once a gate run names it, its whole grade's mutant unit ended this way."""
+    from types import SimpleNamespace
+
+    from scripts.ci_lab import named_heads
+    from scripts.ci_lab.grade_state import Slot
+    from scripts.ci_lab.intake import GradeRequest
+    from scripts.ci_lab.units import Priority
+    from scripts.swarm import fresh_proof
+
+    proof, repo, head = cast(Any, fresh_proof), "https://github.com/example/repo", "a" * 40
+    grade = {"run": "grade", "class": "promotion", "lane": "dev", "conclusion": "success", "superseded": False}
+    state = SimpleNamespace(repo=repo, units={"mutant": Slot("mutant", "1", [], outcome=outcome)})
+    client = proof._lab_client(proof._LabRecords())
+    grades, read = {head: [grade]}, {"grade": state}
+    engine = cast(Any, SimpleNamespace(client=client, grades_of=grades.get, grade=read.get))
+    push = GradeRequest(repo, head, "", Priority.PROMOTION, "app", False)
+    named_heads.hold(engine, push, "dev", 1)
+    gate = GradeRequest(repo, head, "", Priority.PULL_REQUEST, "app", False, gate=True)
+    return bool(named_heads.hold(engine, gate, f"gate/{head}", 2))
 
 
 def _outcomes(age_ms: int, named: bool = False) -> dict[str, str] | None:

@@ -1611,11 +1611,9 @@ class Scheduler:
         the test merge GitHub built for its pull request first, through `_merge_resolution`, raising Unmerged while
         GitHub has none yet and `tries` is under `UNMERGED_TRIES`; at the bound it grades the bare head and the
         state remembers the fallback. A request that resolved a merge also replaces, through `_replace_others`,
-        every other live pull request or hotfix grade of its head on a different commit, in any lane, carrying
-        their unfinished jobs into this one. Of all jobs carried only those the queue still holds are taken over; any
-        other unit gets a new job. A gate head held with no base gets it first. The waiting field of `name`
-        comes out of the hash before a retirement, once the lane names a grade that already exists, or in the
-        transaction that stores the new grade and makes it live, so a start that stops earlier is repeated."""
+        every other live pull request or hotfix grade of its head on a different commit, in any lane, carrying their
+        unfinished jobs the queue still holds into this one. A gate head held with no base gets it first. The waiting
+        field of `name` goes before a retirement, once the lane names a grade that exists, or as the new one is stored."""
         request = head_bases.read_again(request, self.ports.expander)
         built = self.builds.wait(request)
         listed = self.ports.expander.reachable
@@ -1635,13 +1633,15 @@ class Scheduler:
         if existing := self.grade(run):
             if not request.bypass_negative:
                 matching = self._matching(request, lane, run, plan.required)
-                if matching is not None:
+                again = named_heads.again(self, name, matching or "", self._replace_frame)
+                if matching is not None and again is None:
                     self._take_lane(request, lane, matching)
                     self.client.hdel(WAITING, name)
                     self.builds.drop(request)
                     return f"already graded {matching}"
+                carried.update(again or {})
             if existing.required != list(plan.required):
-                carried = self._replace_frame(existing)
+                carried.update(self._replace_frame(existing))
             run = f"{run}-{now_ms}"
         carried.update(self._supersede(request, lane))
         carried.update(self._replace_others(request))
