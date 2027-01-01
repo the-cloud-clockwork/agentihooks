@@ -31,7 +31,7 @@ def profile(tmp_path: Path) -> Path:
 def test_a_whole_profile_file_moves_from_role_to_kernel(profile: Path, harness: str) -> None:
     source = profile / "CLAUDE.md"
     text = source.read_text()
-    roles = [("engineer", "ENGINEER ROLE"), ("brain", source)]
+    roles: list[tuple[str, str | Path]] = [("engineer", "ENGINEER ROLE"), ("brain", source)]
     doctrine = loader.load([Layer("brain", profile)])
     before = compile(Doctrine(), roles, harness)
     result = compile(doctrine, roles, harness)
