@@ -191,9 +191,15 @@ def save(page: Path, repository: Path, title: str = "", *, seat: str = "", impor
     with (directory / ".write.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            return _save(page, repository, title, held_seat, imported)
+            saved = _save(page, repository, title, held_seat, imported)
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
+    from scripts.lifecycle.artifact_library import save_remote
+
+    published = save_remote(saved)
+    if published is not saved:
+        _persist(directory / "catalog" / f"{saved['id']}.json", json.dumps(published, ensure_ascii=False))
+    return published
 
 
 def import_pages(directory: Path, repository: Path) -> list[Page]:
