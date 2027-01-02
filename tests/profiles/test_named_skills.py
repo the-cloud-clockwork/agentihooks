@@ -14,7 +14,6 @@ from tests.test_profile_render import _commit, _write
 from tests.test_profile_render import world as world
 
 KEY = "skillOverrides"
-FEATURE = "operator-home-names-other-skills"
 DOOR = "version: 1\nskills:\n  front_door: [pkg-skill]\n"
 
 
@@ -42,7 +41,7 @@ def _switch(monkeypatch: pytest.MonkeyPatch, on: bool) -> None:
     monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", on)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("operator-home-names-other-skills")
 def test_the_own_home_names_every_skill_outside_its_front_door(machine: Any, plain: dict[str, Path]) -> None:
     _install(machine, "claude", "plain")
     home = _home()
@@ -51,7 +50,7 @@ def test_the_own_home_names_every_skill_outside_its_front_door(machine: Any, pla
     assert (home / "skills" / "pkg-skill" / "scripts" / "run.sh").is_file()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("operator-home-names-other-skills")
 def test_a_role_home_names_no_skill(machine: Any, plain: dict[str, Path]) -> None:
     _install(machine, "claude", "engineer")
     home = _home()
@@ -59,7 +58,7 @@ def test_a_role_home_names_no_skill(machine: Any, plain: dict[str, Path]) -> Non
     assert "pkg-skill" not in _listed(home)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("operator-home-names-other-skills")
 @pytest.mark.parametrize("force", [False, True])
 def test_the_way_back_and_an_uninstall_take_the_names_out(
     machine: Any, plain: dict[str, Path], monkeypatch: pytest.MonkeyPatch, force: bool
@@ -83,7 +82,7 @@ def test_the_way_back_and_an_uninstall_take_the_names_out(
     assert not settings.exists() or KEY not in json.loads(settings.read_text())
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("operator-home-names-other-skills")
 def test_the_operators_own_skill_and_choice_stay(
     machine: Any, plain: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -102,7 +101,7 @@ def test_the_operators_own_skill_and_choice_stay(
     assert _settings(home)[KEY] == his
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("operator-home-names-other-skills")
 def test_a_refresh_names_a_skill_that_came_later(machine: Any, plain: dict[str, Path]) -> None:
     from scripts.profiles import native
     from scripts.targets.claude_target import ClaudeAdapter
@@ -113,7 +112,7 @@ def test_a_refresh_names_a_skill_that_came_later(machine: Any, plain: dict[str, 
     assert "late-skill" in _named(_home())
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("operator-home-names-other-skills")
 def test_the_front_door_of_the_profile_file_stands_with_the_switch_on_only(
     machine: Any, plain: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -128,7 +127,7 @@ def test_the_front_door_of_the_profile_file_stands_with_the_switch_on_only(
     assert "bundle-skill" in _listed(home) and "pkg-skill" not in _listed(home)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("operator-home-names-other-skills")
 def test_a_role_keeps_its_list_beside_a_front_door_of_its_own(machine: Any, plain: dict[str, Path]) -> None:
     role = plain["profiles"] / "engineer"
     (role / "profile.yml").write_text((role / "profile.yml").read_text() + "disclosure:\n  skills: [eng-skill]\n")
@@ -138,7 +137,7 @@ def test_a_role_keeps_its_list_beside_a_front_door_of_its_own(machine: Any, plai
     assert {"eng-skill", "pkg-skill"} <= _listed(_home())
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("operator-home-names-other-skills")
 def test_a_rendered_home_names_them_and_its_codex_and_copilot_homes_do_not_list_them(
     world: dict[str, Any], plain: dict[str, Path]
 ) -> None:
@@ -163,7 +162,7 @@ def test_a_rendered_home_names_them_and_its_codex_and_copilot_homes_do_not_list_
     assert render.render_claude("plain") is None
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("operator-home-names-other-skills")
 def test_the_size_table_counts_a_named_skill_by_its_name(world: dict[str, Any], plain: dict[str, Path]) -> None:
     from scripts.profiles import doctrine, measure, render
 
