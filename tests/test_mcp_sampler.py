@@ -63,13 +63,16 @@ async def _brief(client: Any, q: str) -> dict[str, Any]:
 async def test_without_a_sampler_the_refusal_names_the_setting() -> None:
     from fastmcp.exceptions import ToolError
 
-    from scripts.mcp_serving.sampler import NoSampler, configured
+    from scripts.mcp_serving.sampler import CallerSampler, NoSampler, complete, configured, lends, refusal
 
-    sampler = configured({})
-    assert sampler == NoSampler()
+    assert configured({}) == NoSampler()
+    assert refusal({}) == f"no model is configured: set {SETTING}"
+    assert not lends({})
     with pytest.raises(ToolError) as refused:
-        await sampler.complete("system", "text", 20)
-    assert str(refused.value) == f"no model is configured: set {SETTING}"
+        await complete({}, "system", "text", 20)
+    assert str(refused.value) == refusal({})
+    assert lends({SETTING: "borrow_caller_model"})
+    assert not hasattr(NoSampler, "complete") and not hasattr(CallerSampler, "complete")
 
 
 class Gateway:
@@ -222,6 +225,8 @@ async def test_a_brief_address_no_gateway_serves_is_refused_with_its_reason(
     async with caller(server, home) as client:
         with pytest.raises(MCPError, match=re.escape(reason)):
             await client.read_resource("doctrine://brief?q=landing")
+        with pytest.raises(MCPError, match=re.escape(reason)):
+            await client.read_resource("doctrine://brief?words=landing")
 
 
 @pytest.mark.feature("mcp-doctrine-brief")
