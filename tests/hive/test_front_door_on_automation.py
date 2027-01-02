@@ -148,11 +148,11 @@ class Replay:
 
     def clear_lost(self, after_ms: int) -> list[str]:
         """The tick step that drops the agents of a hive that stopped reporting, run that long after the silence."""
-        from scripts.swarm import tick
+        from scripts.tick.steps import agents
 
         at = self.now + after_ms
         registry.beat(self.store.redis, "automation", {"heartbeat_at": at})
-        return tick._reap(self.slug, self.store, _ledger(), self.runtime, {}, at)
+        return agents._reap(self.slug, self.store, _ledger(), self.runtime, {}, at)
 
     def successor(self) -> AgentRecord | None:
         agents = self.store.agents(self.slug)

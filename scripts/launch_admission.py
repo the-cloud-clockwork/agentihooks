@@ -303,7 +303,7 @@ def _front_door(store: RedisStore, request: local_slots.Successor) -> bool:
     from scripts.swarm import readiness
     from scripts.swarm_v2 import front_door
 
-    if request.identity.lane != "master" or request.machine == readiness.ROOT or not request.predecessor:
+    if request.machine == readiness.ROOT or not request.predecessor:
         return False
     return store.seats.seat_of(request.predecessor) == front_door.seat(request.slug)
 
