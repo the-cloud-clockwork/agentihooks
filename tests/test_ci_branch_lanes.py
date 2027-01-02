@@ -1601,6 +1601,48 @@ def test_only_the_trusted_gate_required_status_report_job_may_queue_on_its_own_h
         assert found == [f"job {name} has no shared hosted lane concurrency group"]
 
 
+@pytest.mark.feature("lanes-admit-the-release-run")
+@pytest.mark.parametrize(
+    "change",
+    [None, "untrusted", "name", "push", "optional", "input", "condition", "no-condition", "job", "lock", "called-base"],
+)
+def test_only_the_trusted_promote_workflow_may_start_as_a_run_of_its_own_on_its_release_lock(
+    change: str | None,
+) -> None:
+    import copy
+
+    called: dict[Any, Any] = {**_workflow_file("promote.yml"), True: {"workflow_call": {"secrets": {}}}}
+    given = {"type": "string", "required": True}
+    started: dict[Any, Any] = copy.deepcopy(called)
+    started[True] = {"workflow_dispatch": {"inputs": {"head": dict(given), "gate": dict(given)}}}
+    baseline: dict[Any, Any] | None = called
+    job, dispatch = started["jobs"]["promote"], started[True]["workflow_dispatch"]
+    if change == "untrusted":
+        baseline = None
+    elif change == "name":
+        called["name"] = started["name"] = "Other"
+    elif change == "push":
+        started[True]["push"] = None
+    elif change == "optional":
+        dispatch["inputs"]["gate"]["required"] = False
+    elif change == "input":
+        dispatch["inputs"]["ref"] = dict(given)
+    elif change == "condition":
+        job["if"] = "github.event_name == 'workflow_dispatch'"
+    elif change == "no-condition":
+        del job["if"]
+    elif change == "job":
+        started["jobs"]["second"] = copy.deepcopy(job)
+    elif change == "lock":
+        job["concurrency"] = {"group": "release-other", "cancel-in-progress": False}
+    elif change == "called-base":
+        called[True] = {"workflow_call": None, "push": None}
+    refused = "job promote has no shared hosted lane concurrency group"
+    assert (refused in lanes.problems(started, baseline)) is (change is not None)
+    if change is None:
+        assert lanes.problems(started, baseline) == []
+
+
 def test_a_tests_workflow_whose_trusted_baseline_has_no_jobs_mapping_is_still_graded() -> None:
     baseline = _workflow()
     baseline["name"] = "Tests"

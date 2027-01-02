@@ -16,6 +16,7 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 KNOWN_GAPS = {
+    "test.yml/flake-budget: CI_LAB_FLAKES_ACCESS_KEY, CI_LAB_FLAKES_SECRET_KEY belongs to this job alone and has no carrier",
     "access-audit.yml/audit: NTFY_WRITER_PASSWORD belongs to this job alone and has no carrier",
     "changelog.yml/explain: CHANGELOG_LITELLM_KEY belongs to this job alone and has no carrier",
     "feature-suite.yml/features: step Restore the service images saved on dev: "

@@ -101,9 +101,12 @@ def test_an_offer_the_hub_holds_at_max_agents_raises_held_and_spawns_nothing(hub
 
 
 @pytest.mark.feature("hub-admission-late-answer-keeps-claim")
-def test_an_admit_ask_the_hub_never_answers_raises_unanswered_and_spawns_nothing() -> None:
+def test_an_admit_ask_the_hub_never_answers_raises_unanswered_and_spawns_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from scripts.hive import admission
 
+    monkeypatch.setattr(lanes, "REPEAT_S", 0.0)
     bus = open_bus(BusConfig(scoped=True))
     configs = Mock()
     try:
@@ -115,9 +118,12 @@ def test_an_admit_ask_the_hub_never_answers_raises_unanswered_and_spawns_nothing
 
 
 @pytest.mark.feature("hub-admission-hive-asks-again")
-def test_a_held_answer_naming_the_hives_own_admission_in_progress_raises_unanswered(hub: SimpleNamespace) -> None:
+def test_a_held_answer_naming_the_hives_own_admission_in_progress_raises_unanswered(
+    hub: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.hive import admission
 
+    monkeypatch.setattr(lanes, "REPEAT_S", 0.0)
     hub.hub.admitted = {"held": admission.ADMITTING}
     configs = Mock()
 

@@ -1,0 +1,11 @@
+{
+  "id": "stopping-hub-answers-its-asks",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-services-restart-makes-no-start-late",
+  "behaviour": "A hub told to stop first takes no new request from the bus, so the other hub answers every later ask at once, and it answers the asks it already took before its bus closes, for at most ten seconds, then names how many it left unanswered.",
+  "seam": "scripts.hub.runner.main, NatsBus.stop_serving and NatsBus.finish_serving",
+  "tests": [
+    "tests/hub/test_stopping_hub_asks_nats.py::test_a_stopping_hub_answers_the_ask_it_took_and_leaves_every_new_one_to_the_other_hub",
+    "tests/hub/test_stopping_hub_asks_nats.py::test_an_ask_that_outlasts_the_bound_ends_with_the_hub"
+  ]
+}

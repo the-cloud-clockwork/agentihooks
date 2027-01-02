@@ -9,11 +9,19 @@ from typing import Any, cast
 
 import yaml
 
-from scripts.ci_executor.authority import SECRETS, TOKEN, contract_problems, profile_of
+from scripts.ci_executor.authority import (
+    LAB_FLAKE_SECRETS,
+    SECRETS,
+    TOKEN,
+    contract_problems,
+    lab_flakes_allowed,
+    profile_of,
+)
 from scripts.ci_runner_trust import EXECUTOR_FILE
 
 PUBLIC = "anton-oss"
 OWN = {
+    "test.yml/flake-budget": LAB_FLAKE_SECRETS,
     "access-audit.yml/audit": frozenset({"NTFY_WRITER_PASSWORD"}),
     "changelog.yml/explain": frozenset({"CHANGELOG_LITELLM_KEY"}),
 }
@@ -26,11 +34,18 @@ class Holding:
     declared: bool
     profile: str | None
     secrets: tuple[str, ...]
+    lab_export: bool = False
 
 
 def _holding(key: str, job: dict[Any, Any], inherited: object) -> Holding:
     secrets = sorted(set(cast(list[str], REFERENCE.findall(json.dumps(job, default=str)))))
-    return Holding(key, "permissions" in job, profile_of(job.get("permissions", inherited)), tuple(secrets))
+    return Holding(
+        key,
+        "permissions" in job,
+        profile_of(job.get("permissions", inherited)),
+        tuple(secrets),
+        lab_flakes_allowed(key, job),
+    )
 
 
 def inventory(workflows: Mapping[str, Mapping[Any, Any]]) -> list[Holding]:
@@ -51,7 +66,8 @@ def coverage_problems(holdings: Sequence[Holding]) -> list[str]:
         problems += [
             f"{holding.job}: {secret} is outside the named secret catalogue"
             for secret in holding.secrets
-            if secret not in SECRETS and secret != TOKEN and secret not in OWN.get(holding.job, ())
+            if (secret in LAB_FLAKE_SECRETS and not holding.lab_export)
+            or (secret not in SECRETS and secret != TOKEN and secret not in OWN.get(holding.job, ()))
         ]
     return problems
 

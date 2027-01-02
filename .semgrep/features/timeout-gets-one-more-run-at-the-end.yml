@@ -1,0 +1,21 @@
+rules:
+  - id: feature-timeout-gets-one-more-run-at-the-end
+    languages: [python]
+    severity: ERROR
+    message: >-
+      FlakeLedger.pytest_handlecrashitem must hold a test back on its first time limit, so it runs
+      once more when the other tests of its part are done; without it one slow run of one test
+      turns the part red.
+    patterns:
+      - pattern: |
+          def pytest_handlecrashitem(...):
+              ...
+      - pattern-not: |
+          def pytest_handlecrashitem(...):
+              ...
+              $SCHED.hold_back(...)
+              ...
+    paths:
+      include:
+        - tests/flake_ledger.py
+        - '*.test.py'

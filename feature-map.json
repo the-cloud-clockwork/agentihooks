@@ -8506,12 +8506,15 @@
       "id": "flake-budget-job-wiring",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/flake-lab-budget",
-      "behaviour": "On a dev push the flake-budget job restores the newest flake history, downloads this run's flake reports with one retry, says in its summary that lab flakes are not counted, counts the GitHub Actions reports, publishes flake-budget.json when a history was restored and saves the history or a seed. The job holds no lab store setting or secret and reads no lab store.",
-      "seam": "the flake-budget job of the Tests workflow and the run script of its Say that lab flakes are not counted step",
+      "behaviour": "The flake budget job restores history, downloads Actions reports with one retry, and on a trusted default branch dispatch exports lab reports with the read only lab key. Only that export holds the two key references; endpoint and bucket are plain variables. An unavailable lab warns and Actions reports still grade. Only this job continues after the final failed Actions download; the budget is red when neither source supplied a report. A successful grade publishes the combined source budget, including with a cold history, and saves the line compatible history or seed.",
+      "seam": "the flake-budget job of the Tests workflow and the bounded Export lab flake reports step",
       "tests": [
         "tests/test_flake_budget.py::test_a_dev_push_keeps_the_flake_history_and_publishes_the_budget",
         "tests/test_flake_budget.py::test_a_restore_that_matched_nothing_saves_a_seed_the_history_prefix_never_restores",
-        "tests/test_flake_budget.py::test_the_job_reads_no_lab_store_and_its_summary_says_lab_flakes_are_not_counted"
+        "tests/test_flake_budget.py::test_the_job_exports_lab_flakes_only_from_the_trusted_default_branch",
+        "tests/test_flake_budget.py::test_the_export_warns_on_failure_and_the_budget_grades_either_source",
+        "tests/test_ci_execution_authority.py::test_only_the_default_branch_budget_export_owns_the_two_lab_keys",
+        "tests/test_ci_execution_authority.py::test_lab_keys_are_refused_outside_the_protected_budget_export"
       ]
     },
     {
@@ -9459,6 +9462,7 @@
       "seam": "scripts.size_limits.measure and scripts.size_limits.grade, called by the unit suite on the merge group head",
       "tests": [
         "tests/test_size_limits.py::test_the_checked_out_tree_holds_the_size_limits",
+        "tests/test_size_limits.py::test_the_scan_reads_each_source_once_and_parses_each_needed_source_once",
         "tests/test_size_limits.py::test_the_parser_preserves_definitions_in_every_statement_container",
         "tests/test_size_limits.py::test_the_parser_does_not_walk_expression_subtrees",
         "tests/test_size_limits_mutation.py::test_an_instrumented_tree_grades_original_tracked_source",

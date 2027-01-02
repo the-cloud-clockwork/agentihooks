@@ -25,8 +25,10 @@ from scripts.events.factory import open_bus
 from scripts.events.nats import NatsBus
 from scripts.events.nats_legacy import EVENTS_MAX_AGE_S
 from scripts.hive import auth, buckets
+from scripts.hive.account_slots import REQUEST_TIMEOUT_MS
 from scripts.hub import exits, lease, master_grants, readers, registry, slots
 from scripts.hub.admission import Admission
+from scripts.hub.claims_first import CLAIMS
 from scripts.hub.free_hub import FreeHub
 from scripts.hub.registry import Reactor, Registry
 from scripts.hub.split_loops import SplitLoops
@@ -45,6 +47,7 @@ IDLE_S = 5.0
 QUIET_S = 2.0
 BATCH = 32
 FETCH_TIMEOUT_MS = 500
+ANSWER_S = REQUEST_TIMEOUT_MS / 1000
 LEASE_TTL_MS = 15_000
 LEASE_RENEW_S = LEASE_TTL_MS / 1000 / 3
 CREDENTIAL_ENV = "AGENTIHOOKS_CONTROLLER_CREDENTIAL"
@@ -237,6 +240,8 @@ class HubRunner:
                 self._turns[name].release()
 
     def _hold(self, name: str) -> bool:
+        """The lease check of a loop, made before each of its steps; it waits for a claim this hub answers itself."""
+        CLAIMS.give_way(self.stopped.is_set)
         with self._turns[name]:
             return self._acquire(name)
 
@@ -267,6 +272,7 @@ class HubRunner:
         with self._lock:
             self.stopped.set()
             self._holding.clear()
+        CLAIMS.wake()
         deadline = monotonic() + IDLE_S
         current = threading.current_thread()
         for loop in self._loops.values():
@@ -565,6 +571,29 @@ def _leave_claims(settler: Interval | None, free: FreeHub | None) -> None:
             traceback.print_exc()
 
 
+def _stop_serving(bus: Bus) -> None:
+    """Take no new request, so the other hub answers it; a failure never keeps the hub from its stop."""
+    if isinstance(bus, NatsBus):
+        try:
+            bus.stop_serving()
+        except Exception:
+            print("hub: its requests are not handed to the other hub", file=sys.stderr)
+            traceback.print_exc()
+
+
+def _finish_serving(bus: Bus) -> None:
+    """Wait at most ANSWER_S for the answers to the requests this hub took, as long as their hives wait for them."""
+    if isinstance(bus, NatsBus):
+        try:
+            left = bus.finish_serving(ANSWER_S)
+        except Exception:
+            print("hub: the requests it took are not answered", file=sys.stderr)
+            traceback.print_exc()
+            return
+        if left:
+            print(f"hub: {left} asks it took are not answered", file=sys.stderr)
+
+
 def _interrupted(*_: object) -> NoReturn:
     sys.exit(0)
 
@@ -687,8 +716,10 @@ def main(argv: list[str]) -> int:
         with host_entries.saved_every(SAVED_CHANGES):
             return {"run": _run}[args.action](hub, args.once)
     finally:
+        _stop_serving(bus)
         hub.stop()
         _leave_claims(settler, free)
+        _finish_serving(bus)
         if keeper is not None:
             keeper.close()
         bus.close()

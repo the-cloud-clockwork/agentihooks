@@ -1,6 +1,7 @@
 """Eng, ci and plan lane spokes a hive runs for every swarm on the events engine; the hub admits each offer taken."""
 
 import itertools
+import math
 import os
 import sys
 import threading
@@ -43,14 +44,17 @@ EXCLUDED_ENV = "HIVE_EXCLUDED"
 TAKE_MS = workstation.TAKE_MS
 IDLE_S = workstation.IDLE_S
 RETRY_S = 30.0
+REPEAT_S = 5.0
+REPEAT_PAUSE_S = 0.25
 
 
 class LaneTasks:
     def __init__(self, bus, hive: str, configs: Callable[[str], object]):
         self.bus, self.hive, self.configs = bus, hive, configs
 
-    def _ask(self, op: str, event: Envelope, **fields: Any) -> Any:
-        ask = account_slots.asker(self.bus.for_swarm(event.swarm), event.swarm, self.hive)
+    def _ask(self, op: str, event: Envelope, timeout_ms: int | None = None, **fields: Any) -> Any:
+        wait_ms = account_slots.REQUEST_TIMEOUT_MS if timeout_ms is None else timeout_ms
+        ask = account_slots.asker(self.bus.for_swarm(event.swarm), event.swarm, self.hive, wait_ms)
         request = {
             "op": op,
             "hive": self.hive,
@@ -62,17 +66,43 @@ class LaneTasks:
         }
         return ask(request)
 
-    def request(self, event: Envelope) -> SpawnRequest | None:
+    def _admitted(self, event: Envelope, **wait: int) -> dict[str, Any] | None:
+        """The hub's answer to one admit ask, None when it refuses the offer."""
         try:
-            admitted = self._ask("admit", event)
+            admitted: dict[str, Any] | None = self._ask("admit", event, **wait)
         except TimeoutError as error:
             raise admission.Unanswered(str(error)) from error
+        if admitted is not None and admission.HELD in admitted:
+            if admitted[admission.HELD] == admission.ADMITTING:
+                raise admission.Unanswered(admission.ADMITTING)
+            raise admission.Held(admitted[admission.HELD], admitted.get(admission.WAIT_MS, 0))
+        return admitted
+
+    def _admitted_again(self, event: Envelope, unanswered: admission.Unanswered) -> dict[str, Any] | None:
+        """The answer to an ask repeated at once after UNANSWERED, for at most REPEAT_S: the hub keeps an admission it
+        finished late, and another hub answers for one that ended. A repeat held for another reason counts as
+        unanswered, since the first ask may still be claiming."""
+        until = time.monotonic() + REPEAT_S
+        while (left := until - time.monotonic()) > 0:
+            time.sleep(REPEAT_PAUSE_S)
+            launch_steps.mark("wait")
+            try:
+                return self._admitted(event, timeout_ms=math.ceil(left * 1000))
+            except admission.Unanswered as again:
+                unanswered = again
+                launch_steps.mark("unanswered")
+            except admission.Held as held:
+                raise admission.Unanswered(str(held)) from held
+        raise unanswered
+
+    def request(self, event: Envelope) -> SpawnRequest | None:
+        try:
+            admitted = self._admitted(event)
+        except admission.Unanswered as unanswered:
+            launch_steps.mark("unanswered")
+            admitted = self._admitted_again(event, unanswered)
         if admitted is None:
             return None
-        if admitted.get(admission.HELD) == admission.ADMITTING:
-            raise admission.Unanswered(admission.ADMITTING)
-        if admission.HELD in admitted:
-            raise admission.Held(admitted[admission.HELD], admitted.get(admission.WAIT_MS, 0))
         launch_steps.mark("admit")
         session_bands.adopt_ceiling(os.environ, admitted)
         config = self.configs(event.swarm)

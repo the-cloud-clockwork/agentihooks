@@ -462,10 +462,22 @@ waited in the queue and compares that with the `wait_ms` its caller passed:
 | `exits.*.*`, queue group `hub-exits` | None | Never dropped; it runs whenever a thread frees |
 | `grants.*.*`, queue group `hub-master-grants` | `master_grants.REQUEST_TIMEOUT_MS`, 30 000 ms | Dropped, so no token is minted for a launch that stopped waiting |
 
+A hub told to stop takes no new request first: it drops its subscriptions, so the other hub answers every later ask at
+once. It then ends its loops and waits at most 10 seconds for the answers to the requests it already took, before it
+closes the bus. One it could not answer in time is counted in `hub: <n> asks it took are not answered`.
+
+While a hub answers a claim itself, its loops wait at their lease check and its copy of the ledgers waits before each
+swarm, at most 8 seconds in one go (`GIVE_WAY_S` in `scripts.hub.claims_first`), and then run at least as long as they
+gave way. All its threads share one interpreter, and the one fresh hub of a roll would otherwise start every loop beside
+the claim. A hub that hands its claims to another
+hub holds no loop back.
+
 The hive has stopped waiting by the time the hub drops a request. Its own call has already raised
-`TimeoutError: request to 'slots.<swarm>.<hive>' timed out after 10000 ms`. For `admit` the spoke keeps the offer as
-its pending admission and asks the hub again on its next poll; that ask runs as a new request, so the dropped one
-leaves no claim behind for it to find. The hub prints one line for each drop to its standard error, which is the hub
+`TimeoutError: request to 'slots.<swarm>.<hive>' timed out after 10000 ms`. For `admit` the lane asks
+again at once, every quarter second for at most 5 seconds more (`REPEAT_S` in `scripts.hive.lanes`), so an admission
+the hub finished late launches without the wait for the other lanes. Still unanswered, the spoke keeps the offer as
+its pending admission and asks again on its next poll. Each ask runs as a new request, so the dropped one leaves no
+claim behind for it to find. The hub prints one line for each drop to its standard error, which is the hub
 container log:
 
 ```text
@@ -726,7 +738,7 @@ missing hive user is accepted only in operator mode, where the values file has n
 | `TimeoutError: no responders for 'slots.<swarm>.<hive>'` on a member | No hub serves that subject | Check the hub is running and serving the swarm's account slots |
 | `TimeoutError: request to 'slots.<swarm>.<hive>' timed out after <n> ms` on a member that also logs `permissions violation for publish` | The member's credential does not grant that subject, because the hive is not the one it was minted for or the swarm is not in its `member_swarms` entry, so the server drops the request | Ask as the member's own hive and swarm; `agentihooks hive refresh` the member |
 | `TimeoutError: request to 'slots.<swarm>.<hive>' timed out after <n> ms` on a member with no permissions violation | The hub most likely answered after the timeout, or dropped the request from its serve queue | Check the hub is running and not overloaded; read its log for the `bus: dropped a request` and `late:` lines below |
-| Hub log shows `bus: dropped a request on 'slots.<swarm>.<hive>' after it waited <n> ms in the serve queue, past its requester's 10000 ms wait` | All eight serve threads stayed busy for the hive's whole wait, so the request reached a thread after the hive gave up; see [How the hub serves requests](#how-the-hub-serves-requests) | Nothing to undo: the request claimed nothing, and for an `admit` the spoke asks again on its next poll. Find what holds the threads in the `late:` admission lines and their step timings |
+| Hub log shows `bus: dropped a request on 'slots.<swarm>.<hive>' after it waited <n> ms in the serve queue, past its requester's 10000 ms wait` | All eight serve threads stayed busy for the hive's whole wait, so the request reached a thread after the hive gave up; see [How the hub serves requests](#how-the-hub-serves-requests) | Nothing to undo: the request claimed nothing, and for an `admit` the lane asks again at once for 5 seconds and then on each poll. Find what holds the threads in the `late:` admission lines and their step timings |
 | Hub log shows `hub: events admission ... late: finished after <n> ms` with step timings that add up to far less than `<n>` | The admission waited in the serve queue before it started; `finished after` counts that wait, the step timings do not | Treat it as a full serve pool: look for slow admissions on other threads, not for a slow step in this one |
 | `TimeoutError: nats: the server at <url> did not finish the connect handshake within <n> s` on a member | The NATS server accepted the connection but did not finish the handshake within the first connect bound | Check the NATS server is running and not overloaded |
 | `no responders for 'swarm.<swarm>.slots'` | The member runs code from before the slot subject moved to `slots.<swarm>.<hive>` | Update the member to current code and run `agentihooks hive refresh` |

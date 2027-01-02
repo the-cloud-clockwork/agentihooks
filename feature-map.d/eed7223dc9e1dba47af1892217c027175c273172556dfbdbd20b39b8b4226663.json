@@ -1,0 +1,16 @@
+{
+  "id": "hive-asks-again-at-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-services-restart-makes-no-start-late",
+  "behaviour": "A hive whose admit ask got no answer, was heard by no hub or found its own admission still in progress asks again at once, every quarter second for at most five seconds more, inside the same lane request, instead of after the other lanes' polls and the idle wait. A repeat held for another reason keeps the offer as the hive's pending admission, because its first ask may still be claiming, and a refused one spawns nothing.",
+  "seam": "scripts.hive.lanes.LaneTasks.request",
+  "tests": [
+    "tests/hive/test_lane_ask_again.py::test_an_ask_that_timed_out_is_asked_again_within_half_a_second",
+    "tests/hive/test_lane_ask_again.py::test_an_ask_no_hub_heard_or_still_admitting_is_repeated_until_the_hub_answers",
+    "tests/hive/test_lane_ask_again.py::test_repeated_asks_end_five_seconds_after_the_first_went_unanswered",
+    "tests/hive/test_lane_ask_again.py::test_a_repeat_held_for_another_reason_keeps_the_offer_pending_since_the_first_ask_may_still_claim",
+    "tests/hive/test_lane_ask_again.py::test_a_repeat_the_hub_refuses_spawns_nothing",
+    "tests/hive/test_lane_ask_again.py::test_a_first_ask_held_for_a_reason_is_asked_once",
+    "tests/hub/test_stopping_hub_asks_nats.py::test_a_hub_that_ends_between_ask_and_answer_costs_the_hive_one_wait_and_the_other_hub_answers_the_second_ask"
+  ]
+}
