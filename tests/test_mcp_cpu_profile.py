@@ -78,6 +78,7 @@ def test_timeout_stops_the_batch_and_its_forked_caller(tmp_path: Path) -> None:
     import subprocess
     import sys
 
+    from hooks.proc import ZOMBIE, find
     from tests.mcp_cpu_profile import _callers, _environment
 
     record = tmp_path / "caller.pid"
@@ -85,9 +86,8 @@ def test_timeout_stops_the_batch_and_its_forked_caller(tmp_path: Path) -> None:
     try:
         with pytest.raises(subprocess.TimeoutExpired):
             _callers([sys.executable, "-c", script, str(record)], _environment(tmp_path), 10)
-        pid = int(record.read_text())
-        status = Path(f"/proc/{pid}/stat")
-        assert not status.exists() or status.read_text().rsplit(")", 1)[1].split()[0] == "Z"
+        caller = find(int(record.read_text()))
+        assert caller is None or caller.state == ZOMBIE
     finally:
         if record.exists():
             try:
