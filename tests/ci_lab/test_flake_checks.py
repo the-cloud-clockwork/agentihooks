@@ -123,7 +123,7 @@ def test_no_snapshot_is_a_plain_failure_without_a_report(tmp_path: Path) -> None
 def test_check_and_store_transport_count_one_run_and_do_not_renew_its_time(tmp_path: Path) -> None:
     reports = tmp_path / "reports" / "lab"
     reports.mkdir(parents=True)
-    (reports / "lab-flakes.jsonl").write_text(json.dumps({**row(), "at": NOW_S - 60}) + "\n")
+    (reports / "lab-flakes.jsonl").write_text(json.dumps({key: row()[key] for key in ("test", "run", "outcome")}) + "\n")
     flakes.checks_export("owner/repo", "lab-app", NOW_S, reports, fetcher({"a" * 40: [carrier([row()])]}))
     history, budget = tmp_path / "history", tmp_path / "budget"
     args = ["--history", str(history), "--reports", str(reports.parent), "--out", str(budget), "--now", str(NOW_S)]
