@@ -195,6 +195,26 @@ class Disclosed(_Standing):
             subdir, [] if subdir == "rules" else layers, lambda path: filter_fn(path) and path.stem not in taken
         )
 
+    def persona(self) -> tuple[str, Compiled | None]:
+        """The start text this install writes and the start it holds; one over the Claude limit raises ValueError."""
+        from scripts.profiles import render
+
+        placed = self.adapter.placed_rules()
+        rules = [f"<!-- rule: {name} ({label}) -->\n{text.strip()}" for label, name, text in placed]
+        own = ["# Rules\n\n" + "\n\n---\n\n".join(rules)] if rules else []
+        parts = self.compiled.parts
+        if self.adapter.name not in SHARING:
+            parts = [part for part in parts if not part.startswith("# Rules for matching paths\n")]
+        compiled = replace(self.compiled, parts=[*parts, *own])
+        start = replace(self.start, role="\n\n".join([self.start.role, *own])) if self.start else None
+        text = render.native_persona(start or compiled, self.dirs, self.adapter.markers)
+        if start and self.adapter.name == "claude" and len(text) > render.START_CEILING:
+            raise ValueError(
+                f"the start text of {','.join(name for name, _ in self.dirs)} holds {len(text)} characters; "
+                f"the limit of a compiled start text is {render.START_CEILING}"
+            )
+        return text, start
+
     def install_persona(
         self,
         profile_dirs: Dirs,
@@ -204,27 +224,13 @@ class Disclosed(_Standing):
         shared_dir: Path | None = None,
     ) -> None:
         from scripts.profiles import compiled as compiler
-        from scripts.profiles import render
         from scripts.targets._common import reap_translated_commands
 
         target = self.adapter.name
         folder, wanted = _skills_home(target), self._skills()
         if target in SHARING:
             reap_translated_commands(set(wanted), reason="a real skill now owns the name")
-        placed = self.adapter.placed_rules()
-        rules = [f"<!-- rule: {name} ({label}) -->\n{text.strip()}" for label, name, text in placed]
-        own = ["# Rules\n\n" + "\n\n---\n\n".join(rules)] if rules else []
-        parts = self.compiled.parts
-        if target not in SHARING:
-            parts = [part for part in parts if not part.startswith("# Rules for matching paths\n")]
-        compiled = replace(self.compiled, parts=[*parts, *own])
-        start = replace(self.start, role="\n\n".join([self.start.role, *own])) if self.start else None
-        text = render.native_persona(start or compiled, self.dirs, self.adapter.markers)
-        if start and target == "claude" and len(text) > render.START_CEILING:
-            raise ValueError(
-                f"the start text of {','.join(profile_chain)} holds {len(text)} characters; "
-                f"the limit of a compiled start text is {render.START_CEILING}"
-            )
+        text, start = self.persona()
         record = compiler.record(self.compiled, start) if start else self.compiled
         writer = self.adapter.write_instructions
         if target == "codex":
@@ -304,7 +310,9 @@ def standing(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | 
     row = _ledger().get(str(path))
     if not skills_cache.ours(path, row, row):
         raise ValueError(f"{path} exists and agentihooks did not write it; move it away and run init again")
-    return Disclosed(adapter, dirs, compiled, render.native_start(dirs) if adapter.name != "copilot" else None)
+    found = Disclosed(adapter, dirs, compiled, render.native_start(dirs) if adapter.name != "copilot" else None)
+    found.persona()
+    return found
 
 
 def _resolve_disclosure(dirs: Sequence[tuple[str, Path]] = ()) -> bool:
