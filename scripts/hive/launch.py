@@ -1100,7 +1100,7 @@ class HiveLaunch:
         front = request.lane == placement.MASTER and front_door.holds(self.slug, request.task.get("seat", ""))
         room_for = admission.front_door_room if front else admission.room
         room = room_for(reading, first=selected.first)
-        uncapped = front and selected.hive != readiness.ROOT
+        uncapped = front and bool(request.task.get("seat")) and selected.hive != readiness.ROOT
         limit = room.room if uncapped else self._hive_limit(request, selected, reading, room.room)
         if local:
             running = local_slots.running(self.store, self.slug, request.task["id"])

@@ -257,7 +257,13 @@ def reserve(setup: SimpleNamespace, lane: str, seat: str) -> str:
 @pytest.mark.feature("front-door-on-automation")
 @pytest.mark.parametrize(
     "lane,seat",
-    [("eng", "eng-1@fixture"), ("expert", "expert@fixture"), ("slave", BESIDE), ("master", "master-2@fixture")],
+    [
+        ("eng", "eng-1@fixture"),
+        ("expert", "expert@fixture"),
+        ("slave", BESIDE),
+        ("master", "master-2@fixture"),
+        ("master", ""),
+    ],
 )
 def test_a_hive_with_no_worker_places_still_refuses_every_other_agent(
     without_workstation: SimpleNamespace, lane: str, seat: str

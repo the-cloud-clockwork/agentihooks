@@ -38,7 +38,7 @@ def _starts(lane: str, seat: str, hive: str = HIVE, **changes: Any) -> bool:
 
 def check() -> bool:
     front = f"master@{SLUG}"
-    others = (("eng", ""), ("expert", ""), ("slave", f"slave@{SLUG}"), ("master", f"master-2@{SLUG}"))
+    others = (("eng", ""), ("expert", ""), ("slave", f"slave@{SLUG}"), ("master", f"master-2@{SLUG}"), ("master", ""))
     return (
         _starts("master", front)
         and not any(_starts(lane, seat) for lane, seat in others)

@@ -35,7 +35,7 @@
     "tests/hive/test_place_priority.py::test_selection_refuses_a_lower_class_before_it_chooses_an_account",
     "tests/hive/test_place_priority.py::test_a_pending_logical_seat_wait_survives_release_of_one_failed_attempt",
     "tests/hive/test_place_priority.py::test_a_live_acknowledgement_clears_the_logical_place_wait",
-    "tests/hive/test_place_priority.py::test_a_numbered_master_reservation_obeys_the_operator_hive_cap",
+    "tests/hive/test_place_priority.py::test_a_master_reservation_obeys_the_operator_hive_cap",
     "tests/hub/test_place_priority.py::test_a_waiting_master_prevents_the_hub_from_granting_a_worker_place",
     "tests/hub/test_place_priority.py::test_an_eligible_waiting_expert_cannot_hold_a_master_place",
     "tests/hub/test_place_priority.py::test_a_real_hub_grant_asks_the_same_canonical_decision",
