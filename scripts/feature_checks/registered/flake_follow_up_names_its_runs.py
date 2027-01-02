@@ -1,3 +1,3 @@
-from scripts.feature_checks.flake_follow_up_names_its_runs import check
+from scripts.feature_checks import flake_follow_up_names_its_runs
 
-__all__ = ["check"]
+check = flake_follow_up_names_its_runs.check
