@@ -26,7 +26,7 @@ FINANCIAL_SCRIPT = (
 )
 
 
-def render(spec: dict[str, Any], output: str | Path, repository: Path | None = None) -> Path:
+def render(spec: dict[str, Any], output: str | Path, repository: Path | None = None, update: str = "") -> Path:
     validate(spec)
     assets = Path(__file__).resolve().parent.parent / "assets"
     payload = (
@@ -48,7 +48,7 @@ def render(spec: dict[str, Any], output: str | Path, repository: Path | None = N
     output = Path(output).expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(page)
-    saved = html_pages.save(output, repository or Path.cwd(), title=spec["title"])
+    saved = html_pages.save(output, repository or Path.cwd(), title=spec["title"], update=update)
     return Path(saved["file"])
 
 
@@ -58,12 +58,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--repository", type=Path, default=Path.cwd())
     parser.add_argument("--save-only", action="store_true")
+    parser.add_argument("--update", metavar="SLUG", default="", help="Keep the existing private artifact bookmark")
     args = parser.parse_args(argv)
     try:
         spec = json.loads(Path(args.spec).expanduser().read_text())
         html_pages.root().mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix=".render-", dir=html_pages.root()) as staging:
-            output = render(spec, args.output or Path(staging) / "index.html", args.repository)
+            output = render(spec, args.output or Path(staging) / "index.html", args.repository, args.update)
         saved = next(page for page in html_pages.list_pages(args.repository) if page["file"] == str(output))
         served = shutil.which("systemctl") is not None
         scope = "opens only on this machine" if served else "saved on this machine, which runs no page service"

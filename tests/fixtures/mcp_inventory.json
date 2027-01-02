@@ -440,6 +440,32 @@
     },
     "required": [],
     "summary": "Register an enforcement told once at session start and once after each compaction."
+   },
+   "enforcement_ttl": {
+    "properties": {
+     "cwd": {
+      "default": "",
+      "type": "string"
+     },
+     "enforcement_id": {
+      "default": "",
+      "type": "string"
+     },
+     "local": {
+      "default": false,
+      "type": "boolean"
+     },
+     "never": {
+      "default": false,
+      "type": "boolean"
+     },
+     "ttl": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "summary": "Set how long one enforcement lasts: a time to live, or never to expire."
    }
   },
   "plans": {

@@ -2,6 +2,19 @@
   "fragments": true,
   "features": [
     {
+      "id": "engineer-disclosure-rollout",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t11-1",
+      "behaviour": "A nearer disclosure mapping restores the environment decision while undeclared descendants inherit an explicit switch. Intentional whole kernel sources remain readable without duplicate faults, while altered sources and every additional loaded copy remain refused.",
+      "seam": "Profile inheritance resolution and the public doctrine drift check against compiler kernel entries",
+      "tests": [
+        "tests/doctrine/test_compile.py::test_nearer_mapping_restores_its_environment_without_changing_inheritance",
+        "tests/doctrine/test_gate.py::test_kernel_source_is_retained_without_a_false_duplicate",
+        "tests/doctrine/test_gate.py::test_whole_kernel_sources_do_not_hide_changed_or_additional_copies",
+        "tests/doctrine/test_gate.py::test_short_whole_kernel_floors_still_refuse_an_additional_loaded_copy"
+      ]
+    },
+    {
       "id": "timed-out-test-ends-owned-processes",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-timed-out-test-ends-its-processes",
@@ -8515,6 +8528,29 @@
         "tests/test_flake_budget.py::test_the_export_warns_on_failure_and_the_budget_grades_either_source",
         "tests/test_ci_execution_authority.py::test_only_the_default_branch_budget_export_owns_the_two_lab_keys",
         "tests/test_ci_execution_authority.py::test_lab_keys_are_refused_outside_the_protected_budget_export"
+      ]
+    },
+    {
+      "id": "lab-flakes-check-transport",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/loyal-flake-lab-budget",
+      "behaviour": "Completed required lab checks carry a newest first seven day snapshot containing only test, run, outcome and UTC write time. Whole rows fit the direct and escaped dispatch limits and cuts are counted in logs. The trusted default branch budget reads the newest trusted snapshot from recent development checks with its own token while preserving the original store export. Each row expires by its source time and both transports count one test and run once. Missing snapshots warn and Actions reports still grade.",
+      "seam": "scripts.ci_lab.flakes snapshot and checks_export through checks.render and Scheduler._output into the flake-budget job",
+      "tests": [
+        "tests/ci_lab/test_flake_checks.py::test_snapshot_is_newest_first_and_contains_only_public_fields",
+        "tests/ci_lab/test_flake_checks.py::test_check_cuts_whole_oldest_rows_and_never_publishes_private_fields",
+        "tests/ci_lab/test_flake_checks.py::test_empty_snapshot_and_an_oversized_row_still_have_a_complete_marker",
+        "tests/ci_lab/test_flake_checks.py::test_reader_chooses_newest_trusted_snapshot_and_keeps_source_time",
+        "tests/ci_lab/test_flake_checks.py::test_reader_uses_newest_check_not_listing_order_and_empty_snapshot_stops_fallback",
+        "tests/ci_lab/test_flake_checks.py::test_reader_chooses_newest_snapshot_across_development_heads",
+        "tests/ci_lab/test_flake_checks.py::test_no_snapshot_is_a_plain_failure_without_a_report",
+        "tests/ci_lab/test_flake_checks.py::test_reader_pages_checks_and_ignores_pending_or_old_carriers",
+        "tests/ci_lab/test_flake_checks.py::test_reader_rejects_private_fields_and_naive_time_without_writing_a_report",
+        "tests/ci_lab/test_flake_checks.py::test_snapshot_read_failure_does_not_expose_provider_text",
+        "tests/ci_lab/test_flake_checks.py::test_scheduler_attaches_snapshot_only_to_completed_required_output",
+        "tests/ci_lab/test_flake_checks.py::test_check_and_store_transport_count_one_run_and_do_not_renew_its_time",
+        "tests/test_ci_execution_authority.py::test_lab_check_app_token_scope_is_read_only_and_confined_to_the_trusted_budget",
+        "tests/test_flake_budget.py::test_the_job_reads_lab_checks_with_its_own_token_after_the_unchanged_store_export"
       ]
     },
     {
@@ -19701,6 +19737,16 @@
       "id": "broadcast-record-forgets-ended-sub-agent",
       "reason": "The record of what broadcast text a sub agent was told is gone with the delivery of that text; broadcast-delivery-file-keeps-session-registry holds that a stopped sub agent closes its own record.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-broadcast-emit-by-inbox"
+    },
+    {
+      "id": "instruction-ttl-conditions",
+      "reason": "Conditions are guardrails and never expire, ordered on 2 January 2027; no condition records or reaches an end, and conditions-never-end holds that no layer's condition ends, is skipped or is deleted by time.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-conditions-image-on-every-machine"
+    },
+    {
+      "id": "shipped-guards-judged",
+      "reason": "The package's table of ends is gone with the order of 2 January 2027 that conditions never expire, so no guard is judged or renewed by a date; conditions-never-end holds that the guards fire whatever the date.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-conditions-image-on-every-machine"
     }
   ]
 }

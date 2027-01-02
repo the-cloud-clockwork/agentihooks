@@ -1,11 +1,13 @@
-"""Time to live for everything injected into an agent: enforcements, runtime conditions, culture lines, seat notes
-and focus rows end seven days after they are written unless the operator sets a longer time.
+"""Conditions are guardrails and never expire; nothing here ends, skips or deletes one.
+
+Time to live for what is injected into an agent: enforcements, culture lines, seat notes and focus rows end seven
+days after they are written unless the operator sets a longer time.
 
 An entry written before this rule carries no end date. It ends seven days after its own write time (`at` or
 `created_at`) when it has one, otherwise seven days after SHIPPED_AT_MS, the day this rule shipped (15 December 2026,
 midnight UTC), so git held entries can be stamped with an explicit `ends_at` before they lapse.
 
-Standing entries, the canon notes of the seats, the operator rule register and the conditions kept in git, follow
+Standing entries, the canon notes of the seats and the operator rule register, follow
 `standing_end`: the same seven days, counted from 24 December 2026 for older entries, and longer only with the
 operator's words beside the entry.
 """
@@ -23,6 +25,14 @@ STANDING_SHIPPED_AT_MS = 1_798_070_400_000
 FORCED = "forced"
 FORCED_WORDS = 3
 REFUSAL = "a time to live longer than seven days is the operator's call; an agent writes at most seven days"
+MAX_TTL_MS = 90 * DAY_MS
+NEVER = "never_expires"
+ABOVE_MAX = (
+    "a time to live is at most 90 days; an enforcement that must stay longer is set to never expire: "
+    "--never on the command line, never in the tool, never_expires in the file"
+)
+NEVER_REFUSAL = "an enforcement that never expires is the operator's call"
+ONE_SETTING = "give either a time to live or never"
 _UNITS = {"d": DAY_MS, "h": 3_600_000, "m": 60_000, "s": 1000}
 _TTL = re.compile(r"(\d+)([dhms])")
 
@@ -84,9 +94,21 @@ def ends(entry: Mapping[str, Any]) -> int:
     return (SHIPPED_AT_MS if written is None else written) + DEFAULT_TTL_MS
 
 
+def never(entry: Mapping[str, Any]) -> bool:
+    """Whether the enforcement is set to never expire."""
+    return entry.get(NEVER) is True
+
+
+def within_max(ttl_ms: int) -> int:
+    """`ttl_ms` when an enforcement may carry it: at most 90 days, above which only never to expire is left."""
+    if ttl_ms > MAX_TTL_MS:
+        raise TtlError(ABOVE_MAX)
+    return ttl_ms
+
+
 def expired(entry: Mapping[str, Any], now_ms: int) -> bool:
-    """Whether the entry has reached its end at `now_ms`."""
-    return ends(entry) <= now_ms
+    """Whether the entry has reached its end at `now_ms`; one set to never expire has none."""
+    return not never(entry) and ends(entry) <= now_ms
 
 
 def forced(entry: Mapping[str, Any]) -> bool:
@@ -128,7 +150,7 @@ def is_operator(environ: Mapping[str, str] | None = None) -> bool:
 
 
 def expire_local(now_ms: int) -> dict[str, list[str]]:
-    """Delete this host's runtime enforcements and runtime conditions whose end has come, by kind."""
-    from hooks.context import conditions, enforcement
+    """Delete this host's runtime enforcements whose end has come. Conditions never end, so none is touched."""
+    from hooks.context import enforcement
 
-    return {"enforcements": enforcement.expire_runtime(now_ms), "conditions": conditions.expire_runtime(now_ms)}
+    return {"enforcements": enforcement.expire_runtime(now_ms)}

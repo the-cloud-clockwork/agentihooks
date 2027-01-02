@@ -303,11 +303,13 @@ agentihooks enforcement set "cluster writes go through GitOps" 1 --matcher bash.
 agentihooks enforcement set --type rule --path rules/deploy.md
 agentihooks enforcement set --type section --section CI-MANIFESTO#2.1
 agentihooks enforcement set "release freeze" --ttl 2d
+agentihooks enforcement set "code is the source" --ttl 90d
+agentihooks enforcement set "no patches" --never
 agentihooks enforcement list [--local | --local-only]
 agentihooks enforcement clear [--local] [--id <id> | --tag <tag>]
 ```
 
-Every entry ends at its `ends_at`, seven days after it is set; only the operator sets a longer `--ttl` (`30d`, `12h`). The loader drops ended entries from every layer, and a bundle or profile entry without `ends_at` ends seven days after 15 December 2026. With a hive configured, a global `set` writes the root bundle's `enforcements.json` (commit and push it) and is refused without one; `list --local-only` exits 1 while a runtime entry exists, since hives never load the runtime store.
+Only enforcements have a time to live. Every entry ends at its `ends_at`, seven days after it is set; only the operator sets a longer `--ttl` (`30d`, `12h`), at most 90 days, or `--never`, which sets that one enforcement to never expire. A `--ttl` above 90 days is refused with a line that names both ways. In the file kept in git the setting is `"never_expires": true` on the entry, in place of `ends_at`; the tool is `enforcement_ttl`. The list shows such an entry with `Ends: never`. An entry already kept with a longer end keeps it. The loader drops ended entries from every layer, and a bundle or profile entry without `ends_at` ends seven days after 15 December 2026. With a hive configured, a global `set` writes the root bundle's `enforcements.json` (commit and push it) and is refused without one; `list --local-only` exits 1 while a runtime entry exists, since hives never load the runtime store.
 
 `--local` requires a Git project. Local files use the same JSON schema and delivery as the global store. AgentiHooks creates the resource directory on the first local `set`, never edits Git ignore configuration, and leaves the directory in place after `clear`.
 

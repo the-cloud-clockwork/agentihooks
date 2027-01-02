@@ -4,9 +4,8 @@ Scripts live in ``<bundle>/.claude/conditions`` and
 ``<profile>/.claude/conditions``, named ``<step>-<matcher>-<name>[.async].<ext>``.
 The filename is the whole configuration: a cached index keyed on directory
 mtimes answers "which scripts fire for this call" without listing a directory.
-A runtime store condition ends seven days after it is written (scripts.ttl);
-a package, bundle or profile condition ends by its row in condition-ends.json, the package's own table keyed by
-each file's short name (package_row_keys), a bundle or profile table by the full file name.
+Conditions are guardrails and never expire: no layer's condition ends, is skipped or is deleted because time has
+passed. One goes only by a commit that removes it or by the clear command.
 Reference: docs/hooks/conditions.md.
 """
 
@@ -41,7 +40,7 @@ _RUNNERS = {".sh": ["bash"], ".bash": ["bash"], ".py": [sys.executable]}
 FILTER_SUFFIX = ".filter.yaml"
 JUDGE, LEDGER_WRITE, INBOX_SEND = "judge", "ledger_write", "inbox_send"
 SYNTHETIC_TOOLS = (JUDGE, LEDGER_WRITE, INBOX_SEND)
-_INDEX_VERSION = 6
+_INDEX_VERSION = 7
 _FRESH_NS = 2_000_000_000
 _CODE_ROOT = Path(__file__).resolve().parents[2]
 _UNSET = object()
@@ -101,127 +100,14 @@ def runtime_dir() -> Path:
     return AGENTIHOOKS_HOME / "conditions"
 
 
-TTL_FILE = ".ttl.json"
-
-
-def _ttl_records(directory: Path) -> dict[str, int]:
-    try:
-        data: object = json.loads((directory / TTL_FILE).read_text())
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    return {str(name): end for name, end in cast(dict[str, object], data).items() if isinstance(end, int)}
-
-
-def runtime_ends(directory: Path) -> dict[str, int]:
-    """Each runtime condition file's end in epoch milliseconds: its recorded ends_at, else seven days after the file
-    was last written."""
-    from scripts import ttl
-
-    records = _ttl_records(directory)
-    ends: dict[str, int] = {}
-    try:
-        names = os.listdir(directory)
-    except OSError:
-        return ends
-    for name in names:
-        path = directory / name
-        if is_ignored(name) or not path.is_file():
-            continue
-        ends[name] = records.get(name, ttl.ends({"at": int(path.stat().st_mtime * 1000)}))
-    return ends
-
-
-ENDS_FILE = "condition-ends.json"
-NOT_SHIPPED = ("runtime", "directory")
-PACKAGE_ENDS_FILE = profile_chain.BUILT_IN_PROFILES / "package" / ENDS_FILE
-
-
-def ends_table(directory: Path) -> Path | None:
-    """The table of ends above a shipped condition folder, searched no higher than the repository that holds it."""
-    for parent in directory.parents:
-        if (parent / ENDS_FILE).is_file():
-            return parent / ENDS_FILE
-        if (parent / ".git").exists():
-            return None
-    return None
-
-
 def short_name(filename: str) -> str:
-    """A condition's name after its tools, with its extension: the package table's row key for *filename*."""
+    """A condition's name after its tools, with its extension."""
     meta = parse_filename(filename)
     return meta["name"] + meta["ext"]
 
 
-def package_row_keys(filenames: list[str]) -> dict[str, str]:
-    """Each package condition file's row key in its table of ends: its short name, the file's own full name instead
-    where two files share one."""
-    short: dict[str, str] = {}
-    for filename in filenames:
-        try:
-            short[filename] = short_name(filename)
-        except ValueError:
-            short[filename] = filename
-    counts: dict[str, int] = {}
-    for key in short.values():
-        counts[key] = counts.get(key, 0) + 1
-    return {filename: filename if counts[key] > 1 else key for filename, key in short.items()}
-
-
-def shipped_ends(directory: Path) -> dict[str, int]:
-    """Each package, bundle or profile condition file's end in epoch milliseconds, from its row in the table of ends,
-    else seven days after the file was last written. A table that cannot be read ends nothing, so a broken file never
-    switches a guard off. The package's own table, shipped in git and scanned for an internal name, is keyed by
-    ``package_row_keys``; a bundle or profile table keeps the full file name as its row's key."""
-    from scripts import ttl
-
-    table = ends_table(directory)
-    try:
-        rows: object = json.loads(table.read_text())["conditions"] if table else {}
-        if not isinstance(rows, dict):
-            return {}
-        held = cast(dict[str, dict[str, Any]], rows)
-        filenames = [path.name for path in directory.iterdir() if not is_ignored(path.name) and path.is_file()]
-        keys = (
-            package_row_keys(filenames) if table == PACKAGE_ENDS_FILE else dict(zip(filenames, filenames, strict=True))
-        )
-        return {
-            filename: ttl.standing_end(
-                held.get(keys[filename]) or {"at": int((directory / filename).stat().st_mtime * 1000)}
-            )
-            for filename in filenames
-        }
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {}
-
-
-def _layer_ends(source: str, directory: Path) -> dict[str, int]:
-    """The ends of a layer's files; a repository's own conditions carry none."""
-    if source == "runtime":
-        return runtime_ends(directory)
-    return {} if source in NOT_SHIPPED else shipped_ends(directory)
-
-
-def _record_ttl(directory: Path, updates: dict[str, int]) -> None:
-    """Write the end records of the files still in *directory*, with *updates* applied."""
-    records = {key: end for key, end in {**_ttl_records(directory), **updates}.items() if (directory / key).is_file()}
-    _write_json(directory / TTL_FILE, records)
-
-
 def _write_json(path: Path, record: Any) -> None:
     atomic_write(path, json.dumps(record).encode(), 0o600)
-
-
-def expire_runtime(now_ms: int) -> list[str]:
-    """Delete the runtime condition files whose end has come and return their names."""
-    directory = runtime_dir()
-    ended = sorted(name for name, end in runtime_ends(directory).items() if end <= now_ms)
-    for name in ended:
-        (directory / name).unlink(missing_ok=True)
-    if ended:
-        _record_ttl(directory, {})
-    return ended
 
 
 def repo_root(cwd: str | Path | None) -> Path | None:
@@ -343,16 +229,14 @@ def scan_layers(layers: list[tuple[str, Path]]) -> tuple[list[dict], list[dict]]
     """(conditions in execution order, files that do not parse)."""
     by_key: dict[str, dict] = {}
     invalid: list[dict] = []
-    now_ms = int(time.time() * 1000)
     for rank, (source, directory) in enumerate(layers):
         try:
             names = sorted(os.listdir(directory))
         except OSError:
             continue
-        ends = _layer_ends(source, directory)
         for filename in names:
             path = directory / filename
-            if is_ignored(filename) or not path.is_file() or ends.get(filename, now_ms + 1) <= now_ms:
+            if is_ignored(filename) or not path.is_file():
                 continue
             try:
                 meta = parse_filename(filename)
@@ -360,7 +244,7 @@ def scan_layers(layers: list[tuple[str, Path]]) -> tuple[list[dict], list[dict]]
                 invalid.append({"path": str(path), "source": source, "error": str(e)})
                 continue
             entry = {**meta, "file": filename, "path": str(path), "source": source, "rank": rank}
-            by_key[meta["key"]] = {**entry, "ends": ends.get(filename)}
+            by_key[meta["key"]] = entry
     entries = sorted(by_key.values(), key=lambda e: (e["rank"], e["file"]))
     for order, entry in enumerate(entries):
         entry["order"] = order
@@ -392,11 +276,6 @@ def _fresh(sig: list[int], now_ns: int) -> bool:
     return sig[0] != -1 and now_ns - sig[0] < _FRESH_NS
 
 
-def _unexpired(expires: object) -> bool:
-    """Whether a cached index whose earliest live condition ends at `expires` still holds."""
-    return not isinstance(expires, int | float) or expires > time.time() * 1000
-
-
 def load_index(cwd: str | Path | None = None) -> dict:
     """The condition index, rebuilt only when state.json, a condition dir or a bundle.yml changed."""
     cache = _cache_path(repo_root(cwd))
@@ -411,7 +290,6 @@ def load_index(cwd: str | Path | None = None) -> dict:
         and cached.get("state") == state_sig
         and all(Path(p).is_dir() == exists for p, exists in cached.get("probed", []))
         and all(_sig(Path(d)) == sig for d, sig in cached.get("dirs", []))
-        and _unexpired(cast(dict[str, object], cached).get("expires"))
     ):
         return cached["index"]
     return _rebuild(cache, state_sig, cwd)
@@ -432,9 +310,7 @@ def _rebuild(cache: Path, state_sig: list[int], cwd: str | Path | None = None) -
     entries, _invalid = scan_layers(_trusted_layers(layers, state)[0])
     index = build_index(entries)
     manifests = [root / profile_chain.BUNDLE_MANIFEST for _, root in profile_chain.bundle_roots(state)]
-    shipped = [d for source, d in layers if source not in NOT_SHIPPED]
-    tables = dict.fromkeys(table for d in shipped if (table := ends_table(d)))
-    dirs = [(str(d), _sig(d)) for d in [*(d for _, d in layers), *manifests, *tables]]
+    dirs = [(str(d), _sig(d)) for d in [*(d for _, d in layers), *manifests]]
     now_ns = time.time_ns()
     if parsed and not _fresh(state_sig, now_ns) and not any(_fresh(sig, now_ns) for _, sig in dirs):
         record = {
@@ -443,7 +319,6 @@ def _rebuild(cache: Path, state_sig: list[int], cwd: str | Path | None = None) -
             "probed": [[str(p), p.is_dir()] for p in probed],
             "dirs": dirs,
             "index": index,
-            "expires": min((entry["ends"] for entry in entries if entry["ends"] is not None), default=None),
         }
         try:
             cache.parent.mkdir(parents=True, exist_ok=True)
@@ -1399,10 +1274,6 @@ def create_condition(
     tmp.write_text(body if body.endswith("\n") else body + "\n")
     tmp.chmod(mode)
     os.replace(tmp, path)
-    if layer == "runtime":
-        from scripts import ttl
-
-        _record_ttl(directory, {filename: ttl.ends_at(int(time.time() * 1000))})
     return {"path": str(path), "layer": layer, "file": filename, "step": meta["step"], "matcher": meta["matcher"]}
 
 

@@ -303,8 +303,7 @@ def standing(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | 
 
 
 def _resolve_disclosure(dirs: Sequence[tuple[str, Path]] = ()) -> bool:
-    """Whether a chain starts with compiled doctrine: the last profile's own on or off, else the environment. A
-    mapping of names leaves the value as it is."""
+    """The nearest declaration chooses its switch, or restores the environment for a mapping."""
     import yaml
 
     from hooks import config
@@ -331,7 +330,7 @@ def _resolve_disclosure(dirs: Sequence[tuple[str, Path]] = ()) -> bool:
         if found is None and not isinstance(value, dict):
             fields = ", ".join(doctrine.FIELDS)
             raise DoctrineError(f"profile {name}: {doctrine.KEY} must be a mapping of {fields}, or on or off")
-        enabled = enabled if found is None else found
+        enabled = config.AGENTIHOOKS_DISCLOSURE if found is None else found
     return enabled
 
 
