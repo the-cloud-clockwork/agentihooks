@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -109,6 +110,32 @@ def test_an_unrelated_folder_word_does_not_parse_the_source(
     tree = ci_only_sources.Tree(frozenset(sources), sources)
     assert not isinstance(tree.place(target), ci_only_sources.Held)
     assert sources["service.py"] not in parsed
+
+
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
+def test_a_chain_of_scripts_reads_each_action_and_each_command_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    action, command = "runs: {using: composite, steps: [{run: echo tidy}]}\n", "python ci/three.py"
+    sources = {
+        ".github/workflows/check.yml": WORKFLOW.replace("bash ci/proof.sh", command),
+        ".github/actions/tidy/action.yml": action,
+        "ci/one.py": "value = 1\n",
+        "ci/two.py": "COMMAND = ['python', 'ci/one.py']\n",
+        "ci/three.py": "COMMAND = ['python', 'ci/two.py']\n",
+    }
+    read: list[str] = []
+
+    def counted(original: Callable[[str], Any]) -> Callable[[str], Any]:
+        def measured(text: str) -> Any:
+            read.append(text)
+            return original(text)
+
+        return measured
+
+    for name in ("_load", "_started"):
+        monkeypatch.setattr(ci_only_sources, name, counted(getattr(ci_only_sources, name)))
+    placed = ci_only_sources.Tree(frozenset(sources), sources).place("ci/one.py")
+    assert placed == {ci_only_sources.Step(".github/workflows/check.yml", "check", STEP)}
+    assert (read.count(action), read.count("echo tidy"), read.count(command)) == (1, 1, 1)
 
 
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
