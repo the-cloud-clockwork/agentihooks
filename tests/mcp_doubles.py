@@ -21,9 +21,10 @@ if TYPE_CHECKING:
 def served(server: FastMCP[Any]) -> dict[str, Callable[..., str]]:
     """The function behind each tool the server lists, without the wrapper that takes it off the event loop."""
     from fastmcp.tools import FunctionTool
+    from fastmcp.tools.tool_transform import TransformedTool
 
     tools = asyncio.run(server.list_tools())
-    return {tool.name: sync_tool(tool.fn) for tool in tools if isinstance(tool, FunctionTool)}
+    return {tool.name: sync_tool(tool.fn) for tool in tools if isinstance(tool, FunctionTool | TransformedTool)}
 
 
 def sync_tool(function: Callable[..., Any]) -> Callable[..., Any]:
