@@ -24,6 +24,14 @@
     "tests/ci_lab/test_lint_landing.py::test_a_nonlint_constraint_change_is_unasked_but_a_lint_pin_change_is_checked",
     "tests/ci_lab/test_lint_landing.py::test_a_rule_retained_only_by_the_promoted_grader_is_still_checked",
     "tests/ci_lab/test_lint_landing.py::test_historical_pair_refuses_and_the_released_split_lands_with_real_checker_verdicts",
-    "tests/ci_lab/test_lint_landing.py::test_fresh_check_patches_the_grader_the_landing_actually_calls"
+    "tests/ci_lab/test_lint_landing.py::test_fresh_check_patches_the_grader_the_landing_actually_calls",
+    "tests/ci_lab/test_lint_landing_publication.py::test_real_red_and_missing_grade_still_refuse_before_any_development_push",
+    "tests/ci_lab/test_lint_landing_publication.py::test_exact_head_is_on_a_numbered_origin_branch_before_the_lab_request",
+    "tests/ci_lab/test_lint_landing_publication.py::test_origin_publication_failure_never_requests_a_lab_grade",
+    "tests/ci_lab/test_lint_landing_publication.py::test_only_unserved_lint_failure_is_pending_and_a_later_green_counts",
+    "tests/ci_lab/test_lint_landing_publication.py::test_true_red_or_unproven_outcomes_keep_refusing",
+    "tests/ci_lab/test_lint_landing_publication.py::test_unserved_grade_is_requested_twice_then_refused_by_name",
+    "tests/ci_lab/test_lint_landing_publication.py::test_scheduler_summary_carries_only_the_lint_units_outcomes",
+    "tests/ci_lab/test_lint_landing_publication.py::test_a_numbered_lint_request_actually_regrades_unserved_units"
   ]
 }
