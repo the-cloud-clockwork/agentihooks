@@ -264,7 +264,6 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(merge_queue, "rest", rest)
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
-    monkeypatch.setattr(ledger_events, "views", READ_PULLS)
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
     monkeypatch.setattr(pages_from_home, "read", public())
     monkeypatch.setattr(release_tag_newest, "opened", released())
@@ -483,6 +482,8 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
         from tests.codex_status_line import in_codex
 
         in_codex(monkeypatch, request.getfixturevalue("tmp_path") / "codex")
+    if name == "hive-status-survives-refused-cache":
+        monkeypatch.setattr(ledger_events, "views", READ_PULLS)
     started = time.monotonic()
     with nullcontext() if name in ASK_FOR_COVERAGE else without_test_packages():
         found = failing({name: lambda: fresh_proof.CHECKS[name]()})
