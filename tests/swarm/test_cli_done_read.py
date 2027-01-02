@@ -76,6 +76,37 @@ def test_done_closes_a_direct_landing_on_its_commit_and_reads_no_pull_request(
     assert ledger.rows["t1"]["proof"]["evidence"] == commit
 
 
+@pytest.mark.feature("direct-landing-closes-its-task")
+@pytest.mark.feature("swarm-publish-landed-task")
+@pytest.mark.parametrize("kind", ["code", "ci"])
+def test_done_reads_a_recorded_commit_as_a_commit(
+    env: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    kind: str,
+) -> None:
+    commit = f"https://github.com/o/r/commit/{'a' * 40}"
+    store, ledger, _ = env
+    run("sw", "create", "--repo", "/repo")
+    seat_agent(store, ledger, SLUG, "t1")
+    seat_agent(store, ledger, SLUG, "t2")
+    ledger.rows["t1"].update(kind=kind, pr_url=commit)
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
+    monkeypatch.setattr(cli.ledger_events, "view", None)
+    monkeypatch.setattr(cli.ledger_events, "landed", lambda url: "")
+    capsys.readouterr()
+
+    assert run("sw", "done") == 1
+    assert f"commit {commit} is not on dev" in capsys.readouterr().err
+    assert ledger.rows["t1"]["state"] == "claimed"
+
+    monkeypatch.setattr(cli.ledger_events, "landed", lambda url: "Land t1" if url == commit else "")
+    assert run("sw", "done") == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["state"] == "done"
+    assert ledger.rows["t1"]["state"] == "done"
+    assert ledger.rows["t1"]["proof"]["evidence"] == commit
+
+
 def test_done_closes_a_task_whose_merged_pull_request_has_empty_check_entries(env, monkeypatch, capsys):  # noqa: F811
     store, ledger, _ = env
     run("sw", "create", "--repo", "/repo")
