@@ -4,9 +4,13 @@
     "Read one with read resource: `doctrine://ci/3.1`, `skill://handoff/SKILL.md`.",
     "Fill them in and read the result as a resource.",
     "Before the first change a rule covers, read its address.",
+    "Use the resource and prompt reading of your harness; where it has none, the server's `list_resources`, `read_resource`, `list_prompts`, `get_prompt`.",
     "A long text comes in pieces: read on from the offset it names.",
     "A row only names a document: read it before you say what a rule holds, what to do or what is allowed, or do or refuse a request.",
     "Read a row with read resource at its doctrine:// address, its name in place of the …"
+  ],
+  "dispatcher": [
+    "- You settle each trigger within the swarm's autonomy with the agentihooks commands, the classifiers and read only sub agents, then tell the master what you did."
   ],
   "planner": [
     "Read before you slice related work above the file cap or for a merge queue: `doctrine://role.planner.1`."
