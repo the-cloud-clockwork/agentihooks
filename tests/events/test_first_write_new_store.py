@@ -3,10 +3,11 @@ against real nats servers and faked answers."""
 
 import asyncio
 import secrets
+import socket
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from nats.errors import Error as NatsError
 from nats.errors import TimeoutError as NoAnswer
 from nats.js import JetStreamContext
 from nats.js.api import ConsumerConfig, StreamConfig
@@ -400,6 +402,51 @@ def test_a_create_is_asked_again_only_while_a_peer_is_offline(why: str, asked: i
     else:
         assert asyncio.run(created) is made
     assert js.add_stream.await_count == asked
+
+
+@pytest.mark.timeout(120)
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_a_server_whose_routes_fell_is_refused_in_the_words_the_opening_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    links: list[tuple[socket.socket, socket.socket]] = []
+    system: set[socket.socket] = set()
+    refused: list[APIError] = []
+
+    def fell(*ends: socket.socket) -> None:
+        for end in ends:
+            with suppress(OSError):
+                end.shutdown(socket.SHUT_RDWR)
+
+    def carried(source: socket.socket, sink: socket.socket, _: str) -> None:
+        links.append((source, sink))
+        with suppress(OSError):
+            while part := source.recv(1 << 16):
+                if b'"route_account"' in part:
+                    system.update((source, sink))
+                sink.sendall(part)
+        fell(source, sink)
+
+    monkeypatch.setattr(nats_server, "_carried", carried)
+    root = tmp_path / "cluster"
+    with nats_server.cluster(root, late="relayed") as servers:
+        logs = [(root / f"server-{index}.log").read_text() for index in range(len(servers))]
+        lead = next(index for index, log in enumerate(logs) if "Self is new JetStream cluster metadata leader" in log)
+        with _opened_bus(servers[lead]) as bus:
+            stop = time.monotonic() + 60
+            number, again = 0, 0.0
+            while not refused and time.monotonic() < stop:
+                if time.monotonic() > again:
+                    again = time.monotonic() + 3
+                    fell(*(end for link in [*links] if not system.intersection(link) for end in link))
+                number += 1
+                config = StreamConfig(name=f"S{number}", subjects=[f"s{number}"])
+                try:
+                    bus._loop.run(bus._js.add_stream(config, num_replicas=3))
+                except (NatsError, TimeoutError) as error:
+                    if isinstance(error, APIError) and error.err_code == nats_replicas.NO_PEERS:
+                        refused.append(error)
+    assert [nats_replicas._peer_offline(error) for error in refused] == [True]
 
 
 @pytest.mark.timeout(120)
