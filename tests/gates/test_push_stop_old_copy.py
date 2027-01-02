@@ -87,7 +87,7 @@ def test_run_wait_cannot_hide_unrelated_or_finished_work(rig: Any, change: str) 
     elif change == "completed":
         metadata["status"] = "completed"
     elif change == "ended":
-        wait_on(rig, {"kind": "checks", "target": RUN}, until=NOW)
+        wait_on(rig, {"kind": "checks", "target": RUN}, at=NOW - 1000, until=NOW)
     with patch("scripts.gates.push_stop.run_metadata", return_value=metadata, create=True) as reader:
         if change == "unavailable":
             reader.side_effect = Unreachable("unavailable")

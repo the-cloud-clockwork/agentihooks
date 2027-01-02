@@ -12,6 +12,8 @@
     "tests/gates/test_push_stop_old_copy.py::test_equivalent_old_copy_skips_gate_and_publication",
     "tests/gates/test_push_stop_old_copy.py::test_recorded_run_wait_for_pushed_head_allows_stop",
     "tests/gates/test_push_stop_old_copy.py::test_run_wait_cannot_hide_unrelated_or_finished_work",
-    "tests/gates/test_push_stop_old_copy.py::test_unique_old_commit_still_holds_stop_and_names_path"
+    "tests/gates/test_push_stop_old_copy.py::test_unique_old_commit_still_holds_stop_and_names_path",
+    "tests/feature_checks/test_push_stop_old_copy.py::test_fresh_stop_with_old_copy_preserves_unpublished_work",
+    "tests/feature_checks/test_push_stop_old_copy.py::test_fresh_check_detects_either_missing_repair"
   ]
 }

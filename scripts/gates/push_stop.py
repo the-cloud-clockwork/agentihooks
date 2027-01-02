@@ -105,6 +105,56 @@ def trees(root, name):
     return [tree for tree in found if tree is not None]
 
 
+def bounded_git(path: Path, left: "Callable[[], float]", *args: str) -> str:
+    seconds = min(GIT_TIMEOUT_S, left())
+    if seconds < FLOOR_S:
+        raise TimeoutError
+    return subprocess.run(
+        ["git", "-C", str(path), *args],
+        capture_output=True,
+        text=True,
+        timeout=seconds,
+        check=True,
+    ).stdout.strip()
+
+
+def copy_number(tree: Tree, name: str) -> int:
+    return 1 if tree.branch == plain(name) else int(tree.branch.rsplit("-", 1)[1])
+
+
+def covered_copy(tree: Tree, found: list[Tree], name: str, left: "Callable[[], float]") -> bool:
+    candidates = [newer for newer in found if not newer.unpushed and copy_number(newer, name) > copy_number(tree, name)]
+    if tree.dirty or not tree.unpushed or not candidates:
+        return False
+    try:
+        common = bounded_git(tree.path, left, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        unpublished = set(bounded_git(tree.path, left, "rev-list", "HEAD", "--not", "--remotes=origin").split())
+        for newer in candidates:
+            if bounded_git(newer.path, left, "rev-parse", "--path-format=absolute", "--git-common-dir") != common:
+                continue
+            head = bounded_git(newer.path, left, "rev-parse", "HEAD")
+            cherry = bounded_git(tree.path, left, "-c", "patchid.stable=true", "cherry", head, "HEAD")
+            equivalent = {line[2:] for line in cherry.splitlines() if line.startswith("- ")}
+            if unpublished and unpublished <= equivalent:
+                return True
+    except (OSError, subprocess.SubprocessError, TimeoutError, ValueError):
+        pass
+    return False
+
+
+def run_metadata(endpoint: str, seconds: float) -> dict[str, Any]:
+    import json
+
+    from scripts.swarm import github_reads, run_wait, stack
+    from scripts.tick.deadline import Deadline
+
+    if run_wait.backing_off():
+        return {}
+    with github_reads.calling("push-stop"):
+        body = stack.login_source_control().download(endpoint, deadline=Deadline.after(seconds))
+    return json.loads(body)
+
+
 def gate_refusal(tree: Tree, budget: "Callable[[], float]") -> str | None:
     """Why the pre push gate keeps HEAD off origin, or None: a repo without one passes, a stamped HEAD is not rerun."""
     if not (tree.path / PREPUSH).is_file():
@@ -268,6 +318,7 @@ class PushStop:
         if task is None or ledger_kinds.kind(task) == "plan":
             return Decision()
         store, progress, failed, found = self.connect(), False, [], trees(self.root(), who.name)
+        found = [tree for tree in found if not covered_copy(tree, found, who.name, self.left)]
         frozen, reviewing = self.frozen(store, who.swarm), self.reviewing(call.session)
         paused = self.paused(store, who.swarm)
         dirty = any(tree.dirty for tree in found)
@@ -286,7 +337,9 @@ class PushStop:
                 self.record(store, ledger, who, tree, branch)
             owed = owed or (tree.dirty and not reviewing) or (tree.unpushed and not self.on_origin(tree))
             pushed = doc and tree.own and not own_pull(tree, task) and self.on_origin(tree)
-            progress = progress or (pushed and self.unrecorded(store, doc, who, tree, task))
+            run = self.waiting_run(store, who, tree) if pushed and not dirty else ""
+            checks = checks or run
+            progress = progress or (pushed and not run and self.unrecorded(store, doc, who, tree, task))
         if not (owed or progress):
             self.settle(store, who)
             return Decision(reason=CHECKS.format(url=checks, swarm=who.swarm)) if checks else Decision()
@@ -323,6 +376,32 @@ class PushStop:
         ):
             return ""
         return self.checks(task)
+
+    def waiting_run(self, store: Any, who: Who, tree: Tree) -> str:
+        from scripts.swarm import idle, run_wait
+
+        held = idle.wait(store.redis, who.swarm, who.name)
+        on = (held or {}).get("on") or {}
+        if not held or held["until"] <= self.now() or on.get("kind") != "checks":
+            return ""
+        try:
+            remote = bounded_git(tree.path, self.left, "remote", "get-url", "origin")
+            repository = GITHUB_RE.search(remote)
+            head = bounded_git(tree.path, self.left, "rev-parse", "HEAD")
+            for url in [on.get("target", ""), *on.get("next", [])]:
+                run = run_wait.RUN_URL.fullmatch(url)
+                if not run or not repository or run[1].lower() != f"{repository[1]}/{repository[2]}".lower():
+                    continue
+                metadata = run_metadata(f"repos/{run[1]}/actions/runs/{run[2]}", self.left())
+                if (
+                    metadata.get("head_sha") == head
+                    and metadata.get("repository", {}).get("full_name", "").lower() == run[1].lower()
+                    and metadata.get("status") in {"queued", "in_progress", "waiting", "pending", "requested"}
+                ):
+                    return url
+        except (OSError, subprocess.SubprocessError, TimeoutError, ValueError):
+            pass
+        return ""
 
     def held(self, tree):
         """Why HEAD stays off origin: its pre push gate refused, or less than the reserve is left for the push."""
