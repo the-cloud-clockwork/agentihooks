@@ -68,7 +68,7 @@ def test_a_worker_of_a_hive_takes_the_repair_of_a_red_round(
 
 
 @pytest.mark.feature("hive-close-answers-kept")
-@pytest.mark.parametrize("key", hive_close_answers.beside())
+@pytest.mark.parametrize("key", hive_close_answers.beside(), ids=lambda key: key.partition(":")[2])
 def test_the_records_beside_them_stay_refused(store: Any, key: str) -> None:
     with signed_in(store, HIVE), pytest.raises(NotPermitted):
         store.redis.set(key, "1")
