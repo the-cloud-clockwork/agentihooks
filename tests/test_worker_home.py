@@ -516,6 +516,7 @@ def test_codex_startup_controls_admit_only_the_exact_pathless_statements(tmp_pat
         with pytest.raises(worker_home.BootstrapError, match="leaves the execution root"):
             check(tmp_path, "codex")
 
+
 @pytest.mark.feature("codex-pretool-hook-startup-refuses")
 @pytest.mark.parametrize("python", ["/usr/bin/python", "/home/operator/python"])
 def test_codex_startup_probe_still_checks_the_interpreter_path(tmp_path: Path, python: str) -> None:
