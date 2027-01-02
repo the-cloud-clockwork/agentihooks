@@ -5,7 +5,6 @@ import selectors
 import subprocess
 import sys
 import time
-from typing import Any
 
 
 class Transfer:
@@ -24,14 +23,14 @@ class Transfer:
         check: bool,
         timeout: float,
         text: bool,
-        **options: Any,
+        env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[bytes]:
         if not capture_output or text:
             raise ValueError("record downloads require captured binary output")
         chunks: dict[str, list[bytes]] = {"stdout": [], "stderr": []}
         first = last = None
         began = time.monotonic()
-        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options) as process:
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env) as process:
             assert process.stdout is not None and process.stderr is not None
             try:
                 with selectors.DefaultSelector() as selector:
