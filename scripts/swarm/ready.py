@@ -537,7 +537,7 @@ def _withheld(run: Pass, row: dict[str, Any], url: str) -> bool:
     return bool(merge_hold.seat(row) or merge_hold.window_refusal(row, url, run.now_ms))
 
 
-def _awaited(row: dict[str, Any]) -> str:
+def _hold_reason(row: dict[str, Any]) -> str:
     if seat := merge_hold.seat(row):
         return WORD.format(seat=seat)
     release = row[merge_hold.RELEASE]
@@ -553,7 +553,7 @@ def _held(run: Pass, row: dict[str, Any], found: dict[str, Any], pull: Any) -> l
     if pull.red:
         return _checks(run, row, found, pull)
     save(run.store, run.slug, row["id"], found)
-    return _hold(run, row, found["url"], _awaited(row))
+    return _hold(run, row, found["url"], _hold_reason(row))
 
 
 def _undraft(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> tuple[list[str], bool]:
@@ -954,7 +954,7 @@ def _priority(run: Pass, url: str) -> Callable[[], dict[str, Any] | None]:
 def _queue(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]:
     task_id, url = row["id"], found["url"]
     if _withheld(run, row, url):
-        return _hold(run, row, url, _awaited(row))
+        return _hold(run, row, url, _hold_reason(row))
     if _roomless(run, row, found):
         return []
     try:
