@@ -131,3 +131,14 @@ def test_the_check_fails_when_the_sweep_misjudges_the_clients(
 ) -> None:
     monkeypatch.setattr(owned, "clients", lambda *_: answer)
     assert not owned_session_servers.probe()
+
+
+@pytest.mark.feature("owned-server-without-report-ended")
+def test_a_failed_first_look_names_the_kind_and_observed_reasons(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(owned, "clients", lambda *_: False)
+    assert not owned_session_servers.probe(("tool-server",))
+    evidence = capsys.readouterr().err
+    assert "tool-server first sweep" in evidence
+    assert "owner gone, confirmation grace remains" in evidence
