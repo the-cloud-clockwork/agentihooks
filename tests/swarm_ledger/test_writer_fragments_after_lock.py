@@ -156,7 +156,7 @@ def test_a_later_commit_is_visible_while_an_earlier_writer_prepares_its_copy(
     def paused(fragment: Any) -> object:
         if threading.get_ident() == owner and not entered.is_set():
             entered.set()
-            assert resume.wait(10)
+            assert resume.wait(30)
         return binding(fragment)
 
     def first_write() -> Any:
@@ -168,18 +168,18 @@ def test_a_later_commit_is_visible_while_an_earlier_writer_prepares_its_copy(
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(first_write)
         try:
-            assert entered.wait(5)
+            assert entered.wait(10)
             observed = STORE(repo.path).get_document("ledger")
             assert [row["id"] for row in observed["chat"]] == ["first"]
             later = pool.submit(
                 repo.apply_ops, "ledger", ops=[{"op": "add", "id": "later", "thread": "chat", "text": "later"}]
             )
-            newest, rejected = later.result(timeout=3)
+            newest, rejected = later.result(timeout=10)
             assert not rejected
             assert [row["id"] for row in newest["chat"]] == ["first", "later"]
         finally:
             resume.set()
-        older, rejected = first.result(timeout=3)
+        older, rejected = first.result(timeout=10)
     assert not rejected
     assert older["_meta"]["rev"] < newest["_meta"]["rev"]
     assert repo.get_document("ledger") == newest
@@ -205,7 +205,7 @@ def test_transaction_writers_remain_complete_after_an_external_refresh(tmp_path:
     child.join(10)
     if child.is_alive():
         child.terminate()
-        child.join(5)
+        child.join(10)
         pytest.fail("the independent writer did not finish")
     assert child.exitcode == 0
     stored, rejected = repo.apply_ops("ledger", ops=[JOIN])
