@@ -105,17 +105,23 @@ def test_the_registry_selectors_move_one_front_door_to_automation(
     from pathlib import Path
 
     from scripts.hive import registry
-    from scripts.packaging.automation_drill import validate
+    from scripts.packaging.automation_drill import SILENT_SECONDS, validate
     from scripts.swarm.store import RedisStore, SwarmConfig
     from scripts.swarm_v2.masters import MasterSeats
     from tests.store_double import StoreDouble
 
     monkeypatch.syspath_prepend(str(Path(__file__).parent))
     fixture = importlib.import_module("workstation_failover.automation")
-    monkeypatch.setattr(registry, "LIVE_MS", 3000)
+    monkeypatch.setattr(registry, "LIVE_MS", SILENT_SECONDS * 1000)
     store = RedisStore(StoreDouble())
     config = SwarmConfig(
-        "proof-failover", "/repo", 0, 0, scratch=True, master_move_grace=1, master_hives=["workstation", "automation"]
+        "proof-failover",
+        "/repo",
+        0,
+        0,
+        scratch=True,
+        master_move_grace=SILENT_SECONDS,
+        master_hives=["workstation", "automation"],
     )
     store.create(config)
     MasterSeats(store.redis).set_count(config.slug, 1)
@@ -126,7 +132,7 @@ def test_the_registry_selectors_move_one_front_door_to_automation(
         monkeypatch.setattr(fixture.socket, "gethostname", lambda host=host: host)
         fixture.beat(store.redis)
     registry.update(store.redis, "automation", [f"max-agents={automation_cap}"])
-    registry.beat(store.redis, "workstation", {"heartbeat_at": int(time.time() * 1000) - 4000})
+    registry.beat(store.redis, "workstation", {"heartbeat_at": int(time.time() * 1000) - SILENT_SECONDS * 1000 - 1000})
     record = fixture.prove(store, config)
     record["isolation"] = evidence()["isolation"]
     assert validate(record, automation_cap)["automation"] == "passed"
