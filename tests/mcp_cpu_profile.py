@@ -194,8 +194,30 @@ async def _client(url: str, home: str, session: str, warm: bool) -> None:
     print(json.dumps({"session": session, "calls": 60}), flush=True)
 
 
-async def _batch(url: str, homes: list[str], warm: bool) -> None:
-    await asyncio.gather(*(_client(url, home, f"session-{index}", warm) for index, home in enumerate(homes)))
+def _client_run(url: str, home: str, session: str, warm: bool) -> None:
+    asyncio.run(_client(url, home, session, warm))
+
+
+def _batch(url: str, homes: list[str], warm: bool) -> None:
+    import importlib
+    import multiprocessing
+
+    importlib.import_module("fastmcp.client.transports")
+    workers = []
+    context = multiprocessing.get_context("fork")
+    try:
+        for index, home in enumerate(homes):
+            worker = context.Process(target=_client_run, args=(url, home, f"session-{index}", warm))
+            worker.start()
+            workers.append(worker)
+        for worker in workers:
+            worker.join(timeout=90)
+            assert worker.exitcode == 0, f"caller process exit {worker.exitcode}"
+    finally:
+        for worker in workers:
+            if worker.is_alive():
+                worker.kill()
+                worker.join(timeout=10)
 
 
 def _until(predicate: Any, process: subprocess.Popen[Any], log: Path) -> None:
@@ -414,7 +436,7 @@ def measure(folder: Path) -> dict[str, Any]:
         platform=platform.platform(),
         runner=os.environ.get("RUNNER_NAME", "unknown"),
         source=os.environ.get("GITHUB_SHA", "unknown"),
-        workload="Ten distinct homes and HTTP clients in one separate load process, one doctrine_read per session per second for sixty calls. Warm all homes before idle. Fresh transports per phase; client CPU excluded.",
+        workload="Ten distinct homes and caller processes forked after shared SDK imports, one doctrine_read per session per second for sixty calls. Warm all homes before idle. Fresh transports per phase; client CPU excluded.",
         claims={
             "Real production serving entry measured with isolated homes": "confirmed",
             "Ten callers each completed sixty successful rule requests per run": "confirmed",
@@ -452,4 +474,4 @@ if __name__ == "__main__":
     if sys.argv[1] == "server":
         _server(Path(sys.argv[2]), bool(int(sys.argv[3])))
     else:
-        asyncio.run(_batch(sys.argv[2], json.loads(sys.argv[3]), sys.argv[4] == "warm"))
+        _batch(sys.argv[2], json.loads(sys.argv[3]), sys.argv[4] == "warm")
