@@ -130,26 +130,33 @@ def prove(store: RedisStore, config: SwarmConfig) -> dict[str, Any]:
 
 
 def main() -> None:
+    from .patience import late_answers
+
     shorten_lease()
     registry.LIVE_MS = 3000
-    client, store, _, base = context()
-    config = replace(base, master_hives=["workstation", "automation"])
-    beat(client)
-    action = sys.argv[1]
-    if action == "heartbeat":
-        deadline = time.monotonic() + 600
-        while time.monotonic() < deadline:
-            beat(client)
-            time.sleep(0.2)
-        return
-    if action == "seed":
-        store.create(config)
-        MasterSeats(client).set_count(config.slug, 1)
-        result = occupy(store, config)
-    elif action == "ready":
-        result = {"ready": {hive["id"] for hive in registry.hives(client)} >= {*WORKERS, "automation", "workstation"}}
-    else:
-        result = prove(store, config)
+    with late_answers() as answers:
+        client, store, _, base = context()
+        config = replace(base, master_hives=["workstation", "automation"])
+        beat(client)
+        action = sys.argv[1]
+        if action == "heartbeat":
+            deadline = time.monotonic() + 600
+            while time.monotonic() < deadline:
+                beat(client)
+                time.sleep(0.2)
+            return
+        result: dict[str, Any]
+        if action == "seed":
+            store.create(config)
+            MasterSeats(client).set_count(config.slug, 1)
+            result = occupy(store, config)
+        elif action == "ready":
+            result = {
+                "ready": {hive["id"] for hive in registry.hives(client)} >= {*WORKERS, "automation", "workstation"}
+            }
+        else:
+            result = prove(store, config)
+        result["slowest_answer"] = round(answers.slowest, 1)
     print(json.dumps({"host": socket.gethostname(), "at": time.time(), **result}, sort_keys=True))
 
 

@@ -281,33 +281,35 @@ def current(store: RedisStore, config: SwarmConfig) -> list[dict[str, Any]]:
 
 
 def main() -> None:
+    from .patience import late_answers
     from .services import services
 
     shorten_lease()
     action = sys.argv[1]
-    client, store, scheduler, config = context()
-    beat(client)
-    commands: dict[str, Callable[[], dict[str, Any]]] = {
-        "seed": lambda: seed(client, store, scheduler, config),
-        "recover": lambda: recover(client, store, scheduler, config),
-        "resume": lambda: dispatch(client, store, scheduler, config, occupants(store, config)),
-        "dispatch": lambda: dispatch(client, store, scheduler, config, current(store, config)),
-        "receive": lambda: {"receipts": receive(client, config), "replies": seat_replies(client, config)},
-        "drain": lambda: drain(client, store, config),
-        "graceful": lambda: graceful(client, store, config),
-        "return": lambda: returning(client, store, scheduler, config),
-        "services": services,
-        "ready": lambda: {"holder": json.loads(client.get("proof:old-lease") or "null")},
-    }
-    if action == "heartbeat":
-        deadline = time.monotonic() + 600
-        while time.monotonic() < deadline:
-            beat(client)
-            time.sleep(0.2)
-    if action == "hold":
-        hold(client, scheduler)
-        return
-    result = commands[action]()
+    with late_answers() as answers:
+        client, store, scheduler, config = context()
+        beat(client)
+        commands: dict[str, Callable[[], dict[str, Any]]] = {
+            "seed": lambda: seed(client, store, scheduler, config),
+            "recover": lambda: recover(client, store, scheduler, config),
+            "resume": lambda: dispatch(client, store, scheduler, config, occupants(store, config)),
+            "dispatch": lambda: dispatch(client, store, scheduler, config, current(store, config)),
+            "receive": lambda: {"receipts": receive(client, config), "replies": seat_replies(client, config)},
+            "drain": lambda: drain(client, store, config),
+            "graceful": lambda: graceful(client, store, config),
+            "return": lambda: returning(client, store, scheduler, config),
+            "services": services,
+            "ready": lambda: {"holder": json.loads(client.get("proof:old-lease") or "null")},
+        }
+        if action == "heartbeat":
+            deadline = time.monotonic() + 600
+            while time.monotonic() < deadline:
+                beat(client)
+                time.sleep(0.2)
+        if action == "hold":
+            hold(client, scheduler)
+            return
+        result = {**commands[action](), "slowest_answer": round(answers.slowest, 1)}
     print(json.dumps({"host": socket.gethostname(), "at": time.time(), **result}, sort_keys=True))
 
 
