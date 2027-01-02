@@ -1,1 +1,3 @@
-from scripts.feature_checks.bundle_cancelled_promotion import check as check
+from scripts.feature_checks import bundle_cancelled_promotion
+
+check = bundle_cancelled_promotion.check
