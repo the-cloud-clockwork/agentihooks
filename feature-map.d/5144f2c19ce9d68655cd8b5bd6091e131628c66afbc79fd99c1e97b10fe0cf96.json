@@ -1,0 +1,10 @@
+{
+  "id": "attempt-cap-contract-first-run",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-flake-attempt-cap-test",
+  "behaviour": "The attempt cap contract observes exactly three deliveries and no delivery after them for both channels on the memory and NATS backends when readiness falls before or after the exact acknowledgement wait, within the same margin its neighboring contract uses.",
+  "seam": "tests.events.test_bus_contract.test_an_event_is_never_delivered_past_the_attempt_cap called over the existing harness and channel fixtures",
+  "tests": [
+    "tests/events/test_attempt_cap_first_run.py::test_attempt_cap_keeps_all_three_deliveries_across_readiness_ordering"
+  ]
+}
