@@ -128,7 +128,9 @@ def test_bootstrap_renders_both_targets_into_separate_homes(fixture):
     assert config["notify"][0] == python
     wrapper = codex_home / ".codex" / "agentihooks-hook.sh"
     hooks = json.loads((codex_home / ".codex" / "hooks.json").read_text())["hooks"]
-    assert {h["command"] for groups in hooks.values() for g in groups for h in g["hooks"]} == {str(wrapper)}
+    for event, groups in hooks.items():
+        expected = f"{wrapper} PreToolUse" if event == "PreToolUse" else str(wrapper)
+        assert [h["command"] for group in groups for h in group["hooks"]] == [expected]
     script = wrapper.read_text()
     assert f"exec {python} -m hooks" in script
     assert all(f'export {key}="${{{key}:={value}}}"' in script for key, value in ENDPOINTS.items())
