@@ -3,6 +3,8 @@ from pathlib import Path
 import pytest
 
 
+pytestmark = pytest.mark.feature("mcp-cpu-attribution-proof")
+
 def test_exclusive_cpu_accounting_preserves_thread_work_and_session_totals() -> None:
     from tests.mcp_cpu_profile import CpuLedger
 
