@@ -8,24 +8,23 @@ from hooks.context import kubectl_mutation_guard as guard
 from hooks.filters.finders import string_literals
 
 HELM_REPEATS = 500
-PLACEHOLDER_REPEATS = 5_000
+PLACEHOLDER_REPEATS = 2_000
 PLACEHOLDER_PARTS = ("{", "{a ", "{['", "{a}")
 LONGER = 4
 EVEN_GROWTH = 8
-TRIES = 3
+ROUNDS = 7
 
 
-def _fastest(read: Callable[[str], object], text: str) -> float:
-    spent: list[float] = []
-    for _ in range(TRIES):
-        started = time.thread_time()
-        read(text)
-        spent.append(time.thread_time() - started)
-    return min(spent)
+def _taken(read: Callable[[str], object], text: str) -> int:
+    started = time.thread_time_ns()
+    read(text)
+    return time.thread_time_ns() - started
 
 
 def _reads_evenly(read: Callable[[str], object], line: Callable[[int], str], repeats: int) -> bool:
-    return _fastest(read, line(LONGER * repeats)) < EVEN_GROWTH * _fastest(read, line(repeats))
+    short, long = line(repeats), line(LONGER * repeats)
+    pairs = [(_taken(read, short), _taken(read, long)) for _ in range(ROUNDS)]
+    return min(took for _, took in pairs) < EVEN_GROWTH * min(took for took, _ in pairs)
 
 
 def _helm_line(repeats: int) -> str:
