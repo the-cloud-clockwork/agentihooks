@@ -355,7 +355,7 @@ def _install_steps() -> dict[str, dict[str, Any]]:
     steps = {name: jobs[name]["steps"] for name in ("unit", "test-count")}
     steps["events-smoke"] = yaml.safe_load((workflows / "events-smoke.yml").read_text())["jobs"]["smoke"]["steps"]
     steps["writer-lock"] = yaml.safe_load((workflows / "writer-lock.yml").read_text())["jobs"]["scenario"]["steps"]
-    for name in ("power-cut", "power-cut-whole"):
+    for name in ("power-cut", "power-cut-whole", "tick-scale"):
         steps[name] = yaml.safe_load((ROOT / ".github/actions" / name / "action.yml").read_text())["runs"]["steps"]
     return {
         name: next(step for step in job_steps if step.get("name") == "Install dependencies")
@@ -364,7 +364,9 @@ def _install_steps() -> dict[str, dict[str, Any]]:
 
 
 @pytest.mark.feature("writer-lock-scenario-offline-install")
-@pytest.mark.parametrize("job", ["unit", "test-count", "events-smoke", "writer-lock", "power-cut", "power-cut-whole"])
+@pytest.mark.parametrize(
+    "job", ["unit", "test-count", "events-smoke", "writer-lock", "power-cut", "power-cut-whole", "tick-scale"]
+)
 def test_every_unit_dependency_install_runs_uv_through_the_retry(job: str) -> None:
     run = _install_steps()[job]["run"]
     online = [line.strip() for line in run.splitlines() if "uv pip install" in line and "--offline" not in line]
@@ -374,7 +376,9 @@ def test_every_unit_dependency_install_runs_uv_through_the_retry(job: str) -> No
 
 
 @pytest.mark.feature("writer-lock-scenario-offline-install")
-@pytest.mark.parametrize("job", ["unit", "test-count", "events-smoke", "writer-lock", "power-cut", "power-cut-whole"])
+@pytest.mark.parametrize(
+    "job", ["unit", "test-count", "events-smoke", "writer-lock", "power-cut", "power-cut-whole", "tick-scale"]
+)
 def test_every_unit_install_tries_the_runner_wheelhouse_offline_before_pypi(job: str) -> None:
     lines = [line.strip() for line in _install_steps()[job]["run"].splitlines()]
     offline = next(i for i, line in enumerate(lines) if "--offline" in line)
