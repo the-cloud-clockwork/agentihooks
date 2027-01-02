@@ -34,7 +34,8 @@ def named(home: Path) -> set[str]:
 
     path = home / "settings.json"
     settings: Mapping[str, Any] = install_module().load_json(path) if path.is_file() else {}
-    return {name for name, value in (settings.get(SETTING) or {}).items() if value == NAME_ONLY}
+    held = cast(dict[str, str], settings.get(SETTING) or {})
+    return {name for name, value in held.items() if value == NAME_ONLY}
 
 
 def install(home: Path, names: Collection[str]) -> None:

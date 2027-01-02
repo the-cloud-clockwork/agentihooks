@@ -104,11 +104,11 @@ def test_the_operators_own_skill_and_choice_stay(
 @pytest.mark.feature("operator-home-names-other-skills")
 def test_a_refresh_names_a_skill_that_came_later(machine: Any, plain: dict[str, Path]) -> None:
     from scripts.profiles import native
-    from scripts.targets.claude_target import ClaudeAdapter
+    from scripts.targets import get_adapter
 
     _install(machine, "claude", "plain")
     _write(plain["package"] / "skills" / "late-skill" / "SKILL.md", "---\nname: late-skill\n---\n")
-    assert native.refresh(ClaudeAdapter())
+    assert native.refresh(get_adapter("claude"))
     assert "late-skill" in _named(_home())
 
 
