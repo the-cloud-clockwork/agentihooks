@@ -31,6 +31,8 @@
     "tests/doctrine/test_use.py::test_undated_claude_metadata_is_not_a_session_or_unread_tool_row",
     "tests/doctrine/test_use.py::test_linked_profile_homes_do_not_duplicate_calls",
     "tests/doctrine/test_use.py::test_dynamic_shell_without_reader_marker_passes",
-    "tests/doctrine/test_use.py::test_dynamic_shell_with_reader_marker_stays_unread"
+    "tests/doctrine/test_use.py::test_dynamic_shell_with_reader_marker_stays_unread",
+    "tests/doctrine/test_use.py::test_copied_native_sessions_keep_each_call_once",
+    "tests/doctrine/test_use.py::test_archived_rollouts_under_rendered_homes_are_included"
   ]
 }

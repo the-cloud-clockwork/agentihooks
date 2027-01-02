@@ -430,3 +430,41 @@ def test_dynamic_shell_with_reader_marker_stays_unread(marker: str, tmp_path: Pa
 
     assert report["unread"] == 1
     assert report["unread_rows"][0]["row"] == 2
+
+
+@pytest.mark.feature("pdo-standard-calls-count")
+def test_copied_native_sessions_keep_each_call_once(tmp_path: Path) -> None:
+    original = _codex(AFTER, ("read_mcp_resource", {"server": "agentihooks", "uri": "doctrine://ci/3.1"}))
+    original[1]["payload"]["call_id"] = "first-read"
+    extended = [
+        *original,
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "function_call",
+                "name": "read_mcp_resource",
+                "call_id": "second-read",
+                "arguments": json.dumps({"server": "agentihooks", "uri": "doctrine://ci/3.1"}),
+            },
+        },
+    ]
+    for folder, rows in (("home", original), ("stable-rollouts", extended)):
+        _write(tmp_path / folder / "sessions" / "2027" / "01" / "02" / "rollout-copy.jsonl", rows)
+
+    report = _report(tmp_path)
+
+    assert report["sessions"] == 1
+    assert report["totals"]["resources"] == 2
+
+
+@pytest.mark.feature("pdo-standard-calls-count")
+def test_archived_rollouts_under_rendered_homes_are_included(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "rendered" / "codex" / "archived_sessions" / "rollout-archived.jsonl",
+        _codex(AFTER, ("read_mcp_resource", {"server": "agentihooks", "uri": "doctrine://ci/3.1"})),
+    )
+
+    report = _report(tmp_path)
+
+    assert report["sessions"] == 1
+    assert report["totals"]["resources"] == 1
