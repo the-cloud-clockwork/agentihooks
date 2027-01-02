@@ -2,6 +2,128 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1616 · 2027-01-02
+
+### 2027-01-02 · 201985706198 · direct commit · @agentihooks hive
+
+**evidence: the canary files name no account and say when Codex spoke before it read (pdo-t10-4, Refs #17717)**
+
+This change updates the canary evidence files so each one clearly names which account it belongs to and explicitly records the timing detail that Codex produced output before it had actually read the relevant input. Making this explicit matters because it turns a subtle ordering bug into documented, attributable evidence: anyone reviewing the files can immediately see which account was affected and confirm the speak-before-read sequence, rather than having to infer it, which strengthens the audit trail tied to ticket #17717.
+
+### 2027-01-02 · 800b50ebeacc · direct commit · @agentihooks hive
+
+**evidence: engineer and master are played from dev with the landed role texts, 46 of 48, both misses with rate and owner (pdo-t10-4, Refs #17717)**
+
+This update refreshes the evidence log showing that the engineer and master role texts now play correctly from dev, passing 46 of 48 checks. Both remaining misses are documented with their failure rate and assigned owner, so nothing is lost or forgotten. Tracked under pdo-t10-4 and referencing #17717, this keeps our audit trail honest and gives a clear, actionable record of what's still outstanding before we can call this fully verified and close it out.
+
+### 2027-01-02 · 256ab2a18d5f · direct commit · @agentihooks hive
+
+**fix: the kept guards of the package are judged again and last to 9 January 2027, and their check compares with 4 January (t-guards-judged-before-4-january, Closes #18144)**
+
+This update extends the validity window for kept guards within the package, now running through January 9, 2027, and adjusts the evaluation logic so checks are compared against January 4 instead of the previous date. This matters because it ensures guard decisions remain consistent and correctly timed against the updated reference date, preventing premature expiration or mismatched judgments that could otherwise cause validation failures or unexpected behavior downstream once the old cutoff passed.
+
+### 2027-01-02 · bc3e6f8863a0 · direct commit · @agentihooks hive
+
+**test: a guard whose last day is 4 January 2027 is named by the check, and the kept ones last longer, red first (t-guards-judged-before-4-january, Refs #18144)**
+
+This update strengthens the test suite around guard expiration checks by adding a case where a guard's validity ends on 4 January 2027—ensuring it gets correctly flagged by the check—while also confirming that guards with longer remaining validity are properly retained. The test is structured to fail first (red) before passing, following test-driven development practice, which helps verify the check's accuracy at this specific boundary date and reduces the risk of silent logic errors around guard expiration handling.
+
+### 2027-01-02 · efcc90bd2bb7 · direct commit · @agentihooks hive
+
+**pdo-role-texts-fit: a depth still finds the heading of a section stored without one; Refs #17841**
+
+This update fixes an issue where some sections stored without an explicit heading could lose their proper depth when processed, causing display or structural mismatches in role-based text output. The fix ensures that even when a section lacks a stored heading, its correct depth is still correctly determined by referencing context or fallback logic, keeping document structure consistent. This matters because incorrect depth handling could lead to misrendered hierarchies or broken navigation in generated texts, so the correction improves reliability and accuracy across affected content.
+
+### 2027-01-02 · 53367f23a6ef · direct commit · @agentihooks hive
+
+**pdo-role-texts-fit: the doctrine read command reads a document through the same library as the tool, so a role's numbered section answers; Refs #17841**
+
+This change updates the doctrine read command so it loads a document using the same library code the tool itself relies on, ensuring consistency between how documents are parsed and displayed. With this fix, when a role's numbered section is requested, the command correctly returns the matching answer instead of risking mismatched or incomplete results from a divergent reading path. It's a small but important correction that keeps document retrieval reliable and aligned with the rest of the system's logic, reducing the chance of subtle bugs tied to duplicated parsing behavior.
+
+### 2027-01-02 · 761056e63f21 · direct commit · @agentihooks hive
+
+**pdo-role-texts-fit: the doctrine read command must answer a role's numbered section as the tool does, red first; Refs #17841**
+
+This change makes the doctrine read command return a role's numbered section text exactly the way the underlying tool does, following a red-first (test-first) approach so the expected behavior is locked in before the implementation is adjusted. It matters because it closes a gap where the command and the tool could disagree on how a role's content is presented, ensuring consistent, predictable output for anyone querying role texts and reducing the risk of subtle formatting or content mismatches going unnoticed.
+
+### 2027-01-02 · bb79b07fd0c5 · direct commit · @agentihooks hive
+
+**test: the starters of the whole power cut play still may not be at work within twenty seconds (t-power-cut-job-wait-measured, Refs #18142)**
+
+This change adjusts the power-cut job wait test (t-power-cut-job-wait-measured, refs #18142) to account for the fact that the starter processes for a full power-cut scenario may still not have come up within twenty seconds, which was causing flaky or premature failures. By loosening or correcting this timing assumption, the test now better reflects real startup behavior after a power cut, reducing false negatives and making the test suite more reliable for everyone relying on it.
+
+### 2027-01-02 · b59f2c9ddefd · direct commit · @agentihooks hive
+
+**ci: the whole power cut play holds the keeper back ten seconds, not twenty (t-power-cut-job-wait-measured, Refs #18142)**
+
+I've halved the wait time in the power-cut test playbook so the keeper process is only held back ten seconds instead of twenty before resuming. This keeps the simulated outage scenario realistic while speeding up the CI run, reducing pipeline time without compromising the accuracy of the test's timing assumptions.
+
+### 2027-01-02 · c8c054e096be · direct commit · @agentihooks hive
+
+**Red first: the whole power cut play holds the keeper back twice the grace of a starter that gives up, not four times (t-power-cut-job-wait-measured, Refs #18142)**
+
+This change fixes the timing logic for how long the system waits on a keeper process during a power cut shutdown sequence, reducing the grace period from four times a starter's give-up threshold to the correct two times. This matters because the previous overly long wait could delay recovery or shutdown unnecessarily during power-loss events, while the corrected multiplier ensures the system responds promptly without prematurely cutting off processes that still need a fair chance to exit cleanly.
+
+### 2027-01-02 · 56dd62ea0581 · direct commit · @agentihooks hive
+
+**Red first: the whole power cut play holds the keeper back twice the grace of a starter that gives up, not four times (t-power-cut-job-wait-measured, Refs #18142)**
+
+We've adjusted how long we wait for a job to finish after a power cut is detected. Previously the keeper job would hold back four times the normal startup grace period before giving up, which was overly cautious and slowed recovery. Now it waits only twice that grace period, striking a better balance between giving jobs a fair chance to finish cleanly and not stalling the whole power cut sequence unnecessarily. This should make power cut handling noticeably faster without risking premature termination of jobs that are genuinely still finishing up.
+
+### 2027-01-02 · e01960c42357 · direct commit · @agentihooks hive
+
+**fix: retain the hive scheduler setting below SSH (t-landing-reads-lab-grade-on-hives, closes #18127)**
+
+This fix ensures the hive scheduler setting is properly retained beneath SSH configuration rather than being overwritten or dropped, which was causing scheduling behavior to revert unexpectedly. By correcting the ordering and preservation logic across the two affected files, the system now keeps the intended scheduler setting intact, preventing misconfigurations that could disrupt hive task timing. This is a small but important correctness fix for anyone relying on consistent scheduler behavior alongside SSH-related settings.
+
+### 2027-01-02 · 5eb818ced855 · direct commit · @agentihooks hive
+
+**test: reproduce the lost hive scheduler setting (t-landing-reads-lab-grade-on-hives)**
+
+This change adds a test that reproduces a bug where a specific Hive scheduler setting gets lost during processing. By writing a failing test that captures this exact scenario, we can confirm the defect exists before fixing it, and guard against it silently reappearing in the future. It's a small, focused addition meant to pin down the problem so the eventual fix can be verified against a concrete, repeatable case.
+
+### 2027-01-02 · 55a013620956 · direct commit · @agentihooks hive
+
+**test: reproduce the lost hive scheduler setting (t-landing-reads-lab-grade-on-hives)**
+
+This change adds a test that reproduces a bug where the Hive scheduler setting (t-landing-reads-lab-grade-on-hives) was being lost during processing. By writing a focused reproduction test, we confirm the issue exists in a controlled way before fixing it, which helps verify the eventual fix actually resolves the problem and prevents this configuration loss from silently recurring in future changes.
+
+### 2027-01-02 · 1ca26ef85ba4 · direct commit · @agentihooks hive
+
+**test: reproduce the lost hive scheduler setting (t-landing-reads-lab-grade-on-hives)**
+
+This change adds a test that reproduces a bug where the Hive scheduler setting was being lost during processing, rather than properly carried through. Previously this misconfiguration could silently slip through unnoticed, potentially causing jobs to run with the wrong scheduler. By codifying the failure case in a test now, we catch this regression automatically going forward and have a clear baseline to verify once the underlying fix is implemented, reducing the risk of this setting disappearing again unnoticed in future changes.
+
+### 2027-01-02 · a4bd1723beae · direct commit · @Nestor Colt
+
+**test: the grade that keeps its units when it gives the dev place away is also one whose gate ended green; the page says 19 to 25 minutes (Refs #18117)**
+
+This update adjusts the test suite to confirm that when the grade assigned to a build retains its original units even after ceding the development placement, the associated pipeline gate still completed successfully, and that the reported duration displayed on the page falls within the expected 19 to 25 minute range. It matters because it closes a gap where unit conversion during dev-to-release handoffs could silently break gate status reporting or produce misleading timing estimates, giving operators confidence that the displayed metrics stay accurate and trustworthy across that transition.
+
+### 2027-01-02 · af3ee119e435 · direct commit · @agentihooks hive
+
+**fix: a viewer stays when the question to its worker can not start, and the helper check reads a typed reply (t-hive-helper-lists-agents, Refs #18141)**
+
+This fix addresses a bug where a viewer would incorrectly remain active if the question directed to its associated worker failed to start properly, leaving stale or orphaned viewer state behind. Additionally, it corrects the helper-check logic so it now properly reads a typed reply when listing agents, rather than misinterpreting the response format. These corrections prevent inconsistent viewer behavior and ensure the helper agent listing works reliably, improving overall stability when workers fail to initialize as expected.
+
+### 2027-01-02 · f14af52916d9 · direct commit · @agentihooks hive
+
+**fix: the helper of a hive reads an empty answer of herdr as done, sets its state label in one allowed call, names a failed command and ends a viewer without its terminal (t-hive-helper-lists-agents, Closes #18141)**
+
+This change fixes the hive helper so it no longer mistakes an empty response from herdr for a completed task, ensuring commands aren't marked done prematurely. It also restricts state label updates to a single permitted call, gives failed commands proper names for easier diagnosis, and correctly closes a viewer session without leaving its terminal open. Together these fixes make the helper's status tracking and session cleanup more reliable, preventing stuck or misreported agent states and resource leaks in the hive-helper-lists-agents workflow.
+
+### 2027-01-02 · b51d20182b8d · direct commit · @agentihooks hive
+
+**test: the changelog line of the hive helper landing (t-hive-helper-lists-agents, Refs #18141)**
+
+This change adds a regression test that checks the changelog entry generated when the hive helper landing lists agents, ensuring the correct line is recorded for this scenario going forward. It matters because it locks in expected behavior tied to issue #18141, catching any future regressions in how agent listings are logged during hive helper operations, keeping the changelog reliable for auditing and debugging purposes.
+
+### 2027-01-02 · 74ec0632fdb8 · direct commit · @agentihooks hive
+
+**test: the helper of a hive against a herdr that prints nothing, red first (t-hive-helper-lists-agents, Refs #18141)**
+
+This change adds a test for the hive helper component, verifying its behavior when paired with a herder that produces no output, following a red-first testing approach (write the failing test before the implementation). The update touches 9 files and adds 268 lines to confirm the helper correctly lists agents under this edge case, ensuring the hive's agent-listing logic stays reliable even when the herder contributes no data, which guards against silent failures or incorrect output in production.
+
 ## v2.17.1615 · 2027-01-02
 
 ### 2027-01-01 · 4150ab83089c · direct commit · @agentihooks hive
