@@ -1,11 +1,10 @@
 {
   "id": "mcp-cpu-attribution-proof",
   "origin": "inventory",
-  "behaviour": "An explicitly selected GitHub proof measures the real tool server for sixty idle seconds and ten isolated callers, with matched unprofiled and profiled runs. It retains native thread counters, exclusive thread CPU by work and session, profiler overhead, attribution gaps and workstation comparison without modifying production behavior.",
+  "behaviour": "CPU measurement accounting preserves exclusive thread processor time by named work and caller context, excluding profiler callback time. A separately selected GitHub diagnostic measures the actual server with matched unprofiled and profiled runs and retains measurement gaps.",
   "seam": "tests.mcp_cpu_profile measure and Profile; tests.test_mcp_cpu_profile",
   "tests": [
     "tests/test_mcp_cpu_profile.py::test_exclusive_cpu_accounting_preserves_thread_work_and_session_totals",
-    "tests/test_mcp_cpu_profile.py::test_profile_excludes_callback_cpu_and_keeps_contexts_separate",
-    "tests/test_mcp_cpu_profile.py::test_measured_server_cpu_idle_then_ten_sessions"
+    "tests/test_mcp_cpu_profile.py::test_profile_excludes_callback_cpu_and_keeps_contexts_separate"
   ]
 }
