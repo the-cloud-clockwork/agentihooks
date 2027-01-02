@@ -28,7 +28,7 @@ def _python(text: str) -> list[dict]:
     for line in text.split("\n")[:-1]:
         offsets.append(offsets[-1] + len(line) + 1)
     findings = []
-    stack = []
+    stack: list[int] = []
     try:
         tokens = tokenize.generate_tokens(io.StringIO(text).readline)
         for token in tokens:
