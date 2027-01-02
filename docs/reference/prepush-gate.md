@@ -745,7 +745,7 @@ python -m scripts.ci_prepush.sdk_tests <changed Python files>
 
 ```text
 MCP SDK in tests: 1 files, 1 problems
-::error::tests/test_reads.py: scripts.served loads the MCP SDK while tests are collected; import it inside the test and mark the test with @pytest.mark.xdist_group("mcp-sdk")
+::error::tests/test_evaluation_reads.py:  loads the MCP SDK while tests are collected; import it inside the test and mark the test with @pytest.mark.xdist_group("mcp-sdk")
 ```
 
 It grades these test files:
