@@ -62,7 +62,7 @@ def test_instruction_expiry() -> None:
 
 @pytest.mark.feature("instruction-expiry")
 def test_seat_notes_over_the_cap_and_runtime_entries_are_expired(monkeypatch: pytest.MonkeyPatch) -> None:
-    answers = {"store:memory.expire": {"eng-1@sw": 2, "master@sw": 1}}
+    answers: dict[str, object] = {"store:memory.expire": {"eng-1@sw": 2, "master@sw": 1}}
     host = {"enforcements": ["b43047b8"], "conditions": []}
     lines, tools = _run(answers, host, monkeypatch)
     assert lines == [

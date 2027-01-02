@@ -96,9 +96,10 @@ def test_the_instruction_expiry_step_never_ends_a_culture_line_or_ages_out_a_not
 
     monkeypatch.setattr(cli, "now_ms", lambda: TEN_YEARS_MS)
     import_module("scripts.tick.steps.instruction_expiry")
-    step = next(item for item in registry.steps() if item.name == "instruction expiry")
+    step: Any = next(item for item in registry.steps() if item.name == "instruction expiry")
     tools = fake_tools()
-    cast(FakeCoordination, tools.coordination).answers.update({"store:memory.expire": {"eng-1@sw": 2}})
+    coordination = cast(FakeCoordination, tools.coordination)
+    coordination.answers.update({"store:memory.expire": {"eng-1@sw": 2}})
     values = {
         "tools": tools.for_effects(frozenset({"coordination", "host"})),
         "deadline": Deadline.after(5),
@@ -108,4 +109,4 @@ def test_the_instruction_expiry_step_never_ends_a_culture_line_or_ages_out_a_not
     lines = step.call(import_module("scripts.swarm.tick"), values.__getitem__)
 
     assert lines == ["retired 2 seat notes by cap"]
-    assert [call.args[0] for call in tools.coordination.calls] == ["memory.expire"]
+    assert [call.args[0] for call in coordination.calls] == ["memory.expire"]

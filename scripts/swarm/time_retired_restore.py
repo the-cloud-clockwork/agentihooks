@@ -74,7 +74,7 @@ def decide(
     return decided
 
 
-def written(change: Callable[[], None], seat: str, number: int) -> bool:
+def written(change: Callable[[], object], seat: str, number: int) -> bool:
     """Make the change and answer whether it was written; a note that changed since it was read is named with the
     refusal on standard error and counts as not written, and the run goes on."""
     try:

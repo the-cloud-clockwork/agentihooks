@@ -2,6 +2,7 @@
 displaces it with --only, ends one. freeze_expire drops only a stored row of the deleted freeze verb."""
 
 from importlib import import_module
+from typing import Any, cast
 
 import pytest
 
@@ -68,11 +69,11 @@ def test_unfreeze_still_ends_a_focus() -> None:
 def test_the_tick_step_sends_no_write_for_focus_rows_however_old(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import cli as swarm_cli
     from scripts.tick import registry
-    from scripts.tick.adapters.fakes import fake_tools
+    from scripts.tick.adapters.fakes import FakeLedger, fake_tools
     from scripts.tick.deadline import Deadline
 
     import_module("scripts.tick.steps.freeze_expiry")
-    step = next(s for s in registry.steps() if s.name == "freeze expiry")
+    step: Any = next(s for s in registry.steps() if s.name == "freeze expiry")
     monkeypatch.setattr(swarm_cli, "now_ms", lambda: TEN_YEARS_MS)
     tools = fake_tools()
     rows = [
@@ -89,4 +90,4 @@ def test_the_tick_step_sends_no_write_for_focus_rows_however_old(monkeypatch: py
     lines = step.call(import_module("scripts.swarm.tick"), values.__getitem__)
 
     assert lines == []
-    assert tools.ledger.calls == []
+    assert cast(FakeLedger, tools.ledger).calls == []
