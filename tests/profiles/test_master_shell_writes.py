@@ -94,3 +94,21 @@ def test_only_the_typed_emergency_word_opens_the_shell_write(
 def test_the_coding_window_does_not_open_the_reviewer_shell(home: Path) -> None:
     master_coding.observe(SID, "allow-master-coding", typed=True)
     assert no_code_edits.deny_reason(payload(home, "echo changed > tracked.txt"), "reviewer", home)
+
+
+@pytest.mark.feature("master-and-slave-refuse-shell-writes")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "printf changed > tracked.txt",
+        "printf changed | tee -a tracked.txt",
+        "sed -i s/original/changed/ tracked.txt",
+        "cp untracked.txt tracked.txt",
+        "rm tracked.txt",
+        "cd .. && printf changed > repo/tracked.txt",
+        "bash -c 'printf changed > tracked.txt'",
+        "eval 'printf changed > tracked.txt'",
+    ],
+)
+def test_known_shell_writes_to_tracked_paths_are_refused(home: Path, command: str) -> None:
+    assert "tracked repository path" in no_code_edits.deny_reason(payload(home, command), "master", home)
