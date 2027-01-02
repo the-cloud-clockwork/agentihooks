@@ -1,7 +1,7 @@
 """Parses each workflow or action YAML text once per test session and hands every caller its own copy."""
 
 from copy import deepcopy
-from functools import cache, lru_cache
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -11,19 +11,18 @@ import yaml
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
-@cache
+@lru_cache(maxsize=128)
 def parsed(text: str) -> Any:
     """The document in text, parsed by the C loader when it is built and shared by every caller."""
     return yaml.load(text, Loader=LOADER)
 
 
-recent = lru_cache(maxsize=128)(parsed.__wrapped__)
-read_slowly = yaml.safe_load
+plain_safe_load = yaml.safe_load
 
 
-def read_once(stream: object) -> Any:
+def read_once(stream: Any) -> Any:
     """What yaml.safe_load returns, its text parsed by the C loader the first time and copied from then on."""
-    return deepcopy(recent(stream)) if isinstance(stream, str) else read_slowly(stream)
+    return deepcopy(parsed(stream)) if isinstance(stream, str) else plain_safe_load(stream)
 
 
 @pytest.fixture
