@@ -1,6 +1,9 @@
 """Live check that the push check names a test with a fixed allowance of processor time by file, line and name, and lets
 one pass that measures growth between two sizes."""
 
+from contextlib import redirect_stdout
+from io import StringIO
+
 from scripts.feature_checks.prepush_wall_clock import TEST, verdict
 
 FIXED = (
@@ -22,7 +25,8 @@ def test_probe():
 
 def named() -> bool:
     """Whether the fixed allowance is refused with the way out in its words and the measured growth is not."""
-    refused, passed = verdict(FIXED), verdict(GROWTH)
+    with redirect_stdout(StringIO()):
+        refused, passed = verdict(FIXED), verdict(GROWTH)
     return (
         refused is not None
         and passed is not None

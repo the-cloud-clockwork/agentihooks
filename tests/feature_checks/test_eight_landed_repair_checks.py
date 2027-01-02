@@ -32,6 +32,8 @@ from scripts.swarm import fresh_proof, lab_start_check
 
 pytestmark = pytest.mark.unit
 
+ASKED_AGAIN = "(subprocess.SubprocessError, ValueError, KeyError)"
+
 
 def _rewritten(patch: pytest.MonkeyPatch, module: ModuleType, name: str, now: str, before: str) -> None:
     """Give the module its function with this text as it stood before the repair."""
@@ -89,13 +91,11 @@ def _each_harness_checks(patch: pytest.MonkeyPatch) -> None:
 
 
 def _unreadable_answer_ends_the_wait(patch: pytest.MonkeyPatch) -> None:
-    now = "(subprocess.SubprocessError, ValueError, KeyError)"
-    _rewritten(patch, ci_gate_wait, "wait", now, "subprocess.SubprocessError")
+    _rewritten(patch, ci_gate_wait, "wait", ASKED_AGAIN, "subprocess.SubprocessError")
 
 
 def _refused_read_ends_the_wait(patch: pytest.MonkeyPatch) -> None:
-    now = "(subprocess.SubprocessError, ValueError, KeyError)"
-    _rewritten(patch, ci_gate_wait, "wait", now, "(ValueError, KeyError)")
+    _rewritten(patch, ci_gate_wait, "wait", ASKED_AGAIN, "(ValueError, KeyError)")
 
 
 def _environment_without_the_brain(patch: pytest.MonkeyPatch) -> None:
@@ -150,7 +150,7 @@ def test_the_landing_check_follows_the_verdict_of_the_workflow(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, instead: str
 ) -> None:
     now = '("$ON_DEV" == true || "$TYPE" == success)'
-    text = (shipped_file.ROOT / landing_proof_on_dev.WORKFLOW).read_text()
+    text = shipped_file.kept(landing_proof_on_dev.WORKFLOW)
     assert text.count(now) == 1
     monkeypatch.setattr(shipped_file, "ROOT", tmp_path)
     monkeypatch.setattr(fresh_proof, "runtime", lambda: None)
