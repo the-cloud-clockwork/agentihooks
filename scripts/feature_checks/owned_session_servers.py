@@ -45,15 +45,23 @@ time.sleep(120)
 """
 
 
+def reached(root: Path, name: str) -> socket.socket:
+    client = socket.socket(socket.AF_UNIX)
+    folder = os.open(root, os.O_DIRECTORY)
+    try:
+        client.settimeout(10)
+        client.connect(f"/proc/self/fd/{folder}/{name}.sock")
+        return client
+    except BaseException:
+        client.close()
+        raise
+    finally:
+        os.close(folder)
+
+
 def connected(root: Path, name: str, kind: str) -> socket.socket:
     if kind in UNIX_KINDS:
-        client = socket.socket(socket.AF_UNIX)
-        client.settimeout(10)
-        folder = os.open(root, os.O_DIRECTORY)
-        try:
-            client.connect(f"/proc/self/fd/{folder}/{name}.sock")
-        finally:
-            os.close(folder)
+        client = reached(root, name)
     else:
         client = socket.create_connection(("127.0.0.1", int((root / f"{name}.port").read_text())), timeout=10)
     try:

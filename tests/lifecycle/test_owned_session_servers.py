@@ -149,7 +149,7 @@ def test_a_failed_first_look_names_the_kind_and_observed_reasons(
     assert "owner gone, confirmation grace remains" in evidence
 
 
-def deep(folder: Path) -> Path:
+def long_folder(folder: Path) -> Path:
     below = folder / ("d" * 120)
     below.mkdir()
     return below
@@ -157,7 +157,7 @@ def deep(folder: Path) -> Path:
 
 @pytest.mark.feature("owned-server-without-report-ended")
 def test_a_server_below_a_folder_longer_than_a_socket_path_is_judged_too(tmp_path: Path) -> None:
-    root = deep(tmp_path)
+    root = long_folder(tmp_path)
     try:
         assert owned_session_servers.ended(root, "codex-app-server")
     finally:
@@ -184,10 +184,11 @@ def test_a_younger_neighbour_that_hides_its_descriptors_does_not_answer_for_the_
 
     monkeypatch.setattr(owned_unix, "descriptor_links", hidden)
     monkeypatch.setattr(owned_session_servers, "swept", swept)
+    root = long_folder(tmp_path)
     try:
-        assert owned_session_servers.hung_ended(tmp_path)
+        assert owned_session_servers.hung_ended(root)
     finally:
-        owned_session_servers.drained(tmp_path)
+        owned_session_servers.drained(root)
         for neighbour in neighbours:
             neighbour.kill()
             neighbour.wait(timeout=10)
@@ -196,17 +197,17 @@ def test_a_younger_neighbour_that_hides_its_descriptors_does_not_answer_for_the_
 @pytest.mark.feature("owned-server-without-report-ended")
 @pytest.mark.parametrize("kind", ["tool-server", "codex-app-server"])
 def test_the_check_consumes_the_server_acceptance_before_using_the_connection(tmp_path: Path, kind: str) -> None:
-    tmp_path = deep(tmp_path)
+    root = long_folder(tmp_path)
     name = f"{kind}-busy"
     if kind in owned_session_servers.UNIX_KINDS:
         listener = socket.socket(socket.AF_UNIX)
-        folder = os.open(tmp_path, os.O_DIRECTORY)
+        folder = os.open(root, os.O_DIRECTORY)
         listener.bind(f"/proc/self/fd/{folder}/{name}.sock")
         os.close(folder)
         listener.listen()
     else:
         listener = socket.create_server(("127.0.0.1", 0))
-        (tmp_path / f"{name}.port").write_text(str(listener.getsockname()[1]))
+        (root / f"{name}.port").write_text(str(listener.getsockname()[1]))
     listener.settimeout(10)
 
     def serve() -> None:
@@ -218,7 +219,7 @@ def test_the_check_consumes_the_server_acceptance_before_using_the_connection(tm
 
     with listener, ThreadPoolExecutor(max_workers=1) as pool:
         serving = pool.submit(serve)
-        with owned_session_servers.connected(tmp_path, name, kind) as client:
+        with owned_session_servers.connected(root, name, kind) as client:
             client.settimeout(10)
             client.sendall(b"?")
             response = client.recv(1)
