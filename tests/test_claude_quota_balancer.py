@@ -358,20 +358,25 @@ def _refuse_lock_open(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
     monkeypatch.setattr(Path, "open", refuse)
 
 
-@pytest.mark.feature("claude-router-cache-lock-read-only-home")
-def test_a_refresh_holds_the_router_cache_lock_while_it_probes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def _free(lock: Path) -> bool:
+    with lock.open("a+", encoding="utf-8") as other:
+        try:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+    return True
+
+
+@pytest.mark.feature("quota-probe-blocks-no-reader")
+def test_a_refresh_holds_only_the_lock_of_the_refreshers_while_it_probes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     cache = tmp_path / "state" / "home" / "claude-router-cache.json"
-    lock = cache.with_name("claude-router-cache.json.lock")
-    held: list[bool] = []
+    readers, refreshers = (cache.with_name(f"claude-router-cache.json{end}") for end in (".lock", ".probe.lock"))
+    free: list[tuple[bool, bool]] = []
 
     def probe(credentials: list[balancer.Credential], *args: object, **kwargs: object) -> list[balancer.ProbeResult]:
-        with lock.open("a+", encoding="utf-8") as other:
-            try:
-                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                held.append(True)
-            else:
-                held.append(False)
+        free.append((_free(readers), _free(refreshers)))
         return [balancer.parse_probe(credential.account, _stream(0.20, 0.30), 100) for credential in credentials]
 
     monkeypatch.setattr(balancer, "probe_credentials", probe)
@@ -380,13 +385,64 @@ def test_a_refresh_holds_the_router_cache_lock_while_it_probes(monkeypatch: pyte
     results, source = balancer.collect_results([credential], cache_file=cache, environ={}, now=1000)
 
     assert (source, [result.account for result in results]) == ("live", ["ALPHA"])
-    assert held == [True]
-    assert lock.is_file()
+    assert free == [(True, False)]
+    assert (_free(readers), _free(refreshers)) == (True, True)
     assert [(at, result.account) for at, result in balancer.cached_observations(cache_file=cache)] == [
         (1000.0, "ALPHA")
     ]
-    probe([])
-    assert held == [True, False]
+
+
+@pytest.mark.feature("quota-probe-blocks-no-reader")
+def test_a_reading_written_during_a_probe_outlives_it(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    environ = {"AGENTIHOOKS_HOME": str(tmp_path)}
+    credentials = [balancer.Credential("AH_CC_TOKEN_alpha", "a"), balancer.Credential("AH_CC_TOKEN_beta", "b")]
+
+    def probe(asked: list[balancer.Credential], *args: object, **kwargs: object) -> list[balancer.ProbeResult]:
+        balancer.record_model_refusal("alpha", 2_000_000_000, {}, environ)
+        return [balancer.parse_probe(credential.account, _stream(0.20, 0.30), 100) for credential in asked]
+
+    monkeypatch.setattr(balancer, "probe_credentials", probe)
+
+    balancer.collect_results(credentials, include_fable=True, environ=environ, now=1000)
+
+    kept = {
+        result.account: result.state for _, result in balancer.cached_observations(include_fable=True, environ=environ)
+    }
+    assert kept["alpha"] == "LIMIT"
+    assert set(kept) == {"alpha", "beta"}
+
+
+@pytest.mark.feature("quota-probe-blocks-no-reader")
+def test_a_refresher_that_waited_for_another_uses_what_it_wrote(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache = tmp_path / "claude-router-cache.json"
+    credential = balancer.Credential("AH_CC_TOKEN_ALPHA", "secret")
+    probing, go_on = threading.Event(), threading.Event()
+    calls: list[int] = []
+
+    def probe(credentials: list[balancer.Credential], *args: object, **kwargs: object) -> list[balancer.ProbeResult]:
+        calls.append(len(credentials))
+        probing.set()
+        assert go_on.wait(10)
+        return [balancer.parse_probe(item.account, _stream(0.20, 0.30), 100) for item in credentials]
+
+    monkeypatch.setattr(balancer, "probe_credentials", probe)
+    sources: list[str] = []
+
+    def collect() -> None:
+        sources.append(balancer.collect_results([credential], cache_file=cache, environ={}, now=1000)[1])
+
+    first, second = threading.Thread(target=collect), threading.Thread(target=collect)
+    first.start()
+    assert probing.wait(10)
+    second.start()
+    go_on.set()
+    first.join(10)
+    second.join(10)
+
+    assert calls == [1]
+    assert sorted(sources) == ["cached", "live"]
 
 
 @pytest.mark.feature("claude-router-cache-lock-read-only-home")
@@ -441,6 +497,7 @@ def test_a_read_only_router_cache_lock_refreshes_without_writing_the_cache(
     assert sorted(path.name for path in cache.parent.iterdir()) == [
         "claude-router-cache.json",
         "claude-router-cache.json.lock",
+        "claude-router-cache.json.probe.lock",
     ]
 
 
