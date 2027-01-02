@@ -1,4 +1,7 @@
 import threading
+from collections.abc import Callable
+
+from . import lock_timing, request_metrics
 
 
 class LedgerLock:
@@ -7,6 +10,7 @@ class LedgerLock:
         self.whole = False
         self.waiting = 0
         self.held = set()
+        self.holders: dict[str | None, lock_timing.Holder] = {}
 
     def acquire(self, blocking: bool = True) -> bool:
         with self.state:
@@ -14,10 +18,11 @@ class LedgerLock:
                 return False
             self.waiting += 1
             try:
-                self.state.wait_for(self.free)
+                self.wait(self.free, self.blocker)
             finally:
                 self.waiting -= 1
             self.whole = True
+            self.holders[None] = lock_timing.Holder()
         return True
 
     def release(self) -> None:
@@ -25,7 +30,25 @@ class LedgerLock:
             if not self.whole:
                 raise RuntimeError("release unlocked lock")
             self.whole = False
+            self.holders.pop(None, None)
             self.state.notify_all()
+
+    def wait(self, free: Callable[[], bool], blocker: Callable[[], lock_timing.Holder | None]) -> None:
+        """Wait until ``free``, and tell the running request each holder this wait stood behind."""
+        if free():
+            return
+        queue = lock_timing.Queue()
+
+        def looked() -> bool:
+            granted = free()
+            queue.behind(None if granted else blocker())
+            return granted
+
+        self.state.wait_for(looked)
+        request_metrics.behind(queue.seen)
+
+    def blocker(self) -> lock_timing.Holder | None:
+        return self.holders.get(None) or next(iter(self.holders.values()), None)
 
     def free(self) -> bool:
         return not self.whole and not self.held
@@ -48,17 +71,25 @@ class Ledger:
     def __init__(self, lock: LedgerLock, slug: str) -> None:
         self.lock, self.slug = lock, slug
 
+    def free(self) -> bool:
+        return not self.lock.whole and not self.lock.waiting and self.slug not in self.lock.held
+
+    def blocker(self) -> lock_timing.Holder | None:
+        return self.lock.holders.get(self.slug) or self.lock.blocker()
+
     def acquire(self) -> bool:
         lock = self.lock
         with lock.state:
-            lock.state.wait_for(lambda: not lock.whole and not lock.waiting and self.slug not in lock.held)
+            lock.wait(self.free, self.blocker)
             lock.held.add(self.slug)
+            lock.holders[self.slug] = lock_timing.Holder()
         return True
 
     def release(self) -> None:
         lock = self.lock
         with lock.state:
             lock.held.discard(self.slug)
+            lock.holders.pop(self.slug, None)
             lock.state.notify_all()
 
     def __enter__(self) -> bool:

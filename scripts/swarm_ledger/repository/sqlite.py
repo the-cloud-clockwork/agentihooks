@@ -912,13 +912,19 @@ class SQLiteLedgerRepository:
 
         self._adopt(slug)
         prepared = self._prepare(slug)
-        with request_metrics.locked(self.domain.LOCK.ledger(slug)), self.connect() as connection, ExitStack() as loan:
+        lock, kinds = self.domain.LOCK.ledger(slug), [op.get("op") for op in ops or [] if isinstance(op, dict)]
+        with (
+            lock_timing.named("apply_ops", *kinds),
+            request_metrics.locked(lock),
+            self.connect() as connection,
+            ExitStack() as loan,
+        ):
             with connection:
                 request_metrics.begin_ledger(connection, slug, BEGIN_IMMEDIATE)
                 with request_metrics.step("apply_locked"):
                     entry = self._entry(connection, slug)
                     state = loan.enter_context(entry.lent())
-                    lock_timing.operation("apply_ops", (op.get("op") for op in ops or []))
+                    lock_timing.operation("apply_ops", kinds)
                     with request_metrics.step("mutation_apply"):
                         rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
                     written = self._write(connection, slug, entry, state, ctx.events if ctx.changed else [], prepared)
@@ -981,7 +987,11 @@ class SQLiteLedgerRepository:
         with request_metrics.step("bulk_read"), self.connect() as connection, transaction(connection):
             ahead = task_write.bulk(connection, slug)
         lock: Any = self.domain.LOCK.ledger(slug)  # pyright: ignore[reportUnknownMemberType]
-        with request_metrics.locked(lock), self.connect() as connection:
+        with (
+            lock_timing.named("apply_task_update", op.get("op")),
+            request_metrics.locked(lock),
+            self.connect() as connection,
+        ):
             held: Any = connection
             with held:
                 request_metrics.begin_ledger(held, slug, BEGIN_IMMEDIATE)
@@ -996,7 +1006,7 @@ class SQLiteLedgerRepository:
 
         self._adopt(slug)
         lock: Any = self.domain.LOCK.ledger(slug)  # pyright: ignore[reportUnknownMemberType]
-        with request_metrics.locked(lock), self.connect() as connection:
+        with lock_timing.named("expire_alerts"), request_metrics.locked(lock), self.connect() as connection:
             held: Any = connection
             with held:
                 request_metrics.begin_ledger(held, slug, BEGIN_IMMEDIATE)
@@ -1046,7 +1056,12 @@ class SQLiteLedgerRepository:
         """Store a ledger built from content: its first sync derives priorities, notifications and rev 1."""
         from . import mutation
 
-        with request_metrics.locked(self.domain.LOCK), self.connect() as connection, connection:
+        with (
+            lock_timing.named("create_document"),
+            request_metrics.locked(self.domain.LOCK),
+            self.connect() as connection,
+            connection,
+        ):
             request_metrics.begin(connection, BEGIN_IMMEDIATE)
             if not replace and connection.execute(STORED, (slug,)).fetchone():
                 return False
@@ -1061,7 +1076,12 @@ class SQLiteLedgerRepository:
         seeds = stored["_meta"].get("seeds")
         if seeds is not None:
             stored["_meta"]["seeds"] = {}
-        with request_metrics.locked(self.domain.LOCK), self.connect() as connection, connection:
+        with (
+            lock_timing.named("import_document"),
+            request_metrics.locked(self.domain.LOCK),
+            self.connect() as connection,
+            connection,
+        ):
             request_metrics.begin(connection, BEGIN_IMMEDIATE)
             if not replace and connection.execute(STORED, (slug,)).fetchone():
                 raise ValueError(f"ledger {slug} exists; import refuses to replace it")
@@ -1085,7 +1105,12 @@ class SQLiteLedgerRepository:
 
     def rebuild(self, slug: str) -> dict:
         self._adopt(slug)
-        with request_metrics.locked(self.domain.LOCK), self.connect() as connection, connection:
+        with (
+            lock_timing.named("rebuild"),
+            request_metrics.locked(self.domain.LOCK),
+            self.connect() as connection,
+            connection,
+        ):
             request_metrics.begin(connection, BEGIN_IMMEDIATE)
             return hierarchy.rebuild(connection, slug, self._entry(connection, slug).state)
 
@@ -1145,9 +1170,9 @@ class SQLiteLedgerRepository:
         return bin_storage.restore(slug, now)
 
     @contextmanager
-    def transaction(self):
+    def transaction(self) -> Iterator[Transaction]:
         """One immediate write transaction under the core lock; entries it wrote are cached once it commits."""
-        with request_metrics.locked(self.domain.LOCK), self.connect() as connection:
+        with lock_timing.named("transaction"), request_metrics.locked(self.domain.LOCK), self.connect() as connection:
             with connection:
                 request_metrics.begin(connection, BEGIN_IMMEDIATE)
                 transaction = Transaction(self, connection)

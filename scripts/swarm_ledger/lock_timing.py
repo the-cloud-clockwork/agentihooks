@@ -6,13 +6,14 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Generator, Iterable
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType
 from typing import Any
+from zlib import crc32
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,26 @@ class Hold:
 CURRENT: ContextVar[Hold | None] = ContextVar("ledger_lock_hold", default=None)
 LOOK_AFTER_S = 2.0
 LOOKING = threading.Lock()
+NAME_AFTER_S = 0.5
+NAME_EVERY_S = 0.1
+NAMING = threading.Lock()
+NAMES_KEPT = 4
+HOLDERS_KEPT = 20
+PROCESS_MARK = 0x4C485052
+NAME_MARK = 0x4C484F50
+WRITES = (
+    "apply_ops",
+    "apply_task_update",
+    "bin",
+    "create_document",
+    "expire_alerts",
+    "import_document",
+    "media",
+    "rebuild",
+    "transaction",
+)
+NAMED: ContextVar[tuple[str, ...] | None] = ContextVar("ledger_lock_names", default=None)
+Rows = list[tuple[Any, ...]]
 
 
 def sample() -> Stamp:
@@ -72,24 +93,29 @@ def begin(raw: Any, application: str, family: str, ledger: str | None) -> Hold |
         return None
 
 
+def kinds_known() -> set[str]:
+    """The operation kinds a log line may name; any other text could be a payload."""
+    from scripts.swarm_ledger import ledger_core
+
+    return {
+        "add",
+        "edit",
+        "delete",
+        "clear",
+        *ledger_core.SYNC_KINDS,
+        *ledger_core.EXTENSION_OPS,
+        *ledger_core.AGENT_OPS,
+        *ledger_core.ARTIFACT_OPS,
+    }
+
+
 def operation(name: str, kinds: Iterable[object] = ()) -> None:
     hold = CURRENT.get()
     if hold is None:
         return
     hold.operation = name
     try:
-        from scripts.swarm_ledger import ledger_core
-
-        known = {
-            "add",
-            "edit",
-            "delete",
-            "clear",
-            *ledger_core.SYNC_KINDS,
-            *ledger_core.EXTENSION_OPS,
-            *ledger_core.AGENT_OPS,
-            *ledger_core.ARTIFACT_OPS,
-        }
+        known = kinds_known()
         hold.operations = dict(
             Counter(kind if isinstance(kind, str) and kind in known else "unknown" for kind in kinds)
         )
@@ -217,3 +243,139 @@ def finish(hold: Hold | None, outcome: str) -> None:
         )
     except Exception:
         pass
+
+
+@contextmanager
+def named(*names: object) -> Generator[None]:
+    """Name the write that takes ledger locks inside, by the operation names the ledger knows and no other text."""
+    known = {*WRITES, *kinds_known()}
+    found = dict.fromkeys(name for name in names if isinstance(name, str) and name in known)
+    token = NAMED.set(tuple(found)[:NAMES_KEPT])
+    try:
+        yield
+    finally:
+        NAMED.reset(token)
+
+
+@dataclass(eq=False)
+class Holder:
+    """One hold of the lock inside this process."""
+
+    names: tuple[str, ...] = field(default_factory=lambda: NAMED.get() or ())
+    thread: str = field(default_factory=lambda: threading.current_thread().name)
+
+
+class Queue:
+    """The holders one wait inside this process stood behind, noted each time the waiter wakes."""
+
+    def __init__(self) -> None:
+        self.since = time.perf_counter()
+        self.seen: list[dict[str, Any]] = []
+        self.last: Holder | None = None
+
+    def behind(self, holder: Holder | None) -> None:
+        at = round((time.perf_counter() - self.since) * 1000)
+        if self.last is not None:
+            self.seen[-1]["to_ms"] = at
+        if holder is not None and holder is not self.last:
+            self.seen.append(
+                {
+                    "where": "this process",
+                    "process": os.getpid(),
+                    "thread": holder.thread,
+                    "operation": " ".join(holder.names) or "unknown",
+                    "from_ms": at,
+                    "to_ms": at,
+                }
+            )
+        self.last = holder
+
+
+def code(name: str) -> int:
+    return crc32(name.encode())
+
+
+def marked(statement: str) -> str:
+    """The lock statement with this process and its named operation as shared advisory locks taken in the same round
+    trip, which any other connection can read; unchanged outside a named write. The lock takes signed keys where
+    pg_locks shows them unsigned."""
+    names = NAMED.get()
+    if names is None:
+        return statement
+    marks = [(PROCESS_MARK, os.getpid()), *((NAME_MARK, (code(name) ^ 1 << 31) - (1 << 31)) for name in names)]
+    taken = ", ".join(f"pg_advisory_xact_lock_shared({kind}, {key})" for kind, key in marks)
+    return f"SELECT {taken}, {statement.removeprefix('SELECT ')}"
+
+
+@contextmanager
+def naming(
+    look: Callable[[int], Generator[Rows]], backend: int, into: list[dict[str, Any]], waited: float = 0.0
+) -> Generator[None]:
+    """Name into ``into`` who holds what ``backend`` waits for inside, once this wait and the ``waited`` seconds before
+    it are NAME_AFTER_S old. The thread that looks is never waited for and adds nothing once the wait is over."""
+    ended = threading.Event()
+    with suppress(Exception):
+        threading.Thread(
+            target=_name, args=(look, backend, into, ended, waited), name="ledger-holder-look", daemon=True
+        ).start()
+    try:
+        yield
+    finally:
+        ended.set()
+
+
+def _name(
+    look: Callable[[int], Generator[Rows]],
+    backend: int,
+    into: list[dict[str, Any]],
+    ended: threading.Event,
+    waited: float,
+) -> None:
+    since = time.perf_counter()
+    if ended.wait(max(0.0, NAME_AFTER_S - waited)):
+        return
+    if not NAMING.acquire(blocking=False):
+        into.append({"where": "database", "failed": "another look runs"})
+        return
+    seen: dict[tuple[Any, ...], dict[str, Any]] = {}
+    try:
+        names = {code(name): name for name in (*WRITES, *kinds_known())}
+        with closing(look(backend)) as answers:
+            for rows in answers:
+                if ended.is_set():
+                    return
+                _noted(rows, names, round((time.perf_counter() - since) * 1000), seen, into)
+                if ended.wait(NAME_EVERY_S):
+                    return
+    except Exception as error:
+        if not ended.is_set():
+            into.append({"where": "database", "failed": type(error).__name__})
+    finally:
+        NAMING.release()
+
+
+def _noted(
+    rows: Rows,
+    names: dict[int, str],
+    at: int,
+    seen: dict[tuple[Any, ...], dict[str, Any]],
+    into: list[dict[str, Any]],
+) -> None:
+    for backend, started, program, process, marks in rows:
+        found = seen.get((backend, started))
+        if found is None:
+            found_names = sorted(
+                (names.get(mark, "unknown") for mark in marks or ()), key=lambda n: (n not in WRITES, n)
+            )
+            operation = " ".join(found_names) or "unknown"
+            found = {
+                "where": "database",
+                "process": process,
+                "program": program,
+                "operation": operation,
+                "from_ms": at,
+                "to_ms": at,
+            }
+            seen[backend, started] = found
+            into.append(found)
+        found["to_ms"] = at

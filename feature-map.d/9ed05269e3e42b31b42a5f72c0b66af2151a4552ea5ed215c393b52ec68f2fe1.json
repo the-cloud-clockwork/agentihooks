@@ -14,6 +14,7 @@
     "tests/lifecycle/test_owned_folders.py::test_a_home_used_again_starts_its_day_over",
     "tests/lifecycle/test_owned_folders.py::test_a_launch_between_the_plan_and_the_removal_keeps_the_home",
     "tests/lifecycle/test_owned_folders.py::test_a_home_without_a_record_is_reported_and_never_removed",
-    "tests/lifecycle/test_owned_folders.py::test_a_home_recorded_in_the_machine_registry_is_still_judged_and_retired_there"
+    "tests/lifecycle/test_owned_folders.py::test_a_home_recorded_in_the_machine_registry_is_still_judged_and_retired_there",
+    "tests/lifecycle/test_owned_folders.py::test_a_look_that_cannot_read_a_process_keeps_the_home_and_does_not_start_its_day_over"
   ]
 }
