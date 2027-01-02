@@ -82,7 +82,11 @@ COMPOSITIONS = (
             "DEVELOPMENT-MANIFESTO#1",
             "DEVELOPMENT-MANIFESTO#2",
             "DEVELOPMENT-MANIFESTO#3",
-            "DEVELOPMENT-MANIFESTO#4",
+            "DEVELOPMENT-MANIFESTO#4.1",
+            "DEVELOPMENT-MANIFESTO#4.2",
+            "DEVELOPMENT-MANIFESTO#4.3",
+            "DEVELOPMENT-MANIFESTO#4.4",
+            "DEVELOPMENT-MANIFESTO#4.5",
         ),
     ),
     Composition(
