@@ -451,6 +451,7 @@ def test_signed_leaves_a_token_the_process_cannot_mint_to_the_wrapper(
     read.assert_not_called()
 
 
+@pytest.mark.feature("github-refusal-headers-and-diagnostic-ceiling")
 def test_agent_diagnostic_reads_stop_at_three_hundred_and_internal_readers_still_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -474,6 +475,7 @@ def test_agent_diagnostic_reads_stop_at_three_hundred_and_internal_readers_still
     assert execute.call_count == 301
 
 
+@pytest.mark.feature("github-refusal-headers-and-diagnostic-ceiling")
 def test_wrapper_keeps_the_agent_as_the_audited_reader(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import github_reads
 
@@ -487,6 +489,7 @@ def test_wrapper_keeps_the_agent_as_the_audited_reader(monkeypatch: pytest.Monke
     assert readers == ["agent.engineer@fixture"]
 
 
+@pytest.mark.feature("github-refusal-headers-and-diagnostic-ceiling")
 def test_the_reserve_samples_a_real_answer_instead_of_the_quota_page(monkeypatch: pytest.MonkeyPatch) -> None:
     read = _budget(monkeypatch, 0)
     assert github_app_cli.budget("fixture") == (0, 5000, 1)
