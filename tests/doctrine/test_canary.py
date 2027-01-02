@@ -210,7 +210,7 @@ def test_the_harness_exports_its_actual_sandbox_folder(
     else:
         monkeypatch.setenv("PWD", inherited)
 
-    _, root = _play(world, {}, Cell("access-agent", agent, "on"))
+    _, root = _play(world, {}, Cell("access-agent", agent, "off"))
 
     seen = json.loads((root / "render" / "seen.json").read_text())
     assert seen["env"].get("PWD") == seen["cwd"] == str(root / "repo")
