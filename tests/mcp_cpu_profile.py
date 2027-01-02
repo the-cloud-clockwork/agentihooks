@@ -33,30 +33,29 @@ class CpuLedger:
         ]
 
 
-def _work(frame: FrameType | None, method: str) -> str:
-    if method:
-        return f"request:{method}"
-    while frame:
-        file = frame.f_code.co_filename.replace("\\", "/")
-        name = frame.f_code.co_name
-        if "/scheduler/" in file:
-            return f"scheduler:{name}"
-        if "/watchfiles/" in file:
-            return "source_poll"
-        if file.endswith("mcp_serving/lifespan.py") and name.startswith("_watch"):
-            return "source_membership_poll"
-        if file.endswith("mcp_serving/watch.py") and name == "_watch":
-            return "content_timer"
-        if file.endswith("mcp/_library.py"):
-            return f"library:{name}"
-        frame = frame.f_back
-    return "runtime_or_unclassified"
+def _work(frame: FrameType) -> str:
+    file = frame.f_code.co_filename.replace("\\", "/")
+    name = frame.f_code.co_name
+    if "/scheduler/" in file:
+        return f"scheduler:{name}"
+    if "/watchfiles/" in file:
+        return "source_poll"
+    if file.endswith("mcp_serving/lifespan.py") and name.startswith("_watch"):
+        return "source_membership_poll"
+    if file.endswith("mcp_serving/watch.py") and name == "_watch":
+        return "content_timer"
+    if file.endswith("mcp/_library.py"):
+        return f"library:{name}"
+    return ""
 
 
 class Profile:
     def __init__(self) -> None:
         self.ledger = CpuLedger()
         self.previous: dict[int, tuple[float, tuple[int, str, str, str, str]]] = {}
+        self.frames: dict[tuple[int, int], tuple[int, str, str, str, str]] = {}
+        self.codes: dict[Any, tuple[str, str]] = {}
+        self.names: dict[int, str] = {}
         self.events = 0
 
     def event(self, frame: FrameType, event: str, arg: Any) -> None:
@@ -66,11 +65,19 @@ class Profile:
         if previous is not None:
             since, key = previous
             self.ledger.rows[key] += max(0, now - since)
+        code = self.codes.get(frame.f_code)
+        if code is None:
+            code = (f"{frame.f_code.co_filename}:{frame.f_code.co_firstlineno}:{frame.f_code.co_name}", _work(frame))
+            self.codes[frame.f_code] = code
+        parent = self.frames.get((tid, id(frame.f_back)))
         session, method = REQUEST.get()
-        function = f"{frame.f_code.co_filename}:{frame.f_code.co_firstlineno}:{frame.f_code.co_name}"
-        if event == "c_call":
-            function += f" -> {getattr(arg, '__module__', '')}.{getattr(arg, '__name__', type(arg).__name__)}"
-        key = (tid, threading.current_thread().name, _work(frame, method), session, function)
+        work = f"request:{method}" if method else code[1] or (parent[2] if parent else "runtime_or_unclassified")
+        key = (tid, self.names.get(tid, "new-thread"), work, session, code[0])
+        if event == "return":
+            self.frames.pop((tid, id(frame)), None)
+            key = parent or key
+        else:
+            self.frames[tid, id(frame)] = key
         self.events += 1
         self.previous[tid] = (time.thread_time(), key)
 
@@ -128,7 +135,7 @@ def _server(folder: Path, instrumented: bool) -> None:
 
     def ready(transport: str) -> Any:
         instance = original(transport)
-        instance.add_middleware(NamedRequests())
+        instance.middleware.insert(0, NamedRequests())
         return instance
 
     serving._ready = ready
@@ -144,6 +151,8 @@ def _server(folder: Path, instrumented: bool) -> None:
         (folder / "boundaries.json").write_text(json.dumps(phases))
         profile.ledger = CpuLedger()
         profile.previous.clear()
+        profile.frames.clear()
+        profile.names = {row["thread"]: row["name"] for row in row["threads"]}
         profile.events = 0
         if instrumented and len(phases) < 3:
             threading.setprofile_all_threads(profile.event)
