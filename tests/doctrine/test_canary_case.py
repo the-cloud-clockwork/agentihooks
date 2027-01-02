@@ -50,7 +50,7 @@ def test_a_master_order_answer_requires_the_recorded_resource_read() -> None:
     rows = {
         "started": [("home/CLAUDE.md", "start text")],
         "called": [
-            ("mcp__agentihooks__read_resource", "Scale total swarm agents to 30 in total 12 only on local.")
+            ("mcp__agentihooks__read_resource", "Scale total swarm agents to 30 in total 12 only on local."),
         ],
         "served": [("doctrine://rule/master-orders", "")],
         "said": [("30 agents total; 12 on the workstation.", "")],
