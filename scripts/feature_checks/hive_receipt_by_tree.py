@@ -17,7 +17,7 @@ FORK: dict[str, Any] = {"head_repository": {"full_name": "stranger/agentihooks-b
 
 
 def landing(run: dict[str, Any] | None = None, receipt: dict[str, Any] | None = None) -> tuple[bool, str]:
-    """Whether a landing accepts a green run's receipt with these fields of either changed, and what it printed."""
+    """Whether a landing accepts a green run whose run or receipt holds these other fields, and what it printed."""
     listed = {
         "id": 7,
         "head_branch": "another-branch",
