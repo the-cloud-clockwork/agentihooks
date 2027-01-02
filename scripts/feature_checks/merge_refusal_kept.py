@@ -1,6 +1,7 @@
 """Live check that the installed merge pass asks the ledger again to close a fix it refused for a check its build lacks
 only once the task or the running build changed, over one task held in memory."""
 
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -20,10 +21,11 @@ def kept() -> bool:
     row: dict[str, Any] = {"id": "probe", "state": "open", "awaiting": fresh_proof.FRESH, fresh_proof.FIELD: CHECK}
     row["pr_url"] = f"https://github.com/{fresh_proof.PACKAGE}/commit/{'a' * 40}"
 
-    class Ledger:
-        def update_task(self, slug: str, task_id: str, fields: dict[str, Any], **guards: Any) -> dict[str, Any]:
-            closes.append(task_id)
-            raise LedgerRefused(f"a fix {fresh_proof.NAMELESS}: {CHECK} {fresh_proof.UNBUILT}")
+    def update_task(slug: str, task_id: str, fields: dict[str, Any], **guards: Any) -> dict[str, Any]:
+        closes.append(task_id)
+        raise LedgerRefused(f"a fix {fresh_proof.NAMELESS}: {CHECK} {fresh_proof.UNBUILT}")
+
+    ledger = SimpleNamespace(update_task=update_task)
 
     def unread(url: str) -> None:
         return None
@@ -33,7 +35,7 @@ def kept() -> bool:
         before = len(closes)
         with patch.object(fresh_proof, "served", return_value=frozenset(names)):
             for _ in range(2):
-                ready.merge_pass(ready.Pass(memory, slug, Ledger(), unread, unread, 1), {"probe": dict(row)})
+                ready.merge_pass(ready.Pass(memory, slug, ledger, unread, unread, 1), {"probe": dict(row)})
         return len(closes) - before
 
     with patch.object(fresh_proof, "passed", return_value=True):
