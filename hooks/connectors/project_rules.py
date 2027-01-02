@@ -160,7 +160,6 @@ class ProjectRules:
             return rules_resource()
 
         offered = LocalProvider()
-        # A folder is an absolute path, and a name is only looked up among the files the repository holds.
         security = ResourceSecurity(exempt_params={"folder", "name"})
         offered.resource(RULES_URI, name="project_rules", mime_type=JSON)(off_loop(own_rules))
         offered.resource(f"{RULES_URI}{{?folder}}", name="project_rules_of", mime_type=JSON, security=security)(
