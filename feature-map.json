@@ -19723,6 +19723,11 @@
       "id": "broadcast-record-forgets-ended-sub-agent",
       "reason": "The record of what broadcast text a sub agent was told is gone with the delivery of that text; broadcast-delivery-file-keeps-session-registry holds that a stopped sub agent closes its own record.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-broadcast-emit-by-inbox"
+    },
+    {
+      "id": "instruction-ttl-conditions",
+      "reason": "Conditions are guardrails and never expire, ordered on 2 January 2027; no condition records or reaches an end, and conditions-never-end holds that no layer's condition ends, is skipped or is deleted by time.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-conditions-image-on-every-machine"
     }
   ]
 }

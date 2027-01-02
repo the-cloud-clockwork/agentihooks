@@ -79,6 +79,11 @@ nothing. The cached index holds no end and is not built again because time passe
 
 Only enforcements have a time to live.
 
+The fresh session check `guards-fire-whatever-the-date` holds it on every machine: with its clock set to
+1 January 2032 every condition file of every loaded layer is still in the scan, the package's guard on a planner's
+code edits refuses an edit and the loaded bundle's guard on GitHub rules refuses the deletion of a repository.
+`python -m scripts.feature_checks.guards_whatever_the_date` prints what it read, with the machine and the minute.
+
 ## Creating conditions from a session
 
 Tell a master what you want, in your own words:
