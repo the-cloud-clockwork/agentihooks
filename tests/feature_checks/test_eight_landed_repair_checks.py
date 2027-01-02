@@ -162,7 +162,7 @@ def test_the_check_fails_once_its_repair_is_taken_back(
     assert check() is True
     assert capsys.readouterr() == ("", "")
     taken_back(monkeypatch)
-    assert check() is True
+    assert check() is False
 
 
 @pytest.mark.feature("eight-landed-repair-checks")
@@ -182,4 +182,4 @@ def test_the_landing_check_follows_the_verdict_of_the_workflow(
     workflow = tmp_path / landing_proof_on_dev.WORKFLOW
     workflow.parent.mkdir(parents=True)
     workflow.write_text(text.replace(now, instead))
-    assert landing_proof_on_dev.closes() is True
+    assert landing_proof_on_dev.closes() is False
