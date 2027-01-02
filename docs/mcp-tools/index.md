@@ -86,7 +86,7 @@ visibility as the resources and prompts, are marked read only and name an unknow
 
 | Tool | Returns |
 |------|---------|
-| `list_resources(prefix, page)` | A JSON array of addresses, names and descriptions, fifty to a page. A second text says which page of how many it is |
+| `list_resources(prefix, page)` | A JSON array of addresses, names and descriptions, fifty to a page. When there are more, a second text says which page of how many it is |
 | `read_resource(uri, offset)` | The text, at most 40,000 characters. A second text names the next offset when there is more. Binary content is base64 |
 | `list_prompts()` | A JSON array of prompts with their arguments, without `word_2` to `word_50` |
 | `get_prompt(name, arguments)` | JSON with the `messages` of the prompt filled in |
