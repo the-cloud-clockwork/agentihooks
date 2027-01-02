@@ -17,7 +17,7 @@ from typing import Any, NamedTuple, cast
 
 from hooks import config
 from hooks.context.account_sessions import CODEX_TOKEN_PREFIX
-from scripts import aicode_tokens, codex_login, codex_router, openbao_kv, term_colors
+from scripts import aicode_tokens, codex_login, codex_router, openbao_kv, operator_env, term_colors
 
 PROG = "agentihooks codex refresh"
 TOKEN_URL = "https://auth.openai.com/oauth/token"
@@ -60,6 +60,7 @@ UNUSABLE = "{name}: not refreshed, the name cannot become a slug; sign in again 
 UNRENEWABLE = "{slug}: {env} cannot be renewed here, {why}; sign in with agentihooks codex login {slug}"
 NO_LOGIN = "no Codex login under {root}"
 NO_BAO_REFRESH = "OpenBao holds no refresh token for it"
+TAKEN = "{slug}: took the newer login from OpenBao, it ends {ends}"
 
 
 class GrantError(RuntimeError):
@@ -344,11 +345,60 @@ def run_openbao(run: Run) -> int:
 
 
 def _newer(mine: str, theirs: str) -> bool:
-    return False
+    """Whether theirs ends later than mine and is not known to belong to another account."""
+    from scripts import codex_slots
+
+    own, other = _expiry(mine), _expiry(theirs)
+    owners = [codex_slots._owner({"access_token": token}) for token in (mine, theirs)]  # pyright: ignore[reportPrivateUsage]
+    same = codex_slots._same(*owners)  # pyright: ignore[reportPrivateUsage]
+    return own is not None and other is not None and own < other and same is not False
+
+
+def _take(slug: str, access: str, refresh: str, exported: str, now: float) -> bool:
+    """Put a pair from OpenBao over each older copy this machine keeps of that login."""
+    home, env_name = codex_login.homes() / slug, f"{CODEX_TOKEN_PREFIX}{slug}"
+    tokens = cast("Callable[[Path], dict[str, Any]]", codex_login._tokens)(home)
+    fresh = {"access_token": access, "refresh_token": refresh}
+    done: list[bool] = []
+    if _newer(str(tokens.get("access_token") or ""), access):
+        done.append(_attempt(slug, lambda: _save_auth(home / codex_login.AUTH, fresh, now)))
+    if _newer(exported, access):
+        rc = aicode_tokens.rc_file()
+        done.append(_attempt(slug, lambda: aicode_tokens.update_existing(rc, {env_name: access})))
+    if not done or not all(done):
+        return False
+    ends = time.strftime(codex_login.EXPIRY_FORMAT, time.gmtime(_expiry(access)))
+    print(TAKEN.format(slug=slug, ends=ends))
+    return True
 
 
 def take_over(environ: Mapping[str, str] | None = None, deps: Deps | None = None) -> int:
-    return 0
+    """Take each login another machine renewed from OpenBao while the older copy here is still alive, and return how
+    many were taken. The older copy holds a used renewal key, and a Codex session that reads it again before it renews
+    finds the newer pair and asks for nothing. The machine that renews takes none."""
+    environ, deps = os.environ if environ is None else environ, deps or Deps()
+    bao = openbao_kv.from_env(environ, deps.opener)
+    if bao is None or aicode_tokens.refresh_authority(environ):
+        return 0
+    with exclusive() as held:
+        if not held:
+            print(term_colors.yellow(BUSY))
+            return 0
+        exported = operator_env.block_tokens()
+        named = [name for name in exported if name.startswith(CODEX_TOKEN_PREFIX)]
+        slugs = {*_logins(codex_login.homes()), *(name.removeprefix(CODEX_TOKEN_PREFIX) for name in named)}
+        try:
+            secret, _ = openbao_kv.read(bao, openbao_kv.codex_creds(environ)) if slugs else ({}, 0)
+        except openbao_kv.OpenBaoError as exc:
+            print(term_colors.red(f"OpenBao read failed: {exc}"))
+            return 0
+        taken = 0
+        for slug in sorted(slugs):
+            env_name = f"{CODEX_TOKEN_PREFIX}{slug}"
+            access, refresh = secret.get(env_name), secret.get(f"{codex_login.REFRESH_PREFIX}{slug}")
+            if access and refresh:
+                taken += _take(slug, access, refresh, exported.get(env_name, ""), deps.now())
+        return taken
 
 
 def _parser() -> argparse.ArgumentParser:

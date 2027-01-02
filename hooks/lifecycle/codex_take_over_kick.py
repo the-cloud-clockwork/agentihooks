@@ -22,9 +22,9 @@ def turn() -> None:
 
 def _due(stamp: Path) -> bool:
     try:
-        return time.time() - stamp.stat().st_mtime < 0
+        return time.time() - stamp.stat().st_mtime >= INTERVAL_S
     except OSError:
-        return False
+        return True
 
 
 def kick(home: Path | None = None, environ: Mapping[str, str] | None = None) -> bool:
