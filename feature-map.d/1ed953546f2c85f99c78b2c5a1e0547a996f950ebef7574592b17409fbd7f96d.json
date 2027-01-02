@@ -10,6 +10,7 @@
     "tests/feature_checks/test_page_text_wordless_check.py::test_the_check_passes_on_the_code_a_session_runs",
     "tests/feature_checks/test_page_text_wordless_check.py::test_the_check_fails_when_every_literal_gets_one_answer",
     "tests/filters/test_literals.py::test_placeholder_grades_stay",
-    "tests/filters/test_literals.py::test_a_long_unclosed_placeholder_line_is_read_in_linear_time"
+    "tests/filters/test_literals.py::test_a_long_unclosed_placeholder_line_is_read_in_linear_time",
+    "tests/feature_checks/test_slow_text_read_evenly_check.py::test_the_check_fails_on_a_slow_placeholder_expression"
   ]
 }

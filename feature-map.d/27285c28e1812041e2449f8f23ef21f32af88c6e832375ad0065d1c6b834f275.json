@@ -12,6 +12,8 @@
     "tests/feature_checks/test_deploy_guard_reads_heredoc_text.py::test_fresh_check_detects_a_lost_deployment_refusal",
     "tests/test_kubectl_mutation_guard.py::test_an_unreadable_helm_deployment_is_refused",
     "tests/test_kubectl_mutation_guard.py::test_an_unreadable_helm_command_without_a_deployment_passes",
-    "tests/test_kubectl_mutation_guard.py::test_a_long_unreadable_helm_line_is_read_in_linear_time"
+    "tests/test_kubectl_mutation_guard.py::test_a_long_unreadable_helm_line_is_read_in_linear_time",
+    "tests/feature_checks/test_slow_text_read_evenly_check.py::test_the_check_passes_on_the_code_a_session_runs",
+    "tests/feature_checks/test_slow_text_read_evenly_check.py::test_the_check_fails_on_the_old_helm_expression"
   ]
 }

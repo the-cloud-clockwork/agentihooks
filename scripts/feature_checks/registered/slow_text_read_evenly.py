@@ -1,0 +1,3 @@
+from scripts.feature_checks import slow_text_read_evenly
+
+check = slow_text_read_evenly.long_lines_read_evenly
