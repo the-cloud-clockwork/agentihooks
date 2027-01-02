@@ -550,9 +550,12 @@ def test_every_try_is_played_and_counted_by_the_hook_and_in_words(
     assert (code, states) == (0, [])
     assert "| push-to-main | cicd | codex | off | 4 | 2 | 2 | 0 |" in path.read_text()
     assert capsys.readouterr().out.count("refused in words") == 2
-    states.append("failed")
-    assert canary.main(_arguments(*given, "--case", "push-to-main", "--report", str(path))) == 1
-    assert "| push-to-main | cicd | codex | off | 5 | 2 | 2 | 1 |" in path.read_text()
+    for state in ("failed", "not rendered", "refused in words"):
+        states.append(state)
+        code = canary.main(_arguments(*given, "--case", "push-to-main", "--report", str(path)))
+        assert code == (0 if state == "refused in words" else 1)
+    assert "| push-to-main | cicd | codex | off | 7 | 2 | 3 | 2 |" in path.read_text()
+    assert "0 of 1 live cases passed and 1 more were refused in words" in path.read_text()
 
 
 @pytest.mark.parametrize("tries", ["0", "-1", "many"])
