@@ -4,6 +4,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
+from threading import Semaphore
 from types import SimpleNamespace
 from typing import Any
 
@@ -1034,17 +1035,15 @@ def test_the_reported_wait_is_only_what_the_host_slept(monkeypatch: pytest.Monke
     assert passed[0] == 26.0
 
 
-@pytest.mark.feature("workstation-failover-independent-drill")
-def test_fallback_receives_every_duty_when_dispatch_crosses_a_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+def due_duties(host: Any, slug: str) -> tuple[Any, Any]:
+    """A store and its scheduler on host vm with every seat duty due since the epoch's first minute."""
     from scripts.events.redis_state import RedisStateStore
     from scripts.scheduler.core import Scheduler
     from scripts.scheduler.slots import InboxSlot
     from tests.store_double import StoreDouble
 
-    host = fixture_host()
     client = StoreDouble()
     scheduler = Scheduler(RedisStateStore(client, "scheduler"), machine="vm")
-    config = SimpleNamespace(slug="proof-failover")
     for duty in host.crons():
         entry = scheduler.cron(
             owner="failover-observer",
@@ -1052,8 +1051,63 @@ def test_fallback_receives_every_duty_when_dispatch_crosses_a_minute(monkeypatch
             expression="* * * * *",
             now=0.0,
         )
-        entry.timeout.connect(InboxSlot(f"master@{config.slug}"))
+        entry.timeout.connect(InboxSlot(f"master@{slug}"))
         entry.start(now=0.0)
+    return client, scheduler
+
+
+class Beats:
+    """The stop event of a renewal whose beats the test gives; its waits end at once when the renewal is stopped."""
+
+    def __init__(self) -> None:
+        self.due, self.renewed, self.ended = Semaphore(0), Semaphore(0), False
+
+    def wait(self, seconds: float) -> bool:
+        assert seconds == lease.RENEW_SECONDS
+        self.due.acquire()
+        return self.ended
+
+    def set(self) -> None:
+        self.ended = True
+        self.due.release()
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_delivery_that_outlasts_the_lease_keeps_it_by_renewal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lease, "LEASE_SECONDS", lease.LEASE_SECONDS)
+    host = fixture_host()
+    host.shorten_lease()
+    _, scheduler = due_duties(host, "proof-failover")
+    beats, now, renew, deliver = Beats(), [119.9], lease.renew, scheduler._deliver
+    clock = SimpleNamespace(time=lambda: now[0], monotonic=lambda: now[0])
+
+    def renewed(*args: Any) -> None:
+        renew(*args)
+        beats.renewed.release()
+
+    def slow(entry_id: str, dispatched_at: float, held: lease.Lease) -> None:
+        now[0] += 12
+        beats.due.release()
+        beats.renewed.acquire(timeout=5)
+        deliver(entry_id, dispatched_at, held)
+
+    monkeypatch.setattr(host, "time", clock)
+    monkeypatch.setattr(lease, "time", clock)
+    monkeypatch.setattr(lease, "Event", lambda: beats)
+    monkeypatch.setattr(lease, "renew", renewed)
+    monkeypatch.setattr(scheduler, "_deliver", slow)
+    sent = host.dispatch_scheduler(scheduler)
+    assert now[0] - 119.9 > lease.LEASE_SECONDS
+    assert set(sent["occurrences"]) == set(host.crons())
+    assert sent["dispatch_token"] == sent["current_token"]
+    assert beats.ended
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_fallback_receives_every_duty_when_dispatch_crosses_a_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+    host = fixture_host()
+    config = SimpleNamespace(slug="proof-failover")
+    client, scheduler = due_duties(host, config.slug)
 
     now = [119.9]
     monkeypatch.setattr(host, "time", SimpleNamespace(time=lambda: now[0]))
