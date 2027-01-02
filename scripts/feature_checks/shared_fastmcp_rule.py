@@ -24,12 +24,12 @@ def _once(compiled: compiler.Compiled) -> bool:
     return text.splitlines().count(HEADING) == 1 and not REMOVED.search(text)
 
 
-def _hold(name: str, home: compiler.Compiled, lapsed: operator_rules.Lapsed, master: bool) -> None:
+def _hold(name: str, home: compiler.Compiled, lapsed: operator_rules.Lapsed, chain: list[tuple[str, Path]]) -> None:
     """Raise ValueError when the finished start, or the Codex one of a master, is above the renderer's limit."""
     from scripts.profiles import render
 
     start = render.finished(name, start_text(home, (render.HEADER, render.FOOTER)), lapsed, switched=True)
-    for push in (False, True) if master else ():
+    for push in (False, True) if cast(Any, render)._is_master(chain) else ():
         render.codex_master_start(start, push, switched=True)
 
 
@@ -45,7 +45,7 @@ def _package_homes() -> Iterator[compiler.Compiled]:
         for harness in ("claude", "codex"):
             home = compiler.compile(doctrine, chain, harness, every_role=source is None)
             for name, _ in chain:
-                _hold(name, home, operator_rules.Lapsed(), name == "master")
+                _hold(name, home, operator_rules.Lapsed(), chain)
             yield home
 
 
@@ -63,7 +63,7 @@ def _profile_homes() -> Iterator[compiler.Compiled]:
         if switch(cast(dict[str, object], yaml.safe_load(card.read_text()) or {}).get(KEY)):
             chain = private._chain(card.parent.name)
             home = build(private._origins(bundle, chain), chain)
-            _hold(card.parent.name, home, lapsed, private._is_master(chain))
+            _hold(card.parent.name, home, lapsed, chain)
             yield home
 
 

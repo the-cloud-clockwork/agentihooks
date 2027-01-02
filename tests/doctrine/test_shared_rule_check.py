@@ -1,5 +1,6 @@
 from pathlib import Path
 from shutil import copytree, ignore_patterns
+from typing import Any
 
 import pytest
 import yaml
@@ -165,7 +166,7 @@ def test_registered_check_refuses_a_package_role_start_one_character_over_the_li
     package = copytree(PACKAGE, tmp_path / "package", ignore=ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
     folder = package / "roles" / role
     source, card = folder / "CLAUDE.md", folder / "doctrine.yaml"
-    own = yaml.safe_load(card.read_text()) if card.is_file() else {"version": 1}
+    own: dict[str, Any] = yaml.safe_load(card.read_text()) if card.is_file() else {"version": 1}
 
     def home(filler: int) -> compiler.Compiled:
         kernel = {**own.get("kernel", {}), "filler": {"text": "w" * filler}}
