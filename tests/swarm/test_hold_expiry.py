@@ -201,7 +201,7 @@ def test_a_stored_zero_median_baseline_is_measured_again_before_the_hold_is_judg
     assert hold_expiry.evaluate(store, 48 * HOUR, measuring(0.0, 3.0), PROBE) == [
         "hold probe kept: median_hours_open was not measured"
     ]
-    assert hold_expiry.live(store, "probe") is False
+    assert hold_expiry.live(store, "probe") is True
     measured_again = redis()
     measured_again.set(f"{hold_expiry.KEY}:probe", stored)
     actions = hold_expiry.evaluate(measured_again, 48 * HOUR, measuring(10.0, 3.0), PROBE)
