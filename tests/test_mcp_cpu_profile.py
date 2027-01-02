@@ -71,6 +71,30 @@ def test_profile_allows_a_worker_thread_to_finish(tmp_path: Path) -> None:
     assert process.returncode == 0, log.read_text()
 
 
+def test_timeout_stops_the_batch_and_its_forked_caller(tmp_path: Path) -> None:
+    import os
+    import signal
+    import subprocess
+    import sys
+
+    from tests.mcp_cpu_profile import _callers, _environment
+
+    record = tmp_path / "caller.pid"
+    script = "import os, sys, time; from pathlib import Path; child = os.fork(); Path(sys.argv[1]).write_text(str(os.getpid())) if child == 0 else None; time.sleep(60)"
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            _callers([sys.executable, "-c", script, str(record)], _environment(tmp_path), 10)
+        pid = int(record.read_text())
+        status = Path(f"/proc/{pid}/stat")
+        assert not status.exists() or status.read_text().rsplit(")", 1)[1].split()[0] == "Z"
+    finally:
+        if record.exists():
+            try:
+                os.kill(int(record.read_text()), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
 @pytest.mark.timeout(420)
 def test_measured_server_cpu_idle_then_ten_sessions(tmp_path: Path) -> None:
     import os

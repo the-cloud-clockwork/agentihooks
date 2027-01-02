@@ -284,6 +284,16 @@ def _stop(process: subprocess.Popen[Any]) -> None:
         process.wait(timeout=10)
 
 
+def _callers(command: list[str], env: dict[str, str], seconds: int) -> str:
+    process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        out, err = process.communicate(timeout=seconds)
+        assert process.returncode == 0, err
+        return out
+    finally:
+        _stop(process)
+
+
 def _run(folder: Path, instrumented: bool) -> dict[str, Any]:
     from tests.mcp_homes import write_home
 
@@ -298,7 +308,6 @@ def _run(folder: Path, instrumented: bool) -> dict[str, Any]:
     env = _environment(folder)
     env["MCP_PORT"] = str(port)
     log = folder / "server.log"
-    clients: list[subprocess.Popen[str]] = []
     with log.open("w") as output:
         process = subprocess.Popen(
             [sys.executable, "-m", "tests.mcp_cpu_profile", "server", str(folder), str(int(instrumented))],
@@ -324,19 +333,12 @@ def _run(folder: Path, instrumented: bool) -> dict[str, Any]:
             url,
             json.dumps([str(home) for home in homes]),
         ]
-        warm = subprocess.run(command + ["warm"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
-        assert warm.returncode == 0, warm.stderr
+        _callers(command + ["warm"], env, 30)
         _signal(process, folder, 1, log)
         time.sleep(60)
         _signal(process, folder, 2, log)
         load_start = time.monotonic()
-        clients.append(
-            subprocess.Popen(
-                command + ["load"], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
-            )
-        )
-        out, err = clients[0].communicate(timeout=90)
-        assert clients[0].returncode == 0, f"server exit {process.poll()}: {err}"
+        out = _callers(command + ["load"], env, 90)
         calls = {row["session"]: row["calls"] for row in map(json.loads, out.splitlines())}
         time.sleep(max(0, 60 - (time.monotonic() - load_start)))
         boundaries = _signal(process, folder, 3, log)
@@ -347,9 +349,6 @@ def _run(folder: Path, instrumented: bool) -> dict[str, Any]:
             boundaries=boundaries,
         )
     finally:
-        for client in clients:
-            if client.poll() is None:
-                _stop(client)
         _stop(process)
 
 
