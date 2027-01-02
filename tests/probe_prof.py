@@ -1,7 +1,7 @@
 """Throwaway: where the seconds of the slow test files and of the shared fixtures go."""
 
-import cProfile
 import collections
+import cProfile
 import json
 import os
 import pstats
