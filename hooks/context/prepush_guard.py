@@ -1,5 +1,4 @@
 import os
-import re
 import subprocess
 import time
 from collections.abc import Iterator
@@ -12,7 +11,6 @@ from hooks.hook_manager import BlockAction
 
 _PASS_ARGS = frozenset({"--delete", "-d", "--dry-run", "-n"})
 _VALUE_OPTIONS = frozenset({"-o", "--push-option", "--exec", "--receive-pack", "--repo"})
-_FORCED = re.compile(r"-[a-zA-Z]*f[a-zA-Z]*|\+.*")
 
 
 def _push(tokens: list[str]) -> tuple[list[str], list[str]] | None:
@@ -215,7 +213,8 @@ def _settled(payload: dict[str, Any]) -> bool:
 
 
 def _forced(args: list[str]) -> bool:
-    return any(arg in ("--force", "--mirror") or _FORCED.fullmatch(arg) for arg in args)
+    short = "".join(arg for arg in args if arg.startswith("-") and not arg.startswith("--"))
+    return "f" in short or any(arg in ("--force", "--mirror") or arg.startswith("+") for arg in args)
 
 
 def _held(root: Path, remote: str, source: str, branch: str) -> bool:
@@ -240,8 +239,12 @@ def _last_push(root: Path, remote: str, branch: str) -> float | None:
     return stamps[-1] if stamps else None
 
 
+def push_spacing() -> int:
+    return int(os.getenv("AGENTIHOOKS_PUSH_SPACING_S", "300"))
+
+
 def _crowded(pushes: list[tuple[Path, list[str]]], now: float, settled: bool = False) -> str | None:
-    spacing = int(os.getenv("AGENTIHOOKS_PUSH_SPACING_S", "300"))
+    spacing = push_spacing()
     for root, args in pushes:
         remote, refs = _refspecs(root, args)
         for source, branch in refs:

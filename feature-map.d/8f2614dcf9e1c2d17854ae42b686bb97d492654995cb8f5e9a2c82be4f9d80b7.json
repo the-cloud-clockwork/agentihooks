@@ -2,14 +2,15 @@
   "id": "push-pause-passes-held-commit",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-refused-push-moves-clock",
-  "behaviour": "A push whose commit the remote branch already holds, as after the stop hook pushed it, passes the pause between two pushes at once. A refused push leaves the allowed second where it was, a real push sets it again, and a new commit on any named branch and a forced push still wait.",
-  "seam": "hooks.context.prepush_guard._crowded on a repository with a real remote and a given clock",
+  "behaviour": "A push whose commit the remote branch already holds, as after the stop hook pushed it, passes the pause between two pushes at once. A refused push leaves the allowed second where it was, a real push sets it again, and a new commit on any named branch and a forced push still wait. The stop hook tells the agent of each push it makes, with the commit and the second the next push may go.",
+  "seam": "hooks.context.prepush_guard._crowded on a repository with a real remote and a given clock, and scripts.gates.push_stop.PushStop.decide",
   "tests": [
     "tests/context/test_prepush_guard.py::test_a_refused_push_leaves_the_allowed_second_where_it_was",
     "tests/context/test_prepush_guard.py::test_a_commit_the_stop_hook_already_pushed_passes_and_the_next_one_waits_from_that_push",
     "tests/context/test_prepush_guard.py::test_a_held_commit_does_not_carry_a_new_one_to_another_branch_past_the_pause",
     "tests/context/test_prepush_guard.py::test_a_forced_push_of_a_held_commit_still_waits",
     "tests/context/test_prepush_guard.py::test_a_command_that_commits_before_its_push_still_waits",
+    "tests/gates/test_push_stop.py::test_the_agent_is_told_once_of_a_push_the_hook_made_and_when_its_next_may_go",
     "tests/feature_checks/test_push_pause_held_commit.py::test_the_registered_pause_check_passes",
     "tests/feature_checks/test_push_pause_held_commit.py::test_the_pause_check_fails_once_every_push_waits_or_none_does"
   ]

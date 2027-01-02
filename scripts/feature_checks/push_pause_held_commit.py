@@ -1,31 +1,44 @@
 """Live check that the pause between two pushes passes a commit the remote branch already holds and keeps a new one
-waiting, with a refusal leaving the allowed second where it was."""
+waiting, and that the stop hook's line on its push names the second the pause names."""
 
 import os
+import re
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-PUSHED = 1_000
+OPENS = re.compile(r"(?:after|from) (\d\d:\d\d:\d\d) UTC")
 
 
 def _git(root: Path, *words: str) -> None:
     subprocess.run(["git", "-C", str(root), *words], capture_output=True, check=True)
 
 
-def _refusal(root: Path, now: int) -> str:
-    from hooks.context import prepush_guard
+def _opens(text: str) -> str:
+    found = OPENS.search(text)
+    return found[1] if found else ""
 
-    return prepush_guard._crowded([(root, ["origin", "HEAD"])], now, settled=True) or ""
+
+def _refusal(root: Path) -> str:
+    from hooks.context.prepush_guard import check_prepush
+    from hooks.hook_manager import BlockAction
+
+    command = f"git -C {root} push origin HEAD"
+    try:
+        check_prepush({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(root)})
+    except BlockAction as refused:
+        return str(refused)
+    return ""
 
 
 def passes_held_commit() -> bool:
+    from scripts.gates.push_stop import told
+
     settings = {
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_COUNT": "0",
-        "GIT_COMMITTER_DATE": f"@{PUSHED} +0000",
         "AGENTIHOOKS_PUSH_SPACING_S": "300",
     }
     with TemporaryDirectory() as temporary, patch.dict(os.environ, settings):
@@ -39,7 +52,7 @@ def passes_held_commit() -> bool:
         _git(root, "remote", "add", "origin", str(remote))
         _git(root, "commit", "-q", "--allow-empty", "-m", "pushed")
         _git(root, "push", "-q", "origin", "HEAD:work")
-        held = _refusal(root, PUSHED + 10)
+        held = _refusal(root)
         _git(root, "commit", "-q", "--allow-empty", "-m", "new")
-        refusals = [_refusal(root, PUSHED + seconds) for seconds in (10, 60)]
-        return not held and all("after 00:21:40 UTC" in refusal for refusal in refusals)
+        named = {_opens(_refusal(root)), _opens(_refusal(root)), _opens(told(root, "work", "a" * 40, 0))}
+        return not held and len(named) == 1 and "" not in named
