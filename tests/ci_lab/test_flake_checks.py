@@ -116,6 +116,16 @@ def test_reader_uses_newest_check_not_listing_order_and_empty_snapshot_stops_fal
 
 
 @pytest.mark.feature("lab-flakes-check-transport")
+def test_reader_chooses_newest_snapshot_across_development_heads(tmp_path: Path) -> None:
+    listings = {
+        "a" * 40: [carrier([row()])],
+        "b" * 40: [carrier([], id=10, completed_at=datetime.fromtimestamp(NOW_S - 1, UTC).isoformat())],
+    }
+    target = flakes.checks_export("owner/repo", "lab-app", NOW_S, tmp_path, fetcher(listings))
+    assert target.read_text() == ""
+
+
+@pytest.mark.feature("lab-flakes-check-transport")
 def test_no_snapshot_is_a_plain_failure_without_a_report(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="snapshot"):
         flakes.checks_export("owner/repo", "lab-app", NOW_S, tmp_path, fetcher({"a" * 40: []}))

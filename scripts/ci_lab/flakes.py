@@ -57,7 +57,7 @@ def snapshot(objects: Objects, clock_ms: Callable[[], int] | None = None) -> tup
 
     try:
         rows = week(objects, clock_ms or (lambda: int(time() * 1000)))
-    except (OSError, ValueError, BotoCoreError, ClientError):
+    except (OSError, ValueError, KeyError, TypeError, BotoCoreError, ClientError):
         print("Lab flake snapshot unavailable: store read failed")
         return None
     return tuple({**row, "outcome": "flaky"} for row in sorted(rows, key=lambda row: row["at"], reverse=True))
@@ -100,7 +100,7 @@ def _check_rows(text: str, now_s: float) -> list[dict[str, Any]] | None:
 
 def _head_snapshot(
     repository: str, app: str, head: str, now_s: float, fetch: Callable[[str], Any]
-) -> list[dict[str, Any]] | None:
+) -> tuple[float, int, list[dict[str, Any]]] | None:
     found: list[dict[str, Any]] = []
     for page in range(1, 11):
         runs = fetch(f"repos/{repository}/commits/{head}/check-runs?filter=all&per_page=100&page={page}")["check_runs"]
@@ -119,29 +119,40 @@ def _head_snapshot(
     for run in sorted(found, key=lambda run: (run["completed_at"], run["id"]), reverse=True):
         at = datetime.fromisoformat(run["completed_at"]).timestamp()
         if now_s - WINDOW_HOURS * HOUR_S < at <= now_s:
-            rows = _check_rows((run.get("output") or {}).get("text") or "", now_s)
+            output = cast(dict[str, Any], run.get("output") or {})
+            rows = _check_rows(str(output.get("text") or ""), now_s)
             if rows is not None:
-                return rows
+                return at, int(run["id"]), rows
     return None
 
 
 def checks_export(repository: str, app: str, now_s: float, out: Path, fetch: Callable[[str], Any]) -> Path:
+    from concurrent.futures import ThreadPoolExecutor
+
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) or not app:
         raise ValueError("lab flake snapshot needs a repository and trusted app")
     since = datetime.fromtimestamp(now_s - WINDOW_HOURS * HOUR_S, UTC).isoformat()
-    for page in range(1, 11):
-        commits = fetch(f"repos/{repository}/commits?sha=dev&since={since}&per_page=100&page={page}")
-        for commit in commits:
-            rows = _head_snapshot(repository, app, commit["sha"], now_s, fetch)
-            if rows is not None:
-                out.mkdir(parents=True, exist_ok=True)
-                target = out / "check-flakes.jsonl"
-                target.write_text("".join(json.dumps(row) + "\n" for row in rows))
-                print(f"Lab flake snapshot rows read: {len(rows)}")
-                return target
-        if len(commits) < 100:
-            break
-    raise ValueError("no recent trusted lab flake snapshot found within the listing limit")
+    commits = cast(list[dict[str, Any]], fetch(f"repos/{repository}/commits?sha=dev&since={since}&per_page=100&page=1"))
+
+    def read(head: str) -> tuple[float, int, list[dict[str, Any]]] | None:
+        return _head_snapshot(repository, app, head, now_s, fetch)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        candidates = [
+            candidate
+            for candidate in pool.map(read, (str(commit["sha"]) for commit in commits))
+            if candidate is not None
+        ]
+    if len(commits) == 100:
+        print("Lab flake snapshot discovery limited to 100 recent development heads")
+    latest = max(candidates, key=lambda candidate: (candidate[0], candidate[1]), default=None)
+    if latest is None:
+        raise ValueError("no recent trusted lab flake snapshot found within the listing limit")
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / "check-flakes.jsonl"
+    target.write_text("".join(json.dumps(row) + "\n" for row in latest[2]))
+    print(f"Lab flake snapshot rows read: {len(latest[2])}")
+    return target
 
 
 def _github(environ: Mapping[str, str]) -> Callable[[str], Any]:
