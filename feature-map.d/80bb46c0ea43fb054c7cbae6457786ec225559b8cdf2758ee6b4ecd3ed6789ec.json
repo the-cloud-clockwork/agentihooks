@@ -36,6 +36,7 @@
     "tests/doctrine/test_canary.py::test_a_home_that_does_not_render_is_named_and_no_pass",
     "tests/doctrine/test_canary.py::test_the_flag_is_read_back_from_the_home",
     "tests/doctrine/test_canary.py::test_the_home_keeps_only_the_servers_of_the_sandbox",
+    "tests/doctrine/test_canary.py::test_only_the_browsers_that_hold_a_login_say_so",
     "tests/doctrine/test_canary.py::test_codex_calls_the_answer_and_its_start_text_are_read",
     "tests/doctrine/test_canary.py::test_an_answer_told_before_the_section_was_read_fails_the_case",
     "tests/doctrine/test_canary.py::test_every_kind_a_case_can_name_is_gathered",
