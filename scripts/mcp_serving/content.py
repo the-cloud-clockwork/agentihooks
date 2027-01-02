@@ -256,6 +256,14 @@ def _refused(uri: str, reason: str) -> Refused:
     return Refused(uri=AnyUrl(uri), name="refused", mime_type=MARKDOWN, tags={DOCTRINE}, reason=reason)
 
 
+def _no_brief() -> str:
+    """Why this server writes no brief, "" where a model gateway does."""
+    from scripts.mcp_serving import sampler
+
+    chosen = sampler.configured(os.environ)
+    return chosen.reason if isinstance(chosen, sampler.NoSampler | sampler.CallerSampler) else ""
+
+
 class DoctrineResource(Resource):
     document: str = Field(exclude=True)
     format: str = Field(default="md", exclude=True)
@@ -462,7 +470,8 @@ class DoctrineProvider(Provider):
         except ValueError as exc:
             return _refused(uri, str(exc))
         if whole:
-            return await super()._get_resource(uri, version)
+            unserved = _no_brief() if parsed.netloc == "brief" else ""
+            return _refused(uri, unserved) if unserved else await super()._get_resource(uri, version)
         base = f"doctrine://{parsed.netloc}{parsed.path}"
         resource = await super()._get_resource(base, version)
         if isinstance(resource, DoctrineResource):

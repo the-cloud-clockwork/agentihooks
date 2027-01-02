@@ -115,7 +115,8 @@ The home a render makes to ask whether the server serves the brain is answered a
 caller there until `MCP_STATELESS_HTTP` is `false`. Where that setting is `borrow_caller_model` instead, the gateway
 resource is absent and the prompt `brief`, with the one argument `q`, is listed and filled in its place: it returns
 the brief instruction and the three closest sections for the caller's own model to answer in its own turn. With no
-sampler configured, neither the resource nor the prompt is served.
+sampler configured, neither the resource nor the prompt is served. A read of the address that no gateway serves is
+refused with its reason: the setting to set, or the prompt to get.
 
 ## Limits and visibility
 
