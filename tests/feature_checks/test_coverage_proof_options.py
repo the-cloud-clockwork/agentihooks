@@ -29,7 +29,7 @@ def test_the_check_holds_when_the_proof_reads_the_gate_options(checkout: Path) -
 def test_the_check_refuses_a_proof_with_options_of_its_own(checkout: Path, broken: str) -> None:
     action = checkout / ACTION
     if broken == "missing-reader":
-        (checkout / "scripts/ci_test_plugins.py").unlink()
+        (checkout / "scripts/ci_test_plugins.py").write_text("raise SystemExit(1)\n")
     elif broken == "written-reruns":
         text = action.read_text()
         assert "${BASH_REMATCH[0]}" in text
