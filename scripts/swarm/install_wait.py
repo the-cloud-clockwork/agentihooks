@@ -133,7 +133,7 @@ def accept(store: Any, slug: str, hive: str, request: dict[str, Any]) -> bool:
     agent = next(iter(store.agents_named(slug, [name])), None)
     if agent is None or agent.state in TERMINAL_STATES or agent_hives.hive_of(store, slug, name) != hive:
         raise PermissionError("the install wait needs a live agent placed on the sending hive")
-    on = held.get("on") or {}
+    on: dict[str, Any] = held.get("on") or {}
     if on.get("kind") != "install" or not task or not task == on.get("task") == agent.task:
         raise PermissionError("the install wait needs the agent's own task")
     if idle.wait(store.redis, slug, name) != held:
