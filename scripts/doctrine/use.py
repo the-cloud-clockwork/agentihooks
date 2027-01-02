@@ -13,7 +13,7 @@ import json
 import os
 import re
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -21,7 +21,7 @@ from typing import Any, cast
 import tree_sitter_javascript
 from tree_sitter import Language, Node, Parser
 
-from hooks.observability.transcript import record_id
+from hooks.observability import transcript
 
 SERVER = "agentihooks"
 OWN_READER = re.compile(r"doctrine_(?!reload$)\w+|resource_(?:list|read)|prompt_get")
@@ -326,7 +326,7 @@ def _file_calls(path: Path, stream: str, seen: set[tuple[str, str, int]]) -> Ite
         calls = list(_calls(row))
         if not calls:
             continue
-        identity = record_id(row)
+        identity = cast(Callable[[dict[str, Any]], str], transcript.record_id)(row)
         occurrences[identity] += 1
         key = (stream, identity, occurrences[identity])
         if key in seen:
