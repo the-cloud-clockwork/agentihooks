@@ -266,36 +266,3 @@ check.probe(Path(sys.argv[1]))
                 pass
         if handle is not None:
             os.close(handle)
-
-
-@pytest.mark.timeout(170)
-@pytest.mark.parametrize("turn", range(20))
-def test_twenty_first_attempts_with_the_gate_options(tmp_path: Path, turn: int) -> None:
-    root = runner.ROOT
-    env = {key: value for key, value in os.environ.items() if not key.startswith(("PYTEST_", "COV"))}
-    env |= {
-        "COVERAGE_FILE": str(tmp_path / ".coverage"),
-        "DEP_INPUTS_DIR": str(tmp_path / "dep"),
-        "JS_COVERAGE_DIR": str(tmp_path / "js"),
-        "NODE_OPTIONS": f"--require {root}/tests/node_capture.cjs",
-    }
-    name = "test_every_registered_check_passes_on_the_code_that_registers_it[http-daemon-lifecycle]"
-    options = (
-        f"--cov=hooks --cov=scripts --cov-report= --cov-config={root}/.github/coverage/coverage.ini --cov-context=test "
-        "-p tests.browser_coverage -p tests.dep_inputs --reruns 0 --tb=short --timeout=60 --timeout-method=thread "
-        "-p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml -v -n 1"
-    )
-    done = subprocess.run(
-        [sys.executable, "-m", "pytest", f"tests/swarm/test_fresh_proof.py::{name}", *options.split()],
-        cwd=root,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=160,
-    )
-    told = [line for line in (done.stdout + done.stderr).splitlines() if "fresh check" in line or " passed" in line]
-    with (Path(os.environ["RUNNER_TEMP"]) / "twenty.txt").open("a") as rows:
-        rows.write(f"turn {turn}: {told}\n")
-    sys.__stderr__.write(f"TWENTY turn {turn} exit {done.returncode} {told}\n")
-    assert done.returncode == 0, done.stdout[-3000:]
-    assert "1 passed" in done.stdout
