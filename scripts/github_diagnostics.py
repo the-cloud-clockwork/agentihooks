@@ -13,6 +13,10 @@ HOUR = 3600
 DIAGNOSTIC = re.compile(r"^/?repos/[^/]+/[^/]+/actions/(?:runs/\d+/jobs|jobs/\d+/logs)(?:\?|$)")
 
 
+class Refused(ValueError):
+    pass
+
+
 def endpoint(command: list[str]) -> str | None:
     if len(command) < 3 or command[1] != "api":
         return None
