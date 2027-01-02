@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import landing_asks_writer_lock_proof
 from scripts.swarm import landing, merge_queue
 from scripts.swarm.store import SwarmError
 from tests.swarm.test_landing import Bench, bench, commit, git
@@ -157,7 +158,9 @@ def test_unreadable_github_refuses_the_writer_landing(writer: Any, monkeypatch: 
 def test_the_registered_check_sees_missing_green_and_unrelated_landings() -> None:
     from scripts.swarm import fresh_proof
 
-    assert fresh_proof.CHECKS["landing-asks-writer-lock-proof"]()
+    check = fresh_proof.CHECKS["landing-asks-writer-lock-proof"]
+    assert check is landing_asks_writer_lock_proof.asks
+    assert check()
 
 
 @pytest.mark.feature("landing-asks-writer-lock-proof")
