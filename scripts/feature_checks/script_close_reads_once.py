@@ -43,7 +43,7 @@ def reads_once() -> bool:
 
     with (
         patch.dict(ci_script_close.SOURCES, _sources(), clear=True),
-        patch.multiple(ci_only_sources, **{name: counted(name) for name in FACTS}),
+        patch.dict(vars(ci_only_sources), {name: counted(name) for name in FACTS}),
     ):
         refused = ci_script_close.refusal(CHAIN[0])
     once = len(set(read)) == len(read)
