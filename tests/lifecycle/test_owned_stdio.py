@@ -78,10 +78,18 @@ time.sleep(30)
 """
 
 
-@pytest.mark.parametrize("beside", ["nothing", "router still there", "pipe held outside", "caller on its port"])
+@pytest.mark.parametrize(
+    ("beside", "answers"),
+    [
+        ("nothing", {False}),
+        ("router still there", {True}),
+        ("pipe held outside", {True, None}),
+        ("caller on its port", {True}),
+    ],
+)
 @pytest.mark.feature("hung-search-server-ended")
 def test_a_server_whose_router_is_gone_is_free_unless_somebody_outside_still_reaches_it(
-    tmp_path: Path, beside: str
+    tmp_path: Path, beside: str, answers: set[bool | None]
 ) -> None:
     argv, env = owned_exec.command((sys.executable, "-c", LANGUAGE_SERVER_BELOW), kind="serena-server", home=tmp_path)
     log, journal = socket.socketpair()
@@ -91,7 +99,13 @@ def test_a_server_whose_router_is_gone_is_free_unless_somebody_outside_still_rea
         log,
         journal,
         subprocess.Popen(
-            argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=journal, text=True, pass_fds=held
+            argv,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=journal.fileno(),
+            text=True,
+            pass_fds=held,
         ) as child,
         contextlib.ExitStack() as opened,
     ):
@@ -107,8 +121,7 @@ def test_a_server_whose_router_is_gone_is_free_unless_somebody_outside_still_rea
             child.stdout.close()
         (record,) = owned_launches.read_records(tmp_path)
         snap = Snapshot(owned_launches.boot_id(Path("/proc")), 100, time.time())
-        observed = owned_clients.clients(record, snap, tmp_path, Path("/proc"))
-        assert (observed is False) == (beside == "nothing")
+        assert owned_clients.clients(record, snap, tmp_path, Path("/proc")) in answers
 
 
 @pytest.mark.feature("owned-resource-provenance")
