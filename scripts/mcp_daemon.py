@@ -551,8 +551,13 @@ def _systemd_ended_detail() -> str:
     )
 
 
-def _ended_detail(process: subprocess.Popen[bytes] | None, message: str, offset: int) -> str:
+def _ended_detail(process: subprocess.Popen[bytes] | None, message: str, offset: int, deadline: float) -> str:
     code = process.poll() if process is not None else None
+    if code is None and process is not None:
+        try:
+            code = process.wait(timeout=max(0, deadline - time.monotonic()))
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     tail = _start_log_tail(offset)
     return f"{message} ({_exit_cause(code)})" + (f"\nLast server output:\n{tail}" if tail else "")
 
@@ -776,7 +781,7 @@ def await_start(state: DaemonState) -> DaemonState:
             return replace(
                 state,
                 starting=False,
-                detail=_ended_detail(state.process, "daemon exited while it was starting", state.log_offset),
+                detail=_ended_detail(state.process, "daemon exited while it was starting", state.log_offset, deadline),
             )
         if healthy():
             return replace(state, running=True, starting=False, pid=pid, detail="healthz answers")
@@ -867,7 +872,7 @@ def _start_pidfile(transport: str, python: str, cwd: str, deadline: float | None
                 running=False,
                 backend="pidfile",
                 transport=transport,
-                detail=_ended_detail(process, "daemon exited immediately", offset),
+                detail=_ended_detail(process, "daemon exited immediately", offset, deadline),
             )
         if healthy():
             return DaemonState(running=True, backend="pidfile", pid=pid, transport=transport, detail=f"{host}:{port}")

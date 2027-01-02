@@ -429,7 +429,7 @@ class TestEnsureRunning:
         """
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
         monkeypatch.setattr(mcp_daemon, "_stop_unlocked", lambda: False)
-        monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: SimpleNamespace(pid=777, poll=lambda: None))
+        monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: SimpleNamespace(pid=777, poll=lambda: 0))
         monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: True)
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: False)
 
@@ -455,7 +455,7 @@ class TestEnsureRunning:
         """A live pid is not evidence of a working daemon; the open port is."""
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
         monkeypatch.setattr(mcp_daemon, "stop", lambda: False)
-        monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: SimpleNamespace(pid=777, poll=lambda: None))
+        monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: SimpleNamespace(pid=777, poll=lambda: 0))
         monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: False)
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: False)
 

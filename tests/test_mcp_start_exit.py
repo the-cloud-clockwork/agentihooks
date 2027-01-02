@@ -139,3 +139,43 @@ def test_start_names_the_ended_systemd_servers_cause_and_output(
     assert "unpatterned-private-sentinel" not in told
     assert len(calls) == 1
     assert "_SYSTEMD_INVOCATION_ID=" + "a" * 32 in calls[0]
+
+
+@pytest.mark.feature("mcp-ended-server-exit")
+@pytest.mark.skipif(not Path("/proc/self/cmdline").is_file(), reason="requires process command line liveness")
+def test_start_collects_the_exit_status_when_liveness_disappears_before_poll_observes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from subprocess import Popen
+    from typing import cast
+
+    root = tmp_path / "checkout"
+    (root / "hooks").mkdir(parents=True)
+    (root / "hooks" / "__init__.py").touch()
+    (root / "hooks" / "mcp.py").write_text("raise SystemExit(31)\n")
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
+    monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "http")
+    monkeypatch.setattr(mcp_daemon, "healthy", lambda *args: False)
+    monkeypatch.setattr(mcp_daemon, "_already_running", lambda: False)
+    launch = getattr(mcp_daemon, "_spawn_detached")
+    budgets: list[float] = []
+
+    def delayed_poll(python: str, transport: str, cwd: str) -> Popen[bytes]:
+        child = cast(Popen[bytes], launch(python, transport, cwd))
+        collect = child.wait
+
+        def wait(timeout: float | None = None) -> int:
+            assert timeout is not None
+            budgets.append(timeout)
+            return collect(timeout=timeout)
+
+        monkeypatch.setattr(child, "poll", lambda: None)
+        monkeypatch.setattr(child, "wait", wait)
+        return child
+
+    monkeypatch.setattr(mcp_daemon, "_spawn_detached", delayed_poll)
+    assert mcp_daemon.main("start", sys.executable, str(root)) == 1
+    assert "exit code 31" in capsys.readouterr().err
+    assert len(budgets) == 1
+    assert 0 <= budgets[0] <= mcp_daemon.PORT_WAIT_SECONDS

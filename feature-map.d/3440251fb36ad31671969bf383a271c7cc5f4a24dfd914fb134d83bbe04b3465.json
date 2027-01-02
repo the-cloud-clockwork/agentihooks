@@ -8,6 +8,7 @@
     "tests/test_mcp_start_exit.py::test_start_names_the_ended_servers_cause_and_last_output",
     "tests/test_mcp_start_exit.py::test_start_names_a_silent_servers_exit",
     "tests/test_mcp_start_exit.py::test_start_output_belongs_to_this_server_and_does_not_expose_environment_fragments",
-    "tests/test_mcp_start_exit.py::test_start_names_the_ended_systemd_servers_cause_and_output"
+    "tests/test_mcp_start_exit.py::test_start_names_the_ended_systemd_servers_cause_and_output",
+    "tests/test_mcp_start_exit.py::test_start_collects_the_exit_status_when_liveness_disappears_before_poll_observes_it"
   ]
 }
