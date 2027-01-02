@@ -9,19 +9,23 @@ from scripts.events.bus import Consumer, Delivery, EventLog
 
 
 class _Log:
+    """An event log whose reader keeps the deliveries and not the log, so only the merged reader can hold the log."""
+
     def __init__(self, *deliveries: Delivery) -> None:
         self._deliveries = list(deliveries)
 
     def consumer(self, *_: object) -> Consumer:
+        deliveries = self._deliveries
+
         def pull(batch: int, timeout_ms: int) -> list[Delivery]:
-            return self._deliveries[:batch]
+            return deliveries[:batch]
 
         return cast(Consumer, SimpleNamespace(fetch=pull, ready=pull))
 
 
 def own_reader() -> bool:
-    """Whether the deleted log is still held when its replacement is made, so the two never share the address readers
-    are kept by, and the next round returns the event of the replacement."""
+    """Whether the deleted log stays referenced until its replacement exists, so the replacement cannot take its address
+    and with it its reader, and whether the next round returns the event of the replacement."""
     from scripts.events import scope
 
     event = cast(Delivery, object())

@@ -13,7 +13,7 @@
     "tests/events/test_merged_round.py::test_all_bound_pulls_start_before_one_shared_wait_and_keep_late_deliveries",
     "tests/feature_checks/test_reopened_swarm_reader.py::test_the_registered_check_passes_on_the_merged_reader",
     "tests/feature_checks/test_reopened_swarm_reader.py::test_the_check_fails_when_a_deleted_log_is_not_held",
-    "tests/feature_checks/test_reopened_swarm_reader.py::test_the_check_fails_when_the_event_of_the_reopened_swarm_is_lost",
+    "tests/feature_checks/test_reopened_swarm_reader.py::test_the_check_fails_when_the_reopened_swarm_gets_the_deleted_reader",
     "tests/events/test_nats_nowait.py::test_ready_pull_omits_expiry_and_returns_before_a_lingering_pull",
     "tests/events/test_nats_nowait.py::test_ready_pull_keeps_partial_messages_when_its_reply_guard_ends",
     "tests/events/test_nats_nowait.py::test_ready_skips_payload_chunks_within_its_shared_reply_guard",
