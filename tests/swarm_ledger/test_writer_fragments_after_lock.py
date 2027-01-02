@@ -1,0 +1,114 @@
+import json
+import threading
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+
+from scripts.swarm_ledger.repository import sqlite, writer_copy
+from tests.swarm_ledger.test_copy_before_lock import Held
+from tests.swarm_ledger.test_repository_outbox import CONTENT
+
+pytestmark = pytest.mark.unit
+STORE = cast(Any, sqlite.SQLiteLedgerRepository)
+TASKS = 18000
+JOIN = {"op": "join", "id": "join", "by": "eng"}
+ADD = {
+    "op": "task_add",
+    "id": "add",
+    "by": "swarm",
+    "task": "new",
+    "title": "new task",
+    "description": CONTENT["tasks"][0]["description"],
+    "phase": "p1",
+    "lane": "eng",
+}
+
+
+@pytest.fixture(scope="module")
+def large(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    path = tmp_path_factory.mktemp("fragment-holds") / sqlite.DATABASE
+    tasks = [{**CONTENT["tasks"][0], "title": f"task {index}"} for index in range(TASKS)]
+    repo = STORE(path)
+    assert repo.create("ledger", {**CONTENT, "tasks": tasks}, "swarm")
+    repo.apply_ops("ledger", ops=[JOIN], copy_state=False)
+    return path
+
+
+@pytest.fixture
+def repo(large: Path) -> Iterator[Any]:
+    yield STORE(large)
+
+
+def measured(patch: pytest.MonkeyPatch, target: Any, delay: float = 0.0) -> dict[str, float]:
+    result = {"document_s": 0.0, "detach_s": 0.0, "fragment_held_s": 0.0}
+    for name in ("document", "detached"):
+        original = getattr(writer_copy, name)
+
+        def wrap(function: Callable[..., Any], label: str) -> Callable[..., Any]:
+            depth = threading.local()
+
+            def timed(*args: Any, **kwargs: Any) -> Any:
+                nested = getattr(depth, "active", False)
+                if nested:
+                    return function(*args, **kwargs)
+                depth.active = True
+                started = time.perf_counter()
+                try:
+                    if label == "detached" and delay:
+                        time.sleep(delay)
+                    return function(*args, **kwargs)
+                finally:
+                    elapsed = time.perf_counter() - started
+                    result["document_s" if label == "document" else "detach_s"] += elapsed
+                    if target.holder == threading.get_ident():
+                        result["fragment_held_s"] += elapsed
+                    depth.active = False
+
+            return timed
+
+        patch.setattr(writer_copy, name, wrap(original, name))
+    return result
+
+
+@pytest.mark.feature("ledger-writer-fragments-after-lock")
+@pytest.mark.parametrize("operation", [ADD, {**JOIN, "id": "join-again"}], ids=["add", "join"])
+def test_current_size_writer_holds_under_half_a_second(
+    repo: Any, monkeypatch: pytest.MonkeyPatch, operation: dict[str, Any], record_property: Callable[..., None]
+) -> None:
+    repo._prepare("ledger")
+    held = Held(monkeypatch, repo)
+    parts = measured(monkeypatch, held)
+    state, rejected = repo.apply_ops("ledger", ops=[operation], copy_state=False)
+    result = {"tasks": TASKS, "held_s": held.seconds, **parts}
+    record_property("writer_components", json.dumps(result))
+    assert not rejected
+    assert STORE(repo.path).get_document("ledger") == state
+    assert held.seconds <= 0.5, result
+
+
+@pytest.mark.feature("ledger-writer-fragments-after-lock")
+def test_slow_fragment_preparation_cannot_hold_the_ledger_lock(repo: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo._prepare("ledger")
+    held = Held(monkeypatch, repo)
+    parts = measured(monkeypatch, held, delay=0.55)
+    state, rejected = repo.apply_ops("ledger", ops=[{**JOIN, "id": "slow", "by": "another"}], copy_state=False)
+    assert not rejected
+    assert STORE(repo.path).get_document("ledger") == state
+    assert held.seconds <= 0.5, {"held_s": held.seconds, **parts}
+
+
+@pytest.mark.feature("ledger-writer-fragments-after-lock")
+def test_returned_generations_stay_immutable_and_match_immediate_reads(tmp_path: Path) -> None:
+    repo = STORE(tmp_path / sqlite.DATABASE)
+    assert repo.create("ledger", CONTENT, "swarm")
+    first, rejected = repo.apply_ops("ledger", ops=[JOIN], copy_state=False)
+    assert not rejected
+    saved = json.loads(json.dumps(first))
+    second, rejected = repo.apply_ops("ledger", ops=[ADD], copy_state=False)
+    assert not rejected
+    assert first == saved
+    assert STORE(repo.path).get_document("ledger") == second
+    assert second["_meta"]["rev"] > first["_meta"]["rev"]

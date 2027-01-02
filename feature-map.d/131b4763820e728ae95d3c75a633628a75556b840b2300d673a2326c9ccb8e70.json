@@ -1,0 +1,12 @@
+{
+  "id": "ledger-writer-fragments-after-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-writers-hold-lock-shorter",
+  "behaviour": "Task adds and joins release the ledger lock within half a second while preserving committed generations.",
+  "seam": "SQLite and Postgres shared ledger writer critical section and generation publication",
+  "tests": [
+    "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_current_size_writer_holds_under_half_a_second",
+    "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_slow_fragment_preparation_cannot_hold_the_ledger_lock",
+    "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_returned_generations_stay_immutable_and_match_immediate_reads"
+  ]
+}
