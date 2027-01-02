@@ -121,3 +121,13 @@ def test_default_read_preserves_a_stored_section_with_children(
     root = write_home(tmp_path / "nested", {"CI-MANIFESTO#4.1": text})
     assert cli.main(["read", "CI-MANIFESTO#4.1", "--home", str(root)]) == 0
     assert capsys.readouterr().out == text
+
+
+@pytest.mark.feature("doctrine-command-addresses")
+def test_depth_finds_the_heading_of_a_section_stored_without_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    child = "### 4.1 Child\nCHILD\n"
+    root = write_home(tmp_path / "bare", {"CI-MANIFESTO#4": f"## 4 Delivery\n{child}", "CI-MANIFESTO#4.1": "BARE\n"})
+    assert cli.main(["read", "CI-MANIFESTO#4.1", "--depth", "1", "--home", str(root)]) == 0
+    assert capsys.readouterr().out == f"{child}BARE\n"

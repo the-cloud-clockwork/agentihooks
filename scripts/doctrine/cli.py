@@ -10,8 +10,7 @@ import tempfile
 from pathlib import Path
 
 from hooks.doctrine import slicer
-from hooks.mcp import _library
-from hooks.mcp._library import LIBRARY
+from hooks.mcp._library import LIBRARY, read
 from scripts.doctrine import canary
 from scripts.doctrine.reload import reload
 from scripts.mcp_serving import doctrine as serving
@@ -86,11 +85,12 @@ def _home(args: argparse.Namespace) -> Path:
 def _read(home: Path, identifier: str, depth: int | None) -> str:
     row = serving.resolve(LIBRARY.home(home), identifier)
     group, _, number = row.source.partition("#")
-    if depth is not None and not row.section:
+    section = row.section or number
+    if depth is not None and not doctrine.SECTION_NUMBER.fullmatch(section):
         raise DoctrineError(f"{identifier} is no numbered section, so it has no depth")
-    if row.section and (depth is not None or row.section != number):
-        return slicer.slice(_library.read(home, group), row.section, depth or 0)
-    return _library.read(home, row.source)
+    if depth is not None or section != number:
+        return slicer.slice(read(home, group), section, depth or 0)
+    return read(home, row.source)
 
 
 def main(argv: list[str] | None = None) -> int:
