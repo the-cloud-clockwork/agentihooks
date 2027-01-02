@@ -89,7 +89,7 @@ function fixture(change) {
 """
 
 
-def check() -> bool:
+def replayed(replay: str, records: str = "") -> bool:
     chain = cast(Any, profile_chain)
     bundle = cast(Path | None, chain.bundle_path(chain.read_state(), os.environ))
     if bundle is None:
@@ -99,8 +99,8 @@ def check() -> bool:
         return False
     try:
         result = subprocess.run(
-            ["node", "-e", REPLAY, str(script.resolve())],
-            input=RECORDS,
+            ["node", "-e", replay, str(script.resolve())],
+            input=records,
             capture_output=True,
             text=True,
             timeout=10,
@@ -109,3 +109,7 @@ def check() -> bool:
     except (OSError, subprocess.TimeoutExpired):
         return False
     return result.returncode == 0 and result.stdout == "passed"
+
+
+def check() -> bool:
+    return replayed(REPLAY, RECORDS)
