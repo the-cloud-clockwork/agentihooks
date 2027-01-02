@@ -7,7 +7,8 @@ nav_order: 44
 # Pre push gate
 
 `python -m scripts.ci_prepush` runs the cheap CI gates on the committed `HEAD`
-before a push, in this order: `ruff check`, `ruff format --check`, the size
+before a push, in this order: `ruff check`, `ruff format --check`, in agentihooks itself,
+known by the project name in its `pyproject.toml`, the FastMCP source rules, the size
 and complexity grader, the Python comment gate, the changelog fragment
 check, the gate lint stage, for a push that adds a Python file the
 [untested modules stage](#untested-modules-stage), for a push that adds or removes a

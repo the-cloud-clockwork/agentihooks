@@ -2,7 +2,7 @@
   "id": "mcp-server-lint",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t9-1",
-  "behaviour": "The lint of the shared MCP server names a blocking registration, a reach into a private manager, an import of the old server, instructions or a docstring opening over their limit, a reading tool without the read only hint, and a server that takes duplicate names or shows error details; the shipped server has none.",
+  "behaviour": "The lint of the shared MCP server names a blocking registration, a reach into a private manager, an import of the old server, instructions or a docstring opening over their limit, a reading tool without the read only hint, and a server that takes duplicate names or shows error details; the shipped server has none. The push check holds agentihooks alone to these rules, and no other project that holds a script of the same name.",
   "seam": "python -m scripts.mcp_lint over the built server; python -m scripts.fastmcp_lint AST gate over MCP, memory, Serena router and inbox sources in prepush and CI lint, or over an explicit service directory with test trees excluded",
   "tests": [
     "tests/test_mcp_lint.py::test_an_import_of_the_old_server_is_a_fault",
@@ -36,6 +36,9 @@
     "tests/test_fastmcp_lint.py::test_a_service_directory_reports_a_private_manager_through_the_cli",
     "tests/test_fastmcp_lint.py::test_a_service_directory_checks_its_instructions",
     "tests/test_fastmcp_lint.py::test_a_service_directory_ignores_test_trees",
-    "tests/test_fastmcp_lint.py::test_a_repository_root_keeps_its_source_allowlist"
+    "tests/test_fastmcp_lint.py::test_a_repository_root_keeps_its_source_allowlist",
+    "tests/test_ci_prepush_own_fastmcp.py::test_another_repository_with_a_script_of_that_name_keeps_every_step_but_the_fastmcp_rules",
+    "tests/test_ci_prepush_own_fastmcp.py::test_a_tree_of_agentihooks_is_held_to_its_fastmcp_rules_where_it_holds_them",
+    "tests/test_ci_prepush_own_fastmcp.py::test_the_registered_check_fails_once_every_project_or_none_is_held_to_the_rules"
   ]
 }
