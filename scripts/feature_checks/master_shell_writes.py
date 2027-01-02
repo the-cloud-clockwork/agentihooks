@@ -13,6 +13,7 @@ RUN = """
 import runpy
 import sys
 from hooks.context import master_coding
+master_coding.record_seat("master-shell-check", "shell-check", "master")
 master_coding.observe("master-shell-check", sys.argv[2], typed=True)
 runpy.run_path(sys.argv[1], run_name="__main__")
 """
@@ -33,6 +34,8 @@ def _judge(home: Path, seat: str, command: str, word: str = "") -> subprocess.Co
         "AGENTIHOOKS_SWARM_TASK": seat,
         "PYTHONPATH": str(SOURCE),
     }
+    if not seat:
+        env.pop("AGENTIHOOKS_SWARM")
     return subprocess.run(
         [sys.executable, "-c", RUN, str(GUARD), word],
         cwd=SOURCE,
@@ -79,7 +82,10 @@ def holds() -> bool:
         tracked.write_text("original\n")
         subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True, timeout=15)
         subprocess.run(["git", "-C", str(repo), "add", "tracked.txt"], check=True, capture_output=True, timeout=15)
-        return all(_cases(home, seat) for seat in ("master", "master-2")) and tracked.read_text() == "original\n"
+        return (
+            all(_cases(home, seat) for seat in ("master", "master-2", "slave", "slave-2", ""))
+            and tracked.read_text() == "original\n"
+        )
 
 
 if __name__ == "__main__":

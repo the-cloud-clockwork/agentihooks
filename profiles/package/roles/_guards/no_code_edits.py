@@ -67,30 +67,49 @@ def _delegated(payload: dict, role: str) -> bool:
     )
 
 
+def allowed_roots(payload: dict[str, Any], role: str, home: Path) -> list[Path]:
+    roots = _allowed_roots(role, home)
+    if _delegated(payload, role) or hotfix_open(payload, role):
+        roots.append((home / "dev" / "worktrees").resolve())
+    return roots
+
+
 def _tracked(path: Path) -> bool:
+    directory, name = (path, ".") if path.is_dir() else (path.parent, path.name)
     result = subprocess.run(
-        ["git", "--literal-pathspecs", "-C", str(path.parent), "ls-files", "--error-unmatch", "--", path.name],
+        ["git", "--literal-pathspecs", "-C", str(directory), "ls-files", "--error-unmatch", "--", name],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        timeout=5,
+        timeout=2,
         check=False,
     )
+    if result.returncode not in {0, 1}:
+        raise OSError("git could not read tracked paths")
     return result.returncode == 0
 
 
-def _master_shell_deny(payload: dict[str, Any]) -> str:
+def _master_shell_deny(payload: dict[str, Any], home: Path) -> str:
+    from hooks.context import refusal_trace
     from hooks.context.read_only_shell import file_writes
 
-    if hotfix_open(payload, "master"):
-        return ""
-    cwd = Path(payload.get("cwd") or os.getcwd())
-    command = str(payload["tool_input"].get("command") or "")
-    for value, target in file_writes(command, cwd):
-        if _tracked(target):
-            return (
-                f"master cannot write through the shell: the command writes {value}, a tracked repository path. "
-                "Send the change to an engineer; the operator can open the emergency window with allow-master-coding."
-            )
+    try:
+        cwd = Path(payload.get("cwd") or os.getcwd())
+        command = str(payload["tool_input"].get("command") or "")
+        for value, target in file_writes(command, cwd):
+            if target is None:
+                refusal_trace.allowed(payload, "master shell target is known only at runtime")
+                continue
+            if any(target.is_relative_to(root) for root in allowed_roots(payload, "master", home)):
+                continue
+            if hotfix_open(payload, "master"):
+                continue
+            if _tracked(target):
+                return (
+                    f"master cannot write through the shell: the command writes {value}, a tracked repository path. "
+                    "Send the change to an engineer; the operator can open the emergency window with allow-master-coding."
+                )
+    except Exception as error:
+        refusal_trace.allowed(payload, f"master shell decision failed open: {type(error).__name__}")
     return ""
 
 
@@ -98,7 +117,7 @@ def _shell_deny(payload: dict[str, Any], role: str, home: Path) -> str:
     from hooks.context.read_only_shell import write_reason
 
     if role == "master":
-        return _master_shell_deny(payload)
+        return _master_shell_deny(payload, home)
     cwd = Path(payload.get("cwd") or os.getcwd())
     found = write_reason(str(payload["tool_input"].get("command") or ""), cwd, _allowed_roots(role, home))
     if not found:
@@ -119,13 +138,12 @@ def deny_reason(payload: dict[str, Any], role: str, home: Path) -> str:
     paths = [inputs[key] for key in ("file_path", "notebook_path", "relative_path") if key in inputs]
     paths.extend(inputs.get("file_paths", []))
     cwd = Path(payload.get("cwd") or os.getcwd())
-    roots = _allowed_roots(role, home)
+    roots = allowed_roots(payload, role, home)
     if _delegated(payload, role) or hotfix_open(payload, role):
         from hooks.context.master_coding import closed_in_window
 
         if any(closed_in_window(value, cwd) for value in paths):
             return "master hotfix window: credential files stay closed."
-        roots.append((home / "dev" / "worktrees").resolve())
         relative = all(value and not Path(value).expanduser().is_absolute() for value in paths)
         if tool in SERENA_WRITES - {"mcp__serena__rename_symbol"} and paths and relative:
             return ""

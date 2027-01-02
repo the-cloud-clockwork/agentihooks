@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shlex
 from collections.abc import Callable, Iterator
 from itertools import dropwhile, islice, takewhile
@@ -985,12 +986,67 @@ def _commands(command: str, cwd: Path | None) -> Iterator[tuple[Simple, list[str
         yield simple, words, bases[-1]
 
 
-def file_writes(command: str, cwd: Path | None) -> Iterator[tuple[str, Path]]:
-    for simple, words, base in _commands(command, cwd):
-        for value in simple.targets + _write_targets(words):
-            target = _located(value, base)
-            if target is not None:
+def _known_word(word: str, values: dict[str, str]) -> str:
+    pattern = r"\$(?:\{([A-Za-z_][A-Za-z_0-9]*)\}|([A-Za-z_][A-Za-z_0-9]*))"
+    if "\\" in word or word.startswith("'") or ("'" in word and not word.startswith('"')):
+        return word
+    quoted = word.startswith('"') and word.endswith('"')
+    value = word[1:-1] if quoted else word
+    if not quoted and '"' in value:
+        return word
+    expanded = re.sub(pattern, lambda match: values.get(match[1] or match[2], match[0]), value)
+    return shlex.quote(expanded) if quoted else expanded
+
+
+def _known_command(command: str) -> str:
+    tokens = list(_tokens(command))
+    if any(operator and any(char in text for char in "|&()") for operator, text in tokens):
+        return command
+    values: dict[str, str] = {}
+    result = []
+    words: list[str] = []
+    for operator, text in [*tokens, (True, "")]:
+        if not operator:
+            words.append(_known_word(text, values))
+            continue
+        result.extend([*words, text])
+        literals = [_unquoted(word) for word in words]
+        if literals and all(_assignment(word) for word in literals):
+            for word in literals:
+                name, _, value = word.partition("=")
+                if _dynamic(value):
+                    values.pop(name, None)
+                else:
+                    values[name] = value
+        words.clear()
+    return " ".join(result)
+
+
+def _affected_files(words: list[str], base: Path | None) -> Iterator[tuple[str, Path | None]]:
+    head = _name(words)
+    operands = [word for word in words[1:] if not word.startswith("-")]
+    for value in _write_targets(words):
+        target = _located(value, base)
+        if target is None or not target.is_dir():
+            yield value, target
+        elif head in COPIES or head == "mv":
+            sources = [word for word in operands if word != value]
+            for source in sources:
+                path = target / Path(source).name
+                yield str(path), path.resolve()
+            if head == "mv" and value != operands[-1]:
                 yield value, target
+        elif head in {"rm", "rmdir"}:
+            yield value, target
+
+
+def file_writes(command: str, cwd: Path | None) -> Iterator[tuple[str, Path | None]]:
+    for simple, words, base in _commands(_known_command(command), cwd):
+        for value in simple.targets:
+            target = _located(value, base)
+            if target is None or not target.is_dir():
+                yield value, target
+        yield from _affected_files(words, base)
         for script in _nested(words) + simple.scripts:
             yield from file_writes(script, base)
     for script in _heredoc_scripts(command):
