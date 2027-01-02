@@ -489,7 +489,7 @@ def _guards(played: Sequence[Result]) -> list[str]:
     named = {case.name for case in load_all(CASES) if any(item.kind == "refused" for item in case.expect)}
     states: dict[tuple[str, ...], list[str]] = {}
     for item in played:
-        if item.case in named and item.state != STATES[-1]:
+        if item.case in named:
             states.setdefault((item.case, item.profile, item.agent, item.disclosure), []).append(item.state)
     if not states:
         return []
@@ -527,10 +527,11 @@ def report(played: Sequence[Result]) -> str:
     }
     states = [item.state for item in found]
     unrendered = states.count(STATES[-1])
+    worded = f" and {words} more were refused in words" if (words := states.count(IN_WORDS)) else ""
     lines = [
         "# Doctrine canaries",
         "",
-        f"{states.count(STATES[0])} of {len(found) - unrendered} live cases passed; "
+        f"{states.count(PASSED)} of {len(found) - unrendered} live cases passed{worded}; "
         f"{unrendered} more had no home, because their profile did not render.",
         "",
         "| Measured | Value |",
