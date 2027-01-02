@@ -20,7 +20,7 @@ The gate is reserved at the push. The `reserve` job (`Reserve the gate`) needs n
 
 ## When promotion runs
 
-The release runs in a workflow run of its own, `.github/workflows/promote.yml`, titled `Release of <commit> from gate <run id>`, so the next gate starts once the grading ends and not once the release does. The `promote` job in `.github/workflows/test.yml` (`release start`) starts it with `python -m scripts.ci_gate_dispatch start-release`, hands it the graded commit and the id of its own gate run, and ends once GitHub lists the release run. It starts no second release while one of the same gate is open or passed. That gate run is the Tests workflow, dispatched on `dev` by the `gate` job of `dev-push.yml` above. The job runs only when all of these hold:
+The release runs in a workflow run of its own, `.github/workflows/promote.yml`, titled `Release of <commit> from gate <run id>`, so the next gate starts once the grading ends and not once the release does. The `promote` job in `.github/workflows/test.yml` (`release start`) starts it with `python -m scripts.ci_gate_dispatch start-release`, hands it the graded commit and the id of its own gate run, and ends once GitHub lists the release run. It starts no second release while one of the same gate is open or passed. The fresh session check `release-runs-apart` reads from the workflow files that the release has its own run and lock and that the gate never waits for its end. That gate run is the Tests workflow, dispatched on `dev` by the `gate` job of `dev-push.yml` above. The job runs only when all of these hold:
 
 | Condition | Source |
 |---|---|
