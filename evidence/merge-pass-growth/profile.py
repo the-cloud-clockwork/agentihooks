@@ -45,7 +45,9 @@ class Reads:
 
 def measure(rows: dict[str, dict[str, Any]], reads: Reads, redis: Any, label: str) -> dict[str, Any]:
     backend = SimpleNamespace(redis=redis)
-    run = ready.Pass(backend, "isolated-merge-profile", SimpleNamespace(update_task=_forbidden), _forbidden, _forbidden, 0)
+    run = ready.Pass(
+        backend, "isolated-merge-profile", SimpleNamespace(update_task=_forbidden), _forbidden, _forbidden, 0
+    )
     before_s, before_n = reads.seconds, sum(reads.paths.values())
     profiler = cProfile.Profile()
     began, cpu = time.monotonic(), time.thread_time()
