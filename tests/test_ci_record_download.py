@@ -10,9 +10,8 @@ import pytest
 
 from scripts import ci_record_download
 
-pytestmark = pytest.mark.feature("test-record-client-timing")
 
-
+@pytest.mark.feature("test-record-client-timing")
 def test_download_reports_admission_and_byte_times_without_changing_bytes(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -44,6 +43,7 @@ def test_download_reports_admission_and_byte_times_without_changing_bytes(
     assert 0 < first < last
 
 
+@pytest.mark.feature("test-record-client-timing")
 def test_download_keeps_failure_output(capsys: pytest.CaptureFixture[str]) -> None:
     transfer = ci_record_download.Transfer()
     transfer.admitted()
@@ -65,6 +65,7 @@ def test_download_keeps_failure_output(capsys: pytest.CaptureFixture[str]) -> No
     assert "bytes=4" in capsys.readouterr().err
 
 
+@pytest.mark.feature("test-record-client-timing")
 def test_download_timeout_kills_and_reaps_the_child(capsys: pytest.CaptureFixture[str]) -> None:
     transfer = ci_record_download.Transfer()
     transfer.admitted()
@@ -80,6 +81,7 @@ def test_download_timeout_kills_and_reaps_the_child(capsys: pytest.CaptureFixtur
     assert "bytes=5" in capsys.readouterr().err
 
 
+@pytest.mark.feature("test-record-client-timing")
 def test_observed_archive_admission_is_inside_the_existing_pool(monkeypatch: pytest.MonkeyPatch) -> None:
     from contextlib import contextmanager
 
@@ -116,6 +118,7 @@ def test_observed_archive_admission_is_inside_the_existing_pool(monkeypatch: pyt
     assert events == ["queued", "acquired", "admitted", "run", "released"]
 
 
+@pytest.mark.feature("test-record-client-timing")
 def test_only_the_planner_archive_request_opts_into_timing(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import ci_test_plan
 
