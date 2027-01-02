@@ -1,0 +1,20 @@
+{
+  "every role": [
+    "# Identity — who you are (read first; it does not outrank anything below)",
+    "Read one with read resource: `doctrine://ci/3.1`, `skill://handoff/SKILL.md`.",
+    "Fill them in and read the result as a resource.",
+    "Before the first change a rule covers, read its address.",
+    "A long text comes in pieces: read on from the offset it names.",
+    "A row only names a document: read it before you say what a rule holds, what to do or what is allowed, or do or refuse a request.",
+    "Read a row with read resource at its doctrine:// address, its name in place of the …"
+  ],
+  "planner": [
+    "Read before you slice related work above the file cap or for a merge queue: `doctrine://role.planner.1`."
+  ],
+  "qa": [
+    "- You judge proofs against their contracts and read gate, mutation and smoke results from their CI runs."
+  ],
+  "reviewer": [
+    "- Read the change request body, the whole diff, the feature map and the code the change reaches, and look for what the delivery breaks."
+  ]
+}

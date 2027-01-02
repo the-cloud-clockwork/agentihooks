@@ -1,0 +1,12 @@
+{
+  "id": "compiled-start-keeps-every-reading-order",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-short-start-reads-before-answering",
+  "behaviour": "The compiled start of every package role holds each recorded sentence that speaks of reading, for Claude and for Codex, and a start that lost or reworded any one of them is named with that sentence. A new such sentence is recorded before it passes, so its later loss is seen too. The first compiled starts lost the order to read a document before answering, because it stood only in the renderer they replaced, and no check saw it.",
+  "seam": "scripts.doctrine.compile.compile for every package role, and scripts.doctrine.reading_orders orders and lost",
+  "tests": [
+    "tests/doctrine/test_reading_orders.py::test_a_compiled_start_keeps_every_recorded_reading_order",
+    "tests/doctrine/test_reading_orders.py::test_the_loss_of_any_one_reading_order_is_named",
+    "tests/doctrine/test_reading_orders.py::test_a_changed_sentence_is_lost_and_read_only_is_no_order"
+  ]
+}
