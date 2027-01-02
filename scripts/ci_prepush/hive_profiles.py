@@ -44,9 +44,8 @@ def runs_of(root: Path, tree: str) -> list[int]:
         and run.get("conclusion") in {None, "success"}
     ]
 
-def request(
-    branch: str, inputs: dict[str, Any], stale: tuple[int, int, dict[str, Any]] | None
-) -> str:
+
+def request(branch: str, inputs: dict[str, Any], stale: tuple[int, int, dict[str, Any]] | None) -> str:
     if stale is None:
         return f"gh workflow run tests.yml --repo {REPO} --ref {branch}"
     run, job_id, previous = stale
