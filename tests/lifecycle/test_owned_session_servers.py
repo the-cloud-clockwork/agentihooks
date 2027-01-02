@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import os
 import socket
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from hooks.lifecycle import owned
+from hooks.lifecycle import owned, owned_unix
 from scripts.feature_checks import owned_session_servers
 from scripts.owned_launches import read_records
 from scripts.swarm import fresh_proof
@@ -146,13 +149,60 @@ def test_a_failed_first_look_names_the_kind_and_observed_reasons(
     assert "owner gone, confirmation grace remains" in evidence
 
 
+def deep(folder: Path) -> Path:
+    below = folder / ("d" * 120)
+    below.mkdir()
+    return below
+
+
+@pytest.mark.feature("owned-server-without-report-ended")
+def test_a_server_below_a_folder_longer_than_a_socket_path_is_judged_too(tmp_path: Path) -> None:
+    root = deep(tmp_path)
+    try:
+        assert owned_session_servers.ended(root, "codex-app-server")
+    finally:
+        owned_session_servers.drained(root)
+
+
+@pytest.mark.xdist_group("mcp-sdk")
+@pytest.mark.feature("hung-search-server-ended")
+def test_a_younger_neighbour_that_hides_its_descriptors_does_not_answer_for_the_hung_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    neighbours: list[subprocess.Popen[bytes]] = []
+    links, sweep = owned_unix.descriptor_links, owned_session_servers.swept
+
+    def hidden(folder: Path) -> set[str]:
+        if folder.parent.name in {str(neighbour.pid) for neighbour in neighbours}:
+            raise PermissionError("another user namespace")
+        return links(folder)
+
+    def swept(root: Path, later: float) -> dict[int, dict[str, Any]]:
+        if not neighbours:
+            neighbours.append(subprocess.Popen(["sleep", "60"]))
+        return sweep(root, later)
+
+    monkeypatch.setattr(owned_unix, "descriptor_links", hidden)
+    monkeypatch.setattr(owned_session_servers, "swept", swept)
+    try:
+        assert owned_session_servers.hung_ended(tmp_path)
+    finally:
+        owned_session_servers.drained(tmp_path)
+        for neighbour in neighbours:
+            neighbour.kill()
+            neighbour.wait(timeout=10)
+
+
 @pytest.mark.feature("owned-server-without-report-ended")
 @pytest.mark.parametrize("kind", ["tool-server", "codex-app-server"])
 def test_the_check_consumes_the_server_acceptance_before_using_the_connection(tmp_path: Path, kind: str) -> None:
+    tmp_path = deep(tmp_path)
     name = f"{kind}-busy"
     if kind in owned_session_servers.UNIX_KINDS:
         listener = socket.socket(socket.AF_UNIX)
-        listener.bind(str(tmp_path / f"{name}.sock"))
+        folder = os.open(tmp_path, os.O_DIRECTORY)
+        listener.bind(f"/proc/self/fd/{folder}/{name}.sock")
+        os.close(folder)
         listener.listen()
     else:
         listener = socket.create_server(("127.0.0.1", 0))
