@@ -5930,7 +5930,13 @@ An eng or ci agent that reads the status of an Actions run its own declared wait
 jq -r 'select(.gate? == "waited-run-read") | [.agent, .kind] | @tsv' ~/.agentihooks/swarm/<swarm>/gates/log.jsonl | sort | uniq -c
 ```
 
-Every GitHub request the machine is charged for is one row of `~/.agentihooks/github-reads/charged.jsonl` naming its reader (`caller`) and its machine (`host`). `python -m scripts.swarm.github_sampler --minutes <n>` samples the login's quota for that window and prints `machines`, the requests per machine and reader. The log is local to a machine, so run it on each machine to compare them.
+Tracked GitHub calls are recorded in `~/.agentihooks/github-reads/charged.jsonl` with their reader (`caller`), machine (`host`) and credential variable name. This is a local call record, not a complete billing ledger: shell intent and subprocess intent can overlap, a gh subcommand can make several requests, and a variable name does not identify a GitHub App installation. The audited REST reader excludes unchanged responses and counts pagination. Compare records from every machine for the same interval; missing controller, CI job or runner records leave their shares unproven.
+
+`python -m scripts.swarm.github_sampler --minutes <n>` samples actual response headers for the login and prints `machines` counts from the local record. Samples spend requests too. The credential wrapper attributes reserve samples to `github.reserve`; CI budget start and end samples count in each job's reported calls. The reserve threshold is unchanged. An observed reserve refusal is retained until its named reset; at that time the wrapper reads a fresh answer.
+
+The credential wrapper keeps the initiating agent's name for ad hoc reads. Each agent may make at most 300 `gh api` requests for run jobs or job logs in a rolling hour. Diagnostic pagination is refused; request a single page instead. The refusal names the agent, count, ceiling and first available time. Explicit internal landing, wait and proof readers are exempt from this diagnostic ceiling and retain the shared reserve guard.
+
+Use `agentihooks github-app read ENDPOINT` for one run jobs or job logs endpoint. It reuses job lists for 60 seconds and immutable job logs when the credential identity is available. Cache misses use the same diagnostic ceiling and reserve guard. `--cached-only` makes no GitHub request and refuses a missing or expired answer. A diagnostic allowance expires as its oldest request leaves the rolling hour; it adds no polling loop.
 
 #### A checked wait ends the turn
 
