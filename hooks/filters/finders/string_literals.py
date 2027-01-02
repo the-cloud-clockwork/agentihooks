@@ -1,3 +1,4 @@
+import html
 import io
 import re
 import tokenize
@@ -7,6 +8,11 @@ _WEB_SUFFIXES = {".js", ".ts", ".jsx", ".tsx", ".vue", ".svelte", ".html", ".htm
 _WEB = re.compile(r"""(?P<quote>["'`])(?P<literal>(?:\\.|(?!(?P=quote)).)*)(?P=quote)|>(?P<node>[^<>]+)<""", re.DOTALL)
 _DELIMITER = re.compile(r"(?i)^[rubf]*(\"\"\"|'''|\"|')")
 _SPACE = re.compile(r"\s")
+_PLACEHOLDER = re.compile(
+    r"""(?<!\{)\{++(?:[\w.$!?:+*/%=<>&|,()-]|\[(?:'[^'"\]]*'|"[^'"\]]*"|[\w.:-]*)\]|\s++(?!\w)|(?<=[^\w\s])\s++)*+\}+""",
+    re.ASCII,
+)
+_ESCAPE = re.compile(r"\\(?:[nrt]|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))")
 
 
 def _finding(text: str, start: int, end: int) -> dict:
@@ -41,15 +47,21 @@ def _python(text: str) -> list[dict]:
     return [item for item in findings if item["text"]]
 
 
+def _holds_word(text: str) -> bool:
+    shown = _PLACEHOLDER.sub(" ", text)
+    shown = _ESCAPE.sub(lambda match: chr(int(match[1] or match[2] or "20", 16)), shown)
+    return any(character.isalpha() for character in html.unescape(shown))
+
+
 def find(text: str, path: str, tool: str) -> list[dict]:
     suffix = PurePath(path).suffix.lower()
     if suffix == ".py":
-        return _python(text)
+        return [item for item in _python(text) if _holds_word(item["text"])]
     if suffix in _WEB_SUFFIXES:
         findings = []
         for match in _WEB.finditer(text):
             group = "literal" if match["quote"] else "node"
-            if match[group].strip() and (group == "node" or _SPACE.search(match[group])):
+            if _holds_word(match[group]) and (group == "node" or _SPACE.search(match[group])):
                 findings.append(_finding(text, match.start(group), match.end(group)))
         return findings
     return []
