@@ -201,7 +201,7 @@ def _check_shell_deletes(command: str, base: Path, session: Path | None) -> None
             _check_delete(path, Path(name), session)
 
 
-def check(payload: dict) -> None:
+def check(payload: dict[str, Any]) -> None:
     from hooks.config import SERENA_EDIT_GUARD_ENABLED
 
     if not SERENA_EDIT_GUARD_ENABLED:
