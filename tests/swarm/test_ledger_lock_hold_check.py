@@ -21,6 +21,17 @@ def test_the_probe_uses_the_installed_operation_tag(monkeypatch: pytest.MonkeyPa
     assert lock_timing.CURRENT.get() is None
 
 
+@pytest.mark.feature("ledger-lock-wait-names-holder")
+@pytest.mark.feature("ledger-lock-fresh-session-proof")
+def test_a_named_writer_does_not_leave_a_hold_for_the_next_probe(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.swarm_ledger.test_lock_holders import (
+        test_a_named_writer_marks_its_process_and_operation_in_the_lock_statement_itself,
+    )
+
+    test_a_named_writer_marks_its_process_and_operation_in_the_lock_statement_itself()
+    test_the_probe_uses_the_installed_operation_tag(monkeypatch)
+
+
 @pytest.mark.feature("ledger-lock-fresh-session-proof")
 @pytest.mark.parametrize("boundary", ["begin", "finish", "emit"])
 def test_the_probe_refuses_missing_acquisition_release_or_output(
