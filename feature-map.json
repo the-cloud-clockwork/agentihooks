@@ -2,6 +2,22 @@
   "fragments": true,
   "features": [
     {
+      "id": "swarm-hold-without-number-stays",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hold-without-number-stays",
+      "behaviour": "A hold without a measured number stays active after forty eight hours and reports once; earlier unmeasured retirements recover. Measured improvement and regression, the judgment window and independent hold state retain their behavior.",
+      "seam": "Registered priority hold metric reader, hold evaluation and live enforcement state",
+      "tests": [
+        "tests/swarm/test_hold_expiry.py::test_the_priority_hold_without_merged_pull_requests_stays_in_force_after_48_hours",
+        "tests/swarm/test_hold_expiry.py::test_a_priority_hold_retired_without_a_number_is_restored_once",
+        "tests/swarm/test_hold_expiry.py::test_a_missing_measurement_at_48_hours_keeps_the_hold_and_says_why_once",
+        "tests/swarm/test_hold_expiry.py::test_the_first_evaluation_records_the_baseline_and_nothing_is_judged_before_48_hours",
+        "tests/swarm/test_hold_expiry.py::test_a_number_that_moved_keeps_the_hold",
+        "tests/swarm/test_hold_expiry.py::test_a_number_that_did_not_move_retires_the_hold_and_reads_back",
+        "tests/swarm/test_hold_expiry.py::test_retiring_one_hold_leaves_the_others_alone"
+      ]
+    },
+    {
       "id": "engineer-disclosure-rollout",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t11-1",

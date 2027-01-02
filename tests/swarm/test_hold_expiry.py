@@ -97,19 +97,23 @@ def test_a_number_that_did_not_move_retires_the_hold_and_reads_back() -> None:
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
-def test_a_missing_measurement_at_48_hours_retires_the_hold_and_says_why() -> None:
+@pytest.mark.parametrize(("before", "after"), [(None, 3.0), (10.0, None), (None, None)])
+def test_a_missing_measurement_at_48_hours_keeps_the_hold_and_says_why_once(
+    before: float | None,
+    after: float | None,
+) -> None:
     store = redis()
-    hold_expiry.evaluate(store, 0, measuring(None, None), PROBE)
-    assert hold_expiry.evaluate(store, 48 * HOUR, measuring(None, 3.0), PROBE) == [
-        "hold probe retired: median_hours_open was not measured"
+    hold_expiry.evaluate(store, 0, measuring(before, after), PROBE)
+    assert hold_expiry.evaluate(store, 48 * HOUR, measuring(before, after), PROBE) == [
+        "hold probe kept: median_hours_open was not measured"
     ]
-    assert hold_expiry.live(store, "probe") is False
+    assert hold_expiry.live(store, "probe") is True
     assert hold_expiry.state(store, "probe") == {
         "metric": "median_hours_open",
         "activated_ms": 0,
-        "baseline": None,
-        "current": 3.0,
-        "status": "retired",
+        "baseline": before,
+        "current": after,
+        "status": "kept",
         "why": "median_hours_open was not measured",
         "judged_ms": 48 * HOUR,
     }
@@ -130,7 +134,7 @@ def test_a_retirement_that_does_not_read_back_is_reported() -> None:
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
-def test_a_hold_left_unmeasured_by_the_old_rule_is_retired_at_its_next_retry() -> None:
+def test_a_hold_left_unmeasured_by_the_old_rule_is_kept_at_its_next_retry() -> None:
     store = redis()
     store.set(
         f"{hold_expiry.KEY}:probe",
@@ -140,10 +144,11 @@ def test_a_hold_left_unmeasured_by_the_old_rule_is_retired_at_its_next_retry() -
     )
     assert hold_expiry.evaluate(store, 48 * HOUR + 10, measuring(0.0, 0.0), PROBE) == []
     assert hold_expiry.evaluate(store, 49 * HOUR, measuring(0.0, 0.0), PROBE) == [
-        "hold probe retired: median_hours_open was not measured"
+        "hold probe kept: median_hours_open was not measured"
     ]
-    assert hold_expiry.state(store, "probe")["status"] == hold_expiry.RETIRED
-    assert hold_expiry.live(store, "probe") is False
+    assert hold_expiry.state(store, "probe")["status"] == hold_expiry.KEPT
+    assert hold_expiry.live(store, "probe") is True
+    assert hold_expiry.evaluate(store, 50 * HOUR, measuring(0.0, 0.0), PROBE) == []
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
@@ -194,7 +199,7 @@ def test_a_stored_zero_median_baseline_is_measured_again_before_the_hold_is_judg
     store = redis()
     store.set(f"{hold_expiry.KEY}:probe", stored)
     assert hold_expiry.evaluate(store, 48 * HOUR, measuring(0.0, 3.0), PROBE) == [
-        "hold probe retired: median_hours_open was not measured"
+        "hold probe kept: median_hours_open was not measured"
     ]
     assert hold_expiry.live(store, "probe") is False
     measured_again = redis()
@@ -209,9 +214,9 @@ def test_a_zero_median_after_the_hold_is_no_measurement_either() -> None:
     store = redis()
     hold_expiry.evaluate(store, 0, measuring(10.0, 0.0), PROBE)
     assert hold_expiry.evaluate(store, 48 * HOUR, measuring(10.0, 0.0), PROBE) == [
-        "hold probe retired: median_hours_open was not measured"
+        "hold probe kept: median_hours_open was not measured"
     ]
-    assert hold_expiry.live(store, "probe") is False
+    assert hold_expiry.live(store, "probe") is True
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
@@ -230,6 +235,60 @@ def test_a_window_with_landings_and_no_pull_request_measures_the_untested_module
     measure = hold_expiry.READERS[spec.read]("o/r")
     assert spec.direction == hold_expiry.DOWN
     assert measure(spec.metric, until - hold_expiry.WINDOW_MS, until) == pytest.approx(1.0)
+
+
+@pytest.mark.feature("swarm-hold-without-number-stays")
+def test_the_priority_hold_without_merged_pull_requests_stays_in_force_after_48_hours(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.swarm import delivery_week
+
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", dev_pushes((), {}))
+    store = redis()
+    spec = hold_expiry.HOLDS["swarm_priority.hold"]
+    holds = {spec.name: spec}
+    measure = hold_expiry.READERS[spec.read]("o/r")
+    assert measure(spec.metric, -hold_expiry.WINDOW_MS, 0) is None
+    hold_expiry.evaluate(store, 0, measure, holds)
+    assert hold_expiry.evaluate(store, 48 * HOUR - 1, measure, holds) == []
+    assert hold_expiry.evaluate(store, 48 * HOUR, measure, holds) == [
+        "hold swarm_priority.hold kept: median_hours_open was not measured"
+    ]
+    assert hold_expiry.live(store, spec.name) is True
+    assert hold_expiry.evaluate(store, 96 * HOUR, measure, holds) == []
+
+
+@pytest.mark.feature("swarm-hold-without-number-stays")
+@pytest.mark.parametrize(("baseline", "current"), [(None, 3.0), (10.0, None), (0.0, 0.0)])
+def test_a_priority_hold_retired_without_a_number_is_restored_once(
+    baseline: float | None,
+    current: float | None,
+) -> None:
+    import json
+
+    store = redis()
+    spec = hold_expiry.HOLDS["swarm_priority.hold"]
+    store.set(
+        f"{hold_expiry.KEY}:{spec.name}",
+        json.dumps(
+            {
+                "metric": spec.metric,
+                "activated_ms": 0,
+                "baseline": baseline,
+                "current": current,
+                "status": "retired",
+                "why": "median_hours_open was not measured",
+                "judged_ms": 48 * HOUR,
+            }
+        ),
+    )
+    assert hold_expiry.live(store, spec.name) is True
+    assert hold_expiry.evaluate(store, 49 * HOUR, measuring(None, None), {spec.name: spec}) == [
+        "hold swarm_priority.hold kept: median_hours_open was not measured"
+    ]
+    assert hold_expiry.state(store, spec.name)["activated_ms"] == 0
+    assert hold_expiry.state(store, spec.name)["status"] == hold_expiry.KEPT
+    assert hold_expiry.evaluate(store, 50 * HOUR, measuring(None, None), {spec.name: spec}) == []
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
