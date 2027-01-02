@@ -59,6 +59,7 @@ from scripts.targets._common import (
     strip_persona,
     write_persona,
 )
+from scripts.targets.codex_doctor import compiled_home
 from scripts.targets.codex_hook_trust import trusted_state
 from scripts.targets.homes import agents_skills_home, codex_home
 
@@ -1158,9 +1159,10 @@ class CodexAdapter:
         if limit_check is not None:
             checks.append(limit_check)
 
-        skills = agents_skills_home()
+        skills = codex_skills_home()
         n_skills = len(list(skills.iterdir())) if skills.is_dir() else 0
         checks.append((n_skills > 0, f"{n_skills} skill(s) in {skills}"))
+        checks.extend(compiled_home(home, settings, skills))
 
         failed = 0
         for ok, msg in checks:
