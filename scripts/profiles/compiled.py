@@ -137,7 +137,8 @@ def front_skills(found: Sequence[Origin], dirs: Dirs) -> list[str]:
 
 
 def build(found: Sequence[Origin], dirs: Dirs) -> Compiled:
-    return compile([origin.doctrine for origin in found], _told(found, dirs), "claude")
+    everything = profile_chain.role(list(dirs)) is None
+    return compile([origin.doctrine for origin in found], _told(found, dirs), "claude", everything)
 
 
 def start_text(compiled: Compiled, markers: tuple[str, str]) -> str:

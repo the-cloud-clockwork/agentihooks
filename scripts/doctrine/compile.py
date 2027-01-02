@@ -96,7 +96,7 @@ def fold(sections: Iterable[tuple[tuple[int, int], Section]]) -> list[Section]:
     return [folded([item for _, item in sorted(held[name], key=lambda row: row[0])]) for _, name in ranked]
 
 
-def _sections(layers: Sequence[Doctrine], roles: set[str], documents: Mapping[str, Document]) -> list[Section]:
+def _sections(layers: Sequence[Doctrine], roles: set[str] | None, documents: Mapping[str, Document]) -> list[Section]:
     sections = _ranked([dict(layer.sections) | dict(layer.rules) for layer in layers])
     result: list[tuple[tuple[int, int], Section]] = []
     for identifier, (layer, rank, item) in sections.items():
@@ -104,7 +104,7 @@ def _sections(layers: Sequence[Doctrine], roles: set[str], documents: Mapping[st
         selected = item.roles
         if selected is None:
             selected = documents[held].roles if held in documents else ()
-        if not selected or roles.intersection(selected):
+        if roles is None or not selected or roles.intersection(selected):
             result.append(((layer, rank), replace(item, id=identifier, roles=selected)))
     return fold(result)
 
@@ -136,13 +136,15 @@ def compile(
     doctrine: Doctrine | Sequence[Doctrine],
     chain_roles: Sequence[tuple[str, str | Path]],
     harness: str,
+    every_role: bool = False,
 ) -> Compiled:
+    """With *every_role* the sections of every role are kept, as a chain without a package role receives them."""
     if harness not in ("claude", "codex"):
         raise DoctrineError(f"unsupported disclosure harness: {harness}")
     layers = [doctrine] if isinstance(doctrine, Doctrine) else list(doctrine)
     names = [name for name, _ in chain_roles]
     documents = _ordered([layer.documents for layer in layers])
-    sections = _sections(layers, set(names), documents)
+    sections = _sections(layers, None if every_role else set(names), documents)
     discovery = index.build(sections, documents)
     kernel_entries = _ordered([layer.kernel for layer in layers])
     floors = {index.canonical(identifier) for identifier in kernel_entries}

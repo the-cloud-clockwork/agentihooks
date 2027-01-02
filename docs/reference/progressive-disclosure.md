@@ -99,7 +99,12 @@ Codex has no rule files that load by path. A rule with `paths` also has a row in
 name are one rule: the entry gives the digest and tools, the file the text and the paths. The source record of the home
 names each doctrine id as `doctrine://<id>`. Codex keeps its own `project_doc_max_bytes`.
 Turning the value on or off renders the home again at the next launch, as does a changed, missing or extra rule file.
-`agentihooks init` does not read the value yet: the harness's own home installs as before.
+`agentihooks init` reads the same value for `~/.claude` and `~/.codex`, and refuses a compiled Claude start text over
+16,000 characters before it writes. A chain with no package role, such as a plain operator profile, receives every
+manifesto section its profile does not exclude, whatever roles the section names.
+
+To start the operator's own home compiled, write `AGENTIHOOKS_DISCLOSURE=on` into `~/.agentihooks/.env` and run
+`agentihooks init`. To go back, take the line out and run `agentihooks init` again.
 
 ## Missing skills
 
