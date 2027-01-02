@@ -9,6 +9,7 @@ from scripts import github_diagnostics
 from scripts.swarm import github_reads, naming
 
 
+@pytest.mark.feature("github-refusal-headers-and-diagnostic-ceiling")
 def test_concurrent_scan_is_limited_and_the_first_slot_expires(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(github_reads, "home", lambda: tmp_path)
     agent = naming.build("engineer", "123456", 1)
@@ -23,6 +24,7 @@ def test_concurrent_scan_is_limited_and_the_first_slot_expires(monkeypatch: pyte
 
 
 @pytest.mark.parametrize("endpoint", ["repos/o/r/actions/jobs/42/logs", "repos/o/r/actions/runs/42/jobs"])
+@pytest.mark.feature("github-refusal-headers-and-diagnostic-ceiling")
 def test_cached_diagnostics_do_not_repeat_the_request(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, endpoint: str
 ) -> None:
@@ -35,6 +37,7 @@ def test_cached_diagnostics_do_not_repeat_the_request(
     assert request.call_count == 1
 
 
+@pytest.mark.feature("github-refusal-headers-and-diagnostic-ceiling")
 def test_cached_only_miss_and_paginated_scans_make_no_request(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(github_reads, "home", lambda: tmp_path)
     endpoint = "repos/o/r/actions/jobs/42/logs"
