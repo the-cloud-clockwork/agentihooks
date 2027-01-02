@@ -5,6 +5,10 @@
   "behaviour": "A registered fresh session check runs the linked bundle promotion script offline against recorded checks. A cancelled companion beside a green own grade permits promotion; genuine red and missing own grade refuse. Missing bundle or executable refuses.",
   "seam": "Loaded profile bundle and offline promotion replay",
   "tests": [
-    "tests/swarm/test_bundle_cancelled_promotion_check.py::test_bundle_cancelled_promotion_check_is_registered"
-  ]
+    "tests/swarm/test_bundle_cancelled_promotion_check.py::test_bundle_cancelled_promotion_check_is_registered",
+    "tests/swarm/test_bundle_cancelled_promotion_check.py::test_replay_checks_loaded_script_and_rejects_lost_protections",
+    "tests/swarm/test_bundle_cancelled_promotion_check.py::test_replay_refuses_missing_bundle_script_or_node",
+    "tests/swarm/test_bundle_cancelled_promotion_check.py::test_replay_timeout_and_missing_success_output_refuse"
+  ],
+  "live_check": "scripts/feature_checks/registered/bundle_cancelled_promotion.py"
 }
