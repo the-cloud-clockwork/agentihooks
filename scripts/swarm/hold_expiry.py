@@ -83,8 +83,10 @@ def watched(redis: Any, spec: HoldSpec) -> dict[str, Any]:
     kept = state(redis, spec.name)
     if kept.get("metric") != spec.metric:
         return {}
-    if kept.get("status") == RETIRED and any(
-        measured(spec.metric, kept.get(field)) is None for field in ("baseline", "current")
+    if (
+        kept.get("status") == RETIRED
+        and kept.get("why") == f"{spec.metric} was not measured"
+        and any(measured(spec.metric, kept.get(field)) is None for field in ("baseline", "current"))
     ):
         return {**kept, "status": WATCHING}
     return kept
