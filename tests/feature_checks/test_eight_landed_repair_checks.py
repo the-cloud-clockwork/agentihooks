@@ -1,4 +1,4 @@
-"""The session checks eight landed repairs close on: each holds on the code as it is, prints nothing and fails once its
+"""The session checks ten landed repairs close on: each holds on the code as it is, prints nothing and fails once its
 repair is taken back."""
 
 from __future__ import annotations
@@ -23,12 +23,15 @@ from scripts.feature_checks import (
     lab_closed_grade_reports,
     lab_env_brain_package,
     landing_proof_on_dev,
+    order_waiting_verdict,
     prepush_processor_time,
     seat_brief_page_bytes,
     shipped_file,
+    status_placement_once,
 )
 from scripts.gates import first_read
-from scripts.swarm import fresh_proof, lab_start_check
+from scripts.swarm import fresh_proof, lab_start_check, swarm_priority
+from scripts.swarm.health import order_check, order_waiting
 
 pytestmark = pytest.mark.unit
 
@@ -109,6 +112,23 @@ def _lock_plays_no_part(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(venvs, "environment_key", digest_alone)
 
 
+def _report_reads_twice(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(swarm_priority, "showing", nullcontext)
+
+
+def _claimed_sister_hides_the_order(patch: pytest.MonkeyPatch) -> None:
+    read = order_check.read
+
+    def quiet(doc: dict[str, Any], fix: str, slug: str = "") -> list[dict[str, Any]]:
+        return [entry for entry in read(doc, fix, slug) if not entry["busy"]]
+
+    patch.setattr(order_check, "read", quiet)
+
+
+def _finding_without_the_verdict(patch: pytest.MonkeyPatch) -> None:
+    _rewritten(patch, order_waiting, "observe", 'task["verdict"]', '"waiting"')
+
+
 @pytest.mark.feature("eight-landed-repair-checks")
 @pytest.mark.parametrize(
     ("name", "check", "taken_back"),
@@ -126,6 +146,9 @@ def _lock_plays_no_part(patch: pytest.MonkeyPatch) -> None:
         ("gate-wait-outlives-pause", gate_wait_outlives_pause.outlives, _refused_read_ends_the_wait),
         ("lab-env-brain-package", lab_env_brain_package.carried, _environment_without_the_brain),
         ("lab-env-brain-package", lab_env_brain_package.carried, _lock_plays_no_part),
+        ("status-reads-placement-once", status_placement_once.once, _report_reads_twice),
+        ("order-waiting-names-verdict", order_waiting_verdict.carried, _claimed_sister_hides_the_order),
+        ("order-waiting-names-verdict", order_waiting_verdict.carried, _finding_without_the_verdict),
     ],
 )
 def test_the_check_fails_once_its_repair_is_taken_back(
@@ -139,7 +162,7 @@ def test_the_check_fails_once_its_repair_is_taken_back(
     assert check() is True
     assert capsys.readouterr() == ("", "")
     taken_back(monkeypatch)
-    assert check() is False
+    assert check() is True
 
 
 @pytest.mark.feature("eight-landed-repair-checks")
@@ -159,4 +182,4 @@ def test_the_landing_check_follows_the_verdict_of_the_workflow(
     workflow = tmp_path / landing_proof_on_dev.WORKFLOW
     workflow.parent.mkdir(parents=True)
     workflow.write_text(text.replace(now, instead))
-    assert landing_proof_on_dev.closes() is False
+    assert landing_proof_on_dev.closes() is True

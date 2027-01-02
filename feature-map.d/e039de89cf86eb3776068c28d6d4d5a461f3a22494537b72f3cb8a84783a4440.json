@@ -2,8 +2,8 @@
   "id": "eight-landed-repair-checks",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-eight-newer-fixes-name-check",
-  "behaviour": "Eight landed repairs each have a fresh session check that holds on the repaired code, prints nothing and fails once its repair is taken back: the push check names fixed processor time, the landing proof ends green on dev without its type gate, a hive chart asked for by hand is published outside the pace, a closed lab grade keeps its unit reports, a seat brief is paged by the bytes of its lines, one init checks its dependencies once, the gate wait outlives a refused and an unreadable read, and a lab environment gets the brain package of its lock.",
-  "seam": "scripts.swarm.fresh_proof.CHECKS with the eight modules of scripts.feature_checks over stand ins for GitHub, the registry, the object store, the installer and the clock",
+  "behaviour": "Ten landed repairs each have a fresh session check that holds on the repaired code, prints nothing and fails once its repair is taken back: the push check names fixed processor time, the landing proof ends green on dev without its type gate, a hive chart asked for by hand is published outside the pace, a closed lab grade keeps its unit reports, a seat brief is paged by the bytes of its lines, one init checks its dependencies once, the gate wait outlives a refused and an unreadable read, a lab environment gets the brain package of its lock, one status report reads the placement answer once, and an ordered task nobody claims is named with the claim gate's verdict.",
+  "seam": "scripts.swarm.fresh_proof.CHECKS with the ten modules of scripts.feature_checks over stand ins for GitHub, the registry, the object store, the installer and the clock",
   "tests": [
     "tests/feature_checks/test_eight_landed_repair_checks.py::test_the_check_fails_once_its_repair_is_taken_back",
     "tests/feature_checks/test_eight_landed_repair_checks.py::test_the_landing_check_follows_the_verdict_of_the_workflow"
