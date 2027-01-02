@@ -1,5 +1,5 @@
 from pathlib import Path
-from shutil import copytree
+from shutil import copytree, ignore_patterns
 
 import pytest
 
@@ -37,7 +37,7 @@ def test_registered_check_refuses_an_old_name_in_any_role(
 ) -> None:
     from scripts.feature_checks import shared_fastmcp_rule
 
-    package = copytree(PACKAGE, tmp_path / "package")
+    package = copytree(PACKAGE, tmp_path / "package", ignore=ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
     source = package / "roles" / role / "CLAUDE.md"
     source.write_text(f"{source.read_text()}\nresource_read\n")
     monkeypatch.setattr(shared_fastmcp_rule, "PACKAGE", package)
@@ -51,7 +51,7 @@ def test_registered_check_refuses_damaged_start_text(
 ) -> None:
     from scripts.feature_checks import shared_fastmcp_rule
 
-    package = copytree(PACKAGE, tmp_path / "package")
+    package = copytree(PACKAGE, tmp_path / "package", ignore=ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
     source = (
         package / "roles" / ROLES[-1] / "CLAUDE.md"
         if fault == "duplicate"

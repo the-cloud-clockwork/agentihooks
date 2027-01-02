@@ -9,7 +9,7 @@ from scripts.profiles.compiled import start_text
 PACKAGE = Path(__file__).resolve().parents[2] / "profiles" / "package"
 HEADING = "# FastMCP — Four Components, One Way (HARD RULE)"
 REMOVED = re.compile(
-    r"(?<![A-Za-z0-9])(?:doctrine_(?:read|lookup|index|brief)|resource_(?:list|read)|prompt_get)(?![A-Za-z0-9_])"
+    r"(?<![A-Za-z0-9])(?:doctrine_(?:read|lookup|index|brief)|resource_(?:list|read)|prompt[_]get)(?![A-Za-z0-9_])"
     r"|\bagentihooks\s+doctrine\s+(?:read|index|lookup)\b"
 )
 
