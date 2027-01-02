@@ -759,6 +759,8 @@ and restart its hive service: a login signed before keeps the rights it was sign
   swarm and every agent, not only the agents placed on it.
 - Agent records are a worker key, so a member can name itself as the hive of another member's agent. The ledger
   therefore issues no token from the agent record alone; see [Agent placements](#agent-placements).
+- The kept answers of a close proof are worker keys, and the tick reads the same records as `done`. A member that
+  writes a false answer there can pass the close proof of any task.
 - A worker command that writes a key outside the list is still refused. The list grows only by a change to
   `WORKER_KEYS` that names the command writing the key.
 
