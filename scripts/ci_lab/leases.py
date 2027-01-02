@@ -13,6 +13,7 @@ from scripts.ci_lab.pass_times import part, step
 from scripts.ci_lab.pods import PodImages, Pods, unmanaged, unread
 from scripts.ci_lab.queue import RETENTION_MS, Job, Queue
 from scripts.ci_lab.requirements import SOLO
+from scripts.ci_lab.scan_timing import BASELINE
 from scripts.ci_lab.units import Unit
 
 __all__ = ["REQUEUES", "SOLO", "Grant", "Leases", "Manifests", "ReapHold", "Room", "release", "solo", "unstored"]
@@ -26,6 +27,13 @@ Manifests = Callable[[Unit], str]
 def unstored(unit: Unit) -> str:
     """The manifests port where no object store holds batch manifests: a lease carries none."""
     return ""
+
+
+def _allocated(job: Job, free_slots: int) -> Job:
+    if job.unit.kind != "static" or job.unit.members != (BASELINE,):
+        return job
+    slots = min(free_slots, max(job.requirement.slots, 3))
+    return replace(job, requirement=replace(job.requirement, slots=slots))
 
 
 def unwanted() -> str:
@@ -205,6 +213,7 @@ class Leases:
                 unit = replace(job.unit, manifest=self.manifests(job.unit))
             if deadline is not None and self.clock() >= deadline:
                 break
+            job = _allocated(job, free_slots)
             if not self.queue.claim(job, worker, token, expires_ms, now, memory_bytes):
                 call.left_out["refused"] += 1
                 continue
