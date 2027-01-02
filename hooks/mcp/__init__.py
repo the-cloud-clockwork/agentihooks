@@ -76,7 +76,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
 
     from hooks.mcp.middleware.observability import middleware
     from hooks.mcp.providers import templates
-    from scripts.mcp_serving import limits, visibility, watch
+    from scripts.mcp_serving import bridge, limits, visibility, watch
     from scripts.updater import installed_version
 
     requested = _resolve_categories() if categories is None else categories
@@ -110,6 +110,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
     templates.register(mcp, requested)
     mcp.add_transform(ResourcesAsTools(mcp))
     mcp.add_transform(PromptsAsTools(mcp))
+    mcp.add_transform(bridge.BoundedBridge())
     _apply_allowed_tools_filter(mcp)
     mcp.add_transform(visibility.GuardedTools(_env_choice(ASK_VARIABLE)))
     mcp.add_transform(visibility.CallerVisibility())

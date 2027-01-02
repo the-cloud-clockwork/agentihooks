@@ -22,7 +22,8 @@ examples, memory and troubleshooting.
 | **Recall** | `recall_search`, `recall_get`, `recall_timeline`, `recall_sources` — read only recall of earlier ledgers and swarms; see [Recall](#recall) |
 | **Doctrine** | `doctrine_index(home)` and `doctrine_read(id, home)` list and read [profile instructions on demand](../reference/progressive-disclosure.md). Pass the rendered home explicitly on network transports. |
 | **Connectors** | `connector_status(name, session_id, cwd)` and `connector_refresh(name, session_id, cwd)` tell how the [context connectors](../reference/connectors.md) of the caller's home stand and make one read its source again |
-| **Disclosure** | `doctrine_lookup`, `resource_list`, `resource_read`, `prompt_get`, and `doctrine_brief` where a sampler is configured — the documents, skills, templates and prompts of the caller's home; see [Disclosure](#disclosure) |
+| **Disclosure** | `doctrine_lookup`, and `doctrine_brief` where a sampler is configured — the documents, skills, templates and prompts of the caller's home; see [Disclosure](#disclosure) |
+| **Every category** | `list_resources`, `read_resource`, `list_prompts`, `get_prompt` — the FastMCP tools that give a client without resources or prompts the same content; see [Disclosure](#disclosure) |
 
 > Earlier releases shipped generic cloud-utility categories (aws, email, storage, database, compute, observability, utilities). These were removed; only the agentihooks-native categories above ship now. Releases before 2.14 registered the server as `hooks-utils`; `agentihooks init` replaces that entry.
 
@@ -78,10 +79,17 @@ doctrine is shown and protects no secret.
 |------|---------|
 | `doctrine_lookup(query, limit, home)` | `matches`: the closest documents with id, title, description, disclosure, digest, address and score, ranked as `agentihooks doctrine lookup` ranks them. `words` still works as the older name of `query`. Claude Code always loads it and `doctrine_read` |
 | `doctrine_read(id, home, format, depth)` | `text`: one document in the format and depth of the addresses above. An unknown id is an error that names `doctrine_lookup` |
-| `resource_list(prefix, page)` | `resources`: addresses and descriptions, fifty to a page |
-| `resource_read(uri, offset)` | `text`: at most 40,000 characters, with `next_offset` when there is more |
-| `prompt_get(name, arguments)` | `text`: one prompt filled in; without a name, `prompts` lists them |
 | `doctrine_brief(words)` | `brief`: at most 400 characters on the three closest documents, and their ids as `sources` |
+
+A client that cannot browse resources or prompts uses the four tools FastMCP makes from them. They go through the same
+visibility as the resources and prompts, are marked read only and name an unknown address or prompt in their error.
+
+| Tool | Returns |
+|------|---------|
+| `list_resources(prefix, page)` | A JSON array of addresses, names and descriptions, fifty to a page. A second text says which page of how many it is |
+| `read_resource(uri, offset)` | The text, at most 40,000 characters. A second text names the next offset when there is more. Binary content is base64 |
+| `list_prompts()` | A JSON array of prompts with their arguments, without `word_2` to `word_50` |
+| `get_prompt(name, arguments)` | JSON with the `messages` of the prompt filled in |
 
 The prompts `release`, `audit`, `handoff` and `swarm` carry one document of the home each, name the related ones and
 link their templates. A prompt whose document the home does not hold is not listed and not answered. Each takes an
@@ -111,7 +119,7 @@ until `MCP_STATELESS_HTTP` is `false`.
 ## Limits and visibility
 
 - An answer of a tool is cut at 80,000 characters and says so. Lists come in pages of 1,000, those of
-  `resource_list` in pages of fifty.
+  the `list_resources` tool in pages of fifty.
 - Each caller may send 20 requests a second, with a burst of 200.
 - A failed request leaves its method, component, kind of failure and duration in the hooks log, never an argument or
   a message.

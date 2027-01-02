@@ -197,12 +197,12 @@ async def _composed(composition: Composition, request: str) -> str:
     lines = [composition.lead, *([f"Asked for: {request}"] if request else []), "", main, ""]
     related = [home.documents[key] for key in composition.related if key in home.documents]
     if related:
-        lines += ["Read when the step needs it, with doctrine_read(id) or resource_read(uri):"]
+        lines += ["Read when the step needs it, with doctrine_read(id) or read_resource(uri):"]
         lines += [f"- {found.id}: {found.digest or found.description} ({document_uri(found.id)})" for found in related]
     sources = (composition.main, *composition.related)
     assets = [key for key in home.assets if any(key.startswith(f"{source}/") for source in sources)]
     if assets:
-        lines += ["Templates to fill in, read with resource_read(uri):", *(f"- {asset_uri(key)}" for key in assets)]
+        lines += ["Templates to fill in, read with read_resource(uri):", *(f"- {asset_uri(key)}" for key in assets)]
     return "\n".join(lines)
 
 

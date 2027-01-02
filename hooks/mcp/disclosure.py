@@ -1,6 +1,6 @@
 """Disclosure MCP category: the caller's documents, skills, templates and prompts by address.
 
-Harnesses that browse resources and prompts use them directly; the tools here give the others the same answers.
+Harnesses that browse resources and prompts use them directly; the others use the tools of `scripts.mcp_serving.bridge`.
 """
 
 import asyncio
@@ -13,8 +13,6 @@ from typing import Any
 from hooks.mcp._tags import DOCTRINE, SAMPLING, SKILL
 from hooks.mcp.doctrine import ALWAYS_LOAD, answer
 
-PIECE = 40_000
-PAGE = 50
 BRIEFED = 3
 BRIEF_LIMIT = 400
 SECTION_LIMIT = 8_000
@@ -58,76 +56,6 @@ async def doctrine_lookup(query: str = "", limit: int = 5, home: str = "", words
     reply = await asyncio.to_thread(answer, home, _matches(query or words, limit))
     await context.report_progress(1, 1, "ranked")
     return json.dumps(reply, ensure_ascii=False)
-
-
-async def resource_list(prefix: str = "", page: int = 1) -> str:
-    """List the resources this server serves you, for a client that cannot browse them: documents, templates, skills.
-
-    Args:
-        prefix: only addresses that start with this, such as doctrine://assets/ or skill://handoff/.
-        page: which page of fifty to return, the first being 1.
-    """
-    from fastmcp.server.dependencies import get_context
-
-    server = get_context().fastmcp
-    rows = [
-        {"uri": str(found.uri), "description": found.description or ""} for found in await server.list_resources()
-    ] + [
-        {"uri": found.uri_template, "description": found.description or ""}
-        for found in await server.list_resource_templates()
-    ]
-    chosen = [row for row in rows if row["uri"].startswith(prefix)]
-    start = (max(page, 1) - 1) * PAGE
-    pages = max((len(chosen) + PAGE - 1) // PAGE, 1)
-    return _served({"total": len(chosen), "page": max(page, 1), "pages": pages, "resources": chosen[start:][:PAGE]})
-
-
-async def resource_read(uri: str, offset: int = 0) -> str:
-    """Read one resource by address, for a client that cannot read resources itself.
-
-    Args:
-        uri: an address from resource_list, a prompt or a document, such as doctrine://assets/skill/handoff/....
-        offset: the first character to return; a long text names the next one.
-    """
-    from fastmcp.exceptions import FastMCPError, NotFoundError
-    from fastmcp.server.dependencies import get_context
-
-    try:
-        result = await get_context().fastmcp.read_resource(uri)
-    except (FastMCPError, NotFoundError) as exc:
-        return _refused(exc)
-    if not result.contents:
-        return _refused(f"{uri} has no content")
-    content = result.contents[0].content
-    if isinstance(content, bytes):
-        return _refused(f"{uri} is binary, {len(content)} bytes: read it as a resource")
-    start = max(offset, 0)
-    end = start + PIECE
-    more = {"next_offset": end} if end < len(content) else {}
-    return _served({"uri": uri, "text": content[start:end], **more})
-
-
-async def prompt_get(name: str = "", arguments: dict[str, str] | None = None) -> str:
-    """Return one prompt of this server filled in, for a client with no prompt menu; with no name, list the prompts.
-
-    Args:
-        name: the prompt, such as release, audit, handoff or swarm.
-        arguments: its arguments by name.
-    """
-    from fastmcp.exceptions import FastMCPError, NotFoundError
-    from fastmcp.server.dependencies import get_context
-    from mcp.types import TextContent
-
-    server = get_context().fastmcp
-    if not name:
-        listed = [{"name": found.name, "description": found.description or ""} for found in await server.list_prompts()]
-        return _served({"prompts": listed})
-    try:
-        result = await server.render_prompt(name, arguments or {})
-    except (FastMCPError, NotFoundError) as exc:
-        return _refused(exc)
-    texts = [message.content.text for message in result.messages if isinstance(message.content, TextContent)]
-    return _served({"text": "\n\n".join(texts)})
 
 
 async def doctrine_brief(query: str = "", words: str = "") -> Any:
@@ -182,8 +110,5 @@ def register(mcp: Any) -> None:
     document(content.read_document)
     mcp.completion(content.complete)
     mcp.tool(output_schema=None, annotations=reads, tags={DOCTRINE}, meta=ALWAYS_LOAD)(doctrine_lookup)
-    mcp.tool(output_schema=None, annotations=reads)(resource_read)
-    for tool in (resource_list, prompt_get):
-        mcp.tool(output_schema=None, annotations=reads)(tool)
     if not isinstance(sampler.configured(os.environ), sampler.NoSampler):
         mcp.tool(output_schema=None, annotations=reads, tags={DOCTRINE, SAMPLING})(doctrine_brief)

@@ -103,10 +103,9 @@ async def verify(client: Client[Any], name: str, sources: tuple[str, ...]) -> bo
     for uri in re.findall(r"(?m)^(?:skill|template)://\S+", text):
         if not await client.read_resource(uri):
             return False
-    for tool in ("get_prompt", "prompt_get"):
-        via_tool = await client.call_tool(tool, {"name": name, "arguments": {"request": "current work"}})
-        if not any(content_matches(name, getattr(row, "text", ""), sources) for row in via_tool.content):
-            return False
+    via_tool = await client.call_tool("get_prompt", {"name": name, "arguments": {"request": "current work"}})
+    if not any(content_matches(name, getattr(row, "text", ""), sources) for row in via_tool.content):
+        return False
     for arguments in ({"unknown": "value"}, {"request": "x" * 4001}):
         try:
             await client.get_prompt(name, arguments)
