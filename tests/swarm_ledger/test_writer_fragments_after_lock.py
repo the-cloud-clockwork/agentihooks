@@ -1,4 +1,6 @@
+import gc
 import json
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -6,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from multiprocessing import get_context
 from pathlib import Path
+from types import FrameType
 from typing import Any, cast
 
 import pytest
@@ -151,6 +154,53 @@ def test_a_writer_slowed_inside_its_lock_is_refused(tmp_path: Path, monkeypatch:
     monkeypatch.setattr(mutation, "apply", slow)
     with pytest.raises(AssertionError, match='"held_cpu_s": (0\\.[5-9]|[1-9])'):
         write_within_half_a_second(repo, monkeypatch, ADD)
+
+
+@pytest.mark.feature("ledger-writer-fragments-after-lock")
+@pytest.mark.parametrize("cost", ["tracer", "collection"])
+def test_what_the_test_process_adds_is_not_the_writers_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cost: str
+) -> None:
+    repo, apply = seeded(tmp_path / sqlite.DATABASE, SMALL), mutation.apply
+    tracer, thresholds, armed = sys.gettrace(), gc.get_threshold(), False
+
+    def burn() -> None:
+        ends = time.thread_time() + 0.55
+        while time.thread_time() < ends:
+            pass
+
+    def traced(frame: FrameType, event: str, _: object) -> None:
+        if event == "call" and frame.f_code is apply.__code__:
+            burn()
+
+    def collected(phase: str, _: dict[str, int]) -> None:
+        nonlocal armed
+        if armed and phase == "start":
+            armed = False
+            burn()
+
+    def applied(*args: Any, **kwargs: Any) -> Any:
+        nonlocal armed
+        armed = True
+        try:
+            return apply(*args, **kwargs)
+        finally:
+            armed = False
+
+    if cost == "collection":
+        monkeypatch.setattr(mutation, "apply", applied)
+        gc.callbacks.append(collected)
+        gc.set_threshold(1)
+    else:
+        sys.settrace(traced)
+    try:
+        write_within_half_a_second(repo, monkeypatch, ADD)
+    finally:
+        if cost == "collection":
+            gc.set_threshold(*thresholds)
+            gc.callbacks.remove(collected)
+        else:
+            sys.settrace(tracer)
 
 
 @pytest.mark.feature("ledger-writer-fragments-after-lock")
