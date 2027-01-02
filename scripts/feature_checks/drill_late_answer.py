@@ -23,7 +23,7 @@ async def _answered(delay: float) -> bool:
         now[0] += min(delay, timeout)
         if delay > timeout:
             raise TimeoutError
-        return Msg(data=b"answer")
+        return Msg(_client=client, data=b"answer")
 
     clock = SimpleNamespace(monotonic=lambda: now[0])
     with ExitStack() as cleanup:
