@@ -65,15 +65,20 @@ class Machine:
         return self.run(self.python, "-c", SERVES).stdout.strip()
 
 
+@pytest.mark.feature("installer-names-updated-packages")
+def test_no_other_process_gets_the_port_before_the_server_binds_it(ledger_port: int) -> None:
+    with socket.socket() as stranger, pytest.raises(OSError, match="in use"):
+        stranger.bind(("127.0.0.1", ledger_port))
+    with socket.create_server(("127.0.0.1", ledger_port)):
+        socket.create_connection(("127.0.0.1", ledger_port), timeout=10).close()
+
+
 @pytest.fixture
-def machine(tmp_path: Path) -> Iterator[Machine]:
+def machine(tmp_path: Path, ledger_port: int) -> Iterator[Machine]:
     """A home of its own with the command installed from this checkout and a free port for its server."""
     home = tmp_path / "home"
     binaries = home / ".local" / "bin"
     binaries.mkdir(parents=True)
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
     env = {
         "HOME": str(home),
         "XDG_CONFIG_HOME": str(home / ".config"),
@@ -85,7 +90,7 @@ def machine(tmp_path: Path) -> Iterator[Machine]:
         "UV_CACHE_DIR": str(tmp_path / "cache"),
         "AGENTIHOOKS_MCP_SUPERVISOR": "pidfile",
         "MCP_HOST": "127.0.0.1",
-        "MCP_PORT": str(port),
+        "MCP_PORT": str(ledger_port),
         "LIFECYCLE_GC_ENABLED": "false",
     }
     made = Machine(env, binaries / "agentihooks", tmp_path / "tools" / "agentihooks" / "bin" / "python")
