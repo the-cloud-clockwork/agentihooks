@@ -74,6 +74,25 @@ async function labGradePassed(github, api, snapshot) {
   return false;
 }
 
+function repeating(sleep) {
+  return async (request, landed) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const found = attempt ? await landed() : undefined;
+        return found || await request();
+      } catch (error) {
+        if (!(error.status >= 500 && error.status < 600)) throw error;
+        if (attempt === 3) {
+          const found = await landed();
+          if (found) return found;
+          throw error;
+        }
+        await sleep(5000 * 2 ** attempt);
+      }
+    }
+  };
+}
+
 async function deleteSnapshot(github, api, ref) {
   try {
     await github.rest.git.deleteRef({ ...api, ref });
@@ -185,7 +204,9 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
   if (main.commit.tree.sha !== graded.commit.tree.sha) {
     const head = `promotion/${context.sha}`;
     const ref = `heads/${head}`;
-    const pulls = (await github.rest.pulls.list({ ...api, state: 'open', base: 'main', head: `${owner}:${head}` })).data;
+    const listPulls = async () => (await github.rest.pulls.list({ ...api, state: 'open', base: 'main', head: `${owner}:${head}` })).data;
+    const pulls = await listPulls();
+    const ask = repeating(sleep);
     let promoted = await supersededBy(github, api, context.sha, main);
     if (promoted) return endSuperseded(core, context.sha, main, promoted);
     const body = `Graded dev revision: ${context.sha}\n\nTests: ${context.serverUrl}/${repository}/actions/runs/${context.runId}`;
@@ -203,9 +224,9 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
     if (staged.tree.sha !== graded.commit.tree.sha || staged.parents.length !== 1 || staged.parents[0].sha !== main.sha) {
       throw new Error('Promotion snapshot is not the graded tree on main');
     }
-    const pull = pulls[0] || (await github.rest.pulls.create({
+    const pull = pulls[0] || await ask(async () => (await github.rest.pulls.create({
       ...api, base: 'main', head, title: 'Promote green dev to main', body,
-    })).data;
+    })).data, async () => (await listPulls())[0]);
     if (pull.head.sha !== snapshot || pull.head.repo.full_name !== repository || pull.base.ref !== 'main') {
       throw new Error('Promotion pull request does not match the snapshot commit');
     }
@@ -255,7 +276,28 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
       await deleteSnapshot(github, api, ref);
       return endSuperseded(core, context.sha, main, latestGreen.head_sha, 'Newer green dev awaiting promotion');
     }
-    const merged = (await github.rest.pulls.merge({ ...api, pull_number: pull.number, sha: snapshot, merge_method: 'squash', commit_message: body })).data;
+    const merged = await ask(async () => (await github.rest.pulls.merge({
+      ...api, pull_number: pull.number, sha: snapshot, merge_method: 'squash', commit_message: body,
+    })).data, async () => {
+      const latest = (await github.rest.pulls.get({ ...api, pull_number: pull.number })).data;
+      if (latest.head.sha !== snapshot) throw new Error('Promotion pull request moved away from the graded head');
+      if (latest.merged) return { merged: true, sha: latest.merge_commit_sha };
+      if (latest.mergeable !== true || !['clean', 'unstable'].includes(latest.mergeable_state)) {
+        throw new Error('Promotion pull request is no longer mergeable');
+      }
+      if (!await snapshotGradeComplete(github, context, api, reportPoll) ||
+          !await labGradePassed(github, api, snapshot) ||
+          !await snapshotChecksComplete(github, api, snapshot, pull.number)) {
+        throw new Error('Promotion checks changed before the merge was repeated');
+      }
+      if ((await github.rest.repos.getCommit({ ...api, ref: 'main' })).data.sha !== main.sha) {
+        throw new Error('Promotion snapshot is stale, main moved before the merge was repeated');
+      }
+      const green = await newerGreenGrade(github, triggering, api);
+      if (green && green.head_sha !== context.sha || newer && !green) {
+        throw new Error('Selected promotion grade changed before the merge was repeated');
+      }
+    });
     if (!merged.merged) throw new Error('GitHub refused the promotion merge');
     main = (await github.rest.repos.getCommit({ ...api, ref: merged.sha })).data;
     if (main.commit.tree.sha !== graded.commit.tree.sha) throw new Error('Promoted tree differs from the graded dev tree');

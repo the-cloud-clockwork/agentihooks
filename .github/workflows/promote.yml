@@ -85,7 +85,7 @@ jobs:
         run: |
           bash scripts/ci_release.sh tag "$RELEASE_SHA" "$NEXT"
           bash scripts/ci_release.sh verify "$RELEASE_SHA" "$NEXT"
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$NEXT" -f "sha=$RELEASE_SHA"
+          bash scripts/ci_release.sh remote-tag "$RELEASE_SHA" "$NEXT"
 
       - name: Create the release with generated notes
         if: steps.promote.outputs.main != ''
