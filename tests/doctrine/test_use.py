@@ -144,3 +144,86 @@ def test_the_command_exits_1_on_an_old_call_and_0_without(tmp_path: Path, capsys
     assert json.loads(capsys.readouterr().out)["totals"]["resources"] == 1
     assert cli.main(["use", "--since", since, "--root", str(dirty)]) == 1
     assert json.loads(capsys.readouterr().out)["totals"]["old"] == 1
+
+
+@pytest.mark.parametrize(
+    "kind,name,field",
+    [
+        ("custom_tool_call", "exec", "input"),
+        ("function_call", "functions.exec", "arguments"),
+    ],
+)
+def test_real_codex_exec_rows_count_nested_calls(kind: str, name: str, field: str, tmp_path: Path) -> None:
+    program = """const ignored = "tools.mcp__agentihooks__doctrine_read({})";
+    // tools.mcp__agentihooks__doctrine_index({})
+    text(await tools.read_mcp_resource({"server": "agentihooks", "uri": "doctrine://ci/3.1"}));
+    text(await tools.mcp__agentihooks__doctrine_lookup({"query": "land"}));
+    text(await tools.exec_command({"cmd": "agentihooks doctrine index"}));
+    text(await tools.read_mcp_resource({"server": "agentibrain", "uri": "vault://note"}));"""
+    rows = [
+        {"type": "session_meta", "timestamp": AFTER, "payload": {"id": "thread"}},
+        {"type": "response_item", "payload": {"type": kind, "name": name, field: program}},
+    ]
+    _write(tmp_path / "sessions" / "rollout-real-shape.jsonl", rows)
+
+    report = _report(tmp_path)
+
+    assert report["totals"] == {"old": 2, "resources": 1, "templates": 0, "prompts": 0}
+    assert report["unread"] == 0
+    assert report["calls"]["old"] == {"command doctrine index": 1, "doctrine_lookup": 1}
+
+
+def test_unread_rows_are_reported_and_make_the_command_fail(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from scripts.doctrine import cli
+
+    path = tmp_path / "projects" / "repo" / "new.jsonl"
+    _write(path, _claude(AFTER))
+    with path.open("a") as stream:
+        stream.write("invalid-secret-transcript-body\n")
+        stream.write(
+            json.dumps(
+                {
+                    "type": "response_item",
+                    "payload": {
+                        "type": "function_call",
+                        "name": "read_mcp_resource",
+                        "arguments": "secret-invalid-json",
+                    },
+                }
+            )
+            + "\n"
+        )
+
+    assert cli.main(["use", "--since", SINCE, "--root", str(tmp_path)]) == 1
+    output = capsys.readouterr()
+    report = json.loads(output.out)
+    assert report["unread"] == 2
+    assert report["totals"]["old"] == 0
+    assert "secret" not in output.out + output.err
+
+
+def test_dynamic_exec_arguments_are_unread_instead_of_clean(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "sessions" / "rollout-dynamic.jsonl",
+        [
+            {"type": "session_meta", "timestamp": AFTER, "payload": {"id": "thread"}},
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "custom_tool_call",
+                    "name": "exec",
+                    "input": "text(await tools.read_mcp_resource(args));",
+                },
+            },
+        ],
+    )
+
+    report = _report(tmp_path)
+
+    assert report["unread"] == 1
+
+
+def test_missing_root_is_reported_instead_of_clean(tmp_path: Path) -> None:
+    report = _report(tmp_path / "missing")
+
+    assert report["unread"] == 1
