@@ -197,3 +197,13 @@ def test_a_named_writer_marks_its_process_and_operation_in_the_lock_statement_it
     assert marked.startswith("SELECT ") and marked.endswith(postgres.LEDGER_WRITE.removeprefix("SELECT "))
     assert f"({lock_timing.PROCESS_MARK}, {os.getpid()})" in marked
     assert marked.count(f"({lock_timing.NAME_MARK}, ") == 2
+
+
+@pytest.mark.feature("ledger-lock-wait-names-holder")
+def test_a_long_queue_keeps_its_first_holders_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lock_timing, "NAME_AFTER_S", 0)
+
+    def wait() -> None:
+        request_metrics.behind([{"operation": str(at)} for at in range(50)])
+
+    assert [each["operation"] for each in written(wait)["holders"]] == [str(at) for at in range(20)]

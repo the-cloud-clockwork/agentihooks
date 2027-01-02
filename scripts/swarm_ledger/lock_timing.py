@@ -54,6 +54,7 @@ NAME_AFTER_S = 0.5
 NAME_EVERY_S = 0.1
 NAMING = threading.Lock()
 NAMES_KEPT = 4
+HOLDERS_KEPT = 20
 PROCESS_MARK = 0x4C485052
 NAME_MARK = 0x4C484F50
 WRITES = (
@@ -338,11 +339,12 @@ def _name(
         return
     seen: dict[tuple[Any, ...], dict[str, Any]] = {}
     try:
+        names = {code(name): name for name in (*WRITES, *kinds_known())}
         with closing(look(backend)) as answers:
             for rows in answers:
                 if ended.is_set():
                     return
-                _noted(rows, round((time.perf_counter() - since) * 1000), seen, into)
+                _noted(rows, names, round((time.perf_counter() - since) * 1000), seen, into)
                 if ended.wait(NAME_EVERY_S):
                     return
     except Exception as error:
@@ -352,8 +354,13 @@ def _name(
         NAMING.release()
 
 
-def _noted(rows: Rows, at: int, seen: dict[tuple[Any, ...], dict[str, Any]], into: list[dict[str, Any]]) -> None:
-    names = {code(name): name for name in (*WRITES, *kinds_known())}
+def _noted(
+    rows: Rows,
+    names: dict[int, str],
+    at: int,
+    seen: dict[tuple[Any, ...], dict[str, Any]],
+    into: list[dict[str, Any]],
+) -> None:
     for backend, started, program, process, marks in rows:
         found = seen.get((backend, started))
         if found is None:

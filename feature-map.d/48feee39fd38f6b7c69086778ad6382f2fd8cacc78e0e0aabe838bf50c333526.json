@@ -13,6 +13,7 @@
     "tests/swarm_ledger/test_lock_holders.py::test_a_stuck_look_never_holds_the_write_and_adds_nothing_later",
     "tests/swarm_ledger/test_lock_holders.py::test_a_failed_or_refused_look_says_so_without_an_address",
     "tests/swarm_ledger/test_lock_holders.py::test_a_lock_granted_in_time_is_never_looked_at",
-    "tests/swarm_ledger/test_lock_holders.py::test_a_named_writer_marks_its_process_and_operation_in_the_lock_statement_itself"
+    "tests/swarm_ledger/test_lock_holders.py::test_a_named_writer_marks_its_process_and_operation_in_the_lock_statement_itself",
+    "tests/swarm_ledger/test_lock_holders.py::test_a_long_queue_keeps_its_first_holders_only"
   ]
 }

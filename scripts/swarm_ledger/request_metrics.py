@@ -474,7 +474,7 @@ def told(method: str, path: str, outcome: str, wall: float, timing: Timing) -> N
         "steps": {name: ms for name, seconds in timing.steps.items() if (ms := round(seconds * 1000))},
     }
     if timing.holders and timing.lock_wait >= lock_timing.NAME_AFTER_S:
-        part["holders"] = [dict(holder) for holder in timing.holders]
+        part["holders"] = [dict(holder) for holder in timing.holders[: lock_timing.HOLDERS_KEPT]]
     write_parts.add(part)
     if method == "POST" and route.endswith("/operations") and wall > SLOW_WRITE_S:
         line = {

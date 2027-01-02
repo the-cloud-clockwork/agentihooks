@@ -196,10 +196,11 @@ once what the write's database backend waits on, and closes it. One process make
 | `failed` | The kind of the error when the look got no answer, or `unanswered` when the hold ended first |
 
 `holders` names the writes the waiter stood behind. Inside one process the lock keeps the operation of its holder, so
-each of them is named. Across processes each writer marks its process and its operation as shared advisory locks in the
+each hold it waited for is named, one of them where several ledgers hold up a write of the whole store. Across processes each writer marks its process and its operation as shared advisory locks in the
 lock statement itself, without another round trip. Once the wait is half a second old, a thread beside the claim reads
 them every 0.1 s over one short connection of its own, so a hold that ended earlier, or between two reads, is not named.
-The claim never waits for that thread, and one process makes one such look at a time.
+The claim never waits for that thread, and one process makes one such look at a time; a claim beside it says `another look
+runs`. A claim that queues behind a waiting write of the whole store names who holds that one up. A line keeps 20 holders.
 
 The start line of an agent carries the same parts for its claim, see
 [Admission timing marks](../pillars/hives.md#admission-timing-marks).

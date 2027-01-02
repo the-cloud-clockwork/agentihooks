@@ -912,7 +912,7 @@ class SQLiteLedgerRepository:
 
         self._adopt(slug)
         prepared = self._prepare(slug)
-        lock, kinds = self.domain.LOCK.ledger(slug), [op.get("op") for op in ops or []]
+        lock, kinds = self.domain.LOCK.ledger(slug), [op.get("op") for op in ops or [] if isinstance(op, dict)]
         with request_metrics.locked(lock, "apply_ops", *kinds), self.connect() as connection, ExitStack() as loan:
             with connection:
                 request_metrics.begin_ledger(connection, slug, BEGIN_IMMEDIATE)
