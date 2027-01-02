@@ -811,7 +811,7 @@ def test_a_commit_the_stop_hook_already_pushed_passes_and_the_next_one_waits_fro
 
 @pytest.mark.feature("push-pause-passes-held-commit")
 def test_a_held_commit_does_not_carry_a_new_one_to_another_branch_past_the_pause(published: Path) -> None:
-    _git(published, "push", "-q", "origin", "HEAD~1:other")
+    _git(published, "push", "-q", "origin", "HEAD~1:refs/heads/other")
 
     assert _spacing(published, "git push origin HEAD~1:other", 1010) is None
     assert "the last push to other was 10 s ago" in str(
