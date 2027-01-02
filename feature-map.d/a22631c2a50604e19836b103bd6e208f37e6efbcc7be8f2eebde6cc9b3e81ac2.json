@@ -5,6 +5,7 @@
   "behaviour": "A fresh session checks installed ledger and claim write operations and transaction reporting against temporary data. The check refuses missing operation, caller, backend process, claim phase timings, hold duration, acquisition, release or output, including logging before commit, and needs no live service or test package.",
   "seam": "scripts.feature_checks.ledger_lock_hold and registered ledger-lock-hold-reported through installed SQLiteLedgerRepository.apply_ops and apply_task_update, postgres.Connection and lock_timing output",
   "tests": [
+    "tests/swarm_ledger/test_lock_holders.py::test_the_probe_file_passes_in_shuffled_order",
     "tests/swarm/test_ledger_lock_hold_check.py::test_a_named_writer_does_not_leave_a_hold_for_the_next_probe",
     "tests/swarm/test_ledger_lock_hold_check.py::test_the_registered_check_runs_the_installed_writer_in_a_bare_child",
     "tests/swarm/test_ledger_lock_hold_check.py::test_the_probe_uses_the_installed_operation_tag",

@@ -284,14 +284,19 @@ def test_a_look_that_fails_after_the_hold_ended_adds_nothing() -> None:
 @pytest.mark.feature("ledger-lock-wait-names-holder")
 def test_a_named_writer_marks_its_process_and_operation_in_the_lock_statement_itself() -> None:
     named, plain = Raw(Clock()), Raw(Clock())
-    with lock_timing.named("apply_ops", "leave"):
-        marked = lock_timing.marked(postgres.LEDGER_WRITE)
-        connection(named).lock_ledger("one")
-    connection(plain).lock_ledger("one")
-    assert (named.queries[0], plain.queries[0]) == (marked, postgres.LEDGER_WRITE)
-    assert marked.startswith("SELECT ") and marked.endswith(postgres.LEDGER_WRITE.removeprefix("SELECT "))
-    assert f"({lock_timing.PROCESS_MARK}, {os.getpid()})" in marked
-    assert marked.count(f"({lock_timing.NAME_MARK}, ") == 2
+    named_connection, plain_connection = connection(named), connection(plain)
+    try:
+        with lock_timing.named("apply_ops", "leave"):
+            marked = lock_timing.marked(postgres.LEDGER_WRITE)
+            named_connection.lock_ledger("one")
+        plain_connection.lock_ledger("one")
+        assert (named.queries[0], plain.queries[0]) == (marked, postgres.LEDGER_WRITE)
+        assert marked.startswith("SELECT ") and marked.endswith(postgres.LEDGER_WRITE.removeprefix("SELECT "))
+        assert f"({lock_timing.PROCESS_MARK}, {os.getpid()})" in marked
+        assert marked.count(f"({lock_timing.NAME_MARK}, ") == 2
+    finally:
+        plain_connection.rollback()
+        named_connection.rollback()
 
 
 @pytest.mark.feature("ledger-lock-wait-names-holder")
@@ -312,3 +317,31 @@ def test_every_operation_named_at_a_lock_is_one_the_line_may_show() -> None:
             if isinstance(call, ast.Call) and ast.unparse(call.func) == "lock_timing.named":
                 given |= {str(name.value) for name in call.args if isinstance(name, ast.Constant)}
     assert given == set(lock_timing.WRITES)
+
+
+@pytest.mark.feature("ledger-lock-fresh-session-proof")
+@pytest.mark.parametrize("seed", range(20))
+def test_the_probe_file_passes_in_shuffled_order(seed: int) -> None:
+    import subprocess
+    import sys
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "tests/swarm/test_ledger_lock_hold_check.py",
+            "-n",
+            "0",
+            "--random-order",
+            "--random-order-bucket=global",
+            f"--random-order-seed={seed}",
+            "-q",
+            "--tb=short",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    print(f"Shuffled round {seed}: {result.stdout}", flush=True)
+    assert result.returncode == 0, result.stdout + result.stderr
