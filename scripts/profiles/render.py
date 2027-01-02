@@ -966,14 +966,19 @@ def _codex_persona(out: Path, claude: Path, master: bool, push: bool, switched: 
     if (claude / FILE).is_file():
         _link(out / FILE, claude / FILE)
     if master:
-        from scripts.profiles import codex_master
-
-        text = codex_master.persona((claude / "CLAUDE.md").read_text(), push)
-        if switched:
-            _hold("master", text, switched)
-        _atomic_write(out / "AGENTS.md", text)
+        _atomic_write(out / "AGENTS.md", codex_master_start((claude / "CLAUDE.md").read_text(), push, switched))
     else:
         _link(out / "AGENTS.md", claude / "CLAUDE.md")
+
+
+def codex_master_start(text: str, push: bool, switched: bool) -> str:
+    """The start text of a Codex master from its Claude one; a switched one above its limit raises."""
+    from scripts.profiles import codex_master
+
+    text = codex_master.persona(text, push)
+    if switched:
+        _hold("master", text, switched)
+    return text
 
 
 def _real_skills(

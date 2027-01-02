@@ -51,7 +51,10 @@ def _profile_homes() -> Iterator[compiler.Compiled]:
         if switch(cast(dict[str, object], yaml.safe_load(card.read_text()) or {}).get(KEY)):
             chain = private._chain(card.parent.name)
             home = build(private._origins(bundle, chain), chain)
-            render.finished(card.parent.name, start_text(home, (render.HEADER, render.FOOTER)), lapsed, switched=True)
+            whole = start_text(home, (render.HEADER, render.FOOTER))
+            start = render.finished(card.parent.name, whole, lapsed, switched=True)
+            for push in (False, True) if private._is_master(chain) else ():
+                render.codex_master_start(start, push, switched=True)
             yield home
 
 
