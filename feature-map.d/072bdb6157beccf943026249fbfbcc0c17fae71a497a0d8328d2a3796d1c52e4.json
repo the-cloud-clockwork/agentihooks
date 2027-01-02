@@ -1,0 +1,18 @@
+{
+  "id": "operator-home-names-other-skills",
+  "origin": "feature",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-plain-home-build-inside-limit",
+  "behaviour": "A compiled Claude home of a chain with no package role, such as the operator's own, keeps every skill outside its front door whole and lists it by name only through skillOverrides, so each typed command still answers. The names follow every install and refresh, leave with the switch and at an uninstall, and never replace a skill or an override the operator placed himself. A front door the profile names in its own doctrine.yaml replaces its disclosure skills list while the switch is on. Role homes, Codex and Copilot homes list their front door alone. The size table counts such a skill by its name.",
+  "seam": "scripts.profiles.render.render_claude, render_codex and render_copilot, scripts.profiles.native.Disclosed.install_persona, scripts.profiles.named_skills.settle, scripts.profiles.measure.static",
+  "tests": [
+    "tests/profiles/test_named_skills.py::test_the_own_home_names_every_skill_outside_its_front_door",
+    "tests/profiles/test_named_skills.py::test_a_role_home_names_no_skill",
+    "tests/profiles/test_named_skills.py::test_the_way_back_and_an_uninstall_take_the_names_out",
+    "tests/profiles/test_named_skills.py::test_the_operators_own_skill_and_choice_stay",
+    "tests/profiles/test_named_skills.py::test_a_refresh_names_a_skill_that_came_later",
+    "tests/profiles/test_named_skills.py::test_the_front_door_of_the_profile_file_stands_with_the_switch_on_only",
+    "tests/profiles/test_named_skills.py::test_a_role_keeps_its_list_beside_a_front_door_of_its_own",
+    "tests/profiles/test_named_skills.py::test_a_rendered_home_names_them_and_its_codex_and_copilot_homes_do_not_list_them",
+    "tests/profiles/test_named_skills.py::test_the_size_table_counts_a_named_skill_by_its_name"
+  ]
+}

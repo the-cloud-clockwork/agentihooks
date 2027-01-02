@@ -92,11 +92,14 @@ def test_a_start_text_over_the_limit_is_refused_and_the_last_home_stays(
 
 @pytest.mark.feature("operator-home-compiled")
 def test_the_compiled_home_lists_only_its_front_door(machine: Any, plain: dict[str, Path]) -> None:
+    import json
+
     from scripts.profiles import doctrine
 
     _start(machine)
     home = Path.home() / ".claude"
-    assert {path.parent.name for path in (home / "skills").glob("*/SKILL.md")} == {"bundle-skill"}
+    named = json.loads((home / "settings.json").read_text())["skillOverrides"]
+    assert {path.parent.name for path in (home / "skills").glob("*/SKILL.md")} - set(named) == {"bundle-skill"}
     assert "name: pkg-skill" in doctrine.read(home, "skill/pkg-skill")
     assert all("paths:" in path.read_text() for path in (home / "rules").glob("*.md"))
 
