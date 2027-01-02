@@ -11,13 +11,14 @@ from typing import Any, cast
 import pytest
 
 from scripts.swarm_ledger import request_metrics
-from scripts.swarm_ledger.repository import sqlite, tracked, writer_copy
+from scripts.swarm_ledger.repository import mutation, sqlite, tracked, writer_copy
 from tests.swarm_ledger.test_copy_before_lock import Held
 from tests.swarm_ledger.test_repository_outbox import CONTENT
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("ledger-writer-hold")]
 STORE = cast(Any, sqlite.SQLiteLedgerRepository)
-TASKS = 18000
+SIZES = {"tasks": 18000, "members": 13000, "join_history": 24000, "stamps": 65000}
+SMALL = {"tasks": 30, "members": 3, "join_history": 4, "stamps": 5}
 JOIN = {"op": "join", "id": "join", "by": "eng"}
 ADD = {
     "op": "task_add",
@@ -31,25 +32,25 @@ ADD = {
 }
 
 
-@pytest.fixture(scope="module")
-def large(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    path = tmp_path_factory.mktemp("fragment-holds") / sqlite.DATABASE
-    tasks = [{**CONTENT["tasks"][0], "title": f"task {index}"} for index in range(TASKS)]
+def seeded(path: Path, sizes: dict[str, int]) -> Any:
+    tasks = [{**CONTENT["tasks"][0], "title": f"task {index}"} for index in range(sizes["tasks"])]
     repo = STORE(path)
     assert repo.create("ledger", {**CONTENT, "tasks": tasks}, "swarm")
     state = repo.get_document("ledger")
     member = {"role": "member", "joined_at": 1, "last_seen": 1, "claims": [], "handled_rev": 1}
-    state["_meta"]["members"] = {f"agent-{index}": dict(member) for index in range(13000)}
-    state["_meta"]["join_history"] = {f"agent-{index}": [index + 1] for index in range(24000)}
-    state["_meta"]["stamps"] = {f"tasks/old-{index}": {"rev": 1, "at": 1, "by": "swarm"} for index in range(65000)}
+    state["_meta"]["members"] = {f"agent-{index}": dict(member) for index in range(sizes["members"])}
+    state["_meta"]["join_history"] = {f"agent-{index}": [index + 1] for index in range(sizes["join_history"])}
+    state["_meta"]["stamps"] = {
+        f"tasks/old-{index}": {"rev": 1, "at": 1, "by": "swarm"} for index in range(sizes["stamps"])
+    }
     repo.import_document("ledger", state, replace=True)
     repo.apply_ops("ledger", ops=[JOIN], copy_state=False)
-    return path
+    return STORE(path)
 
 
-@pytest.fixture
-def repo(large: Path) -> Iterator[Any]:
-    yield STORE(large)
+@pytest.fixture(scope="module")
+def repo(tmp_path_factory: pytest.TempPathFactory) -> Any:
+    return seeded(tmp_path_factory.mktemp("fragment-holds") / sqlite.DATABASE, SIZES)
 
 
 def phase_times(patch: pytest.MonkeyPatch, target: Any, repo: Any, result: dict[str, float]) -> None:
@@ -118,20 +119,65 @@ def measured(patch: pytest.MonkeyPatch, target: Any, repo: Any, delay: float = 0
     return result
 
 
+def write_within_half_a_second(repo: Any, patch: pytest.MonkeyPatch, operation: dict[str, Any]) -> None:
+    repo._prepare("ledger")
+    held = Held(patch, repo)
+    parts = measured(patch, held, repo)
+    state, rejected = repo.apply_ops("ledger", ops=[operation], copy_state=False)
+    result = {"tasks": len(state["tasks"]), "held_s": held.seconds, **parts}
+    assert not rejected
+    assert held.seconds <= 0.5, json.dumps(result, sort_keys=True)
+    assert parts["binding_held_s"] == 0.0, result
+    assert STORE(repo.path).get_document("ledger") == state
+
+
 @pytest.mark.feature("ledger-writer-fragments-after-lock")
 @pytest.mark.parametrize("operation", [ADD, {**JOIN, "id": "join-again", "by": "new-join"}], ids=["add", "join"])
 def test_current_size_writer_holds_under_half_a_second(
     repo: Any, monkeypatch: pytest.MonkeyPatch, operation: dict[str, Any]
 ) -> None:
+    write_within_half_a_second(repo, monkeypatch, operation)
+
+
+@pytest.mark.feature("ledger-writer-fragments-after-lock")
+def test_a_writer_slowed_inside_its_lock_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, apply = seeded(tmp_path / sqlite.DATABASE, SMALL), mutation.apply
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        time.sleep(0.55)
+        return apply(*args, **kwargs)
+
+    monkeypatch.setattr(mutation, "apply", slow)
+    with pytest.raises(AssertionError, match='"held_s": 0\\.[5-9]|"held_s": [1-9]'):
+        write_within_half_a_second(repo, monkeypatch, ADD)
+
+
+@pytest.mark.feature("ledger-writer-fragments-after-lock")
+def test_the_current_size_ledger_is_written_once_and_loaded_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    steps: list[str] = []
+    insert, load = STORE._insert, sqlite.load
+
+    def inserted(repo: Any, connection: Any, slug: str, state: dict[str, Any], *args: Any) -> None:
+        if len(state["tasks"]) == SMALL["tasks"]:
+            steps.append("write")
+        insert(repo, connection, slug, state, *args)
+
+    def loaded(*args: Any) -> Any:
+        if steps:
+            steps.append("load")
+        return load(*args)
+
+    monkeypatch.setattr(STORE, "_insert", inserted)
+    monkeypatch.setattr(sqlite, "load", loaded)
+    repo = seeded(tmp_path / sqlite.DATABASE, SMALL)
     repo._prepare("ledger")
-    held = Held(monkeypatch, repo)
-    parts = measured(monkeypatch, held, repo)
-    state, rejected = repo.apply_ops("ledger", ops=[operation], copy_state=False)
-    result = {"tasks": TASKS, "held_s": held.seconds, **parts}
-    assert not rejected
-    assert STORE(repo.path).get_document("ledger") == state
-    assert held.seconds <= 0.5, json.dumps(result, sort_keys=True)
-    assert parts["binding_held_s"] == 0.0, result
+    assert steps == ["write", "load"]
+    state = repo.get_document("ledger")
+    found = {"tasks": len({task["id"] for task in state["tasks"]})}
+    found |= {name: len(state["_meta"][name]) for name in ("members", "join_history", "stamps")}
+    assert found == {**SMALL, "members": SMALL["members"] + 1, "join_history": SMALL["join_history"] + 1}
 
 
 @pytest.mark.feature("ledger-writer-fragments-after-lock")
