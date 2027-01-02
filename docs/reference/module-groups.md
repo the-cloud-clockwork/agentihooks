@@ -363,7 +363,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 - `scripts/events`: `migrate_ready`, `migrate_state`
 - `scripts/inbox`: `closed_life`
-- `scripts/swarm`: `records_migration`
+- `scripts/swarm`: `records_migration`, `time_retired_restore`
 - `scripts/swarm_ledger/storage_migration`: `shared`
 
 ### Coordination gates

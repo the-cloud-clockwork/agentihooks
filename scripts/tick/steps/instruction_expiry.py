@@ -1,5 +1,5 @@
-"""The instruction expiry step of the tick: culture lines, seat notes, runtime enforcements and runtime conditions
-whose seven day time to live ran out leave what agents are given."""
+"""The instruction expiry step of the tick: seat notes over the count limit and the host's ended runtime
+enforcements leave what agents are given. Conditions never end."""
 
 from typing import Any, cast
 
@@ -13,11 +13,6 @@ from scripts.tick.steps.host import Get, held, resumed
 JOB = "instruction expiry"
 
 
-def _culture(tools: Tools, slug: str, now: int, deadline: Deadline) -> list[str]:
-    ended: list[str] = tools.coordination.store_write("culture.expire", (slug, now), {}, deadline=deadline) or []
-    return [f"ended {len(ended)} culture lines by age"] if ended else []
-
-
 def _notes(tools: Tools, slug: str, now: int, deadline: Deadline) -> list[str]:
     try:
         retired: dict[str, int] = (
@@ -26,7 +21,7 @@ def _notes(tools: Tools, slug: str, now: int, deadline: Deadline) -> list[str]:
     except RuntimeError as exc:
         return [f"skipped seat note expiry: {exc}"]
     count = sum(retired.values())
-    return [f"retired {count} seat notes by age or cap"] if count else []
+    return [f"retired {count} seat notes by cap"] if count else []
 
 
 def _local(tools: Tools, now: int, deadline: Deadline) -> list[str]:
@@ -38,15 +33,15 @@ def _local(tools: Tools, now: int, deadline: Deadline) -> list[str]:
 
 
 def _instruction_expiry(cli: Any, get: Get) -> list[str]:
-    """End the swarm's culture lines and seat notes and the host's runtime enforcements and conditions past their
-    time to live."""
+    """Retire the swarm's seat notes over the count limit and delete the host's ended runtime enforcements;
+    conditions never end."""
     tools: Tools | None = get("tools")
     if tools is None:
         return []
     slug: str = get("slug")
     deadline: Deadline = get("deadline")
     now: int = cli.now_ms()
-    return [*_culture(tools, slug, now, deadline), *_notes(tools, slug, now, deadline), *_local(tools, now, deadline)]
+    return [*_notes(tools, slug, now, deadline), *_local(tools, now, deadline)]
 
 
 registry.register(

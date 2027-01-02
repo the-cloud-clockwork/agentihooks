@@ -10,7 +10,6 @@ agentihooks swarm <id> take-master [--replace] | master up | master move --to HI
 agentihooks swarm <id> set KEY=VALUE | autoscale | verdict | focus | unfreeze
 agentihooks swarm <id> learned [--all] | TEXT [--maturity data|note|insight|canon]  --all lists every seat's notes
 agentihooks swarm <id> promote SEAT NUMBER insight|canon --reason TEXT | retire SEAT NUMBER --reason TEXT
-agentihooks swarm <id> renew SEAT NUMBER --reason TEXT [--ttl 2d] [--quote WORDS]
 agentihooks swarm <id> culture add TEXT | culture set FILE | culture show | reindex
 Agent identity comes from --as or AGENTIHOOKS_AGENT_NAME.
 Agent work: issue URL | pr URL | branch | publish | review | done | block NOTE | progress | wait
@@ -85,7 +84,6 @@ from scripts.swarm import (
     git_https,
     handoff_commands,
     idle,
-    instruction_cli,
     lane_lines,
     lane_settings,
     launch_check,
@@ -1729,9 +1727,8 @@ def write_focus(store: RedisStore, args: argparse.Namespace) -> None:
             "below full autonomy the master writes a focus only with the operator's words: pass them with --quote"
         )
     given: dict[str, Any] = vars(args)
-    lifetime = instruction_cli.ttl_ms(given.get("ttl", ""), operator=by is None)
     queue = {key: given[key] for key in ("position", "only", "lock") if given.get(key)}
-    words = FreezeWords(reason=args.reason or "", quote=args.quote or "", ttl_ms=lifetime or 0, **queue)
+    words = FreezeWords(reason=args.reason or "", quote=args.quote or "", **queue)
     LedgerClient().freeze(args.slug, args.command, args.target, by=by, words=words)
     print(json.dumps({args.command: args.target, "by": writer, **queue}))
 
@@ -2677,13 +2674,6 @@ def cmd_demote(store: RedisStore, args: argparse.Namespace) -> None:
 
     name = _master_or_operator(store, args, learned_cli.ONLY_MASTER_DEMOTE, MASTER_LANES)
     learned_cli.demote(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
-
-
-def cmd_renew(store: RedisStore, args: argparse.Namespace) -> None:
-    from scripts.swarm import learned_cli
-
-    name = _master_or_operator(store, args, learned_cli.ONLY_MASTER_RENEW, MASTER_LANES)
-    learned_cli.renew(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
 
 
 def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:
