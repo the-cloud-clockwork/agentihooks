@@ -201,6 +201,10 @@ def test_steps_share_a_total_deadline_and_restore_the_previous_timer(monkeypatch
     from scripts.swarm import close_steps
     from scripts.swarm.store import SwarmError
 
+    def second() -> None:
+        assert signal.getitimer(signal.ITIMER_REAL)[0] <= 10
+        never()
+
     clock = [0.0]
     own_clock.play(monkeypatch, close_steps, monotonic=lambda: clock[0])
     monkeypatch.setattr(close_steps, "STEP_SECONDS", 15.0)
@@ -210,7 +214,7 @@ def test_steps_share_a_total_deadline_and_restore_the_previous_timer(monkeypatch
     with pytest.raises(SwarmError, match=r"second timed out within 10s \(total limit 20s\)"):
         with close_steps.bounded() as steps:
             steps.call("first", clock.__setitem__, 0, 10.0)
-            steps.call("second", never)
+            steps.call("second", second)
     assert signal.getsignal(signal.SIGALRM) == previous
     assert 0 < signal.getitimer(signal.ITIMER_REAL)[0] <= timer - 10
     with close_steps.bounded() as steps:
