@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_ci_upload_beside.py::test_the_start_returns_while_the_upload_runs_and_the_wait_sees_every_byte_arrive",
     "tests/test_ci_upload_beside.py::test_the_watchdog_of_a_neighbour_upload_never_names_the_upload_beside_it",
+    "tests/test_ci_upload_beside.py::test_the_upload_beside_the_steps_gives_every_input_the_retried_upload_gives",
     "tests/test_ci_upload_beside.py::test_an_upload_that_does_not_arrive_is_left_to_the_retried_upload",
     "tests/test_ci_upload_beside.py::test_a_unit_part_ends_with_its_coverage_handed_over_or_fails"
   ]
