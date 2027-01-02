@@ -9,6 +9,7 @@ import re
 import secrets
 import socket
 import ssl
+import stat
 import subprocess
 import sys
 import time
@@ -39,8 +40,21 @@ ASSETS = {
 }
 
 
+def key_path() -> Path:
+    return Path(os.environ["ANTON_ARTIFACTS_SSH_KEY"]).expanduser()
+
+
 def configured() -> bool:
-    return bool(os.getenv("ANTON_ARTIFACTS_INTERNAL_URL") and os.getenv("ANTON_ARTIFACTS_SSH_KEY"))
+    if not os.getenv("ANTON_ARTIFACTS_INTERNAL_URL") or not os.getenv("ANTON_ARTIFACTS_SSH_KEY"):
+        return False
+    if os.getenv("ANTON_ARTIFACTS_SIGNER") != "workbench":
+        return True
+    key = key_path()
+    try:
+        info = key.stat(follow_symlinks=False)
+        return stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_mode & 0o077 == 0
+    except OSError:
+        return False
 
 
 def private_address() -> str:
@@ -80,7 +94,7 @@ def request(method: str, target: str, data: bytes = b"") -> bytes:
         raise ValueError("Invalid signer")
     stamp, nonce = str(int(time.time())), secrets.token_hex(16)
     message = "\n".join((NAMESPACE, signer, stamp, nonce, method, target, hashlib.sha256(data).hexdigest())).encode()
-    key = os.environ["ANTON_ARTIFACTS_SSH_KEY"]
+    key = str(key_path())
     subprocess.run(
         ["ssh-keygen", "-y", "-P", "", "-f", key],
         stdin=subprocess.DEVNULL,
@@ -90,7 +104,7 @@ def request(method: str, target: str, data: bytes = b"") -> bytes:
         timeout=5,
     )
     signature = subprocess.run(
-        ["ssh-keygen", "-Y", "sign", "-q", "-n", NAMESPACE, "-f", os.environ["ANTON_ARTIFACTS_SSH_KEY"]],
+        ["ssh-keygen", "-Y", "sign", "-q", "-n", NAMESPACE, "-f", key],
         input=message,
         capture_output=True,
         check=True,
@@ -99,7 +113,9 @@ def request(method: str, target: str, data: bytes = b"") -> bytes:
     ).stdout
     proof = ".".join((signer, stamp, nonce, base64.b64encode(signature).decode()))
     kind = (
-        "application/json" if method == "PATCH" or target in {"/containers", "/search"} else "application/octet-stream"
+        "application/json"
+        if method == "PATCH" or target in {"/containers", "/search", "/move"}
+        else "application/octet-stream"
     )
     try:
         client.request(method, target, data, {"X-Library-Auth": proof, "Content-Type": kind})

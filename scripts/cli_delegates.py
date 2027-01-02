@@ -18,6 +18,7 @@ DELEGATED_CLIS = {
     "doctrine": "scripts.doctrine.cli",
     "mcp tags": "scripts.mcp_tags",
     "mcp config": "scripts.mcp_config",
+    "mcp artifact-move": "scripts.lifecycle.artifact_move",
     "workflow": "scripts.workflows.cli",
     "headless": "scripts.headless.cli",
     "hive": "scripts.hive.cli",
