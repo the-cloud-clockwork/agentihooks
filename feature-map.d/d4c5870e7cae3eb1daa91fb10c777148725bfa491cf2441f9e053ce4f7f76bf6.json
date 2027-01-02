@@ -8,6 +8,7 @@
     "tests/swarm/test_fixture_loaders_proof.py::test_the_recorded_landing_closes_on_the_run_of_its_folder",
     "tests/swarm/test_fixture_loaders_proof.py::test_a_fixture_alone_closes_on_a_passed_test_that_loads_it",
     "tests/swarm/test_fixture_loaders_proof.py::test_a_fixture_no_passed_test_loads_stays_refused",
+    "tests/swarm/test_fixture_loaders_proof.py::test_a_fixture_no_test_reads_as_text_closes_only_on_a_loader",
     "tests/swarm/test_fixture_loaders_proof.py::test_a_record_that_lists_no_loaded_files_proves_no_loader",
     "tests/swarm/test_fixture_loaders_proof.py::test_another_file_still_needs_its_recorded_reader",
     "tests/swarm/test_fixture_loaders_proof.py::test_a_selected_scanner_that_did_not_pass_still_holds_the_close",

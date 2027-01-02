@@ -140,6 +140,15 @@ def test_a_fixture_no_passed_test_loads_stays_refused(
 
 
 @pytest.mark.feature("close-counts-fixture-loaders")
+@pytest.mark.parametrize("log", [RECORDED, passed(OTHER)], ids=["loaded", "not-loaded"])
+def test_a_fixture_no_test_reads_as_text_closes_only_on_a_loader(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, log: str
+) -> None:
+    landed(proof, monkeypatch, [FIXTURE], (["tests/lifecycle", "tests/hub"], log))["tests"].clear()
+    assert (close() == "") is (log == RECORDED)
+
+
+@pytest.mark.feature("close-counts-fixture-loaders")
 def test_a_record_that_lists_no_loaded_files_proves_no_loader(
     proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
