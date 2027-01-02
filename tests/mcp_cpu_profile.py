@@ -1,0 +1,440 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from collections import Counter
+from contextvars import ContextVar
+from pathlib import Path
+from types import FrameType
+from typing import Any
+
+REQUEST: ContextVar[tuple[str, str]] = ContextVar("cpu_request", default=("background", ""))
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class CpuLedger:
+    def __init__(self) -> None:
+        self.rows: Counter[tuple[int, str, str, str, str]] = Counter()
+
+    def add(self, thread: int, name: str, work: str, session: str, function: str, seconds: float) -> None:
+        self.rows[thread, name, work, session, function] += seconds
+
+    def report(self) -> list[dict[str, Any]]:
+        return [
+            dict(thread=key[0], name=key[1], work=key[2], session=key[3], function=key[4], cpu_s=seconds)
+            for key, seconds in self.rows.most_common()
+        ]
+
+
+def _work(frame: FrameType | None, method: str) -> str:
+    if method:
+        return f"request:{method}"
+    while frame:
+        file = frame.f_code.co_filename.replace("\\", "/")
+        name = frame.f_code.co_name
+        if "/scheduler/" in file:
+            return f"scheduler:{name}"
+        if "/watchfiles/" in file:
+            return "source_poll"
+        if file.endswith("mcp_serving/lifespan.py") and name.startswith("_watch"):
+            return "source_membership_poll"
+        if file.endswith("mcp_serving/watch.py") and name == "_watch":
+            return "content_timer"
+        if file.endswith("mcp/_library.py"):
+            return f"library:{name}"
+        frame = frame.f_back
+    return "runtime_or_unclassified"
+
+
+class Profile:
+    def __init__(self) -> None:
+        self.ledger = CpuLedger()
+        self.previous: dict[int, tuple[float, tuple[int, str, str, str, str]]] = {}
+        self.events = 0
+
+    def event(self, frame: FrameType, event: str, arg: Any) -> None:
+        now = time.thread_time()
+        tid = threading.get_native_id()
+        previous = self.previous.get(tid)
+        if previous is not None:
+            since, key = previous
+            self.ledger.rows[key] += max(0, now - since)
+        session, method = REQUEST.get()
+        function = f"{frame.f_code.co_filename}:{frame.f_code.co_firstlineno}:{frame.f_code.co_name}"
+        if event == "c_call":
+            function += f" -> {getattr(arg, '__module__', '')}.{getattr(arg, '__name__', type(arg).__name__)}"
+        key = (tid, threading.current_thread().name, _work(frame, method), session, function)
+        self.events += 1
+        self.previous[tid] = (time.thread_time(), key)
+
+
+def _threads() -> list[dict[str, Any]]:
+    names = {thread.native_id: thread.name for thread in threading.enumerate()}
+    rows = []
+    ticks = os.sysconf("SC_CLK_TCK")
+    for folder in Path("/proc/self/task").iterdir():
+        try:
+            fields = (folder / "stat").read_text().rsplit(")", 1)[1].split()
+            rows.append(
+                dict(
+                    thread=int(folder.name),
+                    name=names.get(int(folder.name), "native"),
+                    cpu_s=(int(fields[11]) + int(fields[12])) / ticks,
+                )
+            )
+        except FileNotFoundError:
+            pass
+    return rows
+
+
+def _boundary() -> dict[str, Any]:
+    from hooks.mcp._library import LIBRARY
+    from scripts.mcp_serving import lifespan
+
+    row = dict(wall=time.monotonic(), cpu=time.process_time(), threads=_threads())
+    members = lifespan._memberships()
+    roots = lifespan._watch_paths(members)
+    row["homes"] = [str(root) for root in LIBRARY.roots()]
+    row["watch_roots"] = [str(root) for root in roots]
+    return row
+
+
+def _server(folder: Path, instrumented: bool) -> None:
+    from fastmcp.server.dependencies import get_http_headers
+    from fastmcp.server.middleware import Middleware
+
+    import hooks.mcp as serving
+
+    class NamedRequests(Middleware):
+        async def on_request(self, context: Any, call_next: Any) -> Any:
+            headers = get_http_headers()
+            token = REQUEST.set((headers.get("x-agentihooks-session", "unknown"), context.method))
+            try:
+                return await call_next(context)
+            finally:
+                REQUEST.reset(token)
+
+    original = serving._ready
+
+    def ready(transport: str) -> Any:
+        instance = original(transport)
+        instance.add_middleware(NamedRequests())
+        return instance
+
+    serving._ready = ready
+    profile = Profile()
+    phases: list[dict[str, Any]] = []
+
+    def boundary(signum: int, frame: FrameType | None) -> None:
+        threading.setprofile_all_threads(None)
+        row = _boundary()
+        row["attribution"] = profile.ledger.report() if instrumented else []
+        row["profile_events"] = profile.events
+        phases.append(row)
+        (folder / "boundaries.json").write_text(json.dumps(phases))
+        profile.ledger = CpuLedger()
+        profile.previous.clear()
+        profile.events = 0
+        if instrumented and len(phases) < 3:
+            threading.setprofile_all_threads(profile.event)
+
+    signal.signal(signal.SIGUSR1, boundary)
+    serving.serve()
+
+
+def _environment(folder: Path) -> dict[str, str]:
+    env = {key: os.environ[key] for key in ("PATH", "LANG", "LD_LIBRARY_PATH") if key in os.environ}
+    env |= {
+        "HOME": str(folder),
+        "XDG_CONFIG_HOME": str(folder / "config"),
+        "XDG_STATE_HOME": str(folder / "state"),
+        "GH_CONFIG_DIR": str(Path.home() / ".config/gh"),
+        "AGENTIHOOKS_HOME": str(folder / "agentihooks"),
+        "CLAUDE_CONFIG_DIR": str(folder / "home"),
+        "CODEX_HOME": str(folder / "codex"),
+        "COPILOT_HOME": str(folder / "copilot"),
+        "BROADCAST_FILE": str(folder / "agentihooks/broadcast.json"),
+        "MCP_TRANSPORT": "streamable-http",
+        "MCP_HOST": "127.0.0.1",
+        "FASTMCP_MCP_CAMELCASE_COMPAT": "false",
+        "PYTHONUNBUFFERED": "1",
+    }
+    return env
+
+
+async def _client(url: str, home: str, session: str, warm: bool) -> None:
+    from fastmcp import Client
+    from fastmcp.client.transports import StreamableHttpTransport
+
+    headers = {"x-agentihooks-claude-config-dir": home, "x-agentihooks-session": session}
+    async with Client(StreamableHttpTransport(url, headers=headers), cache=False) as client:
+        if warm:
+            reply = await client.call_tool("doctrine_read", {"id": "rule/probe"})
+            assert not reply.is_error, reply
+            return
+        started = time.monotonic()
+        for index in range(60):
+            await asyncio.sleep(max(0, started + index - time.monotonic()))
+            reply = await client.call_tool("doctrine_read", {"id": "rule/probe"})
+            assert not reply.is_error, reply
+    print(json.dumps({"session": session, "calls": 60}), flush=True)
+
+
+def _until(predicate: Any, process: subprocess.Popen[Any], log: Path) -> None:
+    deadline = time.monotonic() + 60
+    while not predicate():
+        assert process.poll() is None and time.monotonic() < deadline, log.read_text()
+        time.sleep(0.02)
+
+
+def _signal(process: subprocess.Popen[Any], folder: Path, count: int, log: Path) -> list[dict[str, Any]]:
+    target = folder / "boundaries.json"
+    process.send_signal(signal.SIGUSR1)
+
+    def written() -> bool:
+        try:
+            return len(json.loads(target.read_text())) == count
+        except (FileNotFoundError, json.JSONDecodeError):
+            return False
+
+    _until(written, process, log)
+    return json.loads(target.read_text())
+
+
+def _phase(start: dict[str, Any], end: dict[str, Any], name: str) -> dict[str, Any]:
+    wall = end["wall"] - start["wall"]
+    cpu = end["cpu"] - start["cpu"]
+    before = {row["thread"]: row["cpu_s"] for row in start["threads"]}
+    threads = [dict(row, cpu_s=row["cpu_s"] - before.get(row["thread"], 0)) for row in end["threads"]]
+    for row in threads:
+        row["core_percent"] = 100 * row["cpu_s"] / wall
+        row["process_share_percent"] = 100 * row["cpu_s"] / cpu if cpu else 0
+    attributed = sum(row["cpu_s"] for row in end["attribution"])
+    return dict(
+        phase=name,
+        wall_s=wall,
+        cpu_s=cpu,
+        core_percent=100 * cpu / wall,
+        threads=threads,
+        exited_threads=sorted(set(before) - {row["thread"] for row in threads}),
+        attribution=end["attribution"],
+        attributed_cpu_s=attributed,
+        unattributed_including_profiler_cpu_s=cpu - attributed,
+        native_thread_resolution_s=1 / os.sysconf("SC_CLK_TCK"),
+        profile_events=end["profile_events"],
+    )
+
+
+def _run(folder: Path, instrumented: bool) -> dict[str, Any]:
+    from tests.mcp_homes import write_home
+
+    folder.mkdir()
+    homes = [
+        write_home(folder / f"caller-{index}", {"rule/probe": "Synthetic CPU measurement rule."}) for index in range(10)
+    ]
+    write_home(folder / "home", {"rule/probe": "Synthetic CPU measurement rule."})
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    env = _environment(folder)
+    env["MCP_PORT"] = str(port)
+    log = folder / "server.log"
+    clients: list[subprocess.Popen[str]] = []
+    with log.open("w") as output:
+        process = subprocess.Popen(
+            [sys.executable, "-m", "tests.mcp_cpu_profile", "server", str(folder), str(int(instrumented))],
+            cwd=ROOT,
+            env=env,
+            stdout=output,
+            stderr=output,
+            start_new_session=True,
+        )
+    url = f"http://127.0.0.1:{port}/mcp"
+
+    def listening() -> bool:
+        with socket.socket() as probe:
+            return probe.connect_ex(("127.0.0.1", port)) == 0
+
+    try:
+        _until(listening, process, log)
+        for index, home in enumerate(homes):
+            command = [sys.executable, "-m", "tests.mcp_cpu_profile", "client", url, str(home), f"session-{index}"]
+            warm = subprocess.run(command + ["warm"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
+            assert warm.returncode == 0, warm.stderr
+        _signal(process, folder, 1, log)
+        time.sleep(60)
+        _signal(process, folder, 2, log)
+        load_start = time.monotonic()
+        for index, home in enumerate(homes):
+            command = [
+                sys.executable,
+                "-m",
+                "tests.mcp_cpu_profile",
+                "client",
+                url,
+                str(home),
+                f"session-{index}",
+                "load",
+            ]
+            clients.append(
+                subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            )
+        calls = {}
+        for client in clients:
+            out, err = client.communicate(timeout=90)
+            assert client.returncode == 0, err
+            row = json.loads(out)
+            calls[row["session"]] = row["calls"]
+        time.sleep(max(0, 60 - (time.monotonic() - load_start)))
+        boundaries = _signal(process, folder, 3, log)
+        return dict(
+            instrumented=instrumented,
+            calls=calls,
+            phases=[_phase(boundaries[0], boundaries[1], "idle"), _phase(boundaries[1], boundaries[2], "ten_sessions")],
+            boundaries=boundaries,
+        )
+    finally:
+        for client in clients:
+            if client.poll() is None:
+                client.terminate()
+                client.wait(timeout=10)
+        process.terminate()
+        process.wait(timeout=20)
+
+
+def _totals(phase: dict[str, Any], dimension: str) -> list[dict[str, Any]]:
+    totals: Counter[str] = Counter()
+    for row in phase["attribution"]:
+        totals[str(row[dimension])] += row["cpu_s"]
+    return [
+        dict(name=name, cpu_s=cpu, process_share_percent=100 * cpu / phase["cpu_s"] if phase["cpu_s"] else 0)
+        for name, cpu in totals.most_common()
+    ]
+
+
+def _summary(report: dict[str, Any]) -> str:
+    lines = [
+        "# Tool server CPU measured in GitHub",
+        "",
+        "CPU percentages use one core; shares use measured process CPU. Dimensions overlap and must not be added together.",
+        "",
+        "| Instrumented | Phase | Wall seconds | CPU seconds | Percent of core |",
+        "|---|---|---:|---:|---:|",
+    ]
+    for run in report["runs"]:
+        for phase in run["phases"]:
+            lines.append(
+                f"| {run['instrumented']} | {phase['phase']} | {phase['wall_s']:.3f} | {phase['cpu_s']:.6f} | {phase['core_percent']:.3f} |"
+            )
+    for phase in report["runs"][1]["phases"]:
+        lines.extend(
+            [
+                "",
+                f"## Profiled {phase['phase']}",
+                "",
+                "| Thread | Name | CPU seconds | Process share percent |",
+                "|---|---|---:|---:|",
+            ]
+        )
+        for row in phase["threads"]:
+            lines.append(
+                f"| {row['thread']} | {row['name']} | {row['cpu_s']:.6f} | {row['process_share_percent']:.3f} |"
+            )
+        for dimension in ("work", "session"):
+            lines.extend(
+                ["", f"### {dimension}", "", "| Name | CPU seconds | Process share percent |", "|---|---:|---:|"]
+            )
+            for row in _totals(phase, dimension):
+                lines.append(f"| {row['name']} | {row['cpu_s']:.6f} | {row['process_share_percent']:.3f} |")
+        lines.extend(
+            [
+                "",
+                f"Unattributed including profiler and boundary capture: {phase['unattributed_including_profiler_cpu_s']:.6f} CPU seconds.",
+            ]
+        )
+    lines.extend(
+        [
+            "",
+            "## Workstation comparison",
+            "",
+            "Supplied readings: 12.5 percent of one core over thirty seconds; 134 CPU seconds over 1069 seconds; sixteen threads; busiest accumulated 84 of 142 CPU seconds. These were different windows, not simultaneous observations.",
+            "",
+            "| Claim | Verdict |",
+            "|---|---|",
+        ]
+    )
+    lines.extend(f"| {claim} | {verdict} |" for claim, verdict in report["claims"].items())
+    lines.extend(["", "## Limits", "", *[f"- {limit}" for limit in report["limitations"]]])
+    return "\n".join(lines) + "\n"
+
+
+def measure(folder: Path) -> dict[str, Any]:
+    import importlib.metadata
+    import platform
+
+    runs = [_run(folder / "unprofiled", False), _run(folder / "profiled", True)]
+    overhead = [
+        dict(
+            phase=plain["phase"],
+            observed_extra_cpu_s=profiled["cpu_s"] - plain["cpu_s"],
+            observed_extra_core_percent=profiled["core_percent"] - plain["core_percent"],
+        )
+        for plain, profiled in zip(runs[0]["phases"], runs[1]["phases"], strict=True)
+    ]
+    report = dict(
+        clients=10,
+        runs=runs,
+        overhead=overhead,
+        packages={
+            name: importlib.metadata.version(name) for name in ("fastmcp", "mcp", "watchfiles", "anyio", "uvicorn")
+        },
+        python=sys.version,
+        platform=platform.platform(),
+        runner=os.environ.get("RUNNER_NAME", "unknown"),
+        source=os.environ.get("GITHUB_SHA", "unknown"),
+        workload="Ten distinct homes, one doctrine_read per session per second for sixty calls. Warm all homes before idle. Fresh transport per phase; client CPU excluded.",
+        claims={
+            "Real production serving entry measured with isolated homes": "confirmed",
+            "Ten callers each completed sixty successful rule requests per run": "confirmed",
+            "Idle CPU alone explains the workstation reading": "unproven: different data, integrations, hardware and request mix",
+            "Every native thread is assigned to Python work": "unproven: native-only and exited threads remain explicit gaps",
+            "A behavior repair and its gain are justified": "unproven: diagnosis only; no repair measured",
+        },
+        limitations=[
+            "Synthetic homes contain one rule each; workstation cardinality and request mix unknown.",
+            "External bus, brain, telemetry and production scheduler configuration are absent from isolated environment.",
+            "Exclusive Python profile event deltas use thread CPU, not awaited wall time. Profiler callback CPU is excluded and remains in process remainder.",
+            "Boundary capture and serialization contribute to the process remainder; dimensions overlap and are not additive.",
+            "Native threads without Python events remain unattributed; exited native threads may be absent from boundary counters.",
+            "Profiled and unprofiled runs are sequential, not randomized; observed difference includes run variation.",
+        ],
+        workstation=dict(
+            core_percent_30s=12.5,
+            cpu_s_since_restart=134,
+            uptime_s=1069,
+            threads=16,
+            busiest_cpu_s=84,
+            process_cpu_s=142,
+        ),
+    )
+    destination = Path(os.environ["PROOF_REPORT_DIR"]) / "mcp-cpu"
+    destination.mkdir(parents=True, exist_ok=True)
+    (destination / "measurement.json").write_text(json.dumps(report, indent=2))
+    (destination / "measurement.md").write_text(_summary(report))
+    for mode in ("unprofiled", "profiled"):
+        (destination / f"{mode}-server.log").write_bytes((folder / mode / "server.log").read_bytes())
+    return report
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "server":
+        _server(Path(sys.argv[2]), bool(int(sys.argv[3])))
+    else:
+        asyncio.run(_client(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5] == "warm"))
