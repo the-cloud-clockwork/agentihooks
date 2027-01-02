@@ -135,6 +135,7 @@ class Runtime:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            start_new_session=True,
         )
 
     def panes(self, target: str) -> list[dict[str, Any]]:
