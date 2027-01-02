@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from scripts.install import PACKAGE_FEATURES_DIR
-from scripts.profiles import render
+from scripts.profiles import doctrine, render
 from tests.test_profile_render import _flat, _write
 from tests.test_profile_render import world as world
 
@@ -112,5 +112,5 @@ def test_engineer_and_ci_homes_require_the_scouter_as_the_first_step(world: dict
 def test_the_master_home_carries_the_scouter_validation_step(world: dict[str, Any]) -> None:
     _seat(world, "master")
     rule = "A seat that blocks its task on a scouter finding"
-    assert rule in _flat((_home("claude", "master") / "CLAUDE.md").read_text())
-    assert rule in _flat((_home("codex", "master") / "AGENTS.md").read_text())
+    assert rule in _flat(doctrine.read(_home("claude", "master"), "role.master"))
+    assert rule in _flat(doctrine.read(_home("codex", "master"), "role.master"))
