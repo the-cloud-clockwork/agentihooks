@@ -28,10 +28,13 @@ FORMS = (
 )
 
 
-def check() -> bool:
+def _holds() -> bool:
     return all(guard.check_kubectl_mutation_command(note) is None for note in NOTES) and all(
         "helm-deploy" in (guard.check_kubectl_mutation_command(form.format(deploy=deploy)) or "")
         for verb in ("upgrade", "install", "rollback")
         for deploy in (f"helm --namespace sandbox --kube-context lab {verb} release chart",)
         for form in FORMS
     )
+
+
+check = _holds

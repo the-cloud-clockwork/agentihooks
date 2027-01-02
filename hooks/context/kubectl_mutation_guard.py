@@ -486,24 +486,28 @@ def _log_service_pod_programs(command: str, session_id: str, tool: str) -> None:
 
 
 def _remote_scripts(command: str) -> list[str]:
-    from tree_sitter import Parser, QueryCursor
+    import tree_sitter_bash
+    from tree_sitter import Language, Parser
 
-    from hooks.context._strip import _BASH, _COMMANDS, _feeds, _printed, _tokens
-    from hooks.context.credential_guard import remote_command, runs_input_script
+    from hooks.context.credential_guard import (
+        HEREDOC,
+        Context,
+        remote_command,
+        runs_input_script,
+        shell_nodes,
+        started_command,
+    )
 
-    root = Parser(_BASH).parse(command.encode("utf-8", "surrogatepass")).root_node
+    root = Parser(Language(tree_sitter_bash.language())).parse(command.encode("utf-8", "surrogatepass")).root_node
     scripts: list[str] = []
-    for node in QueryCursor(_COMMANDS).captures(root).get("command", []):
-        parent = node.parent
-        while parent is not None and parent.type not in {"heredoc_body", "raw_string", "string", "comment"}:
-            parent = parent.parent
-        tokens = _tokens(node)
-        if parent is None and tokens:
-            remote = remote_command(tuple(tokens))
-            if remote is not None:
-                scripts.extend([remote] if remote else [])
-                if not remote or runs_input_script(remote):
-                    scripts.extend(_printed(_feeds(node)))
+    for node, _, _, redirects in shell_nodes(root, Context()):
+        run = started_command((node.text or b"").decode(errors="surrogatepass"))
+        remote = remote_command(run.words) if run else None
+        if remote is not None:
+            if remote:
+                scripts.append(remote)
+            if not remote or runs_input_script(remote):
+                scripts.extend(match.group(4) for redirect in redirects for match in HEREDOC.finditer(redirect))
     return scripts
 
 
