@@ -53,6 +53,17 @@ def small() -> dict[str, str]:
     }
 
 
+@pytest.fixture
+def kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A store that keeps a verdict from one call to the next, as a real close has."""
+    client = StoreDouble()
+
+    def shared() -> StoreDouble:
+        return client
+
+    monkeypatch.setattr(store, "shared_client", shared)
+
+
 def answered(monkeypatch: pytest.MonkeyPatch, github: GitHub, *changed: str) -> GitHub:
     github.changed = list(changed)
 
@@ -272,13 +283,15 @@ def test_reader_classification_stops_after_a_real_runtime_consumer_is_proven(mon
 
 
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
+@pytest.mark.usefixtures("kept")
 def test_a_script_a_session_check_also_loads_is_refused_by_name_and_it_alone(
     dev: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    answered(monkeypatch, image(dev), ROUNDS, DRILL)
+    github = answered(monkeypatch, image(dev), ROUNDS, DRILL)
     for refusal in (unmarked(), marked()):
         assert NAMED in refusal and DRILL in refusal
         assert ROUNDS not in refusal
+    assert github.archives == 1
 
 
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
@@ -486,13 +499,8 @@ def test_a_github_that_does_not_answer_keeps_the_task_open_and_closes_it_later(
 
 
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
+@pytest.mark.usefixtures("kept")
 def test_a_landed_tree_is_read_once(small: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
-    client = StoreDouble()
-
-    def shared() -> StoreDouble:
-        return client
-
-    monkeypatch.setattr(store, "shared_client", shared)
     github = answered(monkeypatch, probe(small), SCRIPT)
     github.comparison = "behind"
     assert "green" in unmarked()

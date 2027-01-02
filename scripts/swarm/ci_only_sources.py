@@ -18,7 +18,7 @@ import sys
 import tarfile
 import zlib
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from functools import cached_property
+from functools import cache, cached_property
 from hashlib import sha256
 from importlib.util import resolve_name
 from pathlib import Path, PurePosixPath
@@ -117,7 +117,7 @@ def _shared(folders: tuple[str, ...], parts: tuple[str, ...]) -> int:
 
 
 def _folders(path: str) -> tuple[str, ...]:
-    return PurePosixPath(path).parent.parts
+    return tuple(path.split("/")[:-1])
 
 
 def _load(text: str) -> dict[Any, Any]:
@@ -231,13 +231,23 @@ def _writes(base: str, text: str) -> bool:
     return False
 
 
+def _statements(syntax: ast.Module) -> Iterator[ast.AST]:
+    """Every statement of a file, at any depth, without the expressions inside them."""
+    waiting: list[ast.AST] = [syntax]
+    while waiting:
+        node = waiting.pop()
+        yield node
+        for block in ("body", "orelse", "finalbody", "handlers", "cases"):
+            waiting += getattr(node, block, ())
+
+
 def _imported(path: str, text: str) -> Iterator[tuple[str, list[str]]]:
     """The modules a Python file imports, each with the names taken from it; none from a file Python cannot load."""
     try:
-        nodes = list(ast.walk(ast.parse(text)))
+        syntax = ast.parse(text)
     except (SyntaxError, ValueError):
         return
-    for node in nodes:
+    for node in _statements(syntax):
         if isinstance(node, ast.Import):
             yield from ((alias.name, []) for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -250,16 +260,26 @@ def _imported(path: str, text: str) -> Iterator[tuple[str, list[str]]]:
 
 def _listed(last: str, text: str) -> bool:
     """Whether a line lists the folder of that name, or a name the text bound to it on another line."""
+    if not LISTING.search(text):
+        return False
     lines = text.splitlines()
     listing = [line for line in lines if LISTING.search(line)]
-    if not listing:
-        return False
     word = re.compile(rf"\b{re.escape(last)}\b")
     if any(word.search(line) for line in listing):
         return True
     quoted = re.compile(rf"[\"'/]{re.escape(last)}[\"']")
     bound = {found[1] for line in lines if quoted.search(line) and (found := BOUND.match(line.strip()))}
     return any(re.search(rf"\b{name}\b", line) for name in bound for line in listing)
+
+
+def _lists_own_folder(text: str) -> bool:
+    """Whether a text starts a computed name beside itself, or lists the folder or the package it stands in."""
+    return bool(
+        BESIDE.search(text)
+        or OWN_PACKAGE.search(text)
+        or OWN_FOLDER.search(text)
+        and any(LISTING.search(line) and OWN_FOLDER.search(line) for line in text.splitlines())
+    )
 
 
 def _folder_reference(target: str, folders: tuple[str, ...], text: str) -> bool:
@@ -371,6 +391,7 @@ class Tree:
 
     def __init__(self, paths: frozenset[str], texts: Mapping[str, str]) -> None:
         self.paths, self.texts = paths, texts
+        self._loaded, self._begun, self._own_listed = cache(_load), cache(_started), cache(_lists_own_folder)
 
     @cached_property
     def _same_name(self) -> dict[str, list[str]]:
@@ -437,11 +458,7 @@ class Tree:
 
     def _folder_named(self, target: str, where: str, text: str) -> bool:
         folders = _folders(target)
-        if folders == _folders(where) and (
-            BESIDE.search(text)
-            or OWN_PACKAGE.search(text)
-            or any(LISTING.search(line) and OWN_FOLDER.search(line) for line in text.splitlines())
-        ):
+        if folders == _folders(where) and self._own_listed(text):
             return True
         if not folders or folders[-1] not in text or not _folder_reference(target, folders, text):
             return False
@@ -462,7 +479,7 @@ class Tree:
         if target.endswith(ACTIONS):
             used = str(step.get("uses", ""))
             return used.startswith("./") and used.endswith(f"/{PurePosixPath(target).parent}")
-        return self.names(target, where, _started(str(step.get("run", ""))))
+        return self.names(target, where, self._begun(str(step.get("run", ""))))
 
     def _jobs(self, workflow: str, below: tuple[str, ...] = ()) -> Iterator[tuple[str, str]]:
         """The workflows whose runs hold the jobs of this one, each with what stands before a job's name there."""
@@ -539,7 +556,7 @@ class Tree:
             for where, text in self.texts.items():
                 if where in users or not is_action(where):
                     continue
-                steps: list[dict[str, Any]] = _load(text).get("runs", {}).get("steps", [])
+                steps: list[dict[str, Any]] = self._loaded(text).get("runs", {}).get("steps", [])
                 taken = [step for step in steps if self._starts(path, where, step)]
                 if any(str(step.get("if", "")).strip("${} ") in RUNS_ALWAYS for step in taken):
                     users.add(where)
@@ -585,7 +602,7 @@ class Tree:
             ):
                 continue
             if where.startswith(CI) and where.endswith(ACTIONS):
-                steps = _load(text).get("runs", {}).get("steps", [])
+                steps = self._loaded(text).get("runs", {}).get("steps", [])
                 if any(self._starts(target, where, step) for step in steps):
                     yield where
             elif (not where.startswith(CI) or where.endswith(CI_SCRIPTS)) and self.names(target, where, text):
@@ -629,7 +646,7 @@ class Tree:
                 where
                 for where in named[path]
                 if where not in found
-                and (not where.endswith(".sh") or self.names(path, where, _started(self.texts[where])))
+                and (not where.endswith(".sh") or self.names(path, where, self._begun(self.texts[where])))
             ]
         return found
 
