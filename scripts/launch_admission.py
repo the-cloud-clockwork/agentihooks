@@ -297,6 +297,17 @@ def _store(environ: Mapping[str, str]) -> RedisStore | None:
         return None
 
 
+def _front_door(store: RedisStore, request: local_slots.Successor) -> bool:
+    """Whether the front door master of a hive other than the workstation starts its own successor there; the worker
+    cap of that hive does not hold it."""
+    from scripts.swarm import readiness
+    from scripts.swarm_v2 import front_door
+
+    if request.identity.lane != "master" or request.machine == readiness.ROOT or not request.predecessor:
+        return False
+    return store.seats.seat_of(request.predecessor) == front_door.seat(request.slug)
+
+
 def _physical_claim(
     store: RedisStore, request: local_slots.Successor, resource: Limit, *, dry_run: bool
 ) -> admission.Reservation | None:
@@ -306,9 +317,12 @@ def _physical_claim(
     available = None
     if (registry.show(store.redis, request.machine) or {}).get("max_agents") is not None:
         reading = headroom.measure(now, previous=headroom.earlier(store.redis, request.machine, now))
-        listed = agent_lists.everywhere(store.slugs(), store.agents)
-        own = (request.identity.member, f"{request.slug}/{request.predecessor}" if request.predecessor else "")
-        available = admission.physical_room(store.redis, request.machine, listed.rows, reading, own)
+        if _front_door(store, request):
+            available = admission.front_door_room(reading).room
+        else:
+            listed = agent_lists.everywhere(store.slugs(), store.agents)
+            own = (request.identity.member, f"{request.slug}/{request.predecessor}" if request.predecessor else "")
+            available = admission.physical_room(store.redis, request.machine, listed.rows, reading, own)
     limit = resource.maximum + resource.replacement
     if available is not None:
         limit = min(limit, available)
