@@ -614,7 +614,8 @@ def _pushed(root, branch, *entries, remote="origin"):
 
 
 def _spacing(root, command, now):
-    return prepush_guard._crowded(prepush_guard._pushes(_bash(command, root)), now)
+    payload = _bash(command, root)
+    return prepush_guard._crowded(prepush_guard._pushes(payload), now, prepush_guard._settled(payload))
 
 
 def test_a_push_inside_the_spacing_names_when_it_may_go(repo):
@@ -817,6 +818,15 @@ def test_a_held_commit_does_not_carry_a_new_one_to_another_branch_past_the_pause
     assert "the last push to other was 10 s ago" in str(
         _spacing(published, "git push origin HEAD~1:work HEAD:other", 1010)
     )
+
+
+@pytest.mark.feature("push-pause-passes-held-commit")
+@pytest.mark.parametrize("form", ["--force origin HEAD", "-uf origin HEAD", "origin +HEAD:work"])
+def test_a_forced_push_of_a_held_commit_still_waits(published: Path, form: str) -> None:
+    _git(published, "push", "-q", "origin", "HEAD:work")
+
+    assert _spacing(published, "git push -u origin HEAD", 1010) is None
+    assert _spacing(published, f"git push {form}", 1010) is not None
 
 
 @pytest.mark.feature("push-pause-passes-held-commit")

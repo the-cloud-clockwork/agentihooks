@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import time
 from collections.abc import Iterator
@@ -11,6 +12,7 @@ from hooks.hook_manager import BlockAction
 
 _PASS_ARGS = frozenset({"--delete", "-d", "--dry-run", "-n"})
 _VALUE_OPTIONS = frozenset({"-o", "--push-option", "--exec", "--receive-pack", "--repo"})
+_FORCED = re.compile(r"-[a-zA-Z]*f[a-zA-Z]*|\+.*")
 
 
 def _push(tokens: list[str]) -> tuple[list[str], list[str]] | None:
@@ -123,9 +125,14 @@ def _checkout(folder: Path, git_dir: Path | None) -> Path | None:
     return git_dir.parent if git_dir.name == ".git" else git_dir
 
 
+def _command(payload: dict[str, Any]) -> str:
+    tool_input = payload["tool_input"]
+    return tool_input.get("command") or tool_input.get("cmd") or ""
+
+
 def _pushes(payload: dict) -> Iterator[tuple[Path, list[str]]]:
     tool_input = payload["tool_input"]
-    command = tool_input.get("command") or tool_input.get("cmd")
+    command = _command(payload)
     if not command:
         return
     cwd = Path(payload.get("cwd") or os.getcwd(), _path(tool_input.get("workdir") or ""))
@@ -201,11 +208,14 @@ def _refspecs(root: Path, args: list[str]) -> tuple[str, list[tuple[str, str]]]:
     return (words[0] if words else "origin"), refs
 
 
-def _settled(command: str) -> bool:
-    words = [tokens for tokens, _ in located_readings(command) if tokens]
-    pushes = [_push(tokens) is not None for tokens in words]
-    last = len(pushes) - pushes[::-1].index(True) if True in pushes else 0
-    return all(push or tokens[0] == "cd" for tokens, push in zip(words[:last], pushes, strict=False))
+def _settled(payload: dict[str, Any]) -> bool:
+    words = [tokens for tokens, _ in located_readings(_command(payload)) if tokens]
+    last = max((end for end, tokens in enumerate(words, 1) if _push(tokens)), default=0)
+    return all(_push(tokens) or tokens[0] == "cd" for tokens in words[:last])
+
+
+def _forced(args: list[str]) -> bool:
+    return any(arg in ("--force", "--mirror") or _FORCED.fullmatch(arg) for arg in args)
 
 
 def _held(root: Path, remote: str, source: str, branch: str) -> bool:
@@ -230,7 +240,7 @@ def _last_push(root: Path, remote: str, branch: str) -> float | None:
     return stamps[-1] if stamps else None
 
 
-def _crowded(pushes: list[tuple[Path, list[str]]], now: float, settled: bool = True) -> str | None:
+def _crowded(pushes: list[tuple[Path, list[str]]], now: float, settled: bool = False) -> str | None:
     spacing = int(os.getenv("AGENTIHOOKS_PUSH_SPACING_S", "300"))
     for root, args in pushes:
         remote, refs = _refspecs(root, args)
@@ -239,7 +249,7 @@ def _crowded(pushes: list[tuple[Path, list[str]]], now: float, settled: bool = T
                 continue
             last = _last_push(root, remote, branch)
             if last is not None and 0 <= now - last < spacing:
-                if settled and _held(root, remote, source, branch):
+                if settled and not _forced(args) and _held(root, remote, source, branch):
                     continue
                 wait = int(last + spacing - now) + 1
                 after = time.strftime("%H:%M:%S", time.gmtime(last + spacing))
@@ -257,9 +267,7 @@ def check_prepush(payload: dict[str, Any]) -> None:
     try:
         pushes: list[tuple[Path, list[str]]] = []
         root = _unpassed(_pushes(payload), pushes)
-        tool_input = payload["tool_input"]
-        command = tool_input.get("command") or tool_input.get("cmd") or ""
-        refused = None if root else _crowded(pushes, time.time(), _settled(command))
+        refused = None if root else _crowded(pushes, time.time(), _settled(payload))
         if not root and not refused:
             refused = _check_landings(pushes, payload)
     except BlockAction:

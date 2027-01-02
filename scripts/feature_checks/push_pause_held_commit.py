@@ -17,7 +17,7 @@ def _git(root: Path, *words: str) -> None:
 def _refusal(root: Path, now: int) -> str:
     from hooks.context import prepush_guard
 
-    return prepush_guard._crowded([(root, ["origin", "HEAD"])], now) or ""
+    return prepush_guard._crowded([(root, ["origin", "HEAD"])], now, settled=True) or ""
 
 
 def passes_held_commit() -> bool:
