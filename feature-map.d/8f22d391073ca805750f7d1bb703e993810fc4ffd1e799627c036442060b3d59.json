@@ -1,0 +1,10 @@
+{
+  "id": "bundle-cancelled-promotion-fresh-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-bundle-promotion-ignores-foreign-cancel",
+  "behaviour": "A registered fresh session check runs the linked bundle promotion script offline against recorded checks. A cancelled companion beside a green own grade permits promotion; genuine red and missing own grade refuse. Missing bundle or executable refuses.",
+  "seam": "Loaded profile bundle and offline promotion replay",
+  "tests": [
+    "tests/swarm/test_bundle_cancelled_promotion_check.py::test_bundle_cancelled_promotion_check_is_registered"
+  ]
+}
