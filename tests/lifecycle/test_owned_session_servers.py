@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import socket
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -142,3 +144,33 @@ def test_a_failed_first_look_names_the_kind_and_observed_reasons(
     evidence = capsys.readouterr().err
     assert "tool-server first sweep" in evidence
     assert "owner gone, confirmation grace remains" in evidence
+
+
+@pytest.mark.feature("owned-server-without-report-ended")
+@pytest.mark.parametrize("kind", ["tool-server", "codex-app-server"])
+def test_the_check_consumes_the_server_acceptance_before_using_the_connection(tmp_path: Path, kind: str) -> None:
+    name = f"{kind}-busy"
+    if kind in owned_session_servers.UNIX_KINDS:
+        listener = socket.socket(socket.AF_UNIX)
+        listener.bind(str(tmp_path / f"{name}.sock"))
+        listener.listen()
+    else:
+        listener = socket.create_server(("127.0.0.1", 0))
+        (tmp_path / f"{name}.port").write_text(str(listener.getsockname()[1]))
+    listener.settimeout(10)
+
+    def serve() -> None:
+        with listener.accept()[0] as peer:
+            peer.settimeout(10)
+            peer.sendall(b"\x00")
+            assert peer.recv(1) == b"?"
+            peer.sendall(b"!")
+
+    with listener, ThreadPoolExecutor(max_workers=1) as pool:
+        serving = pool.submit(serve)
+        with owned_session_servers.connected(tmp_path, name, kind) as client:
+            client.settimeout(10)
+            client.sendall(b"?")
+            response = client.recv(1)
+        serving.result(timeout=10)
+    assert response == b"!", "the acceptance acknowledgement must be consumed before the connection is used"
