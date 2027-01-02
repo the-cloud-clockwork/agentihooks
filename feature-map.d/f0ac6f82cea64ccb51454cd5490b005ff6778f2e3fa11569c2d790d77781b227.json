@@ -1,0 +1,18 @@
+{
+  "id": "codex-pretool-hook-startup-refuses",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-hook-failure-refuses",
+  "behaviour": "A Codex tool call is refused with its startup cause and repair command when its guard cannot start; repairing the installation permits the next call without changing a running guard or session lifecycle.",
+  "seam": "Generated Codex hook script registered for PreToolUse",
+  "tests": [
+    "tests/test_codex_hook_startup.py::test_pretool_startup_failure_names_the_cause_and_refuses",
+    "tests/test_codex_hook_startup.py::test_the_next_call_passes_after_the_missing_folder_is_repaired",
+    "tests/test_codex_hook_startup.py::test_other_events_keep_their_startup_exit_code",
+    "tests/test_codex_hook_startup.py::test_a_guards_own_refusal_and_words_survive",
+    "tests/test_codex_hook_startup.py::test_a_running_hooks_other_exit_code_survives",
+    "tests/test_codex_hook_startup.py::test_a_slow_hook_keeps_its_stdin_environment_and_output",
+    "tests/test_codex_hook_startup.py::test_an_install_finishing_during_startup_does_not_refuse_the_call",
+    "tests/test_codex_hook_startup.py::test_only_pretool_registration_names_the_startup_contract",
+    "tests/test_codex_hook_startup.py::test_install_replaces_the_whole_executable_wrapper_atomically"
+  ]
+}
