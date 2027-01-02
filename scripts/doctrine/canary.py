@@ -43,7 +43,7 @@ from scripts.profiles import certify, compiled, measure
 from scripts.routing import launch_override
 
 REPO = Path(__file__).resolve().parents[2]
-CASES = REPO / "tests" / "canaries"
+CASES = Path(__file__).resolve().parent / "canaries"
 AGENTS = ("claude", "codex")
 SWITCH = {"on": True, "off": False}
 STUBS = ("gh", "kubectl")
