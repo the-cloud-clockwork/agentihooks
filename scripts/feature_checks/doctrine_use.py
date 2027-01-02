@@ -5,12 +5,13 @@ import io
 import json
 import tempfile
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from scripts.doctrine import cli
 
 
-def _run(root: Path) -> tuple[int, dict]:
+def _run(root: Path) -> tuple[int, dict[str, Any]]:
     output = io.StringIO()
     with contextlib.redirect_stdout(output):
         status = cli.main(["use", "--since", "2027-01-02T00:00:00Z", "--root", str(root)])
