@@ -1,0 +1,16 @@
+{
+  "id": "scan-out-of-time-runs-again",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-scan-timeout-starts-again",
+  "behaviour": "A Semgrep scan of the full gate that ends at its time limit without a finding runs once more in a job of its own, and the gate takes the result of that second run. A finding or any other failure is red at once and starts no second run. A second run that runs out of time is red. The CI lab lists no gate for the second run.",
+  "seam": "the jobs scan, scan-again, gates and gates-again in .github/workflows/semgrep.yml, the parallel mode of .github/scripts/semgrep-guarded.sh and .github/scripts/semgrep-parallel.sh, and scripts.ci_lab.static_gates.discover",
+  "tests": [
+    "tests/ci/test_scan_runs_again.py::test_a_scan_that_only_ran_out_of_time_asks_for_one_more_run",
+    "tests/ci/test_scan_runs_again.py::test_the_second_run_is_red_when_it_runs_out_of_time_too",
+    "tests/ci/test_scan_runs_again.py::test_a_finding_is_red_at_once_and_asks_for_no_second_run",
+    "tests/ci/test_scan_runs_again.py::test_only_the_first_run_of_a_scan_may_ask_for_another",
+    "tests/ci/test_scan_runs_again.py::test_the_second_run_starts_exactly_when_the_first_one_ran_out_of_time",
+    "tests/ci/test_scan_runs_again.py::test_the_guarded_scans_end_early_enough_for_the_other_steps_of_their_job",
+    "tests/ci/test_scan_runs_again.py::test_the_lab_lists_no_gate_of_its_own_for_a_second_run"
+  ]
+}
