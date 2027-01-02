@@ -1,12 +1,14 @@
 import os
 import threading
+import time
 import uuid
 from contextlib import closing
+from typing import Any
 
 import psycopg2
 import pytest
 
-from scripts.swarm_ledger import ledger
+from scripts.swarm_ledger import ledger, lock_holders, request_metrics, write_parts
 from scripts.swarm_ledger.repository import postgres, sqlite
 from tests.swarm_ledger.test_hierarchy_reads import STATE
 
@@ -69,17 +71,49 @@ def holds(first_lock, second_lock, patience=5.0):
     return granted
 
 
+def behind(*holds: tuple[str, str, float]) -> list[dict[str, Any]]:
+    """The holders a collected claim names after it waited behind these holds, each (ledger or whole, operation,
+    seconds), which follow one another on connections of their own."""
+    taken = [threading.Event() for _ in holds]
+
+    def hold(at: int) -> None:
+        kind, operation, seconds = holds[at]
+        with lock_holders.named((operation,)), postgres.Connection(URL) as holder:
+            holder.execute(sqlite.BEGIN_IMMEDIATE) if kind == "whole" else holder.lock_ledger("one")
+            taken[at].set()
+            time.sleep(seconds)
+
+    threads = [threading.Thread(target=hold, args=(at,), daemon=True) for at in range(len(holds))]
+    threads[0].start()
+    assert taken[0].wait(PATIENCE)
+    for thread in threads[1:]:
+        thread.start()
+        time.sleep(0.2)
+    with write_parts.collecting() as parts, request_metrics.command("POST", "/api/v1/ledgers/one/operations"):
+        with lock_holders.named(("apply_task_update",)), postgres.Connection(URL) as writer:
+            request_metrics.begin_ledger(writer, "one", sqlite.BEGIN_IMMEDIATE)
+    for thread in threads:
+        thread.join(PATIENCE)
+    return parts[0]["holders"]
+
+
 def test_writers_of_two_ledgers_hold_their_locks_at_once():
     assert holds(lambda c: c.lock_ledger("one"), lambda c: c.lock_ledger("two"))
 
 
-def test_a_second_writer_of_the_same_ledger_waits():
+def test_a_second_writer_of_the_same_ledger_waits() -> None:
     assert not holds(lambda c: c.lock_ledger("one"), lambda c: c.lock_ledger("one"), patience=2.0)
+    named = behind(("ledger", "apply_ops", 1.2), ("ledger", "expire_alerts", 1.2))
+    assert [each.get("operation") for each in named] == ["apply_ops", "expire_alerts"]
+    for each in named:
+        assert each["where"] == "database"
+        assert (each["process"], each["program"]) == (os.getpid(), postgres.application_name())
 
 
-def test_a_whole_store_writer_and_a_ledger_writer_exclude_each_other():
+def test_a_whole_store_writer_and_a_ledger_writer_exclude_each_other() -> None:
     assert not holds(lambda c: c.execute(sqlite.BEGIN_IMMEDIATE), lambda c: c.lock_ledger("one"), patience=2.0)
     assert not holds(lambda c: c.lock_ledger("one"), lambda c: c.execute(sqlite.BEGIN_IMMEDIATE), patience=2.0)
+    assert [each.get("operation") for each in behind(("whole", "transaction", 1.5))] == ["transaction"]
 
 
 def test_a_cold_command_reads_credentials_while_the_writer_lock_is_held(monkeypatch: pytest.MonkeyPatch) -> None:
