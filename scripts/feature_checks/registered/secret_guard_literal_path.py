@@ -1,3 +1,3 @@
-from scripts.feature_checks.secret_guard_literal_path import explains_literal_paths as check
+from scripts.feature_checks import secret_guard_literal_path
 
-__all__ = ["check"]
+check = secret_guard_literal_path.explains_literal_paths
