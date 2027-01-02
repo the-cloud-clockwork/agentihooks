@@ -167,3 +167,16 @@ def test_a_numbered_lint_request_actually_regrades_unserved_units(lab: Callable[
     completed = run.engine.grade(again.run)
     assert completed is not None
     assert completed.posted["lint"] == ["completed", "success"]
+
+
+@pytest.mark.feature("lab-lint-rule-landing")
+def test_registered_fresh_check_detects_missing_publication_and_unserved_regression() -> None:
+    from scripts.feature_checks import landing_publication
+    from scripts.feature_checks.registered import landing_publication as registered
+
+    assert registered.check is landing_publication.observes
+    assert registered.check()
+    with patch.object(lint_landing, "_publish_head"):
+        assert not registered.check()
+    with patch.object(lint_landing, "_unserved", return_value=False):
+        assert not registered.check()

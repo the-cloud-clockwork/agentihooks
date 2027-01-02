@@ -244,6 +244,7 @@ def test_grade_request_has_a_unique_ref_and_no_branch_push_option(repository: tu
     head = git(root, "rev-parse", "HEAD")
     with (
         patch("scripts.ci_lab.remote.checkout.carry", return_value=True),
+        patch("scripts.swarm.publish.git", return_value="engineer-fixture"),
         patch("scripts.swarm.git_https.run", return_value=subprocess.CompletedProcess([], 0, "", "")) as pushed,
     ):
         lint_landing.request(root, head, base)

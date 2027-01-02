@@ -143,7 +143,17 @@ def changed(root: Path, promoted: str, previous: str = "origin/dev") -> tuple[st
     return tuple(sorted(affected | (touched & (old[1] | new[1] | protected[1])))) if affected else ()
 
 
-def verdict(grades: Sequence[Mapping[str, Any]], repo: str, head: str, base: str) -> str:
+def _unserved(lint: Mapping[str, Any]) -> bool:
+    counts = lint.get("outcomes")
+    if not isinstance(counts, dict) or not counts.get("unserved"):
+        return False
+    return all(
+        type(count) is int and count >= 0 and (count == 0 or outcome in {"passed", "unserved"})
+        for outcome, count in counts.items()
+    )
+
+
+def _conclusions(grades: Sequence[Mapping[str, Any]], repo: str, head: str, base: str) -> set[str | None]:
     conclusions: set[str | None] = set()
     for grade in grades:
         if (
@@ -159,18 +169,58 @@ def verdict(grades: Sequence[Mapping[str, Any]], repo: str, head: str, base: str
         ):
             continue
         lint = grade.get("checks", {}).get("lint", {})
-        if lint.get("status") == "completed":
-            conclusions.add(lint.get("conclusion"))
+        if lint.get("status") != "completed":
+            conclusions.add("pending")
+        else:
+            conclusion = lint.get("conclusion")
+            conclusions.add("unserved" if conclusion == "failure" and _unserved(lint) else conclusion)
+    return conclusions
+
+
+def verdict(grades: Sequence[Mapping[str, Any]], repo: str, head: str, base: str) -> str:
+    conclusions = _conclusions(grades, repo, head, base)
     if "failure" in conclusions:
         return "failure"
     return "success" if "success" in conclusions else "pending"
 
 
-def request(root: Path, head: str, base: str) -> None:
+def _publish_head(root: Path, head: str) -> None:
+    branch = publish.require_branch(publish.git(root, "symbolic-ref", "--quiet", "--short", "HEAD"))
+    prefix = f"refs/heads/{branch}-"
+    refs = {
+        line.rsplit("\t", 1)[-1]
+        for line in publish.git(root, "ls-remote", "--heads", "origin", f"{prefix}*").splitlines()
+    }
+    number = 1
+    while f"{prefix}{number}" in refs:
+        number += 1
+    pushed = git_https.run(["git", "push", "origin", f"{head}:{prefix}{number}"], cwd=root)
+    if pushed.returncode:
+        raise SwarmError("GitHub refused publication of the exact lint head; no lab grade requested and nothing landed")
+
+
+def _grade_ref(root: Path, head: str, base: str, retry: bool) -> str:
+    ref = f"refs/grade/lint-landing/{base}/{head}"
+    if not retry:
+        return ref
+    refs = {
+        line.rsplit("\t", 1)[-1]
+        for line in publish.git(root, "ls-remote", "--refs", checkout.REMOTE, f"{ref}-retry-*").splitlines()
+    }
+    for attempt in (1, 2):
+        candidate = f"{ref}-retry-{attempt}"
+        if candidate not in refs:
+            return candidate
+    raise SwarmError("protected lint compatibility remains unserved after requesting it twice; nothing landed")
+
+
+def request(root: Path, head: str, base: str, *, retry: bool = False) -> None:
     if not checkout.carry(checkout.at(root), os.environ):
         raise SwarmError(f"lint compatibility needs {checkout.URL_ENV} naming this repository's lab remote")
+    ref = _grade_ref(root, head, base, retry)
+    _publish_head(root, head)
     pushed = git_https.run(
-        ["git", "push", "-o", f"base={base}", checkout.REMOTE, f"{head}:refs/grade/lint-landing/{base}/{head}"],
+        ["git", "push", "-o", f"base={base}", checkout.REMOTE, f"{head}:{ref}"],
         cwd=root,
     )
     if pushed.returncode:
@@ -211,5 +261,12 @@ def check(root: Path, slug: str) -> str | None:
             "then land the data and source that need the new rule"
         )
     if conclusion == "pending":
-        request(root, head, base)
-        raise SwarmError(f"protected lint compatibility is pending at {url}; wait for lint, then run land again")
+        unserved = _conclusions(grades, repo, head, base) == {"unserved"}
+        if unserved:
+            request(root, head, base, retry=True)
+        else:
+            request(root, head, base)
+        reason = " (unserved units; requested again)" if unserved else ""
+        raise SwarmError(
+            f"protected lint compatibility is pending at {url}{reason}; wait for lint, then run land again"
+        )
