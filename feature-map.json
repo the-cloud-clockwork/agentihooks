@@ -8536,6 +8536,7 @@
         "tests/ci_lab/test_flake_checks.py::test_snapshot_read_failure_does_not_expose_provider_text",
         "tests/ci_lab/test_flake_checks.py::test_scheduler_attaches_snapshot_only_to_completed_required_output",
         "tests/ci_lab/test_flake_checks.py::test_check_and_store_transport_count_one_run_and_do_not_renew_its_time",
+        "tests/test_ci_execution_authority.py::test_lab_check_app_token_scope_is_read_only_and_confined_to_the_trusted_budget",
         "tests/test_flake_budget.py::test_the_job_reads_lab_checks_with_its_own_token_after_the_unchanged_store_export"
       ]
     },

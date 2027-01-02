@@ -92,10 +92,12 @@ def test_check_cuts_whole_oldest_rows_and_never_publishes_private_fields(
 
 @pytest.mark.feature("lab-flakes-check-transport")
 def test_empty_snapshot_and_an_oversized_row_still_have_a_complete_marker() -> None:
-    for records in ((), ({**row(), "test": "x" * 100_000},)):
-        text = checks.render(output(records))["text"]
-        assert "```lab-flakes-v1\n```" in text
-        assert len(text) <= checks.TEXT_LIMIT
+    empty = checks.render(output(()))
+    assert "lab-flakes-v1" not in empty["text"]
+    assert "Lab flake snapshot: empty (lab-flakes-v1)" in empty["summary"]
+    oversized = checks.render(output(({**row(), "test": "x" * 100_000},)))["text"]
+    assert "```lab-flakes-v1\n```" in oversized
+    assert len(oversized) <= checks.TEXT_LIMIT
 
 
 @pytest.mark.feature("lab-flakes-check-transport")
@@ -111,7 +113,13 @@ def test_reader_chooses_newest_trusted_snapshot_and_keeps_source_time(tmp_path: 
 @pytest.mark.feature("lab-flakes-check-transport")
 def test_reader_uses_newest_check_not_listing_order_and_empty_snapshot_stops_fallback(tmp_path: Path) -> None:
     older = carrier([row()], id=8, completed_at=datetime.fromtimestamp(NOW_S - 20, UTC).isoformat())
-    target = flakes.checks_export("owner/repo", "lab-app", NOW_S, tmp_path, fetcher({"a" * 40: [older, carrier([])]}))
+    target = flakes.checks_export(
+        "owner/repo",
+        "lab-app",
+        NOW_S,
+        tmp_path,
+        fetcher({"a" * 40: [older, carrier([], output=checks.render(output(())))]}),
+    )
     assert target.read_text() == ""
 
 
