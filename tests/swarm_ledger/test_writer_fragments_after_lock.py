@@ -123,7 +123,7 @@ def measured(patch: pytest.MonkeyPatch, target: Any, repo: Any, delay: float = 0
 
 
 def rehearsed(repo: Any, operation: dict[str, Any]) -> None:
-    # The gate reuses a pass by the functions its tracer saw, so each operation measured untraced also runs traced.
+    """The gate reuses a pass by the functions its tracer saw, so each operation measured untraced also runs traced."""
     with TemporaryDirectory(dir=repo.path.parent) as folder:
         small = seeded(Path(folder) / sqlite.DATABASE, SMALL)
         _, rejected = small.apply_ops("ledger", ops=[operation], copy_state=False)
