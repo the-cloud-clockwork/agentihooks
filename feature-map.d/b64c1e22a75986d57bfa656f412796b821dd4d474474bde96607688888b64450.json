@@ -10,6 +10,10 @@
     "tests/context/test_serena_inherited_worktree.py::test_unreadable_task_record_refuses",
     "tests/context/test_serena_inherited_worktree.py::test_primary_checkout_stays_refused",
     "tests/context/test_serena_inherited_worktree.py::test_another_worktree_stays_refused",
-    "tests/feature_checks/test_inherited_worktree_python_deletion.py::test_registered_check_observes_successor_allowance_and_foreign_refusal"
+    "tests/feature_checks/test_inherited_worktree_python_deletion.py::test_registered_check_observes_successor_allowance_and_foreign_refusal",
+    "tests/context/test_serena_inherited_worktree.py::test_parent_steps_cannot_reach_another_task",
+    "tests/context/test_serena_inherited_worktree.py::test_links_cannot_reach_main_or_another_worktree",
+    "tests/context/test_serena_inherited_worktree.py::test_primary_on_the_recorded_branch_is_still_refused",
+    "tests/context/test_serena_inherited_worktree.py::test_a_record_for_a_task_the_session_no_longer_holds_is_refused"
   ]
 }

@@ -118,3 +118,56 @@ def test_another_worktree_stays_refused(inherited: tuple[Path, Path, Path]) -> N
     (other / "mod.py").write_text("x = 1\n")
     with pytest.raises(BlockAction, match="another checkout"):
         deletion(primary, other)
+
+
+def _foreign_worktree(primary: Path, inherited: Path) -> Path:
+    other = inherited.with_name("engineer-323133-18496")
+    other.mkdir()
+    admin = primary / ".git" / "worktrees" / other.name
+    admin.mkdir()
+    (admin / "HEAD").write_text("ref: refs/heads/another-task\n")
+    (other / ".git").write_text(f"gitdir: {admin}\n")
+    (other / "mod.py").write_text("x = 1\n")
+    return other
+
+
+@pytest.mark.feature("inherited-worktree-python-deletion")
+def test_parent_steps_cannot_reach_another_task(inherited: tuple[Path, Path, Path]) -> None:
+    primary, root, _ = inherited
+    other = _foreign_worktree(primary, root)
+    escaped = root / ".." / other.name
+    with pytest.raises(BlockAction, match="another checkout"):
+        deletion(primary, escaped)
+
+
+@pytest.mark.feature("inherited-worktree-python-deletion")
+@pytest.mark.parametrize("destination", ["primary", "foreign"])
+def test_links_cannot_reach_main_or_another_worktree(
+    inherited: tuple[Path, Path, Path],
+    destination: str,
+) -> None:
+    primary, root, _ = inherited
+    target = primary if destination == "primary" else _foreign_worktree(primary, root)
+    link = root / "outside"
+    link.symlink_to(target, target_is_directory=True)
+    with pytest.raises(BlockAction, match="another checkout"):
+        deletion(root, link)
+
+
+@pytest.mark.feature("inherited-worktree-python-deletion")
+def test_primary_on_the_recorded_branch_is_still_refused(inherited: tuple[Path, Path, Path]) -> None:
+    primary, root, _ = inherited
+    (primary / ".git" / "HEAD").write_text(f"ref: refs/heads/{root.name}\n")
+    with pytest.raises(BlockAction, match="another checkout"):
+        deletion(root, primary)
+
+
+@pytest.mark.feature("inherited-worktree-python-deletion")
+def test_a_record_for_a_task_the_session_no_longer_holds_is_refused(
+    inherited: tuple[Path, Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    primary, root, _ = inherited
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "next-task")
+    with pytest.raises(BlockAction, match="another checkout"):
+        deletion(primary, root)
