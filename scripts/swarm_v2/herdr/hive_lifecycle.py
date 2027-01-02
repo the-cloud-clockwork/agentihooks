@@ -249,7 +249,7 @@ class Look:
         """Why a silent entry is dropped now, or nothing while it stays."""
         lost = self.memory.lost_pod(label, self.hives.get(label), self.now_ms)
         counted = self.memory.count(label, self.targets[label], self.now_ms)
-        if not lost and counted < hive_entries.SILENT_MS:
+        if counted < (1 if lost else hive_entries.SILENT_MS):
             return ""
         if self.listed[label].get("enabled") is not False and machine.answers(
             self.targets[label], self.config, self.run

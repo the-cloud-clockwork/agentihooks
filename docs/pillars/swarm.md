@@ -1591,7 +1591,7 @@ Any user brings up the operator terminal setup and the herdr hive sync with thes
 The herdr sync keeps the hive entries of `herdr machine list` true on every machine where `swarm-terminal install` ran:
 
 - **No answer for an hour:** the entry is dropped with `herdr machine remove`, whether it was on or off. Only time in which this machine reaches the hub counts: two passes that both reached it, at most five minutes apart. A lost network or a sleeping machine adds nothing, and a restart keeps the time already counted.
-- **A hive that now runs as one pod:** the entry of the missing pod is dropped at the first pass it stays silent, if the sync saw both pods before.
+- **A hive that now runs as one pod:** the entry of the missing pod is dropped at the second pass it stays silent, if the sync saw both pods before.
 - **The return:** a dropped entry keeps its label, address, session and host key in `~/.ssh/swarm-terminals/dropped-hive-entries.json`. While its hive is live, the sync tries it every five minutes and adds it under the same name once it answers, turned off if you had turned it off. It is forgotten when its hive is removed, or after thirty days.
 - **A live hive with no entry:** it is added under its hive code when its pod reports an address whose host key this machine already trusts.
 - **By hand:** `agentihooks swarm-terminal drop-entry LABEL` drops one entry the same way, so the entry of a hive that lives is back about five minutes later. To keep a living hive out of sight, use `herdr machine disable` instead.

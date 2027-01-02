@@ -55,13 +55,17 @@ class Kept:
         self.path = folder / FILE
 
     def read(self) -> dict[str, Dropped]:
+        """The dropped entries; an unreadable file is set aside, since it must not stop the sync of the others."""
         try:
             stored: dict[str, dict[str, Any]] = json.loads(self.path.read_text())
+            return {label: Dropped(host_keys=tuple(row.pop("host_keys")), **row) for label, row in stored.items()}
         except FileNotFoundError:
             return {}
-        except ValueError as unreadable:
-            raise HiveError(f"{self.path} is not readable: {unreadable}") from None
-        return {label: Dropped(host_keys=tuple(row.pop("host_keys")), **row) for label, row in stored.items()}
+        except (ValueError, TypeError, AttributeError, KeyError) as unreadable:
+            aside = self.path.with_suffix(".unreadable")
+            os.replace(self.path, aside)
+            print(f"set aside {aside}: {type(unreadable).__name__}: {unreadable}", flush=True)
+            return {}
 
     @contextmanager
     def _locked(self) -> Generator[None]:

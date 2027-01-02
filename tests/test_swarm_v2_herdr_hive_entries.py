@@ -213,7 +213,7 @@ def test_an_address_that_answers_is_not_dropped_though_herdr_reaches_nothing(tmp
 
 
 @pytest.mark.feature("dead-hive-leaves-herdr")
-def test_a_hive_moved_into_one_pod_loses_the_entry_of_the_missing_pod_at_once(tmp_path: Path) -> None:
+def test_a_hive_moved_into_one_pod_loses_the_entry_of_the_missing_pod_at_its_second_silence(tmp_path: Path) -> None:
     service, client, store = two_pods(tmp_path, 0)
     client.answers.update(PODS)
     passes(service, store, 0, MINUTE, "worker-0", "worker-1")
@@ -221,10 +221,26 @@ def test_a_hive_moved_into_one_pod_loses_the_entry_of_the_missing_pod_at_once(tm
     client.ready.discard(PODS[SECOND])
 
     passes(service, store, 2 * MINUTE, 2 * MINUTE, "worker-866d687899-wg4df")
+    assert labels(client) == ["devbox", FIRST, SECOND]
 
+    passes(service, store, 3 * MINUTE, 3 * MINUTE, "worker-866d687899-wg4df")
     assert labels(client) == ["devbox", FIRST]
-    passes(service, store, 3 * MINUTE, HOUR, "worker-866d687899-wg4df")
+    passes(service, store, 4 * MINUTE, HOUR, "worker-866d687899-wg4df")
     assert client.adds(SECOND) == 0
+
+
+@pytest.mark.feature("dead-hive-leaves-herdr")
+@pytest.mark.parametrize("text", ["{", "[]", '{"hive-jr63": {"target": "x"}}', '{"hive-jr63": 7}'])
+def test_an_unreadable_record_of_dropped_entries_is_set_aside_and_the_sync_goes_on(tmp_path: Path, text: str) -> None:
+    service, client, store = setup(tmp_path, 0)
+    record = service.upkeep.terminal.home.terminals / "dropped-hive-entries.json"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(text)
+
+    passes(service, store, 0, HOUR)
+
+    assert labels(client) == ["devbox"]
+    assert record.with_suffix(".unreadable").read_text() == text
 
 
 @pytest.mark.feature("dead-hive-leaves-herdr")
