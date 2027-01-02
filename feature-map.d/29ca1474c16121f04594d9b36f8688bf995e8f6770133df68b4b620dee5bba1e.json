@@ -9,6 +9,7 @@
     "tests/test_codex_doctor_compiled.py::test_each_fault_fails_its_own_check_by_name",
     "tests/test_codex_doctor_compiled.py::test_the_doctor_leaves_an_operator_link_in_place",
     "tests/test_codex_doctor_compiled.py::test_an_inline_home_has_none_of_the_checks",
-    "tests/test_codex_doctor_compiled.py::test_the_doctor_counts_the_skills_of_a_codex_home_of_its_own"
+    "tests/test_codex_doctor_compiled.py::test_the_doctor_counts_the_skills_of_a_codex_home_of_its_own",
+    "tests/test_codex_doctor_compiled.py::test_a_home_with_no_recorded_copy_says_so_and_a_missing_start_file_fails"
   ]
 }

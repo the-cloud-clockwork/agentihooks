@@ -5,6 +5,8 @@ from typing import Any
 
 import pytest
 
+from scripts.profiles import doctrine
+from scripts.targets.codex_doctor import compiled_home
 from scripts.targets.codex_target import CodexAdapter
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
@@ -111,3 +113,14 @@ def test_the_doctor_counts_the_skills_of_a_codex_home_of_its_own(
     (home / "skills" / "one").mkdir(parents=True)
     monkeypatch.setenv("CODEX_HOME", str(home))
     assert _state(_lines(capsys), f"1 skill(s) in {home / 'skills'}") == "[OK]"
+
+
+@pytest.mark.feature("codex-doctor-compiled-home")
+def test_a_home_with_no_recorded_copy_says_so_and_a_missing_start_file_fails(tmp_path: Path) -> None:
+    (tmp_path / doctrine.DIR).mkdir()
+    (tmp_path / "skills" / "own").mkdir(parents=True)
+    assert compiled_home(tmp_path, None, tmp_path / "skills") == [
+        (False, f"{START}: 0"),
+        (True, f"{LIMIT}: unset"),
+        (True, f"{CACHE}: 0 recorded"),
+    ]
