@@ -1,6 +1,6 @@
 {
   "id": "judge-home-compiled-start",
-  "origin": "feature",
+  "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-profiles-that-fit",
   "behaviour": "The package role judge turns disclosure on in its own file, whatever the environment says. Its Claude and Codex homes start inside 16,000 characters with the whole judge text and the shared FastMCP rule once, name the agentihooks server, and keep the other rules readable at their address.",
   "seam": "profiles/package/roles/judge/profile.yml through the profile renderer into native Claude and Codex homes",
