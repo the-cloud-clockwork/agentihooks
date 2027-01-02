@@ -1,7 +1,7 @@
 {
   "id": "swarm-fix-hold-metric-expiry",
   "origin": "inventory",
-  "behaviour": "Every hold a fix adds is registered with the metric it moves, its direction and the reader that measures it. The first evaluation records when the hold went live, the metric and its value over the 48 hours before; at 48 hours the metric over the 48 hours after keeps the hold when it moved and retires it, verified by reading it back, when it did not. A record of another metric, or of none, is dropped and the hold is watched again from then. The untested modules hold is judged by the red dev push runs per landing, which a window with landings and no pull request measures. A missing measurement at 48 hours retires the hold and records why; a hold left unmeasured by the old rule is retired at its next hourly retry. A hold stays in force when the store cannot answer. A retired lab hold stops holding claims. The long wait hold is judged by the hours workers kept a place past the mark of a long wait, over every swarm of the store, which work landed with no pull request moves too.",
+  "behaviour": "Every hold a fix adds is registered with the metric it moves, its direction and the reader that measures it. The first evaluation records when the hold went live, the metric and its value over the 48 hours before; at 48 hours the metric over the 48 hours after keeps the hold when it moved and retires it, verified by reading it back, when it did not. A record of another metric, or of none, is dropped and the hold is watched again from then. The untested modules hold is judged by the red dev push runs per landing, which a window with landings and no pull request measures. A missing measurement at 48 hours keeps the hold and records why once; a hold left unmeasured by the old rule stays active after its next hourly retry. A hold stays in force when the store cannot answer. A retired lab hold stops holding claims. The long wait hold is judged by the hours workers kept a place past the mark of a long wait, over every swarm of the store, which work landed with no pull request moves too.",
   "seam": "scripts.swarm.hold_expiry.evaluate, live and start; scripts.tick.steps.delivery._hold_expiry registered as tick step hold expiry",
   "tests": [
     "tests/swarm/test_hold_expiry.py::test_every_registered_hold_names_a_known_metric_and_direction",
@@ -9,9 +9,9 @@
     "tests/swarm/test_hold_expiry.py::test_the_first_evaluation_records_the_baseline_and_nothing_is_judged_before_48_hours",
     "tests/swarm/test_hold_expiry.py::test_a_number_that_moved_keeps_the_hold",
     "tests/swarm/test_hold_expiry.py::test_a_number_that_did_not_move_retires_the_hold_and_reads_back",
-    "tests/swarm/test_hold_expiry.py::test_a_missing_measurement_at_48_hours_retires_the_hold_and_says_why",
+    "tests/swarm/test_hold_expiry.py::test_a_missing_measurement_at_48_hours_keeps_the_hold_and_says_why_once",
     "tests/swarm/test_hold_expiry.py::test_a_retirement_that_does_not_read_back_is_reported",
-    "tests/swarm/test_hold_expiry.py::test_a_hold_left_unmeasured_by_the_old_rule_is_retired_at_its_next_retry",
+    "tests/swarm/test_hold_expiry.py::test_a_hold_left_unmeasured_by_the_old_rule_is_kept_at_its_next_retry",
     "tests/swarm/test_hold_expiry.py::test_retiring_one_hold_leaves_the_others_alone",
     "tests/swarm/test_hold_expiry.py::test_the_start_spawns_the_judgement_only_when_a_hold_is_due",
     "tests/tick/steps/test_hold_expiry.py::test_hold_expiry",
