@@ -582,9 +582,12 @@ def _stands(run: Pass, row: dict[str, Any]) -> None:
 
 def _keep(run: Pass, row: dict[str, Any], refusal: LedgerRefused) -> None:
     """Keep the refusal of a fix whose receipt passed and whose check the ledger's build lacks: nothing but the task or
-    the build changes it. Without a receipt its tests alone may still close it, so that one is asked again."""
-    store = cast(RedisStore, run.store)
-    if not ledger_alerts.awaits_build(str(refusal)) or not fresh_proof.passed(store.redis, run.slug, row):
+    the build changes it. Without a receipt its tests alone may still close it, and one given while GitHub was silent
+    about dev may end with its answer, so those two are asked again."""
+    store, told = cast(RedisStore, run.store), str(refusal)
+    if not ledger_alerts.awaits_build(told) or fresh_proof.UNSURE in told:
+        return
+    if not fresh_proof.passed(store.redis, run.slug, row):
         return
     if judged := _judged(row):
         store.redis.set(store.key(run.slug, UNBUILT, row["id"]), f"{judged} {refusal}", ex=UNBUILT_TTL_S)
