@@ -21,15 +21,10 @@ def _start(home: Path, target: str, text: str) -> None:
     (home / binding.FILE).write_text(json.dumps(record))
 
 
-@pytest.fixture(params=("claude", "codex"))
-def mounted(request: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, str]:
-    target = str(request.param)
-    for variable in binding.HOMES.values():
-        monkeypatch.delenv(variable, raising=False)
-    monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
-    home = tmp_path / target
-    home.mkdir()
-    sources = tmp_path / f"{target}.sources.json"
+def with_engineer_home(root: Path, target: str) -> Path:
+    home = root / target
+    home.mkdir(parents=True)
+    sources = root / f"{target}.sources.json"
     sources.write_text("[]")
     (home / ".agentihooks-render.json").write_text(json.dumps({"compiled": True}))
     (home / binding.FILE).write_text(
@@ -43,6 +38,16 @@ def mounted(request: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tu
         )
     )
     _start(home, target, "Engineer\n")
+    return home
+
+
+@pytest.fixture(params=("claude", "codex"))
+def mounted(request: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, str]:
+    target = str(request.param)
+    for variable in binding.HOMES.values():
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
+    home = with_engineer_home(tmp_path, target)
     monkeypatch.setenv(binding.HOMES[target], str(home))
     return home, target
 

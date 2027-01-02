@@ -1,1 +1,3 @@
-from scripts.feature_checks.engineer_home_disclosure import check as check
+from scripts.feature_checks import engineer_home_disclosure
+
+check = engineer_home_disclosure.check

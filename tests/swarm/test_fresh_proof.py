@@ -465,6 +465,12 @@ def test_only_the_copy_a_mutation_run_tests_keeps_the_package_its_changed_files_
 def test_every_registered_check_passes_on_the_code_that_registers_it(
     name: str, capfd: pytest.CaptureFixture[str], request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if name == "engineer-home-disclosure":
+        from tests.feature_checks.test_engineer_home_disclosure import with_engineer_home
+
+        home = with_engineer_home(request.getfixturevalue("tmp_path") / "engineer", "claude")
+        monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     if name == "hive-beat-no-claude":
         from tests.hive.test_beat_no_claude_check import watching
 
