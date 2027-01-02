@@ -88,7 +88,7 @@ install wrote below a home and prints each piece that is missing or wrong: for C
 the window as a setting and as a variable, automatic compaction on, idle compaction off;
 for Codex the limit and its hooks switched on; for both the hooks at the session start,
 the prompt, the tool call and the event before a compaction. `--target` reads one harness
-and `--limit` another limit than the one of the machine. `--gate` also runs the installed
+and `--limit` another limit than the shipped default, as on a machine that sets its own. `--gate` also runs the installed
 hooks with that home as theirs and proves that a tool call is refused after a compaction
 until the brief; it is only for a home no session works in. With no root the command
 writes into an empty home through the settings renderer and each adapter and reads that,
@@ -96,7 +96,7 @@ which is the fresh session check `compaction-first-install`.
 
 The gate run proves it on the built wheel: the `install-smoke` job runs
 `agentihooks init --target claude` and `agentihooks init --target codex`, each into an
-empty home, and reads both with `--limit 600 --gate`.
+empty home, and reads both with `--gate` and no limit, so it wants the shipped default.
 
 ## The pair
 
