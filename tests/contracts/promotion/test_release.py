@@ -278,10 +278,7 @@ def test_verified_tag_publication_uses_app_rest_when_git_is_refused(
     calls = tmp_path / "calls"
     for name, body in {
         "git": 'echo "git refused" >> "$CALLS"; exit 128\n',
-        "bash": (
-            'echo "bash $*" >> "$CALLS"\n'
-            'if [[ "${2:-}" == remote-tag ]]; then exec /bin/bash "$RELEASE_SCRIPT" "${@:2}"; fi\n'
-        ),
+        "bash": 'echo "bash $*" >> "$CALLS"\n',
         "sleep": 'echo "sleep $*" >> "$CALLS"\n',
         "gh": r"""[[ "$GH_TOKEN" == fixture-app ]]
 echo "gh $*" >> "$CALLS"
@@ -320,7 +317,6 @@ exit 2
             "PATH": f"{tools}:{os.environ['PATH']}",
             "CALLS": str(calls),
             "COUNTER": str(tmp_path / "counter"),
-            "RELEASE_SCRIPT": str(ROOT / "scripts/ci_release.sh"),
             "SCENARIO": scenario,
             "GH_TOKEN": "fixture-app",
             "GITHUB_REPOSITORY": "the-cloud-clockwork/agentihooks",

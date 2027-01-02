@@ -50,33 +50,6 @@ PY
     test "$(git rev-parse HEAD)" = "$2"
     test -z "$(git status --porcelain --untracked-files=no)"
     ;;
-  remote-tag)
-    for attempt in 0 1 2 3; do
-      if reply=$(gh api --include --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$3" -f "sha=$2" 2>&1); then
-        exit 0
-      fi
-      printf '%s\n' "$reply" >&2
-      status=''
-      if [[ "$reply" =~ HTTP/[0-9.]+[[:space:]]+([0-9]{3}) ]]; then
-        status="${BASH_REMATCH[1]}"
-      elif [[ "$reply" =~ \(HTTP[[:space:]]+([0-9]{3})\) ]]; then
-        status="${BASH_REMATCH[1]}"
-      fi
-      if [[ "$status" != 5[0-9][0-9] && "$status" != 422 ]]; then
-        exit 1
-      fi
-      if found=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$3" --jq .object.sha 2>&1); then
-        if [[ "$found" == "$2" ]]; then exit 0; fi
-        echo 'Release tag points to another commit' >&2
-        exit 1
-      fi
-      if [[ "$found" != *'(HTTP 404)'* || "$status" == 422 || "$attempt" == 3 ]]; then
-        printf '%s\n' "$found" >&2
-        exit 1
-      fi
-      sleep "$((5 * 2 ** attempt))"
-    done
-    ;;
   notes)
     PREVIOUS=$(git tag --list 'v*' --sort=-version:refname | python3 -c 'import re, sys; print(next((t for t in map(str.strip, sys.stdin) if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", t) and t != sys.argv[1]), ""))' "v$3")
     PYTHONPATH="$(dirname "${BASH_SOURCE[0]}")/.." python3 - "$2" "$PREVIOUS" "v$3" > "$4" <<'PY'
