@@ -155,14 +155,28 @@ def _layers(home: Path | None = None) -> tuple[Layer, ...]:
 
 
 def _citation_aliases(index: Doctrine, aliases: Mapping[str, Collection[str]]) -> dict[str, list[str]]:
-    found = {name: list(stems) for name, stems in aliases.items()}
-    for name, stem in manifestos(index.documents).items():
+    declared = manifestos(index.documents)
+    owners = {stem: [name for name, file in declared.items() if file == stem] for stem in declared.values()}
+    found = {
+        alias: list(dict.fromkeys(target for stem in stems for target in owners.get(stem, [stem])))
+        for alias, stems in aliases.items()
+    }
+    for name in declared:
         document = index.documents[name]
-        for alias in (name, document.title, document.cite, stem):
+        for alias in (name, document.title, document.cite):
             if alias:
                 targets = found.setdefault(store.citation_alias(alias), [])
-                targets.extend(target for target in (name, stem) if target not in targets)
+                if name not in targets:
+                    targets.append(name)
     return found
+
+
+def _declared_sections(documents: dict[str, store.Doc], names: Mapping[str, str]) -> None:
+    for name, stem in names.items():
+        for document in tuple(documents.values()):
+            if document.group == stem and "#" in document.id:
+                identifier = f"{name}#{document.id.partition('#')[2]}"
+                documents.setdefault(identifier, replace(document, id=identifier, group=name))
 
 
 def _source_documents(
@@ -174,6 +188,7 @@ def _source_documents(
     for key, document in index.documents.items():
         if document.path is not None:
             documents[key] = store.Doc(key, key, document.title, document.path.read_text(), roles=document.roles)
+    _declared_sections(documents, manifestos(index.documents))
     for key, section in {**index.sections, **index.rules}.items():
         if section.text:
             identifier, text = key, section.text

@@ -176,7 +176,8 @@ async def test_every_indexed_manifesto_reads_by_its_written_citation(
             else:
                 try:
                     result = await client.call_tool("doctrine_read", {"id": citation})
-                    actual = json.loads(getattr(result.content[0], "text", ""))["text"]
+                    payload = json.loads(getattr(result.content[0], "text", ""))
+                    actual = payload.get("text", str(payload))
                 except ToolError as exc:
                     actual = str(exc)
             if actual != expected:
@@ -215,11 +216,9 @@ async def test_an_unknown_section_suggests_only_its_own_manifesto(
 async def test_a_shared_manifesto_title_refuses_to_choose_a_section(
     served: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from fastmcp.exceptions import ToolError
-
     from scripts.doctrine import cli
     from scripts.mcp_serving import lifespan
-    from tests.mcp_homes import caller
+    from tests.mcp_homes import caller, reply
 
     root = tmp_path / "ambiguous"
     (root / "manifestos").mkdir(parents=True)
@@ -234,8 +233,10 @@ async def test_a_shared_manifesto_title_refuses_to_choose_a_section(
     assert cli.main(["read", "Shared Manifesto §1", "--home", str(served)]) == 1
     assert "ambiguous citation" in capsys.readouterr().err
     async with caller(_server(), served) as client:
-        with pytest.raises(ToolError, match="ambiguous citation"):
-            await client.call_tool("doctrine_read", {"id": "Shared Manifesto §1"})
+        refusal = await reply(client, "doctrine_read", id="Shared Manifesto §1")
+        assert refusal["success"] is False
+        assert "ambiguous citation" in refusal["error"]
+        assert "text" not in refusal
 
 
 @pytest.mark.feature("doctrine-index-by-document")
