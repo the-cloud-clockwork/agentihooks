@@ -245,6 +245,7 @@ def test_reading_a_rule_report_without_running_the_scanner_is_refused(supervisio
 
 
 @pytest.mark.feature("tests-only-scan-rules")
+@pytest.mark.parametrize("workflow", ["proofs.yml", "test.yml"])
 @pytest.mark.parametrize("verified", [True, False])
 @pytest.mark.parametrize("checkout", [True, False])
 @pytest.mark.parametrize("scanner", [True, False])
@@ -254,6 +255,7 @@ def test_the_current_copied_rule_test_requires_scanning(
     monkeypatch: pytest.MonkeyPatch,
     scanner: bool,
     conclusion: str,
+    workflow: str,
     verified: bool,
     checkout: bool,
 ) -> None:
@@ -273,7 +275,7 @@ def test_the_current_copied_rule_test_requires_scanning(
     if not verified:
         text = text.replace("sys.exit(1 if problems else 0)", "sys.exit(0)")
     proof["files"] = [{"filename": RULE}, {"filename": EXAMPLE}]
-    proof["run"].update(path=".github/workflows/proofs.yml", event="workflow_dispatch", conclusion=conclusion)
+    proof["run"].update(path=f".github/workflows/{workflow}", event="workflow_dispatch", conclusion=conclusion)
     checked = SHA if checkout else "b" * 40
     proof["log"] = f"[command]/usr/bin/git log -1 --format=%H\n{checked}\n"
     original_read = fresh_proof._read
@@ -281,7 +283,7 @@ def test_the_current_copied_rule_test_requires_scanning(
 
     def read(path: str) -> Any:
         if "/actions/workflows/" in path:
-            return {"workflow_runs": [proof["run"]] if "/proofs.yml/" in path else []}
+            return {"workflow_runs": [proof["run"]] if f"/{workflow}/" in path else []}
         if "/jobs?" in path:
             return {
                 "jobs": [
@@ -301,7 +303,7 @@ def test_the_current_copied_rule_test_requires_scanning(
         return tests_only_close.archive(
             {
                 ".github/workflows/semgrep.yml": text,
-                ".github/workflows/proofs.yml": "on: workflow_dispatch\njobs:\n  semgrep:\n    uses: ./.github/workflows/semgrep.yml\n",
+                f".github/workflows/{workflow}": "on: workflow_dispatch\njobs:\n  semgrep:\n    uses: ./.github/workflows/semgrep.yml\n",
                 RULE: "rules:\n  - id: close-probe\n    languages: [python]\n    message: probe\n    severity: ERROR\n    pattern: bad()\n",
                 EXAMPLE: "# ruleid: close-probe\nbad()\n# ok: close-probe\ngood()\n",
             }
@@ -334,3 +336,39 @@ def test_a_known_scan_proof_precedes_unrelated_pytest_discovery(monkeypatch: pyt
     monkeypatch.setattr(tests_only_proof, "_rules_unproved", lambda *args: (set(), ""))
     missing, _ = tests_only_proof._missing("o/r", SHA, {RULE}, lambda path: {}, Deadline.after(1))
     assert missing == set()
+
+
+@pytest.mark.feature("tests-only-scan-rules")
+@pytest.mark.parametrize("conclusion", ["success", "failure"])
+@pytest.mark.parametrize("holds", [True, False])
+def test_development_tests_run_is_found_before_unrelated_proofs(
+    monkeypatch: pytest.MonkeyPatch, conclusion: str, holds: bool
+) -> None:
+    landing = "d739213a5cee18040e6551b95b4f0b20dde964bf"
+    run = {
+        "id": 53248735187,
+        "path": ".github/workflows/test.yml",
+        "head_sha": "88481d6519e09d50aff06d1519de9d3472f8bf23",
+        "head_branch": "dev",
+        "event": "workflow_dispatch",
+        "status": "completed",
+        "conclusion": conclusion,
+        "run_attempt": 2,
+    }
+    reads: list[str] = []
+
+    def read(endpoint: str) -> Any:
+        reads.append(endpoint)
+        if "/compare/" in endpoint:
+            return {"status": "ahead" if holds else "behind"}
+        if "/test.yml/runs?" in endpoint and "head_sha=" not in endpoint:
+            return {"workflow_runs": [run]}
+        if "/runs?" in endpoint:
+            return {"workflow_runs": []}
+        raise AssertionError(endpoint)
+
+    found = list(tests_only_proof._scan_runs("o/r", landing, read))
+    assert [entry["id"] for entry in found] == ([run["id"]] if holds and conclusion == "success" else [])
+    if found:
+        first = next(tests_only_proof._scan_runs("o/r", landing, read))
+        assert first["_scan_workflow"] == run["path"]
