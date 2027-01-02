@@ -385,7 +385,7 @@ def test_a_green_draft_that_waits_for_a_word_comes_back_with_the_answer(rig: Cal
     [waiting] = held.waiting()
     assert "wait --on reply <id>" in held.asked()[0]
     assert held.run(NOW + 30 * MINUTE) == []
-    held.inbox.reply(asked.id, "slave@sw", "merge now")
+    held.inbox.reply(asked.id, asked.address, "merge now")
     [closed] = held.run(NOW + 31 * MINUTE)
     assert closed.startswith(f"closed the waiting task {waiting}: message {asked.id}, now done")
 
