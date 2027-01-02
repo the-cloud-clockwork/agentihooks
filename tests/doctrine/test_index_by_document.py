@@ -146,14 +146,17 @@ async def test_every_indexed_manifesto_reads_by_its_written_citation(
     from fastmcp.exceptions import ToolError
 
     from scripts.doctrine import cli
-    from tests.mcp_homes import caller, reply
+    from tests.mcp_homes import caller
 
     built = _built(layers)
+    owners = set(built.manifestos) | {
+        doctrine.citation_alias(path.stem) for layer in layers for path in (layer.root / "manifestos").glob("*.md")
+    }
     failures = []
     visited = set()
     async with caller(_server(), served) as client:
         rows = [row.partition(" — ") for row in built.index.splitlines()]
-        for owner, _, rest in [row for row in rows if row[0] in built.manifestos]:
+        for owner, _, rest in [row for row in rows if row[0] in owners]:
             title = rest.partition(" — ")[0]
             address = next(
                 address
@@ -172,12 +175,13 @@ async def test_every_indexed_manifesto_reads_by_its_written_citation(
                 actual = captured.out if status == 0 else captured.err
             else:
                 try:
-                    actual = (await reply(client, "doctrine_read", id=citation))["text"]
+                    result = await client.call_tool("doctrine_read", {"id": citation})
+                    actual = json.loads(getattr(result.content[0], "text", ""))["text"]
                 except ToolError as exc:
                     actual = str(exc)
             if actual != expected:
                 failures.append((citation, actual))
-    assert visited == set(built.manifestos)
+    assert set(built.manifestos) <= visited
     assert len(visited) == 7
     assert failures == []
 
