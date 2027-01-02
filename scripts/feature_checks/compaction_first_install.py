@@ -59,7 +59,7 @@ def _claude(root: Path, limit: int) -> list[str]:
 
 
 def _wrapper(command: str) -> bool:
-    path = Path(command.strip('"'))
+    path = Path(command.removesuffix(" PreToolUse").strip('"'))
     return path.is_file() and "-m hooks" in path.read_text()
 
 

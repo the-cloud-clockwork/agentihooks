@@ -47,8 +47,9 @@ def played(folder: Path) -> bool:
 
 
 def _scratch() -> Path:
-    scratch = subprocess.run(["agentihooks", "scratch", "new"], text=True, capture_output=True, timeout=15, check=True)
-    return Path(scratch.stdout.strip())
+    scratch = Path.home() / "scratchpad"
+    scratch.mkdir(parents=True, exist_ok=True)
+    return scratch
 
 
 def check() -> bool:

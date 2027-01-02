@@ -117,7 +117,7 @@ def test_windows_reinstall_replaces_quoted_wrapper_hooks(monkeypatch):
     (home / "hooks.json").write_text(json.dumps({"hooks": {"PreToolUse": [quoted]}}))
     codex_target.CodexAdapter().write_settings({})
     groups = json.loads((home / "hooks.json").read_text())["hooks"]["PreToolUse"]
-    assert [hook["command"] for group in groups for hook in group["hooks"]] == [f'cmd.exe /d /c "{wrapper}"']
+    assert [hook["command"] for group in groups for hook in group["hooks"]] == [f'cmd.exe /d /c "{wrapper}" PreToolUse']
 
 
 def test_windows_reinstall_keeps_one_cmd_hook_per_event(monkeypatch: pytest.MonkeyPatch) -> None:

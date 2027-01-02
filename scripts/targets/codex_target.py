@@ -201,9 +201,7 @@ def _write_wrapper(wrapper: Path, text: str) -> None:
 
 def wrapper_text(profile_env: dict[str, str], python_bin: str) -> str:
     root = str(_install_module().AGENTIHOOKS_ROOT)
-    remedy = (
-        "AgentiHooks: hook Python is unavailable; restore the installation and run agentihooks init --target codex."
-    )
+    remedy = "AgentiHooks: hook Python cannot start; restore the installation and run agentihooks init --target codex."
     if WINDOWS:
         code = f"exec(bytes.fromhex('{_pretool_bootstrap().encode().hex()}'))"
         return (
@@ -214,7 +212,12 @@ def wrapper_text(profile_env: dict[str, str], python_bin: str) -> str:
             )
             + 'set "AGENTIHOOKS_TARGET=codex"\n'
             + 'if not "%~1"=="PreToolUse" goto lifecycle\n'
-            + f'if not exist "{python_bin}" (echo {remedy} 1>&2 & exit /b 2)\n'
+            + "for /L %%A in (1,1,3) do (\n"
+            + f'  "{python_bin}" -c "pass" >nul 2>&1 && goto pretool\n'
+            + "  if not %%A==3 ping -n 2 127.0.0.1 >nul 2>&1\n"
+            + ")\n"
+            + f"echo {remedy} 1>&2\nexit /b 2\n"
+            + ":pretool\n"
             + f'"{python_bin}" -c "{code}" "{root}"\n'
             + "exit /b %errorlevel%\n"
             + ":lifecycle\n"
@@ -228,7 +231,12 @@ def wrapper_text(profile_env: dict[str, str], python_bin: str) -> str:
         "set -euo pipefail\n"
         + "".join(f'export {key}="${{{key}:={shlex.quote(value)}}}"\n' for key, value in profile_env.items())
         + 'if [[ "${1:-}" == PreToolUse ]]; then\n'
-        + f"  if ! command -v {python} >/dev/null 2>&1; then\n"
+        + "  ready=false\n"
+        + "  for attempt in 1 2 3; do\n"
+        + f"    if {python} -c pass >/dev/null 2>&1; then ready=true; break; fi\n"
+        + "    if [[ $attempt != 3 ]]; then sleep 1; fi\n"
+        + "  done\n"
+        + "  if [[ $ready != true ]]; then\n"
         + f"    printf '%s\\n' {shlex.quote(remedy)} >&2\n"
         + "    exit 2\n  fi\n"
         + f"  AGENTIHOOKS_TARGET=codex {python} -c {shlex.quote(_pretool_bootstrap())} {shlex.quote(root)}\n"

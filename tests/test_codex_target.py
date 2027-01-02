@@ -315,7 +315,7 @@ class TestHooksJson:
         doc = json.loads((home / "hooks.json").read_text())
         pretool_cmds = [h["command"] for g in doc["hooks"]["PreToolUse"] for h in g["hooks"]]
         assert "/usr/bin/audit-hook" in pretool_cmds
-        assert any(c.endswith("agentihooks-hook.sh") for c in pretool_cmds)
+        assert any(c.endswith("agentihooks-hook.sh PreToolUse") for c in pretool_cmds)
 
     def test_rerun_does_not_stack_own_entries(self, adapter):
         adapter.write_settings({})
@@ -433,7 +433,7 @@ class TestHooksJson:
         doc = json.loads((home / "hooks.json").read_text())
         pretool_cmds = [h["command"] for g in doc["hooks"]["PreToolUse"] for h in g["hooks"]]
         assert disabled_cmd in pretool_cmds
-        assert str(wrapper_path) in pretool_cmds
+        assert f"{wrapper_path} PreToolUse" in pretool_cmds
 
     def test_stale_own_entry_under_unwired_event_reaped(self, adapter):
         """Our wrapper under an event we no longer wire (e.g. PostCompact from an
