@@ -39,8 +39,8 @@ def runs_of(root: Path, tree: str) -> list[int]:
     return [
         run["id"]
         for run in listed["workflow_runs"]
-        if (run.get("head_commit") or {}).get("tree_id") == tree
-        and (run.get("head_repository") or {}).get("full_name") == REPO
+        if cast(dict[str, Any], run.get("head_commit") or {}).get("tree_id") == tree
+        and cast(dict[str, Any], run.get("head_repository") or {}).get("full_name") == REPO
         and run.get("conclusion") in {None, "success"}
     ]
 
