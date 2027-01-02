@@ -672,6 +672,58 @@ def test_only_applicable_role_cells_launch_and_exclusions_are_named(
     assert "3 of 3 live cases passed" in report.read_text()
 
 
+@pytest.mark.feature("doctrine-canary")
+def test_a_named_bundle_is_rendered_and_given_to_the_sandbox(world: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[Path | None] = []
+
+    def rendered(name: str, agent: str, scratch: Path, environ: dict[str, str], bundle: Path | None = None) -> Path:
+        asked.append(bundle)
+        return _home(scratch, agent)
+
+    monkeypatch.setattr(measure, "render_scratch", rendered)
+    bundle = world / "branch-bundle"
+    bundle.mkdir()
+    (world / "plan.json").write_text(json.dumps({"events": PUSH, "refusal": REFUSAL}))
+    root = world / "box"
+    canary.run(CELL, REFUSED, root, bundle)
+
+    seen = json.loads((root / "render" / "seen.json").read_text())
+    assert asked == [bundle]
+    assert seen["env"]["AGENTIHOOKS_BUNDLE_PATH"] == str(bundle)
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_the_bundle_option_reaches_every_play_and_the_render_names_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundle = tmp_path / "branch-bundle"
+    bundle.mkdir()
+    played: list[Path | None] = []
+
+    def play(cell: Cell, case: Case, root: Path, bundle: Path | None = None) -> Result:
+        played.append(bundle)
+        return Result(case.name, *cell, "passed", ["seen"], 1, commit="c1")
+
+    monkeypatch.setattr(canary, "load_all", lambda *_: [Case("common", "read", (Evidence("called", "read", ""),))])
+    monkeypatch.setattr(canary, "run", play)
+    monkeypatch.setattr(canary, "UNREAD", tmp_path / "unread")
+    chosen = ("--profile", "engineer", "--agent", "codex", "--disclosure", "on", "--out", str(tmp_path / "out"))
+    assert canary.main(_arguments(*chosen, "--bundle", str(bundle))) == 0
+    assert canary.main(_arguments(*chosen)) == 0
+    assert played == [bundle, None]
+
+    ran: list[list[str]] = []
+
+    def render(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        ran.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(measure.subprocess, "run", render)
+    measure.render_scratch("engineer", "claude", tmp_path, {}, bundle=bundle)
+    measure.render_scratch("engineer", "claude", tmp_path, {})
+    assert ran[0][-2:] == ["--bundle", str(bundle)] and "--bundle" not in ran[1]
+
+
 @pytest.mark.parametrize("tries", ["0", "-1", "many"])
 @pytest.mark.feature("doctrine-canary")
 def test_a_number_of_tries_below_one_is_refused(tries: str) -> None:
