@@ -112,3 +112,77 @@ def test_the_coding_window_does_not_open_the_reviewer_shell(home: Path) -> None:
 )
 def test_known_shell_writes_to_tracked_paths_are_refused(home: Path, command: str) -> None:
     assert "tracked repository path" in no_code_edits.deny_reason(payload(home, command), "master", home)
+
+
+@pytest.mark.feature("master-and-slave-refuse-shell-writes")
+@pytest.mark.parametrize("source", ["tracked.txt", "untracked.txt"])
+def test_directory_copies_judge_the_affected_filename(home: Path, source: str) -> None:
+    destination = home / "repo/existing"
+    destination.mkdir()
+    (destination / "tracked.txt").write_text("original\n")
+    subprocess.run(["git", "-C", str(home / "repo"), "add", "existing/tracked.txt"], check=True)
+    reason = no_code_edits.deny_reason(payload(home, f"cp ../{source} existing/"), "master", home)
+    assert bool(reason) == (source == "tracked.txt")
+    if source == "tracked.txt":
+        assert no_code_edits.deny_reason(payload(home, "cp ../tracked.txt ."), "master", home)
+
+
+@pytest.mark.feature("master-and-slave-refuse-shell-writes")
+def test_a_literal_assignment_cannot_hide_a_tracked_destination(home: Path) -> None:
+    reason = no_code_edits.deny_reason(payload(home, 'target=tracked.txt; printf changed > "$target"'), "master", home)
+    assert "tracked repository path" in reason
+
+
+@pytest.mark.feature("master-and-slave-refuse-shell-writes")
+def test_master_subagents_keep_the_edit_tools_worktree_permission(home: Path) -> None:
+    repo = home / "dev/worktrees/proof/child"
+    repo.mkdir(parents=True)
+    (repo / "tracked.txt").write_text("original\n")
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "tracked.txt"], check=True)
+    write = payload(home, f"printf changed > {repo}/tracked.txt")
+    write["agent_id"] = "child"
+    assert no_code_edits.deny_reason(write, "master", home) == ""
+    write["tool_input"] = {"command": "printf changed > tracked.txt"}
+    assert no_code_edits.deny_reason(write, "master", home)
+
+
+@pytest.mark.feature("master-and-slave-refuse-shell-writes")
+def test_tracked_notes_inside_the_edit_tools_open_folders_stay_open(home: Path) -> None:
+    scratch = home / "scratchpad"
+    scratch.mkdir()
+    (scratch / "notes.md").write_text("note\n")
+    subprocess.run(["git", "init", "-q", str(scratch)], check=True)
+    subprocess.run(["git", "-C", str(scratch), "add", "notes.md"], check=True)
+    assert no_code_edits.deny_reason(payload(home, "printf note >> ~/scratchpad/notes.md"), "master", home) == ""
+
+
+@pytest.mark.feature("master-and-slave-refuse-shell-writes")
+@pytest.mark.parametrize("error", [OSError("git unavailable"), subprocess.TimeoutExpired("git", 2)])
+def test_git_errors_leave_reads_and_writes_open(home: Path, monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    def failed(path: Path) -> bool:
+        raise error
+
+    monkeypatch.setattr(no_code_edits, "_tracked", failed)
+    assert no_code_edits.deny_reason(payload(home, "cat tracked.txt"), "master", home) == ""
+    assert no_code_edits.deny_reason(payload(home, "printf changed > tracked.txt"), "master", home) == ""
+
+
+@pytest.mark.feature("master-and-slave-refuse-shell-writes")
+def test_making_an_existing_folder_does_not_count_as_writing_its_tracked_files(home: Path) -> None:
+    assert no_code_edits.deny_reason(payload(home, "mkdir -p ."), "master", home) == ""
+
+
+@pytest.mark.feature("master-and-slave-refuse-shell-writes")
+@pytest.mark.parametrize("seat", ["slave", "slave-2", ""])
+def test_the_master_profile_holds_for_slave_and_standalone_sessions(
+    home: Path, monkeypatch: pytest.MonkeyPatch, seat: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", seat)
+    if not seat:
+        monkeypatch.delenv("AGENTIHOOKS_SWARM")
+    master_coding.record_seat(SID, "proof-swarm", seat or "master")
+    write = payload(home, "printf changed > tracked.txt")
+    assert no_code_edits.deny_reason(write, "master", home)
+    assert master_coding.observe(SID, "allow-master-coding", typed=True) == "open"
+    assert no_code_edits.deny_reason(write, "master", home) == ""

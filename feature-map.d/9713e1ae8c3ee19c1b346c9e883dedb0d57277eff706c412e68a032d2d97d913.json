@@ -10,6 +10,13 @@
     "tests/profiles/test_master_shell_writes.py::test_master_orchestration_and_notes_stay_open",
     "tests/profiles/test_master_shell_writes.py::test_only_the_typed_emergency_word_opens_the_shell_write",
     "tests/profiles/test_master_shell_writes.py::test_the_coding_window_does_not_open_the_reviewer_shell",
-    "tests/profiles/test_master_shell_writes.py::test_known_shell_writes_to_tracked_paths_are_refused"
+    "tests/profiles/test_master_shell_writes.py::test_known_shell_writes_to_tracked_paths_are_refused",
+    "tests/profiles/test_master_shell_writes.py::test_directory_copies_judge_the_affected_filename",
+    "tests/profiles/test_master_shell_writes.py::test_a_literal_assignment_cannot_hide_a_tracked_destination",
+    "tests/profiles/test_master_shell_writes.py::test_master_subagents_keep_the_edit_tools_worktree_permission",
+    "tests/profiles/test_master_shell_writes.py::test_tracked_notes_inside_the_edit_tools_open_folders_stay_open",
+    "tests/profiles/test_master_shell_writes.py::test_git_errors_leave_reads_and_writes_open",
+    "tests/profiles/test_master_shell_writes.py::test_making_an_existing_folder_does_not_count_as_writing_its_tracked_files",
+    "tests/profiles/test_master_shell_writes.py::test_the_master_profile_holds_for_slave_and_standalone_sessions"
   ]
 }
