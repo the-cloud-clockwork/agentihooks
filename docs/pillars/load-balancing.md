@@ -953,7 +953,10 @@ it by name, so every Codex seat the tick offers is one `agentihooks codex
   default login is a distinct ChatGPT account. `balance --current` marks this
   session's account `(current)`. Sessions on
   names that are not listed accounts are counted in one last line,
-  `+N sessions on unlisted account names`, only when there are any. `quota
+  `+N sessions on unlisted account names: <harness> <account> <count>, ...`,
+  only when there are any. A Codex session counts only while its server runs:
+  each machine counts its own and the hive reports add the others. A Codex
+  login expired for over seven days has no row unless a session runs on it. `quota
   --json` gives the same fields per row with `harness`. `balance --fable` prints
   the Claude rows (api slot included) with `FABLE LEFT` and `FABLE RESET`
   columns.

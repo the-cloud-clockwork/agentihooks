@@ -989,6 +989,13 @@ The OpenBao store retains a rotated pair in a private local recovery file if its
 remote write fails, then retries persistence on the next run. A refused grant
 after a lost rotation response requires a fresh Codex login.
 
+A login that expired more than seven days ago is signed out by the same run, as
+`agentihooks codex logout` does it, once its renewal is refused with status 400
+or 401 or nothing can renew it, and the run prints a line that says so. An
+unreachable login server, a forced renewal or a newer copy in OpenBao removes
+nothing. A machine that is not the refresh authority removes only its own
+copies, when it looks for newer logins in OpenBao.
+
 A machine without the right to refresh takes a renewed pair over from OpenBao
 within 15 minutes of a session start or a round of its hive, while its own copy
 is still alive, so no used refresh key stays in its login folder. It never

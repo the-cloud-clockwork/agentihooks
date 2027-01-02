@@ -57,6 +57,7 @@ READING_MAX_AGE_H = 6.0
 HOUR_S = 3600
 TOKEN_MIN_LIFE_ENV = "AGENTIHOOKS_CODEX_TOKEN_MIN_LIFE_H"
 TOKEN_MIN_LIFE_H = 6.0
+EXPIRED_KEPT_S = 7 * 86_400
 EXPIRING = (
     "{env} expires in under {hours:g} h; the refresh authority renews it, else run agentihooks codex login {name}"
 )
@@ -183,6 +184,11 @@ def expires_at(account: CodexAccount, environ: Mapping[str, str]) -> float | Non
     token = environ.get(account.env_name)
     exp = _claims(token).get("exp") if token else None
     return exp if isinstance(exp, int | float) else None
+
+
+def long_expired(exp: float | None, now: float) -> bool:
+    """Whether a login ended more than EXPIRED_KEPT_S ago: it leaves the tables, and its saved copies are removed."""
+    return exp is not None and now - exp > EXPIRED_KEPT_S
 
 
 def recheck_expired(account: CodexAccount, quota: CodexQuota | None, environ: Mapping[str, str], now: float) -> bool:

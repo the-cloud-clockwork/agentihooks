@@ -1,0 +1,14 @@
+{
+  "id": "balance-drift-finding",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-balance-shows-only-what-lives",
+  "behaviour": "Swarm health reports the connection records left on a gone machine for over 25 hours or unreadable, and each counted Codex account no live hive has a login for; it judges nothing while no hive is live.",
+  "seam": "scripts.swarm.health.counted_leftovers.findings and scripts.swarm.status.findings",
+  "tests": [
+    "tests/swarm/test_health_counted_leftovers.py::test_living_records_on_known_accounts_raise_nothing",
+    "tests/swarm/test_health_counted_leftovers.py::test_a_record_the_sweep_left_on_a_gone_machine_is_reported",
+    "tests/swarm/test_health_counted_leftovers.py::test_a_counted_account_without_a_login_in_any_live_hive_is_reported",
+    "tests/swarm/test_health_counted_leftovers.py::test_nothing_is_judged_while_no_hive_is_live",
+    "tests/swarm/test_health_counted_leftovers.py::test_status_asks_this_detector"
+  ]
+}

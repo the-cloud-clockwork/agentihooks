@@ -46,7 +46,7 @@ CACHED = "cached"
 FABLE_COLUMNS = ["FABLE LEFT", "FABLE RESET"]
 MISSING = "-"
 HARNESSES = ("claude", "codex")
-UNLISTED = "+{count} sessions on unlisted account names"
+UNLISTED = "+{count} sessions on unlisted account names: {names}"
 COLUMNS = [
     "#",
     "HARNESS",
@@ -245,14 +245,21 @@ def _refused_state(account: "codex_router.CodexAccount", environ: Mapping[str, s
     return EXPIRED if exp is not None and exp <= now else EXPIRING
 
 
+def _gone(account: "codex_router.CodexAccount", environ: Mapping[str, str], now: float) -> bool:
+    return codex_router.long_expired(codex_router.expires_at(account, environ), now)
+
+
 def refused_rows(environ: Mapping[str, str], sessions: dict[str, int], now: float) -> list[QuotaRow]:
-    """Token accounts the router refuses for their own credential, each naming what clears the refusal."""
+    """Token accounts the router refuses for their own credential, each naming what clears the refusal. A login long
+    expired has a row only while a session runs on it."""
     tokens = codex_router.token_accounts(environ)
     repeated = codex_router.duplicates(tokens, environ, now)
     rows: list[QuotaRow] = []
     for account in tokens:
         reason = codex_router.refusal(account, environ, now)
         if account.name in repeated or not reason:
+            continue
+        if not sessions.get(account.name) and _gone(account, environ, now):
             continue
         state = _refused_state(account, environ, now)
         rows.append(
@@ -307,7 +314,13 @@ def mark_next(rows: list[QuotaRow], account: str) -> list[QuotaRow]:
     return [replace(row, selected=True) if account and row.account == account else row for row in rows]
 
 
-def render(rows: list[QuotaRow], now: int, unlisted: int = 0, fable: bool = False, current: str = NO_CURRENT) -> str:
+def render(
+    rows: list[QuotaRow],
+    now: int,
+    unlisted: Mapping[str, int] | None = None,
+    fable: bool = False,
+    current: str = NO_CURRENT,
+) -> str:
     columns = [*COLUMNS, *(FABLE_COLUMNS if fable else [])]
     table: list[list[str]] = []
     rank = 0
@@ -319,7 +332,7 @@ def render(rows: list[QuotaRow], now: int, unlisted: int = 0, fable: bool = Fals
     widths = [max(len(cell) for cell in column) for column in zip(columns, *table)]
     lines = [columns, ["-" * width for width in widths], *table]
     text = "\n".join("  ".join(cell.ljust(width) for cell, width in zip(line, widths)).rstrip() for line in lines)
-    return f"{text}\n{UNLISTED.format(count=unlisted)}" if unlisted > 0 else text
+    return f"{text}\n{_unlisted_line(unlisted)}" if unlisted else text
 
 
 def _ordered(rows: list[QuotaRow]) -> list[QuotaRow]:
@@ -370,11 +383,20 @@ def _cells(rank: str, row: QuotaRow, now: int, current: str) -> list[str]:
     ]
 
 
-def unlisted_sessions(rows: list[QuotaRow], sessions: Mapping[str, Mapping[str, int]]) -> int:
+def unlisted_sessions(rows: list[QuotaRow], sessions: Mapping[str, Mapping[str, int]]) -> dict[str, int]:
+    """The live sessions of each account without a row, by harness and account name."""
     listed = {(row.agent, row.account) for row in rows}
-    return sum(
-        count for harness, live in sessions.items() for name, count in live.items() if (harness, name) not in listed
-    )
+    return {
+        f"{harness} {name}": count
+        for harness, live in sessions.items()
+        for name, count in sorted(live.items())
+        if count > 0 and (harness, name) not in listed
+    }
+
+
+def _unlisted_line(unlisted: Mapping[str, int]) -> str:
+    names = ", ".join(f"{name} {count}" for name, count in unlisted.items())
+    return UNLISTED.format(count=sum(unlisted.values()), names=names)
 
 
 def api_row(slot: Slot) -> QuotaRow:

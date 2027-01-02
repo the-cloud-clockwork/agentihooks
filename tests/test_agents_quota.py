@@ -574,7 +574,7 @@ def test_tokenless_table_lists_an_interactive_master_and_the_codex_rows_in_one_t
     assert len(lines) == 4
     alone = agents_quota.tokenless_table(None, {"stray": 3}).splitlines()
     assert [line.split()[1] for line in alone[2:3]] == ["codex"]
-    assert alone[-1] == "+3 sessions on unlisted account names"
+    assert alone[-1] == "+3 sessions on unlisted account names: claude stray 3"
     subscription = MasterAccount("claude", "luna", "", SUBSCRIPTION)
     assert len(agents_quota.tokenless_table(subscription, {}).splitlines()) == 3
 
@@ -812,10 +812,13 @@ def test_a_reset_without_its_window_shows_a_dash():
 def test_the_unlisted_sessions_line_shows_only_a_positive_count():
     rows = [agents_quota.QuotaRow("claude", "alpha", "NORMAL", 1, None, None, None, "log")]
     sessions = {"claude": {"alpha": 1, "old-name": 2, "other": 1}, "codex": {"alpha": 4}}
-    assert agents_quota.unlisted_sessions(rows, sessions) == 7
-    assert agents_quota.unlisted_sessions(rows, {"claude": {"alpha": 3}}) == 0
-    assert agents_quota.render(rows, now=0, unlisted=7).splitlines()[-1] == "+7 sessions on unlisted account names"
-    assert len(agents_quota.render(rows, now=0, unlisted=0).splitlines()) == 3
+    found = agents_quota.unlisted_sessions(rows, sessions)
+    assert found == {"claude old-name": 2, "claude other": 1, "codex alpha": 4}
+    assert agents_quota.unlisted_sessions(rows, {"claude": {"alpha": 3, "idle": 0}}) == {}
+    assert agents_quota.render(rows, now=0, unlisted=found).splitlines()[-1] == (
+        "+7 sessions on unlisted account names: claude old-name 2, claude other 1, codex alpha 4"
+    )
+    assert len(agents_quota.render(rows, now=0, unlisted={}).splitlines()) == 3
 
 
 def test_quota_prints_one_table_and_json_rows_name_their_harness(monkeypatch, capsys):
@@ -829,7 +832,7 @@ def test_quota_prints_one_table_and_json_rows_name_their_harness(monkeypatch, ca
     assert agents_quota.main([]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].split() == HEADER and lines[2].split()[:3] == ["1", "codex", "alpha"]
-    assert lines[-1] == "+2 sessions on unlisted account names"
+    assert lines[-1] == "+2 sessions on unlisted account names: claude stray 2"
     assert agents_quota.main(["--json"]) == 0
     [found] = json.loads(capsys.readouterr().out)
     assert (found["harness"], found["account"], found["routing_left"]) == ("codex", "alpha", 80.0)
@@ -1004,7 +1007,8 @@ def test_live_tables_count_only_unlisted_codex_sessions_and_none_in_the_fable_vi
 
     monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {"alpha": 2, "ghost": 1})
     row = agents_quota.QuotaRow("codex", "alpha", "NORMAL", 0, None, None, None, "log")
-    assert agents_quota._render_live([row], {}, 1000).splitlines()[-1] == "+1 sessions on unlisted account names"
+    last = agents_quota._render_live([row], {}, 1000).splitlines()[-1]
+    assert last == "+1 sessions on unlisted account names: codex ghost 1"
     assert "unlisted" not in agents_quota._render_live([row], {}, 1000, fable=True)
 
 

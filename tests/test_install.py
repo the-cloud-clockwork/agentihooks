@@ -469,7 +469,7 @@ class TestClaudeRouting:
             "0m",
         ]
         assert lines[3].split() == ["-", "claude", "api", "api", "OPEN", "1/3", "25%", "3", *["-"] * 6]
-        assert lines[4:] == ["+1 sessions on unlisted account names"]
+        assert lines[4:] == ["+1 sessions on unlisted account names: codex gone 1"]
 
     def test_balance_set_and_settings_dispatch_from_the_cli(self, monkeypatch):
         calls = []
