@@ -6,8 +6,6 @@ import pytest
 from hooks.context import plan_read_guard as guard
 from scripts.feature_checks.registered import plan_guard_reads_table_text as fresh
 
-pytestmark = pytest.mark.feature("plan-guard-reads-table-text")
-
 
 def answer_for(monkeypatch: pytest.MonkeyPatch, command: str, answer: str | None) -> None:
     judge = guard.check
