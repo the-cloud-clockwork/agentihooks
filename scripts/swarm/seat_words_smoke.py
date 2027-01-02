@@ -161,6 +161,14 @@ class Red(Exception):
     """A stage of the live run that did not come, or came when it must not."""
 
 
+class Unready(Red):
+    """The throwaway computer did not come up; ``logs`` is what its servers showed last."""
+
+    def __init__(self, why: str, logs: dict[str, str]) -> None:
+        super().__init__(why)
+        self.logs = logs
+
+
 class Refused(Exception):
     """Why no live run may start now."""
 
@@ -455,6 +463,22 @@ def sign_in(rig: Rig, seeded: Mapping[str, dict[str, Any]]) -> None:
         config.write_text(json.dumps({**held, login.ACCOUNT: seeded[login.ACCOUNT]}))
 
 
+def _start(rig: Rig, seeded: Mapping[str, dict[str, Any]] | None) -> None:
+    """Furnish the computer, sign it in with ``seeded`` and bring up its herdr server with one pane."""
+    _furnish(rig)
+    if seeded:
+        sign_in(rig, seeded)
+    rig.serve("herdr", "herdr", "server")
+    listing = ["herdr", "workspace", "list"]
+    wait(
+        "a herdr server",
+        START_S,
+        lambda: subprocess.run(listing, env=rig.environ, capture_output=True, check=False).returncode == 0,
+    )
+    made = rig.run("herdr", "workspace", "create", "--label", "project", "--cwd", str(rig.folder / "project"))
+    rig.pane = json.loads(made)["result"]["root_pane"]["pane_id"]
+
+
 PLAYING = "playing"
 RIGS: list[Rig] = []
 
@@ -470,18 +494,10 @@ def computer(kind: str, base: Mapping[str, str], seeded: Mapping[str, dict[str, 
     with file_lock(folder / PLAYING):
         RIGS.append(rig)
         try:
-            _furnish(rig)
-            if seeded:
-                sign_in(rig, seeded)
-            rig.serve("herdr", "herdr", "server")
-            listing = ["herdr", "workspace", "list"]
-            wait(
-                "a herdr server",
-                START_S,
-                lambda: subprocess.run(listing, env=rig.environ, capture_output=True, check=False).returncode == 0,
-            )
-            made = rig.run("herdr", "workspace", "create", "--label", "project", "--cwd", str(folder / "project"))
-            rig.pane = json.loads(made)["result"]["root_pane"]["pane_id"]
+            try:
+                _start(rig, seeded)
+            except BROKEN as error:
+                raise Unready(str(error), _logs(rig)) from error
             yield rig
         finally:
             try:
@@ -760,19 +776,28 @@ def play(
                 record |= {"why": str(error)[:900], **_scene(rig)}
                 say(f"{kind:6} red at {run.stage}: {str(error)[:300]}")
             record |= {"stage": run.stage, "times": run.times}
+    except Unready as error:
+        record |= {"why": str(error)[:900], "logs": error.logs}
     except BROKEN as error:
         record["why"] = str(error)[:900]
     return record
+
+
+def _logs(rig: Rig) -> dict[str, str]:
+    """The end of each server log of this computer."""
+    from hooks.secrets import redact
+
+    return {
+        log.name: redact(log.read_text(errors="replace"), mode="strict")[-600:]
+        for log in sorted(rig.folder.glob("*.log"))
+    }
 
 
 def _scene(rig: Rig) -> dict[str, Any]:
     """What the pane and the servers of a red run showed last."""
     from hooks.secrets import redact
 
-    logs = {
-        log.name: redact(log.read_text(errors="replace"), mode="strict")[-600:]
-        for log in sorted(rig.folder.glob("*.log"))
-    }
+    logs = _logs(rig)
     try:
         screen = redact(rig.screen(), mode="strict")
         shown = "\n".join(line for line in screen.splitlines() if line.strip())[-1500:]
