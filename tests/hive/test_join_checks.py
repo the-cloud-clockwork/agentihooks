@@ -265,9 +265,11 @@ def test_settings_probe_reads_hooks_rendered_for_the_harness(monkeypatch, tmp_pa
 def test_transcript_probe_passes_a_folder_claude_has_not_made_yet(tmp_path: Path) -> None:
     from scripts.hive import join_checks
 
-    assert join_checks.transcript_ready(str(tmp_path)) is True
-    assert join_checks.transcript_ready(str(tmp_path / "projects" / "session")) is True
-    assert list(tmp_path.iterdir()) == []
+    home = tmp_path / "home"
+    home.mkdir()
+    assert join_checks.transcript_ready(str(home)) is True
+    assert join_checks.transcript_ready(str(home / "projects" / "session")) is True
+    assert list(home.iterdir()) == []
 
 
 @pytest.mark.feature("new-home-transcript")
