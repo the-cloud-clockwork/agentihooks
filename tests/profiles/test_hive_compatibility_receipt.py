@@ -1,4 +1,5 @@
 import json
+from collections.abc import Mapping
 import subprocess
 from pathlib import Path
 
@@ -106,7 +107,7 @@ def _landing_with_receipt(
     root: Path,
     monkeypatch: pytest.MonkeyPatch,
     receipt: dict[str, object],
-    current: dict[str, object],
+    current: Mapping[str, object],
     conclusion: str = "success",
 ) -> int:
     from scripts.ci_prepush import hive_profiles
