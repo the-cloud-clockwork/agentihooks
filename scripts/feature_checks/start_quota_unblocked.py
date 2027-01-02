@@ -17,6 +17,7 @@ def _read_during_probe() -> bool:
     from scripts import claude_quota_balancer as balancer
 
     ended: list[bool] = []
+    readers: list[Thread] = []
     with tempfile.TemporaryDirectory() as home:
         cache = Path(home) / "claude-router-cache.json"
         cache.write_text("{}")
@@ -24,15 +25,20 @@ def _read_during_probe() -> bool:
         def probe(credentials: list[balancer.Credential], *_: object) -> list[balancer.ProbeResult]:
             reader = Thread(target=balancer.cached_observations, kwargs={"cache_file": cache}, daemon=True)
             reader.start()
+            readers.append(reader)
             reader.join(WAIT_S)
             ended.append(not reader.is_alive())
             week = balancer.QuotaWindow(50)
             return [balancer.ProbeResult(each.account, "allowed", "NORMAL", None, week, week) for each in credentials]
 
         with patch.object(balancer, "probe_credentials", probe):
-            balancer.collect_results(
-                [balancer.Credential("AH_CC_TOKEN_probe", "")], refresh=True, environ={}, cache_file=cache
-            )
+            try:
+                balancer.collect_results(
+                    [balancer.Credential("AH_CC_TOKEN_probe", "")], refresh=True, environ={}, cache_file=cache
+                )
+            finally:
+                for reader in readers:
+                    reader.join()
     return ended == [True]
 
 
