@@ -2,7 +2,7 @@
   "id": "herdr-follows-hive-pods",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-herdr-follows-hive-pods",
-  "behaviour": "One independent Herdr session shows live agents from both hive pods under their hive code alone. Viewing panes attach existing terminals, forward true state and kind, follow pod addresses and rebuild after server restart without ending source agents. Ended agents lose their viewers within a minute. Hive entries reject numeric suffixes; disabled entries recover only when their own address answers. The operator catalog switch remains separate. A herdr that prints nothing on success gets each viewer line once, a failed command is named in the log without private values, and a viewer ends once its worker no longer lists the terminal.",
+  "behaviour": "One independent Herdr session shows live agents from both hive pods under their hive code alone. Viewing panes attach existing terminals, forward true state and kind, follow pod addresses and rebuild after server restart without ending source agents. Ended agents lose their viewers within a minute. Hive entries reject numeric suffixes; disabled entries recover only when their own address answers. The operator catalog switch remains separate. A herdr that prints nothing on success gets each viewer line once, a failed command is named in the log without private values, and a viewer ends once its worker no longer lists the terminal. The helper's herdr server leads a session of its own, so a connect asks for no restart, and a stopped helper leaves no herdr process.",
   "seam": "hive session projection, store agents with member pod targets, remote pane inventory and terminal attach, machine entry label validation and lifecycle own-address readiness",
   "tests": [
     "tests/hive/test_herdr_hive_session.py::test_both_pods_share_one_hive_group_and_ended_agents_lose_only_their_viewers",
@@ -42,6 +42,8 @@
     "tests/hive/test_herdr_hive_session.py::test_an_empty_list_of_herdr_ends_the_pass_with_its_command",
     "tests/hive/test_herdr_hive_session.py::test_a_failed_pass_prints_the_command_that_failed",
     "tests/hive/test_herdr_hive_session.py::test_a_viewer_ends_only_when_its_worker_no_longer_lists_the_terminal",
-    "tests/hive/test_herdr_hive_sources.py::test_a_worker_that_can_not_be_read_keeps_its_agents_and_leaves_a_log_line"
+    "tests/hive/test_herdr_hive_sources.py::test_a_worker_that_can_not_be_read_keeps_its_agents_and_leaves_a_log_line",
+    "tests/feature_checks/test_hive_helper_server_detached.py::test_the_registered_check_passes_on_the_helper_as_it_is",
+    "tests/feature_checks/test_hive_helper_server_detached.py::test_the_check_fails_once_the_server_shares_a_session_or_outlives_the_helper"
   ]
 }

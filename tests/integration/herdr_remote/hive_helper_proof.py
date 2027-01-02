@@ -7,6 +7,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from scripts.hive.auth import HiveError
@@ -28,6 +29,51 @@ def until(what: str, holds: Callable[[], Any]) -> Any:
             last = failed
         time.sleep(0.5)
     raise SystemExit(f"{what} did not hold within {WAIT_S} seconds: {last}")
+
+
+def below(parent: int) -> set[int]:
+    parents: dict[int, int] = {}
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            parents[int(stat.parent.name)] = int(stat.read_text().rpartition(")")[2].split()[1])
+        except OSError:
+            continue
+    found = {parent}
+    while more := {pid for pid, above in parents.items() if above in found} - found:
+        found |= more
+    return found
+
+
+def stopped_helper() -> None:
+    session = "hive-helper-stop"
+    runtime = hive_session.Runtime(session, dict(os.environ))
+
+    def status() -> dict[str, Any]:
+        done = subprocess.run(
+            ["herdr", "--session", session, "status", "server", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=WAIT_S,
+            check=False,
+        )
+        answer = json.loads(done.stdout) if done.returncode == 0 else {}
+        return answer if answer.get("running") else {}
+
+    helper = subprocess.Popen(
+        [sys.executable, "-m", "scripts.swarm_v2.herdr.hive_session", "--hive", HIVE, "--session", session]
+    )
+    try:
+        detached = until("the server of the helper", status)["capabilities"]["detached_server_daemon"]
+        runtime.cli(["workspace", "create", "--label", "left", "--no-focus"])
+        owned = below(helper.pid) - {helper.pid}
+        assert len(owned) >= 2, f"the helper shows no server with a pane: {owned}"
+    finally:
+        helper.terminate()
+        code = helper.wait(timeout=WAIT_S)
+    until("the end of every herdr process", lambda: not any(Path(f"/proc/{pid}").exists() for pid in owned))
+    assert code == 0, f"the helper ended with {code}"
+    assert detached is True, "herdr calls the server of the helper not detached, so a connect asks to restart it"
+    print("the server of the helper is detached, and a stopped helper leaves no herdr process: passed")
 
 
 def main(target: str) -> None:
@@ -77,3 +123,4 @@ def main(target: str) -> None:
 
 if __name__ == "__main__":
     main(sys.argv[1])
+    stopped_helper()
