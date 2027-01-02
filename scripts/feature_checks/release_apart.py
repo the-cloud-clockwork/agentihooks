@@ -36,12 +36,15 @@ def _ends_once_listed() -> bool:
     listed: list[dict[str, Any]] = []
     queued = {"id": 2, "status": "queued", "conclusion": None, "display_title": f"Release of {'a' * 40} from gate 1"}
 
+    def api(_: str) -> Any:
+        return {"workflow_runs": list(listed)}
+
     def run(*_: str) -> str:
         listed.append(queued)
         return ""
 
     with (
-        patch.object(ci_gate_dispatch, "_api", lambda _: {"workflow_runs": list(listed)}),
+        patch.object(ci_gate_dispatch, "_api", api),
         patch.object(ci_gate_dispatch, "_run", run),
         patch.object(ci_gate_dispatch.time, "sleep", Mock(side_effect=TimeoutError)),
     ):
