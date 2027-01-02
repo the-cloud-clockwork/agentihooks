@@ -142,7 +142,6 @@ def test_start_names_the_ended_systemd_servers_cause_and_output(
 
 
 @pytest.mark.feature("mcp-ended-server-exit")
-@pytest.mark.skipif(not Path("/proc/self/cmdline").is_file(), reason="requires process command line liveness")
 def test_start_collects_the_exit_status_when_liveness_disappears_before_poll_observes_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -158,6 +157,7 @@ def test_start_collects_the_exit_status_when_liveness_disappears_before_poll_obs
     monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "http")
     monkeypatch.setattr(mcp_daemon, "healthy", lambda *args: False)
     monkeypatch.setattr(mcp_daemon, "_already_running", lambda: False)
+    monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: False)
     launch = getattr(mcp_daemon, "_spawn_detached")
     budgets: list[float] = []
 
