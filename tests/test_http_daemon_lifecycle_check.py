@@ -157,7 +157,7 @@ def test_a_late_server_counts_only_when_it_answers_while_it_lives(
 def test_cleanup_preserves_processes_without_matching_launch_identity(
     tmp_path: Path, children: list[subprocess.Popen[bytes]], record: str
 ) -> None:
-    pid = spawn(children)
+    pid = spawn(children).pid
     row = _process(pid, Path("/proc"))
     assert row is not None
     saved = {

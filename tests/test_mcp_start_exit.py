@@ -68,3 +68,69 @@ def test_start_names_a_silent_servers_exit(
     monkeypatch.setattr(mcp_daemon, "_already_running", lambda: False)
     assert mcp_daemon.main("start", sys.executable, str(root)) == 1
     assert "exit code 7" in capsys.readouterr().err
+
+
+@pytest.mark.feature("mcp-ended-server-exit")
+@pytest.mark.parametrize("scenario", ["old_output", "multiline", "malformed"])
+def test_start_output_belongs_to_this_server_and_does_not_expose_environment_fragments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], scenario: str
+) -> None:
+    root = tmp_path / "checkout"
+    (root / "hooks").mkdir(parents=True)
+    (root / "hooks" / "__init__.py").touch()
+    source = "raise SystemExit(29)\n"
+    if scenario == "multiline":
+        monkeypatch.setenv("MULTILINE_OUTPUT", "x" * 70000 + "\nprivate final line")
+        source = "import os\nprint(os.environ['MULTILINE_OUTPUT'], flush=True)\n" + source
+    (root / "hooks" / "mcp.py").write_text(source)
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
+    monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "http")
+    monkeypatch.setenv("MCP_HOST", "127.0.0.1")
+    monkeypatch.setenv("MCP_PORT", "8642")
+    monkeypatch.setattr(mcp_daemon, "healthy", lambda *args: False)
+    monkeypatch.setattr(mcp_daemon, "_already_running", lambda: False)
+    mcp_daemon.logfile().parent.mkdir(parents=True)
+    mcp_daemon.logfile().write_text("stale output from another server\n")
+    if scenario == "malformed":
+        (tmp_path / "state" / ".env").write_bytes(b"\xff")
+        (tmp_path / "state" / "companion.env").write_text("PLANTED_VALUE=private configured value\n")
+    assert mcp_daemon.main("start", sys.executable, str(root)) == 1
+    told = capsys.readouterr().err
+    assert "exit code 29" in told
+    assert "private final line" not in told
+    assert "stale output from another server" not in told
+    assert len(told) < 5000
+
+
+@pytest.mark.feature("mcp-ended-server-exit")
+@pytest.mark.parametrize(("code", "status", "cause"), [("1", "23", "exit code 23"), ("2", "15", "signal SIGTERM (15)")])
+def test_start_names_the_ended_systemd_servers_cause_and_output(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], code: str, status: str, cause: str
+) -> None:
+    from types import SimpleNamespace
+
+    properties = {"ExecMainCode": code, "ExecMainStatus": status, "InvocationID": "a" * 32}
+    calls: list[list[str]] = []
+
+    def journal(command: list[str], **kwargs: object) -> SimpleNamespace:
+        calls.append(command)
+        return SimpleNamespace(returncode=0, stdout="journal final marker\nunpatterned-private-sentinel\n")
+
+    monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "http")
+    monkeypatch.setenv("PLANTED_DIAGNOSTIC_VALUE", "unpatterned-private-sentinel")
+    monkeypatch.setattr(
+        mcp_daemon,
+        "ensure_running",
+        lambda *args, **kwargs: mcp_daemon.DaemonState(running=False, backend="systemd", starting=True),
+    )
+    monkeypatch.setattr(mcp_daemon, "served_pid", lambda: None)
+    monkeypatch.setattr(mcp_daemon, "_unit_property", lambda name: properties.get(name, ""))
+    monkeypatch.setattr(mcp_daemon.subprocess, "run", journal)
+    assert mcp_daemon.main("start", sys.executable, "/unused") == 1
+    told = capsys.readouterr().err
+    assert cause in told
+    assert "journal final marker" in told
+    assert "unpatterned-private-sentinel" not in told
+    assert len(calls) == 1
+    assert "_SYSTEMD_INVOCATION_ID=" + "a" * 32 in calls[0]

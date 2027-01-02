@@ -107,7 +107,7 @@ def probe(root: Path) -> bool:
             "MCP_CATEGORIES": "doctrine,disclosure",
         }
     )
-    launch = mcp_daemon._spawn_detached
+    launch = cast(Callable[..., subprocess.Popen[bytes]], getattr(mcp_daemon, "_spawn_detached"))
 
     def start(python: str, transport: str, cwd: str) -> subprocess.Popen[bytes]:
         process = launch(python, transport, cwd, start_new_session=False)
