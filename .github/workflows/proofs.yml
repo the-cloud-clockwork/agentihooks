@@ -69,101 +69,60 @@ permissions:
 jobs:
   disclosure-baseline:
     if: inputs.proof == 'disclosure-baseline' && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor)
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 15
     permissions:
       contents: read
-      actions: read
-    strategy:
-      fail-fast: false
-      matrix:
-        leg: [1, 2, 3]
     steps:
+      - name: Read the two source repositories
+        id: source-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          owner: the-cloud-clockwork
+          repositories: |
+            agentihooks
+            agentihooks-bundle
+          permission-contents: read
       - uses: actions/checkout@v4
         with:
+          repository: the-cloud-clockwork/agentihooks
           ref: ${{ github.sha }}
+          path: current-source
           persist-credentials: false
-          sparse-checkout: .github/actions
-      - name: Take one recorded coverage folder
-        uses: actions/download-artifact@v8.0.2
+      - uses: actions/checkout@v4
         with:
-          name: coverage-3.12-1
-          path: recorded
-          run-id: 53287650775
-          github-token: ${{ github.token }}
-      - name: Record the sums
-        run: cd recorded && find . -type f -print0 | sort -z | xargs -0 sha256sum > ../before.sums && wc -l ../before.sums && du -sb .
-      - name: Replay 1 with 5 blocks at once
-        uses: ./.github/actions/retry-upload
+          repository: the-cloud-clockwork/agentihooks
+          ref: 85ea3953a1441b832a4f404614ffe92079e760d9
+          path: historical-source
+          persist-credentials: false
+      - name: Read pinned private source archives through the API
         env:
-          ACTIONS_ARTIFACT_UPLOAD_CONCURRENCY: "5"
-        with:
-          name: replay-${{ matrix.leg }}-1-5
-          path: recorded/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-      - name: Replay 2 with 16 blocks at once
-        uses: ./.github/actions/retry-upload
-        env:
-          ACTIONS_ARTIFACT_UPLOAD_CONCURRENCY: "16"
-        with:
-          name: replay-${{ matrix.leg }}-2-16
-          path: recorded/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-      - name: Replay 3 with 16 blocks at once
-        uses: ./.github/actions/retry-upload
-        env:
-          ACTIONS_ARTIFACT_UPLOAD_CONCURRENCY: "16"
-        with:
-          name: replay-${{ matrix.leg }}-3-16
-          path: recorded/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-      - name: Replay 4 with 5 blocks at once
-        uses: ./.github/actions/retry-upload
-        env:
-          ACTIONS_ARTIFACT_UPLOAD_CONCURRENCY: "5"
-        with:
-          name: replay-${{ matrix.leg }}-4-5
-          path: recorded/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-      - name: Replay 5 with 5 blocks at once
-        uses: ./.github/actions/retry-upload
-        env:
-          ACTIONS_ARTIFACT_UPLOAD_CONCURRENCY: "5"
-        with:
-          name: replay-${{ matrix.leg }}-5-5
-          path: recorded/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-      - name: Replay 6 with 16 blocks at once
-        uses: ./.github/actions/retry-upload
-        env:
-          ACTIONS_ARTIFACT_UPLOAD_CONCURRENCY: "16"
-        with:
-          name: replay-${{ matrix.leg }}-6-16
-          path: recorded/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-      - name: Take the last wide upload back
-        if: matrix.leg == 1
-        uses: actions/download-artifact@v8.0.2
-        with:
-          name: replay-1-6-16
-          path: returned
-      - name: Compare every file
-        if: matrix.leg == 1
+          GH_TOKEN: ${{ steps.source-token.outputs.token }}
         run: |
-          cd returned && find . -type f -print0 | sort -z | xargs -0 sha256sum > ../after.sums
-          cmp ../before.sums ../after.sums && echo "every file is the same: $(wc -l < ../after.sums)"
+          set -euo pipefail
+          gh api repos/the-cloud-clockwork/agentihooks-bundle/tarball/c9c385e03ce9cc08f773d18a9f199ff7304cd9de > "$RUNNER_TEMP/current-bundle.tar.gz"
+          gh api repos/the-cloud-clockwork/agentihooks-bundle/tarball/094912246c7310891d1b3f745024b1d373678d9a > "$RUNNER_TEMP/historical-bundle.tar.gz"
+          mkdir current-bundle historical-bundle
+          tar -xzf "$RUNNER_TEMP/current-bundle.tar.gz" --strip-components=1 -C current-bundle
+          tar -xzf "$RUNNER_TEMP/historical-bundle.tar.gz" --strip-components=1 -C historical-bundle
+      - name: Reconstruct static source sizes with isolated homes
+        env:
+          CURRENT_SOURCE_REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          interpreter=/opt/agentihooks-venv/bin/python
+          tool=current-source/evidence/disclosure/tools/measure_snapshot.py
+          "$interpreter" "$tool" --profiles anton engineer master cicd --source historical-source --bundle historical-bundle --label historical-2026-10-19 --code-ref 85ea3953a1441b832a4f404614ffe92079e760d9 --bundle-ref 094912246c7310891d1b3f745024b1d373678d9a --output "$RUNNER_TEMP/disclosure-baseline/historical.json"
+          "$interpreter" "$tool" --profiles anton engineer master cicd --source current-source --bundle current-bundle --label current-dev --code-ref "$CURRENT_SOURCE_REF" --bundle-ref c9c385e03ce9cc08f773d18a9f199ff7304cd9de --output "$RUNNER_TEMP/disclosure-baseline/current.json"
+      - name: Retain aggregate sizes only
+        uses: actions/upload-artifact@v4
+        with:
+          name: disclosure-baseline
+          path: ${{ runner.temp }}/disclosure-baseline/*.json
+          if-no-files-found: error
+          retention-days: 7
 
   lab-memory-replay:
     if: inputs.proof == 'lab-memory-replay'
