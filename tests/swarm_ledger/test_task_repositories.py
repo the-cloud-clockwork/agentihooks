@@ -336,6 +336,7 @@ def test_task_set_preserves_scalar_dotted_and_list_values(monkeypatch: pytest.Mo
                 "artifact": True,
                 "workstation": False,
             },
+            "merge": ["proof"],
         }
     ]
 
@@ -351,4 +352,6 @@ def test_task_set_combines_whole_and_dotted_object_fields(monkeypatch: pytest.Mo
     ]
     args = ledger.build_parser().parse_args(["--slug", SLUG, "--as", "swarm", "task", "set", "t1", *values])
     ledger.cmd_task(args)
-    assert sent == [{"item": "tasks/t1", "fields": {name: {"key": "value"} for name in ledger_tasks.OBJECT_FIELDS}}]
+    merge = {} if whole == "proof" else {"merge": ["proof"]}
+    fields = {name: {"key": "value"} for name in ledger_tasks.OBJECT_FIELDS}
+    assert sent == [{"item": "tasks/t1", "fields": fields, **merge}]
