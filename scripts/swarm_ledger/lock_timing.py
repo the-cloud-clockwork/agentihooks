@@ -76,7 +76,7 @@ class Hold:
     def collections(self) -> dict[int, dict[str, float]]:
         """What the collector did since the hold began, in the thread that began it. Read from a copy, as a collection
         can run between two steps of this very loop."""
-        found = {}
+        found: dict[int, dict[str, float]] = {}
         for generation, (count, took) in dict(self.collected).items():
             count_before, took_before = self.collected_before.get(generation, (0, 0.0))
             if count > count_before:
