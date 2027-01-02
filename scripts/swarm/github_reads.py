@@ -20,7 +20,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, TypedDict, Unpack
+from typing import Any, Iterator
 
 from scripts.aicode_tokens import atomic_write
 from scripts.swarm.lost_runner import home as _agentihooks_home
@@ -35,19 +35,16 @@ TELEMETRY = "GH_TELEMETRY"
 os.environ[TELEMETRY] = "disabled"
 
 
-class _RunOptions(TypedDict, total=False):
-    capture_output: bool
-    check: bool
-    timeout: float
-    text: bool
-    env: dict[str, str]
-    cwd: str | Path
-    input: str | bytes
-    stdout: Any
-    stderr: Any
-    stdin: Any
-    encoding: str
-    errors: str
+ADMISSION: ContextVar[Callable[[], None] | None] = ContextVar("github_read_admission", default=None)
+
+
+@contextmanager
+def observing_admission(callback: Callable[[], None]) -> Iterator[None]:
+    token = ADMISSION.set(callback)
+    try:
+        yield
+    finally:
+        ADMISSION.reset(token)
 
 
 def home() -> Path:
@@ -270,21 +267,17 @@ def _signed(command: list[str], options: dict[str, Any]) -> tuple[list[str], dic
 
 
 def rest(
-    caller: str,
-    args: list[str],
-    run: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run,
-    *,
-    on_admitted: Callable[[], None] | None = None,
-    **options: Unpack[_RunOptions],
+    caller: str, args: list[str], run: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run, **options: Any
 ) -> subprocess.CompletedProcess[Any]:
     from scripts import gh_audit
 
+    on_admitted = ADMISSION.get()
     path = gh_audit.endpoint(_github.command(args)) if args[0] == "api" else None
     if path is None:
         with pool.limit("github"):
             if on_admitted is not None:
                 on_admitted()
-            signed, settings = _signed(_github.command(args), dict(options))
+            signed, settings = _signed(_github.command(args), options)
             return run(signed, **settings)
     endpoint = next(word for word in args[1:] if word.split("?")[0].removeprefix("/") == path)
     paginate = "--paginate" in args
@@ -294,7 +287,7 @@ def rest(
         with gh_audit.uncharged(), pool.limit("github"):
             if on_admitted is not None:
                 on_admitted()
-            signed, settings = _signed(command, dict(options))
+            signed, settings = _signed(command, options)
             result = run(signed, **settings)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         if not _not_modified(exc.stdout):
