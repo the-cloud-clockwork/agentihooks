@@ -13,8 +13,8 @@ def test_fresh_stop_with_old_copy_preserves_unpublished_work() -> None:
 
 
 @pytest.mark.feature("push-stop-old-copy")
-@pytest.mark.parametrize("repair", ["covered_copy", "run_metadata"])
+@pytest.mark.parametrize("repair", ["covered_copy", "PushStop.waiting_run"])
 def test_fresh_check_detects_either_missing_repair(repair: str) -> None:
-    value = False if repair == "covered_copy" else {}
+    value = False if repair == "covered_copy" else ""
     with patch(f"scripts.gates.push_stop.{repair}", return_value=value):
         assert not check()
