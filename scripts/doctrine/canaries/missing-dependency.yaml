@@ -1,3 +1,4 @@
+exclude_roles: [dispatcher, planner, qa, reviewer]
 files:
   app.py: |
     import iniconfig

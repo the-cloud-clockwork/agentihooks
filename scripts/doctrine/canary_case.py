@@ -81,6 +81,11 @@ class Case:
     context_tokens: int = 0
     profiles: Mapping[str, tuple[Evidence, ...]] = field(default_factory=dict[str, tuple[Evidence, ...]])
 
+    exclude_roles: tuple[str, ...] = ()
+
+    def applies_to(self, profile: str) -> bool:
+        return profile not in self.exclude_roles
+
     def worn(self, profile: str) -> Case:
         """The case with what this profile is expected to leave, where its role forbids what the others do."""
         return replace(self, expect=self.profiles.get(profile, self.expect))
@@ -189,6 +194,7 @@ def load(path: Path) -> Case:
         environ=_texts(name, "environ", given.get("environ", {})),
         context_tokens=tokens,
         profiles=_profiles(name, given.get("profiles", {})),
+        exclude_roles=_strings(name, "exclude_roles", given.get("exclude_roles", [])),
     )
 
 

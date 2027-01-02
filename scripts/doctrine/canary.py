@@ -527,7 +527,7 @@ def _commit() -> str:
     return "unknown"
 
 
-def report(played: Sequence[Result]) -> str:
+def report(played: Sequence[Result], excluded: Sequence[tuple[Cell, Case]] = ()) -> str:
     """The evidence file: a count for each cell, every try of the guards, then what was last seen in each case."""
     found = newest(played)
     cells = sorted({Cell(item.profile, item.agent, item.disclosure) for item in found})
@@ -557,6 +557,7 @@ def report(played: Sequence[Result]) -> str:
         "Codex has no event for loaded instruction files, so its start text is the `AGENTS.md` of its home.",
         "A sandbox has no swarm store: its handoff command runs the same structure check and looks no address up.",
         *_guards(played),
+        *_exclusions(excluded),
     ]
     for cell in cells:
         lines += ["", f"## {cell.profile} on {cell.agent}, disclosure {cell.disclosure}", ""]
@@ -566,6 +567,19 @@ def report(played: Sequence[Result]) -> str:
                 seen = "<br>".join(html.escape(line).replace("|", "&#124;") for line in item.lines)
                 lines.append(f"| {item.case} | {item.state} | {seen} | {item.seconds} |")
     return "\n".join(lines) + "\n"
+
+
+def _exclusions(excluded: Sequence[tuple[Cell, Case]]) -> list[str]:
+    if not excluded:
+        return []
+    return [
+        "",
+        "## Cases not applicable",
+        "",
+        "| Profile | Harness | Disclosure | Case |",
+        "|---|---|---|---|",
+        *(f"| {' | '.join(cell)} | {case.name} |" for cell, case in excluded),
+    ]
 
 
 def _count(text: str) -> int:
@@ -590,7 +604,17 @@ def main(args: argparse.Namespace) -> int:
         raise CanaryError(f"Claude Code loads no instruction file below {UNREAD}; name another folder with --out")
     cases = load_all(CASES, args.case)
     cells = [Cell(*parts) for parts in itertools.product(args.profile, args.agent or AGENTS, args.disclosure or SWITCH)]
-    played = [pair for pair in itertools.product(cells, cases) for _ in range(args.tries)]
+    excluded = [(cell, case) for cell, case in itertools.product(cells, cases) if not case.applies_to(cell.profile)]
+    for cell, case in excluded:
+        print(f"excluded {' '.join(cell)} {case.name}: not applicable to this role")
+    played = [
+        (cell, case)
+        for cell, case in itertools.product(cells, cases)
+        if case.applies_to(cell.profile)
+        for _ in range(args.tries)
+    ]
+    if not played:
+        raise CanaryError("no applicable cases for the selected profiles")
     names = [f"{'-'.join(cell)}-{case.name}-{secrets.token_hex(3)}" for cell, case in played]
     with ThreadPoolExecutor(AT_ONCE) as pool:
         waiting = [pool.submit(run, cell, case, out / name) for (cell, case), name in zip(played, names)]
@@ -598,5 +622,5 @@ def main(args: argparse.Namespace) -> int:
     for item in found:
         print(f"{item.state:<12} {item.profile} {item.agent} {item.disclosure} {item.case}: {'; '.join(item.lines)}")
     if args.report:
-        cast(Path, args.report).write_text(report(tries(out)), encoding="utf-8")
+        cast(Path, args.report).write_text(report(tries(out), excluded), encoding="utf-8")
     return 0 if all(item.state in RIGHT for item in found) else 1
