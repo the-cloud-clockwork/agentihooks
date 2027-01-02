@@ -109,13 +109,15 @@ def test_start_names_the_ended_systemd_servers_cause_and_output(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], code: str, status: str, cause: str
 ) -> None:
     from types import SimpleNamespace
+    from typing import BinaryIO, cast
 
     properties = {"ExecMainCode": code, "ExecMainStatus": status, "InvocationID": "a" * 32}
     calls: list[list[str]] = []
 
     def journal(command: list[str], **kwargs: object) -> SimpleNamespace:
         calls.append(command)
-        return SimpleNamespace(returncode=0, stdout="journal final marker\nunpatterned-private-sentinel\n")
+        cast(BinaryIO, kwargs["stdout"]).write(b"journal final marker\nunpatterned-private-sentinel\n")
+        return SimpleNamespace(returncode=0)
 
     monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "http")
     monkeypatch.setenv("PLANTED_DIAGNOSTIC_VALUE", "unpatterned-private-sentinel")
