@@ -511,6 +511,26 @@ def _remote_scripts(command: str) -> list[str]:
     return scripts
 
 
+_HELM_PART_RE = re.compile(
+    r"\b(?P<helm>helm)\s+|(?<=\s)(?P<verb>install|upgrade|rollback)\b|(?P<end>[\n;|&])", _RE_FLAGS
+)
+
+
+def _unparsed_helm_deploys(command: str) -> bool:
+    in_helm = False
+    next_line = -1
+    for part in _HELM_PART_RE.finditer(command):
+        if part["helm"]:
+            in_helm = True
+        elif part["verb"]:
+            if in_helm or part.start() == next_line:
+                return True
+        else:
+            next_line = part.end() if in_helm and part["end"] == "\n" else -1
+            in_helm = False
+    return False
+
+
 def _helm_deploys(command: str) -> bool:
     from hooks.context.shell_commands import _command, commands
 
@@ -527,7 +547,7 @@ def _helm_deploys(command: str) -> bool:
                 if len(words) > 1 and words[0] == "helm" and words[1].lower() in {"install", "upgrade", "rollback"}:
                     return True
     except ValueError:
-        return bool(re.search(r"\bhelm\s+(?:[^\n;|&]*?\s)?(?:install|upgrade|rollback)\b", command, _RE_FLAGS))
+        return _unparsed_helm_deploys(command)
     return False
 
 
