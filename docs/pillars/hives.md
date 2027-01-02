@@ -6155,7 +6155,9 @@ pod.
 `$AGENTIHOOKS_HOME/hive-container.env` (mode 0600), which agentihooks loads with the other `*.env` files in its home,
 so `agentihooks` commands in an ssh shell or herdr pane see the pod's settings. It copies the variables whose names
 start with `AH_`, `AGENTIHOOKS_`, `HIVE_`, `SWARM_`, `LANGFUSE_`, `BRAIN_` or `MCP_KEY_`, plus `KB_ROUTER_TOKEN` and
-`SSL_CERT_FILE`, each value shell quoted. It leaves out `SWARM_SECRET` and `AGENTIHOOKS_LEDGER_AGENT_TOKEN`, values
+`SSL_CERT_FILE` and the exact `CI_LAB_URL` scheduler setting, each value shell quoted. The scheduler address survives
+SSH startup independently of the push remote; other `CI_LAB_` settings are not copied. It leaves out `SWARM_SECRET`
+and `AGENTIHOOKS_LEDGER_AGENT_TOKEN`, values
 with a newline, and values with a single quote or backslash, which python-dotenv cannot read back; each of the last
 kind logs `worker-hive: <name> holds a quote or backslash, which python-dotenv cannot read back; left out`.
 `agentihooks hive setup` never copies this file into the hive settings record.
