@@ -147,7 +147,7 @@ def test_the_small_copy_leaves_out_test_contexts_and_dependency_inputs(tmp_path:
 @pytest.mark.feature("sonar-takes-small-unit-coverage")
 def test_a_leg_uploads_the_small_copy_between_its_full_upload_and_its_flake_report() -> None:
     names = [step.get("name") for step in _unit_steps()]
-    order = ["Check the coverage database", "Upload coverage", COPY, UPLOAD, "Upload the flake report"]
+    order = ["Check the coverage database", "Start the coverage upload", COPY, UPLOAD, "Upload the flake report"]
     assert [names.index(name) for name in order] == sorted(names.index(name) for name in order)
     copy, upload, full = _step(COPY), _step(UPLOAD), _step("Upload coverage")
     assert copy["if"] == upload["if"] == "matrix.python-version == '3.12' && github.event_name != 'merge_group'"

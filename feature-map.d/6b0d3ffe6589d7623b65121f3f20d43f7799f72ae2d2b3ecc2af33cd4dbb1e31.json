@@ -1,0 +1,12 @@
+{
+  "id": "unit-coverage-upload-beside",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-upload-shorter",
+  "behaviour": "A test part of the full gate sends its coverage archive beside the steps that follow it and waits for it at its end, so a busy line no longer holds those steps up. An upload that fails or hangs there is done again by the retried upload, and the part fails when that fails too. The files, the name and the keeping time of the archive stay the same.",
+  "seam": "beside.sh of the retried upload action, and the unit job of the Tests workflow",
+  "tests": [
+    "tests/test_ci_upload_beside.py::test_the_start_returns_while_the_upload_runs_and_the_wait_sees_every_byte_arrive",
+    "tests/test_ci_upload_beside.py::test_an_upload_that_does_not_arrive_is_left_to_the_retried_upload",
+    "tests/test_ci_upload_beside.py::test_a_unit_part_ends_with_its_coverage_handed_over_or_fails"
+  ]
+}

@@ -205,7 +205,8 @@ def test_pr_sonar_and_dev_analysis_both_stay_off_the_light_pool() -> None:
 def test_a_shard_uploads_its_flake_report_after_its_coverage() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     unit = [step.get("name") for step in jobs["unit"]["steps"]]
-    assert unit.index("Upload coverage") < unit.index("Record flaky tests") < unit.index("Upload the flake report")
+    started = unit.index("Start the coverage upload")
+    assert started < unit.index("Record flaky tests") < unit.index("Upload the flake report")
 
 
 def test_combine_takes_each_report_flattened_as_it_landed(tmp_path: Path) -> None:
@@ -250,7 +251,8 @@ def test_coverage_options_measure_hooks_and_scripts_on_one_interpreter():
     assert "--cov=scripts" in options
     assert "-p no:pytest_cov" not in run["run"]
     upload = next(step for step in steps if step.get("name") == "Upload coverage")
-    assert "matrix.python-version == '3.12'" in upload["if"]
+    started = next(step for step in steps if step.get("name") == "Start the coverage upload")
+    assert started["if"] == "matrix.python-version == '3.12'"
     assert upload["with"]["include-hidden-files"] is True
     assert upload["with"]["if-no-files-found"] == "error"
     properties = (ROOT / "sonar-project.properties").read_text()
