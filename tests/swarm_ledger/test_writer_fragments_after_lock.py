@@ -12,7 +12,7 @@ from scripts.swarm_ledger.repository import sqlite, tracked, writer_copy
 from tests.swarm_ledger.test_copy_before_lock import Held
 from tests.swarm_ledger.test_repository_outbox import CONTENT
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("ledger-writer-hold")]
 STORE = cast(Any, sqlite.SQLiteLedgerRepository)
 TASKS = 18000
 JOIN = {"op": "join", "id": "join", "by": "eng"}
