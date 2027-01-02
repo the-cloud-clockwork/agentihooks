@@ -14,7 +14,7 @@ from hooks.connectors.project_rules import connector
 from hooks.targets import emitter
 from tests.connectors.conftest import Homes
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 TITLE = "=== CONNECTOR: project-rules ===\n"
 WHOLE = "RULES IMPORTANT!! (HARD FLOOR) !!\n\n--- .claude/rules/a.md ---\nfirst\n\n--- .claude/rules/b.md ---\nsecond\n"
