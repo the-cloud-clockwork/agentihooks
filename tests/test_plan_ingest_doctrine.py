@@ -7,7 +7,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 PACKAGE = Path(__file__).resolve().parents[1] / "profiles" / "package"
-TOOLBELT = PACKAGE / "rules" / "agentihooks-toolbelt.md"
+TOOLBELT = PACKAGE / "skills" / "agentihooks-toolbelt" / "reference" / "start-rules.md"
 
 
 def test_the_toolbelt_rule_bars_automatic_creation() -> None:

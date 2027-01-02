@@ -128,13 +128,14 @@ class TestPackageContent:
 
     @pytest.mark.feature("package-fastmcp-doctrine")
     def test_toolbelt_is_split_at_every_heading(self, sidecar: dict[str, Any]) -> None:
-        text = (PACKAGE / "rules" / "agentihooks-toolbelt.md").read_text()
+        source = "skills/agentihooks-toolbelt/reference/start-rules.md"
+        text = (PACKAGE / source).read_text()
         headings = re.findall(r"^## (.+)$", text, re.M)
         entries = {key: value for key, value in sidecar["rules"].items() if key.startswith("rule.toolbelt.")}
         assert headings and {entry["heading"] for entry in entries.values()} == set(headings)
         always = {"Respect injected context", "Use agentihooks"}
         for entry in entries.values():
-            assert entry["path"] == "rules/agentihooks-toolbelt.md"
+            assert entry["path"] == source
             assert entry["level"] == ("always" if entry["heading"] in always else "request")
             if entry["level"] == "always":
                 assert 0 < len(entry["digest"]) <= 400
