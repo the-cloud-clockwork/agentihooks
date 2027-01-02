@@ -702,8 +702,6 @@ class SwarmCulture:
                     remaining = {line.splitlines()[0] for line in kept}
                     gone = [lines[index].splitlines()[0] for index in sorted(picked)]
                     gone = [line for line in dict.fromkeys(gone) if line not in remaining]
-                    if not picked:
-                        return []
                     pipe.multi()
                     pipe.set(key, "".join(kept))
                     if gone:
