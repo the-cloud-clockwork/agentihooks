@@ -356,3 +356,27 @@ def test_real_master_compiles_within_role_budget() -> None:
     compiled = _compile()(doctrine, [("master", source)], "claude")
     assert budget.measure("role", compiled.role) is None
     assert source.read_text() in compiled.role
+
+
+@pytest.mark.feature("engineer-disclosure-rollout")
+@pytest.mark.parametrize("environment", [False, True])
+@pytest.mark.parametrize("inherited", ["on", "off"])
+def test_nearer_mapping_restores_its_environment_without_changing_inheritance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, environment: bool, inherited: str
+) -> None:
+    from hooks import config
+    from scripts.profiles import native
+
+    monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", environment)
+    engineer = tmp_path / "engineer"
+    frontend = tmp_path / "frontend"
+    engineer.mkdir()
+    frontend.mkdir()
+    (engineer / "profile.yml").write_text(f"disclosure: {inherited}\n")
+    dirs = [("engineer", engineer), ("frontend", frontend)]
+    resolve = getattr(native, "_resolve_disclosure")
+    assert resolve(dirs) is (inherited == "on")
+    (frontend / "profile.yml").write_text("name: frontend\n")
+    assert resolve(dirs) is (inherited == "on")
+    (frontend / "profile.yml").write_text("disclosure:\n  skills: [handoff]\n")
+    assert resolve(dirs) is environment
