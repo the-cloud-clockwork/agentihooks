@@ -40,10 +40,11 @@ def test_the_host_port_starts_the_same_filling_job(monkeypatch: pytest.MonkeyPat
     from scripts.instruction_register import note_index_job
     from scripts.swarm.store import RedisStore
     from scripts.tick.adapters.host import local_host
+    from scripts.tick.deadline import Deadline
     from tests.store_double import StoreDouble
 
     calls: list[str] = []
     monkeypatch.setattr(note_index_job, "start", lambda slug, environ: calls.append(slug))
     host = local_host(RedisStore(StoreDouble()), "probe", {})
-    host.run({"job": "note index"}, deadline=float("inf"))
+    host.run({"job": "note index"}, deadline=Deadline.after(10))
     assert calls == ["probe"]
