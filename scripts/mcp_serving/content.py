@@ -322,7 +322,7 @@ async def read_brief(q: str = "") -> ResourceResult:
     from scripts.mcp_serving.sampler import TOKENS, configured
 
     home = await _home()
-    ids = [match["id"] for match in await asyncio.to_thread(disclosure.lookup, home, q, BRIEFED)]
+    ids = [str(match["id"]) for match in await asyncio.to_thread(disclosure.lookup, home, q, BRIEFED)]
     sources = await asyncio.to_thread(_brief_sections, home, ids)
     if not sources:
         raise ResourceError(f"no document matches {q}")
@@ -338,7 +338,7 @@ async def read_brief(q: str = "") -> ResourceResult:
 async def brief_prompt(q: str = "") -> str:
     """The BRIEF instruction and the three closest sections, for the caller's own model to answer in its turn."""
     home = await _home()
-    ids = [match["id"] for match in await asyncio.to_thread(disclosure.lookup, home, q, BRIEFED)]
+    ids = [str(match["id"]) for match in await asyncio.to_thread(disclosure.lookup, home, q, BRIEFED)]
     sources = await asyncio.to_thread(_brief_sections, home, ids)
     if not sources:
         raise PromptError(f"no document matches {q}")

@@ -9,7 +9,7 @@ from hooks.mcp._library import LIBRARY
 from hooks.mcp._session import env_fallback_allowed
 from hooks.mcp._tags import DOCTRINE
 
-NETWORK = "the request names no profile home that keeps doctrine: pass home"
+NETWORK = "the request names no profile home that keeps doctrine"
 ALWAYS_LOAD = {"anthropic/alwaysLoad": True}
 
 
@@ -20,7 +20,7 @@ def _home(home: str) -> Path | None:
 def answer(home: str, read: Callable[[Path], dict[str, Any]]) -> dict[str, Any]:
     root = _home(home)
     if root is None:
-        unnamed = "this session's home keeps no doctrine: pass home" if env_fallback_allowed() else NETWORK
+        unnamed = "this session's home keeps no doctrine" if env_fallback_allowed() else NETWORK
         return {"success": False, "error": unnamed}
     try:
         return {"success": True, "home": str(root), **read(root), **LIBRARY.notice(root)}
