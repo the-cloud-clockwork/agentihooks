@@ -76,6 +76,7 @@ def budget(name: str, when: str) -> None:
         done = github_reads.rest(
             f"ci_budget.{name}",
             ["api", "installation/repositories?per_page=1", "--include"],
+            run=subprocess.run,
             capture_output=True,
             timeout=30,
             text=True,
