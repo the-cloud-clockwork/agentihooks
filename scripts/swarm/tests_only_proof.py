@@ -329,7 +329,8 @@ def _affected(
     read: Callable[[str], Any],
     deadline: Deadline,
     kinds: dict[str, bool | None],
-) -> dict[str, set[str]] | None:
+) -> tuple[dict[str, set[str]], dict[str, set[str]]] | None:
+    """The tests each changed file needs and the test modules that load each changed conftest.py."""
     tests = {
         path: {path}
         for path in changed
@@ -349,32 +350,52 @@ def _affected(
     tests.update({path: set() for path in helpers})
     support = changed - tests.keys()
     if not support:
-        return tests
+        return tests, {}
 
-    def ask() -> dict[str, list[str]] | None:
+    def ask() -> tuple[dict[str, list[str]], dict[str, list[str]]] | None:
         found = _record(repo, run["created_at"], read, deadline)
         return None if found is None else _consumers(support, found[1])
 
-    used: dict[str, list[str]] | None = remembered("consumers", (repo, run["created_at"], sorted(support)), ask)
-    if used is None:
+    answer = remembered("consumers", (repo, run["created_at"], sorted(support)), ask)
+    if answer is None:
         return None
-    return {**tests, **{path: set(consumers) for path, consumers in used.items()}}
+    used, loaders = ({path: set(tests) for path, tests in part.items()} for part in answer)
+    return {**tests, **used}, loaders
 
 
-def _consumers(support: set[str], manifest: dict[str, Any]) -> dict[str, list[str]] | None:
-    """The tests that use each changed file by the record of a full round, None when one has none."""
+def _consumers(support: set[str], manifest: dict[str, Any]) -> tuple[dict[str, list[str]], dict[str, list[str]]] | None:
+    """The tests that read each changed file and the test modules that load each changed conftest.py, by the record of a
+    full round, None when a file has neither."""
     units = [unit.partition("::")[0] for unit in manifest["units"]]
+    loaded: dict[str, list[str] | None] = manifest.get("loaded", {})
     used: dict[str, list[str]] = {}
+    loaders: dict[str, list[str]] = {}
     for path in support:
         consumers = {
             node if path.startswith(done_gate.RULES) else node.partition("::")[0]
             for node, entry in manifest["tests"].items()
             if path in [*entry.get("files", []), *entry.get("outside", []), *(units[index] for index in entry["units"])]
         }
-        if not consumers:
+        if path.startswith("tests/") and PurePosixPath(path).name == "conftest.py":
+            loaders[path] = sorted(module for module, files in loaded.items() if path in (files or []))
+        if not consumers and not loaders.get(path):
             return None
         used[path] = sorted(consumers)
-    return used
+    return used, loaders
+
+
+def _loader_passed(
+    run: dict[str, Any], loaders: set[str], sources: "_Sources", read: Callable[[str], Any], executed: set[str]
+) -> bool:
+    """Whether a test of a module that loads the fixture passed. The parts of the run that selected such a module and no
+    reader were not read yet: their logs are, only when the tests known to have passed do not show one."""
+
+    def passed() -> bool:
+        return any(test.partition("::")[0] in loaders for test in executed)
+
+    if loaders and not passed():
+        _executed(sources.repo, run, {"": loaders}, read, sources.deadline, set(), executed)
+    return passed()
 
 
 def _report(repo: str, artifact: int, leg: int, deadline: Deadline) -> dict[str, Any]:
@@ -872,16 +893,17 @@ def _judged(
     """The changed files a green run does not show, None when that could not be told, and why it does not count."""
     repo, deadline = sources.repo, sources.deadline
     kinds = {path: sources.tests(path) for path in sorted(changed)}
-    affected = _affected(repo, changed, run, read, deadline, kinds)
-    if affected is None:
+    found = _affected(repo, changed, run, read, deadline, kinds)
+    if found is None:
         return None, "no readable record of a full test run tells which tests use the changed files"
-    affected = _rule_consumers(affected, sources)
+    affected, loaders = _rule_consumers(found[0], sources), found[1]
     missing: set[str] = set()
     executed: set[str] = set()
     try:
         if not affected or _executed(repo, run, affected, read, deadline, missing, executed):
             return set(), ""
         missing = {path for path in missing if kinds.get(path) is not False or not sources.imported(path, executed)}
+        missing -= {path for path in missing if _loader_passed(run, loaders.get(path, set()), sources, read, executed)}
         missing.update(
             path for path, consumers in affected.items() if path.startswith(done_gate.RULES) and consumers & missing
         )
