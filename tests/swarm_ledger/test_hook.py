@@ -14,6 +14,7 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger import new_ledger
+from tests.held_port import reserve_port
 from tests.swarm_ledger import legacy_page
 
 SLUG = "hook-2026-01-01"
@@ -23,8 +24,7 @@ JOIN = f"python3 {SCRIPTS}/ledger.py --slug {SLUG} --as boss join --role orchest
 
 def setUpModule():
     global CLOSED_PORT, RUNNER, RUNNER_ERR
-    CLOSED_PORT = socket.socket()
-    CLOSED_PORT.bind(("127.0.0.1", 0))
+    CLOSED_PORT = reserve_port()
     RUNNER_ERR = tempfile.TemporaryFile()
     RUNNER = subprocess.Popen(
         [sys.executable, "-c", RUN_HOOKS, str(SCRIPTS.parents[1])],

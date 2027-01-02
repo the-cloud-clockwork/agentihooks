@@ -28,6 +28,7 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, connect
 from scripts.swarm_ledger import ledger_server, storage
 from scripts.swarm_ledger.repository import postgres
 from tests.features import database_guard, scripted_agent
+from tests.held_port import held_port
 
 database_guard.install()
 
@@ -57,13 +58,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if FOLDER in Path(item.path).parents:
             item.add_marker(skip)
-
-
-def free_port() -> int:
-    """A spare local TCP port."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 @contextmanager
@@ -158,7 +152,7 @@ def ledger(tmp_path: Path) -> Iterator[Ledger]:
     folder.mkdir()
     created = storage.default().create(slug, CONTENT)
     assert created
-    port = free_port()
+    port = held_port()
     env = _environment(folder, port)
     with (tmp_path / "ledger-server.log").open("w") as log:
         server = subprocess.Popen(

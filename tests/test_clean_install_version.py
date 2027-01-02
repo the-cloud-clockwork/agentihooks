@@ -1,6 +1,5 @@
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import sysconfig
@@ -9,6 +8,8 @@ from zipfile import ZipFile
 
 import pytest
 from uv import find_uv_bin
+
+from tests.held_port import held_port
 
 REPO = Path(__file__).resolve().parents[1]
 WHEEL_VERSION = "0.0.0.dev4242"
@@ -141,9 +142,7 @@ def test_the_server_of_a_clean_wheel_install_answers_over_http(tmp_path: Path) -
     bin_dir = _venv_with(tmp_path, _tagged_wheel(tmp_path))
     home = tmp_path / "home"
     home.mkdir()
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = str(probe.getsockname()[1])
+    port = str(held_port())
     env = {"HOME": str(home), "PATH": f"{bin_dir}:/usr/bin:/bin", "MCP_HOST": "127.0.0.1", "MCP_PORT": port}
     server = subprocess.Popen([str(bin_dir / "python"), "-m", "hooks.mcp"], cwd=home, env=env)
     try:

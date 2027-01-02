@@ -7,7 +7,6 @@ a machine holding state under both backends must be fully torn down.
 
 import json
 import os
-import socket
 import subprocess
 import sys
 import time
@@ -19,6 +18,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from scripts import mcp_daemon  # noqa: E402
+from tests.held_port import held_port  # noqa: E402
 
 
 @pytest.fixture
@@ -627,14 +627,11 @@ def test_module_does_not_import_hooks():
 
 @pytest.mark.feature("mcp-server-lean-start")
 def test_the_module_starts_the_server_without_loading_the_installer(state_dir: Path) -> None:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
     env = os.environ | {
         "AGENTIHOOKS_HOME": str(state_dir),
         "AGENTIHOOKS_MCP_SUPERVISOR": "none",
         "MCP_HOST": "127.0.0.1",
-        "MCP_PORT": str(port),
+        "MCP_PORT": str(held_port()),
     }
     ran = subprocess.run(
         [sys.executable, "-X", "importtime", "-m", "scripts.mcp_daemon"],

@@ -8,10 +8,11 @@ given after a file from another folder.
 import atexit
 import os
 import shutil
-import socket
 import sys
 import tempfile
 from pathlib import Path
+
+from tests.held_port import reserve_port
 
 REAL = Path.home() / "development-ledger"
 ROOTS = tuple({os.path.abspath(REAL), os.path.realpath(REAL)})
@@ -21,14 +22,6 @@ touched: list[str] = []
 
 class RealLedgerFolder(RuntimeError):
     pass
-
-
-def reserve_port() -> socket.socket:
-    # Bound but never listening: bind 0 skips the port in every process, while a SO_REUSEADDR server still binds it.
-    hold = socket.socket()
-    hold.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    hold.bind(("127.0.0.1", 0))
-    return hold
 
 
 def _under(path) -> bool:

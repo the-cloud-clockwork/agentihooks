@@ -18,6 +18,7 @@ from scripts.events import nkey
 from scripts.hive import account_push, auth, nats_grant, nats_trust, server_removal
 from scripts.hive.server_removal import Asked, Backup
 from tests.events import nats_server
+from tests.held_port import reserve_port
 from tests.hive.test_account_push_nats import Cluster
 from tests.hive.test_nats_grant import SYSTEM_LIMITS, _user_creds
 
@@ -37,7 +38,7 @@ def signed_servers(memory_path: Path, names: tuple[str, ...]) -> Iterator[Cluste
         system.public: nkey.encode_jwt(operator, system.public, "SYS", limits),
         account.public: nats_grant.account_jwt(operator, account, {}),
     }
-    holds = [nats_server._held_port() for _ in names]
+    holds = [reserve_port() for _ in names]
     listens = [f"127.0.0.1:{hold.getsockname()[1]}" for hold in holds]
     for name, listen in zip(names, listens):
         config = {

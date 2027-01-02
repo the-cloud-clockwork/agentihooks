@@ -2923,14 +2923,10 @@ def refuse_the_notice(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def send_the_notice_nowhere(monkeypatch: pytest.MonkeyPatch) -> None:
     """Point the notice at a local port nothing listens on, so the connection is refused."""
-    import socket
-
     from scripts.ci_lab.head_notice import URL_ENV
+    from tests.held_port import held_port
 
-    with socket.socket() as probe:
-        probe.bind(("localhost", 0))
-        port = probe.getsockname()[1]
-    monkeypatch.setenv(URL_ENV, f"http://localhost:{port}/lab/head")
+    monkeypatch.setenv(URL_ENV, f"http://localhost:{held_port()}/lab/head")
 
 
 @pytest.mark.feature("lab-head-notice-push")

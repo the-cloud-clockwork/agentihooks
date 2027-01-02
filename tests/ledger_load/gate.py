@@ -79,6 +79,7 @@ BUDGETS = {
     "SWEEPS": max,
 }
 RELAYS: dict[int, threading.Thread] = {}
+HELD_PORTS: list[socket.socket] = []
 WORDS = "the swarm keeps every task with its comments proof and the work that landed for the operator".split()
 
 
@@ -292,9 +293,12 @@ def unexpired(folder: Path, at: int) -> list[str]:
 
 
 def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+    """A port held until this process ends, by this file itself: workflows copy it alone onto an older checkout."""
+    hold = socket.socket()
+    hold.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    hold.bind(("127.0.0.1", 0))
+    HELD_PORTS.append(hold)
+    return int(hold.getsockname()[1])
 
 
 def start_server(

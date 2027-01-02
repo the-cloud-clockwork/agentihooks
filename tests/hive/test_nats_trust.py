@@ -13,6 +13,7 @@ from scripts.events import nkey
 from scripts.events.config import BusConfig
 from scripts.hive import auth, cli, nats_grant, nats_trust
 from tests.events import nats_server
+from tests.held_port import held_port
 
 pytestmark = pytest.mark.unit
 
@@ -431,7 +432,7 @@ def _server(tmp_path: Path, port: int, merge: dict[str, Any]) -> Iterator[str]:
 
 def test_a_server_run_from_the_trust_values_admits_service_users_and_minted_members(bao, admin, tmp_path):
     client, records = bao
-    port = nats_server.free_port()
+    port = held_port()
     values, _ = nats_trust.bootstrap(client, admin, USERS, f"nats://127.0.0.1:{port}")
     with _server(tmp_path, port, values["config"]["merge"]) as url:
         signer = _signer(records)
@@ -443,7 +444,7 @@ def test_a_server_run_from_the_trust_values_admits_service_users_and_minted_memb
 
 def test_a_server_run_from_the_new_trust_refuses_a_retired_user_signed_earlier(bao, admin, tmp_path):
     client, records = bao
-    port = nats_server.free_port()
+    port = held_port()
     url = f"nats://127.0.0.1:{port}"
     nats_trust.bootstrap(client, admin, [*USERS, *RETIRED], url)
     signed = records[RETIRED[0]["openbao"]]["credentials"]

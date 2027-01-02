@@ -21,21 +21,18 @@ def test_session_start_waits_for_the_daemon_kick() -> None:
 
 @pytest.mark.feature("mcp-http-daemon-lifecycle")
 def test_the_session_kick_starts_a_stopped_daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import socket
     import sys
     import time
 
     from hooks.lifecycle import mcp_kick
     from scripts import mcp_daemon, tool_deps
+    from tests.held_port import held_port
 
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
     monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "http")
     monkeypatch.setenv("MCP_HOST", "127.0.0.1")
-    monkeypatch.setenv("MCP_PORT", str(port))
+    monkeypatch.setenv("MCP_PORT", str(held_port()))
     monkeypatch.setenv("MCP_CATEGORIES", "channels")
     monkeypatch.setattr(tool_deps, "command_python", lambda: Path(sys.executable))
     assert not mcp_daemon.healthy()

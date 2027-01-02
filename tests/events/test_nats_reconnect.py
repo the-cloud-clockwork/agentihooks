@@ -10,6 +10,7 @@ import pytest
 from scripts.events import nats
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
+from tests.held_port import held_port
 
 from . import nats_server
 
@@ -45,7 +46,7 @@ def test_shared_bus_reconnects_and_restores_subscriptions_after_server_restart(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.INFO, logger="scripts.events.nats")
-    port = nats_server.free_port()
+    port = held_port()
     store = tmp_path / "jetstream"
     with server(store, port) as first:
         opened = nats.open_bus(BusConfig(backend="nats", url=f"nats://127.0.0.1:{port}"))
@@ -81,7 +82,7 @@ def test_shared_bus_reconnects_and_restores_subscriptions_after_server_restart(
 
 def test_closing_a_shared_bus_logs_no_disconnect(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO, logger="scripts.events.nats")
-    port = nats_server.free_port()
+    port = held_port()
     with server(tmp_path / "jetstream", port):
         nats.open_bus(BusConfig(backend="nats", url=f"nats://127.0.0.1:{port}")).close()
     assert [record.getMessage() for record in caplog.records if record.name == "scripts.events.nats"] == []

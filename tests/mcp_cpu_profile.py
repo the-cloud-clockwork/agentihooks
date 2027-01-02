@@ -318,6 +318,7 @@ def _callers(command: list[str], env: dict[str, str], seconds: int) -> str:
 
 
 def _run(folder: Path, instrumented: bool) -> dict[str, Any]:
+    from tests.held_port import held_port
     from tests.mcp_homes import write_home
 
     folder.mkdir()
@@ -325,9 +326,7 @@ def _run(folder: Path, instrumented: bool) -> dict[str, Any]:
         write_home(folder / f"caller-{index}", {"rule/probe": "Synthetic CPU measurement rule."}) for index in range(10)
     ]
     write_home(folder / "home", {"rule/probe": "Synthetic CPU measurement rule."})
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+    port = held_port()
     env = _environment(folder)
     env["MCP_PORT"] = str(port)
     log = folder / "server.log"

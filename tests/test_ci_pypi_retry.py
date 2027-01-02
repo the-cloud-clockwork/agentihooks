@@ -15,6 +15,7 @@ import pytest
 import yaml
 
 from tests import mutation_run
+from tests.held_port import held_port
 from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
@@ -224,12 +225,6 @@ class _BadGateway(BaseHTTPRequestHandler):
         pass
 
 
-def _closed_port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
 def _uv():
     return shutil.which("uv") or str(Path(sys.executable).parent / "uv")
 
@@ -242,7 +237,7 @@ def test_a_real_uv_install_against_an_unreachable_index_retries_then_names_the_o
         threading.Thread(target=server.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{server.server_port}/simple"
     else:
-        url = f"http://127.0.0.1:{_closed_port()}/simple"
+        url = f"http://127.0.0.1:{held_port()}/simple"
     (tmp_path / "requirements.in").write_text("setuptools\n")
     try:
         result, sleeps, summary = _run(

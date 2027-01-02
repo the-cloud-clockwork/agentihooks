@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from scripts.profiles import doctrine
+from tests.held_port import held_port
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
@@ -32,12 +33,6 @@ def _home(path: Path, text: str) -> Path:
     row = {"id": "rule/one", "group": "rules", "description": text, "place": "demand", "file": file}
     (path / doctrine.DIR / doctrine.INDEX).write_text(json.dumps({"home": str(path), "aliases": {}, "docs": [row]}))
     return path
-
-
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 @pytest.fixture
@@ -58,7 +53,7 @@ def loaded_file(tmp_path: Path) -> Path:
 @pytest.fixture
 def url(tmp_path: Path, state: Path, loaded_file: Path) -> Iterator[str]:
     """A server process started from a shell that itself carries a master's identity and a profile home."""
-    port = _free_port()
+    port = held_port()
     env = {name: value for name, value in os.environ.items() if name not in ("ALLOWED_TOOLS", "MCP_CATEGORIES")}
     env |= {
         "MCP_TRANSPORT": "streamable-http",

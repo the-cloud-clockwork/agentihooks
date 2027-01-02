@@ -20,6 +20,7 @@ from scripts.swarm_ledger import (
 )
 from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger.storage import default as default_repository
+from tests.held_port import held_port
 from tests.swarm_ledger import legacy_page
 from tests.swarm_ledger.ledger_page import chromium, rendered_home
 
@@ -483,11 +484,7 @@ def test_an_inherited_socket_is_served_without_binding():
 
 
 def test_a_fresh_server_binds_its_own_port(monkeypatch):
-    import socket
-
-    with socket.socket() as spare:
-        spare.bind(("127.0.0.1", 0))
-        port = spare.getsockname()[1]
+    port = held_port()
     monkeypatch.setattr(server, "HOST", "127.0.0.1")
     monkeypatch.setattr(server, "PORT", port)
     httpd = server.listening()
@@ -500,11 +497,7 @@ def test_a_fresh_server_binds_its_own_port(monkeypatch):
 
 @pytest.mark.feature("adopted-ledger-front-and-read-port")
 def test_a_fresh_server_binds_its_read_port_when_one_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
-    import socket
-
-    with socket.socket() as spare:
-        spare.bind(("127.0.0.1", 0))
-        port = spare.getsockname()[1]
+    port = held_port()
     monkeypatch.setattr(server, "HOST", "127.0.0.1")
     monkeypatch.setattr(server, "PORT", 8765)
     monkeypatch.setenv("LEDGER_READ_PORT", str(port))
@@ -519,17 +512,14 @@ def test_a_fresh_server_binds_its_read_port_when_one_is_set(monkeypatch: pytest.
 def test_the_port_check_probes_the_read_port_when_one_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
     import socket
 
-    with socket.socket() as front, socket.socket() as spare:
+    with socket.socket() as front:
         front.bind(("127.0.0.1", 0))
         front.listen()
-        spare.bind(("127.0.0.1", 0))
-        read = spare.getsockname()[1]
-        spare.close()
         monkeypatch.setattr(server, "HOST", "127.0.0.1")
         monkeypatch.setattr(server, "PORT", front.getsockname()[1])
         monkeypatch.delenv("LEDGER_READ_PORT", raising=False)
         assert server.port_held()
-        monkeypatch.setenv("LEDGER_READ_PORT", str(read))
+        monkeypatch.setenv("LEDGER_READ_PORT", str(held_port()))
         assert not server.port_held()
 
 

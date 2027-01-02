@@ -34,7 +34,7 @@ from scripts.storage.errors import StoreGone
 from scripts.swarm_v2.api import health
 from scripts.swarm_v2.standby import Standby
 from tests.codex_fakes import BAO_URL
-from tests.events.nats_server import free_port
+from tests.held_port import held_port
 from tests.hive.test_invite import Bao
 from tests.hive.test_nats_grant import (
     _user_creds,  # pyright: ignore[reportPrivateUsage]
@@ -162,7 +162,7 @@ def test_the_controller_serves_readiness_and_health_and_the_standby_does_too(
     for name, value in {
         control_service.KEY_ID_ENV: "launch-1",
         control_service.KEY_FILE_ENV: str(key),
-        control_service.PORT_ENV: str(free_port()),
+        control_service.PORT_ENV: str(held_port()),
         control_service.SWARM_ENV: SLUG,
         control_service.CREDENTIAL_ENV: auth.issue_controller(swarm),
         "SWARM_HIVE_ID": "hive-fixture",

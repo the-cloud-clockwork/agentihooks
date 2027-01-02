@@ -124,14 +124,15 @@ class Drill:
     def ground(self) -> None:
         """Start the store, the ledger, the hives and the tick, and found the swarm."""
         from scripts.swarm import seat_crons
-        from scripts.swarm.seat_words_smoke import free_port, listening, nats_binary
+        from scripts.swarm.seat_words_smoke import listening, nats_binary
+        from tests.held_port import held_port
 
         self.repo.mkdir(parents=True)
         (self.folder / "tools").mkdir()
         for tool in {tool for cron in seat_crons.CRONS for tool in cron.tools}:
             (self.folder / "tools" / tool).write_text("#!/bin/sh\nexit 1\n")
             (self.folder / "tools" / tool).chmod(0o755)
-        port, self.ledger_port = free_port(), free_port()
+        port, self.ledger_port = held_port(), held_port()
         store = [nats_binary(self.folder), "-js", "-a", "127.0.0.1", "-p", str(port), "-sd", str(self.folder / "store")]
         self.relay = Relay(port)
         self.center = self.environ(CENTER, port)

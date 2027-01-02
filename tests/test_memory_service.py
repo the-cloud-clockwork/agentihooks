@@ -23,6 +23,7 @@ from hooks.memory.api import records
 from hooks.memory.api import search as search_api
 from hooks.memory.api.ingest import SCHEMA_VERSION, Grant
 from tests import sv2_idx05_cases
+from tests.held_port import held_port
 from tests.sv2_idx05_cases import Bank, body, grant
 
 pytestmark = pytest.mark.unit
@@ -545,14 +546,8 @@ def test_main_serves_until_interrupted_and_closes(monkeypatch, capsys):
     assert capsys.readouterr().err == "session memory service listening on 0.0.0.0:8790\n"
 
 
-def free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 def test_the_container_command_serves_health(tmp_path):
-    port = str(free_port())
+    port = str(held_port())
     env = {**os.environ, **environment(tmp_path, port=port), "PYTHONPATH": str(ROOT)}
     process = subprocess.Popen(
         [sys.executable, "-m", "hooks.memory.service"], env=env, cwd=tmp_path, stderr=subprocess.PIPE

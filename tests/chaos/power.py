@@ -65,6 +65,7 @@ MOST_NAMED = 4
 GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
 RECORDS_ONLY = {"allow_atomic": True, "allow_direct": True, "allow_msg_ttl": True}
 PORTS = itertools.count(20000 + int(os.environ.get("PYTEST_XDIST_WORKER", "gw0")[2:]) * 1000)
+HELD: list[socket.socket] = []
 AFTER = b"after the return"
 WARM = 100
 MANY, WAVE, ANSWERS, INBOX = 12_000, 500, "$JS.FC.>", "_INBOX.>"
@@ -224,14 +225,18 @@ def stream(bucket: str) -> str:
 def own_port() -> int:
     """A port below those the kernel lends to outgoing connections, so no connection takes it while its server is
     down between the cut and the start; every worker of a test run counts in a thousand of its own, so two plays
-    side by side never give two servers the same port."""
+    side by side never give two servers the same port. The port stays bound until this process ends;
+    its server may share it only from after the bind on, so the bind itself finds a port that is free."""
     for port in PORTS:
-        with socket.socket() as probe:
-            try:
-                probe.bind(("127.0.0.1", port))
-            except OSError:
-                continue
-            return port
+        hold = socket.socket()
+        try:
+            hold.bind(("127.0.0.1", port))
+        except OSError:
+            hold.close()
+            continue
+        hold.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        HELD.append(hold)
+        return port
     raise RuntimeError("no port is free")
 
 

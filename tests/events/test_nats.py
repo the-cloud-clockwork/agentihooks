@@ -661,7 +661,7 @@ def test_an_unreachable_bus_gives_up_within_seconds():
 
 def test_a_reconnecting_bus_ends_its_first_connect_when_no_server_answers(monkeypatch):
     monkeypatch.setattr(nats, "FIRST_CONNECT_RETRIES", 1)
-    url = f"nats://127.0.0.1:{nats_server.free_port()}"
+    url = nats_server.closed_url()
     outcome: list[BaseException] = []
 
     def first_connect() -> None:
