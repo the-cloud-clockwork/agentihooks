@@ -8,12 +8,14 @@ import sqlite3
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import astuple, dataclass
+from itertools import batched
 from pathlib import Path
 from typing import Protocol
 
 from .chunks import Chunk
 
 DIMENSION = 512
+EMBED_AT_ONCE = 1024
 HASH = "hash"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chunks (
@@ -104,17 +106,20 @@ class KnowledgeIndex:
             connection.close()
 
     def refresh(self, chunks: list[Chunk], now: int) -> Refresh:
-        """Embed new and changed chunks, drop vanished ones and stamp the refresh time."""
+        """Embed new and changed chunks and store them batch by batch, then drop vanished ones and stamp the refresh
+        time, so a refresh that ends midway leaves a stale index the next one finishes."""
         with self._connect() as connection:
             known = dict(connection.execute("SELECT key, digest FROM chunks"))
-            fresh = [(chunk, digest(chunk)) for chunk in chunks if known.get(chunk.key) != digest(chunk)]
-            vectors = self.embedder.embed([chunk.text for chunk, _ in fresh]) if fresh else []
-            for (chunk, sha), vector in zip(fresh, vectors, strict=True):
-                connection.execute(
-                    f"INSERT OR REPLACE INTO chunks ({COLUMNS}, digest, vector, changed_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (*astuple(chunk), sha, json.dumps(vector), now),
-                )
+            fresh = [(chunk, sha) for chunk in chunks if known.get(chunk.key) != (sha := digest(chunk))]
+            for batch in batched(fresh, EMBED_AT_ONCE):
+                vectors = self.embedder.embed([chunk.text for chunk, _ in batch])
+                for (chunk, sha), vector in zip(batch, vectors, strict=True):
+                    connection.execute(
+                        f"INSERT OR REPLACE INTO chunks ({COLUMNS}, digest, vector, changed_at)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (*astuple(chunk), sha, json.dumps(vector), now),
+                    )
+                connection.commit()
             gone = known.keys() - {chunk.key for chunk in chunks}
             connection.executemany("DELETE FROM chunks WHERE key = ?", [(key,) for key in gone])
             connection.execute("INSERT OR REPLACE INTO meta (name, value) VALUES ('refreshed_at', ?)", (now,))
