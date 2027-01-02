@@ -145,7 +145,7 @@ def _snapshot_stamp(directory: Path) -> str:
     return digest.hexdigest()
 
 
-def _save(page: Path, repository: Path, title: str, seat: str, imported: bool) -> Page:
+def _save(page: Path, repository: Path, title: str, seat: str, imported: bool, update: str = "") -> Page:
     if page.is_symlink() or page.suffix.lower() not in {".html", ".htm"} or not page.is_file():
         raise ValueError("a page must be an existing HTML file, never a symlink")
     page = page.resolve()
@@ -179,19 +179,23 @@ def _save(page: Path, repository: Path, title: str, seat: str, imported: bool) -
         "source": str(page),
         "source_stamp": stamp,
     }
+    if update:
+        record["update_slug"] = update
     _persist(root() / "catalog" / f"{identifier}.json", json.dumps(record, ensure_ascii=False))
     html_notes.record(root(), primary, record)
     return record
 
 
-def save(page: Path, repository: Path, title: str = "", *, seat: str = "", imported: bool = False) -> Page:
+def save(
+    page: Path, repository: Path, title: str = "", *, seat: str = "", imported: bool = False, update: str = ""
+) -> Page:
     directory = root()
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     held_seat = seat or html_notes.current_seat()
     with (directory / ".write.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            saved = _save(page, repository, title, held_seat, imported)
+            saved = _save(page, repository, title, held_seat, imported, update)
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
     from scripts.lifecycle.artifact_library import save_remote

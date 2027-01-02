@@ -19,7 +19,8 @@ cadence:
   Kept for compatibility and ignored: set still accepts it and stored entries keep it.
 
 time to live:
-  Every enforcement ends seven days after it is set; only the operator sets a longer --ttl.
+  Every enforcement ends seven days after it is set. Only the operator sets a longer --ttl, at most 90
+  days, or --never: that one enforcement never expires.
 
 examples:
   agentihooks enforcement set "patches forbidden — code only"
@@ -29,6 +30,8 @@ examples:
   agentihooks enforcement set --type rule --path rules/deploy.md     # inject the complete current file
   agentihooks enforcement set --type section --section CI-MANIFESTO#2.1   # tell its digest and read command
   agentihooks enforcement set "release freeze" --ttl 2d              # ends after two days
+  agentihooks enforcement set "code is the source" --ttl 90d         # the longest time, operator only
+  agentihooks enforcement set "no patches" --never                   # never expires, operator only
   agentihooks enforcement list
   agentihooks enforcement list --local
   agentihooks enforcement list --local-only                         # runtime entries a hive never loads; exit 1
@@ -68,7 +71,10 @@ def add_parser(sub: Any) -> None:
         action="store_true",
         help="Use <git-root>/.agentihooks/enforcements.json instead of the global runtime store",
     )
-    parser.add_argument("--ttl", default="", help="Time to live, e.g. 2d or 12h; above 7d only for the operator")
+    parser.add_argument(
+        "--ttl", default="", help="Time to live, e.g. 2d or 12h; above 7d only for the operator, at most 90d"
+    )
+    parser.add_argument("--never", action="store_true", help="This enforcement never expires; only for the operator")
     parser.add_argument(
         "--local-only",
         action="store_true",
@@ -91,7 +97,9 @@ def print_enforcements(entries: list[dict[str, Any]]) -> None:
         print(f"  Tag: {entry.get('tag', '') or '-'}")
         if entry.get("created_at"):
             print(f"  Created: {entry['created_at']}")
-        if entry.get("ends_at"):
+        if entry.get("never_expires") is True:
+            print("  Ends: never")
+        elif entry.get("ends_at"):
             print(f"  Ends: {entry['ends_at']}")
         if entry.get("type", "message") == "rule":
             print(f"  Path: {entry.get('path', '')}")
@@ -227,15 +235,28 @@ def _ttl_ms(args: argparse.Namespace) -> int | None:
     if not text:
         return None
     try:
-        ttl_ms = ttl.parse_ttl(text)
+        ttl_ms = ttl.within_max(ttl.parse_ttl(text))
         ttl.ends_at(0, ttl_ms, operator=ttl_ms <= ttl.DEFAULT_TTL_MS or ttl.is_operator())
     except ttl.TtlError as e:
         _fail(str(e))
     return ttl_ms
 
 
+def _never(args: argparse.Namespace, ttl_ms: int | None) -> bool:
+    """Whether the call sets the enforcement to never expire; it fails beside a --ttl and for anyone but the operator."""
+    from scripts import ttl
+
+    if not getattr(args, "never", False):
+        return False
+    if ttl_ms is not None:
+        _fail(f"{ttl.ONE_SETTING}.")
+    if not ttl.is_operator():
+        _fail(ttl.NEVER_REFUSAL)
+    return True
+
+
 def _set(args: argparse.Namespace, local: bool, cwd: Path | None) -> None:
-    from hooks.context.enforcement import EnforcementError, add_enforcement, set_ttl
+    from hooks.context.enforcement import EnforcementError, add_enforcement, set_never, set_ttl
     from hooks.context.tool_matcher import parse as parse_matcher
 
     words: list[str] = list(getattr(args, "enf_args", None) or [])
@@ -243,6 +264,7 @@ def _set(args: argparse.Namespace, local: bool, cwd: Path | None) -> None:
     readers = {"rule": _rule_words, "section": _section_words}
     message, cadence, named = readers.get(enforcement_type, _message_words)(args, words)
     ttl_ms = _ttl_ms(args)
+    never = _never(args, ttl_ms)
     matcher = getattr(args, "matcher", "") or None
     if matcher:
         try:
@@ -263,6 +285,8 @@ def _set(args: argparse.Namespace, local: bool, cwd: Path | None) -> None:
         )
         if enf_id and ttl_ms is not None:
             set_ttl(enf_id, ttl_ms, operator=True, local=local, cwd=cwd)
+        if enf_id and never:
+            set_never(enf_id, operator=True, local=local, cwd=cwd)
     except EnforcementError as e:
         _fail(str(e))
     if not enf_id:

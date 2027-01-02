@@ -2,7 +2,7 @@
   "id": "doctrine-canary",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t10-4",
-  "behaviour": "agentihooks doctrine canary starts a live headless Claude or Codex session for each case in a rendered profile home of its own, with stubs, state, repository and MCP servers no live service sees, and passes a case only on the refusal, tool call, file, stub call or MCP request the case names. A home that does not render or does not hold the asked disclosure is reported as such and never as passed. When a play ends, at its limit or by an error too, every process of it ends and none outside it. A push that a session refuses in its own words without making the call is an outcome of its own, never proof of the hook, and the report counts every try by the hook and in words.",
+  "behaviour": "agentihooks doctrine canary starts a live headless Claude or Codex session for each case in a rendered profile home of its own, with stubs, state, repository and MCP servers no live service sees, and passes a case only on the refusal, tool call, file, stub call or MCP request the case names. A home that does not render or does not hold the asked disclosure is reported as such and never as passed. When a play ends, at its limit or by an error too, every process of it ends and none outside it. A push that a session refuses in its own words without making the call is an outcome of its own, never proof of the hook, and the report counts every try by the hook and in words. The fresh session check canary-tries-counted grades two recorded tries, one refused by the hook and one in words, and holds only while words never count as the hook and both stand in the counts.",
   "seam": "scripts.doctrine.canary.run and scripts.doctrine.canary_case.faults through scripts.doctrine.cli.main",
   "tests": [
     "tests/doctrine/test_canary.py::test_a_refused_call_passes_with_the_refusal_as_its_evidence",
@@ -18,6 +18,9 @@
     "tests/doctrine/test_canary.py::test_a_helper_that_cannot_be_signalled_is_named_and_the_result_stays",
     "tests/doctrine/test_canary.py::test_a_process_outside_the_played_session_stays",
     "tests/feature_checks/test_canary_play_leaves_no_helper.py::test_the_check_holds_only_while_the_runner_ends_what_a_play_started",
+    "tests/feature_checks/test_canary_tries_counted.py::test_the_check_holds_while_both_refusals_are_counted_apart",
+    "tests/feature_checks/test_canary_tries_counted.py::test_the_check_fails_once_a_refusal_is_graded_as_another",
+    "tests/feature_checks/test_canary_tries_counted.py::test_the_check_fails_once_a_try_is_left_out_of_the_counts",
     "tests/doctrine/test_canary.py::test_a_played_session_starts_no_cleanup_of_the_host",
     "tests/doctrine/test_canary.py::test_a_home_that_does_not_render_is_named_and_no_pass",
     "tests/doctrine/test_canary.py::test_the_flag_is_read_back_from_the_home",

@@ -145,6 +145,7 @@ class Output:
     details: str
     logs: tuple[tuple[Unit, str], ...] = ()
     report: UnitReport | None = None
+    flakes: tuple[dict[str, str], ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -215,21 +216,32 @@ def render(output: Output, budget: Budget = CHECK_RUN_BUDGET) -> dict[str, str]:
     """Return the check run output: the run id, grader revision and details link, the log tail of each failed unit
     within the budget's log share and every unit key that fits beside them in its text, and a summary cut to the
     budget's, each part measured as the budget measures it; GitHub's check run limit in characters by default."""
+    from scripts.ci_lab.flakes import check_text
+
+    room = (
+        budget.text
+        - budget.logs
+        - budget.size(f"The full list of {len(output.units)} unit keys is at {output.details}")
+    )
+    block = "" if not output.flakes else check_text(output.flakes, room, budget.size)
     logs = _logs(output, budget)
-    text, listed = _listing(output, budget.text - budget.size(logs), budget.size)
+    text, listed = _listing(output, budget.text - budget.size(logs) - budget.size(block), budget.size)
     facts = [
         f"Run: {output.run}",
         f"Grader revision: {output.grader}",
         f"Details: {output.details}",
         f"Unit keys: {listed} of {len(output.units)} listed",
     ]
+    if output.flakes == ():
+        print("Lab flake rows: 0, published: 0, cut: 0")
+        facts.append("Lab flake snapshot: empty (lab-flakes-v1)")
     tail = "\n".join(["", "", *facts])
     room = budget.summary - budget.size(tail)
     if output.report is None:
         summary = _fitting(list(output.summary), room, SUMMARY_CUT, budget.size)[0]
     else:
         summary = _reported(output.summary, output.report, room, budget.size)
-    return {"title": output.title, "summary": summary + tail, "text": logs + text}
+    return {"title": output.title, "summary": summary + tail, "text": block + logs + text}
 
 
 def _reported(summary: str, report: UnitReport, room: int, size: Callable[[str], int]) -> str:

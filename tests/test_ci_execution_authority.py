@@ -287,6 +287,36 @@ def test_only_the_default_branch_budget_export_owns_the_two_lab_keys() -> None:
     assert report.coverage_problems(report.inventory({"test.yml": {"jobs": {"flake-budget": job}}})) == []
 
 
+@pytest.mark.feature("lab-flakes-check-transport")
+@pytest.mark.parametrize("change", ["none", "guard", "job", "scope", "checkout"])
+def test_lab_check_app_token_scope_is_read_only_and_confined_to_the_trusted_budget(change: str) -> None:
+    job = _lab_flake_job()
+    mint: dict[str, Any] = {
+        "id": "app-token",
+        "if": authority.LAB_FLAKE_GUARD,
+        "uses": "actions/create-github-app-token@v3.2.0",
+        "with": {
+            "client-id": "${{ secrets.TCC_CI_CLIENT_ID }}",
+            "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
+            "permission-contents": "read",
+            "permission-checks": "read",
+        },
+    }
+    job["steps"].append(mint)
+    name = "test.yml/flake-budget"
+    if change == "guard":
+        mint.pop("if")
+    elif change == "job":
+        name = "test.yml/other"
+    elif change == "scope":
+        mint["with"]["permission-actions"] = "read"
+    elif change == "checkout":
+        job["steps"][0]["with"]["ref"] = "untrusted"
+    assert authority.APP_PROFILES["lab-flake-checks"] == {"contents": "read", "checks": "read"}
+    problems = authority._job_problems(name, job, None, authority.SECRETS)
+    assert any("App token" in problem for problem in problems) is (change != "none")
+
+
 @pytest.mark.feature("flake-budget-job-wiring")
 @pytest.mark.parametrize(
     "damage", ["workflow", "job", "event", "repository", "branch", "actor", "triggering_actor", "checkout", "job-env"]

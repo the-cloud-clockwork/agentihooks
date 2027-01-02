@@ -303,11 +303,13 @@ agentihooks enforcement set "cluster writes go through GitOps" 1 --matcher bash.
 agentihooks enforcement set --type rule --path rules/deploy.md
 agentihooks enforcement set --type section --section CI-MANIFESTO#2.1
 agentihooks enforcement set "release freeze" --ttl 2d
+agentihooks enforcement set "code is the source" --ttl 90d
+agentihooks enforcement set "no patches" --never
 agentihooks enforcement list [--local | --local-only]
 agentihooks enforcement clear [--local] [--id <id> | --tag <tag>]
 ```
 
-Every entry ends at its `ends_at`, seven days after it is set; only the operator sets a longer `--ttl` (`30d`, `12h`). The loader drops ended entries from every layer, and a bundle or profile entry without `ends_at` ends seven days after 15 December 2026. With a hive configured, a global `set` writes the root bundle's `enforcements.json` (commit and push it) and is refused without one; `list --local-only` exits 1 while a runtime entry exists, since hives never load the runtime store.
+Only enforcements have a time to live. Every entry ends at its `ends_at`, seven days after it is set; only the operator sets a longer `--ttl` (`30d`, `12h`), at most 90 days, or `--never`, which sets that one enforcement to never expire. A `--ttl` above 90 days is refused with a line that names both ways. In the file kept in git the setting is `"never_expires": true` on the entry, in place of `ends_at`; the tool is `enforcement_ttl`. The list shows such an entry with `Ends: never`. An entry already kept with a longer end keeps it. The loader drops ended entries from every layer, and a bundle or profile entry without `ends_at` ends seven days after 15 December 2026. With a hive configured, a global `set` writes the root bundle's `enforcements.json` (commit and push it) and is refused without one; `list --local-only` exits 1 while a runtime entry exists, since hives never load the runtime store.
 
 `--local` requires a Git project. Local files use the same JSON schema and delivery as the global store. AgentiHooks creates the resource directory on the first local `set`, never edits Git ignore configuration, and leaves the directory in place after `clear`.
 
@@ -502,14 +504,14 @@ agentihooks swarm my-swarm culture check                 # operator rules the cu
 agentihooks swarm my-swarm culture check --bundle ~/dev/agentihooks-bundle
 ```
 
-Each instruction line ends seven days after it is written (lines written before 15 December 2026 end on 22 December); the tick step `instruction expiry` removes ended lines and unindexes them. `set` and `add` date only the lines they add or change, and both take `--ttl` (for example `--ttl 2d`); above seven days only the operator may set it. `remove` refuses a heading or blank line.
+An instruction line has no end by time: only enforcements have a time to live. `set` and `add` date the lines they add or change with the day they were written and take no time to live; a line goes only by `remove` or by a `set` that leaves it out. `remove` refuses a heading or blank line.
 
 `check` only reads. It loads the [operator rule register](operator-rules.md) from
 the linked bundle, or the folder `--bundle` names, takes the rules the register
 recorded from swarm culture or seat canon, and prints JSON: `swarm`, `checked`,
 `present` (the ids the culture or a live canon note on any master seat still holds) and
 `missing` (each other rule's `id`, `kind` and `words`). A missing rule is added
-back by the master with `culture add` or a canon note. A rule past its end is not checked. With no linked bundle or
+back by the master with `culture add` or a canon note. A rule retired on purpose, whose row names in `ended` why, is not checked; no rule ends by time. With no linked bundle or
 no register the command fails and names what is missing.
 
 ---

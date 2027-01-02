@@ -2,7 +2,7 @@
   "id": "hive-profile-compatibility",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-unknown-profile-key-never-stops-a-start",
-  "behaviour": "A bundle landing requires a successful profile rendering receipt for its exact candidate tree and the current antoncore hive pins; stale trees, old pins and empty hive evidence refuse, while branch publication remains available for running the proof.",
+  "behaviour": "A bundle landing requires a successful profile rendering receipt for its exact candidate tree and the current antoncore hive pins, found on whatever branch the run stood on; stale trees, old pins, empty hive evidence, runs that ended red and runs of a fork refuse, while branch publication remains available for running the proof.",
   "seam": "bundle compatibility receipt at prepush landing",
   "tests": [
     "tests/profiles/test_hive_receipt_inputs.py::test_current_inputs_are_read_at_one_revision_and_include_image_values",
@@ -11,6 +11,9 @@
     "tests/profiles/test_hive_compatibility_receipt.py::test_landing_requires_the_candidate_tree_and_current_hive_pins",
     "tests/profiles/test_hive_compatibility_receipt.py::test_publication_stays_open_but_bundle_landing_requires_compatibility",
     "tests/profiles/test_hive_compatibility_receipt.py::test_a_reusable_publication_stamp_cannot_skip_hive_verification",
-    "tests/profiles/test_hive_compatibility_receipt.py::test_the_receipt_is_read_from_a_job_log_that_holds_escape_sequences"
+    "tests/profiles/test_hive_compatibility_receipt.py::test_the_receipt_is_read_from_a_job_log_that_holds_escape_sequences",
+    "tests/profiles/test_hive_compatibility_receipt.py::test_a_green_receipt_of_the_tree_counts_from_another_branch",
+    "tests/profiles/test_hive_compatibility_receipt.py::test_a_receipt_of_something_else_is_refused_on_any_branch",
+    "tests/profiles/test_hive_compatibility_receipt.py::test_the_fresh_check_fails_on_a_search_by_branch_or_without_its_filters"
   ]
 }

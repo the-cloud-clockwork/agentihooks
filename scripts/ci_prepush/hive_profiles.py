@@ -33,33 +33,25 @@ def command(root: Path, *args: str) -> str:
     return subprocess.run(args, cwd=root, capture_output=True, text=True, check=True, timeout=30).stdout.strip()
 
 
+def runs_of(root: Path, tree: str) -> list[int]:
+    """The newest full runs of this tree on any branch, without those of a fork and those that ended red."""
+    listed = json.loads(command(root, "gh", "api", f"repos/{REPO}/actions/workflows/tests.yml/runs?per_page=100"))
+    return [
+        run["id"]
+        for run in listed["workflow_runs"]
+        if cast(dict[str, Any], run.get("head_commit") or {}).get("tree_id") == tree
+        and cast(dict[str, Any], run.get("head_repository") or {}).get("full_name") == REPO
+        and run.get("conclusion") in {None, "success"}
+    ]
+
+
 def verify(root: Path) -> bool:
     tree = command(root, "git", "rev-parse", "HEAD^{tree}")
     branch = command(root, "git", "branch", "--show-current")
     core = command(root, "gh", "api", f"repos/{CORE}/commits/main", "--jq", ".sha")
     inputs = hive_pins.current(root, core)
-    runs = json.loads(
-        command(
-            root,
-            "gh",
-            "run",
-            "list",
-            "--repo",
-            REPO,
-            "--workflow",
-            "tests.yml",
-            "--branch",
-            branch,
-            "--limit",
-            "10",
-            "--json",
-            "databaseId",
-        )
-    )
-    for run in runs:
-        jobs = json.loads(
-            command(root, "gh", "api", f"repos/{REPO}/actions/runs/{run['databaseId']}/jobs", "--paginate")
-        )
+    for run in runs_of(root, tree):
+        jobs = json.loads(command(root, "gh", "api", f"repos/{REPO}/actions/runs/{run}/jobs", "--paginate"))
         for job in jobs.get("jobs", []):
             if job.get("name") != "hive-profiles" or job.get("conclusion") != "success":
                 continue

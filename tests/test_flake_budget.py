@@ -312,6 +312,31 @@ def test_the_job_exports_lab_flakes_only_from_the_trusted_default_branch() -> No
     assert "if" not in steps["Publish the flake budget"]
 
 
+@pytest.mark.feature("lab-flakes-check-transport")
+def test_the_job_reads_lab_checks_with_its_own_token_after_the_unchanged_store_export() -> None:
+    workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/test.yml").read_text())
+    job = workflow["jobs"]["flake-budget"]
+    steps = {step.get("name", step.get("uses")): step for step in job["steps"]}
+    store = steps["Export lab flake reports"]
+    reader = steps["Read lab flakes from GitHub checks"]
+    assert reader["if"] == store["if"]
+    assert reader["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
+    assert reader["env"]["LAB_APP"] == "${{ vars.AGENTIHOOKS_LAB_APP }}"
+    mint = steps["Mint a lab flake checks read token"]
+    assert mint["if"] == store["if"]
+    assert mint["id"] == "app-token"
+    assert mint["with"]["permission-contents"] == "read"
+    assert mint["with"]["permission-checks"] == "read"
+    assert job["permissions"] == {"contents": "read"}
+    assert "--github-repository" in reader["run"]
+    assert "--github-app" in reader["run"]
+    assert "::warning::" in reader["run"]
+    assert "secrets." not in json.dumps(reader)
+    names = list(steps)
+    assert names.index("Export lab flake reports") < names.index("Read lab flakes from GitHub checks")
+    assert names.index("Read lab flakes from GitHub checks") < names.index("Count flaky tests over seven days")
+
+
 @pytest.mark.feature("flake-budget-job-wiring")
 @pytest.mark.parametrize("lab_ok,actions", [(True, True), (True, False), (False, True), (False, False)])
 def test_the_export_warns_on_failure_and_the_budget_grades_either_source(

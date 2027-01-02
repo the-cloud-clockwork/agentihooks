@@ -4,6 +4,7 @@ Mirrors the channel_* tool surface but for the enforcement system:
 - enforcement_set: register a message told once at session start and once after each compaction
 - enforcement_list: list active enforcements
 - enforcement_clear: clear by id, by tag, or all
+- enforcement_ttl: set one enforcement's time to live, at most 90 days, or never to expire
 """
 
 import json
@@ -119,9 +120,59 @@ async def enforcement_clear(enforcement_id: str = "", tag: str = "", local: bool
     return await anyio.to_thread.run_sync(action)
 
 
+def _lifetime(enforcement_id: str, length: str, never: bool, cwd: str | None) -> dict[str, Any]:
+    """Set one enforcement's time to live or never to expire and answer its new end; ValueError for a refusal."""
+    from hooks.context import enforcement
+    from scripts import ttl as lifetimes
+
+    local = cwd is not None
+    if bool(length) == never:
+        raise ValueError(lifetimes.ONE_SETTING)
+    if never:
+        found = enforcement.set_never(enforcement_id, operator=lifetimes.is_operator(), local=local, cwd=cwd)
+    else:
+        ttl_ms = lifetimes.within_max(lifetimes.parse_ttl(length))
+        operator = ttl_ms <= lifetimes.DEFAULT_TTL_MS or lifetimes.is_operator()
+        found = enforcement.set_ttl(enforcement_id, ttl_ms, operator=operator, local=local, cwd=cwd)
+    if not found:
+        raise ValueError(f"no enforcement {enforcement_id!r} in that store")
+    ends = {entry.get("id"): entry.get("ends_at") for entry in enforcement.list_enforcements(local=local, cwd=cwd)}
+    return {"success": True, "enforcement_id": enforcement_id, "ends": "never" if never else ends.get(enforcement_id)}
+
+
+async def enforcement_ttl(
+    enforcement_id: str = "", ttl: str = "", never: bool = False, local: bool = False, cwd: str = ""
+) -> str:
+    """Set how long one enforcement lasts: a time to live, or never to expire.
+
+    Without this an enforcement ends seven days after it is set. More than seven days and never
+    are the operator's to set, and a time to live is at most 90 days.
+
+    Args:
+        enforcement_id: The enforcement to change.
+        ttl: Time to live counted from its creation, a count and a unit such as 12h or 90d.
+        never: The enforcement never expires; give it instead of ttl.
+        local: Change the current repository's store instead of the global one.
+        cwd: Directory inside the target repository; defaults to the session's project directory.
+
+    Returns:
+        JSON with success status and the new end, "never" for one that never expires.
+    """
+
+    def action() -> str:
+        try:
+            return json.dumps(_lifetime(enforcement_id, ttl, never, _scope_cwd(cwd) if local else None))
+        except (ValueError, OSError) as e:
+            log("MCP enforcement_ttl failed", {"error": str(e)})
+            return json.dumps({"success": False, "error": str(e)})
+
+    return await anyio.to_thread.run_sync(action)
+
+
 TOOLS = (
     enforcement_list,
     enforcement_clear,
+    enforcement_ttl,
 )
 READERS = (enforcement_list,)
 
@@ -144,8 +195,8 @@ def register(mcp: Any) -> None:
         Global by default: every session on the machine sees it. A rule that
         belongs to one repository must use local=True, which writes
         <git-root>/.agentihooks/enforcements.json and reaches only sessions
-        inside that repository. Ends seven days after it is set (the operator sets a longer time
-        with the CLI's --ttl); with a hive configured a global entry goes to the root bundle.
+        inside that repository. Ends seven days after it is set (enforcement_ttl sets another time
+        or never); with a hive configured a global entry goes to the root bundle.
 
         Args:
             message: Reminder text to inject for type=message.

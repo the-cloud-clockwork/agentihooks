@@ -1,0 +1,40 @@
+rules:
+  - id: feature-conditions-never-end
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2027-01-02, conditions are guardrails and never expire: the conditions modules read no time to live,
+      no end date, no record or table of ends and no clock, so nothing there can end, skip or delete a condition
+      because time has passed. Only enforcements have a time to live.
+    pattern-either:
+      - pattern: from scripts import ttl
+      - pattern: from scripts.ttl import $NAME
+      - pattern: import scripts.ttl
+      - pattern: time.time()
+      - pattern: datetime.now(...)
+      - pattern: datetime.datetime.now(...)
+      - pattern: $PATH.stat().st_mtime
+      - pattern: os.path.getmtime(...)
+      - patterns:
+          - pattern: |
+              def $FUNC(...):
+                ...
+          - metavariable-regex:
+              metavariable: $FUNC
+              regex: .*(ttl|expire|expiry|_ends$|^ends_|unexpired|lapse).*
+      - patterns:
+          - pattern: $NAME = ...
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: ^(TTL_FILE|ENDS_FILE|PACKAGE_ENDS_FILE)$
+      - patterns:
+          - pattern: '"$KEY"'
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(ends|ends_at|expires|expires_at|renewed_at|ttl|\.ttl\.json|condition-ends\.json)$
+    paths:
+      include:
+        - /hooks/context/conditions.py
+        - /hooks/mcp/conditions.py
+        - /scripts/conditions_cli.py
+        - 'conditions-never-end.test.py'
