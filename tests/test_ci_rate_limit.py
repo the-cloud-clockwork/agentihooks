@@ -293,7 +293,7 @@ def test_the_queue_gate_reports_its_calls(monkeypatch, capsys):
     assert capsys.readouterr().err == (
         "Queue verification start: 4321 of 5000 App API calls left, resets 1970-01-01T00:00:00Z\n"
         "Queue verification end: 4321 of 5000 App API calls left, resets 1970-01-01T00:00:00Z\n"
-        "Queue verification made 4 GitHub API calls\n"
+        "Queue verification made 6 GitHub API calls\n"
     )
 
 
@@ -312,7 +312,7 @@ def test_the_shard_check_reports_its_calls(monkeypatch, capsys):
     assert capsys.readouterr().err == (
         "Shard verification start: 4321 of 5000 App API calls left, resets 1970-01-01T00:00:00Z\n"
         "Shard verification end: 4321 of 5000 App API calls left, resets 1970-01-01T00:00:00Z\n"
-        "Shard verification made 5 GitHub API calls\n"
+        "Shard verification made 7 GitHub API calls\n"
     )
 
 

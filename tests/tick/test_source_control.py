@@ -696,7 +696,7 @@ def test_github_download_reads_raw_bytes_under_the_named_reader(
         (
             "waits.checks",
             ["api", path],
-            {"run": subprocess.run, "cwd": tmp_path, "timeout": 9, "capture_output": True},
+            {"run": subprocess.run, "cwd": tmp_path, "timeout": 9, "capture_output": True, "quota_headers": True},
         )
     ]
 
