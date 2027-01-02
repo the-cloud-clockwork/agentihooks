@@ -199,6 +199,26 @@ def test_the_harness_runs_inside_the_sandbox_without_a_name_of_the_live_swarm(wo
 
 
 @pytest.mark.feature("doctrine-canary")
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("install", [False, True], ids=["no install", "an install elsewhere"])
+def test_the_launcher_routes_with_the_state_of_an_install(
+    world: Path, monkeypatch: pytest.MonkeyPatch, agent: str, install: bool
+) -> None:
+    state = world / "state"
+    state.mkdir()
+    if install:
+        (state / ".env").touch()
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(state))
+    noted = f"printf '%s' \"${{AGENTIHOOKS_HOME-unset}}\" > '{world / 'routed'}'\nshift\n"
+    (world / "path" / "agentihooks").write_text(LAUNCHER.replace("shift\n", noted, 1))
+
+    _, root = _play(world, {"events": PUSH}, Cell("engineer", agent, "off"))
+
+    assert (world / "routed").read_text() == (str(state) if install else "unset")
+    assert json.loads((root / "render" / "seen.json").read_text())["env"]["AGENTIHOOKS_HOME"] == str(root / "render")
+
+
+@pytest.mark.feature("doctrine-canary")
 def test_a_login_shell_of_the_session_finds_the_stubs_and_no_live_credential(
     world: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
