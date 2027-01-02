@@ -2,6 +2,278 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1615 · 2027-01-02
+
+### 2027-01-01 · 4150ab83089c · direct commit · @agentihooks hive
+
+**fix: the private artifact library reads its network address from AGENTIHOOKS_ARTIFACTS_ADDRESS (t-gate-three-measured-savings, Refs #18113)**
+
+This update changes the private artifact library so it now reads its network address from the AGENTIHOOKS_ARTIFACTS_ADDRESS environment variable instead of relying on a hardcoded or default value. This makes the artifact connection configurable per environment, preventing misdirected requests or connection failures when deploying across different setups. It's a small but important fix for reliability, ensuring the library correctly locates the artifact service wherever it's running, and resolves the issue tracked as t-gate-three-measured-savings under Refs #18113.
+
+### 2027-01-01 · ced17a7b2f88 · direct commit · @agentihooks hive
+
+**test: the setting is named AGENTIHOOKS_ARTIFACTS_ADDRESS (t-gate-three-measured-savings, Refs #18113)**
+
+This change corrects a test reference to use the proper environment variable name, AGENTIHOOKS_ARTIFACTS_ADDRESS, ensuring the test suite checks against the setting that actually controls artifact addressing in the system. Without this fix, the test could silently validate the wrong configuration value, masking real misconfigurations. The update keeps the test aligned with the current naming convention referenced in issue #18113, improving confidence that artifact address handling is verified correctly going forward.
+
+### 2027-01-01 · 3d48446255b6 · direct commit · @agentihooks hive
+
+**test: the private artifact library reads its address from a setting, red first (t-gate-three-measured-savings, Refs #18113)**
+
+This change adds a red-phase test confirming the private artifact library now reads its connection address from a configuration setting instead of a hardcoded value, part of the t-gate-three-measured-savings effort tracked under #18113. Writing the failing test first locks in the expected behavior before the implementation follows, ensuring the artifact library's address becomes configurable and reducing the risk of environment-specific bugs or deployment mismatches when the setting is wired in.
+
+### 2027-01-01 · d29ce8e8df74 · direct commit · @agentihooks hive
+
+**fix: the packaged artifact skill names its private library without a cluster name (t-services-restart-makes-no-start-late, repairs Dev push 53211180184)**
+
+This change fixes a naming bug where the packaged artifact's private library was built without including the cluster name, which caused service restarts to silently fail to start after a deploy (t-services-restart-makes-no-start-late). By correcting the naming so the cluster identifier is properly included, the artifact now resolves and loads correctly at runtime, repairing the broken Dev push (53211180184) and ensuring future deployments restart services reliably instead of hanging in a non-starting state.
+
+### 2027-01-02 · ccd85fa7ac99 · direct commit · @Nestor Colt
+
+**Type the retained image map for private artifact exports**
+
+This change adds explicit typing to the map that tracks retained images used during private artifact exports, replacing a loosely typed structure with a properly annotated one. It matters because it improves type safety and code clarity, reducing the risk of subtle bugs from mismatched key or value types, and making it easier for future maintainers to understand what data the map holds without tracing through its usage.
+
+### 2027-01-01 · d90222ed1a17 · direct commit · @agentihooks hive
+
+**fix: the tick ports load on first use by written imports the test record can follow, so an edit no longer reruns the whole suite; escape marks fall from 112770 to 37425 of 115692 tests by replay (t-gate-reuses-dev-coverage-again, Refs #18132)**
+
+This change makes the tick ports load lazily on first use through written imports, allowing the test record to follow along rather than forcing a full rerun whenever a single edit is made. By reusing existing coverage data instead of replaying every test, escape marks dropped sharply from 112,770 to 37,425 out of 115,692 tests. This matters because it cuts wasted test time significantly while keeping confidence in coverage, making the dev loop faster without sacrificing correctness checks.
+
+### 2027-01-01 · 9e7ce059c2db · direct commit · @agentihooks hive
+
+**test: the tick ports load their contracts by written imports, red first: 112051 of 115692 tests carry the mark of their computed load (t-gate-reuses-dev-coverage-again, Refs #18132)**
+
+This change adds tests verifying that the tick ports correctly load their contracts using the import statements actually written in source, rather than relying on incidental or implicit resolution. Running red first confirms the new checks genuinely exercise this behavior before any supporting implementation is added. With 112,051 of 115,692 tests now reflecting this computed load, we gain confidence that contract loading stays consistent as the codebase grows, reducing the risk of silent mismatches between declared imports and what actually gets loaded at runtime.
+
+### 2027-01-01 · 22bc88285993 · direct commit · @agentihooks hive
+
+**test: five timing tests of the hub carry the wall clock mark (t-services-restart-makes-no-start-late, Refs #18136)**
+
+I added wall-clock timestamp markers to five hub timing tests covering the services-restart-makes-no-start-late scenario (refs #18136). These markers let us correlate test execution against real time, making it much easier to diagnose flaky or slow behavior during service restarts by cross-referencing logs with actual clock time rather than relative timing alone, which improves our ability to debug timing-sensitive failures in CI.
+
+### 2027-01-01 · c074e68e3d4b · direct commit · @Nestor Colt
+
+**Describe optional private publishing in the release notes**
+
+This update adds a short note to the release documentation clarifying that publishing can optionally be done privately, giving users a clearer understanding of their options when releasing. It's a small documentation fix touching two files with minimal changes, but it matters because it prevents confusion for anyone following the release process by making the private publishing option explicit rather than assumed or overlooked.
+
+### 2027-01-01 · b55c199e456f · direct commit · @Nestor Colt
+
+**Keep signing noninteractive and mark artifact coverage explicitly**
+
+This change ensures the signing step runs without prompting for input, preventing the build pipeline from hanging or failing unexpectedly when run in automated environments. It also explicitly marks which artifacts are covered by the process, making it clear what has been signed and verified versus what falls outside scope. Together these adjustments reduce the risk of silent failures or ambiguity during releases, keeping the build process reliable and predictable for automated and unattended runs.
+
+### 2027-01-01 · 5f91e12b9f48 · direct commit · @Nestor Colt
+
+**Publish and find retained artifacts through the private signed library**
+
+This change wires artifact publishing and lookup through the private signed library instead of handling it ad hoc, so retained artifacts are now written and retrieved via a single trusted, signature-verified path. It matters because it closes a gap where artifacts could be published or found without proper signing guarantees, reducing the risk of tampered or unverifiable build outputs and making retention behavior consistent across the project.
+
+### 2027-01-01 · 9ac77ec46b8f · direct commit · @Nestor Colt
+
+**fix: in a unit part that retries in place, a test past its time limit runs once more, alone, when the other tests are done, and the part is red only when it fails there too; a lab batch ends it after one attempt as before (Closes #18134)**
+
+This change fixes how retried unit test parts handle tests that exceed their time limit: instead of immediately marking the part red, the slow test now gets one more solo run after all other tests in the batch finish, and the part only fails if it's still too slow on that final attempt. Lab batches are unaffected and keep the original behavior of stopping after a single attempt. This makes retry-in-place parts more forgiving of transient slowness while still catching genuinely broken or consistently slow tests, reducing flaky red builds caused by timing noise under load.
+
+### 2027-01-01 · be84a14f0a68 · direct commit · @agentihooks hive
+
+**test(loyal-flake-lab-budget): align protected dispatch assertion (Refs #17704)**
+
+This change updates a test in the loyal-flake-lab-budget suite to fix an assertion that checked a protected dispatch path, bringing it in line with the current expected behavior referenced in issue #17704. It's a small but important fix since a mismatched assertion could let real regressions slip through undetected or cause false failures, so correcting it restores confidence in the test suite's ability to catch genuine issues in that code path.
+
+### 2027-01-01 · 9c307c0da610 · direct commit · @agentihooks hive
+
+**fix(loyal-flake-lab-budget): preserve graded dev checkout and explicit dispatch predicate (Refs #17704)**
+
+This update fixes an issue where the dev checkout process could lose its graded state during budget-related flake lab operations, and tightens the dispatch logic by adding an explicit predicate instead of relying on implicit conditions. Together these changes ensure checkouts remain consistent and that dispatch decisions are easier to trace and debug, reducing the risk of subtle failures in automated runs tied to issue #17704.
+
+### 2027-01-01 · 82e94ea41847 · direct commit · @agentihooks hive
+
+**fix(loyal-flake-lab-budget): preserve gate predicate and runner tooling (Refs #17704)**
+
+This update fixes a small but important issue in our internal gate logic and test runner setup, ensuring that the predicate used to decide whether a check should run stays intact, and that the associated tooling configuration isn't accidentally dropped. Previously, a change had quietly stripped out part of the gate condition and runner tooling references, which risked letting certain checks run when they shouldn't, or skip validations that protect build quality. This fix restores the original intended behavior with minimal footprint, reducing the chance of flaky or inconsistent test results going forward.
+
+### 2027-01-01 · 27e670a780bd · direct commit · @agentihooks hive
+
+**test: the last hand built bus keeps its subscriptions (t-services-restart-makes-no-start-late, Refs #18136)**
+
+This change adds a regression test ensuring that the last manually constructed service bus retains its active subscriptions when services are restarted. It specifically guards against a "no-start-late" timing bug where a late-starting service could silently lose its subscriptions after a restart, which would cause missed messages in production without any obvious error. Covering this edge case helps catch regressions early and keeps the restart behavior reliable as the codebase evolves.
+
+### 2027-01-01 · cdc0729cfdbb · direct commit · @agentihooks hive
+
+**test: the partial buses of the serve tests keep their subscriptions and answers (t-services-restart-makes-no-start-late, Refs #18136)**
+
+This change updates the serve test suite so that partially running buses preserve their existing subscriptions and answers when services restart, rather than losing them. The test "t-services-restart-makes-no-start-late" now verifies this behavior explicitly, ensuring that a restart does not cause late or missing starts. This matters because it closes a gap where partial bus state could be silently dropped during restarts, which would have led to flaky or incorrect test results and masked real bugs in service restart handling.
+
+### 2027-01-01 · 66711df49bb7 · direct commit · @agentihooks hive
+
+**fix: the loops of a hub and its claims take turns, and a stop ends their wait (t-services-restart-makes-no-start-late, Refs #18136)**
+
+This fix resolves an issue where restarting services during startup could cause the process to hang indefinitely rather than completing cleanly. Previously, a hub and its claims ran their wait loops independently, so a stop signal issued to one didn't properly interrupt the other, leaving the restart stuck. Now the loops take turns and a stop signal ends their wait immediately, ensuring restarts behave predictably and services come back online without unnecessary delay or deadlock.
+
+### 2027-01-01 · f0b3efee1397 · direct commit · @agentihooks hive
+
+**docs: group the claims first module and name the change fragment by its branch (t-services-restart-makes-no-start-late, Refs #18136)**
+
+I renamed the changelog fragment file to match its source branch name (t-services-restart-makes-no-start-late, Refs #18136) instead of its previous generic name, and placed it under the "claims first" grouping in the documentation. This is purely a housekeeping change with no functional impact, but it keeps our changelog entries consistently traceable back to the branch and ticket that produced them, making future audits and release-note generation easier.
+
+### 2027-01-01 · 886c301bba68 · direct commit · @agentihooks hive
+
+**test: the late admission tests let the lane give up before its next poll (t-services-restart-makes-no-start-late, Refs #18136)**
+
+I added two tests to the late-admission test suite confirming that when a lane starts late, it's allowed to give up before reaching its next scheduled poll rather than being forced to wait. This closes a gap in coverage around restart timing, ensuring the service-restart-makes-no-start scenario is properly validated and preventing regressions where a lane might incorrectly block until its next poll cycle instead of exiting early.
+
+### 2027-01-01 · 03c1a8b7db3e · direct commit · @agentihooks hive
+
+**fix: the loops of a hub give way while it answers a claim itself (t-services-restart-makes-no-start-late, Refs #18136)**
+
+This fix addresses a bug where a hub's internal processing loops would stall or yield incorrectly while it was in the middle of answering a claim it issued itself, effectively causing the service restart to hang or start late. The change ensures the hub properly continues its loop handling during self-claim responses, preventing the delayed or failed restarts described in ticket #18136 and improving the reliability of service recovery timing.
+
+### 2027-01-01 · 97e4836f1162 · direct commit · @agentihooks hive
+
+**fix: a stopping hub takes no new ask and answers those it took (t-services-restart-makes-no-start-late, Refs #18136)**
+
+This change fixes a restart timing issue where a hub that is shutting down could still accept new requests, leading to failures when the service restarts too quickly after stopping. Now, once a hub begins stopping, it immediately stops taking on new work and instead finishes responding to the requests it already accepted before fully shutting down. This prevents dropped or failed requests during restarts and makes service restarts more reliable and predictable.
+
+### 2027-01-01 · 76af9ec53c8b · direct commit · @agentihooks hive
+
+**fix: a hive whose admit ask got no answer asks the hub again at once (t-services-restart-makes-no-start-late, Refs #18136)**
+
+This fix addresses a problem where a hive could get stuck indefinitely if its admission request to the hub went unanswered, such as during a services restart that happens to occur right as the request is sent. Previously the hive would simply wait, potentially stalling startup with no retry. Now, if no response arrives, the hive immediately re-asks the hub for admission instead of hanging, so services that restart late or drop a request no longer cause a silent startup delay.
+
+### 2027-01-01 · 05aa60680eb2 · direct commit · @agentihooks hive
+
+**test: a services roll makes no agent start late, red (t-services-restart-makes-no-start-late, Refs #18136)**
+
+This change adds a new failing test suite confirming that rolling restarts of the services component never cause any agent to start late, serving as a red baseline before the underlying fix for issue #18136 is implemented. By codifying the expected timing guarantee now, the team gets a reliable regression check: once the real fix lands, this test should flip to green, giving concrete proof the scheduling bug is resolved and preventing future regressions from silently reintroducing delayed agent starts during service rollouts.
+
+### 2027-01-01 · 43bc6ec9028b · direct commit · @agentihooks hive
+
+**docs: the changelog entry says only what the revert does (t-gate-three-measured-savings, Refs #18134)**
+
+This change updates the changelog entry for t-gate-three-measured-savings so it accurately describes what the revert does, rather than leaving an outdated or misleading description. It's a small documentation fix (one line), but it matters because changelogs are often the first place people look to understand what changed and why; an inaccurate entry could confuse anyone reviewing history or trying to understand the impact of this revert tied to issue #18134.
+
+### 2027-01-01 · 26d5ed594760 · direct commit · @agentihooks hive
+
+**docs: the changelog names the time limit rule taken back (t-gate-three-measured-savings, Refs #18134)**
+
+This update adds an entry to the changelog documenting that the time limit rule, internally tracked as t-gate-three-measured-savings, has been reverted. It references issue #18134 for full context on why the rule was rolled back. Keeping the changelog current with this reversal matters because it gives a clear, traceable record for anyone reviewing release history, preventing confusion about whether that time limit rule is currently active or not.
+
+### 2027-01-01 · 4217de4eec9c · direct commit · @agentihooks hive
+
+**revert: a test past its time limit is ended for good again, because the one more run also held hung tests back in the lab's batches and turned dev red, rounds https://github.com/the-cloud-clockwork/agentihooks/actions/runs/53206879452 and https://github.com/the-cloud-clockwork/agentihooks/actions/runs/53206999006 (t-gate-three-measured-savings, Refs #18134)**
+
+This change reverts the recent attempt to give a timed-out test one extra retry run, since that retry ended up letting genuinely hung tests linger in the lab's test batches instead of terminating them, which turned the dev branch red across CI runs 53206879452 and 53206999006. Restoring the original behavior means timed-out tests are killed outright again, keeping batches from stalling and the build green, closing out the t-gate-three-measured-savings effort tracked in #18134.
+
+### 2027-01-01 · fb2acc8b625b · direct commit · @agentihooks hive
+
+**fix(loyal-flake-lab-budget): read lab reports only in trusted default branch budget (Refs #17704)**
+
+This change tightens how lab reports feed into the flake budget by ensuring they're only read when running against the trusted default branch, rather than any branch. Previously, untrusted branches could influence budget calculations using report data that hasn't been validated, creating a risk of skewed or manipulated results. Now the logic explicitly checks branch context before consuming those reports, keeping budget decisions reliable and preventing untrusted contributions from affecting flaky test accounting.
+
+### 2027-01-01 · d1fddb2556ec · direct commit · @agentihooks hive
+
+**docs(loyal-flake-lab-budget): describe protected lab source grading (Refs #17704)**
+
+This update revises the documentation for loyal-flake-lab-budget to clearly explain how protected lab source grading works, clarifying the criteria and behavior behind it. By improving this explanation, operators and contributors gain a better understanding of how grading decisions are made for protected sources, reducing confusion and support questions. Though the change is small in scope, it improves transparency around budget-related logic tied to lab testing, making the system easier to trust and maintain going forward.
+
+### 2027-01-01 · 87e290ecaed6 · direct commit · @agentihooks hive
+
+**test(loyal-flake-lab-budget): protect trusted lab export and credential boundary (Refs #17704)**
+
+This change adds targeted tests around the lab export workflow to confirm that trusted data leaving the system stays properly separated from credential handling, so a misconfigured export path can't accidentally expose secrets. It touches three files with small, focused edits rather than a broad rewrite, keeping risk low while closing a gap flagged in issue #17704. Reviewing and merging this now matters because it gives us concrete test coverage proving the credential boundary holds, catching regressions early before they reach production.
+
+### 2027-01-01 · 408322ac4f17 · direct commit · @agentihooks hive
+
+**test(loyal-flake-lab-budget): protect trusted lab export and credential boundary (Refs #17704)**
+
+This change adds test coverage to confirm that lab export functionality correctly respects credential boundaries, ensuring only trusted, authorized data is exported and sensitive credentials remain protected. By reinforcing this boundary with automated tests, we reduce the risk of accidental data leaks or privilege escalation during export operations, giving more confidence that future code changes won't silently break this security-sensitive behavior. The update is small in scope but targets a critical trust boundary within the lab workflow, referenced in issue #17704.
+
+### 2027-01-01 · b8dae83d7ed7 · direct commit · @agentihooks hive
+
+**test(loyal-flake-lab-budget): protect trusted lab export and credential boundary (Refs #17704)**
+
+This update adds targeted test coverage to lock down how lab data is exported and where credential boundaries are enforced, ensuring trusted export paths can't accidentally leak sensitive access tokens or slip past permission checks. By codifying these protections in tests now, we catch regressions early if future changes to the export logic or credential handling inadvertently weaken isolation between trusted and untrusted contexts, which matters because this boundary is central to keeping lab data safe during routine exports.
+
+### 2027-01-01 · 9bee3df7a816 · direct commit · @Nestor Colt
+
+**fix: the held back run adds no type finding (Refs #18134)**
+
+This fix addresses an issue where a "held back" scan run was incorrectly generating no type finding, which could cause inconsistent or missing results in the analysis output. By correcting the logic so that held-back runs properly register their type findings, the system now ensures accurate and complete reporting for every run, preventing silent gaps in detection data that could otherwise mislead downstream processes or users relying on consistent scan results.
+
+### 2027-01-01 · 60317517d56d · direct commit · @Nestor Colt
+
+**fix: a test past its time limit runs once more, alone, when the other tests of its part are done, and the part is red only when it fails there too (Closes #18134)**
+
+This fix changes how we handle tests that exceed their time limit during a run. Instead of immediately marking the containing test part as failed, a timed-out test is now retried once on its own after all other tests in that part have finished. The part is only flagged as red if the test fails again on this solo retry, reducing false failures caused by resource contention or flakiness when tests run alongside others, and giving a fairer, more accurate signal about genuine timeout issues.
+
+### 2027-01-01 · 22fc85fae596 · direct commit · @Nestor Colt
+
+**test: the measured run test loads coverage itself (Refs #18134)**
+
+This change updates the measured run test so it now loads coverage itself rather than relying on an external setup, ensuring the test accurately reflects how coverage measurement behaves when invoked directly. This matters because it removes a hidden dependency that could mask real-world usage issues, making the test more reliable and representative of actual behavior, while keeping the change minimal and low-risk given its small footprint.
+
+### 2027-01-01 · ca2646442864 · direct commit · @Nestor Colt
+
+**test: a test past its time limit runs once more, alone, when the other tests of its part are done (Refs #18134)**
+
+When a test exceeds its time limit, it now gets automatically re-run by itself once all the other tests in its group have finished, rather than simply being flagged as failed on the spot. This gives slow tests a fair second chance in isolation, without other concurrent tests competing for resources and skewing timing results, which should cut down on flaky failures caused by load rather than genuine performance regressions.
+
+### 2027-01-01 · e0fa4b5d462d · direct commit · @Nestor Colt
+
+**test: a timed out test only gets dropped, never run again at its part's end**
+
+This change adds tests confirming that when a test times out, it is dropped entirely rather than being retried at the end of its test part. This matters because it locks in the expected behavior around timeout handling, preventing future changes from accidentally reintroducing retries for timed-out tests, which could mask flaky or broken tests and waste CI time re-running things that should simply fail and be reported as dropped.
+
+### 2027-01-01 · 2f0e0d57e038 · direct commit · @agentihooks hive
+
+**test: retain counter regression after the scan timing proof (Refs #18133)**
+
+This change removes a regression test that had been added to guard against a retain counter issue following the scan timing proof work, since it's no longer needed or was redundant with existing coverage. By cleaning up 117 lines of obsolete test code down to a single line, we reduce maintenance overhead and keep the test suite focused on relevant checks, making it easier to understand what's actually being verified going forward.
+
+### 2027-01-01 · 28d6a4cb81f1 · direct commit · @agentihooks hive
+
+**fix: reuse source lengths in the complete size scan (t-size-tree-test-survives-busy-machine, Closes #18133)**
+
+This change fixes a bug in the complete size scan where source lengths were being recalculated instead of reusing values already computed earlier in the process, which could cause inconsistent or inaccurate size measurements, especially under load. By reusing the existing source lengths, the fix resolves intermittent failures seen in the t-size-tree-test-survives-busy-machine test (closing issue #18133), making size tracking more reliable and ensuring the test suite behaves consistently even when the machine is under heavy activity.
+
+### 2027-01-01 · 77d1186d5f12 · direct commit · @agentihooks hive
+
+**test: print scan profile without the disabled junit fixture (Refs #18133)**
+
+This change updates a test to print the scan profile output directly instead of relying on the disabled JUnit fixture, ensuring the test still produces useful diagnostic output even though the fixture itself is turned off. It matters because without this fix, valuable scan profile information could be silently lost during test runs, making it harder to debug failures or verify behavior tied to issue #18133.
+
+### 2027-01-01 · ac5cb576662d · direct commit · @agentihooks hive
+
+**test: measure whole tree scan cost and pin one source read (t-size-tree-test-survives-busy-machine, Refs #18133)**
+
+This change adds a test that measures how long it takes to scan the entire tree and locks in the cost of reading a single source file, ensuring that even on a busy or slow machine the measurement stays stable and reliable. It matters because it gives us a concrete, repeatable benchmark to catch performance regressions in tree scanning early, rather than relying on ad-hoc observations or flaky timing assumptions tied to machine load.
+
+### 2027-01-01 · a8db70d82ff0 · direct commit · @agentihooks hive
+
+**test: the ratchet command tests name the refusal they end in and fix the help width (t-ratchet-helper-survivors, Refs #18135)**
+
+This change updates the ratchet command tests so each test name clearly states the specific refusal condition it ends in, making failures easier to diagnose at a glance. It also fixes the help text width so command-line help output displays correctly without wrapping or truncation issues. Together these are small but useful clarity and correctness fixes to the test suite and CLI help formatting, with no functional changes to the ratchet command's core behavior.
+
+### 2027-01-01 · d1c7a155b713 · direct commit · @agentihooks hive
+
+**feat: the branch lane check admits the Promote workflow as a run of its own on its release lock, so the promoted checker lets the release leave the gate later (t-gate-three-measured-savings, Refs #18113)**
+
+This change updates the branch lane check so the Promote workflow is recognized as a legitimate run operating under its own release lock, rather than being treated as a conflicting or blocking process. Previously, the promoted checker could mistakenly hold up the release gate because it didn't distinguish Promote's run from others competing for the same lock. Now that the check explicitly admits Promote as its own run, the release is allowed to proceed through the gate correctly once Promote completes, preventing unnecessary delays or false blocks during the release process tied to t-gate-three-measured-savings and issue #18113.
+
+### 2027-01-01 · 93cade287150 · direct commit · @agentihooks hive
+
+**test: the coverage ratchet helper's tests notice the planted faults of its report and its command (t-ratchet-helper-survivors, Closes #18135)**
+
+I added three more test cases to the coverage ratchet helper's test suite to confirm it correctly detects deliberately planted faults in both its report output and the command it runs. This closes out ticket #18135 by strengthening our confidence that the ratchet helper will genuinely catch coverage regressions rather than silently passing, which matters because a test harness that doesn't notice injected failures can't be trusted to catch real ones.
+
+### 2027-01-01 · a59eab30785e · direct commit · @agentihooks hive
+
+**test: the coverage ratchet helper's tests notice the planted faults of its report and its command (t-ratchet-helper-survivors, Closes #18135)**
+
+We've added tests that verify the coverage ratchet helper actually catches problems by deliberately planting faults in both its report output and the command it runs, then confirming the helper's tests flag these survivors instead of passing silently. This closes a gap where the helper could have broken or stopped detecting regressions without anyone noticing, since nothing previously proved the test suite would fail if the report or command logic was faulty. Strengthening this safety net protects our coverage ratchet from silently losing its effectiveness over time.
+
 ## v2.17.1614 · 2027-01-01
 
 ### 2027-01-01 · b73aa098b3cc · direct commit · @agentihooks hive
