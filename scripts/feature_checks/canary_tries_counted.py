@@ -54,6 +54,9 @@ def counted() -> bool:
                 rows = canary.evidence(box)
                 graded = canary.Result(case, *cell, *judge(load(path), rows, rows))
                 (root / canary.RESULT).write_text(json.dumps(asdict(graded)))
-        with patch.object(canary, "CASES", folder / "cases"), patch.object(canary, "_output", Mock(return_value="probe")):
+        with (
+            patch.object(canary, "CASES", folder / "cases"),
+            patch.object(canary, "_output", Mock(return_value="probe")),
+        ):
             told = canary.report(canary.tries(folder / "out")).splitlines()
     return all(f"| {' | '.join([case, *cell, *map(str, counts)])} |" in told for case, counts in COUNTED.items())
