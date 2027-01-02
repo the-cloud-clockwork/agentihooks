@@ -1,0 +1,11 @@
+{
+  "id": "doctrine-recorded-orders-noted",
+  "origin": "feature",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-seven-roles-inside-limit",
+  "behaviour": "The doctrine check prints a note, not a fault, for a passage that stands at the start and in the record of the operator's orders when it is word for word part of a live rule of the register. An ended rule, another document and every other repeated text stay a fault.",
+  "seam": "scripts.profiles.doctrine_check._compiled into hooks.doctrine.gate.check",
+  "tests": [
+    "tests/profiles/test_recorded_orders_check.py::test_only_a_live_order_in_the_record_is_noted",
+    "tests/profiles/test_recorded_orders_check.py::test_another_repeated_passage_of_the_record_stays_a_fault"
+  ]
+}
