@@ -251,8 +251,22 @@ def test_the_release_step_warns_about_an_earlier_tag_of_main_without_a_release(
     assert calls.read_text() == "created v1.0.3\n"
 
 
-@pytest.mark.parametrize("api_status", [0, 1])
-def test_verified_tag_publication_uses_app_rest_when_git_is_refused(tmp_path, api_status):
+@pytest.mark.feature("promotion-writes-recover-server-errors")
+@pytest.mark.parametrize(
+    "scenario,passed,posts",
+    [
+        ("retry", True, 2),
+        ("landed", True, 1),
+        ("existing", True, 1),
+        ("wrong", False, 1),
+        ("forbidden", False, 1),
+        ("missing", False, 1),
+        ("exhausted", False, 4),
+    ],
+)
+def test_verified_tag_publication_uses_app_rest_when_git_is_refused(
+    tmp_path: Path, scenario: str, passed: bool, posts: int
+) -> None:
     step = next(
         step
         for step in yaml.safe_load((ROOT / ".github/workflows/promote.yml").read_text())["jobs"]["promote"]["steps"]
@@ -264,19 +278,50 @@ def test_verified_tag_publication_uses_app_rest_when_git_is_refused(tmp_path, ap
     calls = tmp_path / "calls"
     for name, body in {
         "git": 'echo "git refused" >> "$CALLS"; exit 128\n',
-        "bash": 'echo "bash $*" >> "$CALLS"\n',
-        "gh": ('[[ "$GH_TOKEN" == fixture-app ]]\necho "gh $*" >> "$CALLS"\nexit "$API_STATUS"\n'),
+        "bash": (
+            'echo "bash $*" >> "$CALLS"\n'
+            'if [[ "${2:-}" == remote-tag ]]; then exec /bin/bash "$RELEASE_SCRIPT" "${@:2}"; fi\n'
+        ),
+        "sleep": 'echo "sleep $*" >> "$CALLS"\n',
+        "gh": r"""[[ "$GH_TOKEN" == fixture-app ]]
+echo "gh $*" >> "$CALLS"
+if [[ " $* " == *" POST "* ]]; then
+  count=0
+  if [[ -f "$COUNTER" ]]; then read -r count < "$COUNTER"; fi
+  count=$((count + 1))
+  echo "$count" > "$COUNTER"
+  if [[ "$SCENARIO" == retry && "$count" -gt 1 ]]; then exit 0; fi
+  status=502
+  if [[ "$SCENARIO" == existing || "$SCENARIO" == missing ]]; then status=422; fi
+  if [[ "$SCENARIO" == forbidden ]]; then status=403; fi
+  echo "gh: Server Error (HTTP $status)" >&2
+  exit 1
+fi
+if [[ " $* " == *"git/ref/tags/v2.17.1"* ]]; then
+  case "$SCENARIO" in
+    landed|existing) echo release-commit; exit 0 ;;
+    wrong) echo other-commit; exit 0 ;;
+  esac
+  echo 'gh: Not Found (HTTP 404)' >&2
+  exit 1
+fi
+echo 'Unexpected GitHub request' >&2
+exit 2
+""",
     }.items():
         tool = tools / name
         tool.write_text("#!/bin/bash\nset -euo pipefail\n" + body)
         tool.chmod(0o755)
     result = subprocess.run(
         ["/bin/bash", "-euo", "pipefail", "-c", step["run"]],
+        cwd=ROOT,
         env={
             **os.environ,
             "PATH": f"{tools}:{os.environ['PATH']}",
             "CALLS": str(calls),
-            "API_STATUS": str(api_status),
+            "COUNTER": str(tmp_path / "counter"),
+            "RELEASE_SCRIPT": str(ROOT / "scripts/ci_release.sh"),
+            "SCENARIO": scenario,
             "GH_TOKEN": "fixture-app",
             "GITHUB_REPOSITORY": "the-cloud-clockwork/agentihooks",
             "RELEASE_SHA": "release-commit",
@@ -285,9 +330,15 @@ def test_verified_tag_publication_uses_app_rest_when_git_is_refused(tmp_path, ap
         capture_output=True,
         text=True,
     )
-    assert (result.returncode == 0) == (api_status == 0), result.stderr
-    assert calls.read_text().splitlines() == [
+    assert (result.returncode == 0) is passed, result.stdout + result.stderr
+    recorded = calls.read_text().splitlines()
+    assert recorded[:2] == [
         "bash scripts/ci_release.sh tag release-commit 2.17.1",
         "bash scripts/ci_release.sh verify release-commit 2.17.1",
-        "gh api --method POST repos/the-cloud-clockwork/agentihooks/git/refs -f ref=refs/tags/v2.17.1 -f sha=release-commit",
     ]
+    assert "git refused" not in recorded
+    assert sum(line.startswith("gh ") and " POST " in line for line in recorded) == posts
+    sleeps = [line for line in recorded if line.startswith("sleep ")]
+    assert len(sleeps) == (posts - 1)
+    if scenario in {"landed", "existing", "wrong"}:
+        assert any("git/ref/tags/v2.17.1" in line for line in recorded)

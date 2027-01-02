@@ -6,6 +6,7 @@ import pytest
 
 
 @pytest.mark.feature("promotion-red-graded-job-fails-at-once")
+@pytest.mark.feature("promotion-writes-recover-server-errors")
 def test_promotion_api_contracts() -> None:
     result = subprocess.run(
         ["node", "--test", str(Path(__file__).with_name("promote.cjs"))],

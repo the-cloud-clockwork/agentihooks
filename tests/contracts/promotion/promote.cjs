@@ -133,6 +133,113 @@ function fixture(options = {}) {
     now: () => elapsed, sleep: async ms => { elapsed += ms; } };
 }
 
+function retryFixture(kind, status = 502, completed = false) {
+  const f = fixture();
+  const waits = [];
+  let attempts = 0;
+  let written;
+  const original = f.github.rest.pulls[kind];
+  f.github.rest.pulls[kind] = async args => {
+    attempts++;
+    const response = await original(args);
+    written = response.data;
+    if (attempts === 1) throw Object.assign(new Error('GitHub write failed'), { status });
+    return response;
+  };
+  const list = f.github.rest.pulls.list;
+  f.github.rest.pulls.list = async args => kind === 'create' && attempts && completed ? { data: [written] } : list(args);
+  const get = f.github.rest.pulls.get;
+  f.github.rest.pulls.get = async args => {
+    const response = await get(args);
+    return { data: { ...response.data, merged: kind === 'merge' && attempts > 0 && completed,
+      merge_commit_sha: kind === 'merge' && attempts > 0 && completed ? 'rebased' : null } };
+  };
+  const sleep = f.sleep;
+  f.sleep = async ms => { waits.push(ms); await sleep(ms); };
+  return { ...f, waits, attempts: () => attempts };
+}
+
+for (const kind of ['create', 'merge']) {
+  for (let status = 500; status < 600; status++) {
+    test(`promotion ${kind} retries a ${status} answer then succeeds`, async () => {
+      const f = retryFixture(kind, status);
+      await promote(f);
+      assert.equal(f.attempts(), 2);
+      assert.deepEqual(f.waits, [5000]);
+      assert.equal(f.outputs.main, 'rebased');
+    });
+  }
+
+  test(`promotion ${kind} reads a completed write after a 502 without repeating it`, async () => {
+    const f = retryFixture(kind, 502, true);
+    await promote(f);
+    assert.equal(f.attempts(), 1);
+    assert.equal(f.outputs.main, 'rebased');
+  });
+
+  test(`promotion ${kind} stops after four server errors with bounded backoff`, async () => {
+    const f = retryFixture(kind);
+    const write = f.github.rest.pulls[kind];
+    f.github.rest.pulls[kind] = async args => {
+      await write(args);
+      throw Object.assign(new Error('GitHub write failed'), { status: 502 });
+    };
+    await assert.rejects(promote(f), /GitHub write failed/);
+    assert.equal(f.attempts(), 4);
+    assert.deepEqual(f.waits, [5000, 10000, 20000]);
+    assert.equal(f.outputs.main, undefined);
+  });
+
+  for (const status of [undefined, 403, 404, 422, 499, 600]) {
+    test(`promotion ${kind} does not retry status ${status}`, async () => {
+      const f = retryFixture(kind, status);
+      if (status === undefined) {
+        const write = f.github.rest.pulls[kind];
+        f.github.rest.pulls[kind] = async args => {
+          try { return await write(args); } catch (error) { delete error.status; throw error; }
+        };
+      }
+      await assert.rejects(promote(f), /GitHub write failed/);
+      assert.equal(f.attempts(), 1);
+      assert.deepEqual(f.waits, []);
+      assert.equal(f.outputs.main, undefined);
+    });
+  }
+
+  test(`promotion ${kind} rejects a recovered pull request with another snapshot`, async () => {
+    const f = retryFixture(kind, 502, true);
+    const method = kind === 'create' ? 'list' : 'get';
+    const read = f.github.rest.pulls[method];
+    f.github.rest.pulls[method] = async args => {
+      const response = await read(args);
+      if (!f.attempts()) return response;
+      if (kind === 'create') return { data: response.data.map(pull => ({ ...pull, head: { ...pull.head, sha: 'foreign' } })) };
+      return { data: { ...response.data, head: { ...response.data.head, sha: 'foreign' } } };
+    };
+    await assert.rejects(promote(f), /snapshot|graded head/);
+    assert.equal(f.attempts(), 1);
+    assert.equal(f.outputs.main, undefined);
+  });
+}
+
+test('a promotion merge retry rechecks the lab grade after its server error', async () => {
+  const f = retryFixture('merge');
+  const sleep = f.sleep;
+  f.sleep = async ms => { await sleep(ms); f.lab[0].conclusion = 'failure'; };
+  await assert.rejects(promote(f), /Gate — Required failure/);
+  assert.equal(f.attempts(), 1);
+  assert.equal(f.outputs.main, undefined);
+});
+
+test('a promotion merge retry rechecks the graded run after its server error', async () => {
+  const f = retryFixture('merge');
+  const sleep = f.sleep;
+  f.sleep = async ms => { await sleep(ms); f.jobs[0].conclusion = 'failure'; };
+  await assert.rejects(promote(f), /Promotion ready.*failure|graded.*failure|no longer ready/i);
+  assert.equal(f.attempts(), 1);
+  assert.equal(f.outputs.main, undefined);
+});
+
 test('merges on the required gate the lab posted and posts no status of its own', async () => {
   const f = fixture();
   await promote(f);
