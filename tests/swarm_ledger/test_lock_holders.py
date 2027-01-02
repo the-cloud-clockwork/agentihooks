@@ -1,8 +1,10 @@
+import ast
 import json
 import os
 import threading
 import time
 from collections.abc import Callable, Generator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -207,3 +209,13 @@ def test_a_long_queue_keeps_its_first_holders_only(monkeypatch: pytest.MonkeyPat
         request_metrics.behind([{"operation": str(at)} for at in range(50)])
 
     assert [each["operation"] for each in written(wait)["holders"]] == [str(at) for at in range(20)]
+
+
+@pytest.mark.feature("ledger-lock-wait-names-holder")
+def test_every_operation_named_at_a_lock_is_one_the_line_may_show() -> None:
+    given: set[str] = set()
+    for source in Path(ledger_locks.__file__).parent.rglob("*.py"):
+        for call in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+            if isinstance(call, ast.Call) and ast.unparse(call.func) == "request_metrics.locked":
+                given |= {str(name.value) for name in call.args[1:] if isinstance(name, ast.Constant)}
+    assert given == set(lock_timing.WRITES)
