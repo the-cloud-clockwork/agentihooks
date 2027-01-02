@@ -17,6 +17,7 @@ OUTPUT = "github-gate-results"
 WHOLE = "lab-whole-grade"
 WHOLE_EVERY_MS = 10_000
 WHOLE_RANKS = {"success": 0, "pending": 1}
+VERDICTS = frozenset({"success", "failure"})
 RECOVERY = frozenset({"unit-lost", "unit-rerun"})
 MUTATION_JOBS = frozenset({"mutation", "mutation-plan", "mutation-stats"})
 NOT_DUE = ("kind-due", "helm-kind")
@@ -118,7 +119,7 @@ def whole(grades: Iterable[Mapping[str, Any]]) -> dict[str, str]:
         if grade.get("class") != "promotion" or grade.get("lane") != "dev" or grade.get("error"):
             continue
         result = _whole_result(grade)
-        if result == "success" or not grade.get("superseded"):
+        if result in VERDICTS or not grade.get("superseded"):
             ranked.setdefault(WHOLE_RANKS.get(result, 2), {WHOLE: result, "_run": str(grade["run"])})
     return ranked[min(ranked)] if ranked else {WHOLE: "pending"}
 
