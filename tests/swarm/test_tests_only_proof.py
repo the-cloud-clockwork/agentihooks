@@ -124,9 +124,11 @@ def _read(state: dict[str, Any], path: str) -> Any:
 @pytest.fixture
 def bundle(proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     proof["log"] = (
+        "2027-01-02T16:35:01Z ##[group]Run set -euo pipefail\n"
         '2027-01-02T16:35:01Z read -ra files <<< "$FILES"\n'
         '2027-01-02T16:35:01Z python -m pytest -q "${files[@]}"\n'
         "2027-01-02T16:35:01Z   FILES: tests/swarm/test_example.py\n"
+        "2027-01-02T16:35:01Z ##[endgroup]\n"
         "2027-01-02T16:38:13Z 346 passed, 2 skipped in 191.95s\n"
     )
     proof["job_name"] = "tests (1)"
@@ -178,20 +180,20 @@ def test_bundle_descendant_push_can_prove_the_landing(bundle: dict[str, Any]) ->
 )
 def test_bundle_wrong_or_incomplete_push_refuses(bundle: dict[str, Any], field: str, value: str) -> None:
     bundle["run"][field] = value
-    assert "stays open" in close()
+    assert "needs a green dev run" in close()
 
 
 @pytest.mark.feature("bundle-tests-close-on-push")
 def test_bundle_missing_push_refuses(bundle: dict[str, Any]) -> None:
     bundle["runs"] = []
-    assert "stays open" in close()
+    assert "needs a green dev run" in close()
 
 
 @pytest.mark.feature("bundle-tests-close-on-push")
 def test_bundle_unrelated_push_refuses(bundle: dict[str, Any]) -> None:
     bundle["run"]["head_sha"] = LATER
     bundle["comparison"] = "diverged"
-    assert "stays open" in close()
+    assert "needs a green dev run" in close()
 
 
 @pytest.mark.feature("bundle-tests-close-on-push")
@@ -207,19 +209,19 @@ def test_bundle_unrelated_push_refuses(bundle: dict[str, Any]) -> None:
 )
 def test_bundle_selection_without_execution_refuses(bundle: dict[str, Any], before: str, after: str) -> None:
     bundle["log"] = bundle["log"].replace(before, after)
-    assert "stays open" in close()
+    assert "needs a green dev run" in close()
 
 
 @pytest.mark.feature("bundle-tests-close-on-push")
 def test_bundle_failed_test_job_refuses(bundle: dict[str, Any]) -> None:
     bundle["job_conclusion"] = "failure"
-    assert "stays open" in close()
+    assert "needs a green dev run" in close()
 
 
 @pytest.mark.feature("bundle-tests-close-on-push")
 def test_workflow_access_error_does_not_enable_push_fallback(bundle: dict[str, Any]) -> None:
     bundle["workflow_error"] = "HTTP 403: Forbidden"
-    assert "stays open" in close()
+    assert "needs a green dev run" in close()
 
 
 @pytest.mark.feature("bundle-tests-close-on-push")
@@ -229,7 +231,7 @@ def test_agentihooks_keeps_its_report_requirement_when_workflow_read_is_missing(
     result = fresh_proof.require(
         None, "sw", {"id": "t1", "change": "fix", "pr_url": f"https://github.com/o/agentihooks/commit/{SHA}"}
     )
-    assert "stays open" in result
+    assert "needs a green dev run" in result
 
 
 @pytest.mark.feature("bundle-tests-close-on-push")
