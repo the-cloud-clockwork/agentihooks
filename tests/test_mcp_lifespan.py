@@ -577,3 +577,83 @@ def test_a_home_whose_source_layer_is_gone_keeps_its_rendered_catalogue(
 
     assert list(LIBRARY.home(home).documents) == list(docs)
     assert {key: _library.read(home, key) for key in docs} == docs
+
+
+@pytest.mark.feature("mcp-layer-lifespan")
+async def test_source_watcher_skips_a_missing_parent_and_reads_it_again_when_restored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from hooks.context import profile_chain
+    from hooks.mcp import _library
+    from scripts.mcp_serving import lifespan as _lifespan
+
+    for name in ("AGENTIHOOKS_BUNDLE_PATH", profile_chain.SHARED_BUNDLE_ENV, profile_chain.USER_BUNDLE_ENV):
+        monkeypatch.delenv(name, raising=False)
+    bundle = tmp_path / "bundle"
+    for name in ("healthy", "parent", "child"):
+        layer = bundle / "profiles" / name
+        layer.mkdir(parents=True)
+        (layer / "profile.yml").write_text(f"name: {name}\n" + ("extends: [parent]\n" if name == "child" else ""))
+    for name in ("healthy", "parent"):
+        layer = bundle / "profiles" / name
+        (layer / "rules").mkdir()
+        (layer / "rules/one.md").write_text(f"{name} before")
+        (layer / "doctrine.yaml").write_text("version: 1\nsections:\n  rule/one:\n    path: rules/one.md\n")
+    monkeypatch.setattr(
+        profile_chain,
+        "read_state",
+        lambda: {"bundle": {"path": str(bundle)}, "active_profile": "healthy"},
+    )
+    monkeypatch.setattr(profile_chain, "active_profile", lambda _state: "healthy")
+    homes = {}
+    for name, chain in (("healthy", ["healthy"]), ("child", ["parent", "child"])):
+        home = write_home(tmp_path / name, {"rule/one": f"{name} rendered"})
+        (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": chain, "profiles": "source"}))
+        LIBRARY.home(home)
+        homes[name] = home
+    healthy, child = homes["healthy"], homes["child"]
+    assert _library.read(child, "rule/one") == "parent before"
+    batches: asyncio.Queue[tuple[set[tuple[Any, str]], asyncio.Event]] = asyncio.Queue()
+
+    async def source_changes(_roots: tuple[Path, ...]) -> AsyncIterator[set[tuple[Any, str]]]:
+        while True:
+            batch, processed = await batches.get()
+            try:
+                yield batch
+            finally:
+                processed.set()
+
+    async def step(batch: set[tuple[Any, str]]) -> None:
+        processed = asyncio.Event()
+        await batches.put((batch, processed))
+        await asyncio.wait_for(processed.wait(), 5)
+
+    monkeypatch.setattr(_lifespan, "_source_changes", source_changes)
+    monkeypatch.setattr(_lifespan, "_MEMBERSHIP_RECHECK_SECONDS", 0)
+    instance = server()
+    task = asyncio.create_task(_lifespan._watch_sources(instance))
+    parent = bundle / "profiles/parent"
+    healthy_rule = bundle / "profiles/healthy/rules/one.md"
+    try:
+        await step(set())
+        parent.rename(tmp_path / "away")
+        healthy_rule.write_text("healthy after")
+        await step({(_lifespan.Change.modified, str(healthy_rule))})
+        assert _library.read(healthy, "rule/one") == "healthy after"
+        await step(set())
+        warnings = [
+            record for record in caplog.records if record.name == _lifespan.__name__ and record.levelname == "WARNING"
+        ]
+        assert len(warnings) == 1
+        assert str(child) in warnings[0].getMessage()
+        LIBRARY.refresh()
+        (tmp_path / "away/rules/one.md").write_text("parent restored")
+        (tmp_path / "away").rename(parent)
+        await step(set())
+        assert _library.read(child, "rule/one") == "parent restored"
+        healthy_rule.write_text("healthy again")
+        await step({(_lifespan.Change.modified, str(healthy_rule))})
+        assert _library.read(healthy, "rule/one") == "healthy again"
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
