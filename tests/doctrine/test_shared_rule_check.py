@@ -52,7 +52,11 @@ def test_registered_check_refuses_damaged_start_text(
     from scripts.feature_checks import shared_fastmcp_rule
 
     package = copytree(PACKAGE, tmp_path / "package")
-    source = package / "rules" / "agentihooks-toolbelt.md"
+    source = (
+        package / "roles" / ROLES[-1] / "CLAUDE.md"
+        if fault == "duplicate"
+        else package / "rules" / "agentihooks-toolbelt.md"
+    )
     text = source.read_text()
     if fault == "missing":
         text = text.replace(HEADING, "")
