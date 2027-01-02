@@ -1,4 +1,3 @@
-import json
 import re
 import subprocess
 import sys
@@ -16,11 +15,13 @@ deadline: float | None = None
 
 
 def reset_wait() -> float:
-    # The rate_limit endpoint answers while the installation is limited and does not count against it.
+    from scripts import github_response
+
+    found = github_response.LAST.get()
+    headers = found[1] if found else {}
     try:
-        done = subprocess.run(["gh", "api", "rate_limit"], capture_output=True, check=True, timeout=30, text=True)
-        reset = json.loads(done.stdout)["resources"]["core"]["reset"]
-    except (subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        reset = float(headers["x-ratelimit-reset"])
+    except (ValueError, KeyError):
         return SECONDARY_WAIT
     return min(MAX_WAIT, max(1.0, reset - time.time() + 1))
 
@@ -33,7 +34,14 @@ def _run(args: list[str], timeout: float, text: bool) -> subprocess.CompletedPro
     github_reads = gh_audit.reads()
     caller = github_reads.CALLER.get(None) or gh_audit.process_caller()
     return github_reads.rest(
-        caller, ["api", *args], subprocess.run, capture_output=True, check=True, timeout=timeout, text=text
+        caller,
+        ["api", *args],
+        subprocess.run,
+        capture_output=True,
+        check=True,
+        timeout=timeout,
+        text=text,
+        quota_headers=True,
     )
 
 
@@ -59,14 +67,20 @@ def report(name: str) -> None:
 
 
 def budget(name: str, when: str) -> None:
+    from scripts import github_response
+    from scripts.swarm import github_reads
+
+    global calls
     try:
-        done = subprocess.run(
-            ["gh", "api", "--include", "rate_limit"], capture_output=True, check=True, timeout=30, text=True
+        calls += 1
+        done = github_reads.rest(
+            f"ci_budget.{name}",
+            ["api", "installation/repositories?per_page=1", "--include"],
+            capture_output=True,
+            timeout=30,
+            text=True,
         )
-        headers = {
-            key.strip().lower(): value.strip()
-            for key, _, value in (line.partition(":") for line in done.stdout.splitlines())
-        }
+        headers = github_response.headers(done.stdout)
         reset = datetime.fromtimestamp(int(headers["x-ratelimit-reset"]), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         line = (
             f"{headers['x-ratelimit-remaining']} of {headers['x-ratelimit-limit']} App API calls left, resets {reset}"
