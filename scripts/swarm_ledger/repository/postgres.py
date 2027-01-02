@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
@@ -431,6 +431,37 @@ def backend_look(address: str, backend: int) -> dict[str, Any]:
         raw.close()
 
 
+HOLDERS = f"""WITH locks AS MATERIALIZED (
+  SELECT pid, granted, classid::bigint AS kind, objid::bigint AS key, objsubid FROM pg_locks
+  WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+)
+SELECT DISTINCT h.pid, a.xact_start::text, a.application_name,
+  (SELECT max(m.key) FROM locks m WHERE m.pid = h.pid AND m.kind = {lock_timing.PROCESS_MARK} AND m.objsubid = 2),
+  (SELECT array_agg(m.key) FROM locks m WHERE m.pid = h.pid AND m.kind = {lock_timing.NAME_MARK} AND m.objsubid = 2)
+FROM locks w JOIN locks h ON h.granted AND h.pid <> w.pid AND (h.kind, h.key, h.objsubid) = (w.kind, w.key, w.objsubid)
+  JOIN pg_stat_activity a ON a.pid = h.pid
+WHERE w.pid = %s AND NOT w.granted"""
+
+
+def holders_look(address: str, backend: int) -> Generator[lock_timing.Rows]:
+    """Who holds the advisory lock one backend waits for, asked again for each answer taken, over a short connection of
+    its own beside the pool."""
+    raw: Any = errors().connect(
+        address,
+        fallback_application_name=application_name(),
+        connect_timeout=2,
+        options="-c statement_timeout=2s",
+    )
+    try:
+        raw.set_session(readonly=True, autocommit=True)
+        with raw.cursor() as cursor:
+            while True:
+                cursor.execute(HOLDERS, (backend,))
+                yield cursor.fetchall()
+    finally:
+        raw.close()
+
+
 class Connection:
     """A pooled Postgres connection answering the sqlite3 calls the ledger repository makes."""
 
@@ -488,23 +519,31 @@ class Connection:
         self._going()
         psycopg2 = errors()
         lost = psycopg2.errors.LockNotAvailable
+        address = getattr(getattr(self, "pool", None), "address", None)
         with mapped():
             if self.raw.get_transaction_status() != psycopg2.extensions.TRANSACTION_STATUS_IDLE:
                 raise sqlite3.OperationalError("cannot start a transaction within a transaction")
             for _ in range(LOCK_TRIES):
                 cursor = self.raw.cursor()
                 try:
-                    for sql, parameters in statements:
-                        cursor.execute(translate(sql), parameters)
+                    self._ask(cursor, statements, address)
                     family = "ledger" if statements[-1][0] == LEDGER_ONLY else "global"
                     ledger = str(statements[-1][1][0]) if family == "ledger" else None
                     self._hold = lock_timing.begin(self.raw, application_name(), family, ledger)
-                    if address := getattr(getattr(self, "pool", None), "address", None):
+                    if address:
                         lock_timing.watch(self._hold, partial(backend_look, address))
                     return cursor
                 except lost:
                     self.raw.rollback()
         raise sqlite3.OperationalError(LOCK_REFUSED)
+
+    def _ask(self, cursor: Any, statements: tuple, address: str | None) -> None:
+        """Ask for the lock, marked with who asks; a wait on a pooled connection names who holds it."""
+        look = partial(holders_look, address) if address else None
+        with request_metrics.naming(look, lambda: self.raw.get_backend_pid()) if look else nullcontext():
+            for at, (sql, parameters) in enumerate(statements):
+                asked = translate(sql)
+                cursor.execute(asked if at else lock_timing.marked(asked), parameters)
 
     def lock_ledger(self, slug: str) -> object:
         """One ledger's writer lock, shared with other ledgers' writers and excluded by every whole store writer."""
