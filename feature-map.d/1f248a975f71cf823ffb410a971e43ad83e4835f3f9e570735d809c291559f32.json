@@ -1,0 +1,18 @@
+{
+  "id": "merge-refusal-kept",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-pass-refusals-asked-once",
+  "behaviour": "A landed fix with a passed receipt whose close the ledger refused because its build lacks the named check is asked about again only once its task row or the running build changed: the revision of the pass or the checks it or the hosted service knows. Every pass still tells the refusal and counts no attempt for it. A fix its tests alone may close, any other refusal and a service that does not answer keep nothing.",
+  "seam": "scripts.swarm.ready.merge_pass with a counted update_task and scripts.swarm.fresh_proof.build, and the fresh session check merge-refusal-kept",
+  "tests": [
+    "tests/swarm/test_merge_refusal_kept.py::test_a_second_pass_with_nothing_changed_makes_no_close_call",
+    "tests/swarm/test_merge_refusal_kept.py::test_a_changed_build_makes_one_close_call_and_closes_once_it_holds_the_check",
+    "tests/swarm/test_merge_refusal_kept.py::test_a_new_revision_with_the_same_checks_makes_one_close_call",
+    "tests/swarm/test_merge_refusal_kept.py::test_a_changed_task_makes_one_close_call",
+    "tests/swarm/test_merge_refusal_kept.py::test_a_fix_its_tests_alone_may_close_is_asked_again_after_a_refusal",
+    "tests/swarm/test_merge_refusal_kept.py::test_any_other_refusal_is_asked_again",
+    "tests/swarm/test_merge_refusal_kept.py::test_a_service_that_does_not_answer_keeps_no_refusal",
+    "tests/swarm/test_merge_refusal_kept.py::test_a_kept_refusal_is_told_in_every_pass_and_counts_as_no_attempt",
+    "tests/swarm/test_merge_refusal_kept.py::test_the_registered_check_fails_once_the_refusal_is_forgotten"
+  ]
+}
