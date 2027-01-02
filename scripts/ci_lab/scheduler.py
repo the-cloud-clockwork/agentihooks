@@ -127,7 +127,6 @@ from scripts.ci_lab.outcomes import (
     PASSED,
     UNGRADED,
     UNSTORED,
-    UNSERVED,
     missing_manifests,
     unmerged,
 )
@@ -825,18 +824,7 @@ def summary(state: State, objects: Objects | None = None) -> dict[str, Any]:
     test merge GitHub built for it or gave up waiting for one, the graded commit or the fallback flag; every other grade
     carries neither key, as it did before either existed. A grade with a completed check run GitHub answered as invalid
     carries each such check's conclusion and refusal text. Secrets in an error or a refusal text are redacted."""
-    checks = {
-        check: {
-            "status": status,
-            "conclusion": conclusion,
-            **(
-                {"outcomes": dict(Counter(state.units[ref].outcome for ref in state.gates[check]))}
-                if check in state.gates
-                else {}
-            ),
-        }
-        for check, (status, conclusion) in state.posted.items()
-    }
+    checks = grade_coverage.checks(state)
     refused = {
         check: {name: redact(text, mode="strict") for name, text in refusal.items()}
         for check, refusal in state.refused_checks.items()
@@ -1708,13 +1696,7 @@ class Scheduler:
 
     def _matching(self, request: GradeRequest, lane: str, run: str, required: tuple[str, ...]) -> str | None:
         latest = self.client.get(f"{LANES}{request.repo}|{lane}|{int(request.tier)}")
-        matching = github_gate.matching(request, run, latest, required, self.grade, self.ports.gate_results is not None)
-        state = self.grade(matching) if matching is not None else None
-        if state is not None and state.posted.get("lint") == ["completed", "failure"]:
-            outcomes = {state.units[ref].outcome for ref in state.gates.get("lint", [])}
-            if UNSERVED in outcomes and outcomes <= {PASSED, UNSERVED}:
-                return None
-        return matching
+        return github_gate.matching(request, run, latest, required, self.grade, self.ports.gate_results is not None)
 
     def _replace_frame(self, state: State) -> dict[str, str]:
         state.superseded = True
