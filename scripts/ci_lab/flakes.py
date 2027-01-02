@@ -108,7 +108,7 @@ def _head_snapshot(
             run
             for run in runs
             if run.get("app", {}).get("slug") == app
-            and run.get("name") == "Gate — Required"
+            and run.get("name") in {"Gate — Required", "lab/required", "lab-shadow/required"}
             and run.get("status") == "completed"
             and run.get("completed_at")
         )
