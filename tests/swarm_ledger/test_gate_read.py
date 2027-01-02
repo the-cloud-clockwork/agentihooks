@@ -17,6 +17,13 @@ from tests.swarm_ledger.test_ledger_hook import BOSS, NAME, PEER, routed_ledger
 FORBIDDEN = "unrelated-history-must-stay-in-database"
 
 
+@pytest.fixture(autouse=True)
+def current_front_door(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm_ledger.repository import gate_read
+
+    monkeypatch.setattr(gate_read, "lead", lambda slug: BOSS)
+
+
 @pytest.fixture
 def stored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[object, str]:
     address = os.environ.get("LEDGER_TEST_POSTGRES_URL", "")
