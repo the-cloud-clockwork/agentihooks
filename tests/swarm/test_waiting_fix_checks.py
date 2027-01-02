@@ -65,15 +65,21 @@ def test_the_dependency_check_fails_once_a_client_call_outlasts_the_loader(
 
 
 @pytest.mark.feature("bundle-dependency-calls-bounded")
-@pytest.mark.feature("bundle-image-gws-kept")
-@pytest.mark.parametrize("name", ["bundle-dependency-calls-bounded", "bundle-image-gws-kept"])
-def test_a_bundle_without_the_dependency_passes_neither_check(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+def test_the_dependency_check_fails_on_a_bundle_without_a_client_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     loaded(monkeypatch, {"bundle": {"path": str(tmp_path)}})
-    assert not holds(name)
+    assert not holds("bundle-dependency-calls-bounded")
     (tmp_path / "deps.json").write_text(json.dumps({"deps": []}))
-    assert not holds(name)
+    assert not holds("bundle-dependency-calls-bounded")
+
+
+@pytest.mark.feature("bundle-image-gws-kept")
+def test_the_gws_check_fails_on_a_bundle_without_gws(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    loaded(monkeypatch, {"bundle": {"path": str(tmp_path)}})
+    assert not holds("bundle-image-gws-kept")
+    (tmp_path / "deps.json").write_text(json.dumps({"deps": []}))
+    assert not holds("bundle-image-gws-kept")
 
 
 @pytest.mark.feature("bundle-image-gws-kept")

@@ -6,6 +6,6 @@
   "seam": "scripts.feature_checks.bundle_dependencies.gws_kept over the loaded bundle's gws install",
   "tests": [
     "tests/swarm/test_waiting_fix_checks.py::test_the_gws_check_fails_once_the_install_forgets_the_image",
-    "tests/swarm/test_waiting_fix_checks.py::test_a_bundle_without_the_dependency_passes_neither_check"
+    "tests/swarm/test_waiting_fix_checks.py::test_the_gws_check_fails_on_a_bundle_without_gws"
   ]
 }
