@@ -449,3 +449,45 @@ def test_signed_leaves_a_token_the_process_cannot_mint_to_the_wrapper(
     read = _budget(monkeypatch, 5000)
     assert github_app_cli.signed(["gh", "pr", "view", "8"], {}) is None
     read.assert_not_called()
+
+
+def test_agent_diagnostic_reads_stop_at_three_hundred_and_internal_readers_still_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@fixture")
+    monkeypatch.delenv("AGENTIHOOKS_GITHUB_READER", raising=False)
+    monkeypatch.setattr(github_app_cli, "environment", lambda: {"GH_TOKEN": "fixture"})
+    monkeypatch.setattr(github_app_cli, "reserve_refusal", lambda *args: None)
+    execute = Mock()
+    monkeypatch.setattr(github_app_cli.os, "execvpe", execute)
+    command = ["exec", "gh", "api", "repos/owner/repo/actions/runs/42/jobs"]
+    for _ in range(300):
+        assert github_app_cli.main(command) == 0
+    assert github_app_cli.main(command) == 3
+    assert execute.call_count == 300
+    refusal = capsys.readouterr().err
+    assert "300" in refusal and "engineer@fixture" in refusal
+    assert "github-app read" in refusal and "UTC" in refusal
+    monkeypatch.setenv("AGENTIHOOKS_GITHUB_READER", "wait.declared")
+    assert github_app_cli.main(command) == 0
+    assert execute.call_count == 301
+
+
+def test_wrapper_keeps_the_agent_as_the_audited_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import github_reads
+
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@fixture")
+    monkeypatch.delenv("AGENTIHOOKS_GITHUB_READER", raising=False)
+    monkeypatch.setattr(github_app_cli, "environment", lambda: {"GH_TOKEN": "fixture"})
+    monkeypatch.setattr(github_app_cli, "reserve_refusal", lambda *args: None)
+    readers: list[str | None] = []
+    monkeypatch.setattr(github_app_cli.os, "execvpe", lambda *args: readers.append(github_reads.CALLER.get(None)))
+    assert github_app_cli.main(["exec", "gh", "api", "repos/owner/repo"]) == 0
+    assert readers == ["agent.engineer@fixture"]
+
+
+def test_the_reserve_samples_a_real_answer_instead_of_the_quota_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    read = _budget(monkeypatch, 0)
+    assert github_app_cli.budget("fixture") == (0, 5000, 1)
+    assert read.call_args.args[0] == "https://api.github.com/installation/repositories?per_page=1"
