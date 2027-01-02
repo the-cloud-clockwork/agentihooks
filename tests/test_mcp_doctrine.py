@@ -122,12 +122,14 @@ async def test_equal_matches_score_the_same(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("mcp-doctrine-contract")
-async def test_only_the_doctrine_tools_are_always_loaded(home: Path) -> None:
+async def test_only_the_reading_tools_are_always_loaded(home: Path) -> None:
     async with caller(build_server(), home) as client:
         marks = {item.name: item.meta or {} for item in await client.list_tools()}
     assert {name for name, meta in marks.items() if meta.get("anthropic/alwaysLoad")} == {
         "doctrine_lookup",
         "doctrine_read",
+        "list_resources",
+        "read_resource",
     }
     assert marks["doctrine_read"]["anthropic/maxResultSizeChars"] == 8_000
 

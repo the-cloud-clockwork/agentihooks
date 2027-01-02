@@ -77,6 +77,11 @@ async def test_a_session_reads_a_skill_a_section_and_a_prompt_through_the_four_a
     assert not REMOVED & tools.keys()
     assert all(tools[name].annotations and tools[name].annotations.read_only_hint for name in BRIDGE)
     assert all(tools[name].output_schema is None for name in BRIDGE)
+    assert {name for name in BRIDGE if (tools[name].meta or {}).get("anthropic/alwaysLoad")} == {
+        "list_resources",
+        "read_resource",
+    }
+    assert (tools["read_resource"].meta or {})["anthropic/maxResultSizeChars"] == 8_000
     assert body == [skill("handoff", "Six headings.")]
     assert section == ["The first rule."]
     assert [argument["name"] for argument in prompts["handoff"]["arguments"]] == ["request"]

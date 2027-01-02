@@ -9,7 +9,7 @@
     "tests/test_mcp_doctrine.py::test_resource_and_tool_formats_obey_depth",
     "tests/test_mcp_doctrine.py::test_lookup_returns_ranked_metadata_and_preserves_words",
     "tests/test_mcp_doctrine.py::test_equal_matches_score_the_same",
-    "tests/test_mcp_doctrine.py::test_only_the_doctrine_tools_are_always_loaded",
+    "tests/test_mcp_doctrine.py::test_only_the_reading_tools_are_always_loaded",
     "tests/test_mcp_doctrine.py::test_completion_uses_index_for_tool_and_template",
     "tests/test_mcp_doctrine.py::test_unknown_tool_id_names_lookup",
     "tests/test_mcp_doctrine.py::test_a_group_without_numbers_is_read_whole",
