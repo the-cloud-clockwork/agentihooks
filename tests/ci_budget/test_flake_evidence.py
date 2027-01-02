@@ -61,9 +61,13 @@ def mixed(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], list[str]]:
         elif endpoint.endswith("/pulls"):
             value = "2027-01-02T17:00:00Z"
         elif endpoint.endswith("/30"):
-            value = json.dumps({"created_at": "2027-01-01T10:00:00Z", "html_url": URL.replace("31", "30")})
+            value = (
+                "2027-01-01T10:00:00Z"
+                if command[-1] == ".created_at"
+                else json.dumps({"created_at": "2027-01-01T10:00:00Z", "html_url": URL.replace("31", "30")})
+            )
         elif endpoint.endswith("/31"):
-            value = json.dumps({"created_at": EARLIER, "html_url": URL})
+            value = EARLIER if command[-1] == ".created_at" else json.dumps({"created_at": EARLIER, "html_url": URL})
         else:
             raise AssertionError(endpoint)
         return subprocess.CompletedProcess(command, 0, value)
