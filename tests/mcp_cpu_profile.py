@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections import Counter
+from collections import defaultdict
 from contextvars import ContextVar
 from pathlib import Path
 from types import FrameType
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class CpuLedger:
     def __init__(self) -> None:
-        self.rows: Counter[tuple[int, str, str, str, str]] = Counter()
+        self.rows: dict[tuple[int, str, str, str, str], float] = defaultdict(float)
 
     def add(self, thread: int, name: str, work: str, session: str, function: str, seconds: float) -> None:
         self.rows[thread, name, work, session, function] += seconds
@@ -29,7 +29,7 @@ class CpuLedger:
     def report(self) -> list[dict[str, Any]]:
         return [
             dict(thread=key[0], name=key[1], work=key[2], session=key[3], function=key[4], cpu_s=seconds)
-            for key, seconds in self.rows.most_common()
+            for key, seconds in sorted(self.rows.items(), key=lambda row: row[1], reverse=True)
         ]
 
 
@@ -98,7 +98,7 @@ def _boundary() -> dict[str, Any]:
     from hooks.mcp._library import LIBRARY
     from scripts.mcp_serving import lifespan
 
-    row = dict(wall=time.monotonic(), cpu=time.process_time(), threads=_threads())
+    row: dict[str, Any] = dict(wall=time.monotonic(), cpu=time.process_time(), threads=_threads())
     members = lifespan._memberships()
     roots = lifespan._watch_paths(members)
     row["homes"] = [str(root) for root in LIBRARY.roots()]
@@ -121,6 +121,9 @@ def _server(folder: Path, instrumented: bool) -> None:
             finally:
                 REQUEST.reset(token)
 
+    import faulthandler
+
+    faulthandler.dump_traceback_later(45, repeat=True)
     original = serving._ready
 
     def ready(transport: str) -> Any:
@@ -232,6 +235,15 @@ def _phase(start: dict[str, Any], end: dict[str, Any], name: str) -> dict[str, A
     )
 
 
+def _stop(process: subprocess.Popen[Any]) -> None:
+    process.terminate()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=10)
+
+
 def _run(folder: Path, instrumented: bool) -> dict[str, Any]:
     from tests.mcp_homes import write_home
 
@@ -303,19 +315,17 @@ def _run(folder: Path, instrumented: bool) -> dict[str, Any]:
     finally:
         for client in clients:
             if client.poll() is None:
-                client.terminate()
-                client.wait(timeout=10)
-        process.terminate()
-        process.wait(timeout=20)
+                _stop(client)
+        _stop(process)
 
 
 def _totals(phase: dict[str, Any], dimension: str) -> list[dict[str, Any]]:
-    totals: Counter[str] = Counter()
+    totals: dict[str, float] = defaultdict(float)
     for row in phase["attribution"]:
         totals[str(row[dimension])] += row["cpu_s"]
     return [
         dict(name=name, cpu_s=cpu, process_share_percent=100 * cpu / phase["cpu_s"] if phase["cpu_s"] else 0)
-        for name, cpu in totals.most_common()
+        for name, cpu in sorted(totals.items(), key=lambda row: row[1], reverse=True)
     ]
 
 
@@ -379,7 +389,9 @@ def measure(folder: Path) -> dict[str, Any]:
     import importlib.metadata
     import platform
 
-    runs = [_run(folder / "unprofiled", False), _run(folder / "profiled", True)]
+    destination = Path(os.environ["PROOF_REPORT_DIR"]) / "mcp-cpu"
+    destination.mkdir(parents=True, exist_ok=True)
+    runs = [_run(destination / "unprofiled", False), _run(destination / "profiled", True)]
     overhead = [
         dict(
             phase=plain["phase"],
@@ -429,7 +441,7 @@ def measure(folder: Path) -> dict[str, Any]:
     (destination / "measurement.json").write_text(json.dumps(report, indent=2))
     (destination / "measurement.md").write_text(_summary(report))
     for mode in ("unprofiled", "profiled"):
-        (destination / f"{mode}-server.log").write_bytes((folder / mode / "server.log").read_bytes())
+        (destination / f"{mode}-server.log").write_bytes((destination / mode / "server.log").read_bytes())
     return report
 
 
