@@ -16,16 +16,19 @@ def answer_for(monkeypatch: pytest.MonkeyPatch, command: str, answer: str | None
     monkeypatch.setattr(guard, "check", planted)
 
 
+@pytest.mark.feature("plan-guard-reads-table-text")
 def test_fresh_check_tells_tables_from_plan_artifacts() -> None:
     assert fresh.check()
 
 
+@pytest.mark.feature("plan-guard-reads-table-text")
 @pytest.mark.parametrize("table", fresh.TABLES)
 def test_fresh_check_fails_once_a_table_is_refused(monkeypatch: pytest.MonkeyPatch, table: str) -> None:
     answer_for(monkeypatch, table, "BLOCKED")
     assert not fresh.check()
 
 
+@pytest.mark.feature("plan-guard-reads-table-text")
 @pytest.mark.parametrize("artifact", fresh.ARTIFACTS)
 def test_fresh_check_fails_once_a_plan_artifact_passes(monkeypatch: pytest.MonkeyPatch, artifact: str) -> None:
     answer_for(monkeypatch, artifact, None)
