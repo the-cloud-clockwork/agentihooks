@@ -218,6 +218,17 @@ def replay(setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
 def test_every_duty_of_the_front_door_passes_to_a_master_started_on_the_automation_machine(replay: Replay) -> None:
     store, slug = replay.store, replay.slug
     before = replay.carriers()
+    inbox = InboxStore(store.redis, keep_seat=True)
+    waiting = inbox.send("engineer", BESIDE, "finish the pending slave job")
+    cron = next(row for row in seat_crons.CRONS if row.name == "progress-email")
+    email = commands.add_cron(
+        seat_crons.document(store, slug),
+        seat_crons.OWNER,
+        InboxSlot(BESIDE),
+        cron.prompt,
+        expression=seat_crons.EMAIL_CHECK,
+        now=replay.now / 1000,
+    )
     replay.silence()
     during = replay.carriers()
     moved = master_move.fail_over(slug, store.config(slug), store, replay.runtime, replay.now)
@@ -230,10 +241,24 @@ def test_every_duty_of_the_front_door_passes_to_a_master_started_on_the_automati
     successor = replay.successor()
     assert successor is not None, said
     assert (successor.seat, successor.hive, successor.route_kind) == (FRONT, "automation", "master-login")
+    assert replay.holder(waiting.id) == successor.name
+    seat_crons.fire(store, slug, email["due"] + 1)
+    checks = [item for item in inbox.open_items(FRONT) if item.text == cron.prompt]
+    assert len(checks) == 1
+    assert replay.holder(checks[0].id) == successor.name
     after = replay.carriers()
-    cleared = replay.clear_lost(registry.QUIET_MS)
-    later = replay.carriers()
-    print(json.dumps({"after": after, "cleared": cleared, "an hour later": later}, indent=1))
+    registry.beat(store.redis, "root", {"heartbeat_at": replay.now})
+    seat_crons.fire(store, slug, email["due"] + 1)
+    assert len([item for item in inbox.open_items(FRONT) if item.text == cron.prompt]) == 1
+    assert not replay.mails(replay.slave.name)
+    assert set(store.redis.hgetall(master_move.fenced("root"))) >= {
+        replay.front.execution_id,
+        replay.slave.execution_id,
+    }
+    assert master_move.fail_over(slug, store.config(slug), store, replay.runtime, replay.now) == []
+    assert [agent.name for agent in store.agents(slug) if agent.lane == MASTER and agent.state != "finished"] == [
+        successor.name
+    ]
     old, beside, new = replay.front.name, replay.slave.name, successor.name
     assert before == {
         "page chat": [old],
@@ -244,10 +269,28 @@ def test_every_duty_of_the_front_door_passes_to_a_master_started_on_the_automati
         "slave cron": [beside],
     }
     assert during == {duty: [] for duty in DUTIES}
-    assert after == {duty: [] if duty == "slave cron" else [new] for duty in DUTIES}
-    assert f"retired {beside}: its hive stopped reporting" in cleared
-    assert later == {duty: [new] for duty in DUTIES}
+    assert after == {duty: [new] for duty in DUTIES}
     assert stand_in.acting_seat(store.redis, slug) == FRONT
+
+
+@pytest.mark.feature("front-door-on-automation")
+@pytest.mark.parametrize("heartbeat", ["fresh", "unknown", "within grace"])
+def test_a_slow_slave_keeps_its_seat_without_proven_machine_loss(replay: Replay, heartbeat: str) -> None:
+    store, slug = replay.store, replay.slug
+    at = {"fresh": replay.now, "unknown": 0, "within grace": replay.now - MINUTE}[heartbeat]
+    registry.beat(store.redis, "root", {"heartbeat_at": at})
+    replay.live -= {replay.front.name, replay.slave.name}
+    inbox = InboxStore(store.redis, keep_seat=True)
+    waiting = inbox.send("engineer", BESIDE, "keep this pending slave job")
+
+    assert master_move.fail_over(slug, store.config(slug), store, replay.runtime, replay.now) == []
+    replay.clear_lost(0)
+
+    assert store.seats.occupant(BESIDE).occupant == replay.slave.name
+    assert any(agent.name == replay.slave.name for agent in store.agents(slug))
+    kept = inbox.find(waiting.id, "test")
+    assert kept is not None and kept.address == BESIDE
+    assert store.redis.hgetall(master_move.fenced("root")) == {}
 
 
 @pytest.fixture
