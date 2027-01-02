@@ -1,5 +1,6 @@
 """A write that names proof fields one by one keeps the other saved ones; a whole proof replaces them."""
 
+from argparse import Namespace
 from types import SimpleNamespace
 from typing import Any
 
@@ -78,7 +79,7 @@ def test_a_close_that_names_the_last_missing_field_is_judged_on_the_whole_proof(
     swarm = SimpleNamespace(store=ports.swarm().store, fresh_proof=fresh)
     monkeypatch.setattr(ports, "swarm", lambda: swarm)
     ledger.refuse_unmarked_landing(
-        SimpleNamespace(slug=SLUG, id="t1"),
+        Namespace(slug=SLUG, id="t1"),
         {"fields": {"state": "done", "proof": {"command": "c"}}, "merge": ["proof"]},
     )
     assert judged[0]["proof"] == {"command": "c", "output": "o"}

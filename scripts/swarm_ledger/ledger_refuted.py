@@ -22,8 +22,9 @@ def merged(task: Task, op: Task) -> Task:
     fields: Task = op["fields"]
     if "proof" not in op.get("merge", ()):
         return fields
-    saved = {key: text for key, text in (task.get("proof") or {}).items() if key != JUDGED_BY}
-    return {**fields, "proof": {**saved, **fields["proof"]}}
+    saved: dict[str, str] = task.get("proof") or {}
+    kept = {key: text for key, text in saved.items() if key != JUDGED_BY}
+    return {**fields, "proof": {**kept, **fields["proof"]}}
 
 
 def settled(task: Task, fields: Task) -> tuple[Task, str]:
