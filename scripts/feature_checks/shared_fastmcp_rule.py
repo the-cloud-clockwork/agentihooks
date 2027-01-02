@@ -7,6 +7,7 @@ import yaml
 
 from hooks.doctrine import layers, loader
 from scripts.doctrine import compile as compiler
+from scripts.instruction_register import operator_rules
 from scripts.profiles.compiled import build, start_text
 from scripts.profiles.doctrine import KEY, switch
 
@@ -23,6 +24,15 @@ def _once(compiled: compiler.Compiled) -> bool:
     return text.splitlines().count(HEADING) == 1 and not REMOVED.search(text)
 
 
+def _hold(name: str, home: compiler.Compiled, lapsed: operator_rules.Lapsed, master: bool) -> None:
+    """Raise ValueError when the finished start, or the Codex one of a master, is above the renderer's limit."""
+    from scripts.profiles import render
+
+    start = render.finished(name, start_text(home, (render.HEADER, render.FOOTER)), lapsed, switched=True)
+    for push in (False, True) if master else ():
+        render.codex_master_start(start, push, switched=True)
+
+
 def _package_homes() -> Iterator[compiler.Compiled]:
     for source in [None, *sorted((PACKAGE / "roles").glob("*/CLAUDE.md"))]:
         roots = [layers.Layer("package", PACKAGE)]
@@ -33,13 +43,15 @@ def _package_homes() -> Iterator[compiler.Compiled]:
             chain = [(name, source)]
         doctrine = loader.load(roots)
         for harness in ("claude", "codex"):
-            yield compiler.compile(doctrine, chain, harness, every_role=source is None)
+            home = compiler.compile(doctrine, chain, harness, every_role=source is None)
+            for name, _ in chain:
+                _hold(name, home, operator_rules.Lapsed(), name == "master")
+            yield home
 
 
 def _profile_homes() -> Iterator[compiler.Compiled]:
     """The start of the default profile and of each profile of the linked bundle whose own file says disclosure on.
     A finished start above the renderer's limit raises ValueError."""
-    from scripts.instruction_register import operator_rules
     from scripts.profiles import render
 
     private = cast(Any, render)
@@ -51,10 +63,7 @@ def _profile_homes() -> Iterator[compiler.Compiled]:
         if switch(cast(dict[str, object], yaml.safe_load(card.read_text()) or {}).get(KEY)):
             chain = private._chain(card.parent.name)
             home = build(private._origins(bundle, chain), chain)
-            whole = start_text(home, (render.HEADER, render.FOOTER))
-            start = render.finished(card.parent.name, whole, lapsed, switched=True)
-            for push in (False, True) if private._is_master(chain) else ():
-                render.codex_master_start(start, push, switched=True)
+            _hold(card.parent.name, home, lapsed, private._is_master(chain))
             yield home
 
 
