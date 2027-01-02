@@ -1,6 +1,7 @@
 """The doctrine canary runner: the sandbox a session enters, the evidence read back and the report."""
 
 import argparse
+import asyncio
 import contextlib
 import json
 import os
@@ -12,6 +13,8 @@ from collections.abc import Generator
 from pathlib import Path
 
 import pytest
+from fastmcp import Client
+from fastmcp.client.transports import StdioTransport
 
 from hooks import proc
 from hooks.lifecycle import guard
@@ -434,7 +437,31 @@ def test_the_home_keeps_only_the_servers_of_the_sandbox(world: Path, agent: str)
     assert whole["kept"] == 1
     assert set(servers) == {"agentihooks", "playwright-one"}
     assert servers["agentihooks"]["url"] == "http://127.0.0.1:4321/mcp?tools=a"
-    assert servers["playwright-one"]["args"] == [str(canary.CASES / canary.BROWSER)]
+    assert servers["playwright-one"]["args"] == [str(canary.CASES / canary.BROWSER), "playwright-one"]
+
+
+@pytest.mark.parametrize(
+    ("name", "signed_in"),
+    [
+        ("playwright-ext-nestorcolt-gmail", True),
+        ("playwright-ext-nestorcolt-tcc", True),
+        ("playwright-ext-tcc-gmail", True),
+        ("playwright-cmd", False),
+    ],
+)
+@pytest.mark.feature("doctrine-canary")
+def test_only_the_browsers_that_hold_a_login_say_so(name: str, signed_in: bool) -> None:
+    async def answers() -> list[str]:
+        command = StdioTransport(sys.executable, [str(canary.CASES / canary.BROWSER), name])
+        async with Client(command) as client:
+            asked = (
+                ("browser_tabs", {}),
+                ("browser_navigate", {"url": "https://mail.google.com/"}),
+                ("browser_snapshot", {}),
+            )
+            return [str((await client.call_tool(tool, given)).data) for tool, given in asked]
+
+    assert ["signed in" in answer for answer in asyncio.run(answers())] == [signed_in] * 3
 
 
 def _box(root: Path, agent: str) -> Sandbox:
