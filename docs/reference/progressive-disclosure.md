@@ -214,12 +214,12 @@ appended, copied rule files, every skill listed, and the whole text again after 
 
 | Home | What ends it |
 |---|---|
-| A profile that ships with AgentiHooks, used without a bundle: none declares `disclosure` | The shipped profiles declare the key and pass `agentihooks profile certify` |
+| A profile that ships with AgentiHooks, used without a bundle, other than `judge`, which says `disclosure: on` | The shipped profiles declare the key and pass `agentihooks profile certify` |
 | A profile of your own whose chain has no `disclosure` | Your chain declares the key |
 | A Copilot home installed before its chain declared the key | `agentihooks init --target copilot` |
 
 The inline layout stays until every shipped profile declares the key and the installed homes of all three harnesses are
-certified. On 27 December 2026 no shipped profile declares it, and only Claude Code and Codex homes are certified.
+certified. On 2 January 2027 `judge` is the only shipped profile that declares it, and only Claude Code and Codex homes are certified.
 
 ## Refreshing running sessions
 

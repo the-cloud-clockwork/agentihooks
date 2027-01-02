@@ -59,4 +59,4 @@ def test_judge_starts_inside_the_limit_and_reaches_the_rest(
     assert text.splitlines().count("# FastMCP — Four Components, One Way (HARD RULE)") == 1
     assert " → doctrine://" in text
     assert "agentihooks" in servers
-    assert doctrine.read(out, "rule/durability").strip()
+    assert doctrine.read(out, "rule/tick-pattern").strip()
