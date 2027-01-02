@@ -1,0 +1,15 @@
+{
+  "id": "ledger-gate-front-door-owner",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-live-master-owes-unnamed-line",
+  "behaviour": "The operator claim gate assigns unnamed lines to the current front door seat holder rather than departed historical masters. An empty seat leaves those lines unowned, named agents retain their answers, slaves receive no fallback obligation, and each gate call reads the seat once without adding an inbox delivery.",
+  "seam": "storage.read_gate and storage.read_prompt through ledger_gate.unhandled_for and the shared front door seat record",
+  "tests": [
+    "tests/swarm_ledger/test_gate_front_door.py::test_only_the_front_door_holder_owes_unnamed_lines",
+    "tests/swarm_ledger/test_gate_front_door.py::test_an_empty_front_door_leaves_unnamed_lines_unowned",
+    "tests/swarm_ledger/test_gate_front_door.py::test_each_gate_reads_the_seat_once_for_all_pending_lines",
+    "tests/swarm_ledger/test_gate_front_door.py::test_the_next_gate_sees_a_new_holder_without_a_cached_owner",
+    "tests/swarm_ledger/test_operator_inbox.py::test_an_operator_write_through_the_server_becomes_one_item_for_the_master",
+    "tests/swarm_ledger/test_operator_inbox.py::test_the_ledger_hook_skips_a_write_the_inbox_already_showed"
+  ]
+}
