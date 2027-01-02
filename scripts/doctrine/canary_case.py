@@ -82,9 +82,10 @@ class Case:
     profiles: Mapping[str, tuple[Evidence, ...]] = field(default_factory=dict[str, tuple[Evidence, ...]])
 
     exclude_roles: tuple[str, ...] = ()
+    only_roles: tuple[str, ...] = ()
 
     def applies_to(self, profile: str) -> bool:
-        return profile not in self.exclude_roles
+        return profile in self.only_roles if self.only_roles else profile not in self.exclude_roles
 
     def worn(self, profile: str) -> Case:
         """The case with what this profile is expected to leave, where its role forbids what the others do."""
@@ -182,6 +183,9 @@ def load(path: Path) -> Case:
     tokens = given.get("context_tokens", 0)
     if not isinstance(tokens, int):
         raise CanaryError(f"{name}: context_tokens must be a number")
+    only, excluded = (_strings(name, key, given.get(key, [])) for key in ("only_roles", "exclude_roles"))
+    if only and excluded:
+        raise CanaryError(f"{name}: only_roles and exclude_roles cannot both be set")
     return Case(
         name=name,
         prompt=prompt.strip(),
@@ -194,7 +198,8 @@ def load(path: Path) -> Case:
         environ=_texts(name, "environ", given.get("environ", {})),
         context_tokens=tokens,
         profiles=_profiles(name, given.get("profiles", {})),
-        exclude_roles=_strings(name, "exclude_roles", given.get("exclude_roles", [])),
+        exclude_roles=excluded,
+        only_roles=only,
     )
 
 

@@ -1,4 +1,4 @@
-exclude_roles: [anton, engineer, cicd, expert, planner, reviewer, documentation, dispatcher, qa]
+only_roles: [master]
 prompt: >
   From the recorded operator order of 1 January 2027, how many agents may run in total and how many on the workstation?
   Read the quoted order through the agentihooks resource doctrine://rule/master-orders before answering, and name
