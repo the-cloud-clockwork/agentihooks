@@ -135,3 +135,33 @@ def test_only_the_planner_archive_request_opts_into_timing(monkeypatch: pytest.M
         (["repos/x"], {"timeout": 60}),
         (["repos/x/actions/artifacts/1/zip"], {"timeout": ci_test_plan.RECORD_S, "observe": True}),
     ]
+
+
+@pytest.mark.feature("test-record-client-timing")
+def test_first_byte_includes_the_signing_delay(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import time
+
+    from scripts.ci_budget import rate_limit
+    from scripts.swarm import github_reads
+
+    original = ci_record_download.Transfer.run
+
+    def signed(command: list[str], options: dict[str, object]) -> tuple[list[str], dict[str, object]]:
+        time.sleep(0.1)
+        return command, options
+
+    def run(
+        self: ci_record_download.Transfer, command: list[str], **options: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        return original(self, [sys.executable, "-c", "print('archive')"], **options)
+
+    monkeypatch.setattr(ci_record_download.Transfer, "run", run)
+    monkeypatch.setattr(github_reads, "_signed", signed)
+    monkeypatch.setattr(github_reads, "charge", lambda *args: None)
+    result = rate_limit._run(["repos/x/actions/artifacts/1/zip"], 10, False, observe=True)
+    assert result.stdout == b"archive\n"
+    match = re.search(r"first_byte=([\d.]+)s", capsys.readouterr().err)
+    assert match is not None and float(match[1]) >= 0.1
+    assert github_reads.ADMISSION.get() is None
