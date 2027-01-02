@@ -91,6 +91,21 @@ def test_registered_check_renders_each_bundle_profile_that_says_disclosure_on(
 
 
 @pytest.mark.feature("shared-fastmcp-rule-session-check")
+@pytest.mark.parametrize("fault", [HEADING, *OLD, "x" * budget.ROLE])
+def test_registered_check_renders_the_default_profile(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: str
+) -> None:
+    from scripts import install
+
+    copytree(PACKAGE.parent / "default", tmp_path / "default")
+    monkeypatch.setattr(install, "PROFILES_DIR", tmp_path)
+    assert fresh_proof.CHECKS[CHECK]()
+    source = tmp_path / "default" / "CLAUDE.md"
+    source.write_text(f"{source.read_text()}\n{fault}\n")
+    assert not fresh_proof.CHECKS[CHECK]()
+
+
+@pytest.mark.feature("shared-fastmcp-rule-session-check")
 @pytest.mark.parametrize("disclosure", ["", "disclosure: off\n", "disclosure:\n  start: [shared/security]\n"])
 def test_registered_check_leaves_a_bundle_profile_without_the_switch_alone(tmp_path: Path, disclosure: str) -> None:
     loaded_bundle(tmp_path)
