@@ -3,6 +3,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any, cast
 
@@ -183,3 +184,33 @@ def test_a_later_commit_is_visible_while_an_earlier_writer_prepares_its_copy(
     assert older["_meta"]["rev"] < newest["_meta"]["rev"]
     assert repo.get_document("ledger") == newest
     assert repo.current("ledger").writer == newest
+
+
+def write_elsewhere(path: Path) -> None:
+    STORE(path).apply_ops("ledger", ops=[{"op": "add", "id": "external", "thread": "chat", "text": "external"}])
+
+
+@pytest.mark.feature("ledger-writer-fragments-after-lock")
+def test_transaction_writers_remain_complete_after_an_external_refresh(tmp_path: Path) -> None:
+    repo = STORE(tmp_path / sqlite.DATABASE)
+    assert repo.create("ledger", CONTENT, "swarm")
+    with repo.transaction() as transaction:
+        previous = transaction.entry("ledger")
+        state = previous.mutable()
+        state["tasks"][0]["title"] = "stored via transaction"
+        state["_meta"]["rev"] += 1
+        transaction.write("ledger", previous, state, [])
+    child = get_context("spawn").Process(target=write_elsewhere, args=(repo.path,))
+    child.start()
+    child.join(10)
+    if child.is_alive():
+        child.terminate()
+        child.join(5)
+        pytest.fail("the independent writer did not finish")
+    assert child.exitcode == 0
+    stored, rejected = repo.apply_ops("ledger", ops=[JOIN])
+    assert not rejected
+    assert stored["tasks"][0]["title"] == "stored via transaction"
+    assert repo.current("ledger").writer == stored
+    assert not repo.current("ledger").bindings
+    assert STORE(repo.path).get_document("ledger") == stored
