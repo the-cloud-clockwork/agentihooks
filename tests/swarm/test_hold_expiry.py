@@ -29,6 +29,7 @@ def redis() -> Any:
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.feature("swarm-hold-without-number-stays")
 def test_every_registered_hold_names_a_known_metric_and_direction() -> None:
     for name, spec in hold_expiry.HOLDS.items():
         assert spec.name == name
@@ -37,6 +38,7 @@ def test_every_registered_hold_names_a_known_metric_and_direction() -> None:
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.feature("swarm-hold-without-number-stays")
 def test_each_registered_hold_is_measured_by_the_reader_its_entry_names(monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[tuple[str, str]] = []
 
@@ -59,6 +61,7 @@ def test_each_registered_hold_is_measured_by_the_reader_its_entry_names(monkeypa
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.feature("swarm-hold-without-number-stays")
 def test_the_first_evaluation_records_the_baseline_and_nothing_is_judged_before_48_hours() -> None:
     store = redis()
     actions = hold_expiry.evaluate(store, 0, measuring(10.0, 10.0), PROBE)
@@ -69,6 +72,7 @@ def test_the_first_evaluation_records_the_baseline_and_nothing_is_judged_before_
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.feature("swarm-hold-without-number-stays")
 def test_a_number_that_moved_keeps_the_hold() -> None:
     store = redis()
     hold_expiry.evaluate(store, 0, measuring(10.0, 4.0), PROBE)
@@ -88,6 +92,7 @@ def test_a_number_that_moved_keeps_the_hold() -> None:
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.feature("swarm-hold-without-number-stays")
 def test_a_number_that_did_not_move_retires_the_hold_and_reads_back() -> None:
     store = redis()
     hold_expiry.evaluate(store, 0, measuring(10.0, 10.0), PROBE)
@@ -97,6 +102,7 @@ def test_a_number_that_did_not_move_retires_the_hold_and_reads_back() -> None:
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.feature("swarm-hold-without-number-stays")
 @pytest.mark.parametrize(("before", "after"), [(None, 3.0), (10.0, None), (None, None)])
 def test_a_missing_measurement_at_48_hours_keeps_the_hold_and_says_why_once(
     before: float | None,
@@ -121,6 +127,7 @@ def test_a_missing_measurement_at_48_hours_keeps_the_hold_and_says_why_once(
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.feature("swarm-hold-without-number-stays")
 def test_a_retirement_that_does_not_read_back_is_reported() -> None:
     class Stale:
         def get(self, key: str) -> str:
@@ -134,6 +141,7 @@ def test_a_retirement_that_does_not_read_back_is_reported() -> None:
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.feature("swarm-hold-without-number-stays")
 def test_a_hold_left_unmeasured_by_the_old_rule_is_kept_at_its_next_retry() -> None:
     store = redis()
     store.set(
@@ -152,6 +160,7 @@ def test_a_hold_left_unmeasured_by_the_old_rule_is_kept_at_its_next_retry() -> N
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.feature("swarm-hold-without-number-stays")
 def test_retiring_one_hold_leaves_the_others_alone() -> None:
     store = redis()
     holds = {**PROBE, "other": hold_expiry.HoldSpec("other", "merged", hold_expiry.UP, hold_expiry.GITHUB)}
@@ -162,6 +171,7 @@ def test_retiring_one_hold_leaves_the_others_alone() -> None:
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.feature("swarm-hold-without-number-stays")
 def test_the_start_spawns_the_judgement_only_when_a_hold_is_due(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(hold_expiry, "HOLDS", PROBE)
     store = redis()
@@ -220,6 +230,7 @@ def test_a_zero_median_after_the_hold_is_no_measurement_either() -> None:
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.feature("swarm-hold-without-number-stays")
 def test_a_window_with_landings_and_no_pull_request_measures_the_untested_modules_hold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -264,8 +275,6 @@ def test_a_priority_hold_retired_without_a_number_is_restored_once(
     baseline: float | None,
     current: float | None,
 ) -> None:
-    import json
-
     store = redis()
     spec = hold_expiry.HOLDS["swarm_priority.hold"]
     store.set(
@@ -292,6 +301,7 @@ def test_a_priority_hold_retired_without_a_number_is_restored_once(
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.feature("swarm-hold-without-number-stays")
 @pytest.mark.parametrize(("second", "found"), [(1.5, 4.0), (None, None)])
 def test_the_long_wait_hold_is_judged_by_the_hours_its_waits_kept_places(
     monkeypatch: pytest.MonkeyPatch, second: float | None, found: float | None
@@ -307,6 +317,7 @@ def test_the_long_wait_hold_is_judged_by_the_hours_its_waits_kept_places(
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.feature("swarm-hold-without-number-stays")
 @pytest.mark.parametrize("status", [hold_expiry.WATCHING, hold_expiry.KEPT, hold_expiry.RETIRED])
 @pytest.mark.parametrize("named", [{"metric": "merged"}, {}], ids=["another number", "no number"])
 def test_a_hold_whose_number_changed_drops_the_old_baseline_and_is_watched_again(
@@ -331,6 +342,7 @@ def test_a_hold_whose_number_changed_drops_the_old_baseline_and_is_watched_again
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.feature("swarm-hold-without-number-stays")
 def test_a_hold_stays_in_force_when_the_store_cannot_answer() -> None:
     class Down:
         def get(self, key: str) -> str:
