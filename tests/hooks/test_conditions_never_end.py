@@ -70,10 +70,10 @@ def _run_files() -> list[str]:
     return [entry["file"] for entry in conditions.matching("pre", "Bash", {})]
 
 
-def _cache_file(target: str) -> Path:
-    found = sorted((conditions.runtime_dir().parent / "cache").glob(f"conditions-index.{target}.*.json"))
-    assert len(found) == 1, found
-    return found[0]
+def _cache_file() -> Path:
+    cache = conditions.runtime_dir().parent / "cache" / "conditions.json"
+    assert cache.is_file(), cache
+    return cache
 
 
 @pytest.mark.feature("instruction-ttl-conditions")
@@ -126,7 +126,7 @@ def test_the_cached_index_holds_no_end_and_never_lapses(
     scanned = _cached(monkeypatch, guard)
     monkeypatch.setattr(conditions.time, "time", lambda: DECEMBER_S)
     assert _run_files() == [guard.name]
-    record = _cache_file(target).read_text()
+    record = _cache_file().read_text()
     assert '"expires"' not in record
     assert '"ends"' not in record
     _years_ahead(monkeypatch)
@@ -139,7 +139,7 @@ def test_an_index_cached_under_the_old_rule_is_built_again(tmp_path: Path, monke
     guard = _guard(tmp_path)
     scanned = _cached(monkeypatch, guard)
     assert _run_files() == [guard.name]
-    cache = _cache_file("claude")
+    cache = _cache_file()
     record = json.loads(cache.read_text())
     cache.write_text(json.dumps({**record, "version": 6, "index": {"pre": EMPTY_STEP}, "expires": None}))
     assert _run_files() == [guard.name]
