@@ -1,0 +1,13 @@
+{
+  "id": "master-and-slave-refuse-shell-writes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-shell-guard-refuses-edits",
+  "behaviour": "Master and slave profiles refuse tracked repository shell writes, keep other shell actions open, and allow the operator emergency coding window.",
+  "seam": "The master packaged shell condition and shared no_code_edits guard inherited by slave seats",
+  "tests": [
+    "tests/profiles/test_master_shell_writes.py::test_the_master_profile_refuses_a_tracked_shell_write",
+    "tests/profiles/test_master_shell_writes.py::test_master_orchestration_and_notes_stay_open",
+    "tests/profiles/test_master_shell_writes.py::test_only_the_typed_emergency_word_opens_the_shell_write",
+    "tests/profiles/test_master_shell_writes.py::test_the_coding_window_does_not_open_the_reviewer_shell"
+  ]
+}
