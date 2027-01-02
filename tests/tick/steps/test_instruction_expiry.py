@@ -81,7 +81,7 @@ def test_nothing_ended_reports_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.feature("instruction-expiry")
-def test_the_host_job_deletes_ended_runtime_enforcements_and_conditions() -> None:
+def test_the_host_job_deletes_ended_runtime_enforcements_and_no_condition() -> None:
     from hooks.context import conditions, enforcement
 
     store = enforcement._store_path()
@@ -93,9 +93,10 @@ def test_the_host_job_deletes_ended_runtime_enforcements_and_conditions() -> Non
     store.write_text(json.dumps({"enforcements": rows}))
     directory = conditions.runtime_dir()
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "pre-Bash-gone.sh").write_text("exit 0\n")
-    (directory / conditions.TTL_FILE).write_text(json.dumps({"pre-Bash-gone.sh": NOW - 1}))
-    assert ttl.expire_local(NOW) == {"enforcements": ["gone"], "conditions": ["pre-Bash-gone.sh"]}
+    (directory / "pre-Bash-kept.sh").write_text("exit 0\n")
+    (directory / ".ttl.json").write_text(json.dumps({"pre-Bash-kept.sh": NOW - 1}))
+    assert ttl.expire_local(NOW) == {"enforcements": ["gone"]}
+    assert (directory / "pre-Bash-kept.sh").is_file()
     assert [row["id"] for row in json.loads(store.read_text())["enforcements"]] == ["live"]
 
 
