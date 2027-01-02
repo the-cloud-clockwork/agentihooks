@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -181,3 +182,158 @@ def test_reader_tracks_timeout_policy_changes(tmp_path: Path) -> None:
         "--timeout=73",
         "--timeout-method=signal",
     ]
+
+
+GATE_ENV = ("PYTEST_ADDOPTS", "DEP_INPUTS_DIR", "JS_COVERAGE_DIR", "NODE_OPTIONS")
+NAMED = ["tests/ci/test_pytest_plugins.py", "tests/ci/test_proof_docker.py"]
+
+
+def _gate_step(document: dict[str, Any]) -> dict[str, Any]:
+    return next(step for step in document["jobs"]["unit"]["steps"] if step.get("id") == "tests")
+
+
+def _command(folder: Path, run: str, env: dict[str, str], workflow: Path) -> dict[str, Any]:
+    folder.mkdir()
+    binary = folder / "python"
+    binary.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        "code, module = sys.argv[1:3]\n"
+        "if module == 'scripts.ci_cpu_quota':\n"
+        "    print(3)\n"
+        "elif module == 'scripts.ci_test_plugins':\n"
+        f"    os.execv(sys.executable, [sys.executable, '-m', module, *sys.argv[3:], {str(workflow)!r}])\n"
+        "elif code == '-c' and 'pytest.main' in module:\n"
+        f"    seen = {{name: os.environ.get(name) for name in {GATE_ENV!r}}}\n"
+        "    Path(os.environ['CAPTURE']).write_text(json.dumps({'args': sys.argv[3:], 'env': seen}))\n"
+        "elif code == '-c':\n"
+        "    print(1)\n"
+        "elif module != 'scripts.ci_proof_outcome':\n"
+        "    raise SystemExit(2)\n"
+    )
+    binary.chmod(0o755)
+    capture = folder / "capture.json"
+    result = subprocess.run(
+        ["bash", "-e", "-c", run],
+        cwd=folder,
+        env={
+            "PATH": f"{folder}:/usr/bin:/bin",
+            "PYTHONPATH": str(ROOT),
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_WORKSPACE": "/work/space",
+            "GITHUB_OUTPUT": str(folder / "output"),
+            "GITHUB_ENV": str(folder / "env"),
+            "RUNNER_TEMP": str(folder),
+            "CAPTURE": str(capture),
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return {**(json.loads(capture.read_text()) if capture.exists() else {}), "printed": result.stdout}
+
+
+def _gate_command(folder: Path, workflow: Path) -> dict[str, Any]:
+    step = _gate_step(yaml.safe_load(workflow.read_text()))
+    given = {name: re.search(r"format\('([^']*)', github\.workspace\)", step["env"][name]) for name in GATE_ENV}
+    env = {name: found[1].replace("{0}", "/work/space") for name, found in given.items() if found}
+    assert set(env) == set(GATE_ENV)
+    return _command(folder, step["run"], {**env, "SHARD": "4/20"}, workflow)
+
+
+def _proof_command(folder: Path, workflow: Path, gate_options: bool) -> dict[str, Any]:
+    steps = yaml.safe_load(ACTION.read_text())["runs"]["steps"]
+    env = {"TEST_PATHS": " ".join(NAMED), "PROOF_REPORT_DIR": str(folder / "reports")}
+    for step in steps if gate_options else []:
+        if "inputs.gate_options" in str(step.get("if", "")):
+            options = folder.with_name("options")
+            _command(options, step["run"], {}, workflow)
+            env |= dict(line.split("=", 1) for line in (options / "env").read_text().splitlines())
+    run = next(step["run"] for step in steps if step.get("name") == "Run selected tests")
+    return _command(folder, run, env, workflow)
+
+
+@pytest.mark.feature("proof-runs-with-gate-options")
+@pytest.mark.parametrize(
+    "change",
+    [
+        ("", ""),
+        ("--cov-context=test", "--cov-context=test --cov-branch"),
+        ("--reruns 2", "--reruns 4"),
+        ("-p tests.cpu_record", "-p tests.cpu_record -p tests.parity_sentinel"),
+    ],
+)
+def test_a_proof_with_gate_options_runs_the_command_of_a_unit_part(tmp_path: Path, change: tuple[str, str]) -> None:
+    document = yaml.safe_load(WORKFLOW.read_text())
+    step = _gate_step(document)
+    if change[0]:
+        step["run"] = step["run"].replace(*change)
+        step["env"]["PYTEST_ADDOPTS"] = step["env"]["PYTEST_ADDOPTS"].replace(*change)
+    workflow = tmp_path / "test.yml"
+    workflow.write_text(yaml.safe_dump(document))
+    gate = _gate_command(tmp_path / "gate", workflow)
+    proof = _proof_command(tmp_path / "proof", workflow, gate_options=True)
+    shard = gate["args"].index("--shard")
+    assert gate["args"][shard + 1] == "4/20"
+    del gate["args"][shard : shard + 2]
+    assert proof["env"] == gate["env"]
+    assert "--cov=hooks" in proof["env"]["PYTEST_ADDOPTS"]
+    assert (gate["args"][0], proof["args"][:2]) == ("tests/", NAMED)
+    assert sorted(proof["args"][2:]) == sorted(gate["args"][1:])
+    assert proof["args"][proof["args"].index("-n") + 1] == gate["args"][gate["args"].index("-n") + 1] == "3"
+    assert f"Options of the unit part: {proof['env']['PYTEST_ADDOPTS']} " in proof["printed"]
+
+
+@pytest.mark.feature("proof-runs-with-gate-options")
+def test_a_proof_without_gate_options_runs_the_command_it_always_ran(tmp_path: Path) -> None:
+    proof = _proof_command(tmp_path / "proof", WORKFLOW, gate_options=False)
+    plugins = _read(WORKFLOW).stdout.split()
+    workers = ["-v", "-n", "3", "--dist", "loadgroup", "-p", "tests.flake_ledger"]
+    assert proof["args"] == [*NAMED, *workers, *plugins, "--tb=short"]
+    assert set(proof["env"].values()) == {None}
+    assert "unit part" not in proof["printed"]
+
+
+@pytest.mark.feature("proof-runs-with-gate-options")
+def test_gate_options_is_an_input_that_is_off_and_reaches_only_a_tests_proof() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())
+    given = workflow[True]["workflow_dispatch"]["inputs"]["gate_options"]
+    assert (given["type"], given["required"], given["default"]) == ("boolean", False, False)
+    conditions = [
+        step["if"]
+        for step in yaml.safe_load(ACTION.read_text())["runs"]["steps"]
+        if "gate_options" in str(step.get("if", ""))
+    ]
+    assert conditions == ["github.event.inputs.proof == 'tests' && github.event.inputs.gate_options == 'true'"]
+
+
+@pytest.mark.feature("proof-runs-with-gate-options")
+@pytest.mark.parametrize(
+    ("flag", "change"),
+    [
+        ("--gate", ("--dist loadgroup", "")),
+        ("--gate", ("--reruns 2", '--reruns "$RERUNS"')),
+        ("--gate", ('--shard "$SHARD"', "")),
+        ("--gate-env", ("format('--cov=hooks", "join('--cov=hooks")),
+    ],
+)
+def test_the_reader_refuses_a_gate_command_it_cannot_carry_over(
+    tmp_path: Path, flag: str, change: tuple[str, str]
+) -> None:
+    text = json.dumps(yaml.safe_load(WORKFLOW.read_text()), default=str)
+    old, new = (json.dumps(part)[1:-1] for part in change)
+    assert old in text
+    workflow = tmp_path / "test.yml"
+    workflow.write_text(text.replace(old, new))
+    result = subprocess.run(
+        [sys.executable, "-m", "scripts.ci_test_plugins", flag, str(workflow)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "full pytest command" in result.stderr
