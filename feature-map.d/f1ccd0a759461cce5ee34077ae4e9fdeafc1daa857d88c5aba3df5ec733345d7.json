@@ -1,0 +1,11 @@
+{
+  "id": "bundle-dependency-calls-bounded",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dep-check-timeout-rule",
+  "behaviour": "Every client call in a Python dependency check of the loaded bundle names a time limit under the loader's own ten seconds. A fresh session check fails on a call without a limit or with one the loader does not wait for.",
+  "seam": "scripts.feature_checks.bundle_dependencies.bounded over the loaded bundle's deps.json",
+  "tests": [
+    "tests/swarm/test_waiting_fix_checks.py::test_the_dependency_check_fails_once_a_client_call_outlasts_the_loader",
+    "tests/swarm/test_waiting_fix_checks.py::test_a_bundle_without_the_dependency_passes_neither_check"
+  ]
+}

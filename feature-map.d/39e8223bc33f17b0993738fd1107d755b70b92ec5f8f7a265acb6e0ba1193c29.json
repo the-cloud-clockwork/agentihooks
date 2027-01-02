@@ -1,0 +1,10 @@
+{
+  "id": "hive-pods-told-apart-by-default",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3182",
+  "behaviour": "A hive on a machine that sets nothing names the pod that acts for it, and names none once the setting turns that off. A fresh session check fails when an unset machine names no pod.",
+  "seam": "scripts.hive.pod_identity.own through scripts.feature_checks.hive_pod_default.told_apart",
+  "tests": [
+    "tests/swarm/test_waiting_fix_checks.py::test_the_pod_check_fails_once_an_unset_machine_names_no_pod"
+  ]
+}

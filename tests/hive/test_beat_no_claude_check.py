@@ -104,3 +104,42 @@ def test_a_descendant_exiting_during_traversal_does_not_hide_the_service(
     assert check.descendants(10) == {11: "python"}
     with pytest.raises(FileNotFoundError):
         check.descendants(20)
+
+
+def process(proc: Path, pid: int, *argv: str) -> None:
+    (proc / str(pid)).mkdir()
+    (proc / str(pid) / "stat").write_text(f"{pid} (python) S 1 {pid} {pid} {'0 ' * 15}7")
+    (proc / str(pid) / "cmdline").write_bytes(b"\0".join(word.encode() for word in argv) + b"\0")
+    (proc / str(pid) / "comm").write_text("python\n")
+
+
+@pytest.mark.feature("hive-beat-no-claude")
+def test_a_pod_without_systemd_names_its_service_by_the_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.feature_checks import hive_beat_no_claude as check
+
+    monkeypatch.setattr(check.shutil, "which", lambda name: None)
+    monkeypatch.setattr(check, "PROC", tmp_path)
+    process(tmp_path, 5, "/opt/venv/bin/python", "/opt/venv/bin/agentihooks", "ledger", "writer", "serve")
+    process(tmp_path, 6, "bash", "-c", "agentihooks hive run")
+    process(tmp_path, 7, "/opt/venv/bin/python", "/opt/venv/bin/other", "hive", "run")
+    assert check.service_pid() == 0
+    process(tmp_path, 8, "/opt/venv/bin/python", "/opt/venv/bin/agentihooks", "hive", "run")
+    assert check.service_pid() == 8
+    process(tmp_path, 9, "/opt/venv/bin/python", "/opt/venv/bin/agentihooks", "hive", "run")
+    assert check.service_pid() == 0
+
+
+@pytest.mark.feature("hive-beat-no-claude")
+def test_a_machine_with_systemd_still_asks_it_for_the_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    from subprocess import CompletedProcess
+
+    from scripts.feature_checks import hive_beat_no_claude as check
+
+    def answered(command: list[str], **_: object) -> CompletedProcess[str]:
+        return CompletedProcess(command, 0, "42\n", "")
+
+    monkeypatch.setattr(check.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(check.subprocess, "run", answered)
+    assert check.service_pid() == 42
