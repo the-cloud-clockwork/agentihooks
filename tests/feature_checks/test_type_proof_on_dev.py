@@ -65,7 +65,7 @@ def test_a_green_run_of_dev_proves_no_branch(proof: str) -> None:
 
 def test_an_engineer_is_told_that_the_push_starts_the_checks_on_dev() -> None:
     said = "the push itself starts the type gate and the tests of what changed on dev, so start no proof there by hand"
-    assert said in Path(prompt.__file__).read_text(encoding="utf-8").replace('"\n        "', "")
+    assert said in "\n".join(prompt.code_steps("me", "led", "name", "phase"))
 
 
 def test_the_registered_check_holds_and_prints_nothing(capsys: pytest.CaptureFixture[str]) -> None:
