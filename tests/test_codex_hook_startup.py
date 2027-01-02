@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from scripts import install
 from scripts.targets import codex_target
 
 pytestmark = [pytest.mark.unit, pytest.mark.feature("codex-pretool-hook-startup-refuses")]
@@ -18,7 +17,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.feature("codex-pretool-hook-startup-
 def wrapper(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, Path]:
     root = tmp_path / "hook folder"
     root.mkdir()
-    monkeypatch.setattr(install, "AGENTIHOOKS_ROOT", root)
+    monkeypatch.setattr(codex_target._install_module(), "AGENTIHOOKS_ROOT", root)
     monkeypatch.setattr(codex_target, "WINDOWS", False)
     python = tmp_path / "hook python"
     python.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -S "$@"\n')
@@ -155,4 +154,4 @@ def test_install_replaces_the_whole_executable_wrapper_atomically(
     codex_target.CodexAdapter()._write_hooks_json(tmp_path)
     assert (script, 0o755) in writes
     assert script.stat().st_mode & 0o111
-    assert script.read_text() == codex_target.wrapper_text({}, str(install._detect_venv() or sys.executable))
+    assert script.read_text() == codex_target.wrapper_text({}, str(codex_target._install_module()._detect_venv() or sys.executable))
