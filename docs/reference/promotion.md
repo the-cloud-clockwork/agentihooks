@@ -20,7 +20,7 @@ The gate is reserved at the push. The `reserve` job (`Reserve the gate`) needs n
 
 ## When promotion runs
 
-The release runs in a workflow run of its own, `.github/workflows/promote.yml`, titled `Release of <commit> from gate <run id>`, so the next gate starts once the grading ends and not once the release does. The `promote` job in `.github/workflows/test.yml` (`release start`) starts it with `python -m scripts.ci_gate_dispatch start-release`, hands it the graded commit and the id of its own gate run, and ends once GitHub lists the release run. It starts no second release while one of the same gate is open or passed. The fresh session check `release-runs-apart` reads from the workflow files that the release has its own run and lock and that the gate never waits for its end. That gate run is the Tests workflow, dispatched on `dev` by the `gate` job of `dev-push.yml` above. The job runs only when all of these hold:
+The release runs in a workflow run of its own, `.github/workflows/promote.yml`, titled `Release of <commit> from gate <run id>`, so the next gate starts once the grading ends and not once the release does. The `promote` job in `.github/workflows/test.yml` (`release start`) starts it with `python -m scripts.ci_gate_dispatch start-release`, hands it the graded commit and the id of its own gate run, and ends once GitHub lists the release run. It starts no second release while one of the same gate is open or passed. That gate run is the Tests workflow, dispatched on `dev` by the `gate` job of `dev-push.yml` above. The job runs only when all of these hold:
 
 | Condition | Source |
 |---|---|
@@ -40,6 +40,8 @@ The release runs in a workflow run of its own, `.github/workflows/promote.yml`, 
 | The run was not cancelled | `!cancelled()` |
 
 Pull request and merge queue runs never promote; only the gate's dispatched run on `dev` does.
+
+The fresh session check `release-runs-apart` reads the workflow files, plays the start, and passes only while the release has its own run and lock and the gate does not wait for its end.
 
 Every gate joins the single `promotion-dev` concurrency group, with `cancel-in-progress` off: the second and later attempts of a run CI started. A running run always finishes; a newer gate CI starts replaces only what waits behind it, and `start` never puts an older commit in its place. A first attempt and a run started by hand have a group of their own, so they take no waiting place, and a run by hand runs no job on its first attempt, says why in its title with the way through CI, and is refused by `admission` on a later one. A gate of CI that is rerun by hand waits beside the waiting gate, replaces nothing and is refused by `admission`; a rerun of its failed jobs alone skips `admission` and still waits its turn. To start a gate again for one commit, rerun the `Start the gate` job of that commit's Dev push run. It starts a new gate after a red one, and after a green one whose release run did not pass; it starts none while a gate of that commit is unfinished or once one promoted it. A green run promotes the revision it graded even after `dev` has moved on. The promotion job's `release-version` group serializes the writes, and a graded revision that is not ahead of the last promoted one is refused, so an older run never overwrites a newer `main`.
 
