@@ -5526,7 +5526,7 @@ While the hold stands:
 - the merge pass takes the pull request out of the merge queue and puts it back into draft when something else queued it or marked it ready, in state `claimed` and `pr`;
 - red checks and merge conflicts reopen the task as they do without a hold.
 
-`agentihooks swarm <id> merge release <url>` ends it. When the task awaits its merge, the next merge pass marks the draft ready for review and queues it once its checks are green. The ledger refuses any other write that clears or moves a standing hold. A task without the field merges as before.
+`agentihooks swarm <id> merge release <url>` ends it. Add `--earliest 2027-01-02T14:54:00Z --latest 2027-01-02T15:03:00Z` to restrict the release to an inclusive UTC window. Both bounds are required together, with `Z` or `+00:00`, and earliest cannot follow latest. The command keeps them in the release record. Queue and priority commands and the automatic merge pass refuse admission before or after the window, naming both bounds. When the task awaits its merge, the merge pass marks the draft ready for review and queues it once its checks are green and the window allows it. GitHub controls execution after queue admission. A release without a window keeps its existing behavior, including the operator release. The ledger refuses any other write that clears or moves a standing hold. A task without the field merges as before.
 
 #### Merge pass hold lines
 

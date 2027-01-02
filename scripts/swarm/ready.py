@@ -762,6 +762,8 @@ def _advance(
         return _unmergeable(run, row, found, pull)
     if merge_hold.seat(row):
         return _held(run, row, found, pull)
+    if reason := merge_hold.window_refusal(row, url, run.now_ms):
+        return _hold(run, row, url, reason)
     marked, ready_now = _undraft(run, row, found) if pull.draft else ([], True)
     return marked + _pursue(run, rows, row, found, closed, pull) if ready_now else marked
 
@@ -896,6 +898,8 @@ def _queue(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]:
     task_id, url = row["id"], found["url"]
     if merge_hold.seat(row):
         return _hold(run, row, url, WORD.format(seat=merge_hold.seat(row)))
+    if reason := merge_hold.window_refusal(row, url, run.now_ms):
+        return _hold(run, row, url, reason)
     if _roomless(run, row, found):
         return []
     try:
