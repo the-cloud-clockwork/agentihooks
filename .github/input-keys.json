@@ -29,7 +29,7 @@
     "tools": ["python 3.12", "uv 0.12.23", "nats-server v2.15.4"]
   },
   "tick-scale": {
-    "paths": ["hooks", "scripts", "profiles", "tests/__init__.py", "tests/tick_scale", "tests/inbox/records_process.py", "tests/events/nats_server.py", "pyproject.toml", ".github/test-requirements.lock", ".github/test-excludes.txt", ".github/actions/tick-scale", ".github/actions/setup-uv"],
+    "paths": ["hooks", "scripts", "profiles", "tests/__init__.py", "tests/tick_scale", "tests/inbox/records_process.py", "tests/events/nats_server.py", "pyproject.toml", ".github/test-requirements.lock", ".github/test-excludes.txt", ".github/actions/tick-scale", ".github/actions/setup-uv", ".github/scripts/pypi-retry.sh"],
     "tools": ["python 3.12", "uv 0.12.23", "nats-server v2.15.4"]
   },
   "type-gate-tree": {
