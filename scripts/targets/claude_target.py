@@ -244,7 +244,8 @@ def remove_managed_keys(settings_path: Path) -> bool:
     _remove_recorded_settings(doc, state.pop(SETTINGS_RECORD_KEY, {}))
     _remove_owned_hooks(doc, set(state.pop(HOOK_RECORD_KEY, [])))
     _remove_owned_plugins(doc, set(state.pop(PLUGIN_RECORD_KEY, [])))
-    named_skills.settle(doc, state.pop(named_skills.KEY, []), ())
+    if kept := named_skills.others(doc.pop(named_skills.SETTING, {}), state.pop(named_skills.KEY, [])):
+        doc[named_skills.SETTING] = kept
     doc.pop(_i.MANAGED_BY_KEY, None)
     _i._save_state(state)
 

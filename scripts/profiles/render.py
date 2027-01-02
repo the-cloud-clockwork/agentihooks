@@ -830,7 +830,8 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), 
     front = {name: path for name, path in (skills or {}).items() if name in current.get(doctrine.KEY, ())}
     deferred = {name: path for name, path in (skills or {}).items() if name not in front}
     by_name = compiled.KEY in current and compiled.without_role(dirs)
-    named_skills.settle(settings, (), deferred if by_name else ())
+    if by_name:
+        settings[named_skills.SETTING] = named_skills.merged(settings.get(named_skills.SETTING) or {}, deferred)
     _i.save_json(out / "settings.json", settings)
     _i.save_json(out / PLUGINS, current["enabled_plugins"])
     for subdir, keep in FEATURES:
