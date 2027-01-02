@@ -1,4 +1,5 @@
 name: qa
 description: "Swarm qa reader: judges proofs against their contracts and reads the gates' CI results"
+disclosure: on
 otel:
   agent_class: qa
