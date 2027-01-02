@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from scripts.swarm_ledger.repository import sqlite, writer_copy
+from scripts.swarm_ledger.repository import sqlite, tracked, writer_copy
 from tests.swarm_ledger.test_copy_before_lock import Held
 from tests.swarm_ledger.test_repository_outbox import CONTENT
 
@@ -49,9 +49,10 @@ def repo(large: Path) -> Iterator[Any]:
 
 
 def measured(patch: pytest.MonkeyPatch, target: Any, delay: float = 0.0) -> dict[str, float]:
-    result = {"document_s": 0.0, "detach_s": 0.0, "fragment_held_s": 0.0}
-    for name in ("document", "detached"):
-        original = getattr(writer_copy, name)
+    result = {"document_s": 0.0, "detach_s": 0.0, "bound_s": 0.0, "binding_held_s": 0.0}
+    for name in ("document", "detached", "bound"):
+        module = tracked if name == "bound" else writer_copy
+        original = getattr(module, name)
 
         def wrap(function: Callable[..., Any], label: str) -> Callable[..., Any]:
             depth = threading.local()
@@ -63,24 +64,25 @@ def measured(patch: pytest.MonkeyPatch, target: Any, delay: float = 0.0) -> dict
                 depth.active = True
                 started = time.perf_counter()
                 try:
-                    if label == "detached" and delay:
+                    if label == "bound" and delay:
                         time.sleep(delay)
                     return function(*args, **kwargs)
                 finally:
                     elapsed = time.perf_counter() - started
-                    result["document_s" if label == "document" else "detach_s"] += elapsed
-                    if target.holder == threading.get_ident():
-                        result["fragment_held_s"] += elapsed
+                    field = {"document": "document_s", "detached": "detach_s", "bound": "bound_s"}[label]
+                    result[field] += elapsed
+                    if label == "bound" and target.holder == threading.get_ident():
+                        result["binding_held_s"] += elapsed
                     depth.active = False
 
             return timed
 
-        patch.setattr(writer_copy, name, wrap(original, name))
+        patch.setattr(module, name, wrap(original, name))
     return result
 
 
 @pytest.mark.feature("ledger-writer-fragments-after-lock")
-@pytest.mark.parametrize("operation", [ADD, {**JOIN, "id": "join-again"}], ids=["add", "join"])
+@pytest.mark.parametrize("operation", [ADD, {**JOIN, "id": "join-again", "by": "new-join"}], ids=["add", "join"])
 def test_current_size_writer_holds_under_half_a_second(
     repo: Any, monkeypatch: pytest.MonkeyPatch, operation: dict[str, Any]
 ) -> None:
@@ -92,7 +94,7 @@ def test_current_size_writer_holds_under_half_a_second(
     assert not rejected
     assert STORE(repo.path).get_document("ledger") == state
     assert held.seconds <= 0.5, result
-    assert parts["fragment_held_s"] == 0.0, result
+    assert parts["binding_held_s"] == 0.0, result
 
 
 @pytest.mark.feature("ledger-writer-fragments-after-lock")
