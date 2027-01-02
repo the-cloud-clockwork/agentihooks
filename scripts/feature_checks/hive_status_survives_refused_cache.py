@@ -8,17 +8,13 @@ from scripts.swarm import github_reads, ledger_events
 from scripts.swarm.store import PREFIX
 
 
-class Cache(Login):
-    def mget(self, keys: list[str]) -> list[str | None]:
-        return [self.get(key) for key in keys]
-
-
 def _read(kind: str) -> bool:
-    cache = Cache()
+    login = Login()
+    cache: Any = SimpleNamespace(get=login.get, mget=lambda keys: [login.get(key) for key in keys], set=login.set)
     url, tree = "https://github.com/o/r/pull/1", "probe-tree"
     merged = kind == "merged-pull-view"
     key = f"{PREFIX}:{kind}:{url if merged else tree}"
-    if cache.may_write(key):
+    if login.may_write(key):
         return False
     commit = {
         "committedDate": "2026-10-08T21:00:00Z",
@@ -50,7 +46,7 @@ def _read(kind: str) -> bool:
         and first.state == raw["state"]
         and first.head == "probe-head"
         and len(queries) == (2 if merged else 4)
-        and not cache.rows
+        and not login.rows
     )
 
 
@@ -61,7 +57,7 @@ def holds() -> bool:
     except NotPermitted:
         return False
     try:
-        Cache().set(f"{PREFIX}:probe:config", "{}")
+        Login().set(f"{PREFIX}:probe:config", "{}")
     except NotPermitted:
         return True
     return False

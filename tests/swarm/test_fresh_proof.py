@@ -28,6 +28,7 @@ from tests.swarm.hold_discovery import tracked
 from tests.swarm.test_hive_image_commit import clone as clone
 
 READ_PULL = ledger_events.view
+READ_PULLS = ledger_events.views
 SEAT_LAUNCH_SPAWN = True
 FEATURE = "swarm-fix-fresh-session-proof"
 TEST_PACKAGES = {"pytest", "mutmut", "libcst", "coverage"}
@@ -263,6 +264,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(merge_queue, "rest", rest)
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
+    monkeypatch.setattr(ledger_events, "views", READ_PULLS)
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
     monkeypatch.setattr(pages_from_home, "read", public())
     monkeypatch.setattr(release_tag_newest, "opened", released())
@@ -1277,7 +1279,8 @@ def test_skills_are_real_copies_check_refuses_removed_behavior(monkeypatch: pyte
 
 
 @pytest.mark.feature("hive-status-survives-refused-cache")
-def test_the_hive_status_cache_check_is_registered_and_passes() -> None:
+def test_the_hive_status_cache_check_is_registered_and_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ledger_events, "views", READ_PULLS)
     assert fresh_proof.CHECKS["hive-status-survives-refused-cache"]()
 
 
@@ -1289,8 +1292,8 @@ def test_the_hive_status_cache_check_rejects_either_unhandled_cache_write(
     from typing import Any
 
     from scripts.feature_checks import hive_status_survives_refused_cache as probe
-    from scripts.swarm import ledger_events
 
+    monkeypatch.setattr(ledger_events, "views", READ_PULLS)
     if kind == "merged-pull-view":
 
         def unhandled(cache: Any, found: dict[str, Any]) -> None:

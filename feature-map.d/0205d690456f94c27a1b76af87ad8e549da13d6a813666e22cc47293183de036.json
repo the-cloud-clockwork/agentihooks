@@ -7,6 +7,8 @@
   "tests": [
     "tests/swarm/test_pull_views.py::test_a_refused_cache_write_keeps_the_batched_pull_readable",
     "tests/swarm/test_pull_views.py::test_other_cache_write_errors_still_end_the_batched_read",
-    "tests/swarm/test_pull_views.py::test_a_refused_cache_read_still_ends_the_batched_read"
+    "tests/swarm/test_pull_views.py::test_a_refused_cache_read_still_ends_the_batched_read",
+    "tests/swarm/test_fresh_proof.py::test_the_hive_status_cache_check_is_registered_and_passes",
+    "tests/swarm/test_fresh_proof.py::test_the_hive_status_cache_check_rejects_either_unhandled_cache_write"
   ]
 }
