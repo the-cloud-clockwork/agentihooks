@@ -13,8 +13,6 @@ from collections.abc import Generator
 from pathlib import Path
 
 import pytest
-from fastmcp import Client
-from fastmcp.client.transports import StdioTransport
 
 from hooks import proc
 from hooks.lifecycle import guard
@@ -450,7 +448,11 @@ def test_the_home_keeps_only_the_servers_of_the_sandbox(world: Path, agent: str)
     ],
 )
 @pytest.mark.feature("doctrine-canary")
+@pytest.mark.xdist_group("mcp-sdk")
 def test_only_the_browsers_that_hold_a_login_say_so(name: str, signed_in: bool) -> None:
+    from fastmcp import Client
+    from fastmcp.client.transports import StdioTransport
+
     async def answers() -> list[str]:
         command = StdioTransport(sys.executable, [str(canary.CASES / canary.BROWSER), name])
         async with Client(command) as client:
