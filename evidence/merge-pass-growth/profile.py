@@ -68,18 +68,7 @@ def measure(rows: dict[str, dict[str, Any]], reads: Reads, redis: Any, label: st
 
 def main() -> None:
     samples = json.loads(Path(sys.argv[1]).read_text())
-    rows = {
-        task: {
-            "id": task,
-            "kind": "code",
-            "change": "fix",
-            "state": "open",
-            "awaiting": fresh_proof.FRESH,
-            fresh_proof.FIELD: check,
-            "pr_url": f"https://github.com/the-cloud-clockwork/agentihooks/commit/{sha}" if sha else "",
-        }
-        for task, check, sha in samples
-    }
+    rows = {row["id"]: row for row in samples}
     reads = Reads()
     with patch.object(fresh_proof, "_read", reads), patch.object(fresh_proof, "served", return_value=frozenset()):
         redis = FakeRedis(decode_responses=True)

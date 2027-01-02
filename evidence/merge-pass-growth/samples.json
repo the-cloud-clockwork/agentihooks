@@ -1,16 +1,145 @@
 [
-  ["pdo-t11-1", "engineer-home-disclosure", "9864872461d6cb7ed8c014c0f54150e2ffd68aa0"],
-  ["t-gate-three-measured-savings", "release-runs-apart", "329fd1786f0b1306bfd9639e3c76b6abd971b4a5"],
-  ["t-promotion-gate-says-red-whole-grade", "red-whole-grade-refuses-promotion", "74e4a16ed31c0a247e687e46598dfc1f3cb81d28"],
-  ["t-start-report-timeout-frees-claim", "unreported-start-kept", "2999de3dd69ad85d654c542bf39e297f061efece"],
-  ["t-note-index-step-test-lists", "note-write-bounded-index", "1a5dbb01a9ebe3deac4071b5cfc78c843d942660"],
-  ["pdo-plain-home-sees-templates", "installed-home-templates", "bb49063854eacbd72ec3e7e139ef1df7e7d4c38c"],
-  ["t-master-shell-guard-refuses-edits", "master-shell-writes", "7944c8f79e856c848b089f9588804a37bfd812ff"],
-  ["t-lab-gate-read-pauses", "lab-gate-read-pauses", "b50cd198528f150774859c9e2e2c00b22585f39d"],
-  ["t3012", "ghost-claims", ""],
-  ["t-flake-reader-retirement", "reopened-swarm-new-reader", "e7c8640428414b6e04fa5ecd47b3bc65a5e0648e"],
-  ["t-size-limit-test-within-time", "size-scan-statements", "da5e7c3a3c5524ef47e3a7864b4cc3c794346171"],
-  ["t-fresh-claim-after-stopped-holder", "fresh-claim-after-stopped-holder", "3b780e5fbfdb88e10d5b5b0ecc68cba21a05a9c4"],
-  ["t-first-agent-on-new-home-kept", "new-home-transcript", "3037f915844c5db3cc659befa8f82e6c17489811"],
-  ["pdo-standard-bridge-tools", "skills-provider-transforms", "528f069b310875fee3db48971e367bf49d816e99"]
+  {
+    "id": "pdo-t11-1",
+    "fresh_check": "engineer-home-disclosure",
+    "pr_url": "https://github.com/the-cloud-clockwork/agentihooks/commit/9864872461d6cb7ed8c014c0f54150e2ffd68aa0",
+    "state": "open",
+    "awaiting": "fresh",
+    "issue_url": "https://github.com/the-cloud-clockwork/agentihooks/issues/18212",
+    "kind": "code",
+    "change": "feature"
+  },
+  {
+    "id": "t-gate-three-measured-savings",
+    "fresh_check": "release-runs-apart",
+    "pr_url": "https://github.com/the-cloud-clockwork/agentihooks/commit/329fd1786f0b1306bfd9639e3c76b6abd971b4a5",
+    "state": "open",
+    "awaiting": "fresh",
+    "issue_url": "https://github.com/the-cloud-clockwork/agentihooks/issues/18113",
+    "kind": "ci",
+    "change": "feature"
+  },
+  {
+    "id": "t-promotion-gate-says-red-whole-grade",
+    "fresh_check": "red-whole-grade-refuses-promotion",
+    "pr_url": "https://github.com/the-cloud-clockwork/agentihooks/commit/74e4a16ed31c0a247e687e46598dfc1f3cb81d28",
+    "state": "open",
+    "awaiting": "fresh",
+    "issue_url": "https://github.com/the-cloud-clockwork/agentihooks/issues/18164",
+    "added_at": 1798864279907,
+    "kind": "code",
+    "change": "fix"
+  },
+  {
+    "id": "t-start-report-timeout-frees-claim",
+    "fresh_check": "unreported-start-kept",
+    "pr_url": "https://github.com/the-cloud-clockwork/agentihooks/commit/2999de3dd69ad85d654c542bf39e297f061efece",
+    "state": "open",
+    "awaiting": "fresh",
+    "issue_url": "https://github.com/the-cloud-clockwork/agentihooks/issues/18181",
+    "added_at": 1798872633374,
+    "kind": "troubleshoot"
+  },
+  {
+    "id": "t-note-index-step-test-lists",
+    "fresh_check": "note-write-bounded-index",
+    "pr_url": "https://github.com/the-cloud-clockwork/agentihooks/commit/1a5dbb01a9ebe3deac4071b5cfc78c843d942660",
+    "state": "open",
+    "awaiting": "fresh",
+    "issue_url": "https://github.com/the-cloud-clockwork/agentihooks/issues/18234",
+    "added_at": 1798892274199,
+    "kind": "code",
+    "change": "fix"
+  },
+  {
+    "id": "pdo-plain-home-sees-templates",
+    "fresh_check": "installed-home-templates",
+    "pr_url": "https://github.com/the-cloud-clockwork/agentihooks/commit/bb49063854eacbd72ec3e7e139ef1df7e7d4c38c",
+    "state": "open",
+    "awaiting": "fresh",
+    "issue_url": "https://github.com/the-cloud-clockwork/agentihooks/issues/18233",
+    "added_at": 1798891818318,
+    "kind": "troubleshoot"
+  },
+  {
+    "id": "t-master-shell-guard-refuses-edits",
+    "fresh_check": "master-shell-writes",
+    "pr_url": "https://github.com/the-cloud-clockwork/agentihooks/commit/7944c8f79e856c848b089f9588804a37bfd812ff",
+    "state": "open",
+    "awaiting": "fresh",
+    "issue_url": "https://github.com/the-cloud-clockwork/agentihooks/issues/18213",
+    "kind": "code",
+    "change": "fix"
+  },
+  {
+    "id": "t-lab-gate-read-pauses",
+    "fresh_check": "lab-gate-read-pauses",
+    "pr_url": "https://github.com/the-cloud-clockwork/agentihooks/commit/b50cd198528f150774859c9e2e2c00b22585f39d",
+    "state": "open",
+    "awaiting": "fresh",
+    "issue_url": "https://github.com/the-cloud-clockwork/agentihooks/issues/18110",
+    "added_at": 1798822295261,
+    "kind": "code"
+  },
+  {
+    "id": "t3012",
+    "fresh_check": "ghost-claims",
+    "pr_url": "",
+    "state": "open",
+    "awaiting": "fresh",
+    "issue_url": "https://github.com/the-cloud-clockwork/agentihooks/issues/17486",
+    "kind": "troubleshoot"
+  },
+  {
+    "id": "t-flake-reader-retirement",
+    "fresh_check": "reopened-swarm-new-reader",
+    "pr_url": "https://github.com/the-cloud-clockwork/agentihooks/commit/e7c8640428414b6e04fa5ecd47b3bc65a5e0648e",
+    "state": "open",
+    "awaiting": "fresh",
+    "issue_url": "https://github.com/the-cloud-clockwork/agentihooks/issues/18203",
+    "kind": "code",
+    "change": "feature"
+  },
+  {
+    "id": "t-size-limit-test-within-time",
+    "fresh_check": "size-scan-statements",
+    "pr_url": "https://github.com/the-cloud-clockwork/agentihooks/commit/da5e7c3a3c5524ef47e3a7864b4cc3c794346171",
+    "state": "open",
+    "awaiting": "fresh",
+    "issue_url": "https://github.com/the-cloud-clockwork/agentihooks/issues/18105",
+    "added_at": 1798822581898,
+    "kind": "code"
+  },
+  {
+    "id": "t-fresh-claim-after-stopped-holder",
+    "fresh_check": "fresh-claim-after-stopped-holder",
+    "pr_url": "https://github.com/the-cloud-clockwork/agentihooks/commit/3b780e5fbfdb88e10d5b5b0ecc68cba21a05a9c4",
+    "state": "open",
+    "awaiting": "fresh",
+    "issue_url": "https://github.com/the-cloud-clockwork/agentihooks/issues/18241",
+    "added_at": 1798894411019,
+    "kind": "code",
+    "change": "fix"
+  },
+  {
+    "id": "t-first-agent-on-new-home-kept",
+    "fresh_check": "new-home-transcript",
+    "pr_url": "https://github.com/the-cloud-clockwork/agentihooks/commit/3037f915844c5db3cc659befa8f82e6c17489811",
+    "state": "open",
+    "awaiting": "fresh",
+    "issue_url": "https://github.com/the-cloud-clockwork/agentihooks/issues/18242",
+    "added_at": 1798894410232,
+    "kind": "code",
+    "change": "fix"
+  },
+  {
+    "id": "pdo-standard-bridge-tools",
+    "fresh_check": "skills-provider-transforms",
+    "pr_url": "https://github.com/the-cloud-clockwork/agentihooks/commit/528f069b310875fee3db48971e367bf49d816e99",
+    "state": "open",
+    "awaiting": "fresh",
+    "issue_url": "https://github.com/the-cloud-clockwork/agentihooks/issues/18232",
+    "added_at": 1798891797188,
+    "kind": "code"
+  }
 ]
