@@ -210,6 +210,18 @@ def test_a_home_used_again_starts_its_day_over(world: World) -> None:
 
 
 @pytest.mark.feature("owned-install-folders")
+def test_a_look_that_cannot_read_a_process_keeps_the_home_and_does_not_start_its_day_over(world: World) -> None:
+    world.folder()
+    world.row(0)
+    process(world.proc, 101, 10**9)
+    (world.proc / "101/environ").mkdir()
+    assert world.row(DAY - 10) == ("keep", "a process that may use it cannot be read")
+    assert world.row(DAY + 10) == ("keep", "a process that may use it cannot be read")
+    (world.proc / "101").rename(world.proc / "ended")
+    assert world.row(DAY + 20) == ("would remove", "unused for the whole grace")
+
+
+@pytest.mark.feature("owned-install-folders")
 def test_a_launch_between_the_plan_and_the_removal_keeps_the_home(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
