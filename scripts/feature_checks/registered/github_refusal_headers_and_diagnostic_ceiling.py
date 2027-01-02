@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from scripts import github_diagnostics
+from scripts import github_app_cli, github_diagnostics
 from scripts.swarm import github_reads, naming, run_wait
 
 
@@ -27,6 +27,7 @@ def named() -> bool:
             patch.object(github_reads, "home", lambda: home / "reads"),
             patch.object(run_wait, "_now", lambda: now[0]),
             patch.object(subprocess, "run", request),
+            patch.object(github_app_cli, "signed", return_value=None),
         ):
             try:
                 run_wait.read(endpoint, "fresh.response")

@@ -400,6 +400,7 @@ def test_paginated_retry_helper_counts_every_page_without_audit_duplicates(monke
     assert github_reads.counts(1_000, 1_001) == {"lost_runner.jobs": 2}
 
 
+@pytest.mark.feature("github-refusal-headers-and-diagnostic-ceiling")
 def test_a_real_refusal_waits_for_its_headers_instead_of_the_quota_page(
     monkeypatch: pytest.MonkeyPatch, clock: list[float]
 ) -> None:
