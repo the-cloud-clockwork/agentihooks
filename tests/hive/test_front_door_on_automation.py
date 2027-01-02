@@ -79,6 +79,9 @@ class Replay:
         monkeypatch.setattr(ledger_client, "LedgerClient", client_class(client))
         setup.herdr._profile_decision.return_value = ProfileDecision("master", "lane", "master")
         setup.herdr.live_names.side_effect = lambda: set(self.live)
+        setup.herdr.observe.return_value = SimpleNamespace(state="unknown")
+        setup.herdr.retire.return_value = False
+        setup.herdr.refusal.return_value = {"process": "unseen", "refusal": "its hive is silent"}
         fenced = controller.FencedRuntime(
             setup.store, self.slug, setup.held, RoutedRuntime(setup.herdr, RuntimeRouter([])), "compose"
         )
