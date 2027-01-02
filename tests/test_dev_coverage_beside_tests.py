@@ -30,7 +30,8 @@ if [[ "$*" == *redirect_url* ]]; then
   printf "%s" "https://blob.example/signed"
   exit 0
 fi
-[[ -z "${GH_TOKEN:-}" && "${*: -1}" == https://blob.example/signed ]] || exit 1
+[[ -z "${GH_TOKEN:-}" && "$*" != *blob.example* && "$(env)" != *blob.example* ]] || exit 1
+[[ "$*" == *"-K -" && "$(cat)" == 'url = "https://blob.example/signed"' ]] || exit 1
 until [[ -e "$RELEASE" ]]; do sleep 0.05; done
 while [[ "$1" != -o ]]; do shift; done
 cp "$ARCHIVE" "$2"
@@ -120,6 +121,17 @@ def test_dev_coverage_that_did_not_arrive_whole_is_left_to_the_download_after_th
     assert "::warning::" in taken.stdout
     assert part.loaded() == {}
     assert "arrived=true" not in part.written()
+
+
+@pytest.mark.feature("dev-coverage-beside-tests")
+def test_a_download_that_died_without_a_word_does_not_hold_the_part(tmp_path: Path) -> None:
+    part = _Part(tmp_path)
+    with subprocess.Popen(["true"]) as dead:
+        os.waitid(os.P_PID, dead.pid, os.WEXITED | os.WNOWAIT)
+        part.output.write_text(f"pid={dead.pid}\n")
+        taken = part.take()
+    assert taken.returncode == 0, taken.stderr
+    assert "::warning::" in taken.stdout
 
 
 @pytest.mark.feature("dev-coverage-beside-tests")

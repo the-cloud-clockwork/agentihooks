@@ -1533,16 +1533,16 @@ jobs:
           url=$(curl -fsS --max-time 30 -o /dev/null -w '%{redirect_url}' -H @- \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" <<< "Authorization: Bearer $GH_TOKEN")
           [[ -n "$url" ]]
-          env -u GH_TOKEN ARCHIVE_URL="$url" DIGEST="${digest#sha256:}" FOLDER="$folder" bash -c '
+          env -u GH_TOKEN DIGEST="${digest#sha256:}" FOLDER="$folder" bash -c '
             status=0
             {
-              curl -fsS --speed-limit 1000 --speed-time 30 --max-time 600 -o "$FOLDER/archive.zip" "$ARCHIVE_URL" &&
+              curl -fsS --speed-limit 1000 --speed-time 30 --max-time 600 -o "$FOLDER/archive.zip" -K - &&
                 sha256sum --check --quiet - <<< "$DIGEST  $FOLDER/archive.zip" &&
                 python3 -I -m zipfile -e "$FOLDER/archive.zip" "$FOLDER/content"
             } || status=$?
             echo "$status" > "$FOLDER/status.next"
             mv "$FOLDER/status.next" "$FOLDER/status"
-          ' < /dev/null > "$folder/log" 2>&1 &
+          ' <<< "url = \"$url\"" > "$folder/log" 2>&1 &
           echo "pid=$!" >> "$GITHUB_OUTPUT"
 
       # Page tests drive Chromium; the coverage shards run them so the page JavaScript they reach is measured.
@@ -1613,7 +1613,7 @@ jobs:
           DOWNLOAD_PID: ${{ steps.start-dev-coverage.outputs.pid }}
         run: |
           folder="$RUNNER_TEMP/dev-coverage-early"
-          while (( SECONDS < 600 )) && [[ ! -s "$folder/status" ]] && kill -0 "$DOWNLOAD_PID" 2> /dev/null; do sleep 0.2; done
+          while (( SECONDS < 600 )) && [[ ! -s "$folder/status" ]] && grep -q '^State:[[:space:]]*[^ZX[:space:]]' "/proc/$DOWNLOAD_PID/status" 2> /dev/null; do sleep 0.2; done
           if [[ -s "$folder/status" && "$(< "$folder/status")" == 0 ]]; then
             mv "$folder/content" "$RUNNER_TEMP/dev-coverage"
             echo "arrived=true" >> "$GITHUB_OUTPUT"

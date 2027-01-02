@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_dev_coverage_beside_tests.py::test_the_tests_start_while_the_dev_coverage_still_loads_and_every_file_arrives_after_them",
     "tests/test_dev_coverage_beside_tests.py::test_dev_coverage_that_did_not_arrive_whole_is_left_to_the_download_after_the_tests",
+    "tests/test_dev_coverage_beside_tests.py::test_a_download_that_died_without_a_word_does_not_hold_the_part",
     "tests/test_dev_coverage_beside_tests.py::test_only_the_start_of_the_download_comes_before_the_tests",
     "tests/test_dev_coverage_beside_tests.py::test_a_red_part_still_carries_its_reused_tests_and_hands_over_nothing_when_the_carry_failed"
   ]
