@@ -1,0 +1,10 @@
+{
+  "id": "unit-coverage-upload-parallel",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-upload-shorter",
+  "behaviour": "A test part of the full gate sends up to sixteen blocks of its coverage archive at once, so a busy line holds the upload up for less time. The files, the name, the destination and the keeping time of the archive stay the same.",
+  "seam": "The Upload coverage step of the unit job in the Tests workflow",
+  "tests": [
+    "tests/test_ci_workflow.py::test_unit_coverage_upload_sends_every_block_of_a_shard_at_once"
+  ]
+}

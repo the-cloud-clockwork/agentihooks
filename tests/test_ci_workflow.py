@@ -1625,6 +1625,12 @@ def test_unit_shards_retry_coverage_upload_without_changing_the_artifact() -> No
     }
 
 
+@pytest.mark.feature("unit-coverage-upload-parallel")
+def test_unit_coverage_upload_sends_every_block_of_a_shard_at_once() -> None:
+    _, upload = _unit_step_index(lambda s: s.get("name") == "Upload coverage")
+    assert upload.get("env") == {"ACTIONS_ARTIFACT_UPLOAD_CONCURRENCY": "16"}
+
+
 @pytest.mark.feature("unit-manifest-single-coverage-source")
 @pytest.mark.parametrize("carried_coverage", [False, True])
 def test_manifest_step_reads_one_database_without_copying_and_keeps_carried_contexts(
