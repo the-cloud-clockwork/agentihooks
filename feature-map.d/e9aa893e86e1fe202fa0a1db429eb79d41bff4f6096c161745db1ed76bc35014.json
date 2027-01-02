@@ -1,0 +1,10 @@
+{
+  "id": "quota-check-reader-cleanup",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/promo-53314215997-7",
+  "behaviour": "The quota fresh session check joins its reader before removing the temporary folder, even when collection fails, while retaining the timed probe verdict.",
+  "seam": "scripts.feature_checks.start_quota_unblocked._read_during_probe temporary folder exit",
+  "tests": [
+    "tests/test_start_quota_unblocked.py::test_the_check_joins_a_late_writer_before_removing_its_folder"
+  ]
+}
