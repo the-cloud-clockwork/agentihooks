@@ -24,9 +24,10 @@ def _lines(text: str) -> Counter[str]:
     return Counter(line for line in text.splitlines() if line.strip())
 
 
-def _home(world: dict[str, Any], target: str) -> Path:
+def _home(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, target: str) -> Path:
     from scripts.profiles import render
 
+    monkeypatch.setattr(config, "PACKAGE_MANIFESTOS", ROOT / "profiles" / "package" / "manifestos")
     world["install"]._save_state({})
     home = {"claude": render.render_claude, "codex": render.render_codex}[target]("default")
     assert home is not None
@@ -46,12 +47,12 @@ def test_the_default_profile_starts_inside_the_limit_whatever_the_setting(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, target: str, setting: bool
 ) -> None:
     monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", setting)
-    home = _home(world, target)
+    home = _home(world, monkeypatch, target)
     text = (home / {"claude": "CLAUDE.md", "codex": "AGENTS.md"}[target]).read_text()
     assert len(text) <= LIMIT, f"{target}: {len(text)} characters"
     assert text.splitlines().count(SHARED) == 1
     assert (PROFILE / "CLAUDE.md").read_text().strip() in text
-    assert "default — Default profile, retry circuit breaker — on request: 1 → doctrine://default/…" in text
+    assert "default — Default profile, retry circuit breaker — told above: 1 → doctrine://default/…" in text
     assert "agentihooks" in _servers(home, target)
 
 
@@ -63,7 +64,7 @@ def test_every_line_of_the_default_profile_stands_once_and_the_moved_ones_are_re
     unnumbered = moved.replace("## 1. ", "## ", 1)
     assert unnumbered.strip() in SOURCE.read_text()
     assert _lines((PROFILE / "CLAUDE.md").read_text()) + _lines(unnumbered) == _lines(SOURCE.read_text())
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(_home(world, "claude")))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(_home(world, monkeypatch, "claude")))
     from hooks.mcp import build_server
 
     found = asyncio.run(build_server(["doctrine", "disclosure"]).read_resource("doctrine://default/1"))
