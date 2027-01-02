@@ -6,6 +6,7 @@
   "seam": "Leases._take, Queue.claim and queue_steps.claim",
   "tests": [
     "tests/ci_lab/test_leases.py::test_a_baseline_scan_reserves_available_processors_without_exceeding_the_worker",
-    "tests/ci_lab/test_leases.py::test_only_the_static_baseline_scan_takes_extra_processor_slots"
+    "tests/ci_lab/test_leases.py::test_only_the_static_baseline_scan_takes_extra_processor_slots",
+    "tests/ci_lab/test_leases.py::test_a_retried_baseline_scan_can_run_on_a_smaller_worker"
   ]
 }

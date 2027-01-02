@@ -709,6 +709,31 @@ def test_only_the_static_baseline_scan_takes_extra_processor_slots(
     assert [grant.slots for grant in grants] == [1, 1, 1]
 
 
+@pytest.mark.feature("lab-baseline-processor-reservation")
+def test_a_retried_baseline_scan_can_run_on_a_smaller_worker(
+    jobs: queue.Queue, lab: leases.Leases
+) -> None:
+    baseline = gate("semgrep/scan/fail-on-findings-new-against-the-base")
+    jobs.enqueue([baseline], "head", {})
+    first = lab.lease("worker", 5, frozenset(), 0)[0]
+    assert first.slots == 3
+    assert lab.complete(first.job, first.token, "crash")
+    finished = jobs.job(first.job)
+    assert finished is not None
+    assert jobs.retry(finished)
+    pending = jobs.job(first.job)
+    assert pending is not None
+    assert pending.requirement.slots == 1
+
+    again = lab.lease("smaller-worker", 1, frozenset(), 0)
+
+    assert len(again) == 1
+    assert again[0].slots == 1
+    stored = jobs.job(again[0].job)
+    assert stored is not None
+    assert stored.requirement.slots == 1
+
+
 @pytest.mark.feature("lab-type-gate-one-per-worker")
 def test_units_of_other_kinds_fill_a_worker_whatever_their_members_name(jobs: queue.Queue, lab: leases.Leases) -> None:
     named = [Unit(kind="test", key=key, members=(TYPE_GATE,)) for key in ("a", "b")]
