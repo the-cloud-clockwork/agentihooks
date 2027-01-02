@@ -4555,7 +4555,10 @@ address or token, so a run cannot renew or publish a login. The run holds its lo
 the host take a login with, from before its start until its end or the death of its process, so a master that starts
 meanwhile takes another one; a master of another hive is seen only when the run starts. The last login with room is left
 to the masters. When no login is free, or while a master is starting and its login is not known yet, it plays nothing,
-says why and tries again later. It keeps its record in the swarm and
+says why and tries again later. At its end, a red or a stopped one included, it ends its programs and removes its folders
+with the login in them; a red run keeps the end of each log and the screen in its record. Of a killed run the next look
+of the hive, every ten minutes, removes the access files and leaves the rest in the scratchpad for reading. The fresh
+session check `seat-words-leave-no-login` holds this. It keeps its record in the swarm and
 tells the front door master when it is red. Each new image is played once, never from a checkout, by one claim all hives
 and swarms share. The claim ends after 30 days, and a run that played nothing frees it when it is its own swarm's. The
 run logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session check `master-seat-words` passes only on a
