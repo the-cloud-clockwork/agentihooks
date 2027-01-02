@@ -29,6 +29,7 @@
     "tests/doctrine/test_use.py::test_every_legacy_shell_command_counts",
     "tests/doctrine/test_use.py::test_a_shell_command_that_only_names_the_old_command_in_a_text_is_no_call",
     "tests/doctrine/test_use.py::test_the_old_command_run_behind_another_program_or_in_a_broken_line_still_counts",
+    "tests/doctrine/test_use.py::test_no_form_a_shell_runs_the_old_command_in_is_missed",
     "tests/doctrine/test_use.py::test_unrelated_tools_do_not_require_decodable_arguments",
     "tests/doctrine/test_use.py::test_undated_claude_metadata_is_not_a_session_or_unread_tool_row",
     "tests/doctrine/test_use.py::test_linked_profile_homes_do_not_duplicate_calls",
