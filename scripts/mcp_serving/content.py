@@ -75,8 +75,15 @@ COMPOSITIONS = (
         "audit",
         "Check a change against the gates and the rules on shape, size and types.",
         "Check the change against each rule below. Name the rule, the file and line, and the evidence for every fault.",
-        "DEVELOPMENT-MANIFESTO#6",
-        ("DEVELOPMENT-MANIFESTO#1", "DEVELOPMENT-MANIFESTO#2", "DEVELOPMENT-MANIFESTO#3", "DEVELOPMENT-MANIFESTO#4"),
+        "DEVELOPMENT-MANIFESTO#6.1",
+        (
+            "DEVELOPMENT-MANIFESTO#6.2",
+            "DEVELOPMENT-MANIFESTO#6.3",
+            "DEVELOPMENT-MANIFESTO#1",
+            "DEVELOPMENT-MANIFESTO#2",
+            "DEVELOPMENT-MANIFESTO#3",
+            "DEVELOPMENT-MANIFESTO#4",
+        ),
     ),
     Composition(
         "handoff",

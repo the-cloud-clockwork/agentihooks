@@ -304,7 +304,7 @@ async def test_the_four_prompts_name_the_related_documents_the_home_holds(tmp_pa
     docs = {
         "rule/delivery-tiers": "Tiers.",
         "CI-MANIFESTO#3": "Branches.",
-        "DEVELOPMENT-MANIFESTO#6": "Gates.",
+        "DEVELOPMENT-MANIFESTO#6.1": "Gates.",
         "skill/handoff": skill("handoff"),
         "skill/swarm-ledger": skill("swarm-ledger"),
     }
@@ -362,7 +362,7 @@ async def test_the_audit_prompt_holds_the_gates_and_names_what_makes_one(tmp_pat
 async def test_a_prompt_receives_the_whole_typed_request(tmp_path: Path, name: str) -> None:
     docs = {
         "rule/delivery-tiers": "Tiers.",
-        "DEVELOPMENT-MANIFESTO#6": "Gates.",
+        "DEVELOPMENT-MANIFESTO#6.1": "Gates.",
         "skill/handoff": skill("handoff"),
         "skill/swarm-ledger": skill("swarm-ledger"),
     }
