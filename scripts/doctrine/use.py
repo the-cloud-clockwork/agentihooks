@@ -22,9 +22,9 @@ import tree_sitter_javascript
 from tree_sitter import Language, Node, Parser
 
 SERVER = "agentihooks"
-MCP_NAME = re.compile(r"mcp__(?P<server>.+?)__(?P<tool>.+)")
 OWN_READER = re.compile(r"doctrine_(?!reload$)\w+|resource_(?:list|read)|prompt_get")
 OWN_COMMAND = re.compile(r"\bagentihooks\s+doctrine\s+(read|index|lookup)\b")
+READER_MARKER = re.compile(r"\bdoctrine\b|doctrine_(?!reload\b)\w+|resource_(?:list|read)|prompt_get")
 LISTS = frozenset({"list_resources", "ListMcpResourcesTool", "list_mcp_resources"})
 READS = frozenset({"read_resource", "ReadMcpResourceTool", "read_mcp_resource"})
 TEMPLATE_LISTS = frozenset({"list_mcp_resource_templates", "list_resource_templates", "ListMcpResourceTemplatesTool"})
@@ -47,6 +47,13 @@ def _mapping(value: object) -> dict[str, Any]:
     return cast(dict[str, Any], value) if isinstance(value, dict) else {}
 
 
+def _mcp_name(name: str) -> tuple[str, str] | None:
+    if not name.startswith("mcp__"):
+        return None
+    server, separator, tool = name[5:].partition("__")
+    return (server, tool) if server and separator and tool else None
+
+
 def _rows(path: Path) -> Iterator[dict[str, Any]]:
     try:
         with path.open("rb") as lines:
@@ -56,7 +63,7 @@ def _rows(path: Path) -> Iterator[dict[str, Any]]:
                 except (ValueError, UnicodeError):
                     yield {UNREAD: True}
                     continue
-                yield _mapping(row) if isinstance(row, dict) else {UNREAD: True}
+                yield cast(dict[str, Any], row) if isinstance(row, dict) else {UNREAD: True}
     except OSError:
         yield {UNREAD: True}
 
@@ -137,17 +144,17 @@ def _tool_name(node: Node) -> str | None:
 
 
 def _relevant(name: str) -> bool:
-    named = MCP_NAME.fullmatch(name)
+    named = _mcp_name(name)
     if named:
-        return named["server"] == SERVER and (
-            bool(OWN_READER.fullmatch(named["tool"])) or named["tool"] in LISTS | READS | TEMPLATE_LISTS | PROMPTS
+        return named[0] == SERVER and (
+            bool(OWN_READER.fullmatch(named[1])) or named[1] in LISTS | READS | TEMPLATE_LISTS | PROMPTS
         )
     return name in LISTS | READS | TEMPLATE_LISTS | PROMPTS | SHELLS | {"exec", "functions.exec"}
 
 
 def _named_component(name: str) -> bool:
-    named = MCP_NAME.fullmatch(name)
-    return bool(named and named["server"] == SERVER and named["tool"] not in READS)
+    named = _mcp_name(name)
+    return bool(named and named[0] == SERVER and named[1] not in READS)
 
 
 def _nested_call(node: Node) -> Iterator[Call]:
@@ -162,7 +169,7 @@ def _nested_call(node: Node) -> Iterator[Call]:
         return
     arguments = parent.child_by_field_name("arguments")
     values = [child for child in arguments.named_children if child.type != "comment"] if arguments else []
-    given = _literal(values[0]) if values else {}
+    given = _literal(values[0]) if values else _mapping(None)
     yield from _decoded(name, given)
 
 
@@ -173,8 +180,18 @@ def _unsupported_tools_reference(node: Node) -> bool:
     return parent is None or parent.type not in {"member_expression", "subscript_expression"}
 
 
+def _shell_without_marker(node: Node, marked: bool) -> bool:
+    if marked:
+        return False
+    try:
+        return _tool_name(node) in SHELLS
+    except (ValueError, SyntaxError):
+        return False
+
+
 def _nested(program: str) -> Iterator[Call]:
     root = _javascript().parse(program.encode("utf-8")).root_node
+    marked = READER_MARKER.search(program) is not None
     if root.has_error:
         yield UNREAD, {"reason": "invalid javascript"}
     pending = [root]
@@ -188,7 +205,8 @@ def _nested(program: str) -> Iterator[Call]:
         try:
             yield from _nested_call(node)
         except (ValueError, SyntaxError):
-            yield UNREAD, {"reason": "dynamic tool call"}
+            if not _shell_without_marker(node, marked):
+                yield UNREAD, {"reason": "dynamic tool call"}
 
 
 def _decoded(name: str, raw: object) -> Iterator[Call]:
@@ -234,14 +252,14 @@ def _calls(row: dict[str, Any]) -> Iterator[Call]:
 
 def _command(arguments: dict[str, Any]) -> str:
     command = arguments.get("command") or arguments.get("cmd") or ""
-    return " ".join(map(str, command)) if isinstance(command, list) else str(command)
+    return " ".join(map(str, cast(list[object], command))) if isinstance(command, list) else str(command)
 
 
 def _component(name: str, arguments: dict[str, Any]) -> tuple[str, str] | None:
     """The component a call belongs to and the name it is counted under; None for a call that reads nothing of ours."""
-    named = MCP_NAME.fullmatch(name)
-    server = named["server"] if named else str(arguments.get("server") or SERVER)
-    tool = named["tool"] if named else name
+    named = _mcp_name(name)
+    server = named[0] if named else str(arguments.get("server") or SERVER)
+    tool = named[1] if named else name
     if tool in SHELLS:
         found = OWN_COMMAND.search(_command(arguments))
         return ("old", f"command doctrine {found[1]}") if found else None
