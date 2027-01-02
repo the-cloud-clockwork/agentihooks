@@ -59,9 +59,7 @@ def _names_measured_growth(patch: pytest.MonkeyPatch) -> None:
 
 
 def _dev_run_proves_a_branch(patch: pytest.MonkeyPatch) -> None:
-    _rewritten(
-        patch, type_proof, "newest", 'if proof == "landing" and suite["branch"] == {"name": "dev"}:', "if False:"
-    )
+    _rewritten(patch, type_proof, "newest", 'if suite["branch"] == {"name": "dev"}:', "if False:")
 
 
 def _last_chart_out_of_sight_counts(patch: pytest.MonkeyPatch) -> None:

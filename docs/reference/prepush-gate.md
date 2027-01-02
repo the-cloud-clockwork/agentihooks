@@ -292,8 +292,8 @@ gh workflow run proofs.yml --ref BRANCH -f proof=landing
 
 The jobs start in parallel. The final `landing` check requires successful type, dead-code, own-rule and admitted
 regression jobs. A green type child cannot stand in for a failed or unfinished landing proof. On a run of `dev` itself
-the type job refuses, since the commit is already there, and the `landing` check does not need it: a task that changed
-this job closes on that run. Such a run never counts as the landing proof of a branch. The separate
+the type job grades the whole tree, since the commit is already there, and the `landing` check does not need it: a task
+that changed this job closes on that run. Such a run never counts as the landing or type proof of a branch. The separate
 `type-gate` and `tests` choices keep their existing behavior.
 
 The landing gate observes missing landing proofs until 30 December 2026 at 21:00 UTC, recording them without adding a
@@ -320,7 +320,7 @@ Two jobs beside it turn the proof red on what only the full gate would refuse la
 says what they grade.
 
 While the stages run, the check asks GitHub once for the last 100 runs of `proofs.yml` and looks for the type proof of
-the tree `HEAD` holds. A check that passes then prints one line unless that proof is green:
+the tree `HEAD` holds; a run of `dev` does not count. A check that passes then prints one line unless that proof is green:
 
 ```text
 ::warning::no type proof of tree 1a2b3c4d5e6f; run it and land on green: gh workflow run proofs.yml --ref BRANCH -f proof=type-gate

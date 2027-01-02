@@ -2137,6 +2137,8 @@ gh workflow run proofs.yml --ref <branch> -f proof=type-gate
 
 Dev's `scripts/type_gate.py` grades the files the branch changes and their direct importers against the merge base with `origin/dev`; the `base` input does not change that. It first counts those files on their own, two hundred to a checker process. Only a file above its recorded errors is counted again, in its run of all sources and then alone, and it is refused when every count is above. For each file whose errors grew the log shows the checker's message and line of up to fifty errors, those on lines the base does not hold first, so read the cause there instead of starting a second proof. The dispatch reads the workflow file of the branch, so the branch must hold this proof: rebase an older one on dev first. Run it before the branch lands: a commit that is already on dev is its own merge base, so the proof refuses it.
 
+A run on `dev` itself refuses nothing. It grades the whole tree against its own baseline with `python -m scripts.type_gate --tree`, as every push to `dev` already does, so no landing needs it started by hand. It never counts as the type proof of a branch.
+
 Two more jobs of the same run refuse what only the full gate would refuse later, with dev's copy of each grader:
 
 | Job | What it refuses |

@@ -2,7 +2,7 @@
   "id": "prepush-type-proof-notice",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-type-proof-notice",
-  "behaviour": "A push that changes Python while GitHub holds no green type proof of its tree is told so in one warning that names the command and links a red proof, and leaves one row in the swarm's gate log. The push always goes, a green proof of the same tree is silent, and a GitHub that does not answer within two seconds after the other stages warns of nothing.",
+  "behaviour": "A push that changes Python while GitHub holds no green type proof of its tree is told so in one warning that names the command and links a red proof, and leaves one row in the swarm's gate log. The push always goes, a green proof of the same tree on any branch but dev is silent, and a GitHub that does not answer within two seconds after the other stages warns of nothing.",
   "seam": "scripts.ci_prepush.run on a temporary git repository with GitHub's answer replaced",
   "tests": [
     "tests/test_ci_prepush_type_proof.py::test_a_python_push_with_no_proof_is_told_the_command_after_one_question",

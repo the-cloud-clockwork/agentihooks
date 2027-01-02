@@ -1,5 +1,4 @@
-"""Live check that the combined landing proof can end green on dev, where its type gate refuses by design, so a task that
-changed it closes, while a branch still needs its own type proof and a dev run proves no branch."""
+"""Live check that the combined landing proof can end green on dev without its type gate, so a task that changed it closes, while a branch still needs its own type proof and a dev run proves no branch."""
 
 import os
 import subprocess

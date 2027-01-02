@@ -181,8 +181,8 @@ on dev with no pull request and no merge queue; any other repository keeps its
 own way in. Land with `agentihooks swarm <slug> land`: it rebases on
 `origin/dev`, runs the prepush check, does `git push origin HEAD:dev` and starts again when dev
 moved; a conflict or a red check stops it with the reason. Never a merge commit, never a force push, never
-main. The type gate and the tests of what changed run on dev after it; a red
-one is yours to fix forward at once. Then remove the worktree with `wt.sh done <name> --pushed`, run
+main. The push itself starts the type gate and the tests of what changed on
+dev, so start no proof there by hand; a red one is yours to fix forward at once. Then remove the worktree with `wt.sh done <name> --pushed`, run
 `agentihooks api --slug <slug> --as <name> leave` and close the task yourself
 from a commit on dev whose message names the task or its issue:
 `agentihooks swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full-sha>`.

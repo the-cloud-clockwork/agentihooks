@@ -444,8 +444,10 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Refuse a head that is already on dev
+        env:
+          ON_DEV: ${{ github.ref == 'refs/heads/dev' }}
         run: |
-          if git merge-base --is-ancestor HEAD origin/dev; then
+          if [[ "$ON_DEV" != true ]] && git merge-base --is-ancestor HEAD origin/dev; then
             echo "::error::This commit is already on dev, so the proof would compare it with itself and always pass. Run it on the task branch before it lands: gh workflow run proofs.yml --ref <branch> -f proof=type-gate"
             exit 1
           fi
@@ -469,6 +471,7 @@ jobs:
       - name: Use the test environment
         run: echo "$(readlink -f "$HOME/venv")/bin" >> "$GITHUB_PATH"
       - name: Check out dev's grader and the merge base with dev
+        id: base
         run: |
           git worktree add --detach "$RUNNER_TEMP/grader" origin/dev
           git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base origin/dev HEAD)"
@@ -478,8 +481,11 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/grader"
           python -m scripts.type_gate --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
+      - name: Hold the strict type checker's whole tree errors to its own baseline
+        if: github.ref == 'refs/heads/dev'
+        run: python -m scripts.type_gate --tree
       - name: Refuse a check step dropped or silenced without a record
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
         run: |
           if [[ -f "$RUNNER_TEMP/grader/scripts/kept_steps.py" ]]; then
             cd "$RUNNER_TEMP/grader"
