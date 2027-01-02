@@ -317,4 +317,3 @@ def test_every_operation_named_at_a_lock_is_one_the_line_may_show() -> None:
             if isinstance(call, ast.Call) and ast.unparse(call.func) == "lock_timing.named":
                 given |= {str(name.value) for name in call.args if isinstance(name, ast.Constant)}
     assert given == set(lock_timing.WRITES)
-
