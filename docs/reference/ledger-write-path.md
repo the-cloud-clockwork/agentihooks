@@ -180,7 +180,7 @@ Two log lines name where a slow write spent its time. Neither holds a payload, a
 | Line | Printed for | Holds |
 |---|---|---|
 | `ledger-write` | A write over one second that a process answers itself, such as every claim of the hub | The ledger, `outcome`, `wall_ms`, `waited_ms` for the ledger lock and a connection, `worked_ms` for the rest, each step, and for a claim of the hub the `holders` of a lock it waited over half a second for |
-| `ledger-lock` | A hold of the ledger lock over one second, the warm writer's included | The writer's identity, `phases` with the time of each step, `statements` with the count, time and longest statement of each phase, and `backend` |
+| `ledger-lock` | A hold of the ledger lock over half a second, the warm writer's included | The writer's identity, `phases` with the time of each step, `statements` with the count, time and longest statement of each phase, `collections` with the count and time of the memory collections of each generation that ran in the writer's thread, and `backend` |
 
 `backend` is filled once a hold is two seconds old. A thread beside the write opens one short connection of its own, asks
 once what the write's database backend waits on, and closes it. One process makes one look at a time.
