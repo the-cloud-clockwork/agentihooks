@@ -1,0 +1,12 @@
+{
+  "id": "fresh-claim-after-stopped-holder",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-fresh-claim-after-stopped-holder",
+  "behaviour": "A tick reap pass that read a task row before a new agent took the task over keeps that agent when only the row's claimant would end it and the claim store names it now: the row may be empty or still name the stopped holder, and the agent may be starting or launched since the pass began. This holds for an agent the tick retires and for one whose hive recorded its start, which gets no stop. An agent whose claim the store gives to another or to nobody, one launched before the pass, a suspect one and one whose task is done or blocked still end.",
+  "seam": "scripts.tick.steps.agents._reap_agent and _reap_admitted judging one agent on the rows of the pass",
+  "tests": [
+    "tests/tick/steps/test_reap_fresh_admission.py::test_an_agent_judged_on_a_row_read_before_its_claim_keeps_it",
+    "tests/tick/steps/test_reap_fresh_admission.py::test_an_agent_that_lost_its_claim_or_whose_task_closed_still_ends",
+    "tests/swarm/test_fresh_claim_kept.py::test_the_registered_check_fails_once_the_guard_never_or_always_holds"
+  ]
+}
