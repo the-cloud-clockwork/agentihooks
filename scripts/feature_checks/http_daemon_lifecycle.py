@@ -48,7 +48,7 @@ def ended(pid: int, seconds: float) -> bool:
     return False
 
 
-def answers(pid: int) -> bool:
+def answers_late(pid: int) -> bool:
     """Whether a server that outlasted the port wait of the product answers while it lives, until START_SECONDS."""
     from scripts import mcp_daemon
 
@@ -135,7 +135,7 @@ def probe(root: Path) -> bool:
         try:
             first = mcp_daemon.ensure_running("http", sys.executable, str(ROOT), restart=False)
             pid = first.pid
-            if pid is None or not (first.running or first.starting and answers(pid)):
+            if pid is None or not (first.running or first.starting and answers_late(pid)):
                 print(first.detail, file=sys.stderr)
                 if mcp_daemon.logfile().is_file():
                     print(mcp_daemon.logfile().read_text()[-4000:], file=sys.stderr)
