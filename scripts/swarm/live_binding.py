@@ -296,7 +296,8 @@ def hosted_home(store: RedisStore, agent: AgentRecord) -> AgentRecord:
 def _unheld(agent: AgentRecord) -> list[str]:
     from scripts.hive import reports
 
-    homeless = not launched(agent).get("home") and (not (agent.profile and agent.harness) or bool(reports.host(agent)))
+    elsewhere = bool(reports.host(agent) or reports.admitted(agent))
+    homeless = not launched(agent).get("home") and (not (agent.profile and agent.harness) or elsewhere)
     return [field for field, value in assignment(agent).items() if not value or (field == "home" and homeless)]
 
 
