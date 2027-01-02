@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 
 from hooks.context import operator_words
-from scripts import ttl
 from scripts.swarm import troubleshooting_crew
 from scripts.swarm.freeze import held
 from scripts.swarm_ledger import ledger_core as core
@@ -92,7 +91,6 @@ def test_focus_rows_are_a_ledger_collection_with_verb_target_author_time_and_rea
         "by": "operator",
         "at": row["at"],
         "reason": "Ship the hierarchy first",
-        "ends_at": row["at"] + ledger_freezes.LIFETIME_MS,
         "locked": True,
     }
     assert row["at"] > 0
@@ -156,8 +154,6 @@ def test_lane_and_kind_selectors_are_targets() -> None:
             {"verb": "focus", "target": "plans/a", "extra": 1},
             "freeze_set takes only verb target reason quote position only lock ttl_ms",
         ),
-        ({"verb": "focus", "target": "plans/a", "ttl_ms": 0}, "ttl_ms is a positive count of milliseconds"),
-        ({"verb": "focus", "target": "plans/a", "ttl_ms": "2d"}, "ttl_ms is a positive count of milliseconds"),
         ({"verb": "focus", "target": "lane:ci:x"}, "a focus target is a plan, phase, slice or task address"),
         ({"verb": "focus", "target": "plans/a", "by": "operator"}, "invalid freeze author"),
         ({"verb": "focus", "target": "plans/a", "by": "1bad"}, "invalid freeze author"),
@@ -176,6 +172,16 @@ def test_a_malformed_freeze_is_refused_at_check(op: dict[str, Any], message: str
 def test_reason_and_quote_may_reach_the_text_limit() -> None:
     text = "x" * ledger_freezes.MAX_TEXT
     core.check_op({"op": "freeze_set", "id": "f", "verb": "focus", "target": "plans/a", "reason": text, "quote": text})
+
+
+@pytest.mark.feature("standing-entries-never-end")
+@pytest.mark.parametrize("ttl_ms", [0, -1, "2d", 30 * 24 * 60 * 60 * 1000])
+def test_ttl_ms_on_a_focus_write_is_accepted_and_ignored(ttl_ms: Any) -> None:
+    core.check_op({"op": "freeze_set", "id": "f", "verb": "focus", "target": "plans/a", "ttl_ms": ttl_ms})
+    state, rejected = focus_on("plans/a", ttl_ms=ttl_ms)
+    assert rejected == []
+    row = state["freezes"][0]
+    assert "ends_at" not in row and "ttl_ms" not in row
 
 
 def test_a_freeze_on_a_node_the_ledger_lacks_is_rejected() -> None:
@@ -355,7 +361,6 @@ def test_the_dispatcher_writes_freezes_only_at_full_autonomy(monkeypatch: pytest
         "by": DISPATCHER,
         "at": row["at"],
         "reason": "",
-        "ends_at": row["at"] + ledger_freezes.LIFETIME_MS,
     }
     assert asked == [SLUG]
 
@@ -397,7 +402,6 @@ def test_the_first_freeze_on_a_ledger_without_a_freezes_collection_creates_it() 
             "by": "operator",
             "at": 1791605100000,
             "reason": "",
-            "ends_at": 1791605100000 + ledger_freezes.LIFETIME_MS,
             "locked": True,
         }
     ]
@@ -971,82 +975,55 @@ def test_other_focus_writes_keep_the_target_as_sent(task: str) -> None:
     assert targets(state) == [("focus", f"tasks/{task}")]
 
 
-@pytest.mark.feature("swarm-freeze-expiry")
-def test_a_new_focus_row_ends_seven_days_after_it_was_written() -> None:
+@pytest.mark.feature("standing-entries-never-end")
+def test_a_new_focus_row_carries_no_ends_at() -> None:
     state, rejected = focus_on("plans/a", by=MASTER)
     assert rejected == []
-    row = state["freezes"][0]
-    assert row["ends_at"] == row["at"] + ledger_freezes.LIFETIME_MS == row["at"] + 7 * 24 * 60 * 60 * 1000
+    assert "ends_at" not in state["freezes"][0]
 
 
-@pytest.mark.feature("swarm-freeze-expiry")
-def test_only_the_operator_writes_a_row_living_past_seven_days() -> None:
+@pytest.mark.feature("standing-entries-never-end")
+def test_ttl_ms_gives_no_row_a_longer_life_whoever_writes_it() -> None:
     month = 30 * 24 * 60 * 60 * 1000
     state, rejected = focus_on("plans/a", by=MASTER, ttl_ms=month)
-    assert rejected and state["freezes"] == []
-    assert any(ttl.REFUSAL in warning for warning in state["_meta"]["warnings"])
-    state, rejected = focus_on("plans/a", ttl_ms=month)
     assert rejected == []
     row = state["freezes"][0]
-    assert row["ends_at"] == row["at"] + month
+    assert "ends_at" not in row and "ttl_ms" not in row
 
 
 def at_time(monkeypatch: pytest.MonkeyPatch, at: int) -> None:
     monkeypatch.setattr(core, "now_ms", lambda: at)
 
 
-@pytest.mark.feature("swarm-freeze-expiry")
-def test_freeze_expire_drops_ended_and_old_legacy_rows_and_keeps_live_ones(monkeypatch: pytest.MonkeyPatch) -> None:
+TEN_YEARS_MS = 10 * 365 * 24 * 60 * 60 * 1000
+
+
+@pytest.mark.feature("standing-entries-never-end")
+def test_freeze_expire_keeps_every_focus_row_whatever_its_age_or_old_end(monkeypatch: pytest.MonkeyPatch) -> None:
     at_time(monkeypatch, 1_000)
     focus_on("plans/a")
     written = ledger_freezes._row
     with monkeypatch.context() as legacy:
-        legacy.setattr(
-            ledger_freezes, "_row", lambda *given: {k: v for k, v in written(*given).items() if k != "ends_at"}
-        )
-        state, _ = focus_on("lane:ci", by=MASTER)
-    assert "ends_at" not in state["freezes"][1]
-    at_time(monkeypatch, 5_000)
-    focus_on("plans/b", by=MASTER)
-    at_time(monkeypatch, 1_000 + ledger_freezes.LIFETIME_MS)
-    state, rejected = write("freeze_expire", by="swarm")
-    assert rejected == []
-    assert targets(state) == [("focus", "plans/b")]
-    event = event_of(state)
-    assert event == {
-        "by": "swarm",
-        "kind": "unfrozen",
-        "target": "freezes",
-        "id": event["id"],
-        "cleared": ["plans/a", "lane:ci"],
-        "reason": ledger_freezes.EXPIRED,
-    }
-    assert state["_meta"]["stamps"]["freezes"]["by"] == "swarm"
-
-
-@pytest.mark.feature("swarm-freeze-expiry")
-def test_freeze_expire_with_every_row_live_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    at_time(monkeypatch, 1_000)
-    before, _ = focus_on("plans/a")
-    at_time(monkeypatch, 1_000 + ledger_freezes.LIFETIME_MS - 1)
+        legacy.setattr(ledger_freezes, "_row", lambda *given: {**written(*given), "at": 0, "ends_at": 1_000})
+        before, _ = focus_on("lane:ci", by=MASTER)
+    assert before["freezes"][1]["ends_at"] == 1_000
+    at_time(monkeypatch, TEN_YEARS_MS)
     state, rejected = write("freeze_expire", by="swarm")
     assert rejected == []
     assert state["freezes"] == before["freezes"]
 
 
 @pytest.mark.feature("swarm-freeze-expiry")
-@pytest.mark.parametrize("focus_ends", [False, True])
-def test_freeze_expire_drops_a_stored_freeze_and_names_only_the_focus_that_ended(focus_ends: bool) -> None:
+def test_freeze_expire_drops_only_the_stored_freeze_verb_and_records_no_event() -> None:
     state, ctx = stored_without_freezes()
-    stored = {"verb": "freeze", "target": "plans/a", "by": MASTER, "at": ctx.at, "ends_at": ctx.at + 1}
-    kept = {"verb": "focus", "target": "plans/b", "by": MASTER, "at": ctx.at, "ends_at": ctx.at + 1}
-    ended = {**kept, "target": "lane:ci", "ends_at": ctx.at}
-    state["freezes"] = [stored, kept, *([ended] if focus_ends else [])]
+    stored = {"verb": "freeze", "target": "plans/a", "by": MASTER, "at": ctx.at}
+    kept = {"verb": "focus", "target": "plans/b", "by": MASTER, "at": 0, "ends_at": 1}
+    state["freezes"] = [stored, kept]
     assert ledger_freezes.apply(state, {"op": "freeze_expire", "id": "x3", "by": "swarm"}, ctx) is True
     assert state["freezes"] == [kept]
     assert ctx.dirty is True
     assert ctx.stamps["freezes"]["by"] == "swarm"
-    assert [event["cleared"] for event in ctx.events] == ([["lane:ci"]] if focus_ends else [])
+    assert ctx.events == []
 
 
 @pytest.mark.feature("swarm-focus")
@@ -1073,7 +1050,7 @@ def test_freeze_expire_is_the_swarms_alone(by: str | None) -> None:
 def test_freeze_expire_from_another_author_is_refused_at_apply(monkeypatch: pytest.MonkeyPatch) -> None:
     at_time(monkeypatch, 1_000)
     focus_on("plans/a")
-    at_time(monkeypatch, 1_000 + ledger_freezes.LIFETIME_MS)
+    at_time(monkeypatch, TEN_YEARS_MS)
     state, rejected = core.sync(SLUG, ops=[{"op": "freeze_expire", "id": "x2", "by": MASTER}])
     assert rejected
     assert targets(state) == [("focus", "plans/a")]

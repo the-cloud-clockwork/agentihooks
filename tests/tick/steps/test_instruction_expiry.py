@@ -1,5 +1,6 @@
-"""The instruction expiry tick step ends the swarm's culture lines and seat notes through the coordination port and
-the host's runtime enforcements and conditions through the host port once their time to live ran out."""
+"""The instruction expiry tick step retires the swarm's seat notes over their count limit through the coordination
+port and deletes the host's ended runtime enforcements through the host port; culture lines and conditions never
+end."""
 
 import json
 from dataclasses import dataclass, replace
@@ -60,17 +61,16 @@ def test_instruction_expiry() -> None:
 
 
 @pytest.mark.feature("instruction-expiry")
-def test_ended_culture_notes_and_runtime_entries_are_expired(monkeypatch: pytest.MonkeyPatch) -> None:
-    answers = {"store:culture.expire": ["- old line"], "store:memory.expire": {"eng-1@sw": 2, "master@sw": 1}}
+def test_seat_notes_over_the_cap_and_runtime_entries_are_expired(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = {"store:memory.expire": {"eng-1@sw": 2, "master@sw": 1}}
     host = {"enforcements": ["b43047b8"], "conditions": []}
     lines, tools = _run(answers, host, monkeypatch)
     assert lines == [
-        "ended 1 culture lines by age",
-        "retired 3 seat notes by age or cap",
+        "retired 3 seat notes by cap",
         "ended 1 runtime enforcements: b43047b8",
     ]
     writes = [call.args for call in tools.coordination.calls if call.operation == "store_write"]
-    assert writes == [("culture.expire", ("sw", NOW), {}), ("memory.expire", ("sw", NOW), {})]
+    assert writes == [("memory.expire", ("sw", NOW), {})]
     assert [call.args for call in tools.host.calls] == [({"job": "instruction expiry", "now_ms": NOW},)]
 
 
@@ -109,9 +109,8 @@ def test_note_expiry_reads_the_learned_index_without_a_keyspace_scan_and_writes_
     store, _, _ = env
     memory = SeatMemory(store.redis)
     monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "2")
-    live = {"occupant": "a", "text": "live", "at": NOW, "ends_at": NOW + ttl.DAY_MS, "maturity": "note"}
-    ended = {**live, "text": "ended", "ends_at": NOW}
-    seats = {"eng-1@sw": [live, ended], "eng-2@sw": [live, live], "eng-3@sw": [live, live, live], "eng-4@sw": [ended]}
+    live = {"occupant": "a", "text": "live", "at": NOW, "maturity": "note"}
+    seats = {"eng-1@sw": [live, live], "eng-2@sw": [live, live, live], "eng-3@sw": [live]}
     for seat, rows in seats.items():
         store.redis.rpush(memory.key(seat, "learned"), *(json.dumps(row) for row in rows))
     store.redis.sadd(memory.learned_index("sw"), "eng-1@sw", "eng-2@sw", "eng-3@sw")
@@ -128,11 +127,10 @@ def test_note_expiry_reads_the_learned_index_without_a_keyspace_scan_and_writes_
 
     monkeypatch.setattr(store.redis, "scan_iter", scan)
     monkeypatch.setattr(SeatMemory, "_write_learned", recorded)
-    assert memory.expire("sw", NOW) == {"eng-1@sw": 1, "eng-3@sw": 1}
-    assert written == ["eng-1@sw", "eng-3@sw"]
-    assert memory.learned("eng-1@sw")[1]["retired"]["by"] == "ttl"
-    assert memory.learned("eng-3@sw")[0]["retired"]["by"] == "cap"
-    assert all("retired" not in note for seat in ("eng-2@sw", "eng-4@sw") for note in memory.learned(seat))
+    assert memory.expire("sw", NOW) == {"eng-2@sw": 1}
+    assert written == ["eng-2@sw"]
+    assert memory.learned("eng-2@sw")[0]["retired"]["by"] == "cap"
+    assert all("retired" not in note for seat in ("eng-1@sw", "eng-3@sw") for note in memory.learned(seat))
 
 
 @pytest.mark.feature("instruction-expiry")
@@ -144,10 +142,10 @@ def test_an_abandoned_expiry_deadline_leaves_the_pass_successful_and_the_rest_fo
 
     store, _, _ = env
     memory = SeatMemory(store.redis)
-    note = {"occupant": "a", "text": "ended", "at": NOW - 8 * ttl.DAY_MS, "ends_at": NOW - 1, "maturity": "note"}
+    note = {"occupant": "a", "text": "over the cap", "at": NOW - 8 * ttl.DAY_MS, "maturity": "note"}
     store.redis.rpush(memory.key("eng-1@sw", "learned"), json.dumps(note))
     store.redis.sadd(memory.learned_index("sw"), "eng-1@sw")
-    store.redis.set(store.culture.key("sw"), "- expired instruction\n# retained")
+    monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "0")
     path = enforcement._store_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     rows = [
@@ -208,8 +206,7 @@ def test_an_abandoned_expiry_deadline_leaves_the_pass_successful_and_the_rest_fo
     assert box == {}
     assert lines == ["left instruction expiry unfinished: its deadline expired; the next pass resumes it"]
     assert lines[0] in capsys.readouterr().err
-    assert store.culture.get("sw") == "# retained"
-    assert memory.learned("eng-1@sw")[0]["retired"]["by"] == "ttl"
+    assert memory.learned("eng-1@sw")[0]["retired"]["by"] == "cap"
     assert [row["id"] for row in json.loads(path.read_text())["enforcements"]] == ["gone", "live"]
     assert [row["id"] for row in enforcement._live(rows, NOW)] == ["live"]
     values = {"tools": tools.for_effects(EFFECTS), "deadline": Deadline.after(5), "slug": "sw", "box": box}

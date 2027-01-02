@@ -19747,6 +19747,21 @@
       "id": "shipped-guards-judged",
       "reason": "The package's table of ends is gone with the order of 2 January 2027 that conditions never expire, so no guard is judged or renewed by a date; conditions-never-end holds that the guards fire whatever the date.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-conditions-image-on-every-machine"
+    },
+    {
+      "id": "standing-instructions-end",
+      "reason": "Only enforcements have a time to live, ordered on 2 January 2027; no canon note and no rule of the register ends by a date and the renew command is gone. standing-entries-never-end holds that a rule goes only by the reason in its ended field and a note only by a retirement on purpose or the count limit.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-conditions-image-on-every-machine"
+    },
+    {
+      "id": "instruction-ttl-notes",
+      "reason": "Only enforcements have a time to live, ordered on 2 January 2027; a seat note carries no end and none is retired for its age. standing-entries-never-end holds it, and the count limit stays the only limit on notes below canon.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-conditions-image-on-every-machine"
+    },
+    {
+      "id": "instruction-ttl-culture",
+      "reason": "Only enforcements have a time to live, ordered on 2 January 2027; a culture line carries no end, culture add and culture set take no time to live and no pass removes a line by age. standing-entries-never-end holds it together with culture remove and the write date of a line.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-conditions-image-on-every-machine"
     }
   ]
 }
