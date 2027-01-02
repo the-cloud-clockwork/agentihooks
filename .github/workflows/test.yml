@@ -1674,6 +1674,8 @@ jobs:
       - name: Upload coverage
         if: matrix.python-version == '3.12'
         uses: ./.github/actions/retry-upload
+        env:
+          ACTIONS_ARTIFACT_UPLOAD_CONCURRENCY: "16"
         with:
           name: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
           path: |

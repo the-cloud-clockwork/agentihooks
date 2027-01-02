@@ -2297,6 +2297,12 @@ A unit shard of a gate that reuses tests needs the dev coverage of those tests, 
 
 The download now starts before the tests and runs beside them, so a shard waits only for what is left when its tests end. Read that wait as the duration of the step `Take this shard's dev coverage`. The bytes, the artifacts and the base every line is graded against are the same. See [Reused coverage on each shard](reference/ci-result-cache.md#reused-coverage-on-each-shard).
 
+## Coverage upload of the unit parts
+
+Each unit part of a full gate uploads its coverage as one archive, `coverage-3.12-<shard>`, of 53 to 112 MB. The upload action packs the files and sends 8 MB blocks while it packs, five at once by default. Over 78 uploads in four gates of 2 January 2027 the store answered in 0.8 seconds every time. In the two quiet gates the median was 8.7 and 8.9 seconds, most of it packing. In the two loaded gates it was 21.9 and 23.7 seconds and at most 73, while the processor bound steps beside it took as long as in the quiet gates, so the extra time is the transfer.
+
+The `Upload coverage` step sets `ACTIONS_ARTIFACT_UPLOAD_CONCURRENCY` to 16, enough for every block of one archive to travel at once. Read it as the duration of that step. The files, the packing level, the artifact name, its retention and the disk writes of the runner are the same; the blocks wait in memory, 128 MB at most.
+
 ## Unit checkout
 
 Each `unit` shard checks out the graded commit as a partial clone: `ref` set to the run's commit SHA (`github.sha`), `fetch-depth: 0` (full history) and `filter: blob:none` (no file contents from old commits). The initial `git fetch` downloads commits and trees only. `git checkout` then fetches every file blob of the graded tree from the promisor remote in one batch, about 4400 blobs and 45 MB.
