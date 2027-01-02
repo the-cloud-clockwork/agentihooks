@@ -219,6 +219,12 @@ runs:
         echo "COVERAGE_NODE_OPTIONS=--require $GITHUB_WORKSPACE/tests/node_capture.cjs" >> "$GITHUB_ENV"
         echo "JS_COVERAGE_DIR=$GITHUB_WORKSPACE/js-coverage" >> "$GITHUB_ENV"
         echo "DEP_INPUTS_DIR=$GITHUB_WORKSPACE/dep-inputs" >> "$GITHUB_ENV"
+    - name: Take the options of a unit part of the full gate
+      if: github.event.inputs.proof == 'tests' && github.event.inputs.gate_options == 'true'
+      shell: bash -e {0}
+      run: |
+        gate_env=$(python -m scripts.ci_test_plugins --gate-env)
+        printf '%s\nGATE_OPTIONS=true\n' "$gate_env" >> "$GITHUB_ENV"
     - name: Run selected tests
       id: tests
       shell: bash -e {0}
@@ -236,7 +242,8 @@ runs:
         log="$RUNNER_TEMP/focused-proof.log"
         status=0
         workers=$(python -m scripts.ci_cpu_quota)
-        plugin_args=$(python -m scripts.ci_test_plugins)
+        plugin_args=$(python -m scripts.ci_test_plugins ${GATE_OPTIONS:+--gate})
+        [[ -z "${GATE_OPTIONS:-}" ]] || echo "Options of the unit part: $PYTEST_ADDOPTS $plugin_args"
         read -r -a plugins <<< "$plugin_args"
         export CI_LEG_EVIDENCE="$PROOF_REPORT_DIR/leg-evidence"
         [[ -z "${COVERAGE_NODE_OPTIONS:-}" ]] || export NODE_OPTIONS="$COVERAGE_NODE_OPTIONS"

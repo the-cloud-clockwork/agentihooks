@@ -40,6 +40,11 @@ on:
         type: boolean
         required: false
         default: false
+      gate_options:
+        description: Run a tests proof with the coverage options, recorders, reruns and workers of a unit part of the full gate
+        type: boolean
+        required: false
+        default: false
       stats_pairs:
         description: Run three matched mutation statistics pairs instead of one diagnostic profile
         type: boolean

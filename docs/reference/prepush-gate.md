@@ -732,6 +732,20 @@ Every other push leaves the stage out, and so does a repository without `scripts
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
 landing, and is judged and left out in the same way.
 
+## Proof with the options of the full gate
+
+A focused proof measures no coverage, and coverage makes the measured code slower: a test judged on processor time can
+pass there and fail in the full gate. `gate_options=true` runs the named tests as a unit part of the full gate does:
+
+```bash
+gh workflow run proofs.yml --ref BRANCH -f proof=tests -f gate_options=true -f tests=tests/swarm/test_tick_load.py
+```
+
+The coverage options and their environment, the recorders, the two reruns, the plugins and the timeouts come from the
+unit step of `test.yml`, read by `scripts.ci_test_plugins`, and the worker count from `scripts.ci_cpu_quota` in both.
+Only the selection differs: the named tests stand in place of `tests/` and its shard. The log prints them after `Options
+of the unit part:`. The input is off by default and acts on `proof=tests` only.
+
 ## Fresh session checks proof
 
 Each fresh session check registers in a file of its own in `scripts/feature_checks/registered`. The file is named after
