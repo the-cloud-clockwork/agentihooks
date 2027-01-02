@@ -369,9 +369,9 @@ def test_a_grade_document_without_a_grades_list_is_refused(monkeypatch: pytest.M
 @pytest.mark.feature("lab-lint-wait-ends-with-lint")
 @pytest.mark.parametrize("conclusion", ["success", "failure", "cancelled"])
 def test_a_lint_wait_ends_without_waiting_for_queued_mutation(
-    tick: Any,
+    tick: Any,  # noqa: F811
     lab: dict[str, Any],
-    conclusion: str,  # noqa: F811
+    conclusion: str,
 ) -> None:
     target = f"{GRADE}#lint"
     planted = grade(None, {"lint": conclusion})
