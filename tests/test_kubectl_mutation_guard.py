@@ -453,6 +453,7 @@ def test_malformed_allowlist_entry_blocks_nothing_extra(monkeypatch):
         "helm --namespace sandbox template chart --notes install",
     ],
 )
+@pytest.mark.feature("deploy-guard-reads-heredoc-text")
 def test_helm_note_text_is_not_a_deployment(command: str) -> None:
     assert check_kubectl_mutation_command(command) is None
 
@@ -473,6 +474,7 @@ def test_helm_note_text_is_not_a_deployment(command: str) -> None:
         "printf ready && {deploy}",
     ],
 )
+@pytest.mark.feature("deploy-guard-reads-heredoc-text")
 def test_helm_deployments_remain_refused(verb: str, form: str) -> None:
     command = form.format(deploy=f"helm --namespace sandbox --kube-context lab {verb} release chart")
     reason = check_kubectl_mutation_command(command)

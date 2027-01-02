@@ -5,8 +5,6 @@
   "behaviour": "The deployment guard allows quoted file heredoc notes and prose mentions while refusing Helm deployment commands with global flags, shell wrappers, shell or SSH heredoc input, unquoted heredoc substitutions, pipes and separators.",
   "seam": "hooks.context.kubectl_mutation_guard.check_kubectl_mutation_command called with the complete tool command",
   "tests": [
-    "tests/test_kubectl_mutation_guard.py::test_allowed_commands_are_not_blocked",
-    "tests/test_kubectl_mutation_guard.py::test_blocked_commands_are_blocked",
     "tests/test_kubectl_mutation_guard.py::test_helm_note_text_is_not_a_deployment",
     "tests/test_kubectl_mutation_guard.py::test_helm_deployments_remain_refused"
   ]
