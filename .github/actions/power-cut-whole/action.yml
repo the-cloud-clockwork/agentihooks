@@ -17,7 +17,10 @@ runs:
       shell: bash
       env:
         SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
-      run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
+      run: |
+        uv pip install --offline --no-index --find-links /opt/wheelhouse --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]' && { echo "::notice title=Wheelhouse hit::The runner wheelhouse served the install offline"; exit 0; }
+        echo "::notice title=Wheelhouse miss::The runner wheelhouse cannot serve the install; fetching from PyPI"
+        bash .github/scripts/pypi-retry.sh "Install dependencies" -- uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
     - name: Play the cut whole five times in a row and fail when one play falls short of every starter at work
       shell: bash
       env:
