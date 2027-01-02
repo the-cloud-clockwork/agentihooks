@@ -146,11 +146,13 @@ class Replay:
             self.live.add(successor.name)
         return said
 
-    def clear_lost(self) -> list[str]:
-        """The tick step that drops the agents of a hive that stopped reporting."""
+    def clear_lost(self, after_ms: int) -> list[str]:
+        """The tick step that drops the agents of a hive that stopped reporting, run that long after the silence."""
         from scripts.swarm import tick
 
-        return tick._reap(self.slug, self.store, _ledger(), self.runtime, {}, self.now)
+        at = self.now + after_ms
+        registry.beat(self.store.redis, "automation", {"heartbeat_at": at})
+        return tick._reap(self.slug, self.store, _ledger(), self.runtime, {}, at)
 
     def successor(self) -> AgentRecord | None:
         agents = self.store.agents(self.slug)
@@ -224,10 +226,10 @@ def test_every_duty_of_the_front_door_passes_to_a_master_started_on_the_automati
     successor = replay.successor()
     assert successor is not None, said
     assert (successor.seat, successor.hive, successor.route_kind) == (FRONT, "automation", "master-login")
-    cleared = replay.clear_lost()
-    assert cleared == [f"retired {replay.slave.name}: its hive stopped reporting"]
     after = replay.carriers()
-    print(json.dumps({"after": after}, indent=1))
+    cleared = replay.clear_lost(registry.QUIET_MS)
+    later = replay.carriers()
+    print(json.dumps({"after": after, "cleared": cleared, "an hour later": later}, indent=1))
     old, beside, new = replay.front.name, replay.slave.name, successor.name
     assert before == {
         "page chat": [old],
@@ -238,7 +240,9 @@ def test_every_duty_of_the_front_door_passes_to_a_master_started_on_the_automati
         "slave cron": [beside],
     }
     assert during == {duty: [] for duty in DUTIES}
-    assert after == {duty: [new] for duty in DUTIES}
+    assert after == {duty: [] if duty == "slave cron" else [new] for duty in DUTIES}
+    assert f"retired {beside}: its hive stopped reporting" in cleared
+    assert later == {duty: [new] for duty in DUTIES}
     assert stand_in.acting_seat(store.redis, slug) == FRONT
 
 
