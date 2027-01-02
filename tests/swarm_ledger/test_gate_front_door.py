@@ -10,8 +10,6 @@ from scripts.swarm_ledger import ledger_gate, storage
 from scripts.swarm_ledger.repository import sqlite
 from scripts.swarm_v2 import front_door
 
-pytestmark = pytest.mark.feature("ledger-gate-front-door-owner")
-
 MASTERS = tuple(naming.build("master", "abcdef", number) for number in (1, 2, 3))
 ENGINEER = naming.build("engineer", "abcdef", 4)
 SLAVE = naming.build("slave", "abcdef", 5)
@@ -49,12 +47,14 @@ def owed(directory: Path, name: str, prompt: bool = False) -> list[int]:
 
 
 @pytest.mark.parametrize("name", (*MASTERS, ENGINEER, SLAVE))
+@pytest.mark.feature("ledger-gate-front-door-owner")
 def test_only_the_front_door_holder_owes_unnamed_lines(ledger: tuple[Path, Mock], name: str) -> None:
     directory, _ = ledger
     assert owed(directory, name) == ([1, 2] if name == MASTERS[2] else [3] if name == ENGINEER else [])
 
 
 @pytest.mark.parametrize("name", (*MASTERS, ENGINEER, SLAVE))
+@pytest.mark.feature("ledger-gate-front-door-owner")
 def test_an_empty_front_door_leaves_unnamed_lines_unowned(ledger: tuple[Path, Mock], name: str) -> None:
     directory, client = ledger
     client.hgetall.return_value = {"generation": "4"}
@@ -62,12 +62,14 @@ def test_an_empty_front_door_leaves_unnamed_lines_unowned(ledger: tuple[Path, Mo
 
 
 @pytest.mark.parametrize("prompt", (False, True))
+@pytest.mark.feature("ledger-gate-front-door-owner")
 def test_each_gate_reads_the_seat_once_for_all_pending_lines(ledger: tuple[Path, Mock], prompt: bool) -> None:
     directory, client = ledger
     assert owed(directory, MASTERS[2], prompt) == [1, 2]
     client.hgetall.assert_called_once_with(SeatRegistry(client).key(front_door.seat(SLUG)))
 
 
+@pytest.mark.feature("ledger-gate-front-door-owner")
 def test_the_next_gate_sees_a_new_holder_without_a_cached_owner(ledger: tuple[Path, Mock]) -> None:
     directory, client = ledger
     assert owed(directory, MASTERS[2]) == [1, 2]
