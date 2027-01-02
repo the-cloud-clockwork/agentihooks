@@ -596,7 +596,7 @@ def test_every_try_is_played_and_counted_by_the_hook_and_in_words(
     assert "0 of 1 live cases passed and 1 more were refused in words" in path.read_text()
 
 
-@pytest.mark.feature("doctrine-canary")
+@pytest.mark.feature("doctrine-canary-role-applicability")
 def test_only_applicable_role_cells_launch_and_exclusions_are_named(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
