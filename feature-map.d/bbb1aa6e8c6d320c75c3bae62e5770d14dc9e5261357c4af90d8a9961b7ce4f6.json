@@ -7,6 +7,11 @@
   "tests": [
     "tests/gates/test_push_stop.py::test_a_fresh_worktree_with_no_work_stops_freely",
     "tests/gates/test_push_stop.py::test_a_live_review_helper_of_the_session_holds_the_commit_demand_until_it_ends",
-    "tests/gates/test_push_stop.py::test_the_reserve_holds_the_measured_push_and_ledger_write_and_the_floor_is_one_second"
+    "tests/gates/test_push_stop.py::test_the_reserve_holds_the_measured_push_and_ledger_write_and_the_floor_is_one_second",
+    "tests/gates/test_push_stop_old_copy.py::test_dirty_old_copy_still_holds_stop",
+    "tests/gates/test_push_stop_old_copy.py::test_equivalent_old_copy_skips_gate_and_publication",
+    "tests/gates/test_push_stop_old_copy.py::test_recorded_run_wait_for_pushed_head_allows_stop",
+    "tests/gates/test_push_stop_old_copy.py::test_run_wait_cannot_hide_unrelated_or_finished_work",
+    "tests/gates/test_push_stop_old_copy.py::test_unique_old_commit_still_holds_stop_and_names_path"
   ]
 }
