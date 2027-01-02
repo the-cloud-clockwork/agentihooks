@@ -93,6 +93,9 @@ def test_start_output_belongs_to_this_server_and_does_not_expose_environment_fra
     mcp_daemon.logfile().parent.mkdir(parents=True)
     mcp_daemon.logfile().write_text("stale output from another server\n")
     if scenario == "malformed":
+        from scripts import local_secret
+
+        monkeypatch.setattr(local_secret, "refusal", lambda *args: None)
         (tmp_path / "state" / ".env").write_bytes(b"\xff")
         (tmp_path / "state" / "companion.env").write_text("PLANTED_VALUE=private configured value\n")
     assert mcp_daemon.main("start", sys.executable, str(root)) == 1
