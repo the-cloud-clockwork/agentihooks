@@ -518,7 +518,7 @@ def _isolate_real_user_paths(
     for module in (install, package_install):
         for name, value in installer_paths.items():
             monkeypatch.setattr(module, name, value)
-            assert confined in Path(getattr(module, name)).resolve().parents, (
+            assert Path(getattr(module, name)).resolve().is_relative_to(confined), (
                 f"{module.__name__}.{name} escapes the test directory — refusing to run"
             )
     monkeypatch.setattr(installer_isolation, "WRITE_ROOT", tmp_path.resolve())
