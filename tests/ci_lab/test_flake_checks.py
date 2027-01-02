@@ -193,6 +193,36 @@ def test_scheduler_attaches_snapshot_only_to_completed_required_output(
 
 
 @pytest.mark.feature("lab-flakes-check-transport")
+@pytest.mark.parametrize("shadow", [False, True])
+def test_required_snapshot_round_trips_the_real_writer_name_and_output(
+    lab: Callable[..., fixtures.Run], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, shadow: bool
+) -> None:
+    item = fixtures.unit(1)
+    run = lab({fixtures.HEAD_A: fixtures.pull_plan({"lint": (item,)})})
+    run.push(fixtures.HEAD_A)
+    run.tick(0)
+    state = run.grade(fixtures.HEAD_A)
+    monkeypatch.setattr(flakes, "snapshot", lambda _: (row(),))
+    written = carrier(
+        [],
+        name=checks.name(fixtures.scheduler.REQUIRED, shadow),
+        output=checks.render(run.engine._output(state, fixtures.scheduler.REQUIRED, "completed")),
+    )
+    target = flakes.checks_export("owner/repo", "lab-app", NOW_S, tmp_path, fetcher({fixtures.HEAD_A: [written]}))
+    assert [json.loads(line) for line in target.read_text().splitlines()] == [{**row(), "at": NOW_S - 60}]
+
+
+@pytest.mark.feature("lab-flakes-check-transport")
+@pytest.mark.parametrize("name", ["lab/lint", "lab-shadow/lint", "required", "lab/required-extra"])
+def test_reader_rejects_snapshots_on_other_lab_checks(tmp_path: Path, name: str) -> None:
+    with pytest.raises(ValueError, match="snapshot"):
+        flakes.checks_export(
+            "owner/repo", "lab-app", NOW_S, tmp_path, fetcher({"a" * 40: [carrier([row()], name=name)]})
+        )
+    assert not list(tmp_path.glob("*.jsonl"))
+
+
+@pytest.mark.feature("lab-flakes-check-transport")
 def test_check_and_store_transport_count_one_run_and_do_not_renew_its_time(tmp_path: Path) -> None:
     reports = tmp_path / "reports" / "lab"
     reports.mkdir(parents=True)

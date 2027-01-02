@@ -8547,7 +8547,7 @@
       "id": "lab-flakes-check-transport",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/loyal-flake-lab-budget",
-      "behaviour": "Completed required lab checks carry a newest first seven day snapshot containing only test, run, outcome and UTC write time. Whole rows fit the direct and escaped dispatch limits and cuts are counted in logs. The trusted default branch budget reads the newest trusted snapshot from recent development checks with its own token while preserving the original store export. Each row expires by its source time and both transports count one test and run once. Missing snapshots warn and Actions reports still grade.",
+      "behaviour": "Completed required lab checks carry a newest first seven day snapshot containing only test, run, outcome and UTC write time. Whole rows fit the direct and escaped dispatch limits and cuts are counted in logs. The trusted default branch budget reads the newest trusted snapshot from recent development checks with its own token while preserving the original store export. Each row expires by its source time and both transports count one test and run once. Missing snapshots warn and Actions reports still grade. The reader accepts the real authoritative and shadow required check names from the configured App and rejects other lab checks.",
       "seam": "scripts.ci_lab.flakes snapshot and checks_export through checks.render and Scheduler._output into the flake-budget job",
       "tests": [
         "tests/ci_lab/test_flake_checks.py::test_snapshot_is_newest_first_and_contains_only_public_fields",
@@ -8563,7 +8563,9 @@
         "tests/ci_lab/test_flake_checks.py::test_scheduler_attaches_snapshot_only_to_completed_required_output",
         "tests/ci_lab/test_flake_checks.py::test_check_and_store_transport_count_one_run_and_do_not_renew_its_time",
         "tests/test_ci_execution_authority.py::test_lab_check_app_token_scope_is_read_only_and_confined_to_the_trusted_budget",
-        "tests/test_flake_budget.py::test_the_job_reads_lab_checks_with_its_own_token_after_the_unchanged_store_export"
+        "tests/test_flake_budget.py::test_the_job_reads_lab_checks_with_its_own_token_after_the_unchanged_store_export",
+        "tests/ci_lab/test_flake_checks.py::test_required_snapshot_round_trips_the_real_writer_name_and_output",
+        "tests/ci_lab/test_flake_checks.py::test_reader_rejects_snapshots_on_other_lab_checks"
       ]
     },
     {
