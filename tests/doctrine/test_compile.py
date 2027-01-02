@@ -142,8 +142,8 @@ def test_index_covers_all_deferred_ids_with_when_and_uri(tmp_path: Path) -> None
 
 
 WHEN_TO_READ = (
-    "A row only names a document: say what a rule holds, what to do or what is allowed, or just do it, "
-    "only after reading it."
+    "A row only names a document: read it before you say what a rule holds, what to do or what is allowed, "
+    "or do or refuse a request."
 )
 
 
