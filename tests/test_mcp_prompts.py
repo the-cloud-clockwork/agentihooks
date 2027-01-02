@@ -422,6 +422,7 @@ async def test_release_error_identifies_the_read_file_and_directory_source(
         via_tool = await text_of(client, "get_prompt", name="release_dance")
     for error in (str(caught.value), str(via_tool)):
         assert str(file) in error
+        assert "read resource doctrine://ci/4.1" in error
         assert "source=request header x-agentihooks-pwd" in error
         if helper_directory is None:
             assert "headers helper cwd=not carried" in error
