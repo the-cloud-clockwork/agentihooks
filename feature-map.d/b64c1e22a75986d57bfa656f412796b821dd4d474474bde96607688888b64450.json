@@ -1,0 +1,13 @@
+{
+  "id": "inherited-worktree-python-deletion",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-guard-inherited-worktree-delete",
+  "behaviour": "A successor can delete Python in its held task's recorded linked worktree using local ownership evidence. Other tasks, claimants, primary checkouts and unreadable records remain refused.",
+  "seam": "hooks.context.serena_edit_guard.check",
+  "tests": [
+    "tests/context/test_serena_inherited_worktree.py::test_successor_deletes_in_the_recorded_task_worktree",
+    "tests/context/test_serena_inherited_worktree.py::test_other_task_or_session_stays_refused",
+    "tests/context/test_serena_inherited_worktree.py::test_unreadable_task_record_refuses",
+    "tests/context/test_serena_inherited_worktree.py::test_primary_checkout_stays_refused"
+  ]
+}

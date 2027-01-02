@@ -57,13 +57,13 @@ def deletion(primary: Path, root: Path) -> None:
     check({"tool_name": "Bash", "cwd": str(primary), "tool_input": {"command": f"git -C {root} rm mod.py"}})
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inherited-worktree-python-deletion")
 def test_successor_deletes_in_the_recorded_task_worktree(inherited: tuple[Path, Path, Path]) -> None:
     primary, root, _ = inherited
     deletion(primary, root)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inherited-worktree-python-deletion")
 @pytest.mark.parametrize(
     "field,value",
     [
@@ -87,7 +87,7 @@ def test_other_task_or_session_stays_refused(
         deletion(primary, root)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inherited-worktree-python-deletion")
 @pytest.mark.parametrize("content", ["", "{", "[]", '{"generation":1,"state":{"tasks":[null]}}'])
 def test_unreadable_task_record_refuses(
     inherited: tuple[Path, Path, Path],
@@ -99,7 +99,7 @@ def test_unreadable_task_record_refuses(
         deletion(primary, root)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inherited-worktree-python-deletion")
 def test_primary_checkout_stays_refused(inherited: tuple[Path, Path, Path]) -> None:
     primary, root, _ = inherited
     with pytest.raises(BlockAction, match="another checkout"):
