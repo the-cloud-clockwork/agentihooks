@@ -23,6 +23,12 @@ LATER = "2026-10-17T00:00:00Z"
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture
+def no_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Plan from a folder outside git, which refuses a made up commit at once; a partial clone asks GitHub for it."""
+    monkeypatch.chdir(tmp_path)
+
+
 def _run(run_id, **changes):
     return {
         "id": run_id,
@@ -635,6 +641,7 @@ def test_a_missing_record_plans_a_full_run(monkeypatch, tmp_path, capsys):
         "float-unit",
     ],
 )
+@pytest.mark.usefixtures("no_checkout")
 def test_an_unusable_download_runs_every_test_and_names_its_own_fallback(
     monkeypatch, tmp_path, capsys, content, zipped
 ):
@@ -679,6 +686,7 @@ def test_an_unusable_download_runs_every_test_and_names_its_own_fallback(
 
 
 @pytest.mark.parametrize("cause", [None, ".github/workflows/test.yml"])
+@pytest.mark.usefixtures("no_checkout")
 def test_a_record_plans_the_unchanged_tests(monkeypatch, tmp_path, capsys, cause):
     _github(monkeypatch, [_run(1)], manifests={1: _manifest(1)})
     seen = []
@@ -803,6 +811,7 @@ def test_a_plan_without_a_record_prints_the_steps_it_took_and_no_limit_where_the
 
 
 @pytest.mark.feature("test-planner-names-its-seconds")
+@pytest.mark.usefixtures("no_checkout")
 def test_a_record_that_cannot_be_unpacked_counts_its_seconds_as_unpacking(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -859,6 +868,7 @@ def test_every_required_flag_is_required(tmp_path, missing):
         ci_test_plan.main(args)
 
 
+@pytest.mark.usefixtures("no_checkout")
 def test_the_before_flag_reaches_the_record_lookup(monkeypatch, tmp_path):
     _github(monkeypatch, [_run(3), _run(1)], manifests={3: _manifest(3), 1: _manifest(1)})
     monkeypatch.setattr(ci_test_plan.dep_manifest, "changes", lambda repo, base, head: [])
