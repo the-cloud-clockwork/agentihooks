@@ -4,10 +4,12 @@ import asyncio
 import json
 import os
 import re
+import subprocess
 import sys
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import quote
 
 from scripts.feature_checks.mcp_template_resources import home, run
 
@@ -116,6 +118,19 @@ async def verify(client: Client[Any], name: str, sources: tuple[str, ...]) -> bo
     return True
 
 
+async def rules_arrive(client: Client[Any], package: Path) -> bool:
+    nested = f"?folder={quote(str(package), safe='')}"
+    for address, text in {
+        "workflow.md": "Use this repository's workflow.\n",
+        f"workflow.md{nested}": "Use this package's workflow.\n",
+        f"root.md{nested}": "Holds everywhere.\n",
+    }.items():
+        (rule,) = await client.read_resource(f"project://rules/{address}")
+        if getattr(rule, "text", "") != text:
+            return False
+    return True
+
+
 def slot_directory(root: Path, repo: Path) -> dict[str, str] | None:
     from unittest.mock import patch
 
@@ -155,6 +170,11 @@ async def inspect(root: Path) -> bool:
     rules = repo / ".claude" / "rules"
     rules.mkdir(parents=True)
     (rules / "workflow.md").write_text("Use this repository's workflow.\n")
+    (rules / "root.md").write_text("Holds everywhere.\n")
+    package = repo / "packages" / "hub"
+    (package / ".claude" / "rules").mkdir(parents=True)
+    (package / ".claude" / "rules" / "workflow.md").write_text("Use this package's workflow.\n")
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
     set_env_fallback_allowed(False)
     os.chdir(repo)
     child = slot_directory(root, repo)
@@ -180,10 +200,7 @@ async def inspect(root: Path) -> bool:
         for name, sources in SOURCES.items():
             if not await verify(client, name, sources):
                 return False
-        (rule,) = await client.read_resource("project://rules/workflow.md")
-        if getattr(rule, "text", "") != "Use this repository's workflow.\n":
-            return False
-    return True
+        return await rules_arrive(client, package)
 
 
 def probe(root: Path) -> bool:

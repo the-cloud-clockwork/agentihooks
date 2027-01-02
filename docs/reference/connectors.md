@@ -261,6 +261,8 @@ connector off there is no banner and no link.
 In every harness the shared MCP server lists the rule files of the caller's repository as the resource `project://rules`,
 with the address of each: read resource `project://rules/<name>`, such as `project://rules/python-files.md`, for the
 text of one. Both take another repository as `?folder=<path>`, percent encoded: `project://rules?folder=%2Fsrc%2Fapp`.
+The files are those of `.claude/rules` at the repository's root and those of the nearest `.claude/rules` from that folder
+up to the root, such as the one of a package; a name found in both is answered from the nearest.
 `connector_status` names the repository's root, the number of rules, the memory file and both settings of the
 process that answers.
 

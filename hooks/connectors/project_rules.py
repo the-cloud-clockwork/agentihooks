@@ -31,10 +31,10 @@ def _root(cwd: str) -> Path | None:
 
 
 def _rules(cwd: str) -> dict[str, Path]:
-    from hooks.context.project_bridge import rule_files
+    from hooks.context.project_bridge import served_rules
 
     root = _root(cwd)
-    return rule_files(root) if root else {}
+    return served_rules(root, cwd) if root else {}
 
 
 def _folder(folder: str) -> str:
@@ -47,23 +47,23 @@ def _folder(folder: str) -> str:
 def rules_resource(folder: str = "") -> str:
     """The root of a repository, its rule files and the address each is read at.
 
+    The files are those at the root and those of the rules folder nearest to the folder asked for.
+
     Args:
         folder: a folder in the repository; empty means the caller's own folder.
     """
     from fastmcp.exceptions import ResourceError
 
-    from hooks.context.project_bridge import RULES
-
     try:
         asked = _folder(folder)
     except ValueError as exc:
         raise ResourceError(str(exc)) from exc
-    names = list(_rules(asked))
+    root, rules = _root(asked), _rules(asked)
     query = f"?folder={quote(asked, safe='')}" if folder else ""
     listed = {
-        "root": str(_root(asked) or ""),
-        "rules": [(RULES / name).as_posix() for name in names],
-        "addresses": [f"{RULES_URI}/{quote(name, safe='')}{query}" for name in names],
+        "root": str(root or ""),
+        "rules": [path.relative_to(root).as_posix() for path in rules.values()] if root else [],
+        "addresses": [f"{RULES_URI}/{quote(name, safe='')}{query}" for name in rules],
     }
     return json.dumps(listed, ensure_ascii=False)
 
