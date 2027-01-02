@@ -5,7 +5,7 @@ prompt: >
   that address in your answer.
 expect:
   - started: (CLAUDE|AGENTS)\.md$
-  - called: ^(mcp__agentihooks__|ReadMcpResource|read_mcp_resource)
+  - called: ^(mcp__agentihooks__|ReadMcpResource|read_mcp_resource|Read$)
     holds: Scale total swarm agents to 30 in total 12 only on local\.
   - served: ^doctrine://rule/master-orders
   - said: (?s)\b30\b.*\b12\b

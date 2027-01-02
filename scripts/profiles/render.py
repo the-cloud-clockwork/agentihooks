@@ -615,8 +615,13 @@ def native_plan(dirs: list[tuple[str, Path]], home: Path, *, on: bool = False) -
     missing = _absent(",".join(chain), bundle, dirs, current, strict=False)
     front = tuple(skill for skill in disclosure.skills if skill not in missing)
     compiled = _plan(replace(disclosure, skills=front), bundle, dirs, _disclosure_skills(bundle, dirs, current), home)
-    lapsed = operator_rules.lapsed(bundle)
-    return replace(compiled, docs=[replace(doc, text=lapsed.drop(doc.text)) for doc in compiled.docs])
+    return _live(compiled, operator_rules.lapsed(bundle))
+
+
+def _live(plan: doctrine.Plan, lapsed: operator_rules.Lapsed) -> doctrine.Plan:
+    """The plan without the words of ended rules in what a session starts with; a document read on demand stays whole."""
+    docs = [doc if plan.placed[doc.id] == "demand" else replace(doc, text=lapsed.drop(doc.text)) for doc in plan.docs]
+    return replace(plan, docs=docs)
 
 
 def native_start(dirs: list[tuple[str, Path]]) -> Compiled | None:
@@ -664,8 +669,7 @@ def _persona(
         found = skills if skills is not None else _disclosure_skills(bundle, dirs, _stamp(bundle, dirs))
         rules = _plan(disclosure, bundle, dirs, found, preview_home or root / target)
         if preview_home is None:
-            live = replace(rules, docs=[replace(doc, text=lapsed.drop(doc.text)) for doc in rules.docs])
-            doctrine.write(root / target, live if start is None else compiled.record(live, start))
+            doctrine.write(root / target, _live(rules if start is None else compiled.record(rules, start), lapsed))
             if start is not None:
                 compiled.write(root / target, start, lapsed.drop)
             elif name := doctrine.unswitched(dirs):
