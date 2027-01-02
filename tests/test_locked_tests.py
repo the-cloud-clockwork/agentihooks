@@ -258,6 +258,40 @@ def test_a_shallow_skipper_chain_scans_each_function_a_bounded_number_of_times(
     assert len(calls) < 10 * count
 
 
+def test_statements_shared_by_many_tests_are_read_a_bounded_number_of_times(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    count = 300
+    calls: list[int] = []
+    named = locked_tests._named
+
+    def counted(node: ast.AST) -> str | None:
+        calls.append(1)
+        return named(node)
+
+    monkeypatch.setattr(locked_tests, "_named", counted)
+    table = f"ROWS = [{', '.join(f'row_{index}' for index in range(count))}]\n"
+    plain = "".join(f"\n\ndef test_plain_{index}():\n    assert {index} >= 0\n" for index in range(count))
+    measured = _measured(tmp_path, table + plain)
+    assert len(measured) == count
+    assert not any(entry["disabled"] for entry in measured.values())
+    assert 0 < len(calls) < 20 * count
+
+
+@pytest.mark.parametrize(
+    "helper",
+    [
+        "def leave():\n    from pytest import skip as later\n    later('x')\n",
+        "def leave():\n    try:\n        pass\n    except OSError:\n        from pytest import skip as later\n    later('x')\n",
+        "if True:\n    from pytest import skip as later\n\n\ndef leave():\n    later('x')\n",
+    ],
+    ids=["in a function", "in a handler", "under a condition"],
+)
+def test_a_nested_import_of_a_skip_under_another_name_disables_a_test(tmp_path: Path, helper: str) -> None:
+    measured = _measured(tmp_path, f"{helper}\n\ndef test_left():\n    leave()\n    assert True\n")
+    assert measured["test_left"]["disabled"] is True
+
+
 def test_only_wanted_functions_are_measured(tmp_path: Path) -> None:
     text = (
         "import pytest\n\n\n"
