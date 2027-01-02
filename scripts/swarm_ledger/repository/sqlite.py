@@ -962,7 +962,8 @@ class SQLiteLedgerRepository:
             paths = write_rows(connection, slug, before, after)
         with request_metrics.step("hierarchy_sync"):
             relations = prepared.rows if prepared is not None and prepared.generation == entry.generation else None
-            hierarchy.sync(connection, slug, state, relations)
+            same = all(state.get(name) is entry.state.get(name) for name in hierarchy.KINDS)
+            derived = hierarchy.sync(connection, slug, state, relations, entry.relations if same else None)
         kept = len(state["_meta"].get("events", []))
         with request_metrics.step("event_append"):
             append_events(connection, slug, events, kept)
@@ -977,7 +978,7 @@ class SQLiteLedgerRepository:
             UPDATE,
             (state["_meta"]["rev"], generation, encode(summarize(slug, state)), self.domain.now_ms(), slug),
         )
-        return Entry(generation, None, state, fragments, writer, bindings)
+        return Entry(generation, None, state, fragments, writer, bindings, derived)
 
     def admit(self, connection: sqlite3.Connection, state: dict[str, Any]) -> None:
         """Refuse or annotate a write before its rows are stored; a SQLite store admits every writer."""

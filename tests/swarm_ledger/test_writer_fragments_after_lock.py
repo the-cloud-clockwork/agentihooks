@@ -51,9 +51,23 @@ def seeded(path: Path, sizes: dict[str, int]) -> Any:
     return repo
 
 
+@contextmanager
+def without_process_costs() -> Iterator[None]:
+    tracer, collecting = sys.gettrace(), gc.isenabled()
+    sys.settrace(None)
+    gc.disable()
+    try:
+        yield
+    finally:
+        if collecting:
+            gc.enable()
+        sys.settrace(tracer)
+
+
 @pytest.fixture(scope="module")
 def repo(tmp_path_factory: pytest.TempPathFactory) -> Any:
-    return seeded(tmp_path_factory.mktemp("fragment-holds") / sqlite.DATABASE, SIZES)
+    with without_process_costs():
+        return seeded(tmp_path_factory.mktemp("fragment-holds") / sqlite.DATABASE, SIZES)
 
 
 def phase_times(patch: pytest.MonkeyPatch, target: Any, repo: Any, result: dict[str, float]) -> None:
@@ -136,31 +150,19 @@ def rehearsed(repo: Any, operation: dict[str, Any]) -> None:
     assert not rejected
 
 
-@contextmanager
-def writer_alone() -> Iterator[None]:
-    tracer, collecting = sys.gettrace(), gc.isenabled()
-    sys.settrace(None)
-    gc.disable()
-    try:
-        yield
-    finally:
-        if collecting:
-            gc.enable()
-        sys.settrace(tracer)
-
-
 def write_within_half_a_second(repo: Any, patch: pytest.MonkeyPatch, operation: dict[str, Any]) -> None:
     rehearsed(repo, operation)
-    repo._prepare("ledger")
-    held = Held(patch, repo)
-    parts = measured(patch, held, repo)
-    with writer_alone():
+    with without_process_costs():
+        repo._prepare("ledger")
+        held = Held(patch, repo)
+        parts = measured(patch, held, repo)
         state, rejected = repo.apply_ops("ledger", ops=[operation], copy_state=False)
-    result = {"tasks": len(state["tasks"]), "held_s": held.seconds, **parts}
-    assert not rejected
-    assert parts["held_cpu_s"] <= 0.5, json.dumps(result, sort_keys=True)
-    assert parts["binding_held_s"] == 0.0, result
-    assert STORE(repo.path).get_document("ledger") == state
+        result = json.dumps({"tasks": len(state["tasks"]), "held_s": held.seconds, **parts}, sort_keys=True)
+        print(result)
+        assert not rejected
+        assert parts["held_cpu_s"] <= 0.5, result
+        assert parts["binding_held_s"] == 0.0, result
+        assert STORE(repo.path).get_document("ledger") == state
 
 
 @pytest.mark.feature("ledger-writer-fragments-after-lock")
@@ -263,14 +265,15 @@ def test_the_current_size_ledger_is_written_once_and_loaded_once(
 def test_slow_fragment_preparation_cannot_hold_the_ledger_lock(repo: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     operation = {**JOIN, "id": "slow", "by": "another"}
     rehearsed(repo, operation)
-    repo._prepare("ledger")
-    held = Held(monkeypatch, repo)
-    parts = measured(monkeypatch, held, repo, delay=0.55)
-    with writer_alone():
+    with without_process_costs():
+        repo._prepare("ledger")
+        held = Held(monkeypatch, repo)
+        parts = measured(monkeypatch, held, repo, delay=0.55)
         state, rejected = repo.apply_ops("ledger", ops=[operation], copy_state=False)
-    assert not rejected
-    assert STORE(repo.path).get_document("ledger") == state
+        assert not rejected
+        assert STORE(repo.path).get_document("ledger") == state
     result = json.dumps({"held_s": held.seconds, **parts}, sort_keys=True)
+    print(result)
     assert parts["bound_s"] >= 0.55, result
     assert parts["binding_held_s"] == 0.0, result
     assert parts["held_cpu_s"] <= 0.5, result

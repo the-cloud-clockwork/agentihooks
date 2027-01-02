@@ -44,10 +44,11 @@ class Entry:
         fragments: Any = None,
         writer: dict[str, Any] | None = None,
         bindings: list[Callable[[], None]] | None = None,
+        relations: tuple[dict[str, Any], set[Any]] | None = None,
     ) -> None:
         self.generation, self._text, self.state = generation, text, state
         self.views: dict[Any, Any] = {}
-        self.fragments, self.writer = fragments, writer
+        self.fragments, self.writer, self.relations = fragments, writer, relations
         self.bindings = [] if bindings is None else bindings
         self.making, self.out = threading.Lock(), False
 

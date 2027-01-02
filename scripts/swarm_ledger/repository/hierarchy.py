@@ -74,8 +74,18 @@ def apply(connection, slug: str, old: tuple, new: tuple) -> None:
     connection.executemany(INSERT_DEPENDENCY, [(slug, *edge) for edge in new_dependencies - old_dependencies])
 
 
-def sync(connection: Any, slug: str, state: dict[str, Any], before: Relations | None = None) -> None:
-    apply(connection, slug, stored(connection, slug) if before is None else before, project(state))
+def sync(
+    connection: Any,
+    slug: str,
+    state: dict[str, Any],
+    before: Relations | None = None,
+    after: Relations | None = None,
+) -> Relations:
+    """Store the relations of state over the stored ones, deriving them unless after already holds them."""
+    have, want = stored(connection, slug) if before is None else before, project(state) if after is None else after
+    if have != want:
+        apply(connection, slug, have, want)
+    return want
 
 
 def drift(have: tuple, want: tuple) -> dict:
