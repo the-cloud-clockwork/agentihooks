@@ -464,6 +464,9 @@ def test_helm_note_text_is_not_a_deployment(command: str) -> None:
     [
         "{deploy}",
         "bash -c '{deploy}'",
+        "ssh build-host {deploy}",
+        "docker exec app {deploy}",
+        "kubectl exec pod -- {deploy}",
         "bash <<'RUN'\n{deploy}\nRUN\n",
         "ssh build-host <<'RUN'\n{deploy}\nRUN\n",
         "ssh build-host bash -s <<'RUN'\n{deploy}\nRUN\n",

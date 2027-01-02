@@ -2006,7 +2006,7 @@
  "tests/test_kubectl_mutation_guard.py::test_helm_deployments_remain_refused": {
   "assertions": 2,
   "calls": 2,
-  "cases": 30,
+  "cases": 39,
   "texts": [
    "2c1cdbf2a1aad57b",
    "bea489b1319c27bd"
