@@ -323,15 +323,16 @@ async def test_the_four_prompts_name_the_related_documents_the_home_holds(tmp_pa
 
 
 @pytest.mark.feature("mcp-disclosure-prompts")
-def test_the_main_section_of_every_prompt_holds_text_of_its_own_in_the_package() -> None:
+def test_every_manifesto_section_a_prompt_names_holds_text_of_its_own_in_the_package() -> None:
     import re
     from itertools import takewhile
 
     from scripts.mcp_serving.content import COMPOSITIONS
 
     manifestos = Path(__file__).resolve().parents[1] / "profiles" / "package" / "manifestos"
-    sections = [composition.main.partition("#") for composition in COMPOSITIONS if "#" in composition.main]
-    assert sections
+    named = {key for composition in COMPOSITIONS for key in (composition.main, *composition.related)}
+    sections = sorted(key.partition("#") for key in named if "#" in key)
+    assert len(sections) > len(COMPOSITIONS)
     for name, _, section in sections:
         lines = (manifestos / f"{name}.md").read_text().splitlines()
         heading = re.compile(rf"#+ {re.escape(section)}[. ]")
