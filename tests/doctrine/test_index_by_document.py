@@ -325,6 +325,19 @@ async def test_a_document_declared_under_another_name_than_its_file_is_read_by_t
 
 
 @pytest.mark.feature("doctrine-index-by-document")
+@pytest.mark.xdist_group("mcp-sdk")
+@pytest.mark.asyncio
+async def test_an_unknown_resource_section_names_lookup(served: Path) -> None:
+    from mcp.shared.exceptions import McpError
+
+    from tests.mcp_homes import caller
+
+    async with caller(_server(), served) as client:
+        with pytest.raises(McpError, match="unknown id; call doctrine_lookup"):
+            await client.read_resource("doctrine://development/999")
+
+
+@pytest.mark.feature("doctrine-index-by-document")
 def test_the_record_of_a_compiled_home_knows_the_declared_document_names(layers: list[Layer]) -> None:
     plan = doctrine.Plan([], [], {}, {"ci": ["OTHER"]}, {})
     aliases = compiled.record(plan, _built(layers)).aliases
