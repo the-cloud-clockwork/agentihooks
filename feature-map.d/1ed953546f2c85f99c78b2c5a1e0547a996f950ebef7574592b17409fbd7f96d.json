@@ -1,0 +1,11 @@
+{
+  "id": "page-text-filter-wordless-literals",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-page-text-filter-skips-wordless",
+  "behaviour": "The page text filters never grade a literal that holds no word, such as a lone separator, dots, a number or a format string made of placeholders only. A literal with a word in any script, escaped or inside a placeholder's own quotes included, is still graded and sent back.",
+  "seam": "hooks.context.conditions.pre_effect running the shipped ui_slop and ledger_ui filters, and hooks.filters.finders.string_literals.find",
+  "tests": [
+    "tests/filters/test_ui_slop.py::test_a_literal_without_a_word_is_never_graded",
+    "tests/filters/test_ui_slop.py::test_a_literal_a_person_reads_is_still_sent_back"
+  ]
+}

@@ -171,6 +171,67 @@ def test_project_filter_covers_ledger_producers(shipped_filters, stub, path):
     assert len(fake.calls) == 1
 
 
+WORDLESS = {
+    "middle dot": " · ",
+    "bar": " | ",
+    "semicolon": "; ",
+    "three dots": "... ",
+    "ellipsis": " …",
+    "escaped middle dot": r" \u00b7 ",
+    "selector": "* > *",
+    "number": "0 0 24 24",
+    "format string": "{row['id']} · {row.total + 1:.2f}",
+    "template": "${order.id} / ${orders[0].count}",
+    "entity": "&nbsp; &middot; &nbsp;",
+}
+WORDED = {
+    "changed age": "changed 9m ago",
+    "explanation": "value; because quota is available",
+    "free seats": "; Claude has {placeable['claude']} free seats",
+    "short word": "OK .",
+    "spanish": "¿Qué pasó?  ",
+    "japanese": "保存 しました",
+    "escaped japanese": r"\u4fdd\u5b58 \u3057\u307e\u3057\u305f",
+    "arabic": "تم الحفظ",
+    "entity letters": "&eacute;t&eacute; ",
+    "word beside a placeholder": "${count} claimable",
+    "words inside a placeholder": "${ready ? 'Ready' : 'Down'} · ",
+    "prose in braces": "{all seats are free} ",
+}
+
+
+def _page_edit(kind: str, text: str, tool: str) -> dict[str, Any]:
+    source, path = {
+        "text node": (f"<span>{text}</span>", "frontend/card.tsx"),
+        "web literal": (f'const label = "{text}";', "frontend/card.tsx"),
+        "python literal": (f'label = "{text}"', "scripts/swarm_ledger/page.py"),
+    }[kind]
+    return _edit(source, path, tool)
+
+
+@pytest.mark.feature("page-text-filter-wordless-literals")
+@pytest.mark.parametrize("tool", ["Edit", "Write", "MultiEdit"])
+@pytest.mark.parametrize("kind", ["text node", "web literal", "python literal"])
+@pytest.mark.parametrize("name", WORDLESS)
+def test_a_literal_without_a_word_is_never_graded(
+    shipped_filters: None, stub: Any, name: str, kind: str, tool: str
+) -> None:
+    fake = stub()
+    effect = conditions.pre_effect(_page_edit(kind, WORDLESS[name], tool))
+    assert effect is not None and not effect.block
+    assert fake.calls == []
+
+
+@pytest.mark.feature("page-text-filter-wordless-literals")
+@pytest.mark.parametrize("kind", ["text node", "web literal", "python literal"])
+@pytest.mark.parametrize("name", WORDED)
+def test_a_literal_a_person_reads_is_still_sent_back(shipped_filters: None, stub: Any, name: str, kind: str) -> None:
+    stub()
+    effect = conditions.pre_effect(_page_edit(kind, WORDED[name], "Edit"))
+    assert effect is not None and effect.block
+    assert WORDED[name] in effect.block
+
+
 @pytest.mark.feature("filter-answer-per-file")
 @pytest.mark.parametrize("exempt_first", [True, False])
 def test_the_same_text_in_a_page_module_never_takes_the_answer_of_another_module(
