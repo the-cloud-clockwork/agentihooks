@@ -29,9 +29,18 @@ def test_replay_passes_on_a_bounded_repeat(tmp_path: Path, monkeypatch: pytest.M
         ("await sleep(5000)", "await sleep(20000)"),
         ("!(error.status >= 500)", "false"),
         ("pull = await look();\n    }", "}"),
+        ("head.sha === 'snapshot'", "true"),
         ("await github.rest.pulls.merge({});", ""),
     ],
-    ids=["no repeat", "one repeat too many", "past the minute", "refusal repeated", "no look", "no merge"],
+    ids=[
+        "no repeat",
+        "one repeat too many",
+        "past the minute",
+        "refusal repeated",
+        "no look",
+        "another head",
+        "no merge",
+    ],
 )
 def test_replay_refuses_a_lost_protection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept: str, lost: str

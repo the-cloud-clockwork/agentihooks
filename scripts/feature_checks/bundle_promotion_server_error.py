@@ -6,7 +6,7 @@ const promote = require(process.argv[1]);
 const serverError = () => Object.assign(new Error('Unexpected end of JSON input'), { status: 500 });
 const refusal = () => Object.assign(new Error('Refused'), { status: 422 });
 
-function fixture({ error, failures, landed = false }) {
+function fixture({ error, failures, landed = false, foreign = false }) {
   const repository = 'the-cloud-clockwork/agentihooks-bundle';
   const context = {
     repo: { owner: 'the-cloud-clockwork', repo: 'agentihooks-bundle' },
@@ -40,7 +40,11 @@ function fixture({ error, failures, landed = false }) {
       getCommit: data({ tree: { sha: 'graded-tree' }, parents: [{ sha: 'main' }] }),
     },
     pulls: {
-      list: async () => ({ data: seen.pulls ? [pull] : [] }), get: data(pull),
+      list: async () => ({ data: [
+        ...foreign && seen.creates ? [{ ...pull, head: { ...pull.head, sha: 'other' } }] : [],
+        ...seen.pulls ? [pull] : [],
+      ] }),
+      get: data(pull),
       create: async () => {
         const fails = ++seen.creates <= failures;
         if (!fails || landed) seen.pulls++;
@@ -69,6 +73,10 @@ function fixture({ error, failures, landed = false }) {
   const made = fixture({ error: serverError, failures: 1, landed: true });
   await promote(made.input);
   assert.deepEqual([made.seen.creates, made.seen.pulls, made.seen.merges], [1, 1, 1]);
+
+  const beside = fixture({ error: serverError, failures: 1, foreign: true });
+  await promote(beside.input);
+  assert.deepEqual([beside.seen.creates, beside.seen.pulls, beside.seen.merges], [2, 1, 1]);
 
   const refused = fixture({ error: refusal, failures: Infinity });
   await assert.rejects(promote(refused.input), /Refused/);

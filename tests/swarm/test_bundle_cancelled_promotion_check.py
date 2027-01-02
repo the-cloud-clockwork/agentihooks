@@ -15,7 +15,7 @@ def test_bundle_cancelled_promotion_check_is_registered() -> None:
 
 POLICY = r"""
 module.exports = async ({github, context, sleep}) => {
-  const look = async () => (await github.rest.pulls.list({})).data[0];
+  const look = async () => (await github.rest.pulls.list({})).data.find(({head}) => head.sha === 'snapshot');
   let pull = await look();
   for (let tries = 0; !pull; tries++) {
     try {
