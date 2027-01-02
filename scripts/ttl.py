@@ -25,6 +25,14 @@ STANDING_SHIPPED_AT_MS = 1_798_070_400_000
 FORCED = "forced"
 FORCED_WORDS = 3
 REFUSAL = "a time to live longer than seven days is the operator's call; an agent writes at most seven days"
+MAX_TTL_MS = 90 * DAY_MS
+NEVER = "never_expires"
+ABOVE_MAX = (
+    "a time to live is at most 90 days; an enforcement that must stay longer is set to never expire: "
+    "--never on the command line, never in the tool, never_expires in the file"
+)
+NEVER_REFUSAL = "an enforcement that never expires is the operator's call"
+ONE_SETTING = "give either a time to live or never"
 _UNITS = {"d": DAY_MS, "h": 3_600_000, "m": 60_000, "s": 1000}
 _TTL = re.compile(r"(\d+)([dhms])")
 
@@ -86,9 +94,21 @@ def ends(entry: Mapping[str, Any]) -> int:
     return (SHIPPED_AT_MS if written is None else written) + DEFAULT_TTL_MS
 
 
+def never(entry: Mapping[str, Any]) -> bool:
+    """Whether the enforcement is set to never expire."""
+    return entry.get(NEVER) is True
+
+
+def within_max(ttl_ms: int) -> int:
+    """`ttl_ms` when an enforcement may carry it: at most 90 days, above which only never to expire is left."""
+    if ttl_ms > MAX_TTL_MS:
+        raise TtlError(ABOVE_MAX)
+    return ttl_ms
+
+
 def expired(entry: Mapping[str, Any], now_ms: int) -> bool:
-    """Whether the entry has reached its end at `now_ms`."""
-    return ends(entry) <= now_ms
+    """Whether the entry has reached its end at `now_ms`; one set to never expire has none."""
+    return not never(entry) and ends(entry) <= now_ms
 
 
 def forced(entry: Mapping[str, Any]) -> bool:

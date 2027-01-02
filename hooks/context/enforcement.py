@@ -2,7 +2,7 @@
 
 No severity or per-session targeting; global entries reach every session, local entries only their
 project. Every entry ends at its ends_at: seven days after it is set unless the operator sets a longer
-time (scripts.ttl); git entries without ends_at end seven days after scripts.ttl.SHIPPED_AT_MS. The
+time, at most 90 days, or sets it to never expire (scripts.ttl); git entries without ends_at end seven days after scripts.ttl.SHIPPED_AT_MS. The
 loader drops ended entries from every layer and the tick deletes them from the runtime store. The
 cadence field is kept for compatibility and ignored; nothing repeats on a tool call count.
 
@@ -344,7 +344,8 @@ def add_enforcement(
 def set_ttl(
     enforcement_id: str, ttl_ms: int, *, operator: bool, local: bool = False, cwd: str | Path | None = None
 ) -> bool:
-    """Set the entry's ends_at to `ttl_ms` after its creation; above seven days only when `operator` holds."""
+    """Set the entry's ends_at to `ttl_ms` after its creation: at most 90 days, above seven only when `operator`
+    holds. A never to expire setting on it goes."""
     store = _local_store_path(cwd) if local else _global_store()
     entries = _load_store(store)
     entry = next((e for e in entries if e.get("id") == enforcement_id), None)
@@ -352,9 +353,26 @@ def set_ttl(
         return False
     created = ttl.to_ms(entry.get("created_at"))
     try:
-        entry["ends_at"] = ttl.iso(ttl.ends_at(_now_ms() if created is None else created, ttl_ms, operator=operator))
+        end = ttl.ends_at(_now_ms() if created is None else created, ttl.within_max(ttl_ms), operator=operator)
     except ttl.TtlError as e:
         raise EnforcementError(str(e)) from e
+    entry["ends_at"] = ttl.iso(end)
+    entry.pop(ttl.NEVER, None)
+    _save_store(entries, store)
+    return True
+
+
+def set_never(enforcement_id: str, *, operator: bool, local: bool = False, cwd: str | Path | None = None) -> bool:
+    """Set the entry to never expire, which only the operator may; its ends_at goes."""
+    if not operator:
+        raise EnforcementError(ttl.NEVER_REFUSAL)
+    store = _local_store_path(cwd) if local else _global_store()
+    entries = _load_store(store)
+    entry = next((e for e in entries if e.get("id") == enforcement_id), None)
+    if entry is None:
+        return False
+    entry.pop("ends_at", None)
+    entry[ttl.NEVER] = True
     _save_store(entries, store)
     return True
 
