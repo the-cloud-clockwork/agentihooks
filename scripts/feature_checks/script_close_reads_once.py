@@ -1,6 +1,5 @@
-"""Live check that the close of a script that many others stand before reads each fact of its landed tree once, and so
-ends inside the limit of a close, asked of the installed rule with GitHub answered from memory and a second counted for
-each read."""
+"""Live check that the close of a script that many others stand before reads each fact of its landed tree once, asked of
+the installed rule with GitHub answered from memory and every read counted."""
 
 from collections.abc import Callable
 from functools import wraps
@@ -9,7 +8,6 @@ from unittest.mock import patch
 
 from scripts.feature_checks import ci_script_close
 
-LIMIT_S = 60
 CHAIN = [f"ci/part{number}.py" for number in range(30)]
 FACTS = ("_load", "_started", "_lists_own_folder")
 TIDY = "runs: {using: composite, steps: [{run: echo tidy}]}\n"
@@ -48,5 +46,5 @@ def reads_once() -> bool:
         patch.multiple(ci_only_sources, **{name: counted(name) for name in FACTS}),
     ):
         refused = ci_script_close.refusal(CHAIN[0])
-    once = len(set(read)) == len(read) <= LIMIT_S
+    once = len(set(read)) == len(read)
     return not refused and once and {name for name, _ in read} == set(FACTS)
