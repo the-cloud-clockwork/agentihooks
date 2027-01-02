@@ -1292,31 +1292,54 @@ class Admission:
             print(f"hub: events steering swarm={slug} task={task_id} avoid={harness}: {reason}", file=sys.stderr)
         return True
 
+    @store_calls.counted
+    @record_waits.claiming()
     def launched(self, slug: str, request: dict[str, Any]) -> bool:
         """Writes the launch decision the admitted hive reports onto its agent's record, with the overlays and profile
         decision the hive placed, and records that hive as the holder of the task's work folder for the next agent's
         seeds; the hub launch check admission started stays as it is, so a late report never restarts a judged check.
-        False when the hive holds no admission for the offer or another agent now occupies the admitted seat."""
-        held = self.store.redis.get(self._key(slug, request))
-        admitted = json.loads(held) if held else None
-        if not admitted or admitted["hive"] != request["hive"]:
-            return False
-        occupant = self.store.execution_occupants(slug).get(admitted["task"]["seat"])
-        if occupant is None or occupant.name != admitted["name"]:
-            return False
-        launch = request["launch"]
-        decision = {field: launch[field] for field in account_slots.LAUNCH_DECISION}
-        placed = {field: launch[field] for field in account_slots.LAUNCH_PLACEMENT if field in launch}
-        if timings := placed.get("launch_timings"):
-            placed["launch_timings"] = {**occupant.launch_timings, **timings}
-        if pod := pod_identity.named(request):
-            placed[pod_identity.FIELD] = pod
-        if not self.store.execution_registry.set_launch(slug, occupant.execution_id, {**decision, **placed}):
-            return False
-        folder = self.store.key(slug, WORK_FOLDER, request["task"])
-        cast(Any, self.store).redis.set(folder, request["hive"])
-        cast(Any, self.store).redis.hdel(self.store.key(slug, "launch-assignments"), request["task"])
-        return True
+        False when the hive holds no admission for the offer or another agent now occupies the admitted seat.
+        """
+        began, queued = self.clock(), SERVE_WAITED_MS.get()
+        timer = _StepTimer(self.clock, began)
+        saved = False
+        with write_parts.collecting() as timer.written:
+            try:
+                held = self.store.redis.get(self._key(slug, request))
+                admitted = json.loads(held) if held else None
+                timer.mark("admission")
+                if not admitted or admitted["hive"] != request["hive"]:
+                    return False
+                occupant = self.store.execution_occupants(slug).get(admitted["task"]["seat"])
+                timer.mark("occupant")
+                if occupant is None or occupant.name != admitted["name"]:
+                    return False
+                launch = request["launch"]
+                decision = {field: launch[field] for field in account_slots.LAUNCH_DECISION}
+                placed = {field: launch[field] for field in account_slots.LAUNCH_PLACEMENT if field in launch}
+                if timings := placed.get("launch_timings"):
+                    placed["launch_timings"] = {**occupant.launch_timings, **timings}
+                if pod := pod_identity.named(request):
+                    placed[pod_identity.FIELD] = pod
+                saved = self.store.execution_registry.set_launch(slug, occupant.execution_id, {**decision, **placed})
+                timer.mark("save")
+                if not saved:
+                    return False
+                folder = self.store.key(slug, WORK_FOLDER, request["task"])
+                cast(Any, self.store).redis.set(folder, request["hive"])
+                timer.mark("folder")
+                cast(Any, self.store).redis.hdel(self.store.key(slug, "launch-assignments"), request["task"])
+                timer.mark("assignment")
+                return True
+            finally:
+                timer.mark("rest")
+                outcome = "error" if sys.exception() else "saved" if saved else "refused"
+                print(
+                    f"hub: launch report swarm={slug} task={request.get('task')} hive={request.get('hive')} "
+                    f"outcome={outcome} queue_ms={queued} elapsed_ms={self.clock() - began + queued} {timer.line()}",
+                    file=sys.stderr,
+                    flush=True,
+                )
 
 
 OPERATIONS = ("admit", "reopen", "failed", "launched", "priority_wait")
