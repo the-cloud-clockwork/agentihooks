@@ -31,7 +31,7 @@ def _workflow(name):
 
 
 def test_wrapper_runs_the_inline_scan_feature_tests_and_chart_guard():
-    assert set(_jobs()) == {"scan", "gates", "feature-tests", "charts"}
+    assert set(_jobs()) == {"scan", "scan-again", "gates", "gates-again", "feature-tests", "charts"}
 
 
 def test_scan_runs_inline_without_private_organization_workflow_calls():
@@ -1141,7 +1141,7 @@ def test_no_semgrep_job_or_step_can_pass_on_a_skip_or_an_error() -> None:
             if "if" in step:
                 assert step["name"] == "Retain every shared Thread patch identity"
                 assert step["uses"] == "./.github/actions/retry-upload"
-                assert step["if"] == "always()"
+                assert step["if"] == "${{ always() && steps.guarded.outputs.late != 'true' }}"
                 assert step["with"]["if-no-files-found"] == "error"
 
 
