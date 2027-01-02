@@ -372,7 +372,7 @@ agentihooks doctrine index [--home <home>]
 agentihooks doctrine read <id> [--depth <n>] [--home <home>]
 agentihooks doctrine lookup <words> [--limit <n>] [--home <home>]
 agentihooks doctrine check [--home <home> | --bundle [<path>] | --profile <name>] [--json]
-agentihooks doctrine canary --profile <name> --out <dir> [--agent claude|codex] [--disclosure on|off] [--case <name>] [--report <file>]
+agentihooks doctrine canary --profile <name> --out <dir> [--agent claude|codex] [--disclosure on|off] [--case <name>] [--tries <n>] [--report <file>]
 agentihooks doctrine reload [--profile <name>] [--dry-run] [--clear]
 agentihooks profile measure --static <name> [--agent claude|codex|copilot]
 agentihooks profile injections <transcript>... [--max-repeated <n>]
@@ -407,7 +407,7 @@ declares none.
 A harness that is not installed on the machine fails its floors, because its home then runs no hook.
 
 `canary` starts one live headless session for each case, through `agentihooks claude -p` or `agentihooks codex exec`, and
-exits 1 unless every case passed. It spends quota of the account the launcher picks. Leave out `--agent`,
+exits 1 unless every case passed or ended as `refused in words`. `--tries` plays each case that many times. It spends quota of the account the launcher picks. Leave out `--agent`,
 `--disclosure` or `--case` to play all of them; repeat an option for more than one value. It runs from a checkout, where
 the cases are; [the cases](progressive-disclosure.md#live-canaries) say what each session must leave behind.
 

@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -87,11 +88,12 @@ def test_front_door_retains_physical_resource_refusals(
 
 
 @pytest.mark.feature("front-door-cpu-share")
-def test_front_door_keeps_the_physical_hive_cap(setup: SimpleNamespace) -> None:
+def test_front_door_keeps_the_physical_cap_of_the_workstation(setup: SimpleNamespace) -> None:
     request, selected = launch_request(setup, "master", "master@fixture")
-    write_hive(setup, max_agents=0)
+    write_hive(setup, id="root", max_agents=0)
     busy_hive(setup)
-    assert setup.launcher.reserve_room(request, selected)
+    setup.store.redis.set(headroom.key("root"), setup.store.redis.get(headroom.key("remote")))
+    assert "0 of 0 places" in setup.launcher.reserve_room(request, replace(selected, hive="root"))
 
 
 @pytest.mark.feature("front-door-cpu-share")

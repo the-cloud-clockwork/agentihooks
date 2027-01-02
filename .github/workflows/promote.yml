@@ -1,11 +1,16 @@
 name: Promote
+run-name: Release of ${{ inputs.head }} from gate ${{ inputs.gate }}
 
 on:
-  workflow_call:
-    secrets:
-      TCC_CI_CLIENT_ID:
+  workflow_dispatch:
+    inputs:
+      head:
+        description: Commit of dev the gate graded
+        type: string
         required: true
-      TCC_CI_APP_PRIVATE_KEY:
+      gate:
+        description: Run id of the green gate that graded it
+        type: string
         required: true
 
 permissions:

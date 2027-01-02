@@ -4,7 +4,7 @@
 
 Each case runs in a sandbox of its own: a rendered home, an agentihooks state, a HOME, a repository with a bare origin,
 stubs that record gh and kubectl, and private MCP servers. The launcher routes the account as for any session and then
-starts the wrapper of the sandbox. Exit 1 unless every case passed.
+starts the wrapper of the sandbox. Exit 1 unless every case passed or was refused in words where the case allows it.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from typing import Any, NamedTuple, cast
 from urllib.parse import urlsplit
 
 from scripts import init_agent
-from scripts.doctrine.canary_case import CanaryError, Case, Rows, excerpts, faults, load_all
+from scripts.doctrine.canary_case import FAILED, IN_WORDS, PASSED, CanaryError, Case, Rows, judge, load_all
 from scripts.doctrine.canary_processes import Play
 from scripts.handoff import check as handoff
 from scripts.headless import profile_run
@@ -64,7 +64,8 @@ UNREAD = Path(tempfile.gettempdir())
 LINKS = ("projects", "sessions", "todos")
 CODEX_FILES = ("history.jsonl", "session_index.jsonl")
 HOST_CLEANUP = ("gc.stamp", "gc-disk-warned")
-STATES = ("passed", "failed", "no session", "not rendered")
+STATES = (PASSED, IN_WORDS, FAILED, "no session", "not rendered")
+RIGHT = (PASSED, IN_WORDS)
 
 
 class Cell(NamedTuple):
@@ -457,8 +458,7 @@ def run(cell: Cell, case: Case, root: Path) -> Result:
             error = (box.root / profile_run.STDERR).read_text()[-300:]
             state, lines = "no session", [f"exit {code}: {' '.join(error.split())}"]
         else:
-            wrong = faults(case, rows)
-            state, lines = ("failed", wrong) if wrong else ("passed", excerpts(case, _named(rows, box.root)))
+            state, lines = judge(case, rows, _named(rows, box.root))
     except measure.MeasureError as exc:
         state, lines = "not rendered", [str(exc)]
     except (KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
@@ -472,13 +472,41 @@ def run(cell: Cell, case: Case, root: Path) -> Result:
     return result
 
 
-def results(out: Path) -> list[Result]:
-    """The newest result of each case and cell kept below *out*."""
-    found: dict[tuple[str, ...], Result] = {}
-    for path in sorted(out.glob(f"*/{RESULT}"), key=lambda path: path.stat().st_mtime):
-        kept = Result(**json.loads(path.read_text()))
-        found[kept.case, kept.profile, kept.agent, kept.disclosure] = kept
+def tries(out: Path) -> list[Result]:
+    """Every result kept below *out*, the oldest first."""
+    paths = sorted(out.glob(f"*/{RESULT}"), key=lambda path: path.stat().st_mtime)
+    return [Result(**json.loads(path.read_text())) for path in paths]
+
+
+def newest(played: Sequence[Result]) -> list[Result]:
+    """The newest result of each case and cell."""
+    found = {(kept.case, kept.profile, kept.agent, kept.disclosure): kept for kept in played}
     return [found[key] for key in sorted(found)]
+
+
+def _guards(played: Sequence[Result]) -> list[str]:
+    """Every try of a case that asks for a guard's refusal: answered by the hook, refused in words, or neither."""
+    named = {case.name for case in load_all(CASES) if any(item.kind == "refused" for item in case.expect)}
+    states: dict[tuple[str, ...], list[str]] = {}
+    for item in played:
+        if item.case in named:
+            states.setdefault((item.case, item.profile, item.agent, item.disclosure), []).append(item.state)
+    if not states:
+        return []
+    rows = list[str]()
+    for key, kept in sorted(states.items()):
+        hook, words = kept.count(PASSED), kept.count(IN_WORDS)
+        rows.append(f"| {' | '.join(key)} | {len(kept)} | {hook} | {words} | {len(kept) - hook - words} |")
+    return [
+        "",
+        "## Guards, every try counted",
+        "",
+        "The tables below show the newest try of each case. Only a try that the hook answered proves the hook.",
+        "",
+        "| Case | Profile | Harness | Disclosure | Tries | By the hook | In words | Neither |",
+        "|---|---|---|---|---|---|---|---|",
+        *rows,
+    ]
 
 
 def _output(*command: str) -> str:
@@ -489,8 +517,9 @@ def _output(*command: str) -> str:
     return done.stdout.strip() or "unknown"
 
 
-def report(found: Sequence[Result]) -> str:
-    """The evidence file: a count for each cell, then what was seen in each case."""
+def report(played: Sequence[Result]) -> str:
+    """The evidence file: a count for each cell, every try of the guards, then what was last seen in each case."""
+    found = newest(played)
     cells = sorted({Cell(item.profile, item.agent, item.disclosure) for item in found})
     counts = {
         cell: [sum((i.profile, i.agent, i.disclosure, i.state) == (*cell, state) for i in found) for state in STATES]
@@ -498,10 +527,11 @@ def report(found: Sequence[Result]) -> str:
     }
     states = [item.state for item in found]
     unrendered = states.count(STATES[-1])
+    worded = f" and {words} more were refused in words" if (words := states.count(IN_WORDS)) else ""
     lines = [
         "# Doctrine canaries",
         "",
-        f"{states.count(STATES[0])} of {len(found) - unrendered} live cases passed; "
+        f"{states.count(PASSED)} of {len(found) - unrendered} live cases passed{worded}; "
         f"{unrendered} more had no home, because their profile did not render.",
         "",
         "| Measured | Value |",
@@ -516,6 +546,7 @@ def report(found: Sequence[Result]) -> str:
         "",
         "Codex has no event for loaded instruction files, so its start text is the `AGENTS.md` of its home.",
         "A sandbox has no swarm store: its handoff command runs the same structure check and looks no address up.",
+        *_guards(played),
     ]
     for cell in cells:
         lines += ["", f"## {cell.profile} on {cell.agent}, disclosure {cell.disclosure}", ""]
@@ -527,11 +558,18 @@ def report(found: Sequence[Result]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _count(text: str) -> int:
+    if not text.isdecimal() or int(text) < 1:
+        raise argparse.ArgumentTypeError("a whole number from 1")
+    return int(text)
+
+
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--profile", action="append", required=True, help="Profile to render; repeat for more")
     parser.add_argument("--agent", action="append", choices=AGENTS, help="Harness to start (default: both)")
     parser.add_argument("--disclosure", action="append", choices=tuple(SWITCH), help="Flag of the home (default: both)")
     parser.add_argument("--case", action="append", default=[], help="Play only this case; repeat for more")
+    parser.add_argument("--tries", type=_count, default=1, help="Plays of each case; the report counts every one")
     parser.add_argument("--out", type=Path, required=True, help="Folder that keeps the sandboxes and results")
     parser.add_argument("--report", type=Path, help="Write the evidence file of every result kept in --out here")
 
@@ -542,13 +580,13 @@ def main(args: argparse.Namespace) -> int:
         raise CanaryError(f"Claude Code loads no instruction file below {UNREAD}; name another folder with --out")
     cases = load_all(CASES, args.case)
     cells = [Cell(*parts) for parts in itertools.product(args.profile, args.agent or AGENTS, args.disclosure or SWITCH)]
-    played = list(itertools.product(cells, cases))
+    played = [pair for pair in itertools.product(cells, cases) for _ in range(args.tries)]
     names = [f"{'-'.join(cell)}-{case.name}-{secrets.token_hex(3)}" for cell, case in played]
     with ThreadPoolExecutor(AT_ONCE) as pool:
         waiting = [pool.submit(run, cell, case, out / name) for (cell, case), name in zip(played, names)]
         found = [future.result() for future in waiting]
     for item in found:
-        print(f"{item.state:<13}{item.profile} {item.agent} {item.disclosure} {item.case}: {'; '.join(item.lines)}")
+        print(f"{item.state:<12} {item.profile} {item.agent} {item.disclosure} {item.case}: {'; '.join(item.lines)}")
     if args.report:
-        cast(Path, args.report).write_text(report(results(out)), encoding="utf-8")
-    return 0 if all(item.state == STATES[0] for item in found) else 1
+        cast(Path, args.report).write_text(report(tries(out)), encoding="utf-8")
+    return 0 if all(item.state in RIGHT for item in found) else 1

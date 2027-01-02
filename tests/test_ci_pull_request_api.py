@@ -28,6 +28,7 @@ LOCAL_ONLY = {
         "reserve",
         "start",
         "start_mutation",
+        "start_release",
         "graded_all",
     },
     ROOT / "scripts/ci_stats_seed.py": {"api"},
@@ -55,7 +56,8 @@ def _workflow(name: str) -> dict:
 
 
 def _jobs() -> dict:
-    return {**_workflow("test.yml")["jobs"], **_workflow("lab-sandbox.yml")["jobs"], **mutation_run.jobs()}
+    release = {"release": _workflow("promote.yml")["jobs"]["promote"]}
+    return {**_workflow("test.yml")["jobs"], **_workflow("lab-sandbox.yml")["jobs"], **mutation_run.jobs(), **release}
 
 
 def _all_jobs():

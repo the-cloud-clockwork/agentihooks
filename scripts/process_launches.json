@@ -147,5 +147,6 @@
   "scripts/swarm_v2/supervision_runtime.py:Supervisor.spawn:subprocess.Popen:1": "agent",
   "scripts/tick/cpu_worker.py:Worker._replace:subprocess.Popen:1": "bounded-child",
   "scripts/workflows/scheduled.py:start:subprocess.Popen:1": "bounded-child",
-  "scripts/feature_checks/owned_leftover.py:start:subprocess.Popen:1": "bounded-child"
+  "scripts/feature_checks/owned_leftover.py:start:subprocess.Popen:1": "bounded-child",
+  "scripts/feature_checks/owned_session_servers.py:hang:subprocess.Popen:1": "serena-server"
 }

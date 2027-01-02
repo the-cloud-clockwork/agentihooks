@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import importlib
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -12,7 +14,8 @@ import pytest
 
 from hooks.lifecycle import owned_clients
 from hooks.lifecycle.liveness import Snapshot
-from scripts import owned_launches
+from scripts import owned_exec, owned_launches
+from tests.lifecycle.test_owned_http_real import seen
 
 
 @pytest.mark.parametrize("close_input,close_output", [(False, False), (True, False), (False, True), (True, True)])
@@ -60,6 +63,65 @@ def test_claimed_stdio_requires_both_peers_gone_and_keeps_unknown_sockets(
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.wait(timeout=10)
+
+
+LANGUAGE_SERVER_BELOW = """
+import socket, subprocess, threading, time
+pair = socket.socketpair()
+pipes = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.PIPE)
+below = []
+threading.Thread(target=lambda: (below.append(subprocess.Popen(["cat"], **pipes)), time.sleep(30)), daemon=True).start()
+while not below:
+    time.sleep(0.01)
+listener = socket.create_server(("127.0.0.1", 0))
+print(listener.getsockname()[1], flush=True)
+time.sleep(30)
+"""
+
+
+@pytest.mark.parametrize(
+    ("beside", "expected"),
+    [
+        ("nothing", False),
+        ("router still there", True),
+        ("pipe held outside", True),
+        ("caller on its port", True),
+    ],
+)
+@pytest.mark.feature("hung-search-server-ended")
+def test_a_server_whose_router_is_gone_is_free_unless_somebody_outside_still_reaches_it(
+    tmp_path: Path, beside: str, expected: bool
+) -> None:
+    argv, env = owned_exec.command((sys.executable, "-c", LANGUAGE_SERVER_BELOW), kind="serena-server", home=tmp_path)
+    log, journal = socket.socketpair()
+    reader, writer = os.pipe()
+    held = (reader,) if beside == "pipe held outside" else ()
+    with (
+        log,
+        journal,
+        subprocess.Popen(
+            argv,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=journal.fileno(),
+            text=True,
+            pass_fds=held,
+        ) as child,
+        contextlib.ExitStack() as opened,
+    ):
+        opened.callback(child.kill)
+        opened.callback(os.close, reader)
+        opened.callback(os.close, writer)
+        assert child.stdin is not None and child.stdout is not None
+        port = int(child.stdout.readline())
+        if beside == "caller on its port":
+            opened.enter_context(socket.create_connection(("127.0.0.1", port), timeout=10))
+        if beside != "router still there":
+            child.stdin.close()
+            child.stdout.close()
+        (record,) = owned_launches.read_records(tmp_path)
+        assert seen(record, tmp_path) is expected
 
 
 @pytest.mark.feature("owned-resource-provenance")
