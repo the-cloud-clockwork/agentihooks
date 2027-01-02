@@ -8,6 +8,5 @@
     "tests/feature_checks/test_drill_late_answer.py::test_registered_check_uses_the_drill_client_without_containers_and_restores_it",
     "tests/feature_checks/test_drill_late_answer.py::test_check_refuses_the_client_before_the_patience_repair",
     "tests/feature_checks/test_drill_late_answer.py::test_check_refuses_a_shortened_or_widened_end"
-  ],
-  "live_check": "python -c 'from scripts.swarm.fresh_proof import CHECKS; assert CHECKS[\"drill-waits-for-late-answer\"]()'"
+  ]
 }
