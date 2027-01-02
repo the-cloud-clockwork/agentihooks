@@ -345,13 +345,14 @@ def run_openbao(run: Run) -> int:
 
 
 def _newer(mine: str, theirs: str) -> bool:
-    """Whether theirs ends later than mine and is not known to belong to another account."""
+    """Whether theirs is of the same account as mine and ends later; a token that names neither date nor account is
+    never the newer one."""
     from scripts import codex_slots
 
     own, other = _expiry(mine), _expiry(theirs)
     owners = [codex_slots._owner({"access_token": token}) for token in (mine, theirs)]  # pyright: ignore[reportPrivateUsage]
     same = codex_slots._same(*owners)  # pyright: ignore[reportPrivateUsage]
-    return own is not None and other is not None and own < other and same is not False
+    return own is not None and other is not None and own < other and same is True
 
 
 def _take(slug: str, access: str, refresh: str, exported: str, now: float) -> bool:
@@ -384,14 +385,14 @@ def take_over(environ: Mapping[str, str] | None = None, deps: Deps | None = None
         if not held:
             print(term_colors.yellow(BUSY))
             return 0
-        exported = operator_env.block_tokens()
-        named = [name for name in exported if name.startswith(CODEX_TOKEN_PREFIX)]
-        slugs = {*_logins(codex_login.homes()), *(name.removeprefix(CODEX_TOKEN_PREFIX) for name in named)}
         try:
-            secret, _ = openbao_kv.read(bao, openbao_kv.codex_creds(environ)) if slugs else ({}, 0)
+            secret, _ = openbao_kv.read(bao, openbao_kv.codex_creds(environ))
         except openbao_kv.OpenBaoError as exc:
             print(term_colors.red(f"OpenBao read failed: {exc}"))
             return 0
+        exported = operator_env.block_tokens()
+        named = [name for name in exported if name.startswith(CODEX_TOKEN_PREFIX)]
+        slugs = {*_logins(codex_login.homes()), *(name.removeprefix(CODEX_TOKEN_PREFIX) for name in named)}
         taken = 0
         for slug in sorted(slugs):
             env_name = f"{CODEX_TOKEN_PREFIX}{slug}"

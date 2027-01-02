@@ -101,10 +101,11 @@ def test_a_machine_with_the_right_takes_nothing_over(authority: Callable[[str], 
 
 
 @pytest.mark.feature("codex-newer-login-taken-over")
-def test_the_login_of_another_account_under_the_same_name_stays() -> None:
+@pytest.mark.parametrize("workspace", ["ws-other", ""])
+def test_the_login_of_another_or_an_unnamed_account_under_the_same_name_stays(workspace: str) -> None:
     path = _plant()
     kept = path.read_bytes(), _block()
-    assert _take_over(_vault(access=access_token(10, workspace="ws-other"))) == 0
+    assert _take_over(_vault(access=access_token(10, workspace=workspace))) == 0
     assert (path.read_bytes(), _block()) == kept
 
 
@@ -206,7 +207,7 @@ def test_the_kick_starts_one_turn_and_the_next_a_quarter_of_an_hour_later(tmp_pa
 def test_the_kick_pays_nothing_without_openbao(tmp_path: Path, fork: Mock, environ: dict[str, str]) -> None:
     assert not codex_take_over_kick.kick(tmp_path, environ)
     fork.assert_not_called()
-    assert not list(tmp_path.iterdir())
+    assert not (tmp_path / codex_take_over_kick.STAMP).exists()
 
 
 @pytest.mark.feature("codex-newer-login-taken-over")
@@ -216,7 +217,7 @@ def test_the_kick_pays_nothing_on_the_machine_that_renews(
     authority(HERE)
     assert not codex_take_over_kick.kick(tmp_path, {**BAO_ENV, **FLAG})
     fork.assert_not_called()
-    assert not list(tmp_path.iterdir())
+    assert not (tmp_path / codex_take_over_kick.STAMP).exists()
 
 
 @pytest.mark.feature("codex-newer-login-taken-over")

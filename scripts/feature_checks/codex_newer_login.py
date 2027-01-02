@@ -13,7 +13,7 @@ from unittest.mock import patch
 from urllib.request import Request
 
 from hooks import config
-from scripts import aicode_tokens, codex_authority, codex_login, codex_refresh, openbao_kv
+from scripts import aicode_tokens, codex_authority, codex_login, codex_refresh, codex_router, openbao_kv
 from scripts.account_names import CODEX_TOKEN_PREFIX
 
 NAME = "probe"
@@ -23,7 +23,8 @@ EARLY_DAYS, LATE_DAYS = 4, 10
 
 
 def _access(days: int) -> str:
-    claims = json.dumps({"exp": int(time.time()) + days * 24 * 3600}).encode()
+    owner = {codex_router.OPENAI_AUTH_CLAIM: {"chatgpt_account_id": NAME}}
+    claims = json.dumps({"exp": int(time.time()) + days * 24 * 3600, **owner}).encode()
     return f"check.{base64.urlsafe_b64encode(claims).decode().rstrip('=')}.check"
 
 
