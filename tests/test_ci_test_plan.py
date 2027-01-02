@@ -118,7 +118,7 @@ def test_the_api_reads_through_gh_and_fails_on_an_error(monkeypatch):
     monkeypatch.setattr(ci_test_plan.subprocess, "run", run)
     assert ci_test_plan._api("repos/x") == b"{}"
     assert calls == [
-        ((["gh", "api", "repos/x"],), {"capture_output": True, "check": True, "timeout": 60, "text": False})
+        ((["gh", "api", "repos/x", "--include"],), {"capture_output": True, "check": True, "timeout": 60, "text": False})
     ]
 
 
@@ -252,9 +252,10 @@ def test_a_record_reads_all_jobs_of_its_run_in_one_request(monkeypatch):
     requests = []
 
     def run(command, **kwargs):
-        query = dict(item.split("=") for item in command[-1].partition("?")[2].split("&"))
+        endpoint = command[2]
+        query = dict(item.split("=") for item in endpoint.partition("?")[2].split("&"))
         size, page = int(query["per_page"]), int(query["page"])
-        requests.append(command[-1])
+        requests.append(endpoint)
         return subprocess.CompletedProcess(command, 0, json.dumps({"jobs": rows[(page - 1) * size : page * size]}), "")
 
     monkeypatch.setattr(listing.subprocess, "run", run)
