@@ -36,7 +36,7 @@ ADD = {
 }
 
 
-def seeded(path: Path, sizes: dict[str, int]) -> Any:
+def stored(path: Path, sizes: dict[str, int]) -> Any:
     repo = STORE(path)
     assert repo.create("ledger", CONTENT, "swarm")
     state = repo.get_document("ledger")
@@ -47,6 +47,11 @@ def seeded(path: Path, sizes: dict[str, int]) -> Any:
     meta["join_history"] = {f"agent-{index}": [index + 1] for index in range(sizes["join_history"])}
     meta["stamps"] = {f"tasks/old-{index}": {"rev": 1, "at": 1, "by": "swarm"} for index in range(sizes["stamps"])}
     assert repo.create_document("ledger", state, meta, replace=True)
+    return repo
+
+
+def seeded(path: Path, sizes: dict[str, int]) -> Any:
+    repo = stored(path, sizes)
     repo.apply_ops("ledger", ops=[JOIN], copy_state=False)
     return repo
 
@@ -65,9 +70,16 @@ def without_process_costs() -> Iterator[None]:
 
 
 @pytest.fixture(scope="module")
-def repo(tmp_path_factory: pytest.TempPathFactory) -> Any:
+def large(tmp_path_factory: pytest.TempPathFactory) -> Any:
     with without_process_costs():
-        return seeded(tmp_path_factory.mktemp("fragment-holds") / sqlite.DATABASE, SIZES)
+        return stored(tmp_path_factory.mktemp("fragment-holds") / sqlite.DATABASE, SIZES)
+
+
+@pytest.fixture(scope="module")
+def repo(large: Any) -> Any:
+    with without_process_costs():
+        large.apply_ops("ledger", ops=[JOIN], copy_state=False)
+    return large
 
 
 def phase_times(patch: pytest.MonkeyPatch, target: Any, repo: Any, result: dict[str, float]) -> None:
@@ -163,6 +175,13 @@ def write_within_half_a_second(repo: Any, patch: pytest.MonkeyPatch, operation: 
         assert parts["held_cpu_s"] <= 0.5, result
         assert parts["binding_held_s"] == 0.0, result
         assert STORE(repo.path).get_document("ledger") == state
+
+
+@pytest.mark.feature("ledger-writer-fragments-after-lock")
+def test_the_large_ledger_is_stored_at_its_full_size(large: Any) -> None:
+    with large.connect() as connection:
+        found = connection.execute("SELECT count(*) FROM work_nodes WHERE node_id LIKE 'tasks/%'").fetchone()
+    assert found == (SIZES["tasks"],)
 
 
 @pytest.mark.feature("ledger-writer-fragments-after-lock")

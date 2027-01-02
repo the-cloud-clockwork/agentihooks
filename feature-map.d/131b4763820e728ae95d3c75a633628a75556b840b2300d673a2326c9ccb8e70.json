@@ -5,6 +5,7 @@
   "behaviour": "Task adds and joins release the ledger lock within half a second while preserving committed generations.",
   "seam": "SQLite and Postgres shared ledger writer critical section and generation publication",
   "tests": [
+    "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_the_large_ledger_is_stored_at_its_full_size",
     "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_current_size_writer_holds_under_half_a_second",
     "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_a_writer_slowed_inside_its_lock_is_refused",
     "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_what_the_test_process_adds_is_not_the_writers_time",
