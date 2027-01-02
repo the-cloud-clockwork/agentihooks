@@ -37,13 +37,16 @@ def _package_homes() -> Iterator[compiler.Compiled]:
             yield compiler.compile(doctrine, chain, harness, every_role=source is None)
 
 
-def _bundle_homes() -> Iterator[compiler.Compiled]:
-    """The start of each profile of the linked bundle whose own file says disclosure on."""
+def _profile_homes() -> Iterator[compiler.Compiled]:
+    """The start of the default profile and of each profile of the linked bundle whose own file says disclosure on."""
+    from scripts import install
     from scripts.profiles import render
 
     private = cast(Any, render)
     bundle = cast(Path | None, private._bundle())
-    for card in sorted((bundle / "profiles").glob("*/profile.yml")) if bundle else ():
+    cards = [install.PROFILES_DIR / "default" / "profile.yml"]
+    cards += sorted((bundle / "profiles").glob("*/profile.yml")) if bundle else []
+    for card in cards:
         if switch(cast(dict[str, object], yaml.safe_load(card.read_text()) or {}).get(KEY)):
             chain = private._chain(card.parent.name)
             yield build(private._origins(bundle, chain), chain)
@@ -53,6 +56,6 @@ def holds() -> bool:
     if not any((PACKAGE / "roles").glob("*/CLAUDE.md")):
         return False
     try:
-        return all(_once(home) for home in (*_package_homes(), *_bundle_homes()))
+        return all(_once(home) for home in (*_package_homes(), *_profile_homes()))
     except (DoctrineError, OSError):
         return False
