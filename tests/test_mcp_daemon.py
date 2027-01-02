@@ -379,7 +379,9 @@ class TestEnsureRunning:
         monkeypatch.setattr(
             mcp_daemon,
             "_spawn_detached",
-            lambda *a, **k: order.append("spawn") or SimpleNamespace(pid=777, poll=lambda: None),
+            lambda *a, **k: (
+                order.append("spawn") or SimpleNamespace(pid=777, poll=lambda: None, wait=lambda timeout: 0)
+            ),
         )
         monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: True)
 
@@ -411,7 +413,9 @@ class TestEnsureRunning:
         monkeypatch.setattr(
             mcp_daemon,
             "_spawn_detached",
-            lambda *a, **k: events.append("spawn") or SimpleNamespace(pid=777, poll=lambda: None),
+            lambda *a, **k: (
+                events.append("spawn") or SimpleNamespace(pid=777, poll=lambda: None, wait=lambda timeout: 0)
+            ),
         )
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
         answers = iter((False, True))
@@ -665,7 +669,9 @@ def test_a_start_looks_for_the_port_often_and_gives_up_after_four_seconds(
 
     monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
     monkeypatch.setattr(mcp_daemon, "_stop_unlocked", lambda: False)
-    monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *_: SimpleNamespace(pid=777, poll=lambda: None))
+    monkeypatch.setattr(
+        mcp_daemon, "_spawn_detached", lambda *_: SimpleNamespace(pid=777, poll=lambda: None, wait=lambda timeout: 0)
+    )
     monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
     monkeypatch.setattr(mcp_daemon, "healthy", closed)
     monkeypatch.setattr(
@@ -752,7 +758,11 @@ class TestHttpDaemonLifecycle:
 
     @pytest.mark.feature("mcp-http-daemon-lifecycle")
     def test_pidfile_readiness_timeout_is_a_failure(self, state_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a: SimpleNamespace(pid=123, poll=lambda: None))
+        monkeypatch.setattr(
+            mcp_daemon,
+            "_spawn_detached",
+            lambda *a: SimpleNamespace(pid=123, poll=lambda: None, wait=lambda timeout: 0),
+        )
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda *a: True)
         monkeypatch.setattr(mcp_daemon, "_answer", lambda *a, **k: None)
         monkeypatch.setattr(mcp_daemon, "PORT_WAIT_SECONDS", 0)
@@ -790,7 +800,9 @@ def test_startup_refuses_foreign_port_before_health(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(local_secret, "refusal", lambda port: refusal)
     monkeypatch.setattr(mcp_daemon, "unit_installed", lambda: True)
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0))
-    monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a: SimpleNamespace(pid=4242, poll=lambda: None))
+    monkeypatch.setattr(
+        mcp_daemon, "_spawn_detached", lambda *a: SimpleNamespace(pid=4242, poll=lambda: None, wait=lambda timeout: 0)
+    )
     monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
 
     def health() -> bool:
