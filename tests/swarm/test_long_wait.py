@@ -417,16 +417,43 @@ def test_what_a_wait_beside_a_green_draft_is_on_decides_when_it_is_long(
     [
         replace(GREEN, resolved=False, running=True),
         replace(GREEN, red=True),
+        replace(GREEN, running=True),
+        replace(GREEN, checks_pending=True),
+        replace(GREEN, merge_problem="has a merge conflict"),
         replace(GREEN, draft=False),
         replace(GREEN, state="MERGED"),
         None,
     ],
-    ids=["checks running", "red", "no draft", "merged", "GitHub gave no answer"],
+    ids=[
+        "checks running",
+        "red",
+        "a run started again",
+        "a check outside the gate pending",
+        "conflict",
+        "no draft",
+        "merged",
+        "GitHub gave no answer",
+    ],
 )
 def test_only_a_green_draft_shortens_the_mark(rig: Callable[..., Rig], pull: PullRequest | None) -> None:
     held = drafted(rig, pull)
     held.wait(26, minutes_away(26))
     assert held.run(NOW + 20 * MINUTE) == [] and held.asked() == [] and held.waiting() == []
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+@pytest.mark.parametrize(
+    ("minutes", "on", "age", "reads"),
+    [(720, CHECKS, 20, 0), (240, TIME, 20, 0), (720, REPLY, 10, 0), (720, REPLY, 61, 0), (720, REPLY, 11, 1)],
+)
+def test_only_a_wait_the_shorter_mark_decides_reads_the_pull_request(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch, minutes: int, on: dict[str, Any], age: int, reads: int
+) -> None:
+    held, asked = drafted(rig), list[str]()
+    monkeypatch.setattr(held, "pulls", SimpleNamespace(get=lambda url: asked.append(url) or GREEN))
+    held.wait(minutes, on)
+    held.run(NOW + age * MINUTE)
+    assert asked == [URL] * reads
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
