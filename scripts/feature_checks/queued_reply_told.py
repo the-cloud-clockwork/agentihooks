@@ -29,6 +29,9 @@ def _known_as_landed() -> bool:
             return found
         raise Gone(f"no message {item_id}")
 
+    def to_asker(self: InboxStore, item: Item) -> tuple[InboxStore, str]:
+        return self, item.sender
+
     with (
         patch.object(scope, "member", return_value=""),
         patch.object(hive_state, "index", return_value=["away"]),
@@ -39,6 +42,7 @@ def _known_as_landed() -> bool:
             acts_for=Mock(return_value=True),
             front_door_of=Mock(return_value=("", False)),
             entry_of=Mock(return_value=""),
+            _to_asker=to_asker,
             _reply_slot=Mock(return_value=ANSWER),
             _close_reply=Mock(),
         ),
