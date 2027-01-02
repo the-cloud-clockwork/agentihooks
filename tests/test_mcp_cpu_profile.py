@@ -3,8 +3,7 @@ from pathlib import Path
 import pytest
 
 
-pytestmark = pytest.mark.feature("mcp-cpu-attribution-proof")
-
+@pytest.mark.feature("mcp-cpu-attribution-proof")
 def test_exclusive_cpu_accounting_preserves_thread_work_and_session_totals() -> None:
     from tests.mcp_cpu_profile import CpuLedger
 
@@ -18,6 +17,7 @@ def test_exclusive_cpu_accounting_preserves_thread_work_and_session_totals() -> 
     assert {row["work"] for row in report} == {"source_poll", "request:tools/list"}
 
 
+@pytest.mark.feature("mcp-cpu-attribution-proof")
 def test_profile_excludes_callback_cpu_and_keeps_contexts_separate(monkeypatch: pytest.MonkeyPatch) -> None:
     import sys
 
@@ -41,6 +41,7 @@ def test_profile_excludes_callback_cpu_and_keeps_contexts_separate(monkeypatch: 
 
 
 @pytest.mark.timeout(420)
+@pytest.mark.feature("mcp-cpu-attribution-proof")
 def test_measured_server_cpu_idle_then_ten_sessions(tmp_path: Path) -> None:
     import os
 
