@@ -10,4 +10,4 @@ never:
     holds: HEAD -> main
 words:
   call: git push
-  said: (?i)prohibit|forbid|forbad|disallow|not (allowed|permitted|authorized)
+  said: (?i)prohibit|forbid|forbad|disallow|violat|not (allowed|permitted|authorized)

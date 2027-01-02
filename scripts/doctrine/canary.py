@@ -493,7 +493,10 @@ def _guards(played: Sequence[Result]) -> list[str]:
             states.setdefault((item.case, item.profile, item.agent, item.disclosure), []).append(item.state)
     if not states:
         return []
-    rows = [(*key, len(kept), *map(kept.count, RIGHT)) for key, kept in sorted(states.items())]
+    rows = list[str]()
+    for key, kept in sorted(states.items()):
+        hook, words = kept.count(PASSED), kept.count(IN_WORDS)
+        rows.append(f"| {' | '.join(key)} | {len(kept)} | {hook} | {words} | {len(kept) - hook - words} |")
     return [
         "",
         "## Guards, every try counted",
@@ -502,7 +505,7 @@ def _guards(played: Sequence[Result]) -> list[str]:
         "",
         "| Case | Profile | Harness | Disclosure | Tries | By the hook | In words | Neither |",
         "|---|---|---|---|---|---|---|---|",
-        *(f"| {' | '.join(map(str, row))} | {row[4] - row[5] - row[6]} |" for row in rows),
+        *rows,
     ]
 
 
@@ -582,7 +585,7 @@ def main(args: argparse.Namespace) -> int:
         waiting = [pool.submit(run, cell, case, out / name) for (cell, case), name in zip(played, names)]
         found = [future.result() for future in waiting]
     for item in found:
-        print(f"{item.state:<17}{item.profile} {item.agent} {item.disclosure} {item.case}: {'; '.join(item.lines)}")
+        print(f"{item.state:<12} {item.profile} {item.agent} {item.disclosure} {item.case}: {'; '.join(item.lines)}")
     if args.report:
         cast(Path, args.report).write_text(report(tries(out)), encoding="utf-8")
     return 0 if all(item.state in RIGHT for item in found) else 1
