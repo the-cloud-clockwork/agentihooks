@@ -79,9 +79,15 @@ def state(redis: Any, name: str) -> dict[str, Any]:
 
 
 def watched(redis: Any, spec: HoldSpec) -> dict[str, Any]:
-    """The kept evaluation of the hold's present metric, empty when the record is of another metric or names none."""
+    """The evaluation of the present metric, recovering retirements without a measured judgment."""
     kept = state(redis, spec.name)
-    return kept if kept.get("metric") == spec.metric else {}
+    if kept.get("metric") != spec.metric:
+        return {}
+    if kept.get("status") == RETIRED and any(
+        measured(spec.metric, kept.get(field)) is None for field in ("baseline", "current")
+    ):
+        return {**kept, "status": WATCHING}
+    return kept
 
 
 def _save(redis: Any, name: str, kept: dict[str, Any]) -> None:
@@ -139,7 +145,7 @@ def evaluate(redis: Any, now_ms: int, measure: Measure, holds: dict[str, HoldSpe
         if baseline is None:
             baseline = measured(spec.metric, measure(spec.metric, activated - WINDOW_MS, activated))
         if baseline is None or current is None:
-            verdict, why = RETIRED, f"{spec.metric} was not measured"
+            verdict, why = KEPT, f"{spec.metric} was not measured"
         else:
             verdict = judged(spec, baseline, current)
             why = f"{spec.metric} {baseline} then {current}, aim {spec.direction}"
