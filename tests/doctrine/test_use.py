@@ -1,0 +1,146 @@
+"""agentihooks doctrine use: the reading calls of sessions started after a moment, by MCP component."""
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.doctrine import cli, use
+
+pytestmark = pytest.mark.unit
+
+SINCE = datetime(2026, 12, 1, 21, 0, tzinfo=UTC)
+BEFORE = "2026-12-01T20:59:00.000Z"
+AFTER = "2026-12-01T21:05:00.000Z"
+
+
+def _claude(stamp: str, *calls: tuple[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    blocks = [{"type": "tool_use", "name": name, "input": arguments} for name, arguments in calls]
+    return [
+        {"type": "user", "timestamp": stamp, "message": {"content": "go"}},
+        {"type": "assistant", "timestamp": stamp, "message": {"content": blocks}},
+    ]
+
+
+def _codex(stamp: str, *calls: tuple[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    items = [
+        {"type": "response_item", "payload": {"type": "function_call", "name": name, "arguments": json.dumps(given)}}
+        for name, given in calls
+    ]
+    return [{"type": "session_meta", "timestamp": stamp, "payload": {"id": "thread"}}, *items]
+
+
+def _write(path: Path, rows: list[dict[str, Any]]) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    return path
+
+
+def _report(root: Path) -> dict[str, Any]:
+    return use.count(use.transcripts([root], SINCE), SINCE)
+
+
+def test_standard_reads_are_counted_by_component(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "projects" / "repo" / "new.jsonl",
+        _claude(
+            AFTER,
+            ("ReadMcpResourceTool", {"server": "agentihooks", "uri": "doctrine://ci/3.1"}),
+            ("mcp__agentihooks__read_resource", {"uri": "doctrine://index?q=land"}),
+            ("mcp__agentihooks__read_resource", {"uri": "doctrine://docs/rule/worktrees"}),
+            ("mcp__agentihooks__list_resources", {"prefix": "skill://"}),
+            ("mcp__agentihooks__get_prompt", {"name": "handoff"}),
+            ("mcp__agentihooks__list_prompts", {}),
+            ("mcp__agentihooks__timer_add", {"minutes": 5}),
+        ),
+    )
+
+    report = _report(tmp_path)
+
+    assert report["sessions"] == 1
+    assert report["totals"] == {"old": 0, "resources": 2, "templates": 2, "prompts": 2}
+    assert report["calls"]["resources"] == {"ReadMcpResourceTool": 1, "list_resources": 1}
+    assert report["percent"]["old"] == 0.0
+
+
+@pytest.mark.parametrize(
+    "name", ["doctrine_read", "doctrine_lookup", "doctrine_index", "doctrine_brief", "resource_list", "prompt_get"]
+)
+def test_a_call_to_a_reading_tool_of_our_own_counts_as_old(tmp_path: Path, name: str) -> None:
+    _write(tmp_path / "projects" / "repo" / "new.jsonl", _claude(AFTER, (f"mcp__agentihooks__{name}", {"id": "x"})))
+
+    assert _report(tmp_path)["calls"]["old"] == {name: 1}
+
+
+def test_the_reload_tool_is_no_reading_tool(tmp_path: Path) -> None:
+    _write(tmp_path / "projects" / "repo" / "new.jsonl", _claude(AFTER, ("mcp__agentihooks__doctrine_reload", {})))
+
+    assert _report(tmp_path)["totals"]["old"] == 0
+
+
+def test_the_shell_command_that_stood_for_a_reading_tool_counts_as_old(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "projects" / "repo" / "new.jsonl",
+        _claude(
+            AFTER,
+            ("Bash", {"command": "agentihooks doctrine read rule/worktrees --home /x"}),
+            ("Bash", {"command": "agentihooks doctrine check"}),
+        ),
+    )
+
+    assert _report(tmp_path)["calls"]["old"] == {"command doctrine read": 1}
+
+
+def test_a_session_started_before_the_moment_is_left_out(tmp_path: Path) -> None:
+    _write(tmp_path / "projects" / "repo" / "old.jsonl", _claude(BEFORE, ("mcp__agentihooks__doctrine_read", {})))
+
+    report = _report(tmp_path)
+
+    assert (report["sessions"], report["totals"]["old"]) == (0, 0)
+
+
+def test_a_sub_agent_takes_the_start_of_the_session_that_ran_it(tmp_path: Path) -> None:
+    project = tmp_path / "projects" / "repo"
+    _write(project / "old.jsonl", _claude(BEFORE))
+    _write(project / "old" / "subagents" / "agent-1.jsonl", _claude(AFTER, ("mcp__agentihooks__doctrine_read", {})))
+    _write(project / "new.jsonl", _claude(AFTER))
+    _write(project / "new" / "subagents" / "agent-2.jsonl", _claude(AFTER, ("mcp__agentihooks__resource_read", {})))
+
+    report = _report(tmp_path)
+
+    assert report["sessions"] == 1
+    assert report["calls"]["old"] == {"resource_read": 1}
+
+
+def test_codex_rollouts_are_read_and_another_server_is_not_ours(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "sessions" / "2026" / "12" / "01" / "rollout-2026-12-01T21-05-00-thread.jsonl",
+        _codex(
+            AFTER,
+            ("read_mcp_resource", {"server": "agentihooks", "uri": "skill://handoff/SKILL.md"}),
+            ("read_mcp_resource", {"server": "agentibrain", "uri": "vault://note"}),
+            ("list_mcp_resource_templates", {"server": "agentihooks"}),
+            ("mcp__agentihooks__doctrine_lookup", {"query": "land"}),
+            ("shell", {"command": ["bash", "-lc", "agentihooks doctrine index"]}),
+        ),
+    )
+
+    report = _report(tmp_path)
+
+    assert report["totals"] == {"old": 2, "resources": 1, "templates": 1, "prompts": 0}
+    assert report["calls"]["old"] == {"command doctrine index": 1, "doctrine_lookup": 1}
+
+
+def test_the_command_exits_1_on_an_old_call_and_0_without(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    clean = tmp_path / "clean"
+    _write(clean / "projects" / "repo" / "new.jsonl", _claude(AFTER, ("mcp__agentihooks__read_resource", {"uri": "a"})))
+    dirty = tmp_path / "dirty"
+    _write(dirty / "projects" / "repo" / "new.jsonl", _claude(AFTER, ("mcp__agentihooks__doctrine_index", {})))
+    since = SINCE.isoformat()
+
+    assert cli.main(["use", "--since", since, "--root", str(clean)]) == 0
+    assert json.loads(capsys.readouterr().out)["totals"]["resources"] == 1
+    assert cli.main(["use", "--since", since, "--root", str(dirty)]) == 1
+    assert json.loads(capsys.readouterr().out)["totals"]["old"] == 1
