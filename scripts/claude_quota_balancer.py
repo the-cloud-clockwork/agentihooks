@@ -179,7 +179,10 @@ def cached_observations(
     cache_file: Path | None = None,
 ) -> list[tuple[float, ProbeResult]]:
     path = cache_file or _cache_path(os.environ if environ is None else environ)
-    with contextlib.nullcontext() if path.exists() else _probe_lock(path), _cache_lock(path):
+    if not path.exists():
+        with _probe_lock(path):
+            pass
+    with _cache_lock(path):
         cache = _read_cache(path)
     modes = cast("dict[str, Any]", cache.get("modes") if isinstance(cache.get("modes"), dict) else {})
     mode_data = modes.get("fable" if include_fable else "normal")
