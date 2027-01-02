@@ -1,7 +1,9 @@
 """Live check of the installed merge pass over one green task held in memory: it queues nothing while the task is held
 for the word of a seat, puts the pull request back into draft, and queues it once the ledger took the release."""
 
+from contextlib import redirect_stderr
 from dataclasses import replace
+from io import StringIO
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -70,7 +72,9 @@ def holds() -> bool:
             found.clear()
             found.update(ready.held_record(URL, HEAD, "", agent, now))
             pull[0] = replace(pull[0], draft=True)
-            actions = turn(now)
-            named = any(earliest in action and latest in action for action in actions)
+            output = StringIO()
+            with redirect_stderr(output):
+                turn(now)
+            named = earliest in output.getvalue() and latest in output.getvalue()
             windows.append(queued == ["queue"] if allowed else not queued and named)
     return legacy and all(windows)

@@ -327,15 +327,45 @@ def test_a_release_window_is_checked_at_the_merge_clock(now: int, allowed: bool)
 
 @pytest.mark.feature("merge-hold-needs-the-seats-word")
 @pytest.mark.parametrize(("now", "allowed"), [(1798901542000, False), (1798901880000, True), (1798902181000, False)])
-def test_the_automatic_merge_pass_respects_a_released_window(merging: SimpleNamespace, now: int, allowed: bool) -> None:
+def test_the_automatic_merge_pass_respects_a_released_window(
+    merging: SimpleNamespace, capsys: pytest.CaptureFixture[str], now: int, allowed: bool
+) -> None:
     merging.rows["t1"].update(
         merge_hold="", merge_release={**RELEASE, "earliest": "2027-01-02T14:54:00Z", "latest": "2027-01-02T15:03:00Z"}
     )
     merging.pulls[URL] = DRAFT
-    actions, _ = drafted_run(merging, now)
+    drafted_run(merging, now)
     assert bool(merging.queued) is allowed
     if not allowed:
-        assert any("2027-01-02T14:54:00Z" in action and "2027-01-02T15:03:00Z" in action for action in actions)
+        refusal = capsys.readouterr().err
+        assert "2027-01-02T14:54:00Z" in refusal and "2027-01-02T15:03:00Z" in refusal
+
+
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
+def test_an_expired_release_window_still_reopens_red_checks(merging: SimpleNamespace) -> None:
+    merging.rows["t1"].update(
+        merge_hold="", merge_release={**RELEASE, "earliest": "2027-01-02T14:54:00Z", "latest": "2027-01-02T15:03:00Z"}
+    )
+    merging.pulls[URL] = replace(RED, draft=True)
+    actions, _ = drafted_run(merging, 1798902181000)
+    assert actions == [f"task t1 reopened, {URL} has red checks"]
+    assert merging.queued == []
+
+
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
+@pytest.mark.parametrize("action", ["queue", "priority"])
+@pytest.mark.parametrize("now", [1798901542000, 1798902181000])
+def test_the_merge_commands_refuse_outside_the_written_window(
+    swarm: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], action: str, now: int
+) -> None:
+    assert (
+        swarm.typed(SLAVE, "release", URL, "--earliest", "2027-01-02T14:54:00Z", "--latest", "2027-01-02T15:03:00Z")
+        == 0
+    )
+    monkeypatch.setattr(cli, "now_ms", lambda: now)
+    assert swarm.typed(MASTER, action, URL) == 1
+    refusal = capsys.readouterr().err
+    assert "2027-01-02T14:54:00Z" in refusal and "2027-01-02T15:03:00Z" in refusal
 
 
 @pytest.mark.feature("merge-hold-needs-the-seats-word")

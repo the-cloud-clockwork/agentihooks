@@ -522,7 +522,7 @@ def _redraft(run: Pass, row: dict[str, Any]) -> list[str]:
     return [f"put {url} of held task {row['id']} back into draft"]
 
 
-def _held(run: Pass, row: dict[str, Any], found: dict[str, Any], pull: Any) -> list[str]:
+def _held(run: Pass, row: dict[str, Any], found: dict[str, Any], pull: Any, reason: str = "") -> list[str]:
     """Keep a handed over task until the word of its seat: red checks still reopen it, green ones queue nothing."""
     found.pop("green_since", None)
     if found["on"]["kind"] != "checks":
@@ -530,7 +530,7 @@ def _held(run: Pass, row: dict[str, Any], found: dict[str, Any], pull: Any) -> l
     if pull.red:
         return _checks(run, row, found, pull)
     save(run.store, run.slug, row["id"], found)
-    return _hold(run, row, found["url"], WORD.format(seat=merge_hold.seat(row)))
+    return _hold(run, row, found["url"], reason or WORD.format(seat=merge_hold.seat(row)))
 
 
 def _undraft(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> tuple[list[str], bool]:
@@ -763,7 +763,7 @@ def _advance(
     if merge_hold.seat(row):
         return _held(run, row, found, pull)
     if reason := merge_hold.window_refusal(row, url, run.now_ms):
-        return _hold(run, row, url, reason)
+        return _held(run, row, found, pull, reason)
     marked, ready_now = _undraft(run, row, found) if pull.draft else ([], True)
     return marked + _pursue(run, rows, row, found, closed, pull) if ready_now else marked
 
