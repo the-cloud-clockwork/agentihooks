@@ -14,7 +14,7 @@ from typing import Any, cast
 import pytest
 
 from hooks.proc import _process
-from scripts import install, local_secret, mcp_daemon
+from scripts import install, local_secret, mcp_daemon, owned_launches
 from scripts.feature_checks import http_daemon_lifecycle as check
 from scripts.feature_checks import mcp_template_resources as runner
 from scripts.targets._common import MCP_SERVER_NAME
@@ -95,6 +95,49 @@ def test_probe_ends_every_server_it_started(
         assert check.probe(tmp_path / "profile") is (mode == "normal")
     assert len(children) == (2 if mode == "replacement" else 1)
     assert all(dead(child.pid) for child in children), "proof left its own server alive"
+
+
+@pytest.mark.feature("http-daemon-proof-cleanup")
+@pytest.mark.parametrize(
+    ("before", "end", "passes"),
+    [
+        pytest.param("time.sleep(6)", None, True, id="late"),
+        pytest.param("time.sleep(60)", 1, False, id="silent"),
+        pytest.param("time.sleep(5); os._exit(3)", None, False, id="dies"),
+    ],
+)
+def test_probe_waits_for_a_start_that_outlasts_the_port_wait(
+    tmp_path: Path, before: str, end: int | None, passes: bool
+) -> None:
+    delay = tmp_path / "delay"
+    delay.mkdir()
+    (delay / "sitecustomize.py").write_text(
+        f"import os, sys, time\nif sys.orig_argv[-2:] == ['-m', 'hooks.mcp']:\n    {before}\n"
+    )
+    bound = "" if end is None else f"check.START_SECONDS = {end}; "
+    source = (
+        f"from scripts.feature_checks import http_daemon_lifecycle as check; {bound}"
+        "import sys; from pathlib import Path; sys.exit(0 if check.probe(Path(sys.argv[1])) else 1)"
+    )
+    done = subprocess.run(
+        [str(runner.tool_deps.command_python() or sys.executable), "-c", source, str(tmp_path / "profile")],
+        cwd=runner.ROOT,
+        env={
+            "HOME": str(tmp_path),
+            "AGENTIHOOKS_HOME": str(tmp_path),
+            "AGENTIHOOKS_OWNED_REGISTRY_HOME": str(owned_launches.state_home()),
+            "PATH": os.defpath,
+            "PYTHONPATH": str(delay),
+        },
+        capture_output=True,
+        text=True,
+        timeout=40,
+    )
+    assert done.returncode == (0 if passes else 1), done.stderr
+    assert "Traceback" not in done.stderr, done.stderr
+    assert passes or "did not answer" in done.stderr
+    (launched,) = (tmp_path / "profile" / "owned-daemons.jsonl").read_text().splitlines()
+    assert dead(json.loads(launched)["pid"]), "proof left its own server alive"
 
 
 @pytest.mark.feature("http-daemon-proof-cleanup")

@@ -90,8 +90,8 @@ def test_daemon_cleanup_kills_a_daemon_that_misses_the_port_wait(tmp_path: Path)
     source = (
         "from scripts import mcp_daemon; mcp_daemon.PORT_WAIT_SECONDS = 0.01; "
         "import sys; from pathlib import Path; "
-        "from scripts.feature_checks.http_daemon_lifecycle import probe; "
-        "sys.exit(0 if probe(Path(sys.argv[1])) else 1)"
+        "from scripts.feature_checks import http_daemon_lifecycle as check; check.START_SECONDS = 0; "
+        "sys.exit(0 if check.probe(Path(sys.argv[1])) else 1)"
     )
     done = subprocess.run(
         [str(tool_deps.command_python() or sys.executable), "-c", source, str(tmp_path / "profile")],
@@ -124,8 +124,8 @@ def test_daemon_cleanup_kills_concurrent_daemons_under_load(tmp_path: Path) -> N
     source = (
         "from scripts import mcp_daemon; mcp_daemon.PORT_WAIT_SECONDS = 0.01; "
         "import sys; from pathlib import Path; "
-        "from scripts.feature_checks.http_daemon_lifecycle import probe; "
-        "sys.exit(0 if probe(Path(sys.argv[1])) else 1)"
+        "from scripts.feature_checks import http_daemon_lifecycle as check; check.START_SECONDS = 0; "
+        "sys.exit(0 if check.probe(Path(sys.argv[1])) else 1)"
     )
     root = Path(__file__).resolve().parents[2]
     python = str(tool_deps.command_python() or sys.executable)
