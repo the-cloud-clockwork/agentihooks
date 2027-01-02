@@ -2,7 +2,7 @@
   "id": "swarm-publish-landed-task",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-publish-landed-task",
-  "behaviour": "Publishing more work for a task whose recorded link names a landed commit treats it as no open pull request and publishes its successor branch. A real open pull request keeps its existing delivery branch and its unsettled work remains protected. Closing the task reads its recorded commit link through commit judgement and refuses a commit reported as off dev.",
+  "behaviour": "Publishing more work for a task whose recorded link names a landed commit treats it as no open pull request and publishes its successor branch. A real open pull request keeps its existing delivery branch and its unsettled work remains protected. Closing a recorded commit uses the direct-landing-closes-its-task feature and its existing commit judge.",
   "seam": "agentihooks swarm publish",
   "tests": [
     "tests/swarm/test_publish_landed_task.py::test_publish_after_a_direct_landing_keeps_the_successor_branch",
@@ -10,8 +10,5 @@
     "tests/swarm/test_publish.py::test_successor_publishes_past_a_settled_pull_request_only",
     "tests/swarm/test_publish_landed_task_check.py::test_the_registered_check_passes",
     "tests/swarm/test_publish_landed_task_check.py::test_the_registered_check_rejects_a_broken_link_reading"
-  ],
-  "regression": [
-    "tests/swarm/test_cli_done_read.py::test_done_reads_a_recorded_commit_as_a_commit"
   ]
 }
