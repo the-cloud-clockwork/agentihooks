@@ -295,13 +295,14 @@ class TestHooksJson:
                     else:
                         assert hook["additionalContextLimit"] == 0
 
-    def test_all_events_wired_to_wrapper(self, adapter):
+    def test_all_events_wired_to_wrapper(self, adapter: CodexAdapter) -> None:
         adapter.write_settings({})
         doc = json.loads((codex_home() / "hooks.json").read_text())
         assert set(doc["hooks"].keys()) == set(CODEX_HOOK_EVENTS)
-        for groups in doc["hooks"].values():
-            cmd = groups[-1]["hooks"][0]["command"]
-            assert cmd.endswith("agentihooks-hook.sh")
+        for event, groups in doc["hooks"].items():
+            command = groups[-1]["hooks"][0]["command"]
+            suffix = "agentihooks-hook.sh PreToolUse" if event == "PreToolUse" else "agentihooks-hook.sh"
+            assert command.endswith(suffix)
         wrapper = (codex_home() / "agentihooks-hook.sh").read_text()
         assert "AGENTIHOOKS_TARGET=codex" in wrapper
 

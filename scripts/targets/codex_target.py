@@ -163,27 +163,78 @@ def _stale_catalog_files() -> tuple[Path, Path]:
     return AGENTIHOOKS_HOME / "codex_model_catalog.json", AGENTIHOOKS_HOME / "codex_context_highwater.json"
 
 
-def wrapper_text(profile_env: dict[str, str], python_bin: str) -> str:
-    """The hook wrapper script: a batch file on Windows, where Codex runs hooks through cmd.exe, bash elsewhere."""
-    root = str(_install_module().AGENTIHOOKS_ROOT)
+def _pretool_bootstrap() -> str:
+    return """import importlib.util, os, runpy, sys, time
+cause = ''
+for attempt in range(3):
+    try:
+        os.chdir(sys.argv[1])
+    except OSError:
+        cause = 'hook folder is unavailable'
+    else:
+        try:
+            spec = importlib.util.find_spec('hooks.__main__')
+        except (ImportError, ValueError):
+            spec = None
+        cause = 'hooks package is unavailable' if spec is None else ''
+    if not cause:
+        break
+    if attempt < 2:
+        time.sleep(1)
+if cause:
+    sys.stderr.write('AgentiHooks: ' + cause + '; restore the installation and run agentihooks init --target codex.\\n')
+    sys.exit(2)
+try:
+    runpy.run_module('hooks', run_name='__main__', alter_sys=True)
+except ImportError as error:
+    sys.stderr.write('AgentiHooks: hooks package cannot start (' + str(error.name or 'import error') + '); restore the installation and run agentihooks init --target codex.\\n')
+    sys.exit(2)
+"""
+
+
+def _write_wrapper(wrapper: Path, text: str) -> None:
     if WINDOWS:
+        _atomic_write(wrapper, text)
+    else:
+        atomic_write(wrapper, text.encode(), 0o755)
+
+
+def wrapper_text(profile_env: dict[str, str], python_bin: str) -> str:
+    root = str(_install_module().AGENTIHOOKS_ROOT)
+    remedy = (
+        "AgentiHooks: hook Python is unavailable; restore the installation and run agentihooks init --target codex."
+    )
+    if WINDOWS:
+        code = f"exec(bytes.fromhex('{_pretool_bootstrap().encode().hex()}'))"
         return (
             "@echo off\n"
             "rem managed-by: agentihooks, regenerate with: agentihooks init --target codex\n"
-            f'cd /d "{root}"\n'
             + "".join(
                 f'if not defined {key} set "{key}={value.replace("%", "%%")}"\n' for key, value in profile_env.items()
             )
             + 'set "AGENTIHOOKS_TARGET=codex"\n'
+            + 'if not "%~1"=="PreToolUse" goto lifecycle\n'
+            + f'if not exist "{python_bin}" (echo {remedy} 1>&2 & exit /b 2)\n'
+            + f'"{python_bin}" -c "{code}" "{root}"\n'
+            + "exit /b %errorlevel%\n"
+            + ":lifecycle\n"
+            + f'cd /d "{root}"\n'
             + f'"{python_bin}" -m hooks\n'
         )
+    python = shlex.quote(python_bin)
     return (
         "#!/usr/bin/env bash\n"
         "# managed-by: agentihooks — regenerate with: agentihooks init --target codex\n"
         "set -euo pipefail\n"
-        f"cd {shlex.quote(root)}\n"
         + "".join(f'export {key}="${{{key}:={shlex.quote(value)}}}"\n' for key, value in profile_env.items())
-        + f"AGENTIHOOKS_TARGET=codex exec {shlex.quote(python_bin)} -m hooks\n"
+        + 'if [[ "${1:-}" == PreToolUse ]]; then\n'
+        + f"  if ! command -v {python} >/dev/null 2>&1; then\n"
+        + f"    printf '%s\\n' {shlex.quote(remedy)} >&2\n"
+        + "    exit 2\n  fi\n"
+        + f"  AGENTIHOOKS_TARGET=codex {python} -c {shlex.quote(_pretool_bootstrap())} {shlex.quote(root)}\n"
+        + "  exit $?\nfi\n"
+        + f"cd {shlex.quote(root)}\n"
+        + f"AGENTIHOOKS_TARGET=codex exec {python} -m hooks\n"
     )
 
 
@@ -225,7 +276,7 @@ def refresh_wrapper() -> bool:
     text = wrapper_text(native["_agentihooks"]["env"], python_bin)
     if current == text:
         return False
-    atomic_write(wrapper, text.encode(), 0o755)
+    _write_wrapper(wrapper, text)
     return True
 
 
@@ -247,7 +298,7 @@ def _is_own_notify(entry: object) -> bool:
 def _runs_wrapper(command: str, wrapper: Path) -> bool:
     """True for a hook command that runs our wrapper, quoted, bare or through cmd.exe, or the bash wrapper an earlier install wrote."""
     command = command.removeprefix(WINDOWS_RUNNER)
-    bare = command.strip('"')
+    bare = command.removesuffix(" PreToolUse").strip('"')
     return _command_is_wrapper(bare, wrapper) or _command_is_wrapper(bare, wrapper.with_name(LEGACY_WRAPPER))
 
 
@@ -259,9 +310,9 @@ def wrapper_name() -> str:
 WINDOWS_RUNNER = "cmd.exe /d /c "
 
 
-def hook_command(wrapper: Path) -> str:
-    """The hooks.json command for the wrapper; on Windows a cmd.exe call, because Codex runs a quoted command not at all."""
-    return f'{WINDOWS_RUNNER}"{wrapper}"' if WINDOWS else str(wrapper)
+def hook_command(wrapper: Path, event: str = "") -> str:
+    command = f'{WINDOWS_RUNNER}"{wrapper}"' if WINDOWS else shlex.quote(str(wrapper))
+    return f"{command} PreToolUse" if event == "PreToolUse" else command
 
 
 def restore_hook_order(home: Path) -> list[str]:
@@ -619,13 +670,12 @@ class CodexAdapter:
         """
         _i = _install_module()
         wrapper = home / wrapper_name()
-        wrapper.write_text(wrapper_text(profile_env or {}, str(_i._detect_venv() or sys.executable)))
-        wrapper.chmod(0o755)
+        _write_wrapper(wrapper, wrapper_text(profile_env or {}, str(_i._detect_venv() or sys.executable)))
 
         hooks_path = home / "hooks.json"
 
         def _entry(event: str) -> dict:
-            hook = {"type": "command", "command": hook_command(wrapper)}
+            hook = {"type": "command", "command": hook_command(wrapper, event)}
             if event not in _NO_CONTEXT_EVENTS:
                 hook["additionalContextLimit"] = 0
             return {"hooks": [hook]}

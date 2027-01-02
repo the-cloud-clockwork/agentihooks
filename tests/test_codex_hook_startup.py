@@ -157,3 +157,22 @@ def test_install_replaces_the_whole_executable_wrapper_atomically(
     assert script.read_text() == codex_target.wrapper_text(
         {}, str(codex_target._install_module()._detect_venv() or sys.executable)
     )
+
+
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
+def test_fresh_check_observes_refusal_then_repair(tmp_path: Path) -> None:
+    from scripts.feature_checks import codex_hook_startup
+
+    assert codex_hook_startup.played(tmp_path)
+
+
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
+def test_fresh_check_rejects_the_original_fail_open_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import codex_hook_startup
+
+    def original(profile_env: dict[str, str], python_bin: str) -> str:
+        root = str(codex_target._install_module().AGENTIHOOKS_ROOT)
+        return f"#!/bin/sh\nset -e\ncd {shlex.quote(root)}\nexec {shlex.quote(python_bin)} -m hooks\n"
+
+    monkeypatch.setattr(codex_target, "wrapper_text", original)
+    assert not codex_hook_startup.played(tmp_path)
