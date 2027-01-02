@@ -485,10 +485,11 @@ def _log_service_pod_programs(command: str, session_id: str, tool: str) -> None:
             print(f"service pod program not logged: {error}", file=sys.stderr)
 
 
-def _ssh_input_scripts(command: str) -> list[str]:
+def _remote_scripts(command: str) -> list[str]:
     from tree_sitter import Parser, QueryCursor
 
     from hooks.context._strip import _BASH, _COMMANDS, _feeds, _printed, _tokens
+    from hooks.context.credential_guard import remote_command, runs_input_script
 
     root = Parser(_BASH).parse(command.encode("utf-8", "surrogatepass")).root_node
     scripts: list[str] = []
@@ -497,8 +498,12 @@ def _ssh_input_scripts(command: str) -> list[str]:
         while parent is not None and parent.type not in {"heredoc_body", "raw_string", "string", "comment"}:
             parent = parent.parent
         tokens = _tokens(node)
-        if parent is None and tokens and os.path.basename(tokens[0]) == "ssh":
-            scripts.extend(_printed(_feeds(node)))
+        if parent is None and tokens:
+            remote = remote_command(tuple(tokens))
+            if remote is not None:
+                scripts.extend([remote] if remote else [])
+                if not remote or runs_input_script(remote):
+                    scripts.extend(_printed(_feeds(node)))
     return scripts
 
 
@@ -508,7 +513,11 @@ def _helm_deploys(command: str) -> bool:
     if "helm" not in command.lower():
         return False
     try:
-        for text in [command, *_ssh_input_scripts(command)]:
+        texts = [command]
+        for text in texts:
+            for script in _remote_scripts(text):
+                if script not in texts:
+                    texts.append(script)
             for tokens in commands(text):
                 words, _ = _command([tokens[0].lower(), *tokens[1:]])
                 if len(words) > 1 and words[0] == "helm" and words[1].lower() in {"install", "upgrade", "rollback"}:
