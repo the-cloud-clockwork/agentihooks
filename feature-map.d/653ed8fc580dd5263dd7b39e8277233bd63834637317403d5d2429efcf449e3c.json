@@ -2,9 +2,10 @@
   "id": "release-runs-apart-from-the-gate",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-three-measured-savings",
-  "behaviour": "The release of a green gate runs in a workflow run of its own behind the release-version lock, which nothing else holds and which cancels no running release. The gate only starts it and never waits for its end, so the next gate begins once the grading ends. The fresh session check release-runs-apart reads this from the workflow files.",
+  "behaviour": "The release of a green gate runs in a workflow run of its own behind the release-version lock, which nothing else holds and which cancels no running release. The gate only starts it and never waits for its end, so the next gate begins once the grading ends. The fresh session check release-runs-apart reads this from the workflow files and plays the start against a made up GitHub.",
   "seam": ".github/workflows/promote.yml and the promote job of .github/workflows/test.yml",
   "tests": [
-    "tests/swarm/test_release_apart.py::test_the_check_fails_once_the_release_is_not_apart_from_the_gate"
+    "tests/swarm/test_release_apart.py::test_the_check_fails_once_the_release_is_not_apart_from_the_gate",
+    "tests/swarm/test_release_apart.py::test_the_check_fails_once_the_start_waits_for_the_end_of_the_release"
   ]
 }
