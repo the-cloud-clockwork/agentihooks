@@ -51,15 +51,10 @@ class Output(io.StringIO):
         return super().write(text)
 
 
-def names_collector(found: Any, collect: bool) -> bool:
-    if not collect:
-        return found == {}
-    return (
-        isinstance(found, dict)
-        and found.keys() == {"2"}
-        and found["2"].get("count") == 1
-        and found["2"].get("wall_ms", 0) > 0
-    )
+def names_collector(found: dict[str, dict[str, float]] | None, collect: bool) -> bool:
+    if not collect or found is None:
+        return not collect and found == {}
+    return found.keys() == {"2"} and found["2"].get("count") == 1 and found["2"].get("wall_ms", 0) > 0
 
 
 def probe(claim: bool = False, collect: bool = False) -> bool:

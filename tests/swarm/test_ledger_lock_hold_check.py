@@ -104,7 +104,7 @@ def test_the_collector_probe_finds_one_collection_in_the_line_of_its_hold() -> N
 
 @pytest.mark.feature("ledger-lock-fresh-session-proof")
 @pytest.mark.parametrize("found", [None, {2: {"count": 1, "wall_ms": 1.0}}])
-def test_the_probe_refuses_a_hold_without_a_collection_that_names_one_or_says_nothing(
+def test_the_probe_refuses_a_line_that_shows_a_collection_or_lacks_the_reading(
     monkeypatch: pytest.MonkeyPatch, found: Any
 ) -> None:
     emit = lock_timing.emit

@@ -15,7 +15,7 @@
     "tests/swarm/test_ledger_lock_hold_check.py::test_the_claim_probe_refuses_missing_identity_or_phases",
     "tests/swarm/test_ledger_lock_hold_check.py::test_the_claim_probe_refuses_a_missing_phase",
     "tests/swarm/test_ledger_lock_hold_check.py::test_the_collector_probe_finds_one_collection_in_the_line_of_its_hold",
-    "tests/swarm/test_ledger_lock_hold_check.py::test_the_probe_refuses_a_hold_without_a_collection_that_names_one_or_says_nothing",
+    "tests/swarm/test_ledger_lock_hold_check.py::test_the_probe_refuses_a_line_that_shows_a_collection_or_lacks_the_reading",
     "tests/swarm/test_ledger_lock_hold_check.py::test_the_collector_probe_refuses_a_line_without_the_count_and_time_of_its_collection",
     "tests/swarm/test_ledger_lock_hold_check.py::test_the_probe_refuses_a_line_that_shows_a_collection_made_before_the_hold"
   ]
