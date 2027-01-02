@@ -21,6 +21,7 @@ WAITS = "unused, confirmation grace remains"
 CHANGED = "resource identity changed"
 UNPROVEN = "unproven launch identity"
 UNCERTAIN = "resource identity uncertain"
+UNREAD = "a process that may use it cannot be read"
 LOGIN_HELPERS = frozenset({"(sd-pam)", "ssh-agent"})
 
 
@@ -96,7 +97,7 @@ def kept_because(record: dict[str, Any], users: Users) -> str:
         return "a process works in it"
     created = record.get("created_at")
     if not isinstance(created, (int, float)) or users.unread_since >= created:
-        return "a process that may use it cannot be read"
+        return UNREAD
     return ""
 
 
@@ -104,7 +105,7 @@ def plan_folder(record: dict[str, Any], users: Users, home: Path, act: bool) -> 
     why = kept_because(record, users)
     since, now = record.get("orphaned_at"), users.snap.now
     if why:
-        if since is not None:
+        if since is not None and why != UNREAD:
             record.pop("orphaned_at")
             atomic(record_path(home, record["id"]), record)
         return "keep", why
