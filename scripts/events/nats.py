@@ -1165,9 +1165,10 @@ class NatsBus:
                             api.StreamConfig(subjects=[subject], duplicate_window=window),
                         )
                     )
+                add_consumer = nats_replicas.opening(self._js.add_consumer)
                 for durable, subject in LAB_DURABLES:
                     lab_consumer = _consumer_config(durable, subject, config.queue)
-                    self._loop.run(self._js.add_consumer(LAB_STREAM, config=lab_consumer))
+                    self._loop.run(add_consumer(LAB_STREAM, config=lab_consumer))
         except BaseException:
             if client is not None:
                 self._loop.drop(client)
