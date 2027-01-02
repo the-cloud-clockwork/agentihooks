@@ -739,8 +739,10 @@ def landed(head: str) -> dict[str, Any]:
 @pytest.mark.parametrize("kind", ["merged-pull-view", "workflow-gate-files"])
 def test_a_refused_cache_write_keeps_the_batched_pull_readable(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
     from scripts.storage.errors import NotPermitted
+    from scripts.swarm import github_reads
     from tests.store_double import StoreDouble
 
+    monkeypatch.setattr(github_reads, "snapshot", lambda endpoint, now, fetch, ttl: fetch())
     cache = StoreDouble()
     attempted: list[str] = []
     url = "https://github.com/o/r/pull/1"
@@ -760,8 +762,8 @@ def test_a_refused_cache_write_keeps_the_batched_pull_readable(monkeypatch: pyte
     monkeypatch.setattr(cache, "set", refused)
     expected = views([url], run)[url]
     queries.clear()
-    first = views([url], run, cache, ttl=0)[url]
-    second = views([url], run, cache, ttl=0)[url]
+    first = views([url], run, cache)[url]
+    second = views([url], run, cache)[url]
 
     assert first == second == expected
     assert first is not None
@@ -791,7 +793,7 @@ def test_other_cache_write_errors_still_end_the_batched_read(
 
     monkeypatch.setattr(cache, "set", refused)
     with pytest.raises(error_type, match="cache unavailable"):
-        views([url], run, cache, ttl=0)
+        views([url], run, cache)
 
 
 @pytest.mark.feature("hive-status-survives-refused-cache")
