@@ -6,9 +6,11 @@ import os
 import subprocess
 import sys
 import tomllib
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import MappingProxyType
 
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 60
@@ -23,8 +25,9 @@ BODY = "Synthetic manifesto body."
 INDEX = "probe — probe — before its tool or file: 3; told below: 2 → doctrine://probe/…"
 
 
-def rendered(place: Path, on: bool) -> Path:
-    """The root of the homes a new process renders with the profile's value *on* against the opposite environment."""
+def rendered(place: Path, on: bool, more: Mapping[str, str] = MappingProxyType({})) -> Path:
+    """The root of the homes a new process renders with the profile's value *on* against the opposite environment, from
+    a made up bundle that also holds the files *more*."""
     bundle, out = place / "bundle", place / "out"
     files = {
         f"profiles/{PROFILE}/profile.yml": f"name: {PROFILE}\ndisclosure: {'on' if on else 'off'}\n",
@@ -39,6 +42,7 @@ def rendered(place: Path, on: bool) -> Path:
             "triggers: {tools: [bash.python]}}\n"
         ),
         f".claude/rules/{RULE}.md": f'---\npaths:\n  - "{GLOBS}"\n---\n\n{WORDS}\n',
+        **more,
     }
     for name, text in files.items():
         (bundle / name).parent.mkdir(parents=True, exist_ok=True)
