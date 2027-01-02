@@ -25,7 +25,7 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def no_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Plan from a folder outside git, which refuses a made up commit at once; a partial clone asks GitHub for it."""
+    """Plan from a folder outside git, which refuses a made up commit at once; the gate's clone takes seconds to."""
     monkeypatch.chdir(tmp_path)
 
 
