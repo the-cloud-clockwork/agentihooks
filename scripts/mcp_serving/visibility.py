@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar, cast
 
 from fastmcp.server.transforms import Transform, Visibility
+from fastmcp.tools import Tool
 from fastmcp.utilities.components import FastMCPComponent
 from mcp.types import ToolAnnotations
 
@@ -38,7 +39,6 @@ if TYPE_CHECKING:
     from fastmcp.prompts import Prompt
     from fastmcp.resources import Resource, ResourceTemplate
     from fastmcp.server.transforms import GetPromptNext, GetResourceNext, GetResourceTemplateNext, GetToolNext
-    from fastmcp.tools import Tool
     from fastmcp.utilities.versions import VersionSpec
 
 ASKING = frozenset({"enforcement_clear"})
@@ -57,6 +57,12 @@ async def _home() -> Home | None:
 
 
 def _holds(component: FastMCPComponent, held: frozenset[str]) -> bool:
+    if (
+        isinstance(component, Tool)
+        and "role:documentation" in held
+        and component.name not in {"list_resources", "read_resource", "list_prompts", "get_prompt"}
+    ):
+        return False
     audience = {tag for tag in component.tags if tag in AUDIENCES or tag.startswith(ROLE)}
     needed = {tag for tag in component.tags if tag == SWARM or tag.startswith(CONNECTOR)}
     return (not audience or not audience.isdisjoint(held)) and needed <= held
@@ -64,16 +70,7 @@ def _holds(component: FastMCPComponent, held: frozenset[str]) -> bool:
 
 async def allowed(component: FastMCPComponent) -> bool:
     """Whether the current caller may see the component; one that holds no tag sees those that ask for none."""
-    from fastmcp.tools import Tool
-
-    tags = await session_tags()
-    if (
-        isinstance(component, Tool)
-        and "role:documentation" in tags
-        and component.name not in {"list_resources", "read_resource", "list_prompts", "get_prompt"}
-    ):
-        return False
-    return _holds(component, frozenset()) or _holds(component, tags)
+    return _holds(component, await session_tags())
 
 
 def another_brain(name: str, home: Path | None, *kinds: str) -> bool:
@@ -99,9 +96,7 @@ async def names_connector(name: str) -> bool:
 
 
 async def _shown(components: Sequence[Shown]) -> list[Shown]:
-    held = frozenset[str]()
-    if not all(_holds(component, held) for component in components):
-        held = await session_tags()
+    held = await session_tags()
     return [component for component in components if _holds(component, held)]
 
 
