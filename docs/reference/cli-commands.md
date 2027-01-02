@@ -376,6 +376,7 @@ agentihooks doctrine lookup <words> [--limit <n>] [--home <home>]
 agentihooks doctrine check [--home <home> | --bundle [<path>] | --profile <name>] [--json]
 agentihooks doctrine canary --profile <name> --out <dir> [--agent claude|codex] [--disclosure on|off] [--case <name>] [--tries <n>] [--report <file>]
 agentihooks doctrine reload [--profile <name>] [--dry-run] [--clear]
+agentihooks doctrine use --since <ISO-time> [--root <transcript-root>]...
 agentihooks profile measure --static <name> [--agent claude|codex|copilot]
 agentihooks profile injections <transcript>... [--max-repeated <n>]
 agentihooks profile certify <name> [--agent claude|codex|copilot] [--home <home>]
@@ -386,6 +387,13 @@ agentihooks profile classes [<checkout>]
 size beside its budget and exits 1 when a size is over it or when the doctrine and its sources
 [no longer agree](progressive-disclosure.md#checking-a-home). `read --depth 1` prints a numbered section with its direct
 children; without `--depth` it prints the section alone.
+
+`use` prints JSON counts by tool name for resources, templates, prompts and old doctrine calls,
+with totals, percentages and unread records. It includes Claude sessions and their subagents and
+Codex rollouts whose first row is at or after `--since`. Repeat `--root` for explicit transcript
+trees; without roots it reads the configured Claude and Codex homes. Only calls to the
+agentihooks server count. Old calls or unread records cause exit 1. Run it separately on the
+workstation and each hive with the hour that machine took the release.
 
 `measure --static` reports the rendered start load of a Claude, Codex or Copilot home in bytes, characters and lines without starting a harness.
 
