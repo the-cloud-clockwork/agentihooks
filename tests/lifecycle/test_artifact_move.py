@@ -42,7 +42,7 @@ def test_only_the_local_move_is_exposed(tmp_path: Path, workbench: Mock, monkeyp
             tools = await client.list_tools()
             assert [t.name for t in tools] == ["move_artifact"]
             annotations = tools[0].annotations
-            assert annotations is not None and not annotations.read_only_hint
+            assert annotations is not None and annotations.read_only_hint is False
             schema = tools[0].input_schema
             assert set(schema["properties"]) == set(schema["required"]) == set(data)
             assert schema["additionalProperties"] is False
