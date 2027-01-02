@@ -249,7 +249,23 @@ def test_unknown_start_is_unread_and_three_roots_are_aggregated(tmp_path: Path) 
             root / "projects" / "repo" / "new.jsonl",
             _claude(AFTER, ("read_mcp_resource", {"server": "agentihooks", "uri": "doctrine://ci/3.1"})),
         )
-    _write(roots[0] / "projects" / "repo" / "unknown.jsonl", [{"type": "user"}])
+    _write(
+        roots[0] / "projects" / "repo" / "unknown.jsonl",
+        [
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "name": "mcp__agentihooks__read_resource",
+                            "input": {"uri": "doctrine://ci/3.1"},
+                        }
+                    ]
+                },
+            }
+        ],
+    )
 
     report = use.count(use.transcripts(roots, SINCE), SINCE)
 
@@ -347,3 +363,35 @@ def test_unrelated_tools_do_not_require_decodable_arguments(tmp_path: Path) -> N
 
     assert report["unread"] == 0
     assert report["calls"]["old"] == {"doctrine_lookup": 1}
+
+
+@pytest.mark.feature("pdo-standard-calls-count")
+def test_undated_claude_metadata_is_not_a_session_or_unread_tool_row(tmp_path: Path) -> None:
+    rows = [
+        {"type": "custom-title", "customTitle": "private text"},
+        *_claude(AFTER, ("mcp__agentihooks__read_resource", {"uri": "doctrine://ci/3.1"})),
+    ]
+    _write(tmp_path / "projects" / "repo" / "new.jsonl", rows)
+    _write(tmp_path / "projects" / "repo" / "metadata.jsonl", [{"type": "tools-used", "tools": []}])
+
+    report = _report(tmp_path)
+
+    assert report["sessions"] == 1
+    assert report["totals"]["resources"] == 1
+    assert report["unread"] == 0
+
+
+@pytest.mark.feature("pdo-standard-calls-count")
+def test_linked_profile_homes_do_not_duplicate_calls(tmp_path: Path) -> None:
+    root = tmp_path / "real"
+    _write(
+        root / "projects" / "repo" / "new.jsonl",
+        _claude(AFTER, ("mcp__agentihooks__read_resource", {"uri": "doctrine://ci/3.1"})),
+    )
+    alias = tmp_path / "alias"
+    alias.symlink_to(root, target_is_directory=True)
+
+    report = use.count(use.transcripts([root, alias], SINCE), SINCE)
+
+    assert report["sessions"] == 1
+    assert report["totals"]["resources"] == 1
