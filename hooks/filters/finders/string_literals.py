@@ -48,7 +48,7 @@ def _python(text: str) -> list[dict]:
                 findings.append(_finding(text, start + delimiter.end(), end - len(delimiter[1])))
     except (tokenize.TokenError, IndentationError):
         pass
-    return [item for item in findings if item["text"]]
+    return [item for item in findings if _holds_word(item["text"])]
 
 
 def _unescape(match: re.Match[str]) -> str:
@@ -63,7 +63,7 @@ def _holds_word(text: str) -> bool:
 def find(text: str, path: str, tool: str) -> list[dict]:
     suffix = PurePath(path).suffix.lower()
     if suffix == ".py":
-        return [item for item in _python(text) if _holds_word(item["text"])]
+        return _python(text)
     if suffix in _WEB_SUFFIXES:
         findings = []
         for match in _WEB.finditer(text):
