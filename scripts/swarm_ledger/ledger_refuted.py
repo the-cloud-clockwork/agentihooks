@@ -16,6 +16,16 @@ BESIDE = "refuted beside fix or filed"
 UNJUDGED = "refuted with no judge"
 
 
+def merged(task: Task, op: Task) -> Task:
+    """The fields of a task update, a proof its merge names laid over the saved one. The saved judge is left out,
+    since ``settled`` judges the proof again and refuses one that is sent."""
+    fields: Task = op["fields"]
+    if "proof" not in op.get("merge", ()):
+        return fields
+    saved = {key: text for key, text in (task.get("proof") or {}).items() if key != JUDGED_BY}
+    return {**fields, "proof": {**saved, **fields["proof"]}}
+
+
 def settled(task: Task, fields: Task) -> tuple[Task, str]:
     """The fields the ledger stores and the refusal."""
     if JUDGED_BY in (fields.get("proof") or {}):

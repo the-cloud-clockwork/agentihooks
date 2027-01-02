@@ -291,6 +291,8 @@ def _check_oversize(by: str, fields: dict[str, Any]) -> None:
 def check_guards(op: dict) -> None:
     if not isinstance(op.get("if_plan_lines_missing", False), bool):
         raise ValueError("if_plan_lines_missing must be a boolean")
+    if "merge" in op and (op["merge"] != ["proof"] or "proof" not in op["fields"]):
+        raise ValueError('merge must be ["proof"], beside the proof fields it keeps the saved ones with')
     guard = op.get("if_state", [])
     if not isinstance(guard, list) or not all(state in STATES for state in guard):
         raise ValueError(f"if_state must be a list of states from {STATES}")
@@ -937,9 +939,7 @@ def ask_checks(slug: str, doc: dict[str, Any], ops: list[dict[str, Any]]) -> dic
 def closed_tasks(doc: dict[str, Any], ops: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The tasks of the ledger these writes close, each as its write leaves it."""
     closing = {
-        op["item"].split("/")[1]: op["fields"]
-        for op in ops
-        if op["op"] == "task_update" and op["fields"].get("state") == "done"
+        op["item"].split("/")[1]: op for op in ops if op["op"] == "task_update" and op["fields"].get("state") == "done"
     }
     births: dict[str, int] = {}
     for event in doc.get("_meta", {}).get("events", []):
@@ -947,7 +947,11 @@ def closed_tasks(doc: dict[str, Any], ops: list[dict[str, Any]]) -> list[dict[st
         if event.get("kind") == "added" and type(at) is int and at > 0 and target.startswith("tasks/"):
             births[target] = min(at, births.get(target, at))
     return [
-        {**task, **closing[task["id"]], "_history_since": births.get(f"tasks/{task['id']}")}
+        {
+            **task,
+            **ledger_refuted.merged(task, closing[task["id"]]),
+            "_history_since": births.get(f"tasks/{task['id']}"),
+        }
         for task in doc.get("tasks", [])
         if task["id"] in closing
     ]
@@ -998,7 +1002,7 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         return gated
     op = _normalized(op)
     delivery_scope = ports.swarm().delivery_scope
-    fields = delivery_scope.held_scope(task, _update_fields(task, op["fields"]), op["by"])
+    fields = delivery_scope.held_scope(task, _update_fields(task, ledger_refuted.merged(task, op)), op["by"])
     fields = delivery_scope.signed_scope(task, fields, op["by"])
     fields = delivery_scope.signed_comments(task, fields, op["by"])
     _flush_pending_comments(task, fields, ctx)

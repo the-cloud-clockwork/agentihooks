@@ -9,7 +9,9 @@ agentihooks api --slug example --as master task set task-name contract.after=yes
 Set `contract.must`, `contract.check` and `contract.judge` to name the target,
 measurement and reviewer. Completion requires nonempty `proof.command` and
 `proof.output`, recorded through `swarm done --command ... --output ...` or task
-proof fields. The judge checks that the recorded output meets the named target.
+proof fields. `task set task-name proof.output=...` changes that field and keeps the
+others; `proof={...}` replaces the whole proof. The judge checks that the recorded
+output meets the named target.
 
 When the registered pull request merges with proof still missing, the task
 reopens as `state=open, awaiting=verify`. Its pull request and handoff survive;

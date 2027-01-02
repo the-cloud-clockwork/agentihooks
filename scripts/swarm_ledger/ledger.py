@@ -99,9 +99,9 @@ Usage: ledger.py --slug SLUG --as NAME <command> [args]
                                       follow_up=yes marks it a follow up and clears its slice and plan lines,
                                       refused while the same write names a plan_slice or slice;
                                       proof.KEY=VALUE and contract.KEY=VALUE pairs form one object, e.g.
-                                      proof.command=C proof.output=O; contract pairs update only the keys they
-                                      name, e.g. contract.push=yes; --quote with rank=R relays the
-                                      operator's words so the rank stays his and the dispatcher keeps it
+                                      proof.command=C proof.output=O; the pairs update only the keys they name,
+                                      while proof={"command":"C"} replaces the whole proof;
+                                      --quote with rank=R relays the operator's words so the rank stays his and the dispatcher keeps it
   fresh-checks                        print every registered fresh session check a fix can name, one per line
   plan-backfill                       compute missing plan lines for linked unfinished tasks; list missing slices
   prompt                              print the join paragraph for a launch prompt
@@ -124,6 +124,7 @@ from scripts.swarm_ledger import (
     ledger_link,
     ledger_plans,
     ledger_publish,
+    ledger_refuted,
     ledger_swarm_lane,
     ledger_task_duplicates,
     ledger_tasks,
@@ -1116,10 +1117,10 @@ def task_branch_fields(args: argparse.Namespace, fields: dict[str, Any]) -> dict
     return {**fields, "repository_branches": branches}
 
 
-def refuse_unmarked_landing(args: argparse.Namespace, fields: dict[str, Any]) -> None:
+def refuse_unmarked_landing(args: argparse.Namespace, update: dict[str, Any]) -> None:
     """Exit when the write closes an unmarked task whose landing needs a fresh session check. GitHub is read here,
     before the write is sent, so the ledger never waits for it while it writes. The write refuses an unknown task."""
-    if fields.get("state") != "done":
+    if update["fields"].get("state") != "done":
         return
     swarm = ports.swarm()
     try:
@@ -1128,7 +1129,7 @@ def refuse_unmarked_landing(args: argparse.Namespace, fields: dict[str, Any]) ->
         if exc.code == 404:
             return
         raise
-    task = {**row, **fields}
+    task = {**row, **ledger_refuted.merged(row, update)}
     try:
         refused = swarm.fresh_proof.unmarked(task)
     except swarm.store.SwarmError as exc:
@@ -1154,9 +1155,12 @@ def cmd_task(args: Any) -> None:
     fields = _task_set_fields(args.values)
     refuse_plain_objects(fields)
     fields = task_branch_fields(args, fields)
-    refuse_unmarked_landing(args, fields)
+    update: dict[str, Any] = {"fields": fields}
+    if any(value.startswith("proof.") for value in args.values):
+        update["merge"] = ["proof"]
+    refuse_unmarked_landing(args, update)
     quote = vars(args).get("quote")
-    send(args, "task_update", item=f"tasks/{args.id}", fields=fields, **({"quote": quote} if quote else {}))
+    send(args, "task_update", item=f"tasks/{args.id}", **update, **({"quote": quote} if quote else {}))
     print(json.dumps({"task": args.id, **fields}))
 
 
