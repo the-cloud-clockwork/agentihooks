@@ -21,13 +21,18 @@ def gather(history: list[dict], reports: list[dict], now_s: float, source: str =
     for report in reports:
         if report["outcome"] != "flaky":
             continue
-        line: dict[str, Any] = {"test": PARAMETERS.sub("", report["test"]), "run": str(report["run"]), "at": now_s}
+        at = float(report.get("at", now_s)) if source == LAB else now_s
+        if not now_s - WINDOW_S < at <= now_s:
+            continue
+        line: dict[str, Any] = {"test": PARAMETERS.sub("", report["test"]), "run": str(report["run"]), "at": at}
         if source != ACTIONS:
             line["source"] = source
         key = (line["test"], line["run"])
         if key not in seen:
             seen[key] = line
             kept.append(line)
+        elif source == LAB and "at" in report:
+            seen[key]["at"] = min(seen[key]["at"], at)
         if report.get("tracebacks"):
             evidence = seen[key].setdefault("reports", [])
             if report not in evidence:

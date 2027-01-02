@@ -7,11 +7,12 @@ The scheduler answers the same week of rows to the swarm tick on its control por
 
 import argparse
 import json
+import re
 import sys
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from scripts.ci_lab.objects import ROOT, LocalObjects, Objects, S3Objects
 from scripts.swarm_v2.artifacts.base import ArtifactError
@@ -49,6 +50,116 @@ def week(objects: Objects, clock_ms: Callable[[], int]) -> list[dict[str, str]]:
     ]
 
 
+def snapshot(objects: Objects, clock_ms: Callable[[], int] | None = None) -> tuple[dict[str, str], ...] | None:
+    from time import time
+
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    try:
+        rows = week(objects, clock_ms or (lambda: int(time() * 1000)))
+    except (OSError, ValueError, BotoCoreError, ClientError):
+        print("Lab flake snapshot unavailable: store read failed")
+        return None
+    return tuple({**row, "outcome": "flaky"} for row in sorted(rows, key=lambda row: row["at"], reverse=True))
+
+
+def check_text(rows: tuple[dict[str, str], ...], room: int, size: Callable[[str], int]) -> str:
+    start, end = "\n\n```lab-flakes-v1\n", "```\n"
+    lines: list[str] = []
+    used = size(start + end)
+    for row in rows:
+        line = json.dumps({key: row[key] for key in ("test", "run", "outcome", "at")}) + "\n"
+        if used + size(line) > room:
+            break
+        lines.append(line)
+        used += size(line)
+    print(f"Lab flake rows: {len(rows)}, published: {len(lines)}, cut: {len(rows) - len(lines)}")
+    return start + "".join(lines) + end
+
+
+def _check_rows(text: str, now_s: float) -> list[dict[str, Any]] | None:
+    marker = "\n\n```lab-flakes-v1\n"
+    if marker not in text:
+        return None
+    body, separator, _ = text.split(marker, 1)[1].partition("```\n")
+    if not separator:
+        raise ValueError("incomplete lab flake snapshot")
+    rows: list[dict[str, Any]] = []
+    for line in body.splitlines():
+        row = json.loads(line)
+        if set(row) != {"test", "run", "outcome", "at"} or not all(isinstance(value, str) for value in row.values()):
+            raise ValueError("invalid lab flake snapshot row")
+        at = datetime.fromisoformat(row["at"])
+        if at.tzinfo is None or row["outcome"] != "flaky":
+            raise ValueError("invalid lab flake snapshot time or outcome")
+        stamp = at.timestamp()
+        if now_s - WINDOW_HOURS * HOUR_S < stamp <= now_s:
+            rows.append({**row, "at": stamp})
+    return rows
+
+
+def _head_snapshot(
+    repository: str, app: str, head: str, now_s: float, fetch: Callable[[str], Any]
+) -> list[dict[str, Any]] | None:
+    found: list[dict[str, Any]] = []
+    for page in range(1, 11):
+        runs = fetch(f"repos/{repository}/commits/{head}/check-runs?filter=all&per_page=100&page={page}")["check_runs"]
+        found.extend(
+            run
+            for run in runs
+            if run.get("app", {}).get("slug") == app
+            and run.get("name") == "Gate — Required"
+            and run.get("status") == "completed"
+            and run.get("completed_at")
+        )
+        if len(runs) < 100:
+            break
+    else:
+        raise ValueError("lab flake check listing exceeded its page limit")
+    for run in sorted(found, key=lambda run: (run["completed_at"], run["id"]), reverse=True):
+        at = datetime.fromisoformat(run["completed_at"]).timestamp()
+        if now_s - WINDOW_HOURS * HOUR_S < at <= now_s:
+            rows = _check_rows((run.get("output") or {}).get("text") or "", now_s)
+            if rows is not None:
+                return rows
+    return None
+
+
+def checks_export(repository: str, app: str, now_s: float, out: Path, fetch: Callable[[str], Any]) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) or not app:
+        raise ValueError("lab flake snapshot needs a repository and trusted app")
+    since = datetime.fromtimestamp(now_s - WINDOW_HOURS * HOUR_S, UTC).isoformat()
+    for page in range(1, 11):
+        commits = fetch(f"repos/{repository}/commits?sha=dev&since={since}&per_page=100&page={page}")
+        for commit in commits:
+            rows = _head_snapshot(repository, app, commit["sha"], now_s, fetch)
+            if rows is not None:
+                out.mkdir(parents=True, exist_ok=True)
+                target = out / "check-flakes.jsonl"
+                target.write_text("".join(json.dumps(row) + "\n" for row in rows))
+                print(f"Lab flake snapshot rows read: {len(rows)}")
+                return target
+        if len(commits) < 100:
+            break
+    raise ValueError("no recent trusted lab flake snapshot found within the listing limit")
+
+
+def _github(environ: Mapping[str, str]) -> Callable[[str], Any]:
+    import urllib.request
+
+    token = environ["GH_TOKEN"]
+
+    def fetch(path: str) -> Any:
+        request = urllib.request.Request(
+            f"https://api.github.com/{path}",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+        )
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return json.load(response)
+
+    return fetch
+
+
 def export(objects: LocalObjects | S3Objects, since_s: float, out: Path) -> Path:
     """Write the rows of every flakes object written at or after a time to out/lab-flakes.jsonl, in path order."""
     rows = b"".join(body for _, body in _written(objects, since_s))
@@ -63,17 +174,27 @@ def declare(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--hours", type=_hours, default=WINDOW_HOURS)
     parser.add_argument("--objects", type=Path)
+    parser.add_argument("--github-repository")
+    parser.add_argument("--github-app", default="")
 
 
 def command(arguments: argparse.Namespace, environ: Mapping[str, str], now_s: float) -> int:
-    """Export the window's flake rows and print the file, or print why the store could not be read and exit 1."""
-    from botocore.exceptions import BotoCoreError, ClientError  # pyright: ignore[reportMissingTypeStubs]
+    from botocore.exceptions import BotoCoreError, ClientError
 
-    try:
-        target = export(_store(arguments.objects, environ), now_s - arguments.hours * HOUR_S, arguments.out)
-    except (OSError, ValueError, BotoCoreError, ClientError) as error:
-        sys.stderr.write(f"ci lab flakes: {error}\n")
-        return 1
+    if getattr(arguments, "github_repository", None):
+        try:
+            target = checks_export(
+                arguments.github_repository, arguments.github_app, now_s, arguments.out, _github(environ)
+            )
+        except (OSError, ValueError, KeyError, TypeError):
+            sys.stderr.write("ci lab flakes: GitHub snapshot could not be read\n")
+            return 1
+    else:
+        try:
+            target = export(_store(arguments.objects, environ), now_s - arguments.hours * HOUR_S, arguments.out)
+        except (OSError, ValueError, BotoCoreError, ClientError) as error:
+            sys.stderr.write(f"ci lab flakes: {error}\n")
+            return 1
     print(target)
     return 0
 

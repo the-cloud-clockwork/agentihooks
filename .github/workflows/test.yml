@@ -3885,6 +3885,7 @@ jobs:
     timeout-minutes: 8
     permissions:
       contents: read
+      checks: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -3969,6 +3970,18 @@ jobs:
         if: steps.export-lab-flakes.outcome == 'skipped'
         shell: bash
         run: echo "::warning::Lab export is restricted to a trusted default branch dispatch; grading the available Actions reports." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Read lab flakes from GitHub checks
+        if: *flake-budget-lab-guard
+        shell: bash
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+          GH_TOKEN: ${{ github.token }}
+          LAB_APP: ${{ vars.AGENTIHOOKS_LAB_APP }}
+        run: |
+          if ! timeout 60s uv run --frozen --no-dev agentihooks ci lab flakes --github-repository "$GITHUB_REPOSITORY" --github-app "$LAB_APP" --out "$HOME/flake-reports/lab" >/dev/null 2>&1; then
+            echo "::warning::No recent trusted lab flake snapshot could be read from GitHub; grading the available reports." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Count flaky tests over seven days
         shell: bash
