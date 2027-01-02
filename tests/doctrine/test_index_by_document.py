@@ -165,17 +165,17 @@ async def test_every_indexed_manifesto_reads_by_its_written_citation(
             )
             number = address.rpartition("/")[2]
             citation = f"{title} §{number}"
-            assert cli.main(["read", address, "--home", str(served)]) == 0
+            assert cli.main(["read", address, "--home", str(served), "--depth", "0"]) == 0
             expected = capsys.readouterr().out
             assert expected.count("BODY OF ") == 1
             visited.add(owner)
             if interface == "command":
-                status = cli.main(["read", citation, "--home", str(served)])
+                status = cli.main(["read", citation, "--home", str(served), "--depth", "0"])
                 captured = capsys.readouterr()
                 actual = captured.out if status == 0 else captured.err
             else:
                 try:
-                    result = await client.call_tool("doctrine_read", {"id": citation})
+                    result = await client.call_tool("doctrine_read", {"id": citation, "depth": 0})
                     payload = json.loads(getattr(result.content[0], "text", ""))
                     actual = payload.get("text", str(payload))
                 except ToolError as exc:
