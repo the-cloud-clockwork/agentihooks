@@ -109,6 +109,15 @@ def _sections(layers: Sequence[Doctrine], roles: set[str] | None, documents: Map
     return fold(result)
 
 
+def _printed(section: Section, entry: KernelEntry | None) -> bool:
+    """Whether the kernel entry of a section puts the section's whole text into the start, not its digest or a part."""
+    if entry is None or entry.text or entry.path is None:
+        return False
+    if section.path is None:
+        return True
+    return slicer.passage(section.path.read_text(), section.heading) == slicer.kernel_text(entry).strip()
+
+
 def _front_door(layers: Sequence[Doctrine]) -> FrontDoor:
     return FrontDoor(
         tuple(dict.fromkeys(key for layer in layers for key in sorted(layer.front_door.kernel))),
@@ -145,9 +154,9 @@ def compile(
     names = [name for name, _ in chain_roles]
     documents = _ordered([layer.documents for layer in layers])
     sections = _sections(layers, None if every_role else set(names), documents)
-    discovery = index.build(sections, documents)
     kernel_entries = _ordered([layer.kernel for layer in layers])
-    floors = {index.canonical(identifier) for identifier in kernel_entries}
+    floors = {index.canonical(identifier): entry for identifier, entry in kernel_entries.items()}
+    discovery = index.build([item for item in sections if not _printed(item, floors.get(item.id))], documents)
     kernel = [_identity(names), *(slicer.kernel_text(entry) for entry in kernel_entries.values())]
     kernel.extend(
         section.digest
