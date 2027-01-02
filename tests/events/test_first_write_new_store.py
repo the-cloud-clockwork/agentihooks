@@ -16,11 +16,12 @@ from unittest.mock import AsyncMock
 import pytest
 from nats.errors import TimeoutError as NoAnswer
 from nats.js import JetStreamContext
-from nats.js.api import StreamConfig
+from nats.js.api import ConsumerConfig, StreamConfig
 from nats.js.errors import APIError, NoStreamResponseError, NotFoundError
 
 from scripts.events import envelope, nats, nats_replicas
 from scripts.events.config import BusConfig, QueuePolicy
+from scripts.events.lab_names import LAB_DURABLES
 from scripts.events.nats_state import ScopedStateStore
 from scripts.events.subjects import stream_name
 from scripts.inbox.records import Records
@@ -380,6 +381,49 @@ def test_opening_retries_metadata_until_the_new_store_has_a_leader(
     monkeypatch.setattr(nats_replicas, "ASKED_S", 0.02)
     assert asyncio.run(nats._bound(js, "proof")) is kv
     assert js.key_value.await_count == 2
+
+
+@pytest.mark.parametrize(
+    ("why", "asked"),
+    [("no suitable peers for placement, peer offline", 2), ("no suitable peers for placement", 1)],
+    ids=["peer-offline", "too-few-servers"],
+)
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_a_create_is_asked_again_only_while_a_peer_is_offline(why: str, asked: int) -> None:
+    js, made = _created(True, False, REFUSED)
+    refusal = APIError(code=400, err_code=10005, description=why)
+    js.add_stream = AsyncMock(side_effect=[refusal, made])
+    created = nats_replicas.create(js, 3, "S", StreamConfig(subjects=["s.>"]))
+    if asked == 1:
+        with pytest.raises(APIError, match=why):
+            asyncio.run(created)
+    else:
+        assert asyncio.run(created) is made
+    assert js.add_stream.await_count == asked
+
+
+@pytest.mark.timeout(120)
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_a_bus_opens_though_its_lab_consumer_is_between_leaders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_consumer = JetStreamContext.add_consumer
+    asked: list[str | None] = []
+
+    async def leaderless(self: JetStreamContext, stream: str, config: ConsumerConfig, **kwargs: Any) -> Any:
+        if not asked:
+            subject = f"$JS.API.CONSUMER.LEADER.STEPDOWN.{stream}.{config.durable_name}"
+            await self._nc.request(subject, b"", timeout=5)
+        asked.append(config.durable_name)
+        return await add_consumer(self, stream, config=config, **kwargs)
+
+    with nats_server.cluster(tmp_path / "cluster") as servers:
+        with _opened_bus(servers[0], replicas=3):
+            pass
+        monkeypatch.setattr(JetStreamContext, "add_consumer", leaderless)
+        with _opened_bus(servers[0], replicas=3):
+            pass
+    assert list(dict.fromkeys(asked)) == [durable for durable, _ in LAB_DURABLES]
 
 
 @pytest.mark.parametrize(
