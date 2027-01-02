@@ -79,13 +79,13 @@ def _repository_limit_stays() -> bool:
         key = (repo, "a" * 40, ("unit",))
         background(*key)
         background(*key)
-        for now in (102, 116, 132, 148, 159):
+        for now in (102, 116, 132, 148, 160):
             clock[0] = now
             for head in ("a" * 40, "b" * 40):
                 background(repo, head, key[2])
                 background(repo, head, key[2])
         held = get.call_count == 1
-        clock[0] = 160
+        clock[0] = 161
         other = (repo, "c" * 40, key[2])
         background(*other)
         result = background(*other)
