@@ -53,8 +53,7 @@ class Refused(NoAnswer):
 
 
 def _peer_offline(error: APIError) -> bool:
-    """Whether a placement was refused for a server the cluster has no numbers of, as for a moment after its route is
-    renewed; too few servers for the copies is refused under the same code and stays refused."""
+    """Whether a placement was refused for an offline server; too few servers for the copies has the same code."""
     return error.err_code == NO_PEERS and "peer offline" in (error.description or "")
 
 
