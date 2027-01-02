@@ -164,7 +164,7 @@ def test_real_codex_exec_rows_count_nested_calls(kind: str, name: str, field: st
         {"type": "session_meta", "timestamp": AFTER, "payload": {"id": "thread"}},
         {"type": "response_item", "payload": {"type": kind, "name": name, field: program}},
     ]
-    _write(tmp_path / "sessions" / "rollout-real-shape.jsonl", rows)
+    _write(tmp_path / "sessions" / "2027" / "01" / "02" / "rollout-real-shape.jsonl", rows)
 
     report = _report(tmp_path)
 
@@ -204,7 +204,7 @@ def test_unread_rows_are_reported_and_make_the_command_fail(tmp_path: Path, caps
 
 def test_dynamic_exec_arguments_are_unread_instead_of_clean(tmp_path: Path) -> None:
     _write(
-        tmp_path / "sessions" / "rollout-dynamic.jsonl",
+        tmp_path / "sessions" / "2027" / "01" / "02" / "rollout-dynamic.jsonl",
         [
             {"type": "session_meta", "timestamp": AFTER, "payload": {"id": "thread"}},
             {
@@ -226,4 +226,32 @@ def test_dynamic_exec_arguments_are_unread_instead_of_clean(tmp_path: Path) -> N
 def test_missing_root_is_reported_instead_of_clean(tmp_path: Path) -> None:
     report = _report(tmp_path / "missing")
 
+    assert report["unread"] == 1
+
+
+def test_unknown_start_is_unread_and_three_roots_are_aggregated(tmp_path: Path) -> None:
+    roots = [tmp_path / place for place in ("workstation", "hive-a", "hive-b")]
+    for root in roots:
+        _write(
+            root / "projects" / "repo" / "new.jsonl",
+            _claude(AFTER, ("read_mcp_resource", {"server": "agentihooks", "uri": "doctrine://ci/3.1"})),
+        )
+    _write(roots[0] / "projects" / "repo" / "unknown.jsonl", [{"type": "user"}])
+
+    report = use.count(use.transcripts(roots, SINCE), SINCE)
+
+    assert report["sessions"] == 3
+    assert report["totals"]["resources"] == 3
+    assert report["unread"] == 1
+
+
+def test_native_reader_without_server_is_unread(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "projects" / "repo" / "new.jsonl",
+        _claude(AFTER, ("read_mcp_resource", {"uri": "doctrine://ci/3.1"})),
+    )
+
+    report = _report(tmp_path)
+
+    assert report["totals"]["resources"] == 0
     assert report["unread"] == 1
