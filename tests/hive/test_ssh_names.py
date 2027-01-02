@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from scripts.hive import auth, machine, registry
-from scripts.swarm_v2.herdr import hive_lifecycle
+from scripts.swarm_v2.herdr import hive_entries, hive_lifecycle
 
 if TYPE_CHECKING:
     from tests.store_double import StoreDouble
@@ -96,7 +96,8 @@ def _reconcile(
     now_ms: int = NOW,
 ) -> list[str]:
     held = {} if saved is None else saved
-    return hive_lifecycle.reconcile(admin, config.with_name("known_hosts"), herdr, now_ms, {}, held)
+    memory = hive_entries.Memory(config.parent)
+    return hive_lifecycle.reconcile(admin, config.with_name("known_hosts"), herdr, now_ms, {}, held, memory)
 
 
 @pytest.mark.feature("hive-machine-named-login")

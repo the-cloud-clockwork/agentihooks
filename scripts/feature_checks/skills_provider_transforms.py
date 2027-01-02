@@ -63,7 +63,9 @@ async def inspect(root: Path) -> bool:
         tools = {row.name for row in await client.list_tools()}
         if not {"list_resources", "read_resource", "list_prompts", "get_prompt"} <= tools:
             return False
-        resources = await client.call_tool("list_resources", {})
+        if {"resource_list", "resource_read", "prompt_get"} & tools:
+            return False
+        resources = await client.call_tool("list_resources", {"prefix": "skill://probe/"})
         body = await client.call_tool("read_resource", {"uri": "skill://probe/SKILL.md"})
         prompts = await client.call_tool("list_prompts", {})
         prompt = await client.call_tool("get_prompt", {"name": "skill_probe"})

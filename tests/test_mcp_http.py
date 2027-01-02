@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from scripts.profiles import doctrine
+from tests.held_port import held_port
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
@@ -32,12 +33,6 @@ def _home(path: Path, text: str) -> Path:
     row = {"id": "rule/one", "group": "rules", "description": text, "place": "demand", "file": file}
     (path / doctrine.DIR / doctrine.INDEX).write_text(json.dumps({"home": str(path), "aliases": {}, "docs": [row]}))
     return path
-
-
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 @pytest.fixture
@@ -58,7 +53,7 @@ def loaded_file(tmp_path: Path) -> Path:
 @pytest.fixture
 def url(tmp_path: Path, state: Path, loaded_file: Path) -> Iterator[str]:
     """A server process started from a shell that itself carries a master's identity and a profile home."""
-    port = _free_port()
+    port = held_port()
     env = {name: value for name, value in os.environ.items() if name not in ("ALLOWED_TOOLS", "MCP_CATEGORIES")}
     env |= {
         "MCP_TRANSPORT": "streamable-http",
@@ -109,6 +104,14 @@ async def _call(url: str, tool: str, arguments: dict[str, Any], headers: dict[st
 
     async with Client(StreamableHttpTransport(url, headers=headers or {})) as client:
         return json.loads(mcp_client.texts(await client.call_tool_mcp(tool, arguments))[0])
+
+
+async def _read(url: str, uri: str, headers: dict[str, str] | None = None) -> Any:
+    from fastmcp import Client
+    from fastmcp.client.transports import StreamableHttpTransport
+
+    async with Client(StreamableHttpTransport(url, headers=headers or {})) as client:
+        return (await client.read_resource(uri))[0]
 
 
 _CALL_AS = (
@@ -180,29 +183,28 @@ async def test_the_server_keeps_every_tool_template_and_prompt_of_the_frozen_inv
 @pytest.mark.feature("mcp-http-caller-identity")
 async def test_two_callers_on_one_server_read_their_own_homes(url: str, tmp_path: Path) -> None:
     homes = [_home(tmp_path / name, f"home of {name}") for name in ("first", "second")]
-    replies = await asyncio.gather(
-        *(_call(url, "doctrine_read", {"id": "rule/one"}, {HOME: str(home)}) for home in homes * 3)
-    )
-    assert [(reply["home"], reply["text"]) for reply in replies] == [
-        (str(home), f"home of {home.name}") for home in homes * 3
-    ]
+    replies = await asyncio.gather(*(_read(url, "doctrine://docs/rule/one", {HOME: str(home)}) for home in homes * 3))
+    assert [reply.text for reply in replies] == [f"home of {home.name}" for home in homes * 3]
 
 
 @pytest.mark.feature("mcp-http-caller-identity")
 async def test_a_harness_is_answered_from_its_own_home_and_never_from_one_it_inherited(
     url: str, tmp_path: Path
 ) -> None:
+    from mcp.shared.exceptions import MCPError
+
     headers = {"claude": HOME, "codex": "x-agentihooks-codex-home", "copilot": "x-agentihooks-copilot-home"}
     homes = {target: str(_home(tmp_path / target, f"home of {target}")) for target in headers}
     every = {headers[target]: home for target, home in homes.items()}
 
     async def read(sent: dict[str, str]) -> Any:
-        return await _call(url, "doctrine_read", {"id": "rule/one"}, sent)
+        return await _read(url, "doctrine://docs/rule/one", sent)
 
     for target, home in homes.items():
-        assert (await read({**every, "x-agentihooks-target": target}))["home"] == home
+        assert (await read({**every, "x-agentihooks-target": target})).text == f"home of {target}"
     for target in ("codex", "copilot"):
-        assert (await read({HOME: homes["claude"], "x-agentihooks-target": target}))["success"] is False
+        with pytest.raises(MCPError):
+            await read({HOME: homes["claude"], "x-agentihooks-target": target})
 
 
 @pytest.mark.feature("mcp-http-caller-identity")
@@ -210,10 +212,15 @@ async def test_a_harness_is_answered_from_its_own_home_and_never_from_one_it_inh
 async def test_a_call_without_identity_is_refused_and_never_answered_from_the_servers_shell(
     url: str, headers: dict[str, str]
 ) -> None:
+    import re
+
+    from mcp.shared.exceptions import MCPError
+
     from hooks.mcp.doctrine import NETWORK as NO_HOME
     from hooks.mcp.plans import NETWORK as NO_AUTHOR
 
-    assert await _call(url, "doctrine_index", {}, headers) == {"success": False, "error": NO_HOME}
+    with pytest.raises(MCPError, match=re.escape(NO_HOME)):
+        await _read(url, "doctrine://index", headers)
     assert await _call(url, "plan_ingest", {"ledger": "demo", "text": "# Plan"}, headers) == {
         "success": False,
         "error": NO_AUTHOR,
@@ -232,16 +239,23 @@ async def test_a_call_is_answered_while_a_loaded_file_gets_and_loses_a_hard_link
         link(source, destination)
 
     monkeypatch.setattr(os, "link", mounted_link)
+    import re
+
+    from mcp.shared.exceptions import MCPError
+
     from hooks.mcp.doctrine import NETWORK as NO_HOME
 
-    refused = {"success": False, "error": NO_HOME}
-    assert await _call(url, "doctrine_index", {}) == refused
+    async def refused() -> None:
+        with pytest.raises(MCPError, match=re.escape(NO_HOME)):
+            await _read(url, "doctrine://index", {})
+
+    await refused()
     with TemporaryDirectory(prefix="mcp-linked-", dir=loaded_file.parent) as folder:
         os.link(loaded_file, Path(folder) / "linked.py")
         assert loaded_file.stat().st_nlink == 2
-        assert await _call(url, "doctrine_index", {}) == refused
+        await refused()
     assert loaded_file.stat().st_nlink == 1
-    assert await _call(url, "doctrine_index", {}) == refused
+    await refused()
 
 
 CONDITION = {"step": "pre", "matcher": "webfetch", "name": "note", "script": "exit 0", "scope": "directory"}

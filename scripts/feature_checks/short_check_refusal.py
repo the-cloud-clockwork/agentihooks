@@ -30,7 +30,9 @@ def refusal(name: str) -> str:
     from scripts.swarm import fresh_proof
 
     task = {"id": "t-probe-check", "change": "fix", fresh_proof.FIELD: name}
-    return fresh_proof.require(MagicMock(), "probe", task, landing=lambda row: None)
+    unproven = MagicMock()
+    unproven.hget.return_value = None
+    return fresh_proof.require(unproven, "probe", task, landing=lambda row: None)
 
 
 def alerts(text: str) -> int:

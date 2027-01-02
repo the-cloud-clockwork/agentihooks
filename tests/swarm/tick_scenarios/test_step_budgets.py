@@ -3,12 +3,14 @@
 import json
 import os
 from pathlib import Path
+from time import sleep
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
 
+from scripts.instruction_register import note_index_job
 from scripts.swarm import timing
 from scripts.tick.steps import budgets
 from tests.swarm.tick_scenarios import test_characterisation as characterisation
@@ -54,6 +56,22 @@ def test_every_scenario_step_finishes_inside_its_floor(
     (output / f"{scenario}.json").write_text(json.dumps(rows, indent=2) + "\n")
     assert rows, f"{scenario} recorded no tick steps"
     assert not overruns(rows), f"{scenario}: " + "; ".join(overruns(rows))
+
+
+@pytest.mark.feature("swarm-tick-step-budget-gate")
+def test_a_slow_note_index_start_leaves_every_step_inside_its_floor(
+    warmed: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    started: list[list[str]] = []
+
+    def slow(argv: list[str], **kwargs: Any) -> None:
+        sleep(3)
+        started.append(argv)
+
+    monkeypatch.setattr(note_index_job, "subprocess", SimpleNamespace(Popen=slow, DEVNULL=-3))
+    characterisation.replay("running", "run_tick", monkeypatch, tmp_path)
+    assert overruns(records()) == []
+    assert [argv[-1] for argv in started] == ["sw"]
 
 
 @pytest.mark.feature("swarm-tick-step-budget-gate")

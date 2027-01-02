@@ -36,7 +36,7 @@ def test_detached_spawn_registers_before_launch_and_keeps_its_original_directory
         return SimpleNamespace(pid=os.getpid())
 
     monkeypatch.setattr(mcp_daemon.subprocess, "Popen", spawn)
-    assert mcp_daemon._spawn_detached(sys.executable, "http", str(tmp_path)) == os.getpid()
+    assert mcp_daemon._spawn_detached(sys.executable, "http", str(tmp_path)).pid == os.getpid()
     record = api.read_records(tmp_path / ".agentihooks")[0]
     assert record["owner"]["inode"] == original.st_ino
     assert record["identity"]["pid"] == os.getpid()

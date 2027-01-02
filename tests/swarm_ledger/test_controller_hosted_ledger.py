@@ -21,6 +21,7 @@ from scripts.swarm_ledger.api.client import ResourceClient
 from scripts.swarm_ledger.storage import default as default_repository
 from scripts.swarm_v2.auth_context import GrantRefused
 from scripts.tick.adapters import database_ledger
+from tests.held_port import held_port
 from tests.joined_server import JoinedServer
 from tests.swarm_ledger.ledger_front import Front
 from tests.test_swarm_v2_control_service import (
@@ -29,7 +30,6 @@ from tests.test_swarm_v2_control_service import (
     _admitted,
     _cs,
     _environ,
-    _free_port,
     _get,
     _post,
     _register_and_beat,
@@ -112,7 +112,7 @@ def _held_task():
 
 @pytest.fixture
 def deployed(hosted, store, tmp_path):
-    port = _free_port()
+    port = held_port()
     folder = tmp_path / "controller-ledger"
     environ = {
         **_environ(tmp_path),
@@ -495,7 +495,7 @@ def test_a_local_controller_still_mounts_its_own_ledger_folder(store, tmp_path):
     folder.mkdir()
     environ = {
         **_environ(tmp_path),
-        _cs().PORT_ENV: str(_free_port()),
+        _cs().PORT_ENV: str(held_port()),
         _cs().SWARM_ENV: SLUG,
         _cs().CREDENTIAL_ENV: hive_auth.issue_controller(store.redis),
         "LEDGER_DIR": str(folder),
@@ -528,7 +528,7 @@ def test_a_deployed_controller_without_its_credential_is_refused_at_start(hosted
     environ = {
         **_environ(tmp_path),
         **hosted.remote,
-        _cs().PORT_ENV: str(_free_port()),
+        _cs().PORT_ENV: str(held_port()),
         _cs().SWARM_ENV: SLUG,
         _cs().CREDENTIAL_ENV: "",
     }

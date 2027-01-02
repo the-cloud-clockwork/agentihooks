@@ -329,6 +329,7 @@ MODULES = (
     "scripts.tick.steps.instruction_expiry",
     "scripts.tick.steps.delivery",
     "scripts.tick.steps.downscale",
+    "scripts.tick.steps.note_index",
 )
 
 for _module in MODULES:

@@ -100,8 +100,9 @@ def test_a_disclosed_home_gets_a_short_notice(disclosed: Path, tmp_path: Path, f
     assert len(notice) < 1_000
     assert shlex.quote(str(home)) in notice
     assert "Read CLAUDE.md of that home again before the next change" in notice
-    assert "agentihooks doctrine read <id> --home <that home>" in notice
-    assert "agentihooks doctrine index --home <that home>" in notice
+    assert "read resource doctrine://<id>" in notice
+    assert "read resource doctrine://index" in notice
+    assert "agentihooks doctrine" not in notice
     assert "SECURITY FLOOR MARKER" not in notice
 
 

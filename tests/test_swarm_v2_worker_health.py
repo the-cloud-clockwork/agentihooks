@@ -14,6 +14,7 @@ from hooks.proc import _process
 from scripts.swarm_v2 import worker_health
 from scripts.swarm_v2.supervision_protocol import write
 from scripts.swarm_v2.worker_health import Probe, evaluate, main
+from tests.held_port import held_port
 
 SAMPLE = "-".join(("fixture", "bearer"))
 SLEEP = shutil.which("sleep")
@@ -87,10 +88,7 @@ def brain():
 
 
 def closed_port() -> str:
-    server = HTTPServer(("127.0.0.1", 0), Brain)
-    port = server.server_address[1]
-    server.server_close()
-    return f"http://127.0.0.1:{port}"
+    return f"http://127.0.0.1:{held_port()}"
 
 
 def tree(path: Path) -> dict:
@@ -202,9 +200,7 @@ def test_brain_url_with_an_invalid_port_is_unreachable(tmp_path):
 
 def test_recovered_brain_clears_degradation_without_touching_the_attempt(tmp_path, brain):
     attempt, _, environ = fixture(tmp_path)
-    port = brain.server_address[1]
-    brain.shutdown()
-    brain.server_close()
+    port = held_port()
     environ["BRAIN_URL"] = f"http://127.0.0.1:{port}"
     before = tree(attempt)
     assert report(attempt, environ, "readiness")["status"] == "degraded"

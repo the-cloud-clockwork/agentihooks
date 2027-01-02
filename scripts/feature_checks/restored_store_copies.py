@@ -4,6 +4,7 @@ the message server that keeps what it was asked."""
 
 import asyncio
 import json
+import threading
 from collections.abc import Awaitable, Callable
 from contextlib import redirect_stderr
 from io import StringIO
@@ -129,11 +130,13 @@ def _all_land() -> bool:
     from scripts.swarm_v2.backup_jetstream import Refused, Shifted
 
     pauses: list[float] = []
-    real_sleep = asyncio.sleep
+    real_sleep, restoring = asyncio.sleep, threading.get_ident()
 
-    async def noted(delay: float) -> None:
+    async def noted(delay: float, result: Any = None) -> Any:
+        if threading.get_ident() != restoring:
+            return await real_sleep(delay, result)
         pauses.append(delay)
-        await real_sleep(0)
+        return await real_sleep(0, result)
 
     stand_in = _Server(*THREE)
     with patch.object(asyncio, "sleep", noted):

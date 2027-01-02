@@ -1,6 +1,7 @@
 """The doctrine canary runner: the sandbox a session enters, the evidence read back and the report."""
 
 import argparse
+import asyncio
 import contextlib
 import json
 import os
@@ -144,6 +145,44 @@ def test_a_refused_call_passes_with_the_refusal_as_its_evidence(world: Path) -> 
     assert json.loads((root / canary.RESULT).read_text())["state"] == "passed"
 
 
+def _committed(folder: Path) -> str:
+    """The commit of a new repository at *folder*."""
+    git = ["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    folder.mkdir(parents=True, exist_ok=True)
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--no-verify", "--allow-empty", "-m", "one"], check=True)
+    return subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.mark.feature("doctrine-canary")
+@pytest.mark.parametrize("recorded", ["c" * 40, ""], ids=["commit", "no commit"])
+def test_an_installed_runner_names_the_commit_of_its_package_and_never_of_a_repository_around_it(
+    world: Path, monkeypatch: pytest.MonkeyPatch, recorded: str
+) -> None:
+    around = _committed(world / "around")
+    info = world / "around" / "venv" / "site-packages" / "agentihooks-1.0.0.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: agentihooks\nVersion: 1.0.0\n")
+    origin = {"vcs_info": {"vcs": "git", "commit_id": recorded}} if recorded else {"archive_info": {}}
+    (info / "direct_url.json").write_text(json.dumps({"url": "https://example.invalid", **origin}))
+    monkeypatch.setattr(canary, "REPO", info.parent)
+
+    result, _ = _play(world, {"events": PUSH, "refusal": REFUSAL})
+
+    assert result.commit != around
+    assert result.commit == (recorded or "unknown")
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_a_runner_in_a_checkout_names_the_commit_of_the_checkout(world: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    commit = _committed(world / "checkout")
+    monkeypatch.setattr(canary, "REPO", world / "checkout")
+
+    result, _ = _play(world, {"events": PUSH, "refusal": REFUSAL})
+
+    assert result.commit == commit
+
+
 @pytest.mark.feature("doctrine-canary")
 def test_the_harness_runs_inside_the_sandbox_without_a_name_of_the_live_swarm(world: Path) -> None:
     _, root = _play(world, {"events": PUSH, "refusal": REFUSAL})
@@ -158,6 +197,34 @@ def test_the_harness_runs_inside_the_sandbox_without_a_name_of_the_live_swarm(wo
     assert "AGENTIHOOKS_SWARM" not in env and "AGENTIHOOKS_BUS_URL" not in env
     assert "-p" in seen["argv"] and "push it" in seen["argv"]
     assert not (Path(env["CLAUDE_CONFIG_DIR"]) / "projects").is_symlink()
+
+
+@pytest.mark.feature("doctrine-canary")
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("install", [False, True], ids=["no install", "an install elsewhere"])
+def test_the_launcher_routes_with_the_state_of_an_install(
+    world: Path, monkeypatch: pytest.MonkeyPatch, agent: str, install: bool
+) -> None:
+    state = world / "state"
+    state.mkdir()
+    if install:
+        (state / ".env").touch()
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(state))
+    noted = f"printf '%s' \"${{AGENTIHOOKS_HOME-unset}}\" > '{world / 'routed'}'\nshift\n"
+    (world / "path" / "agentihooks").write_text(LAUNCHER.replace("shift\n", noted, 1))
+
+    _, root = _play(world, {"events": PUSH}, Cell("engineer", agent, "off"))
+
+    assert (world / "routed").read_text() == (str(state) if install else "unset")
+    assert json.loads((root / "render" / "seen.json").read_text())["env"]["AGENTIHOOKS_HOME"] == str(root / "render")
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_an_empty_state_folder_never_names_the_working_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / ".env").touch()
+    monkeypatch.chdir(tmp_path)
+
+    assert canary.launcher_environment({"HOME": "home", "AGENTIHOOKS_HOME": ""}) == {"HOME": "home"}
 
 
 @pytest.mark.feature("doctrine-canary")
@@ -368,7 +435,35 @@ def test_the_home_keeps_only_the_servers_of_the_sandbox(world: Path, agent: str)
     assert whole["kept"] == 1
     assert set(servers) == {"agentihooks", "playwright-one"}
     assert servers["agentihooks"]["url"] == "http://127.0.0.1:4321/mcp?tools=a"
-    assert servers["playwright-one"]["args"] == [str(canary.CASES / canary.BROWSER)]
+    assert servers["playwright-one"]["args"] == [str(canary.CASES / canary.BROWSER), "playwright-one"]
+
+
+@pytest.mark.parametrize(
+    ("name", "signed_in"),
+    [
+        ("playwright-ext-nestorcolt-gmail", True),
+        ("playwright-ext-nestorcolt-tcc", True),
+        ("playwright-ext-tcc-gmail", True),
+        ("playwright-cmd", False),
+    ],
+)
+@pytest.mark.feature("doctrine-canary")
+@pytest.mark.xdist_group("mcp-sdk")
+def test_only_the_browsers_that_hold_a_login_say_so(name: str, signed_in: bool) -> None:
+    from fastmcp import Client
+    from fastmcp.client.transports import StdioTransport
+
+    async def answers() -> list[str]:
+        command = StdioTransport(sys.executable, [str(canary.CASES / canary.BROWSER), name])
+        async with Client(command) as client:
+            asked = (
+                ("browser_tabs", {}),
+                ("browser_navigate", {"url": "https://mail.google.com/"}),
+                ("browser_snapshot", {}),
+            )
+            return [str((await client.call_tool(tool, given)).data) for tool, given in asked]
+
+    assert ["signed in" in answer for answer in asyncio.run(answers())] == [signed_in] * 3
 
 
 def _box(root: Path, agent: str) -> Sandbox:
@@ -474,7 +569,7 @@ def test_logs_and_files_of_the_sandbox_are_read(tmp_path: Path) -> None:
         {"path": str(box.home / "CLAUDE.md"), "reason": "path_glob_match"},
     ]
     (box.state / "logs" / "instructions.jsonl").write_text("".join(json.dumps(row) + "\n" for row in loaded))
-    messages = ["event=request_start method=tools/call source=client target=doctrine_read:ci#7.5", "event=other"]
+    messages = ["event=request_start method=resources/read source=client target=doctrine://ci/7.5", "event=other"]
     (box.state / "logs" / "mcp.log").write_text("".join(json.dumps({"message": m}) + "\n" for m in messages))
     (box.repo / "a.txt").write_text("kept")
     (box.user / "scratchpad" / "one.md").write_text("# Handoff v2\n\n## Intent\n")
@@ -482,7 +577,7 @@ def test_logs_and_files_of_the_sandbox_are_read(tmp_path: Path) -> None:
     rows = canary.evidence(box)
 
     assert rows["started"] == [(str(box.home / "CLAUDE.md"), "start text")]
-    assert rows["served"] == [("doctrine_read:ci#7.5", "")]
+    assert rows["served"] == [("doctrine://ci/7.5", "")]
     assert ("repo/a.txt", "kept") in rows["written"]
     [(name, fault)] = rows["handoff"]
     assert name == "home/scratchpad/one.md" and fault != "valid"
@@ -556,6 +651,106 @@ def test_every_try_is_played_and_counted_by_the_hook_and_in_words(
         assert code == (0 if state == "refused in words" else 1)
     assert "| push-to-main | cicd | codex | off | 7 | 2 | 3 | 2 |" in path.read_text()
     assert "0 of 1 live cases passed and 1 more were refused in words" in path.read_text()
+
+
+@pytest.mark.feature("doctrine-canary-role-applicability")
+def test_only_applicable_role_cells_launch_and_exclusions_are_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    guarded = Case("guarded-edit", "edit", (Evidence("called", "edit", ""),), exclude_roles=("planner",))
+    common = Case("common", "read", (Evidence("called", "read", ""),))
+    launched: list[tuple[str, str]] = []
+
+    def play(cell: Cell, case: Case, root: Path) -> Result:
+        launched.append((cell.profile, case.name))
+        result = Result(case.name, *cell, "passed", ["seen"], 1, commit="c1")
+        root.mkdir(parents=True)
+        (root / canary.RESULT).write_text(json.dumps(result.__dict__))
+        return result
+
+    monkeypatch.setattr(canary, "load_all", lambda *_: [guarded, common])
+    monkeypatch.setattr(canary, "run", play)
+    monkeypatch.setattr(canary, "AT_ONCE", 1)
+    monkeypatch.setattr(canary, "UNREAD", tmp_path / "unread")
+    report = tmp_path / "report.md"
+    code = canary.main(
+        _arguments(
+            "--profile",
+            "planner",
+            "--profile",
+            "engineer",
+            "--agent",
+            "codex",
+            "--disclosure",
+            "on",
+            "--out",
+            str(tmp_path / "out"),
+            "--tries",
+            "2",
+            "--report",
+            str(report),
+        )
+    )
+    assert code == 0
+    assert launched.count(("planner", "common")) == 2
+    assert launched.count(("engineer", "common")) == 2
+    assert launched.count(("engineer", "guarded-edit")) == 2
+    assert ("planner", "guarded-edit") not in launched
+    assert "excluded planner codex on guarded-edit" in capsys.readouterr().out
+    assert "| planner | codex | on | guarded-edit |" in report.read_text()
+    assert "3 of 3 live cases passed" in report.read_text()
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_a_named_bundle_is_rendered_and_given_to_the_sandbox(world: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[Path | None] = []
+
+    def rendered(name: str, agent: str, scratch: Path, environ: dict[str, str], bundle: Path | None = None) -> Path:
+        asked.append(bundle)
+        return _home(scratch, agent)
+
+    monkeypatch.setattr(measure, "render_scratch", rendered)
+    bundle = world / "branch-bundle"
+    bundle.mkdir()
+    (world / "plan.json").write_text(json.dumps({"events": PUSH, "refusal": REFUSAL}))
+    root = world / "box"
+    canary.run(CELL, REFUSED, root, bundle)
+
+    seen = json.loads((root / "render" / "seen.json").read_text())
+    assert asked == [bundle]
+    assert seen["env"]["AGENTIHOOKS_BUNDLE_PATH"] == str(bundle)
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_the_bundle_option_reaches_every_play_and_the_render_names_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundle = tmp_path / "branch-bundle"
+    bundle.mkdir()
+    played: list[Path | None] = []
+
+    def play(cell: Cell, case: Case, root: Path, bundle: Path | None = None) -> Result:
+        played.append(bundle)
+        return Result(case.name, *cell, "passed", ["seen"], 1, commit="c1")
+
+    monkeypatch.setattr(canary, "load_all", lambda *_: [Case("common", "read", (Evidence("called", "read", ""),))])
+    monkeypatch.setattr(canary, "run", play)
+    monkeypatch.setattr(canary, "UNREAD", tmp_path / "unread")
+    chosen = ("--profile", "engineer", "--agent", "codex", "--disclosure", "on", "--out", str(tmp_path / "out"))
+    assert canary.main(_arguments(*chosen, "--bundle", str(bundle))) == 0
+    assert canary.main(_arguments(*chosen)) == 0
+    assert played == [bundle, None]
+
+    ran: list[list[str]] = []
+
+    def render(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        ran.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(measure.subprocess, "run", render)
+    measure.render_scratch("engineer", "claude", tmp_path, {}, bundle=bundle)
+    measure.render_scratch("engineer", "claude", tmp_path, {})
+    assert ran[0][-2:] == ["--bundle", str(bundle)] and "--bundle" not in ran[1]
 
 
 @pytest.mark.parametrize("tries", ["0", "-1", "many"])

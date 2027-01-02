@@ -2,9 +2,9 @@
 
 import contextlib
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from scripts.swarm.store import RedisStore
@@ -70,7 +70,7 @@ def decode(raw: str) -> TransportRecord:
     return TransportRecord(**row)
 
 
-def _readable(raw: str) -> TransportRecord | None:
+def readable(raw: str) -> TransportRecord | None:
     try:
         return decode(raw)
     except (BindingError, ValueError, TypeError, AttributeError):
@@ -94,11 +94,24 @@ def transport_records() -> list[str] | None:
     if redis is None:
         return None
     store = RedisStore(redis)
-    found: list[str] = []
-    for slug in store.slugs():
-        if holders := sorted(set(redis.hvals(store.key(slug, ENDPOINTS)))):
-            found += filter(None, redis.hmget(store.key(slug, RECORDS), holders))
-    return found
+    return [raw for slug in store.slugs() for raw in held_records(store, slug)]
+
+
+def held_records(store: "RedisStore", slug: str) -> list[str]:
+    """The raw transport record of each execution of one swarm that still holds its endpoint."""
+    holders = sorted(set(store.redis.hvals(store.key(slug, ENDPOINTS))))
+    return list(filter(None, store.redis.hmget(store.key(slug, RECORDS), holders))) if holders else []
+
+
+def quiet_since(record: TransportRecord, before_ms: int) -> bool:
+    """Whether the record of a named machine has not ended and its transport did nothing since before_ms."""
+    return record.state not in {EXITED, FAILED} and bool(record.host_id) and record.last_transport_activity < before_ms
+
+
+def live_machines(hives: Iterable[Mapping[str, Any]], now_ms: int) -> set[str]:
+    from scripts.hive import registry
+
+    return {member for hive in hives for member in registry.live_members(hive, now_ms)}
 
 
 class BindingStore:
@@ -171,17 +184,31 @@ class BindingStore:
         if not execution_ids:
             return
         rows = self.redis.hmget(self.store.key(slug, RECORDS), sorted(execution_ids))
-        self._forget(slug, [record for raw in rows if raw and (record := _readable(raw)) and record.state == EXITED])
+        self._forget(slug, [record for raw in rows if raw and (record := readable(raw)) and record.state == EXITED])
 
     def sweep_ended(self, slug: str, now_ms: int) -> int:
-        """Delete up to SWEPT_AT_ONCE rows of ended launches that no listed agent carries, and return how many."""
-        rows = self.redis.hvals(self.store.key(slug, RECORDS))
-        ended = [record for raw in rows if (record := _readable(raw)) and _finished_with(record, now_ms)]
+        """Delete up to SWEPT_AT_ONCE rows of ended launches that no listed agent carries, and return how many. A launch
+        on a machine that is gone counts as ended."""
+        records = [record for raw in self.redis.hvals(self.store.key(slug, RECORDS)) if (record := readable(raw))]
+        gone = self._on_gone_machines(records, now_ms)
+        ended = [record for record in records if _finished_with(record, now_ms)] + gone
         if not ended:
             return 0
         listed = self.store.listed(slug)
         chosen = [record for record in ended if record.agent_name not in listed][:SWEPT_AT_ONCE]
+        for record in chosen:
+            if record in gone:
+                with contextlib.suppress(MissingRecord):
+                    self.put(slug, replace(record, state=FAILED, active_turn_id="", last_error_class=SERVER_DIED))
         return self._forget(slug, chosen, defer_contended=True)
+
+    def _on_gone_machines(self, records: list[TransportRecord], now_ms: int) -> list[TransportRecord]:
+        """The records quiet for HOME_RECLAIM_MS whose machine is in no live hive; none while no hive is live."""
+        from scripts.hive import registry
+
+        quiet = [record for record in records if quiet_since(record, now_ms - HOME_RECLAIM_MS)]
+        live = live_machines(registry.hives(self.redis), now_ms) if quiet else set[str]()
+        return [record for record in quiet if record.host_id not in live] if live else []
 
     def _forget(self, slug: str, records: list[TransportRecord], *, defer_contended: bool = False) -> int:
         from scripts.inbox.receipts import InboxContention

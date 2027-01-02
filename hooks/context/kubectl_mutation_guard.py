@@ -54,11 +54,6 @@ _WHOLE_CMD_PATTERNS: list[tuple[re.Pattern, str, str]] = [
         "kubectl autoscale (HPA is a behavior config — put it in the chart)",
     ),
     (
-        re.compile(r"\bhelm\s+(?:[^\n;|&]*?\s)?(?:install|upgrade|rollback)\b", _RE_FLAGS),
-        "helm-deploy",
-        "helm install/upgrade/rollback (deploys go through git + ArgoCD)",
-    ),
-    (
         re.compile(r"\bargocd\s+app\s+sync\b[^\n;|&]*?--local\b", _RE_FLAGS),
         "argocd-sync-local",
         "argocd app sync --local (bypasses git as source of truth)",
@@ -490,6 +485,81 @@ def _log_service_pod_programs(command: str, session_id: str, tool: str) -> None:
             print(f"service pod program not logged: {error}", file=sys.stderr)
 
 
+def _remote_scripts(command: str) -> list[str]:
+    import tree_sitter_bash
+    from tree_sitter import Language, Parser
+
+    from hooks.context.credential_guard import (
+        HEREDOC,
+        Context,
+        remote_command,
+        runs_input_script,
+        shell_nodes,
+        started_command,
+    )
+
+    root = Parser(Language(tree_sitter_bash.language())).parse(command.encode("utf-8", "surrogatepass")).root_node
+    scripts: list[str] = []
+    for node, _, _, redirects in shell_nodes(root, Context()):
+        run = started_command((node.text or b"").decode(errors="surrogatepass"))
+        remote = remote_command(run.words) if run else None
+        if remote is not None:
+            if remote:
+                scripts.append(remote)
+            if not remote or runs_input_script(remote):
+                scripts.extend(match.group(4) for redirect in redirects for match in HEREDOC.finditer(redirect))
+    return scripts
+
+
+_HELM_PART_RE = re.compile(
+    r"\b(?P<helm>helm)\s+|(?<=\s)(?P<verb>install|upgrade|rollback)\b|(?P<end>[\n;|&])", _RE_FLAGS
+)
+
+
+def _unparsed_helm_deploys(command: str) -> bool:
+    in_helm = False
+    next_line = -1
+    for part in _HELM_PART_RE.finditer(command):
+        if part["helm"]:
+            in_helm = True
+        elif part["verb"]:
+            if in_helm or part.start() == next_line:
+                return True
+        else:
+            next_line = part.end() if in_helm and part["end"] == "\n" else -1
+            in_helm = False
+    return False
+
+
+def _helm_deploys(command: str) -> bool:
+    from hooks.context.shell_commands import _command, commands
+
+    if "helm" not in command.lower():
+        return False
+    try:
+        texts = [command]
+        for text in texts:
+            for script in _remote_scripts(text):
+                if script not in texts:
+                    texts.append(script)
+            for tokens in commands(text):
+                words, _ = _command([tokens[0].lower(), *tokens[1:]])
+                if len(words) > 1 and words[0] == "helm" and words[1].lower() in {"install", "upgrade", "rollback"}:
+                    return True
+    except ValueError:
+        return _unparsed_helm_deploys(command)
+    return False
+
+
+def _whole_command_violation(command: str, stripped: str) -> str | None:
+    if _helm_deploys(command):
+        return _violation("helm-deploy", "helm install/upgrade/rollback (deploys go through git + ArgoCD)")
+    for pattern, rule, description in _WHOLE_CMD_PATTERNS:
+        if pattern.search(stripped):
+            return _violation(rule, description)
+    return None
+
+
 def check_kubectl_mutation_command(command: str) -> Optional[str]:
     """Return a rejection message if `command` is a forbidden mutation.
 
@@ -506,10 +576,8 @@ def check_kubectl_mutation_command(command: str) -> Optional[str]:
         return None
 
     stripped = _strip_quoted_strings(command)
-
-    for pattern, rule, description in _WHOLE_CMD_PATTERNS:
-        if pattern.search(stripped):
-            return _violation(rule, description)
+    if reason := _whole_command_violation(command, stripped):
+        return reason
 
     for match in _KUBECTL_EXEC_RE.finditer(command):
         reason = _exec_violation(match.group(1), match.group(2))

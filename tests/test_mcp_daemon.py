@@ -7,7 +7,6 @@ a machine holding state under both backends must be fully torn down.
 
 import json
 import os
-import socket
 import subprocess
 import sys
 import time
@@ -19,6 +18,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from scripts import mcp_daemon  # noqa: E402
+from tests.held_port import held_port  # noqa: E402
 
 
 @pytest.fixture
@@ -376,7 +376,13 @@ class TestEnsureRunning:
         order = []
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
         monkeypatch.setattr(mcp_daemon, "_stop_unlocked", lambda: order.append("stop") or True)
-        monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: order.append("spawn") or 777)
+        monkeypatch.setattr(
+            mcp_daemon,
+            "_spawn_detached",
+            lambda *a, **k: (
+                order.append("spawn") or SimpleNamespace(pid=777, poll=lambda: None, wait=lambda timeout: 0)
+            ),
+        )
         monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: True)
 
         mcp_daemon.ensure_running("http", "/venv/bin/python", "/repo", restart=True)
@@ -404,7 +410,13 @@ class TestEnsureRunning:
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
         monkeypatch.setattr(mcp_daemon, "_lock", _tracking_lock)
         monkeypatch.setattr(mcp_daemon, "_already_running", lambda: events.append("check") or False)
-        monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: events.append("spawn") or 777)
+        monkeypatch.setattr(
+            mcp_daemon,
+            "_spawn_detached",
+            lambda *a, **k: (
+                events.append("spawn") or SimpleNamespace(pid=777, poll=lambda: None, wait=lambda timeout: 0)
+            ),
+        )
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
         answers = iter((False, True))
         monkeypatch.setattr(mcp_daemon, "healthy", lambda: next(answers))
@@ -421,7 +433,7 @@ class TestEnsureRunning:
         """
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
         monkeypatch.setattr(mcp_daemon, "_stop_unlocked", lambda: False)
-        monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: 777)
+        monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: SimpleNamespace(pid=777, poll=lambda: 0))
         monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: True)
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: False)
 
@@ -447,7 +459,7 @@ class TestEnsureRunning:
         """A live pid is not evidence of a working daemon; the open port is."""
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
         monkeypatch.setattr(mcp_daemon, "stop", lambda: False)
-        monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: 777)
+        monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: SimpleNamespace(pid=777, poll=lambda: 0))
         monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: False)
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: False)
 
@@ -615,14 +627,11 @@ def test_module_does_not_import_hooks():
 
 @pytest.mark.feature("mcp-server-lean-start")
 def test_the_module_starts_the_server_without_loading_the_installer(state_dir: Path) -> None:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
     env = os.environ | {
         "AGENTIHOOKS_HOME": str(state_dir),
         "AGENTIHOOKS_MCP_SUPERVISOR": "none",
         "MCP_HOST": "127.0.0.1",
-        "MCP_PORT": str(port),
+        "MCP_PORT": str(held_port()),
     }
     ran = subprocess.run(
         [sys.executable, "-X", "importtime", "-m", "scripts.mcp_daemon"],
@@ -657,7 +666,9 @@ def test_a_start_looks_for_the_port_often_and_gives_up_after_four_seconds(
 
     monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
     monkeypatch.setattr(mcp_daemon, "_stop_unlocked", lambda: False)
-    monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *_: 777)
+    monkeypatch.setattr(
+        mcp_daemon, "_spawn_detached", lambda *_: SimpleNamespace(pid=777, poll=lambda: None, wait=lambda timeout: 0)
+    )
     monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
     monkeypatch.setattr(mcp_daemon, "healthy", closed)
     monkeypatch.setattr(
@@ -744,7 +755,11 @@ class TestHttpDaemonLifecycle:
 
     @pytest.mark.feature("mcp-http-daemon-lifecycle")
     def test_pidfile_readiness_timeout_is_a_failure(self, state_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a: 123)
+        monkeypatch.setattr(
+            mcp_daemon,
+            "_spawn_detached",
+            lambda *a: SimpleNamespace(pid=123, poll=lambda: None, wait=lambda timeout: 0),
+        )
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda *a: True)
         monkeypatch.setattr(mcp_daemon, "_answer", lambda *a, **k: None)
         monkeypatch.setattr(mcp_daemon, "PORT_WAIT_SECONDS", 0)
@@ -782,7 +797,9 @@ def test_startup_refuses_foreign_port_before_health(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(local_secret, "refusal", lambda port: refusal)
     monkeypatch.setattr(mcp_daemon, "unit_installed", lambda: True)
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0))
-    monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a: 4242)
+    monkeypatch.setattr(
+        mcp_daemon, "_spawn_detached", lambda *a: SimpleNamespace(pid=4242, poll=lambda: None, wait=lambda timeout: 0)
+    )
     monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
 
     def health() -> bool:

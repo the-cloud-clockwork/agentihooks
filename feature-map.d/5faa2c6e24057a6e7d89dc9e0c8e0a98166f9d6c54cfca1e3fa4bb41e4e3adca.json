@@ -1,0 +1,28 @@
+{
+  "id": "note-write-bounded-index",
+  "origin": "regression",
+  "behaviour": "Writing one note embeds its own note and at most five missing ones, keeps every indexed candidate available for judgment and preserves notes on failure. Detached periodic maintenance fills the remaining saved backlog and restored notes without making an agent wait; retirement cannot be undone by an in flight embedding.",
+  "seam": "register_note with one hundred missing notes, fill_notes, time retired restore and detached tick host job",
+  "tests": [
+    "tests/tick/steps/test_note_index_fill.py::test_note_index_fill",
+    "tests/instruction_register/test_note_index_backfill.py::test_a_write_with_a_hundred_missing_notes_embeds_at_most_six",
+    "tests/instruction_register/test_note_index_backfill.py::test_independent_filling_drains_the_saved_backlog",
+    "tests/instruction_register/test_note_index_backfill.py::test_all_indexed_notes_remain_available_for_supersession",
+    "tests/instruction_register/test_note_index_backfill.py::test_failed_embeddings_leave_every_note_for_the_next_fill",
+    "tests/instruction_register/test_note_index_backfill.py::test_retirement_during_embedding_does_not_restore_the_vector",
+    "tests/instruction_register/test_note_index_backfill.py::test_a_note_list_changed_during_the_write_is_read_again_and_indexed",
+    "tests/instruction_register/test_note_index_backfill.py::test_a_note_list_that_keeps_changing_leaves_the_note_unindexed_and_says_so",
+    "tests/instruction_register/test_note_index_job.py::test_filling_is_a_detached_job_and_overlapping_starts_do_not_wait",
+    "tests/instruction_register/test_note_index_job.py::test_the_host_port_starts_the_same_filling_job",
+    "tests/tick/steps/test_note_index_fill.py::test_the_tick_starts_index_filling_through_the_host_port",
+    "tests/swarm/test_time_retired_restore.py::test_restoring_time_retired_notes_starts_the_independent_fill",
+    "tests/feature_checks/test_note_write_bounded_index.py::test_the_registered_check_proves_bounded_writes_and_complete_filling",
+    "tests/feature_checks/test_note_write_bounded_index.py::test_the_check_refuses_an_unbounded_foreground_fill"
+  ],
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-note-write-never-pays-index",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.note_write_bounded_index"
+  ]
+}

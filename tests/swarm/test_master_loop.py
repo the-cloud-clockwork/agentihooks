@@ -99,7 +99,9 @@ def snapshot(
     doc: dict[str, Any] = SEEDED, pulls: dict[str, PullRequest | None] = PULLS, beat_at: int = NOW
 ) -> master_loop.Snapshot:
     reports = heartbeats(beat_at)
-    return master_loop.Snapshot(doc, pulls, AGENTS, LIVE, lambda name, key: reports.get((name, key)), NOW)
+    return master_loop.Snapshot(
+        doc, pulls, AGENTS, LIVE, lambda name, key: reports.get((name, key)), NOW, lambda name: None
+    )
 
 
 @pytest.mark.feature("master-loop-seat-inbox")
@@ -189,6 +191,39 @@ def test_a_stale_hive_heartbeat_marks_its_owner_gone() -> None:
 
 
 @pytest.mark.feature("master-loop-seat-inbox")
+@pytest.mark.parametrize("ended", [True, False], ids=["ended", "missing"])
+def test_a_gone_owner_without_an_open_report_keeps_the_digest_read_only(ended: bool) -> None:
+    baseline = master_loop.digest(snapshot())
+    report = {
+        "agent": HIVE.name,
+        "execution_id": HIVE.execution_id,
+        "generation": HIVE.generation,
+        "status": "ended",
+        "heartbeat_at": NOW,
+    }
+    key = join_report.ended_key("hive-one", HIVE.execution_id)
+    reports = {key: json.dumps(report)} if ended else {}
+    before = reports.copy()
+    reads: list[str] = []
+
+    def get(name: str) -> str | None:
+        reads.append(name)
+        return reports.get(name)
+
+    snap = master_loop.Snapshot(SEEDED, PULLS, AGENTS, LIVE, lambda name, execution: None, NOW, get)
+    found = master_loop.digest(snap)
+    assert (found.focus, found.urgent, found.pulls, found.green) == (
+        baseline.focus,
+        baseline.urgent,
+        baseline.pulls,
+        baseline.green,
+    )
+    assert [row.task for row in found.gone] == ["t10", "t12", "t5"]
+    assert reads == [key]
+    assert reports == before
+
+
+@pytest.mark.feature("master-loop-seat-inbox")
 def test_a_task_without_a_state_reads_as_open() -> None:
     rows = [{"id": "t1", "lane": "eng", "phase": "p1", "rank": "urgent"}]
     assert master_loop.digest(snapshot(ledger(tasks=rows), {})).urgent == (master_loop.Urgent("t1", "open", ""),)
@@ -218,7 +253,7 @@ def test_an_owner_record_counts_only_on_its_own_task_and_the_grace_ends_at_its_l
         AgentRecord("engineer@moved", "eng", "t9", started_at=NOW),
         AgentRecord("engineer@edge", "eng", "t2", started_at=NOW - grace),
     ]
-    snap = master_loop.Snapshot(ledger(tasks=rows), {}, agents, LIVE, lambda name, key: None, NOW)
+    snap = master_loop.Snapshot(ledger(tasks=rows), {}, agents, LIVE, lambda name, key: None, NOW, lambda name: None)
     assert [row.task for row in master_loop.digest(snap).gone] == ["t1", "t2"]
 
 

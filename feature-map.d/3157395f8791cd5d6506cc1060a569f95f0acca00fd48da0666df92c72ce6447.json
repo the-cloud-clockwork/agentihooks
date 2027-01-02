@@ -1,0 +1,18 @@
+{
+  "id": "master-grace-compaction-withdrawal",
+  "origin": "inventory",
+  "behaviour": "A master's held handoff (operator_grace HANDED, the ledger swarm) or a quick swarm master's held handoff (scripts.quick.grace HANDED) is withdrawn by code, never by a typed word, once its own session is really compacted, provided the handoff was asked for the context limit: reason recycle. A ledger handoff keeps the reason it was asked for beside its HANDED mark (operator_grace.REASON); a quick handoff keeps it in its seat folder (scripts.quick.grace.REASON), written only when the agent gives --reason to agentihooks swarm SLUG handoff or agentihooks quick handoff. hooks.context.keep_going.grace_note notes, on every session start a real compaction raises, the transcript offset needed to tell the master's own compaction from a sub agent's sharing its session id, whether or not the operator's keep going window is open; grace_closed resolves that note once, the same way keep_going.compacted and closed already do for keep going. hooks.context.context_recycle.directive, on the first call after a master's own compaction is confirmed, calls scripts.swarm.operator_grace.note_compaction for a ledger swarm or scripts.quick.grace.note_compaction for a quick one; either withdraws the handoff only when its reason is recycle and tells the master in one line that it stays and the limit counts again from the session's new size. A handoff asked for quota, the operator's own word (reason operator) or a seat's retirement (reason exit), a sub agent's compaction sharing the session id, a compaction the harness only prepared and never confirmed, and a handoff whose successor already sits are all left untouched; scripts.swarm.operator_grace.withdrawn and scripts.quick.grace.withdrawn treat this withdrawal exactly as they already treat the operator's own keep going word, so due(), sits() and the seat's revival after a finished record all honor it without their own changes.",
+  "seam": "scripts.swarm.operator_grace.REASON, COMPACTED, RECYCLE_REASON, hand_off, note_compaction, withdrawn, _reason_at, _compacted_at, scripts.quick.grace.REASON, COMPACTED, keep_reason, note_compaction, withdrawn, scripts.quick.handoff.accept, scripts.quick.cli _handoff and its --reason argument, hooks.context.keep_going.grace_note and grace_closed, hooks.hook_manager on_session_start calling keep_going.grace_note, hooks.context.context_recycle.directive and _grace_withdrawal, scripts.swarm.cli._hand_off passing reason to operator_grace.hand_off",
+  "tests": [
+    "tests/swarm/test_master_operator_grace.py::test_a_real_compaction_withdraws_a_handoff_asked_for_the_context_limit",
+    "tests/swarm/test_master_operator_grace.py::test_a_compaction_never_withdraws_a_handoff_the_operator_ordered",
+    "tests/swarm/test_master_operator_grace.py::test_a_compaction_never_withdraws_a_handoff_asked_for_quota",
+    "tests/swarm/test_master_operator_grace.py::test_note_compaction_answers_none_when_the_store_cannot_be_reached",
+    "tests/swarm/test_master_operator_grace.py::test_a_compaction_does_not_take_back_a_handoff_whose_successor_already_sits",
+    "tests/context/test_keep_going.py::test_a_real_compaction_tells_the_master_a_held_handoff_stays",
+    "tests/context/test_keep_going.py::test_a_sub_agents_compaction_does_not_touch_the_held_handoff",
+    "tests/quick/test_master_grace.py::test_a_real_compaction_withdraws_a_quick_handoff_asked_for_the_context_limit",
+    "tests/quick/test_master_grace.py::test_a_compaction_never_withdraws_a_quick_handoff_the_operator_ordered",
+    "tests/quick/test_master_grace.py::test_a_compaction_never_withdraws_a_quick_handoff_with_no_reason_given"
+  ]
+}

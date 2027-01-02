@@ -6,6 +6,7 @@
   "seam": "scripts.tool_deps.command_packages, updated and command_is_current around the reinstall of scripts.install._install_cli_tool, and the server scripts.install._ensure_mcp_daemon starts",
   "tests": [
     "tests/test_cli_upgrade.py::test_init_over_an_old_package_names_it_and_ends_with_a_server_that_answers",
+    "tests/test_cli_upgrade.py::test_no_other_process_gets_the_port_before_the_server_binds_it",
     "tests/test_cli_upgrade.py::test_init_over_current_packages_installs_nothing_and_needs_no_download",
     "tests/test_cli_upgrade.py::test_only_a_package_with_another_version_is_named",
     "tests/test_cli_upgrade.py::test_without_an_installed_command_no_package_is_named",

@@ -419,8 +419,8 @@ def render(d: Decision, session_id: str, cwd: str) -> str:
             f"QUOTA HANDOFF REQUIRED — {head}\n"
             f"Policy decision (deterministic): hand this seat to its successor now. It starts in this pane, under the "
             f"same name and on an account with room.\n"
-            f"Write a handoff document {quick_instructions(quick)} Once that command accepted your handoff this order "
-            f"is done, even when it shows again."
+            f"Write a handoff document {quick_instructions(quick, reason=' --reason quota')} Once that command "
+            f"accepted your handoff this order is done, even when it shows again."
         )
     if d.action == "handoff" and d.target:
         t = d.target

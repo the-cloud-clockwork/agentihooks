@@ -5,10 +5,12 @@ from dataclasses import asdict, replace
 from typing import Any
 
 from scripts.hive.auth import HiveError
+from scripts.storage.errors import StoreError
 from scripts.swarm.store import RedisStore
 from scripts.swarm_v2.herdr import hive_lifecycle
 from scripts.swarm_v2.herdr.attach import Jump
 from scripts.swarm_v2.herdr.endpoints import CERTIFICATE_SECONDS
+from scripts.swarm_v2.herdr.hive_entries import Memory
 from scripts.swarm_v2.herdr.publications import TransportRefused
 from scripts.swarm_v2.herdr.reconcile import Report
 from scripts.swarm_v2.herdr.upkeep import Attempt, Upkeep
@@ -37,6 +39,7 @@ class Service:
         self.synced: float | None = None
         self.outages: dict[str, hive_lifecycle.Outage] = {}
         self.machines: dict[str, hive_lifecycle.SavedMachine] = {}
+        self.entries = Memory(upkeep.terminal.home.terminals)
 
     def _hive_run(self, command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         return self.upkeep.terminal.run(command)
@@ -44,10 +47,11 @@ class Service:
     def run_pass(self) -> Report | None:
         try:
             store = self.connect()
-        except TransportRefused as refused:
+            found = jump.recorded(store)
+        except (TransportRefused, StoreError) as refused:
+            self.entries.pause()
             return Report(refused={TRANSPORT: str(refused)})
         terminal = self.upkeep.terminal
-        found = jump.recorded(store)
         if found is not None and found != terminal.home.jump:
             terminal.home = replace(terminal.home, jump=found)
             self.upkeep.due = True
@@ -60,8 +64,10 @@ class Service:
                 int(now * 1000),
                 self.outages,
                 self.machines,
+                self.entries,
             )
-        except HiveError as refused:
+        except (HiveError, StoreError) as refused:
+            self.entries.pause()
             return Report(refused={"hives": str(refused)})
         for line in lines:
             print(line, flush=True)
@@ -80,6 +86,7 @@ class Service:
             "synced": self.synced,
             "hive_outages": {label: asdict(outage) for label, outage in self.outages.items()},
             "hive_machines": {label: asdict(saved) for label, saved in self.machines.items()},
+            "hive_entries": self.entries.saved(),
             "jump": None if jump is None else asdict(jump),
         }
 
@@ -90,6 +97,7 @@ class Service:
             label: hive_lifecycle.SavedMachine(value["target"], tuple(value["host_keys"]), value["failed_at"])
             for label, value in saved.get("hive_machines", {}).items()
         }
+        self.entries.resume(saved.get("hive_entries"))
         if saved["jump"] is not None:
             terminal = self.upkeep.terminal
             terminal.home = replace(terminal.home, jump=Jump(**saved["jump"]))

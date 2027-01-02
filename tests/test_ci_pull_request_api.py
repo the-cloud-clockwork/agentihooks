@@ -226,6 +226,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
     expected = [
         ".github/actions/browser-cache/select-artifacts.sh",
         ".github/actions/browser-cache/verify.sh",
+        ".github/actions/retry-upload/beside.sh",
         ".github/actions/retry-upload/find.sh",
         ".github/actions/retry-upload/watchdog.sh",
         ".github/coverage/combine.sh",
@@ -321,6 +322,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/design_rules.py",
         "scripts/docs_sanity.py",
         "scripts/fastmcp_lint.py",
+        "scripts/lifecycle/artifact_move.py",
         "scripts/inbox/channel.py",
         "scripts/kept_steps.py",
         "scripts/locked_tests.py",

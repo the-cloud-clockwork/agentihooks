@@ -322,7 +322,7 @@ def test_refresh_rules_rerenders_every_home_from_a_new_bundle_commit(world, monk
     monkeypatch.setattr(rules_refresh, "_refresh_dir", lambda: tmp_path / "force_refresh")
     monkeypatch.setattr(rules_refresh, "_collect_pending_sessions", lambda: ["s-master"])
     bundle = world["bundle"]
-    _write(bundle / "profiles" / "master" / "profile.yml", "name: master\nextends: [package:master]\n")
+    _write(bundle / "profiles" / "master" / "profile.yml", "name: master\nextends: [package:master]\ndisclosure: off\n")
     manifesto = _write(bundle / "manifestos" / "FLEET-MANIFESTO.md", "OLD FLEET DOCTRINE\n")
     _commit(bundle, "two")
     master = render.render_claude("master")
@@ -1338,7 +1338,7 @@ def test_profile_render_cli_renders_a_copilot_home(world, copilot_gateway, capsy
 def test_codex_master_replaces_monitor_instructions_without_changing_claude(world):
     from scripts.profiles import render
 
-    _write(world["bundle"] / "profiles" / "master" / "profile.yml", "name: master\nextends: [package:master]\n")
+    _write(world["bundle"] / "profiles/master/profile.yml", "name: master\nextends: [package:master]\ndisclosure: off")
     _write(
         world["bundle"] / ".claude" / "rules" / "waiting.md",
         "# Process Watching\n\n- Start a `Monitor` on long running work.\n"

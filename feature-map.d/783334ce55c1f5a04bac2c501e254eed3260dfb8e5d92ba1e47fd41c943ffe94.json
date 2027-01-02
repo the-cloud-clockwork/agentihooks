@@ -1,0 +1,17 @@
+{
+  "id": "proof-field-kept",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proof-field-keeps-others",
+  "behaviour": "A task set command that names proof fields one by one changes those fields and keeps the other saved ones, and its done checks read the whole proof. A whole proof object replaces the saved one. The stored judge of a refuted close is judged again and a sent judge stays refused.",
+  "seam": "Task set command through cmd_task, the operation check and schema, and the ledger apply with stored readback",
+  "tests": [
+    "tests/swarm/test_proof_field_kept_check.py::test_the_registered_check_passes_on_the_installed_ledger",
+    "tests/swarm/test_proof_field_kept_check.py::test_the_check_fails_once_the_rule_is_broken",
+    "tests/swarm_ledger/test_proof_field_merge.py::test_two_proof_fields_set_one_after_the_other_are_both_kept",
+    "tests/swarm_ledger/test_proof_field_merge.py::test_a_whole_proof_replaces_the_saved_one",
+    "tests/swarm_ledger/test_proof_field_merge.py::test_a_close_that_names_the_last_missing_field_is_judged_on_the_whole_proof",
+    "tests/swarm_ledger/test_proof_field_merge.py::test_a_close_by_one_field_ends_done_and_its_checks_read_the_whole_proof",
+    "tests/swarm_ledger/test_proof_field_merge.py::test_a_refuted_close_takes_a_named_field_and_still_refuses_a_sent_judge",
+    "tests/swarm_ledger/test_proof_field_merge.py::test_a_marker_that_names_no_sent_proof_is_refused"
+  ]
+}

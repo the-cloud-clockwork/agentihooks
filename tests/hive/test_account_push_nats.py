@@ -16,6 +16,7 @@ from scripts.events import nkey
 from scripts.hive import account_push, auth, cli, nats_grant
 from scripts.swarm.probe import ROOT as ROOT_HIVE
 from tests.events import nats_server
+from tests.held_port import reserve_port
 from tests.hive.nats_answers import Answers, Told
 from tests.hive.test_nats_grant import SYSTEM_LIMITS, _opens, _user_creds
 
@@ -256,7 +257,7 @@ def three(memory_path: Path) -> Iterator[Cluster]:
         system.public: nkey.encode_jwt(operator, system.public, "SYS", limits),
         account.public: nats_grant.account_jwt(operator, account, {}),
     }
-    holds = [nats_server._held_port() for _ in NAMES]
+    holds = [reserve_port() for _ in NAMES]
     listens = [f"127.0.0.1:{hold.getsockname()[1]}" for hold in holds]
     for name, listen in zip(NAMES, listens):
         config = {

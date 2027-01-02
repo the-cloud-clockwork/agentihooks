@@ -16,6 +16,8 @@ pytestmark = pytest.mark.unit
 SLUG = "sw"
 NOW = 1_800_000_000_000
 UNCLAIMED = {"id": "t1", "state": "open", "claimed_by": "", "claim_generation": 0}
+PASS = NOW + 25_000
+FORMER: dict[str, Any] = {**UNCLAIMED, "state": "claimed", "claimed_by": "engineer@another"}
 
 
 class _Ledger:
@@ -112,10 +114,14 @@ def test_a_fresh_hub_admission_still_ends_on_a_row_another_claimant_or_a_closed_
     store: RedisStore, row: dict[str, Any]
 ) -> None:
     agent = _admitted(store)
+    other = row["claimed_by"] or None
+    if other:
+        assert store.release(SLUG, "t1", agent.name)
+        assert store.claim(SLUG, "t1", other, tick.LEASE_MS)
 
     assert _reap(store, row, agent) == [f"retired {agent.name}"]
     assert agent.name not in store.listed(SLUG)
-    assert store.claimant(SLUG, "t1") is None
+    assert store.claimant(SLUG, "t1") == other
 
 
 @pytest.mark.feature("hub-late-admission-retry-launches")
@@ -136,3 +142,76 @@ def test_an_agent_past_its_fresh_admission_still_ends_on_an_unclaimed_row(store:
     assert _reap(store, UNCLAIMED, agent) == [f"retired {agent.name}"]
     assert agent.name not in store.listed(SLUG)
     assert store.claimant(SLUG, "t1") is None
+
+
+def _stops(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record the name of every agent the reap asks its hive to stop."""
+    from scripts.hive import execution_stop
+    from scripts.hub import reconciler
+
+    sent: list[str] = []
+
+    def stop(slug: str, agent: AgentRecord, reason: str, **_given: Any) -> str:
+        sent.append(agent.name)
+        return execution_stop.SENT
+
+    monkeypatch.setattr(reconciler, "stop_admitted", stop)
+    return sent
+
+
+def _judge(path: str, store: RedisStore, row: dict[str, Any], agent: AgentRecord) -> list[str]:
+    """Judge one agent on the path of a legacy agent or of one whose hive recorded its start."""
+    judging = tick._Reaping(SLUG, store, _Ledger(), _Gone(), {"t1": dict(row)}, set(), PASS)
+    return (agents._reap_agent if path == "legacy" else agents._reap_admitted)(judging, agent)
+
+
+@pytest.mark.feature("fresh-claim-after-stopped-holder")
+@pytest.mark.parametrize("path", ["legacy", "admitted"])
+@pytest.mark.parametrize("row", [FORMER, UNCLAIMED], ids=["former-holder", "unclaimed"])
+@pytest.mark.parametrize(
+    "launch",
+    [{}, {"state": "working", "launched_at": PASS}, {"state": "working", "launched_at": PASS + 1}],
+    ids=["starting", "launched-as-the-pass-began", "launched-during-the-pass"],
+)
+def test_an_agent_judged_on_a_row_read_before_its_claim_keeps_it(
+    monkeypatch: pytest.MonkeyPatch, store: RedisStore, path: str, row: dict[str, Any], launch: dict[str, Any]
+) -> None:
+    sent = _stops(monkeypatch)
+    agent = replace(_admitted(store), **launch)
+    store.put_agent(SLUG, agent)
+
+    actions = _judge(path, store, row, agent)
+
+    assert f"retired {agent.name}" not in actions
+    assert not sent
+    assert agent.name in store.listed(SLUG)
+    assert store.claimant(SLUG, "t1") == agent.name
+
+
+@pytest.mark.feature("fresh-claim-after-stopped-holder")
+@pytest.mark.parametrize("path", ["legacy", "admitted"])
+@pytest.mark.parametrize("change", ["moved", "released", "launched-before", "suspect", "blocked", "done"])
+def test_an_agent_that_lost_its_claim_or_whose_task_closed_still_ends(
+    monkeypatch: pytest.MonkeyPatch, store: RedisStore, path: str, change: str
+) -> None:
+    sent = _stops(monkeypatch)
+    agent, row = _admitted(store), dict(FORMER)
+    if change in {"moved", "released"}:
+        assert store.release(SLUG, "t1", agent.name)
+    if change == "moved":
+        assert store.claim(SLUG, "t1", FORMER["claimed_by"], tick.LEASE_MS)
+    elif change == "launched-before":
+        agent = replace(agent, state="working", launched_at=PASS - 1)
+    elif change == "suspect":
+        agent = replace(agent, state=tick.SUSPECT, launched_at=PASS + 1)
+    elif change in {"blocked", "done"}:
+        row["state"] = change
+    store.put_agent(SLUG, agent)
+
+    actions = _judge(path, store, row, agent)
+
+    if path == "legacy":
+        assert actions == [f"retired {agent.name}"]
+        assert agent.name not in store.listed(SLUG)
+    else:
+        assert sent == [agent.name]

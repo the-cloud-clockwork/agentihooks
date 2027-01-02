@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +19,7 @@ import yaml
 
 from scripts import openbao_kv, operator_env
 from scripts.gates.base import Who
+from scripts.hive.auth import HiveError
 from scripts.scheduler import Scheduler
 from scripts.scheduler.service import ensure_running
 from scripts.scheduler.slots import CallableSlot
@@ -25,9 +27,10 @@ from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_alerts
 from scripts.swarm_v2.deployed import POLICY_ENV, pod_policy
-from scripts.swarm_v2.herdr import publications
+from scripts.swarm_v2.herdr import hive_lifecycle, publications
 from scripts.swarm_v2.herdr.attach import ClientHome, Run
 from scripts.swarm_v2.herdr.capabilities import runner
+from scripts.swarm_v2.herdr.hive_entries import Kept
 from scripts.swarm_v2.herdr.operator_service import Service
 from scripts.swarm_v2.herdr.upkeep import Upkeep
 from scripts.swarm_v2.kubernetes import operator_terminal
@@ -53,7 +56,7 @@ REFRESH_SECONDS = 900
 OWNER = "swarm-terminal"
 LIVE = ("active", "pending")
 STATE_KEYS = {"due", "seen", "synced", "jump"}
-HIVE_KEYS = ("hive_outages", "hive_machines")
+HIVE_KEYS = ("hive_outages", "hive_machines", "hive_entries")
 OPENBAO_NAMES = (openbao_kv.URL_ENV, openbao_kv.TOKEN_ENV)
 OPENBAO_FILES = "~/.agentihooks/.env or a *.env companion beside it, such as ~/.agentihooks/openbao.env"
 
@@ -295,6 +298,21 @@ def sync_once(environ: Mapping[str, str], root: Path) -> int:
     return 0
 
 
+def drop_entry(label: str, environ: Mapping[str, str], root: Path) -> int:
+    state = _saved(Placement(root / FOLDER)) or {}
+    client = operator_terminal.client_home(environ)
+    run, kept = runner(client.environment(dict(environ))), Kept(client.terminals)
+
+    def bounded(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        return run(command)
+
+    try:
+        print(hive_lifecycle.drop_named(label, state, client.root, kept, bounded, int(time.time() * 1000)), flush=True)
+    except HiveError as refused:
+        raise SetupRefused(str(refused)) from None
+    return 0
+
+
 def _home(event: dict) -> Path:
     return Path(json.loads(event["payload"])["home"])
 
@@ -462,6 +480,10 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("sync", help="Run one sync of every hive's published workers into the operator's herdr")
     sub.add_parser("watch", help="Inspect owned swarm panes and recover missing viewers")
     sub.add_parser("pane-history", help="Print the last day of retained pane incident evidence")
+    dropping = sub.add_parser(
+        "drop-entry", help="Take one hive entry out of this machine's herdr list; the hive itself stays as it is"
+    )
+    dropping.add_argument("label", help="the name of the entry in herdr machine list")
     return parser
 
 
@@ -472,7 +494,7 @@ def main(
     environ = os.environ if environ is None else environ
     root = home or Path(environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks")
     try:
-        if args.command not in {"install", "pane-history"}:
+        if args.command not in {"install", "pane-history", "drop-entry"}:
             outside_agent(Who.from_env() if who is None else who)
     except SetupRefused as refused:
         print(f"operator terminal {args.command} refused: {refused}", file=sys.stderr)
@@ -485,6 +507,8 @@ def main(
         selected = {**environ, "AGENTIHOOKS_HOME": str(root)}
         return pane_hosts.once(selected) if args.command == "watch" else pane_hosts.evidence(selected)
     try:
+        if args.command == "drop-entry":
+            return drop_entry(args.label, environ, root)
         if args.command == "sync":
             return sync_once(environ, root)
         if args.check:

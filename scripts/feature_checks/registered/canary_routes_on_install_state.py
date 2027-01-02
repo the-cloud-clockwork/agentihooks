@@ -1,0 +1,3 @@
+from scripts.feature_checks import canary_routes_on_install_state
+
+check = canary_routes_on_install_state.holds

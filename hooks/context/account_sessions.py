@@ -9,8 +9,12 @@ import hashlib
 import os
 from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hooks.proc import read
+
+if TYPE_CHECKING:
+    from scripts.codex_session.binding import TransportRecord
 
 TOKEN_PREFIX = "AH_CC_TOKEN_"
 CODEX_TOKEN_PREFIX = "AH_CX_TOKEN_"
@@ -324,14 +328,35 @@ def live_codex_sessions(proc: Path = _PROC) -> int:
     return len(sessions) + len(managed)
 
 
-def _held(raw: str) -> tuple[str, str] | None:
+def _launcher_runs(record: "TransportRecord") -> bool:
+    from scripts.codex_session import supervisor
+
+    bridge = record.bridge_owner.rpartition(":")[2]
+    return not bridge.isdecimal() or supervisor.start_time(int(bridge)) is not None
+
+
+def _may_run_here(record: "TransportRecord", host: str) -> bool:
+    """False for a record of another machine, which the report of its hive counts, and for one whose server, or whose
+    launcher before the server starts, is gone. A record that names no machine or no server identity may still run."""
+    from scripts.codex_session import supervisor
+
+    if not record.host_id:
+        return True
+    if record.host_id != host:
+        return False
+    if not record.server_pid:
+        return _launcher_runs(record)
+    return not record.server_start_identity or supervisor.owns(record, supervisor.start_time)
+
+
+def _held(raw: str, host: str) -> tuple[str, str] | None:
     from scripts.codex_session import binding
 
     try:
         record = binding.decode(raw)
     except (binding.BindingError, ValueError, TypeError, AttributeError):
         return raw, CODEX_DEFAULT
-    if record.state in (binding.EXITED, binding.FAILED):
+    if record.state in (binding.EXITED, binding.FAILED) or not _may_run_here(record, host):
         return None
     return execution_key(record.endpoint_ref) or record.execution_id, record.account or CODEX_DEFAULT
 
@@ -349,6 +374,8 @@ def _unavailable() -> tuple[type[BaseException], ...]:
 
 def managed_held() -> set[tuple[str, str]]:
     """Transport records are written before the server starts; an unreadable record or store holds what it last held."""
+    import socket
+
     from scripts.codex_session import binding
 
     try:
@@ -357,13 +384,14 @@ def managed_held() -> set[tuple[str, str]]:
         return set(_LAST_HELD)
     if raws is None:
         return set()
+    host = socket.gethostname()
     _LAST_HELD.clear()
-    _LAST_HELD.update(held for raw in raws if (held := _held(raw)))
+    _LAST_HELD.update(held for raw in raws if (held := _held(raw, host)))
     return set(_LAST_HELD)
 
 
 def _reserved_here(raw: str, host: str) -> bool:
-    from scripts.codex_session import binding, supervisor
+    from scripts.codex_session import binding
 
     try:
         record = binding.decode(raw)
@@ -371,8 +399,7 @@ def _reserved_here(raw: str, host: str) -> bool:
         return False
     if record.state != binding.STARTING or record.server_pid or record.host_id != host:
         return False
-    bridge = record.bridge_owner.rpartition(":")[2]
-    return not bridge.isdecimal() or supervisor.start_time(int(bridge)) is not None
+    return _launcher_runs(record)
 
 
 def reserved_executions() -> int:

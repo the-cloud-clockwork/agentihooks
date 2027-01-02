@@ -16,7 +16,7 @@ INSTALL = "import sys\nversion='0.162.0'\n"
 JUDGE = """
 import os, subprocess, sys
 def reported(folder):
-    out = subprocess.run([folder + "/codex", "--version"], capture_output=True, text=True).stdout
+    out = subprocess.run([folder + "/codex", "--version"], capture_output=True, text=True, timeout=2).stdout
     return tuple(map(int, out.split()[1].split(".")))
 first, *hidden = map(reported, os.environ["PATH"].split(":"))
 """

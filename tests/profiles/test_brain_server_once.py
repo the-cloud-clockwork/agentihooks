@@ -15,6 +15,7 @@ import pytest
 
 from scripts import tool_deps
 from scripts.profiles import brain_server
+from tests.held_port import held_port
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.test_profile_render import _commit, _write
@@ -69,15 +70,9 @@ LOG = "asked.log"
 Serve = Callable[[str], None]
 
 
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 def _start(folder: Path, mode: str) -> tuple[subprocess.Popen[bytes], int]:
     """A shared server that never restarts on changed code: its connector ends that watch for every mode."""
-    package, state, port = folder / "package", folder / f"state-{mode}", _free_port()
+    package, state, port = folder / "package", folder / f"state-{mode}", held_port()
     state.mkdir()
     dropped = ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_SWARM_BRAIN")
     env = {name: value for name, value in os.environ.items() if name not in dropped}
@@ -143,7 +138,7 @@ def serve(ports: Callable[[str], int], folder: Path, monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("BRAIN_TEST_KEY", "k-test")
 
     def point(mode: str) -> None:
-        monkeypatch.setenv("MCP_PORT", str(_free_port() if mode == "down" else ports(mode)))
+        monkeypatch.setenv("MCP_PORT", str(held_port() if mode == "down" else ports(mode)))
 
     return point
 
@@ -287,7 +282,7 @@ def test_copilot_keeps_an_explicit_direct_brain_filter(
 
 
 @pytest.mark.feature("brain-server-once-per-home")
-@pytest.mark.parametrize("policy", [{"tools": []}, {"tools": ["doctrine_read"]}, {"excludeTools": ["brain_feed"]}])
+@pytest.mark.parametrize("policy", [{"tools": []}, {"tools": ["doctrine_reload"]}, {"excludeTools": ["brain_feed"]}])
 def test_copilot_keeps_the_direct_brain_when_the_shared_entry_is_filtered(
     brain: dict[str, Path], serve: Serve, policy: dict[str, list[str]]
 ) -> None:

@@ -1,0 +1,27 @@
+{
+  "id": "master-and-slave-refuse-shell-writes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-shell-guard-refuses-edits",
+  "behaviour": "Master and slave profiles refuse known shell writes to tracked repository paths outside the edit tools open folders; reads, other writes, delegated worktrees and the operator emergency coding window stay open. Python program writes, writes performed by git, runtime computed destinations and new untracked files are not seen. Parse and git failures pass and are logged.",
+  "seam": "The master packaged shell condition and shared no_code_edits guard inherited by slave seats",
+  "live_check": ["python", "-m", "scripts.feature_checks.master_shell_writes"],
+  "semgrep_rule": "feature-master-and-slave-refuse-shell-writes",
+  "tests": [
+    "tests/profiles/test_master_shell_writes.py::test_the_master_profile_refuses_a_tracked_shell_write",
+    "tests/profiles/test_master_shell_writes.py::test_master_orchestration_and_notes_stay_open",
+    "tests/profiles/test_master_shell_writes.py::test_only_the_typed_emergency_word_opens_the_shell_write",
+    "tests/profiles/test_master_shell_writes.py::test_the_coding_window_does_not_open_the_reviewer_shell",
+    "tests/profiles/test_master_shell_writes.py::test_known_shell_writes_to_tracked_paths_are_refused",
+    "tests/profiles/test_master_shell_writes.py::test_directory_copies_judge_the_affected_filename",
+    "tests/profiles/test_master_shell_writes.py::test_a_literal_assignment_cannot_hide_a_tracked_destination",
+    "tests/profiles/test_master_shell_writes.py::test_master_subagents_keep_the_edit_tools_worktree_permission",
+    "tests/profiles/test_master_shell_writes.py::test_tracked_notes_inside_the_edit_tools_open_folders_stay_open",
+    "tests/profiles/test_master_shell_writes.py::test_git_errors_leave_reads_and_writes_open",
+    "tests/profiles/test_master_shell_writes.py::test_making_an_existing_folder_does_not_count_as_writing_its_tracked_files",
+    "tests/profiles/test_master_shell_writes.py::test_the_master_profile_holds_for_slave_and_standalone_sessions",
+    "tests/profiles/test_master_shell_writes.py::test_git_failure_is_logged_outside_the_parent_hook_process",
+    "tests/profiles/test_master_shell_writes.py::test_front_door_tracked_write_cases",
+    "tests/profiles/test_master_shell_writes.py::test_front_door_open_shell_cases",
+    "tests/profiles/test_master_shell_writes.py::test_a_failed_target_does_not_skip_the_next_target"
+  ]
+}

@@ -71,6 +71,15 @@ def caller(
     return asgi_client(server, headers=headers, cache=False, **options)
 
 
+async def read_text(client: Client[Any], uri: str) -> str:
+    """The text a resource read answers with; a blob is no answer to it."""
+    from mcp.types import TextResourceContents
+
+    content = (await client.read_resource(uri))[0]
+    assert isinstance(content, TextResourceContents)
+    return content.text
+
+
 async def text_of(client: Client[Any], tool: str, **arguments: Any) -> str:
     from scripts import mcp_client
 

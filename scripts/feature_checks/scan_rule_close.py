@@ -11,7 +11,7 @@ def closes() -> bool:
     original_sources = tests_only_close.sources
 
     def github(path: str, changed: str, runtime: str) -> Any:
-        if "/actions/workflows/semgrep.yml/" in path:
+        if any(f"/actions/workflows/{name}/" in path for name in ("semgrep.yml", "test.yml")):
             return {"workflow_runs": []}
         if f"/actions/runs/{tests_only_close.RUN['id']}/jobs?" in path:
             return {

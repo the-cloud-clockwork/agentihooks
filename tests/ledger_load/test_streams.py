@@ -137,6 +137,7 @@ def listener(variable: str) -> str:
     return (
         "import os, socket\n"
         "listener = socket.socket()\n"
+        "listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
         f"listener.bind(('127.0.0.1', int(os.environ[{variable!r}])))\n"
         "listener.listen()\n"
         "while True:\n"

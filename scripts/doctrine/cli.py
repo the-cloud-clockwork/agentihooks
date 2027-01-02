@@ -11,7 +11,7 @@ from pathlib import Path
 
 from hooks.doctrine import slicer
 from hooks.mcp._library import LIBRARY, read
-from scripts.doctrine import canary
+from scripts.doctrine import canary, use
 from scripts.doctrine.reload import reload
 from scripts.mcp_serving import doctrine as serving
 from scripts.profiles import doctrine, doctrine_check, measure
@@ -37,6 +37,7 @@ def _parser() -> argparse.ArgumentParser:
     looking.add_argument("words", nargs="+")
     looking.add_argument("--limit", type=int, default=5)
     canary.add_arguments(commands.add_parser("canary", help="Play live sessions in rendered homes and judge each"))
+    use.add_arguments(commands.add_parser("use", help="Count what sessions read on demand, by MCP component"))
     reloading = commands.add_parser(
         "reload", help="Render every profile home again and tell running sessions what changed"
     )
@@ -102,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
             return _check(args)
         if args.command == "canary":
             return canary.main(args)
+        if args.command == "use":
+            return use.main(args)
         if args.command == "lookup":
             return doctrine_check.lookup(_home(args), " ".join(args.words), args.limit)
         text = _read(_home(args), args.id, args.depth) if args.command == "read" else doctrine.index(_home(args))

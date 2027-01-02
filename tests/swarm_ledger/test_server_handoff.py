@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from scripts.swarm_ledger import server_handoff
+from tests.held_port import reserve_port
 
 ROOT = Path(__file__).resolve().parents[2]
 SUCCESSOR = (
@@ -115,8 +116,7 @@ def test_a_failed_spawn_closes_both_pipe_ends(listener, monkeypatch):
 
 
 def test_inherited_takes_the_socket_and_forgets_it():
-    with socket.socket() as held:
-        held.bind(("127.0.0.1", 0))
+    with reserve_port() as held:
         environ = {server_handoff.LISTEN_FD: str(os.dup(held.fileno()))}
         taken = server_handoff.inherited(environ)
         try:

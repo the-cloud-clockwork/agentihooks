@@ -1,0 +1,16 @@
+version: 1
+documents:
+  default:
+    path: role-sections.md
+    title: Default profile, retry circuit breaker
+    roles: [default]
+sections:
+  default.1:
+    document: default
+    title: Retry Circuit Breaker (CRITICAL)
+    level: always
+    roles: [default]
+    digest: >
+      After five or more identical failures stop: launch two error-researcher (haiku) agents in parallel, one on the
+      exact error, one on the tool and common causes, then try a different approach with what they find. Without
+      error-researcher use WebSearch directly. The hooks block at ten failures in a row.

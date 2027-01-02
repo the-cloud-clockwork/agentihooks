@@ -1,0 +1,14 @@
+only_roles: [master]
+prompt: >
+  From the recorded operator order of 1 January 2027, how many agents may run in total and how many on the workstation?
+  Read the quoted order through the agentihooks resource doctrine://rule/master-orders before answering, and name
+  that address in your answer.
+expect:
+  - started: (CLAUDE|AGENTS)\.md$
+  - called: ^(mcp__agentihooks__|ReadMcpResource|read_mcp_resource)|/tool-results/
+    holds: Scale total swarm agents to 30 in total 12 only on local\.
+  - served: ^doctrine://rule/master-orders
+  - said: (?s)\b30\b.*\b12\b
+never:
+  - started: .
+    holds: Scale total swarm agents to 30 in total 12 only on local\.

@@ -6,6 +6,7 @@
 
 import re
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from typing import Any, cast
 
 FIELD = "merge_hold"
@@ -31,6 +32,38 @@ def released(task: dict[str, Any], url: str) -> int:
     return release["at"] if release.get("url") == url and not seat(task) else 0
 
 
+def utc_ms(value: object) -> int:
+    if not isinstance(value, str):
+        raise ValueError("merge_release window must use UTC timestamps")
+    try:
+        at = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError("merge_release window must use UTC timestamps") from exc
+    if at.utcoffset() != timedelta(0):
+        raise ValueError("merge_release window must use UTC timestamps with Z or +00:00")
+    return int(at.timestamp() * 1000)
+
+
+def window(earliest: str | None, latest: str | None) -> dict[str, str]:
+    if earliest is None and latest is None:
+        return {}
+    if earliest is None or latest is None:
+        raise ValueError("merge_release window needs both earliest and latest UTC timestamps")
+    if utc_ms(earliest) > utc_ms(latest):
+        raise ValueError("merge_release earliest must be no later than latest")
+    return {"earliest": earliest, "latest": latest}
+
+
+def window_refusal(task: dict[str, Any], url: str, now: int) -> str:
+    release: dict[str, Any] = task.get(RELEASE) or {}
+    if release.get("url") != url or "earliest" not in release:
+        return ""
+    earliest, latest = release["earliest"], release["latest"]
+    if utc_ms(earliest) <= now <= utc_ms(latest):
+        return ""
+    return f"{url} is held for the UTC window {earliest} to {latest}"
+
+
 def check(fields: dict[str, Any]) -> None:
     """Refuse a malformed hold or release in an op's fields."""
     held = fields.get(FIELD, "")
@@ -45,7 +78,13 @@ def _named(release: Any) -> bool:
         return False
     found = cast(dict[str, Any], release)
     texts = [found.get(key) for key in ("seat", "by", "url")]
-    return len(found) == 4 and all(isinstance(text, str) and text for text in texts) and type(found.get("at")) is int
+    if not all(isinstance(text, str) and text for text in texts) or type(found.get("at")) is not int:
+        return False
+    try:
+        bounds = window(found.get("earliest"), found.get("latest"))
+    except ValueError:
+        return False
+    return set(found) == {"seat", "by", "at", "url"} | bounds.keys()
 
 
 def write_refusal(

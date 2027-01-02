@@ -83,6 +83,12 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="Print every seat of this session's quick swarm")
     given = sub.add_parser("handoff", help="Accept this seat's Handoff v2 and start its successor in this pane")
     given.add_argument("document", nargs="?", default="", help="Handoff v2 file; default the seat's handoff")
+    given.add_argument(
+        "--reason",
+        default="",
+        help="Why this handoff was asked for, recycle for the context limit; a master's held handoff is withdrawn "
+        "by code only when its own session really compacts and this was recycle",
+    )
     again = sub.add_parser("relaunch", help="Start the successor of a seat that handed off")
     again.add_argument("seat")
     again.add_argument("--folder", default="", help="Quick folder; default the one of this session's quick swarm")
@@ -235,13 +241,13 @@ def _status(environ: Mapping[str, str]) -> int:
     return 0
 
 
-def _handoff(document: str, environ: Mapping[str, str]) -> int:
+def _handoff(document: str, environ: Mapping[str, str], reason: str = "") -> int:
     found = _member(environ)
-    reason = recovery.refusal(found, environ, tick.LiveHerdr(dict(environ)).bare)
-    if reason:
-        print(NO_START.format(reason=reason), file=sys.stderr)
+    refusal = recovery.refusal(found, environ, tick.LiveHerdr(dict(environ)).bare)
+    if refusal:
+        print(NO_START.format(reason=refusal), file=sys.stderr)
         return 1
-    problems = handoff.accept(found, Path(document).expanduser() if document else None)
+    problems = handoff.accept(found, Path(document).expanduser() if document else None, reason)
     if problems:
         print("handoff refused; fix the document and run the command again:", file=sys.stderr)
         print("\n".join(f"- {problem}" for problem in problems), file=sys.stderr)
@@ -405,7 +411,7 @@ def _run(args: argparse.Namespace, environ: dict[str, str]) -> int:
     if args.command == "up":
         return _up(args, environ)
     if args.command == "handoff":
-        return _handoff(args.document, environ)
+        return _handoff(args.document, environ, args.reason)
     if args.command == "relaunch" and args.adopt:
         if args.name is not None:
             raise QuickError(NAMED_ADOPT)

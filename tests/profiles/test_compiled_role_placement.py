@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 import yaml
 
+from hooks.doctrine.index import short_name
 from hooks.doctrine.schema import parse
 from scripts.doctrine.compile import compile
 from scripts.profiles import doctrine, doctrine_check
@@ -43,7 +44,7 @@ def test_uncompiled_mark_keeps_index_and_record_without_a_role_digest(tmp_path: 
     planned = _plan(root, home, inline)
     document, number = IDENTIFIER.split("#", 1)
     lines = "\n".join(planned.parts).splitlines()
-    assert f"- {document}#" in lines
+    assert f"- {short_name(document)}/" in lines
     indexed = any(line.startswith(f"  - {number} —") for line in lines)
     assert indexed == (not inline)
     assert ("Full branch model source." in "\n".join(planned.parts)) == inline

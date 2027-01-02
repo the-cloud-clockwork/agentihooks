@@ -16,8 +16,8 @@ RED: dict[str, Any] = {"conclusion": "failure"}
 FORK: dict[str, Any] = {"head_repository": {"full_name": "stranger/agentihooks-bundle"}}
 
 
-def accepts(run: dict[str, Any] | None = None, receipt: dict[str, Any] | None = None) -> bool:
-    """Whether a landing accepts the receipt of a green run on another branch, with these fields of either changed."""
+def landing(run: dict[str, Any] | None = None, receipt: dict[str, Any] | None = None) -> tuple[bool, str]:
+    """Whether a landing accepts a green run whose run or receipt holds these other fields, and what it printed."""
     listed = {
         "id": 7,
         "head_branch": "another-branch",
@@ -41,12 +41,35 @@ def accepts(run: dict[str, Any] | None = None, receipt: dict[str, Any] | None = 
     def command(_root: Path, *args: str) -> str:
         return next(answer for part, answer in answers.items() if part in " ".join(args))
 
+    printed = io.StringIO()
     with (
         patch.object(hive_profiles, "command", command),
         patch.object(hive_profiles.hive_pins, "current", return_value=INPUTS),
-        redirect_stdout(io.StringIO()),
+        redirect_stdout(printed),
     ):
-        return hive_profiles.main(["--root", "."]) == 0
+        accepted = hive_profiles.main(["--root", "."]) == 0
+    return accepted, printed.getvalue()
+
+
+def accepts(run: dict[str, Any] | None = None, receipt: dict[str, Any] | None = None) -> bool:
+    return landing(run, receipt)[0]
+
+
+def asks_hive_job_alone() -> bool:
+    """Whether a moved hive is named and asks its profile job alone, while another bundle tree asks the whole run."""
+    moved, asked = landing(receipt={"inputs": {"hive-three": {"version": "old"}}})
+    changed, whole = landing(OTHER_TREE, {"tree": "other-tree"})
+    job, full = "gh run rerun 7 --job 9", "gh workflow run tests.yml"
+    named = all(part in asked for part in ("hive-three", '"old"', '"current"'))
+    return (
+        not moved
+        and named
+        and job in asked
+        and full not in asked
+        and not changed
+        and full in whole
+        and job not in whole
+    )
 
 
 def finds() -> bool:

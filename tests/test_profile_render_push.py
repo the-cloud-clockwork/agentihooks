@@ -6,7 +6,10 @@ from tests.test_profile_render import world as world
 
 
 def test_a_push_codex_master_renders_its_persona_without_the_wait_inbox_loop(world):
-    _write(world["bundle"] / "profiles" / "master" / "profile.yml", "name: master\nextends: [package:master]\n")
+    _write(
+        world["bundle"] / "profiles" / "master" / "profile.yml",
+        "name: master\nextends: [package:master]\ndisclosure: off\n",
+    )
     _write(world["bundle"] / ".claude" / "rules" / "waiting.md", "# Process Watching\n\n- Re-arm the Monitor.\n")
     _commit(world["bundle"], "master")
 

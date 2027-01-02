@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from scripts import owned_launches
 from scripts.swarm import snapshot, snapshot_job
 from scripts.swarm.store import RedisStore, connect
+from scripts.tick import pool
 
 if TYPE_CHECKING:
     from scripts.swarm.ledger_client import LedgerClient
@@ -54,12 +55,12 @@ def spawn(slug: str) -> None:
         )
 
 
-def start(store, slug):
+def start(store: RedisStore, slug: str) -> bool:
     if store.redis.exists(lock_key(store, slug)):
         return False
     if not store.redis.set(started_key(store, slug), 1, nx=True, px=START_EVERY_MS):
         return False
-    spawn(slug)
+    pool.hand_over("refresh", lambda: spawn(slug))
     return True
 
 

@@ -3,8 +3,10 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-unknown-profile-key-never-stops-a-start",
   "behaviour": "A bundle landing requires a successful profile rendering receipt for its exact candidate tree and the current antoncore hive pins, found on whatever branch the run stood on; stale trees, old pins, empty hive evidence, runs that ended red and runs of a fork refuse, while branch publication remains available for running the proof.",
-  "seam": "bundle compatibility receipt at prepush landing",
+  "seam": "bundle compatibility receipt at prepush landing; a valid same-tree stale receipt requests its hive profile job alone and names changed hive builds, while changed bundle tests or missing successful hive evidence still request the full workflow",
   "tests": [
+    "tests/profiles/test_hive_compatibility_receipt.py::test_a_moved_hive_requests_only_its_profile_job",
+    "tests/profiles/test_hive_compatibility_receipt.py::test_a_bundle_without_valid_same_tree_proof_still_requests_the_full_run",
     "tests/profiles/test_hive_receipt_inputs.py::test_current_inputs_are_read_at_one_revision_and_include_image_values",
     "tests/profiles/test_hive_receipt_inputs.py::test_receipt_identity_tracks_only_the_checked_hive_inputs",
     "tests/profiles/test_hive_receipt_inputs.py::test_unreadable_current_inputs_fail_closed",
@@ -14,6 +16,7 @@
     "tests/profiles/test_hive_compatibility_receipt.py::test_the_receipt_is_read_from_a_job_log_that_holds_escape_sequences",
     "tests/profiles/test_hive_compatibility_receipt.py::test_a_green_receipt_of_the_tree_counts_from_another_branch",
     "tests/profiles/test_hive_compatibility_receipt.py::test_a_receipt_of_something_else_is_refused_on_any_branch",
-    "tests/profiles/test_hive_compatibility_receipt.py::test_the_fresh_check_fails_on_a_search_by_branch_or_without_its_filters"
+    "tests/profiles/test_hive_compatibility_receipt.py::test_the_fresh_check_fails_on_a_search_by_branch_or_without_its_filters",
+    "tests/profiles/test_hive_compatibility_receipt.py::test_the_fresh_check_fails_when_every_refusal_asks_the_same"
   ]
 }

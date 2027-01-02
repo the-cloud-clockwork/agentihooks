@@ -14,7 +14,7 @@ from typing import Any, cast
 import pytest
 
 from hooks.proc import _process
-from scripts import install, local_secret, mcp_daemon
+from scripts import install, local_secret, mcp_daemon, owned_launches
 from scripts.feature_checks import http_daemon_lifecycle as check
 from scripts.feature_checks import mcp_template_resources as runner
 from scripts.targets._common import MCP_SERVER_NAME
@@ -36,10 +36,10 @@ def children() -> Iterator[list[subprocess.Popen[bytes]]]:
                     child.wait(timeout=10)
 
 
-def spawn(children: list[subprocess.Popen[bytes]], *, start_new_session: bool = True) -> int:
+def spawn(children: list[subprocess.Popen[bytes]], *, start_new_session: bool = True) -> subprocess.Popen[bytes]:
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=start_new_session)
     children.append(child)
-    return child.pid
+    return child
 
 
 def dead(pid: int) -> bool:
@@ -98,11 +98,66 @@ def test_probe_ends_every_server_it_started(
 
 
 @pytest.mark.feature("http-daemon-proof-cleanup")
+@pytest.mark.parametrize(
+    ("before", "end", "passes"),
+    [
+        pytest.param(f"time.sleep({mcp_daemon.PORT_WAIT_SECONDS + 2})", None, True, id="late"),
+        pytest.param("time.sleep(60)", 1, False, id="silent"),
+        pytest.param(f"time.sleep({mcp_daemon.PORT_WAIT_SECONDS + 4}); os._exit(3)", None, False, id="dies"),
+    ],
+)
+def test_probe_waits_for_a_start_that_outlasts_the_port_wait(
+    tmp_path: Path, before: str, end: int | None, passes: bool
+) -> None:
+    delay = tmp_path / "delay"
+    delay.mkdir()
+    (delay / "sitecustomize.py").write_text(
+        f"import os, sys, time\nif sys.orig_argv[-2:] == ['-m', 'hooks.mcp']:\n    {before}\n"
+    )
+    bound = "" if end is None else f"check.START_SECONDS = {end}; "
+    source = (
+        f"from scripts.feature_checks import http_daemon_lifecycle as check; {bound}"
+        "import sys; from pathlib import Path; sys.exit(0 if check.probe(Path(sys.argv[1])) else 1)"
+    )
+    done = subprocess.run(
+        [str(runner.tool_deps.command_python() or sys.executable), "-c", source, str(tmp_path / "profile")],
+        cwd=runner.ROOT,
+        env={
+            "HOME": str(tmp_path),
+            "AGENTIHOOKS_HOME": str(tmp_path),
+            "AGENTIHOOKS_OWNED_REGISTRY_HOME": str(owned_launches.state_home()),
+            "PATH": os.defpath,
+            "PYTHONPATH": str(delay),
+        },
+        capture_output=True,
+        text=True,
+        timeout=40,
+    )
+    assert done.returncode == (0 if passes else 1), done.stderr
+    assert "Traceback" not in done.stderr, done.stderr
+    assert passes or "did not answer" in done.stderr
+    (launched,) = (tmp_path / "profile" / "owned-daemons.jsonl").read_text().splitlines()
+    assert dead(json.loads(launched)["pid"]), "proof left its own server alive"
+
+
+@pytest.mark.feature("http-daemon-proof-cleanup")
+@pytest.mark.parametrize(("answers", "alive", "late"), [([False, True], True, True), ([], False, False)])
+def test_a_late_server_counts_only_when_it_answers_while_it_lives(
+    monkeypatch: pytest.MonkeyPatch, answers: list[bool], alive: bool, late: bool
+) -> None:
+    left = iter(answers)
+    monkeypatch.setattr(mcp_daemon, "healthy", lambda: next(left))
+    monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: alive)
+    assert check.answers_late(1) is late
+    assert list(left) == []
+
+
+@pytest.mark.feature("http-daemon-proof-cleanup")
 @pytest.mark.parametrize("record", ["missing", "wrong_start", "wrong_boot", "unreadable"])
 def test_cleanup_preserves_processes_without_matching_launch_identity(
     tmp_path: Path, children: list[subprocess.Popen[bytes]], record: str
 ) -> None:
-    pid = spawn(children)
+    pid = spawn(children).pid
     row = _process(pid, Path("/proc"))
     assert row is not None
     saved = {
@@ -187,7 +242,7 @@ def spawn(*args, **kwargs):
         os._exit(1)
     if {stage!r} == 'before_record':
         time.sleep(60)
-    return child.pid
+    return child
 def ensure(*args, **kwargs):
     mcp_daemon._spawn_detached(*args)
     time.sleep(60)

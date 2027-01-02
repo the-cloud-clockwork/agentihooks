@@ -6,6 +6,7 @@
   "seam": "scripts.swarm.fresh_proof.CHECKS over the installed code and the recorder, workflow and lock files of its history",
   "tests": [
     "tests/feature_checks/test_landed_restore_mutation_recorder_checks.py::test_the_restore_check_fails_once_repeated_ids_wait_or_a_window_passes",
+    "tests/feature_checks/test_landed_restore_mutation_recorder_checks.py::test_the_restore_check_holds_while_another_thread_sleeps_beside_the_restore",
     "tests/feature_checks/test_landed_restore_mutation_recorder_checks.py::test_the_mutation_copy_check_fails_once_the_chart_templates_stay_behind",
     "tests/feature_checks/test_landed_restore_mutation_recorder_checks.py::test_the_recorder_check_fails_once_the_environment_object_is_asked_for_bytes",
     "tests/feature_checks/test_landed_restore_mutation_recorder_checks.py::test_the_recorder_check_fails_once_the_doctrine_tools_keep_an_earlier_answerer",

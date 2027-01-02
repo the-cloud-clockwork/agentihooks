@@ -749,6 +749,83 @@ def test_of_the_whole_grades_of_a_revision_a_green_one_counts_first_then_one_tha
     assert github_gate.whole(beside) == {name: "pending"}
 
 
+EF06_GATE: dict[str, Any] = {
+    "run": "grade-v1-087d6b157567",
+    "class": "pull_request",
+    "lane": "gate/ef06fef7affbaeac94b9cdf3a9a9f62801a8c79c",
+    "conclusion": "success",
+    "superseded": False,
+    "units": {"total": 44, "final": 44},
+    "checks": {"required": {"status": "completed", "conclusion": "success"}},
+}
+EF06_WHOLE: dict[str, Any] = {
+    "run": "grade-v1-c21931cfe6f4",
+    "class": "promotion",
+    "lane": "dev",
+    "conclusion": "failure",
+    "superseded": True,
+    "units": {"total": 933, "final": 933},
+    "checks": {
+        "unit": {"status": "completed", "conclusion": "failure"},
+        "mutation": {"status": "completed", "conclusion": "failure"},
+        "required": {"status": "completed", "conclusion": "failure"},
+    },
+}
+
+
+@pytest.mark.feature("red-whole-grade-refuses-promotion")
+def test_a_red_whole_grade_a_newer_push_superseded_counts_and_one_cut_short_does_not() -> None:
+    def other(run: str, status: str, conclusion: str | None, superseded: bool = True) -> dict[str, Any]:
+        posted = {"required": {"status": status, "conclusion": conclusion}}
+        return {**EF06_WHOLE, "run": run, "superseded": superseded, "checks": posted}
+
+    name, red = github_gate.WHOLE, EF06_WHOLE["run"]
+    assert github_gate.whole([EF06_GATE, EF06_WHOLE]) == {name: "failure", "_run": red}
+    for cut in (
+        other("stopped", "completed", "cancelled"),
+        other("open", "in_progress", None),
+        other("lost", "completed", "neutral"),
+    ):
+        assert github_gate.whole([cut]) == {name: "pending"}
+        assert github_gate.whole([cut, EF06_WHOLE]) == {name: "failure", "_run": red}
+    for superseded in (True, False):
+        green = other("green", "completed", "success", superseded)
+        assert github_gate.whole([EF06_WHOLE, green]) == {name: "success", "_run": "green"}
+    again = other("again", "in_progress", None, superseded=False)
+    assert github_gate.whole([EF06_WHOLE, again]) == {name: "pending", "_run": "again"}
+
+
+@pytest.mark.feature("red-whole-grade-refuses-promotion")
+def test_a_promotion_whose_whole_grade_ended_red_before_a_newer_push_is_refused(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main, graded, head, github = _promotion(engine, origin, monkeypatch, _plant_file(), whole=True)
+    monkeypatch.setattr(scheduler.MirrorExpander, "_mutation", lambda *_: dict[str, list[Unit]]())
+    lab, inbox = engine.start()
+    lab.ports = replace(lab.ports, gate_results=github_gate.Reader(lambda _repo: github))
+    inbox.pending.append(engine.head(graded, main, "dev", ACTOR, "push"))
+    lab.tick(1000)
+
+    def red(grant: Grant) -> tuple[str, str]:
+        return (outcomes.FAILED if grant.unit.members[0] == "lint" else outcomes.PASSED), "log"
+
+    _work(engine, lab, 1000, red)
+    lab.tick(1100)
+    newer = _commit(origin[0], {EDIT["path"]: f"{_plant_file()}\n"})
+    inbox.pending.append(engine.head(newer, graded, "dev", ACTOR, "push"))
+    lab.tick(1200)
+    [whole] = lab.grades_of(graded)
+    assert whole["superseded"]
+    assert whole["checks"]["required"] == {"status": "completed", "conclusion": "failure"}
+    inbox.pending.append(engine.head(head, main, f"promotion/{graded}"))
+    lab.tick(2000)
+    _work(engine, lab, 2000, lambda grant: (outcomes.PASSED, "passed") if grant.head == head else None)
+    lab.tick(2100)
+    ended = _ended(engine, head)
+    assert ended[GATE][:2] == ("completed", "failure")
+    assert f"the lab's whole grade of {graded}, ended failure: {whole['run']}." in ended[GATE][2].summary
+
+
 @pytest.mark.feature("lab-gate-of-main-needs-the-whole-grade")
 @pytest.mark.parametrize("value", [True, False])
 def test_the_lab_block_accepts_a_boolean_whole_grade_flag(tmp_path: Path, value: bool) -> None:

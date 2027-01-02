@@ -44,7 +44,9 @@ description: Writes the team's public handbook
 Its persona can specify an audience, a handbook destination or a documentation
 build. A role-specific skill named `create-simple-docs` replaces the package
 default. Keep that customization in the documentation profile rather than the
-bundle's global kit.
+bundle's global kit. The package role says `disclosure: on`, so this profile
+starts compiled and reads the skill on demand; `disclosure: off` in it keeps the
+whole text and the listed skills at the start.
 
 An overlay can instead declare `wears: [documentation]` and be selected through
 the existing [swarm overlay controls](overlays.md). Bundle instructions decide

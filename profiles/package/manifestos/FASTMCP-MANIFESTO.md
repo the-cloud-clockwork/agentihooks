@@ -34,7 +34,7 @@ Require negotiated capability, legacy request and attendance before the `Elicita
 
 ## 9. Sampling
 
-Server-side sampling is off by default; configure the key by environment variable name, never its value. Bound cost, timeout and output; refuse a missing key. Borrow the caller's model only with consent and legacy sampling capability through `CreateMessageRequest`.
+Server-side sampling is off by default; configure the key by environment variable name, never its value. Bound cost, timeout and output; refuse a missing key. The caller's model writes only at the caller's request: serve a prompt, send no `CreateMessageRequest`.
 
 ## 10. Middleware, logging, progress, pagination, caching and error masking
 

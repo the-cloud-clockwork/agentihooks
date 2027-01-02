@@ -1,7 +1,9 @@
 """Live check of the installed merge pass over one green task held in memory: it queues nothing while the task is held
 for the word of a seat, puts the pull request back into draft, and queues it once the ledger took the release."""
 
+from contextlib import redirect_stderr
 from dataclasses import replace
+from io import StringIO
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -41,9 +43,9 @@ def holds() -> bool:
     def green(target: str, head: str) -> bool:
         return True
 
-    def turn() -> None:
-        run = ready.Pass(MagicMock(), SLUG, MagicMock(), read, read, NOW_MS, queue, journal=MagicMock(), draft=draft)
-        ready.merge_pass(run, {SLUG: dict(row)})
+    def turn(now: int = NOW_MS) -> list[str]:
+        run = ready.Pass(MagicMock(), SLUG, MagicMock(), read, read, now, queue, journal=MagicMock(), draft=draft)
+        return ready.merge_pass(run, {SLUG: dict(row)})
 
     def release(by: str) -> dict[str, Any]:
         record = {"seat": seat, "by": by, "at": NOW_MS, "url": URL}
@@ -61,4 +63,18 @@ def holds() -> bool:
         taken = not merge_hold.write_refusal(row, release(slave), slave, naming.lane_of, seat_of)
         row.update(release(slave))
         turn()
-    return held and seat in refused and taken and queued == ["queue"] and not pull[0].draft
+        legacy = held and seat in refused and taken and queued == ["queue"] and not pull[0].draft
+        earliest, latest = "2027-01-02T14:54:00Z", "2027-01-02T15:03:00Z"
+        row[merge_hold.RELEASE].update(earliest=earliest, latest=latest)
+        windows: list[bool] = []
+        for now, allowed in ((1798901542000, False), (1798902181000, False), (1798901880000, True)):
+            queued.clear()
+            found.clear()
+            found.update(ready.held_record(URL, HEAD, "", agent, now))
+            pull[0] = replace(pull[0], draft=True)
+            output = StringIO()
+            with redirect_stderr(output):
+                turn(now)
+            named = earliest in output.getvalue() and latest in output.getvalue()
+            windows.append(queued == ["queue"] if allowed else not queued and named)
+    return legacy and all(windows)

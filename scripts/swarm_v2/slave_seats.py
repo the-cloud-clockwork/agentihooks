@@ -16,7 +16,7 @@ from typing import Any
 from hooks.context import quota_refresh
 from hooks.secrets import redact
 from scripts.handoff import transfers
-from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
+from scripts.inbox.seats import SeatRegistry, is_seat, seat_address  # pyright: ignore[reportUnknownVariableType]
 from scripts.swarm import (
     default_models,
     effort_range,
@@ -338,6 +338,21 @@ def stands_in(redis: Any, address: str, to: str) -> str:
     return stand_in.STANDS_IN.format(acting=to, seat=seat)
 
 
+def master_seat(redis: Any, address: str) -> str:
+    """The master seat an address names: itself, or the seat a session of that name held last; '' for any other."""
+    seat = address if is_seat(address) else SeatRegistry(redis).known_seat(address)
+    return seat if slave_of(seat.partition("@")[0]) else ""
+
+
+def asking_seat(redis: Any, sender: str) -> str:
+    """The seat an answer to a master's own message goes back to, while a live agent sits there and no other master
+    stands in for it; '' leaves the answer to reroute_item."""
+    seat = master_seat(redis, sender)
+    if not seat or (home_seat(redis, seat) and mail_seat(redis, seat) != seat):
+        return ""
+    return seat if _seated(redis, seat.partition("@")[2], seat) else ""
+
+
 def reroute_item(redis: Any, sender: str, address: str, *, scheduler_cron: bool = False, ref: str = "") -> str:
     """The live slave receives master seat items except operator, slave and ordinary master messages and the safety
     nudge, the master's own timer; a slave seat item from anyone but the operator, a master or a slave goes to its
@@ -611,6 +626,16 @@ def _redirect_to_master(store: RedisStore, slug: str, slave_seat: str, master_ba
         for item in inbox.inbox(slave_seat):
             if item.state not in CLOSED:
                 inbox.redirect(item.id, SWARM, front, reason, expected_address=slave_seat)
+
+
+def retire_fenced(slug: str, store: RedisStore, slaves: list[AgentRecord], now_ms: int) -> None:
+    """Free slaves fenced with a proven lost master, comparing each captured execution before moving its duties."""
+    from scripts.swarm import seat_crons
+
+    for agent in slaves:
+        if store.drop_agent(slug, agent.name, at=now_ms, expected=agent):
+            _redirect_to_master(store, slug, agent.seat, master_of_slave(agent.seat.partition("@")[0]))
+            seat_crons.on_slave_retired(slug, agent.seat)
 
 
 def down_records(store: RedisStore, slug: str) -> dict[str, dict[str, Any]]:

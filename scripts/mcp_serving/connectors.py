@@ -1,4 +1,5 @@
-"""The provider or proxy of each installed connector on the shared server, under the connector's own name.
+"""The provider or proxy of each installed connector on the shared server, under the connector's own name, or under
+none where the connector offers resources alone in a scheme of its own.
 
 The server serves every session of the machine, so it mounts what is installed; a caller reaches only the connectors
 its home names. For any other caller the connector is not even asked, so a proxy whose server is away delays nobody.
@@ -159,7 +160,7 @@ def connector_providers(connectors: Mapping[str, Connector]) -> list[tuple[Provi
         if offered is not None:
             served = CallerConnector(name, offered)
             served.add_transform(Tagged(CONNECTOR + name))
-            providers.append((served, namespace(name)))
+            providers.append((served, "" if getattr(connector, "own_scheme", False) else namespace(name)))
     return providers
 
 

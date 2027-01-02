@@ -2,10 +2,12 @@
 
 A wait for a time more than thirty minutes away, on another task, or a bare wait of more than thirty minutes is long
 from its start. Any other wait is long once it passes one hour, counted over waits declared again on the same thing,
-but a wait on checks or a lab check never is. The long-wait gate picks the mode in the swarm config: enforce, the
-default, hangs the agent's task on a waiting task in the slave lane, which no worker claims, and asks the agent to park
-with its handoff. The agent keeps its place until that document arrives. observe logs each long wait once and touches
-nothing else. The waiting task is closed when the wait ends, in every mode, so no parked task stays held.
+but a wait on checks or a lab check never is. While the draft pull request of the agent's task is open and green, a
+time more than ten minutes away is long from the start and any other wait once it passes ten minutes. The long-wait
+gate picks the mode in the swarm config: enforce, the default, hangs the agent's task on a waiting task in the slave
+lane, which no worker claims, and asks the agent to park with its handoff. The agent keeps its place until that document
+arrives. observe logs each long wait once and touches nothing else. The waiting task is closed when the wait ends, in
+every mode, so no parked task stays held.
 """
 
 import json
@@ -22,6 +24,7 @@ from scripts.swarm.store import HISTORY_KEPT, AgentRecord
 MINUTE_MS = 60_000
 START_MS = 30 * MINUTE_MS
 PASSED_MS = 60 * MINUTE_MS
+DRAFT_MS = 10 * MINUTE_MS
 GAP_MS = 10 * MINUTE_MS
 OPEN = "long-waits"
 SEEN = "long-waits-seen"
@@ -34,10 +37,12 @@ NOT_DUPLICATE = "each long wait holds its own parked task"
 TEXT = (
     "Your wait on task {task} is long: {reason}. The swarm hung the task on the waiting task {waiting}, which it closes "
     "when the wait ends, and a successor then starts from your document. If the task has other work you can do now, do "
-    "that work first. Once only the wait is left, commit and push your branch, write a Handoff v2 with the handoff "
-    "skill, run agentihooks swarm {slug} park <doc> and stop. When park refuses because the task records no branch, run "
-    "agentihooks swarm {slug} handoff <doc> --reason exit instead. You keep your place until the document arrives. When "
-    "the wait already ended, go on with the task and close this message with agentihooks msg close and its id, done."
+    "that work first. When you wait for somebody's word, ask for it with agentihooks msg send and declare agentihooks "
+    "swarm {slug} wait --on reply <id>, so the answer starts the successor. Once only the wait is left, commit and push "
+    "your branch, write a Handoff v2 with the handoff skill, run agentihooks swarm {slug} park <doc> and stop. When "
+    "park refuses because the task records no branch, run agentihooks swarm {slug} handoff <doc> --reason exit instead. You "
+    "keep your place until the document arrives. When the wait already ended, go on with the task and close this "
+    "message with agentihooks msg close and its id, done."
 )
 
 
@@ -91,19 +96,20 @@ def since(history: list[dict[str, Any]], held: dict[str, Any]) -> int:
     return start
 
 
-def why(held: dict[str, Any], start: int, now_ms: int) -> str:
-    """Why the wait ``held``, begun at ``start``, frees its agent's place, or '' while the agent keeps it."""
+def why(held: dict[str, Any], start: int, now_ms: int, draft: bool = False) -> str:
+    """Why the wait ``held``, begun at ``start``, frees its agent's place, or '' while the agent keeps it; ``draft``
+    judges it by the marks beside a green draft."""
     kind, target = _thing(held)
     if kind in KEPT:
         return ""
     if kind == "task":
         return f"it waits on task {target}"
-    if kind == "time" and (waits.time_ms(target) or 0) - held["at"] > START_MS:
+    if kind == "time" and (waits.time_ms(target) or 0) - held["at"] > (DRAFT_MS if draft else START_MS):
         return f"it waits until {target}"
     planned = held["until"] - held["at"]
     if not kind and planned > START_MS:
         return f"it waits {planned // MINUTE_MS} minutes for {held['reason'] or 'something it did not name'}"
-    if now_ms - start > PASSED_MS:
+    if now_ms - start > (DRAFT_MS if draft else PASSED_MS):
         return (
             f"it has waited {(now_ms - start) // MINUTE_MS} minutes on {f'{kind} {target}'.strip() or held['reason']}"
         )
@@ -157,7 +163,7 @@ def run(work: Pass) -> list[str]:
     kept, lines = dict[str, int](), list[gate_log.Row]()
     for agent, wait in waiting:
         try:
-            start, reason = _long(work, stored[agent.name], wait)
+            start, reason = _long(work, agent, stored[agent.name], wait)
             if not reason:
                 if raw := opened.get(agent.task):
                     _follow(work, agent, json.loads(raw), wait)
@@ -218,14 +224,28 @@ def _held(work: Pass, names: list[str], resolved: idle.Resolved) -> tuple[dict[s
     return held, Seen({name: start for name, start in zip(names, starts, strict=True) if start}, count)
 
 
-def _long(work: Pass, stored: dict[str, str], wait: dict[str, Any]) -> tuple[int, str]:
+def _long(work: Pass, agent: AgentRecord, stored: dict[str, str], wait: dict[str, Any]) -> tuple[int, str]:
     start = int(wait["at"])
     if _thing(wait)[0] in KEPT:
         return start, ""
     if reason := why(wait, start, work.now_ms):
         return start, reason
     start = since(idle.history(stored), wait)
-    return start, why(wait, start, work.now_ms)
+    if reason := why(wait, start, work.now_ms):
+        return start, reason
+    reason = why(wait, start, work.now_ms, draft=True)
+    url = _green_draft(work, agent) if reason else ""
+    return start, f"{reason}, and its draft {url} is green" if url else ""
+
+
+def _green_draft(work: Pass, agent: AgentRecord) -> str:
+    """The pull request of the agent's task while it is an open draft with nothing left to run or repair, '' otherwise
+    and when GitHub gave no answer."""
+    url: str = work.reads.rows[agent.task].get("pr_url") or ""
+    pull = work.reads.github(url) if waits.PULL_URL.fullmatch(url) else None
+    if pull is None or pull.state != "OPEN" or not pull.draft or not pull.resolved:
+        return ""
+    return "" if pull.red or pull.running or pull.checks_pending or pull.merge_problem else url
 
 
 def _replace(work: Pass, kept: dict[str, int], lines: list[gate_log.Row]) -> None:

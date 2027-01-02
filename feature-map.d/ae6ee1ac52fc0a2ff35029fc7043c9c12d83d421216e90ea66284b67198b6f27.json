@@ -1,0 +1,31 @@
+{
+  "id": "codex-newer-login-taken-over",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-newer-vault-copy-taken-at-once",
+  "behaviour": "A machine without the right to renew Codex logins takes the pair in OpenBao into each login folder and shell token block it keeps as soon as that pair ends later than its own, at a session start or in the hive loop, at most a quarter of an hour apart. It asks for no renewal, writes nothing to OpenBao and prints dates only. A machine with the right, a copy as new or newer, a login of another account and a login not kept here stay unchanged.",
+  "seam": "scripts.codex_refresh.take_over with a planted login folder, shell block and OpenBao record; hooks.lifecycle.codex_take_over_kick.kick; scripts.hive.daemon.run",
+  "tests": [
+    "tests/test_codex_take_over.py::test_a_newer_pair_replaces_the_local_one_while_that_is_still_alive",
+    "tests/test_codex_take_over.py::test_a_second_turn_changes_nothing",
+    "tests/test_codex_take_over.py::test_a_local_copy_as_new_or_newer_stays_byte_for_byte",
+    "tests/test_codex_take_over.py::test_a_machine_with_the_right_takes_nothing_over",
+    "tests/test_codex_take_over.py::test_the_login_of_another_or_an_unnamed_account_under_the_same_name_stays",
+    "tests/test_codex_take_over.py::test_half_a_pair_an_undated_one_or_a_login_not_kept_here_changes_nothing",
+    "tests/test_codex_take_over.py::test_an_old_token_in_the_shell_block_alone_is_replaced_and_no_login_is_made",
+    "tests/test_codex_take_over.py::test_a_block_older_than_the_folder_follows_the_vault_and_the_folder_stays",
+    "tests/test_codex_take_over.py::test_an_openbao_that_does_not_answer_leaves_the_local_copy",
+    "tests/test_codex_take_over.py::test_a_sign_in_or_renewal_that_runs_is_never_crossed",
+    "tests/test_codex_take_over.py::test_one_login_that_cannot_be_written_does_not_hold_the_next",
+    "tests/test_codex_take_over.py::test_a_shell_block_that_could_not_be_written_follows_at_the_next_turn",
+    "tests/test_codex_take_over.py::test_the_kick_starts_one_turn_and_the_next_a_quarter_of_an_hour_later",
+    "tests/test_codex_take_over.py::test_the_kick_pays_nothing_without_openbao",
+    "tests/test_codex_take_over.py::test_the_kick_pays_nothing_on_the_machine_that_renews",
+    "tests/test_codex_take_over.py::test_a_kick_that_cannot_keep_its_stamp_starts_nothing_and_never_breaks_its_caller",
+    "tests/test_codex_take_over.py::test_a_turn_runs_the_take_over",
+    "tests/test_codex_take_over.py::test_a_session_start_asks_the_kick",
+    "tests/hive/test_codex_take_over_loop.py::test_every_round_of_the_hive_loop_asks_for_a_newer_codex_login",
+    "tests/swarm/test_codex_take_over_check.py::test_the_registered_check_passes_on_this_build",
+    "tests/swarm/test_codex_take_over_check.py::test_the_check_fails_once_nothing_is_taken_over",
+    "tests/swarm/test_codex_take_over_check.py::test_the_check_fails_once_an_older_copy_is_taken"
+  ]
+}

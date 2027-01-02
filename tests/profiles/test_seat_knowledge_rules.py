@@ -68,15 +68,16 @@ def test_the_golden_rules_are_named_and_carry_the_operator_order_as_their_warran
 
 @pytest.mark.feature("master-golden-rules")
 def test_the_rendered_master_persona_carries_the_golden_rules_once(world: dict[str, Any]) -> None:
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     world["install"]._save_state({})
     out = render.render_claude("master")
     assert out is not None
-    persona = (out / "CLAUDE.md").read_text()
+    held = doctrine.read(out, "rule/golden-rules")
 
-    assert persona.count(GOLDEN.read_text().strip()) == 1
-    assert [persona.count(heading) for heading in SECTIONS] == [1, 1, 1, 1]
+    assert held == GOLDEN.read_text()
+    assert [held.count(heading) for heading in SECTIONS] == [1, 1, 1, 1]
+    assert "`doctrine://rule/golden-rules`" in (out / "CLAUDE.md").read_text()
 
 
 @pytest.mark.feature("master-golden-rules")

@@ -1,6 +1,5 @@
 import json
 import os
-import socket
 import subprocess
 import sys
 import time
@@ -8,10 +7,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.held_port import reserve_port
+
 
 def test_offline_collector_hooks_skip_repeated_flush_waits(tmp_path):
-    with socket.socket() as offline:
-        offline.bind(("127.0.0.1", 0))
+    with reserve_port() as offline:
         endpoint = f"http://127.0.0.1:{offline.getsockname()[1]}"
         env = {
             **os.environ,

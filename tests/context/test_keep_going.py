@@ -1,4 +1,5 @@
 import json
+import os
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -558,6 +559,43 @@ def test_a_compaction_with_no_window_open_leaves_no_trace(transcript: Path) -> N
     assert keep_going.held(SID)
 
 
+@pytest.mark.feature("master-grace-compaction-withdrawal")
+def test_a_real_compaction_tells_the_master_a_held_handoff_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import operator_grace
+
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+    path = tmp_path / f"{SID}.jsonl"
+    path.write_text(json.dumps({"type": "user", "message": {"content": "work"}}) + "\n")
+    keep_going.grace_note({"session_id": SID, "source": "compact", "transcript_path": str(path)})
+    boundary(path)
+    told = Mock(return_value="the handoff asked for the context limit is withdrawn: you stay")
+    monkeypatch.setattr(operator_grace, "note_compaction", told)
+    assert context_recycle._grace_withdrawal(SID, "sw", None, dict(os.environ)) == told.return_value
+    assert told.call_args.args[:2] == ("sw", "master@a1b2c3-0001")
+    told.reset_mock()
+    assert context_recycle._grace_withdrawal(SID, "sw", None, dict(os.environ)) is None
+    told.assert_not_called()
+
+
+@pytest.mark.feature("master-grace-compaction-withdrawal")
+def test_a_sub_agents_compaction_does_not_touch_the_held_handoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import operator_grace
+
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+    path = tmp_path / f"{SID}.jsonl"
+    path.write_text(json.dumps({"type": "user", "message": {"content": "work"}}) + "\n")
+    keep_going.grace_note({"session_id": SID, "source": "compact", "transcript_path": str(path)})
+    boundary(path, agentId="child")
+    told = Mock()
+    monkeypatch.setattr(operator_grace, "note_compaction", told)
+    assert context_recycle._grace_withdrawal(SID, "sw", None, dict(os.environ)) is None
+    told.assert_not_called()
+
+
 @pytest.mark.parametrize("target,given", [("codex", True), ("claude", False)])
 def test_without_a_claude_transcript_the_event_alone_closes_the_window(
     transcript: Path, monkeypatch: pytest.MonkeyPatch, target: str, given: bool
@@ -597,7 +635,8 @@ def test_a_compaction_that_cannot_be_noted_is_logged_and_ends_no_hook(
     say("keep going")
     monkeypatch.setattr(Path, "write_text", Mock(side_effect=OSError("full")))
     start(transcript)
-    logged.assert_called_with("keep going compaction note failed", {"error": "full"})
+    logged.assert_any_call("keep going compaction note failed", {"error": "full"})
+    logged.assert_any_call("keep going grace note failed", {"error": "full"})
 
 
 def test_the_limit_is_lifted_and_set_again_without_redis(monkeypatch: pytest.MonkeyPatch) -> None:

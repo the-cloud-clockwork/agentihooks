@@ -8,6 +8,7 @@ import hashlib
 import importlib.util
 import json
 import linecache
+import mimetypes
 import os
 import stat
 import sys
@@ -53,6 +54,7 @@ SKIPPED = (
 )
 TRACED = ".git-trace"
 WRITTEN = {"durations.json", "reused.json", ".hypothesis"}
+TABLE = "read.table:"
 TESTS = "tests/"
 TREES = ("hooks", "scripts", "tests")
 LOADERS = (
@@ -201,6 +203,17 @@ def read_path(path: str | bytes) -> str | None:
         return os.path.abspath(decoded)
     except OSError:
         return None
+
+
+def type_table(path: str) -> str:
+    """What the record keeps of a system file type table, its path and content digest, or nothing for another file."""
+    if path not in mimetypes.knownfiles:
+        return ""
+    try:
+        with open(path, "rb") as table:
+            return f"{TABLE}{path}@{hashlib.sha256(table.read()).hexdigest()}"
+    except OSError:
+        return ""
 
 
 def outside(name: str) -> bool:
@@ -567,7 +580,7 @@ class DepInputs:
             ):
                 self.record(os.path.join(os.path.dirname(opened), ""), frame)
             if available is None and not opened.startswith(self.roots + self.machine) and self.file(opened):
-                self.mark("read.outside", frame)
+                self.mark(type_table(opened) or "read.outside", frame)
             if opened.endswith(".py") and test is self.shared and not self.lies_outside(opened):
                 return
             self.record(opened, frame)
@@ -904,7 +917,10 @@ class DepInputs:
         reasons = self.settled(reasons.union(self.shared[1], *(fixture[1] for fixture in fixtures))).union(
             *(self.settled(self.escaping[fixture], True) for fixture in self.fixtures[test] & self.escaping.keys())
         )
-        found = {"test": test, "files": sorted(shared.union(self.relative(opened, checked))), "escapes": bool(reasons)}
+        tables = {reason for reason in reasons if reason[0].startswith(TABLE)}
+        reasons -= tables
+        files = shared.union(self.relative(opened, checked), (reason[0].removeprefix(TABLE) for reason in tables))
+        found = {"test": test, "files": sorted(files), "escapes": bool(reasons)}
         module = test.split("::", 1)[0]
         loaded, absent = self.loads(module)
         if loaded:

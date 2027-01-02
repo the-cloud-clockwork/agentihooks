@@ -4391,7 +4391,7 @@
       "id": "hub-late-admission-retry-launches",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-late-admission-kept-offer",
-      "behaviour": "A tick reap pass whose rows were read before the hub's ledger claim write keeps a starting, never launched hive agent that still holds its task's Redis claim, so the hive's next ask for the kept late admission launches it with no withdrawn refusal and no six minute launch check free. A row naming another claimant, a blocked, done or handoff row, a released claim, a launched agent and a suspect agent still end it.",
+      "behaviour": "A tick reap pass whose rows were read before the hub's ledger claim write keeps a starting, never launched hive agent that still holds its task's Redis claim, so the hive's next ask for the kept late admission launches it with no withdrawn refusal and no six minute launch check free. A row naming another claimant that holds the Redis claim, a blocked, done or handoff row, a released claim, a launched agent and a suspect agent still end it.",
       "seam": "The tick reap step judging one agent (_reap_agent), and Admission.admit on the hive's next ask after that reap",
       "tests": [
         "tests/tick/steps/test_reap_fresh_admission.py::test_a_fresh_hub_admission_judged_on_a_row_read_before_its_ledger_claim_keeps_its_claim",
@@ -6396,6 +6396,19 @@
       ]
     },
     {
+      "id": "unreported-start-keeps-its-claim",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-start-report-timeout-frees-claim",
+      "behaviour": "An agent the hub admitted onto another hive, whose launch report has no answer yet, keeps its claim: the tick verify step leaves its home unjudged instead of expecting the controller's own default home, and still judges its profile, model, effort, account and hooks.",
+      "seam": "scripts.swarm.live_binding.compare and scripts.tick.steps.observe._verify through it",
+      "tests": [
+        "tests/swarm/test_live_binding.py::test_tick_keeps_a_started_agent_whose_launch_report_got_no_answer",
+        "tests/swarm/test_live_binding.py::test_an_unreported_start_still_differs_on_what_its_record_holds",
+        "tests/swarm/test_live_binding.py::test_an_unreported_start_on_this_hive_still_expects_the_profile_home",
+        "tests/swarm/test_unreported_start.py::test_the_unreported_start_check_fails_once_the_controllers_own_home_is_expected"
+      ]
+    },
+    {
       "id": "hive-listed-agent-no-local-process-fact",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-binding-no-process",
@@ -7410,13 +7423,12 @@
       "id": "claude-router-cache-lock-read-only-home",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-planner-router-lock-grant",
-      "behaviour": "When the agentihooks home is read only, as in a Codex planner sandbox, the Claude router cache lock is skipped instead of failing: cached observations still read, a refresh still returns results and writes nothing, and a missing cache folder reads as empty. Any other lock error still raises. On a writable home the lock file is created and held exclusively while a refresh probes and writes the cache.",
+      "behaviour": "When the agentihooks home is read only, as in a Codex planner sandbox, the Claude router cache lock is skipped instead of failing: cached observations still read, a refresh still returns results and writes nothing, and a missing cache folder reads as empty. Any other lock error still raises.",
       "seam": "scripts.claude_quota_balancer._cache_lock through cached_observations and collect_results",
       "rules": [
         "claude-router-cache-lock-without-read-only-fallback"
       ],
       "tests": [
-        "tests/test_claude_quota_balancer.py::test_a_refresh_holds_the_router_cache_lock_while_it_probes",
         "tests/test_claude_quota_balancer.py::test_a_router_cache_lock_error_other_than_a_read_only_home_still_raises",
         "tests/test_claude_quota_balancer.py::test_a_read_only_router_cache_lock_still_reads_the_cached_observations",
         "tests/test_claude_quota_balancer.py::test_a_read_only_router_cache_lock_refreshes_without_writing_the_cache",
@@ -7600,7 +7612,7 @@
       "id": "herdr-hive-lifecycle",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-herdr-dead-hive-lifecycle",
-      "behaviour": "Operator terminal sync never removes a hive machine or its host key because the hive is unreachable or missing from a registry read: a hive machine unreachable for fifteen minutes of persisted failed connections while its hive is not live, including hives that never report and swarm-hive names missing from the registry, is disabled in herdr and logged with the reason, and enabled again once its hive is live and its own terminal address answers. Brief restarts and manual machines are retained and recovery resets the deadline. Only an explicit hive remove removes the machine and its host key, on this client and on other clients through the removal record. A live hive keeps its machine through any outage while its deadline runs; every pass saves each registered hive machine target and host keys in the sync state, a registry read that misses the hive keeps that saved entry, the fifteen minute setup refresh keeps it, and a live, non draining hive missing from herdr, matched by hive name or member name, is added back from that saved entry with its host key, retried five minutes after a failed add, never from a guessed target or a host and port another machine holds.",
+      "behaviour": "Operator terminal sync turns a dead hive machine off before the hour of dead-hive-leaves-herdr drops it, and keeps its host key: a hive machine unreachable for fifteen minutes of persisted failed connections while its hive is not live, including hives that never report and swarm-hive names missing from the registry, is disabled in herdr and logged with the reason, and enabled again once its hive is live and its own terminal address answers. Brief restarts and manual machines are retained and recovery resets the deadline. Only an explicit hive remove also removes the host key at once, on this client and on other clients through the removal record; every pass saves each registered hive machine target and host keys in the sync state, a registry read that misses the hive keeps that saved entry, the fifteen minute setup refresh keeps it, and a live, non draining hive missing from herdr, matched by hive name or member name, is added back from that saved entry with its host key, retried five minutes after a failed add, never from a guessed target or a host and port another machine holds.",
       "seam": "operator Service run_pass, saved and resume, operator setup reset_sync, hive machine switch and forget, and hive remove unregister",
       "tests": [
         "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_unregistered_and_unplugged_hives_are_disabled_never_removed_and_keep_their_host_key",
@@ -8534,7 +8546,7 @@
       "id": "lab-flakes-check-transport",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/loyal-flake-lab-budget",
-      "behaviour": "Completed required lab checks carry a newest first seven day snapshot containing only test, run, outcome and UTC write time. Whole rows fit the direct and escaped dispatch limits and cuts are counted in logs. The trusted default branch budget reads the newest trusted snapshot from recent development checks with its own token while preserving the original store export. Each row expires by its source time and both transports count one test and run once. Missing snapshots warn and Actions reports still grade.",
+      "behaviour": "Completed required lab checks carry a newest first seven day snapshot containing only test, run, outcome and UTC write time. Whole rows fit the direct and escaped dispatch limits and cuts are counted in logs. The trusted default branch budget reads the newest trusted snapshot from recent development checks with its own token while preserving the original store export. Each row expires by its source time and both transports count one test and run once. Missing snapshots warn and Actions reports still grade. The reader accepts the real authoritative and shadow required check names from the configured App and rejects other lab checks.",
       "seam": "scripts.ci_lab.flakes snapshot and checks_export through checks.render and Scheduler._output into the flake-budget job",
       "tests": [
         "tests/ci_lab/test_flake_checks.py::test_snapshot_is_newest_first_and_contains_only_public_fields",
@@ -8550,7 +8562,9 @@
         "tests/ci_lab/test_flake_checks.py::test_scheduler_attaches_snapshot_only_to_completed_required_output",
         "tests/ci_lab/test_flake_checks.py::test_check_and_store_transport_count_one_run_and_do_not_renew_its_time",
         "tests/test_ci_execution_authority.py::test_lab_check_app_token_scope_is_read_only_and_confined_to_the_trusted_budget",
-        "tests/test_flake_budget.py::test_the_job_reads_lab_checks_with_its_own_token_after_the_unchanged_store_export"
+        "tests/test_flake_budget.py::test_the_job_reads_lab_checks_with_its_own_token_after_the_unchanged_store_export",
+        "tests/ci_lab/test_flake_checks.py::test_required_snapshot_round_trips_the_real_writer_name_and_output",
+        "tests/ci_lab/test_flake_checks.py::test_reader_rejects_snapshots_on_other_lab_checks"
       ]
     },
     {
@@ -11114,6 +11128,7 @@
       "seam": "the tick:records rows each scenario pass writes, held against scripts.tick.steps.budgets.FLOORS",
       "tests": [
         "tests/swarm/tick_scenarios/test_step_budgets.py::test_every_scenario_step_finishes_inside_its_floor",
+        "tests/swarm/tick_scenarios/test_step_budgets.py::test_a_slow_note_index_start_leaves_every_step_inside_its_floor",
         "tests/swarm/tick_scenarios/test_step_budgets.py::test_an_overrun_or_abandoned_step_is_named",
         "tests/swarm/tick_scenarios/test_step_budgets.py::test_a_step_inside_its_floor_passes",
         "tests/swarm/tick_scenarios/test_step_budgets.py::test_a_head_floor_increase_cannot_weaken_the_base_budget"
@@ -12330,7 +12345,7 @@
       "id": "master-quota-login-guidance",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mql-texts",
-      "behaviour": "Master quota stop and wait guidance, master handoff refusals, the master login alert and the rendered master persona name agentihooks claude login --master to replenish a login slot; worker advice stays unchanged.",
+      "behaviour": "Master quota stop and wait guidance, master handoff refusals, the master login alert and the master reference of the rendered master home name agentihooks claude login --master to replenish a login slot; worker advice stays unchanged.",
       "seam": "quota_policy.render, HerdrRuntime quota refusal callers, master_prompt_stall.LOGIN_ALERT and rendered package master persona",
       "tests": [
         "tests/context/test_quota_policy.py::test_quota_exhaustion_text_uses_the_master_login_only_for_masters",
@@ -13046,7 +13061,7 @@
       "origin": "regression",
       "ordered_at": "2026-11-21",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-rv-readonly-shell-guard",
-      "behaviour": "A qa or reviewer session refuses a shell command that redirects output or tees into a file, or runs a file write command or an in place edit on a path, outside its scratchpad and its own swarm task folder; it also refuses git subcommands outside the read set, git -c and --output, gh pr checkout and gh repo clone anywhere, commands named by a variable, and writes hidden in a shell -c script, eval, command substitution, find -exec, find -delete, xargs or a script fed to a shell on its input; shell reads, writes to /dev/null and writes into its own folders still pass, and only the qa and reviewer roles carry the shell guard.",
+      "behaviour": "A qa or reviewer session refuses a shell command that redirects output or tees into a file, or runs a file write command or an in place edit on a path, outside its scratchpad and its own swarm task folder; it also refuses git subcommands outside the read set, git -c and --output, gh pr checkout and gh repo clone anywhere, commands named by a variable, and writes hidden in a shell -c script, eval, command substitution, find -exec, find -delete, xargs or a script fed to a shell on its input; shell reads, writes to /dev/null and writes into its own folders still pass, and the qa, reviewer and master roles carry the shell guard; the master role uses tracked repository paths and its operator emergency coding window.",
       "seam": "hooks.context.read_only_shell.write_reason, called by profiles.package.roles._guards.no_code_edits.deny_reason for Bash payloads, run by the qa and reviewer pre-bash-no_shell_writes condition shims",
       "tests": [
         "tests/profiles/test_read_only_shell.py::test_a_read_only_seat_refuses_a_shell_redirect_into_the_repository",
@@ -17853,8 +17868,8 @@
       "id": "package-rules-fold-into-every-role-persona",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-recon-plan-before-edit",
-      "behaviour": "Every package rule file, not only a named few, folds exactly once into the rendered persona of every swarm role, so a rule added to the package rules folder reaches the master, engineer, ci, planner and qa seats without a copy in any overlay.",
-      "seam": "scripts.profiles.render.render_claude compiling profiles/package/rules into each role CLAUDE.md",
+      "behaviour": "Every package rule file, not only a named few, is held exactly once and whole in the rendered home of every swarm role, read on demand by its id, so a rule added to the package rules folder reaches the master, engineer, ci, planner and qa seats without a copy in any overlay.",
+      "seam": "scripts.profiles.render.render_claude keeping profiles/package/rules in each role home, read through scripts.profiles.doctrine.read",
       "tests": [
         "tests/test_package_recon_rule.py::test_every_package_rule_folds_into_every_role_persona_once"
       ]

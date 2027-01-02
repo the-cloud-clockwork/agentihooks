@@ -2,7 +2,7 @@
   "id": "inbox-handoff-address-and-reason",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/handoff-address-and-reason",
-  "behaviour": "agentihooks msg close <id> handoff takes the first word of its detail as the address and keeps every word in the reason, so a hand off to a live seat with words after the address moves the item to that seat. A hand off that reaches no live receiver prints delivered false and a note that nothing was delivered.",
+  "behaviour": "agentihooks msg close <id> handoff takes the first word of its detail as the address and keeps every word in the reason, so a hand off to a live seat with words after the address moves the item to that seat; a master session name as the address means its seat. A hand off that reaches no live receiver prints delivered false and a note that nothing was delivered.",
   "seam": "scripts.inbox.store.close and agentihooks msg close",
   "tests": [
     "tests/inbox/test_slave_seat_delivery.py::test_cli_handoff_with_words_after_the_seat_moves_the_item_and_keeps_the_words",

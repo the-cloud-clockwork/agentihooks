@@ -1,0 +1,25 @@
+{
+  "id": "master-answer-reaches-asker",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-reply-reaches-asking-master",
+  "behaviour": "A reply to an item a master sent itself goes to the seat of that master, whoever sits there now, once and outside the master pool, while its slave is live. Everything else keeps its route: a new item and an answer to a scheduler cron item sent under a master's name go to the live slave, and so does an answer while no live master sits on the seat, even to a master that left it; while another master stands in for the front door its answers follow the stand in. A handoff close that names a master session moves the item to the seat that session held, as a handoff to that seat does; one that names any other session is only closed.",
+  "seam": "scripts.inbox.store.InboxStore.reply, scripts.inbox.store.InboxStore.close, scripts.swarm_v2.slave_seats.asking_seat and agentihooks msg close",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.master_answer"
+  ],
+  "tests": [
+    "tests/inbox/test_answers_reach_asker.py::test_an_answer_reaches_the_master_that_asked_once",
+    "tests/inbox/test_answers_reach_asker.py::test_an_answer_reaches_the_master_that_took_the_seat_since",
+    "tests/inbox/test_answers_reach_asker.py::test_a_handoff_to_the_master_by_name_or_seat_delivers",
+    "tests/inbox/test_answers_reach_asker.py::test_a_handoff_to_a_replaced_master_delivers_to_the_one_on_its_seat",
+    "tests/inbox/test_answers_reach_asker.py::test_a_handoff_to_a_worker_name_still_delivers_nothing",
+    "tests/inbox/test_answers_reach_asker.py::test_a_new_item_still_goes_to_the_slave",
+    "tests/inbox/test_answers_reach_asker.py::test_an_answer_to_a_cron_item_of_the_master_still_goes_to_the_slave",
+    "tests/inbox/test_answers_reach_asker.py::test_an_answer_goes_to_the_slave_while_no_master_is_live",
+    "tests/inbox/test_answers_reach_asker.py::test_an_answer_to_the_front_door_follows_the_stand_in",
+    "tests/inbox/test_answers_reach_asker.py::test_the_live_check_plays_both_routes_and_fails_once_one_is_lost",
+    "tests/inbox/test_answers_reach_asker.py::test_an_answer_to_a_master_that_left_its_seat_goes_to_the_slave"
+  ]
+}

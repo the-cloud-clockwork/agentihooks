@@ -2135,9 +2135,10 @@ def test_a_spoke_settles_its_own_launch_after_nats_drops_mid_launch_and_takes_ne
     from scripts.events.config import BusConfig, QueuePolicy
     from scripts.hive import spoke
     from tests.events import nats_server
+    from tests.held_port import held_port
 
     policy = QueuePolicy(ack_wait_ms=200, max_deliver=10)
-    port = nats_server.free_port()
+    port = held_port()
     command = [nats_server.binary(), "-js", "-a", "127.0.0.1", "-p", str(port), "-sd", str(tmp_path / "store")]
     config = BusConfig(backend="nats", url=f"nats://127.0.0.1:{port}")
     hive = replace(rig.config, policy=policy)

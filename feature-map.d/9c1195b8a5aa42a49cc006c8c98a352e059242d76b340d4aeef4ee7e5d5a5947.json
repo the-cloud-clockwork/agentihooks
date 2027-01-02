@@ -2,7 +2,7 @@
   "id": "disclosure-session-checks",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-checks-templates-and-lint-gate",
-  "behaviour": "Four fresh session checks exercise caller-isolated template resources, skill resource and prompt tools, one HTTP daemon shared by two registrations with exact process shutdown, and FastMCP lint accepting clean input and refusing a planted fault.",
+  "behaviour": "Five fresh session checks exercise caller-isolated template resources, the templates of an installed home with no render stamp, skill resource and prompt tools, one HTTP daemon shared by two registrations with exact process shutdown, and FastMCP lint accepting clean input and refusing a planted fault.",
   "seam": "Installed check registry and isolated child process probes of the shared MCP server, daemon and lint entry point",
   "tests": [
     "tests/feature_checks/test_disclosure_checks.py::test_registered_checks_exercise_the_installed_build",

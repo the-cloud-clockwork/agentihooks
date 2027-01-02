@@ -13,6 +13,7 @@ from scripts.quick.member import Member
 
 TYPED, WORKED, ANSWERED, HANDED = "typed", "worked", "answered", "handed"
 WORD, UNSENT, STOOD = "word", "unsent", "unsent-stood"
+REASON, COMPACTED = "reason", "compacted"
 
 
 def _file(folder: Path, moment: str) -> Path:
@@ -48,6 +49,33 @@ def keep_word(folder: Path, word: str) -> None:
     from scripts.swarm_ledger.ledger_files import atomic_write  # pyright: ignore[reportUnknownVariableType]
 
     atomic_write(_file(folder, WORD), f"{_now_ms()} {word}")
+
+
+def keep_reason(folder: Path, reason: str) -> None:
+    """Keep the reason a handoff of the master was asked for, beside ``HANDED``; empty when none was given."""
+    from scripts.swarm_ledger.ledger_files import atomic_write  # pyright: ignore[reportUnknownVariableType]
+
+    atomic_write(_file(folder, REASON), reason)
+
+
+def note_compaction(folder: Path) -> str | None:
+    """Withdraw, by code, a held handoff of the master that was asked for the context limit, now its own session
+    was really compacted: its limit counts again from this session's new size. None when nothing eligible is
+    held; a compaction never withdraws a handoff the operator ordered himself or asked for quota. His last word
+    wins: once it is a handoff order, whatever reason the command carried, nothing here withdraws it."""
+    from scripts.swarm import idle, operator_grace
+    from scripts.swarm_ledger.ledger_files import atomic_write  # pyright: ignore[reportUnknownVariableType]
+
+    handed = _at(folder, HANDED)
+    if handed is None or paths.read_text(_file(folder, REASON)) != operator_grace.RECYCLE_REASON:
+        return None
+    if idle.said(paths.read_text(_file(folder, WORD)))[1] == idle.HANDOFF:
+        return None
+    atomic_write(_file(folder, COMPACTED), str(_now_ms()))
+    return (
+        "the handoff asked for the context limit is withdrawn: you stay as master, and the limit counts again "
+        "from this session's new size"
+    )
 
 
 def _notice(folder: Path, seat: registry.Seat, text: str) -> None:
@@ -105,11 +133,22 @@ def held(folder: Path) -> bool:
 
 
 def withdrawn(folder: Path) -> bool:
-    """Whether his keep going took back the master's accepted handoff, until his handoff word makes it count again."""
+    """Whether his keep going, or the confirmed compaction of the master's own session after a handoff asked for
+    the context limit, took back the master's accepted handoff, until his handoff word makes it count again. His
+    last word wins: a compaction withdraws nothing once his last word is a handoff order, whatever reason the
+    command carried."""
     from scripts.swarm import idle, operator_grace
 
     at, word = idle.said(paths.read_text(_file(folder, WORD)))
-    return word == idle.KEEP and operator_grace.withdraws(at, _at(folder, HANDED))
+    handed = _at(folder, HANDED)
+    by_word = word == idle.KEEP and operator_grace.withdraws(at, handed)
+    reason = paths.read_text(_file(folder, REASON))
+    by_compaction = (
+        word != idle.HANDOFF
+        and reason == operator_grace.RECYCLE_REASON
+        and operator_grace.withdraws(_at(folder, COMPACTED) or 0, handed)
+    )
+    return by_word or by_compaction
 
 
 def holds(found: Member | None) -> bool:

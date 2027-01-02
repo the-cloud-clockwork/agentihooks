@@ -139,6 +139,8 @@ def build_parser() -> argparse.ArgumentParser:
     merge.add_argument("action", choices=("queue", "dequeue", "state", "priority", "release"))
     merge.set_defaults(handler=merge_release.command)
     merge.add_argument("url")
+    merge.add_argument("--earliest", help="release: earliest UTC time, such as 2027-01-02T14:54:00Z")
+    merge.add_argument("--latest", help="release: latest UTC time, inclusive")
     merge.add_argument(
         "--lift", action="store_true", help="operator: prioritize immediately despite a running head group"
     )

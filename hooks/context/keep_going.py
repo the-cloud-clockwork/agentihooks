@@ -153,6 +153,43 @@ def closed(session_id: str) -> bool:
     return own
 
 
+def grace_note(payload: dict[str, Any]) -> None:
+    """Note, on every session start raised by a real compaction, the transcript offset needed to later tell the
+    master's own compaction from a sub agent's: unlike ``compacted``, kept whether or not a keep going window is
+    open, because a held handoff asked for the context limit can wait on neither."""
+    session_id = payload.get("session_id")
+    if payload.get("source") != "compact" or payload.get("agent_id") or not session_id:
+        return
+    transcript = Path(str(payload.get("transcript_path") or "")) if current_target() == "claude" else Path()
+    if transcript.name and transcript.stem != session_id:
+        return
+    try:
+        if not _path(session_id, "grace").exists():
+            offset = transcript.stat().st_size if transcript.is_file() else 0
+            note = {"transcript": str(transcript) if transcript.is_file() else "", "offset": offset}
+            _path(session_id, "grace").parent.mkdir(parents=True, exist_ok=True)
+            _path(session_id, "grace").write_text(json.dumps(note))
+    except OSError as e:
+        common.log("keep going grace note failed", {"error": str(e)})  # pyright: ignore[reportUnknownMemberType]
+
+
+def grace_closed(session_id: str) -> bool:
+    """Whether the master's own session, not a sub agent's sharing its id, was really compacted since its last
+    grace note; a compaction the harness only prepared and never confirmed leaves no note to find. Consumed once."""
+    try:
+        if not session_id or not _path(session_id, "grace").is_file():
+            return False
+    except OSError:
+        return False
+    try:
+        note = json.loads(_path(session_id, "grace").read_text())
+        own = not note["transcript"] or _own_boundary(Path(note["transcript"]), note["offset"])
+    except (OSError, ValueError, LookupError):
+        own = True
+    _path(session_id, "grace").unlink(missing_ok=True)
+    return own
+
+
 def _close(session_id: str) -> None:
     from hooks.context.context_recycle import forget_told
 

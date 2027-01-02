@@ -7,7 +7,13 @@ from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ("hooks/mcp", "hooks/memory/server.py", "hooks/serena_router", "scripts/inbox/channel.py")
+SOURCES = (
+    "hooks/mcp",
+    "hooks/memory/server.py",
+    "hooks/serena_router",
+    "scripts/inbox/channel.py",
+    "scripts/lifecycle/artifact_move.py",
+)
 PRIVATE = frozenset(
     {"_tool_manager", "_mcp_server", "_lowlevel_server", "_local_provider", "_resource_manager", "_prompt_manager"}
 )

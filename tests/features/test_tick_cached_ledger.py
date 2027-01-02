@@ -12,7 +12,8 @@ import pytest
 from scripts.hive import headroom
 from scripts.swarm import cli, tick_watch
 from scripts.swarm.ledger_client import LedgerClient, _ledger
-from tests.features.conftest import TASK, Swarm, free_port
+from tests.features.conftest import TASK, Swarm
+from tests.held_port import held_port
 from tests.swarm.test_tick import FakeRuntime
 
 SLOW_S = 45.0
@@ -23,7 +24,7 @@ class Proxy:
 
     def __init__(self, upstream: int) -> None:
         """Listen on a spare port and forward each connection to ``upstream``."""
-        self.upstream, self.port, self.delay_s = upstream, free_port(), 0.0
+        self.upstream, self.port, self.delay_s = upstream, held_port(), 0.0
         self.listener: socket.socket | None = None
         self.start()
 

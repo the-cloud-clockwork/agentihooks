@@ -57,8 +57,9 @@ def refuse_unsafe_installer_write(event: str, args: tuple) -> None:
             path = path.parent.resolve() / path.name
         else:
             path = path.resolve()
-        protected = any(path.is_relative_to(root) for root in PROTECTED_PATHS)
-        if not path.is_relative_to(WRITE_ROOT) and (protected or _installer_on_stack()):
+        if path.is_relative_to(WRITE_ROOT):
+            continue
+        if any(path.is_relative_to(root) for root in PROTECTED_PATHS) or _installer_on_stack():
             swarm_v2_isolation.refuse("write", f"refusing installer write outside the test directory: {path}")
 
 

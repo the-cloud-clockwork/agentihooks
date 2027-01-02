@@ -11,6 +11,7 @@ pausing --pause seconds (default 2.0) after each batch. Run as python -m scripts
 
 import argparse
 import json
+import os
 import sys
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -21,6 +22,7 @@ from typing import Any
 
 from scripts.gates import Who
 from scripts.inbox.seats import CANON, TTL, SeatError, SeatMemory
+from scripts.instruction_register import note_index_job
 from scripts.swarm import clearance, store
 from scripts.swarm.store import SwarmError
 
@@ -148,6 +150,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "restored": counts[("other", "restore")],
         "left": counts[("other", "left")],
     }
+    if summary["canon_restored"] or summary["restored"]:
+        try:
+            note_index_job.start(args.slug, os.environ)
+        except OSError as error:
+            print(f"note index fill will retry on the next tick: {error}", file=sys.stderr)
     print(json.dumps(summary))
     return 0
 

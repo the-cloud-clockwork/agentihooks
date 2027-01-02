@@ -18,6 +18,7 @@ from scripts.inbox.record_store import Answering
 from scripts.inbox.records import Step, Write
 from scripts.storage.errors import StoreSilent
 from tests.events import nats_server
+from tests.held_port import held_port
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
 
@@ -26,7 +27,7 @@ class Server:
     """One message server that keeps its port and its store over a restart."""
 
     def __init__(self, store: Path) -> None:
-        self.store, self.port = store, nats_server.free_port()
+        self.store, self.port = store, held_port()
         self.start()
 
     def start(self) -> None:

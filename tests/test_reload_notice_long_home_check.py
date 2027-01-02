@@ -25,8 +25,8 @@ def test_the_registered_check_passes_on_a_long_home() -> None:
         lambda notice, home: notice + str(home) * 3,
         lambda notice, home: notice.replace(str(home), home.name),
         lambda notice, _: notice.replace("Read CLAUDE.md of that home again", ""),
-        lambda notice, _: notice.replace("doctrine read", ""),
-        lambda notice, _: notice.replace("doctrine index", ""),
+        lambda notice, _: notice.replace("read resource doctrine://<id>", ""),
+        lambda notice, _: notice.replace("read resource doctrine://index", ""),
     ],
     ids=["path named again", "path cut", "no instruction file", "no read command", "no list command"],
 )

@@ -18,6 +18,7 @@ from scripts.inbox import channel
 from scripts.stream_keeper import service
 from scripts.swarm_v2 import backup_jetstream
 from scripts.tick import cpu_worker
+from tests.held_port import held_port
 
 from . import nats_server
 
@@ -78,7 +79,7 @@ def test_the_connection_list_of_a_server_shows_the_name(tmp_path: Path) -> None:
     watched: list[int] = []
 
     def command(port: int) -> list[str]:
-        watched.append(nats_server.free_port())
+        watched.append(held_port())
         place = ["-a", "127.0.0.1", "-p", str(port), "-m", str(watched[-1])]
         return [nats_server.binary(), "-js", "-sd", str(tmp_path / "store"), *place]
 

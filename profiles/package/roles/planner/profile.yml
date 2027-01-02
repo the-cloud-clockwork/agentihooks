@@ -1,4 +1,5 @@
 name: planner
 description: "Swarm planner: slices a phase into pull request sized tasks, builds nothing"
+disclosure: on
 otel:
   agent_class: planner

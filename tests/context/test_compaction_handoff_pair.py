@@ -210,7 +210,7 @@ def test_the_snapshot_before_a_compaction_holds_the_primitives_of_the_session(
     used = context_usage.used_tokens(SESSION)
     assert used and doc["compactions"][0]["context_tokens"] == used
     assert doc["numbers"]["compactions"] == 0
-    assert doc["numbers"]["compact_at"] == 600_000
+    assert doc["numbers"]["compact_at"] == 650_000
     assert doc["numbers"]["markdown_written_at"]
     assert doc["files"] == {"json": str(data), "markdown": str(markdown)}
 
@@ -223,11 +223,11 @@ def test_the_snapshot_names_the_window_the_harness_runs_with_beside_the_installe
     compaction_handoff.start(event(tmp_path, source="startup"))
     compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
     numbers = json.loads(files(tmp_path)[0].read_text())["numbers"]
-    assert (numbers["compact_at"], numbers["harness_window"]) == (600_000, 933_000)
+    assert (numbers["compact_at"], numbers["harness_window"]) == (650_000, 933_000)
     monkeypatch.delenv(context_usage.WINDOW_VARIABLE)
     compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
     numbers = json.loads(files(tmp_path)[0].read_text())["numbers"]
-    assert (numbers["compact_at"], numbers["harness_window"]) == (600_000, None)
+    assert (numbers["compact_at"], numbers["harness_window"]) == (650_000, None)
 
 
 @pytest.mark.feature("compaction-handoff")

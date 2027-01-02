@@ -146,7 +146,7 @@ def test_learned_note_over_a_silent_gateway_sends_at_most_two_requests_and_keeps
     assert (number, retired) == (LINES + 1, ())
     assert len(silent.held) <= 2
     assert len(memory.learned("eng-1@probe")) == LINES + 1
-    expected = [f"note {index} because it holds" for index in range(LINES)] + ["newest because it holds"]
+    expected = [f"note {index} because it holds" for index in range(5)] + ["newest because it holds"]
     assert [outcome.instruction.text for outcome in failed] == expected
     assert all(outcome.reason.startswith("embed: ") and not outcome.stored for outcome in failed)
 
@@ -171,7 +171,7 @@ def test_culture_add_command_over_a_silent_gateway_prints_the_culture_and_every_
 
 
 @pytest.mark.feature("instruction-register-bounded-gateway")
-def test_learned_command_over_a_silent_gateway_lists_every_note_it_could_not_register(
+def test_learned_command_over_a_silent_gateway_lists_only_attempted_failures(
     silent: SilentGateway, client: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts.swarm import learned_cli
@@ -188,7 +188,7 @@ def test_learned_command_over_a_silent_gateway_lists_every_note_it_could_not_reg
         "newest because it holds",
         DEFAULT_MATURITY,
     ]
-    assert [item["ref"] for item in result["failed"]] == [str(number) for number in range(1, LINES + 2)]
+    assert [item["ref"] for item in result["failed"]] == ["1", "2", "3", "4", "5", str(LINES + 1)]
     assert all(item["reason"] == "embed failed" for item in result["failed"])
     assert len(memory.learned("eng-1@probe")) == LINES + 1
 

@@ -9,8 +9,8 @@ LIMIT = 1_000
 LONG = "a long folder name " * 10
 INSTRUCTION = (
     "Read CLAUDE.md of that home again before the next change",
-    "agentihooks doctrine read <id> --home <that home>",
-    "agentihooks doctrine index --home <that home>",
+    "read resource doctrine://<id>",
+    "read resource doctrine://index",
 )
 
 

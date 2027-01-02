@@ -1,3 +1,4 @@
+import gc
 from typing import Any
 
 import pytest
@@ -19,6 +20,16 @@ def test_the_probe_uses_the_installed_operation_tag(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(lock_timing, "operation", lambda *args: None)
     assert not ledger_lock_hold.probe()
     assert lock_timing.CURRENT.get() is None
+
+
+@pytest.mark.feature("ledger-lock-fresh-session-proof")
+def test_a_named_writer_does_not_leave_a_hold_for_the_next_probe(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.swarm_ledger.test_lock_holders import (
+        test_a_named_writer_marks_its_process_and_operation_in_the_lock_statement_itself,
+    )
+
+    test_a_named_writer_marks_its_process_and_operation_in_the_lock_statement_itself()
+    test_the_probe_uses_the_installed_operation_tag(monkeypatch)
 
 
 @pytest.mark.feature("ledger-lock-fresh-session-proof")
@@ -81,3 +92,45 @@ def test_the_claim_probe_refuses_a_missing_phase(monkeypatch: pytest.MonkeyPatch
         ),
     )
     assert not ledger_lock_hold.claim_probe()
+
+
+@pytest.mark.feature("ledger-lock-fresh-session-proof")
+def test_the_collector_probe_finds_one_collection_in_the_line_of_its_hold() -> None:
+    was = gc.isenabled()
+    assert ledger_lock_hold.collector_probe()
+    assert gc.isenabled() is was
+    assert lock_timing.CURRENT.get() is None
+
+
+@pytest.mark.feature("ledger-lock-fresh-session-proof")
+@pytest.mark.parametrize("found", [None, {2: {"count": 1, "wall_ms": 1.0}}])
+def test_the_probe_refuses_a_line_that_shows_a_collection_or_lacks_the_reading(
+    monkeypatch: pytest.MonkeyPatch, found: Any
+) -> None:
+    emit = lock_timing.emit
+    monkeypatch.setattr(lock_timing, "emit", lambda record: emit({**record, "collections": found}))
+    assert not ledger_lock_hold.probe()
+
+
+@pytest.mark.feature("ledger-lock-fresh-session-proof")
+@pytest.mark.parametrize(
+    "found", [None, {}, {2: {"count": 2, "wall_ms": 1.0}}, {2: {"count": 1, "wall_ms": 0}}, {2: {"count": 1}}]
+)
+def test_the_collector_probe_refuses_a_line_without_the_count_and_time_of_its_collection(
+    monkeypatch: pytest.MonkeyPatch, found: Any
+) -> None:
+    emit = lock_timing.emit
+    monkeypatch.setattr(lock_timing, "emit", lambda record: emit({**record, "collections": found}))
+    assert not ledger_lock_hold.collector_probe()
+
+
+@pytest.mark.feature("ledger-lock-fresh-session-proof")
+def test_the_probe_refuses_a_line_that_shows_a_collection_made_before_the_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    begin = lock_timing.Hold.__init__
+
+    def forgetful(hold: lock_timing.Hold, *args: Any, **values: Any) -> None:
+        begin(hold, *args, **values)
+        hold.collected_before = {}
+
+    monkeypatch.setattr(lock_timing.Hold, "__init__", forgetful)
+    assert not ledger_lock_hold.probe()

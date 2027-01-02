@@ -2,7 +2,7 @@
   "id": "ledger-lock-holder-timing",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-lock-long-holders",
-  "behaviour": "A PostgreSQL ledger advisory hold above one second emits one safe structured line after release with writer identity, phase wall and thread processor time, measured Linux native thread runqueue wait when available and other time. Acquisition waits and commit callbacks are excluded. Normal writes emit no line. Failed commits remain held until rollback or connection cleanup; missing scheduler counters remain unknown and diagnostic output failure never changes a write. The line counts the database statements of each phase with their time and the longest one. A hold past two seconds is looked at once from a short connection of its own, one look at a time, and the line keeps what the writer's own database backend waited on; a look that fails names its error kind and never changes the write.",
+  "behaviour": "A PostgreSQL ledger advisory hold above half a second emits one safe structured line after release with writer identity, phase wall and thread processor time, measured Linux native thread runqueue wait when available and other time. Acquisition waits and commit callbacks are excluded. Normal writes emit no line. Failed commits remain held until rollback or connection cleanup; missing scheduler counters remain unknown and diagnostic output failure never changes a write. The line counts the database statements of each phase with their time and the longest one. A hold past two seconds is looked at once from a short connection of its own, one look at a time, and the line keeps what the writer's own database backend waited on; a look that fails names its error kind and never changes the write. The line says how many collections of each generation ran in the writer's thread inside the hold and how long they took; one outside the hold or in another thread is left out, and a reading that fails never changes the write.",
   "seam": "scripts.swarm_ledger.repository.postgres.Connection advisory grant through raw commit or rollback, scripts.swarm_ledger.lock_timing and request_metrics.step without an HTTP request context",
   "tests": [
     "tests/swarm_ledger/test_ledger_lock_timing.py::test_slow_hold_starts_after_grant_and_ends_after_commit_before_callbacks",
@@ -25,6 +25,9 @@
     "tests/swarm_ledger/test_ledger_write_parts.py::test_a_backend_look_is_one_query_on_a_short_connection_of_its_own",
     "tests/swarm_ledger/test_ledger_write_parts.py::test_a_lock_on_a_pooled_connection_is_watched_at_its_database",
     "tests/swarm_ledger/test_ledger_write_parts.py::test_a_hold_that_ends_in_time_or_beside_another_look_is_never_looked_at",
-    "tests/swarm_ledger/test_ledger_write_parts.py::test_a_hold_that_ends_before_its_look_is_answered_says_so"
+    "tests/swarm_ledger/test_ledger_write_parts.py::test_a_hold_that_ends_before_its_look_is_answered_says_so",
+    "tests/swarm_ledger/test_ledger_lock_details.py::test_a_slow_hold_says_what_the_collector_did_inside_it",
+    "tests/swarm_ledger/test_ledger_lock_details.py::test_a_collection_outside_the_hold_or_in_another_thread_is_not_in_its_line",
+    "tests/swarm_ledger/test_ledger_lock_details.py::test_a_collector_reading_that_fails_never_changes_the_write"
   ]
 }

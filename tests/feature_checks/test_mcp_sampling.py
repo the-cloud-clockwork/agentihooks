@@ -53,10 +53,9 @@ def test_sampling_check_refuses_a_default_brief(monkeypatch: pytest.MonkeyPatch)
     def enabled(server: Any) -> None:
         original(server)
 
-        def brief() -> str:
+        @server.resource("doctrine://brief{?q}", name="doctrine-brief")
+        def brief(q: str = "") -> str:
             return "enabled"
-
-        server.tool(name="doctrine_brief")(brief)
 
     monkeypatch.setattr(disclosure, "register", enabled)
     assert mcp_sampling.probe() is False

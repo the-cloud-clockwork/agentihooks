@@ -89,3 +89,14 @@ def test_the_suite_port_stays_held_so_no_other_worker_is_handed_it():
 def test_a_reserved_port_refuses_other_binds_and_still_takes_its_own_server(ledger_port):
     assert bind_refusal(ledger_port) == errno.EADDRINUSE
     JoinedServer(("127.0.0.1", ledger_port), BaseHTTPRequestHandler).server_close()
+
+
+@pytest.mark.feature("test-port-held-until-its-server-binds")
+def test_a_held_port_refuses_other_binds_for_good_and_still_takes_its_server() -> None:
+    from tests.held_port import held_port
+
+    port = held_port()
+    assert port != held_port()
+    for _ in range(2):
+        assert bind_refusal(port) == errno.EADDRINUSE
+        JoinedServer(("127.0.0.1", port), BaseHTTPRequestHandler).server_close()

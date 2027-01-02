@@ -55,6 +55,14 @@ class Drill:
         self.containers: list[str] = []
         self.steps: list[str] = []
         self.dispatches: list[dict[str, Any]] = []
+        self.slowest: dict[str, Any] = {"seconds": 0.0, "step": ""}
+
+    def heard(self, step: str, said: str) -> dict[str, Any]:
+        reading: dict[str, Any] = json.loads(said)
+        seconds = reading.pop("slowest_answer", 0.0)
+        if seconds > self.slowest["seconds"]:
+            self.slowest = {"seconds": seconds, "step": step}
+        return reading
 
     def command(self, host: str, action: str) -> list[str]:
         return [
@@ -93,7 +101,7 @@ class Drill:
         self.steps.append(f"{host} {action} {time.monotonic() - start:.1f}s")
         if result.returncode:
             raise RuntimeError(f"{host} {action}: {result.stderr[-3000:]}")
-        reading = json.loads(result.stdout)
+        reading = self.heard(f"{host} {action}", result.stdout)
         if action in ("dispatch", "recover", "resume"):
             self.dispatches.append({"host": host, "action": action, "result": reading})
         return reading
@@ -117,7 +125,7 @@ class Drill:
         result = docker("exec", container, "python", "-m", "workstation_failover.host", action, check=False)
         if result.returncode:
             raise RuntimeError(f"returning {action}: {result.stderr[-3000:]}")
-        return json.loads(result.stdout)
+        return self.heard(f"returning {action}", result.stdout)
 
     def isolation(self, workstation: str) -> dict[str, Any]:
         hosts: list[dict[str, Any]] = json.loads(docker("inspect", *self.containers).stdout)
@@ -279,17 +287,21 @@ class Drill:
     def run(self, scenario: str) -> dict[str, Any]:
         try:
             record = self.evidence(scenario, self.exercise(scenario))
+            record["slowest_answer"] = self.slowest
             try:
                 return {**record, "grade": grade(record)}
             except EvidenceError as error:
                 phases = ", ".join(f"{phase:.1f}s" for phase in record["phases"])
                 waits = ", ".join(f"{waited:.1f}s" for waited in record["due_waits"])
+                late = f"slowest answer {self.slowest['seconds']:.1f}s in {self.slowest['step']}; "
                 raise EvidenceError(
-                    f"{error}; phases {phases}; steps {', '.join(self.steps)}; "
-                    f"waited for a due minute {waits}; counted {record['elapsed']:.1f}s"
+                    f"{error}; phases {phases}; steps {', '.join(self.steps)}; waited for a due minute {waits}; "
+                    f"{late if self.slowest['step'] else ''}counted {record['elapsed']:.1f}s"
                 ) from error
         except Exception as error:
-            error.add_note(json.dumps({"steps": self.steps, "dispatches": self.dispatches}))
+            error.add_note(
+                json.dumps({"steps": self.steps, "dispatches": self.dispatches, "slowest_answer": self.slowest})
+            )
             raise
         finally:
             for container in self.containers:

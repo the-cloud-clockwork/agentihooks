@@ -594,7 +594,9 @@ def reclaim_homes(store: RedisStore, slug: str, deps: Deps) -> None:
     for raw in store.redis.hgetall(store.key(slug, RECORDS)).values():
         record = decode(raw)
         directory = execution_directory(record)
-        if record.host_id != socket.gethostname() or directory is None or not directory.exists():
+        if record.host_id != socket.gethostname() or directory is None:
+            continue
+        if record.state in {EXITED, FAILED} and not directory.exists():
             continue
         if record.server_pid:
             identity = deps.start_identity(record.server_pid)

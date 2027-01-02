@@ -366,7 +366,8 @@ def test_the_inbox_keeps_the_notice_for_an_empty_master_seat_and_refuses_the_ope
 def _persona(checkout: Path, home: Path) -> str:
     bundle = home / "bundle"
     (bundle / "profiles" / "master").mkdir(parents=True, exist_ok=True)
-    (bundle / "profiles" / "master" / "profile.yml").write_text("name: master\nextends: [package:master]\n")
+    master = "name: master\nextends: [package:master]\ndisclosure: off\n"
+    (bundle / "profiles" / "master" / "profile.yml").write_text(master)
     kept = {name: value for name, value in os.environ.items() if not name.startswith("AGENTIHOOKS_")}
     owned = {"AGENTIHOOKS_HOME": str(home), "AGENTIHOOKS_BUNDLE_PATH": str(bundle), "PYTHONSAFEPATH": ""}
     return room.compiled(checkout, home / "scratch", {**kept, **owned})

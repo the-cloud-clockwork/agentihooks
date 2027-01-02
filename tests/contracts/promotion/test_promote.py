@@ -8,7 +8,27 @@ import pytest
 @pytest.mark.feature("promotion-red-graded-job-fails-at-once")
 def test_promotion_api_contracts() -> None:
     result = subprocess.run(
-        ["node", "--test", str(Path(__file__).with_name("promote.cjs"))],
+        [
+            "node",
+            "--test",
+            "--test-name-pattern=^(?!promotion (?:create|merge)|a promotion merge retry)",
+            str(Path(__file__).with_name("promote.cjs")),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.feature("promotion-writes-recover-server-errors")
+def test_promotion_server_error_contracts() -> None:
+    result = subprocess.run(
+        [
+            "node",
+            "--test",
+            "--test-name-pattern=promotion (create|merge)|a promotion merge retry",
+            str(Path(__file__).with_name("promote.cjs")),
+        ],
         capture_output=True,
         text=True,
     )

@@ -1,7 +1,6 @@
 import http.server
 import io
 import json
-import socket
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +11,7 @@ from scripts.swarm import naming, runtime
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import authority_context, hosted_probe, ledger, ledger_authority, ledger_link
 from scripts.swarm_ledger.storage_migration import hosted as hosted_migration
+from tests.held_port import held_port
 from tests.joined_server import JoinedServer
 from tests.swarm_ledger.test_hive_agent_tokens import hive as _hive
 from tests.swarm_ledger.test_ledger_authority import SLUG
@@ -52,11 +52,8 @@ def answering():
 
 
 @pytest.fixture
-def silent():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    return f"http://127.0.0.1:{port}"
+def silent() -> str:
+    return f"http://127.0.0.1:{held_port()}"
 
 
 def workstation(**extra):

@@ -1,0 +1,3 @@
+from scripts.feature_checks import bundle_promotion_server_error
+
+check = bundle_promotion_server_error.check

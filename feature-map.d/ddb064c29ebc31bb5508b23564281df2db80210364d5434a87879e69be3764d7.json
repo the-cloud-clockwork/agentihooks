@@ -1,0 +1,12 @@
+{
+  "id": "smoke-clients-wait-for-late-answer",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/promo-53314215997-5",
+  "behaviour": "The test clients of the hive launch and stability smokes wait up to 15 seconds for an answer of a message server that a full machine holds up, and no longer, so a server that is gone still turns the smoke red.",
+  "seam": "Entry point of the hive launch smoke client and the Python programs of the stability smoke",
+  "tests": [
+    "tests/integration/test_smoke_late_server.py::test_the_launch_smoke_waits_for_a_server_that_answers_late",
+    "tests/integration/test_smoke_late_server.py::test_the_launch_smoke_fails_at_a_fixed_end_when_the_server_is_gone",
+    "tests/integration/test_smoke_late_server.py::test_every_store_client_of_the_stability_smoke_waits_for_a_late_answer"
+  ]
+}

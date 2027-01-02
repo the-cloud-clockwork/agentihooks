@@ -16,6 +16,7 @@ from scripts.swarm_v2.kubernetes.runtime import PodStatus
 from scripts.swarm_v2.kubernetes.spec import pod_name
 from scripts.swarm_v2.kubernetes.watch import BACKEND
 from scripts.swarm_v2.runtime import observe
+from tests.held_port import held_port
 
 pytestmark = pytest.mark.unit
 
@@ -486,17 +487,11 @@ def test_hosting_refuses_a_controller_credential_the_hive_did_not_issue(tmp_path
     assert lease.current(store, SLUG) is None
 
 
-def _free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 def test_the_controller_loop_hosts_registration_and_heartbeats(tmp_path, monkeypatch):
     from scripts.swarm import controller as loop
 
     store = _store()
-    port = _free_port()
+    port = held_port()
     environ = {
         **_environ(tmp_path),
         _cs().PORT_ENV: str(port),
@@ -553,7 +548,7 @@ def test_the_api_opens_only_once_the_controller_holds_the_lease(tmp_path):
     store = _store()
     rival = lease.acquire(store, SLUG, "hive-rival")
 
-    service = _cs().host(_hosted_environ(tmp_path, store, _free_port()), store, "hive-fixture")
+    service = _cs().host(_hosted_environ(tmp_path, store, held_port()), store, "hive-fixture")
     try:
         assert (service.server, service.tick()) == (None, False)
         lease.release(store, SLUG, rival)
@@ -573,7 +568,7 @@ def test_the_hosted_api_serves_shallow_liveness_and_guards_diagnostics(tmp_path,
         worker_health, "brain_state", lambda environ, timeout: probed.append(timeout) or "brain_http_401"
     )
     store = _store()
-    port = _free_port()
+    port = held_port()
     service = _cs().host(_hosted_environ(tmp_path, store, port), store, "hive-fixture")
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/v2/health/live", timeout=5) as response:
@@ -598,7 +593,7 @@ def test_the_hosted_api_serves_shallow_liveness_and_guards_diagnostics(tmp_path,
 def test_the_hosted_api_honours_the_deep_diagnostics_switch(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTIHOOKS_HEALTH_DEEP", "off")
     store = _store()
-    port = _free_port()
+    port = held_port()
     service = _cs().host(_hosted_environ(tmp_path, store, port), store, "hive-fixture")
     try:
         status, refused = _post(f"http://127.0.0.1:{port}/v2/health/qualify", "anyone", {})
@@ -669,7 +664,7 @@ def test_hosting_takes_each_end_of_the_tcp_range(tmp_path: Path, port: str, monk
 def test_a_missing_controller_credential_never_matches_a_stored_grant(tmp_path):
     store = _store()
     store.redis.set(f"{hive_auth.PREFIX}:controller", hive_auth._digest("XXXX"))
-    environ = {**_environ(tmp_path), _cs().PORT_ENV: str(_free_port()), _cs().SWARM_ENV: SLUG}
+    environ = {**_environ(tmp_path), _cs().PORT_ENV: str(held_port()), _cs().SWARM_ENV: SLUG}
 
     with pytest.raises(SwarmError, match="scoped controller grant"):
         _cs().host(environ, store, "hive-fixture")
@@ -790,7 +785,7 @@ def test_the_controller_start_serves_ledger_tasks_beside_the_worker_api(tmp_path
     from scripts.swarm_v2.api.tasks import spec_revision
 
     store = _store()
-    port = _free_port()
+    port = held_port()
     environ, _ = _ledger_hosted(tmp_path, store, port)
     service = _cs().host(environ, store, "hive-fixture")
     try:
@@ -816,7 +811,7 @@ def test_the_ledger_writer_lease_waits_until_the_controller_holds_its_lease(tmp_
     from scripts.swarm_v2 import ledger_writer
 
     store = _store()
-    environ, folder = _ledger_hosted(tmp_path, store, _free_port())
+    environ, folder = _ledger_hosted(tmp_path, store, held_port())
     rival = lease.acquire(store, SLUG, "hive-rival")
     service = _cs().host(environ, store, "hive-fixture")
     try:
@@ -835,7 +830,7 @@ def test_the_controller_holds_the_ledger_writer_lease_until_it_stops(tmp_path):
     from scripts.swarm_v2 import ledger_writer
 
     store = _store()
-    environ, folder = _ledger_hosted(tmp_path, store, _free_port())
+    environ, folder = _ledger_hosted(tmp_path, store, held_port())
     service = _cs().host(environ, store, "hive-fixture")
     try:
         with pytest.raises(ledger_writer.WriterConflict):
@@ -854,7 +849,7 @@ def test_a_ledger_folder_another_writer_holds_serves_tasks_read_only(tmp_path, m
     printed = []
     monkeypatch.setattr(_cs(), "print", lambda *args, **kwargs: printed.append((args[0], kwargs)), raising=False)
     store = _store()
-    port = _free_port()
+    port = held_port()
     environ, folder = _ledger_hosted(tmp_path, store, port)
     rival = ledger_writer.WriterLease(folder).acquire(ledger_writer.owner())
     try:
@@ -887,7 +882,7 @@ def test_a_ledger_folder_another_writer_holds_serves_tasks_read_only(tmp_path, m
 
 def test_a_service_without_a_ledger_folder_serves_only_the_worker_api(tmp_path):
     store = _store()
-    port = _free_port()
+    port = held_port()
     service = _cs().ControlService(store, SLUG, _cs().launch_key(_environ(tmp_path)), lambda: True)
     service.listen = ("127.0.0.1", port)
     try:

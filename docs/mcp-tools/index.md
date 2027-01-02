@@ -20,9 +20,9 @@ examples, memory and troubleshooting.
 | **Enforcement** | `enforcement_set`, `enforcement_list`, `enforcement_clear`, `enforcement_ttl` (a time to live up to 90 days or never to expire on one enforcement) — doctrine banners injected at PreToolUse; `type="rule"` with an absolute `path` injects the complete current file; `matcher` limits one to matching tool calls; `local=true` scopes it to the session's repository |
 | **Scheduler** | `timer_add`, `timer_list`, `timer_cancel`, `stopwatch_start`, `stopwatch_stop`, `stopwatch_show`, `cron_add`, `cron_list`, `cron_remove` — deliver a message once, when a stopwatch crosses its limit, or on a cron expression; `target` is `fleet` (a broadcast), `swarm` (one inbox item per live agent of the swarm in `name`), `seat` or `session` (an inbox item to `name`). On a shared network server a caller passes `agent_name` or `session_id` so its schedule has an owner and a swarm firing skips it. The same commands run as `agentihooks timer`, `agentihooks stopwatch` and `agentihooks cron` |
 | **Recall** | `recall_search`, `recall_get`, `recall_timeline`, `recall_sources` — read only recall of earlier ledgers and swarms; see [Recall](#recall) |
-| **Doctrine** | `doctrine_index(home)` and `doctrine_read(id, home)` list and read [profile instructions on demand](../reference/progressive-disclosure.md). Pass the rendered home explicitly on network transports. |
+| **Doctrine** | `doctrine_reload` reloads changed doctrine and notifies connected sessions; documents are read as resources — see [Disclosure](#disclosure) |
 | **Connectors** | `connector_status(name, session_id, cwd)` and `connector_refresh(name, session_id, cwd)` tell how the [context connectors](../reference/connectors.md) of the caller's home stand and make one read its source again |
-| **Disclosure** | `doctrine_lookup`, `resource_list`, `resource_read`, `prompt_get`, and `doctrine_brief` where a sampler is configured — the documents, skills, templates and prompts of the caller's home; see [Disclosure](#disclosure) |
+| **Every category** | `list_resources`, `read_resource`, `list_prompts`, `get_prompt` — the FastMCP tools that give a client without resources or prompts the same content; see [Disclosure](#disclosure) |
 
 > Earlier releases shipped generic cloud-utility categories (aws, email, storage, database, compute, observability, utilities). These were removed; only the agentihooks-native categories above ship now. Releases before 2.14 registered the server as `hooks-utils`; `agentihooks init` replaces that entry.
 
@@ -52,15 +52,18 @@ The same calls run in a shell as `agentihooks recall search|get|timeline|sources
 ## Disclosure
 
 The server serves the profile home that the caller's request names, and nothing of any other home. A caller whose
-harness sends no home, such as Copilot, sees no document, skill or prompt here; it passes `home` to
-`doctrine_read`, `doctrine_index` and `doctrine_lookup`.
+request names no home sees no document, skill or prompt here, and a read of a doctrine address is refused with the
+reason. Claude Code and Codex fill the home from the session's own variable; a Copilot install writes it into its
+entry as a fixed header.
 
-The home a request names is a claim that any local process can make, in a header or as `home`. It chooses which
+The home a request names is a claim that any local process can make, in a header. It chooses which
 doctrine is shown and protects no secret.
 
 | Address | Content |
 |---------|---------|
 | `doctrine://index` | Every document and numbered section of the home as JSON: id, title, disclosure, digest and address |
+| `doctrine://index{?q,limit}` | `matches`: the closest documents with id, title, disclosure, digest, address and score, ranked as `agentihooks doctrine lookup` ranks them. `limit` defaults to 5 |
+| `doctrine://brief{?q}` | `brief`: at most 400 characters on the three closest documents, and their ids as `sources`; listed and readable only where the configured sampler is a model gateway, see [A brief from a model](#a-brief-from-a-model) |
 | `doctrine://manifesto/{name}`, `doctrine://rule/{name}` | A manifesto or a rule, such as `doctrine://manifesto/ci` |
 | `doctrine://{doc}/{section}{?format,depth}` | One numbered section, such as `doctrine://ci/3.1?depth=0`. `format` is `md`, `json` or `digest`; `depth` is how many levels of subsections come along, 1 when left out |
 | `doctrine://docs/{id*}{?offset,limit,etag}` | One document, a group such as a manifesto, or a citation. `offset` and `limit` count characters. With the `etag` you hold, an unchanged document comes back empty and marked `agentihooks/not-modified` |
@@ -74,14 +77,17 @@ doctrine is shown and protects no secret.
   comes whole, so that it matches its digest.
 - A skill whose `SKILL.md` breaks the Agent Skills specification is left out and named in the hooks log.
 
+An unknown id is refused with an error that names `doctrine://index?q=<words>`.
+
+A client that cannot browse resources or prompts uses the four tools FastMCP makes from them. They go through the same
+visibility as the resources and prompts, are marked read only and name an unknown address or prompt in their error. Claude Code always loads the first two.
+
 | Tool | Returns |
 |------|---------|
-| `doctrine_lookup(query, limit, home)` | `matches`: the closest documents with id, title, description, disclosure, digest, address and score, ranked as `agentihooks doctrine lookup` ranks them. `words` still works as the older name of `query`. Claude Code always loads it and `doctrine_read` |
-| `doctrine_read(id, home, format, depth)` | `text`: one document in the format and depth of the addresses above. An unknown id is an error that names `doctrine_lookup` |
-| `resource_list(prefix, page)` | `resources`: addresses and descriptions, fifty to a page |
-| `resource_read(uri, offset)` | `text`: at most 40,000 characters, with `next_offset` when there is more |
-| `prompt_get(name, arguments)` | `text`: one prompt filled in; without a name, `prompts` lists them |
-| `doctrine_brief(words)` | `brief`: at most 400 characters on the three closest documents, and their ids as `sources` |
+| `list_resources(prefix, page)` | A JSON array of addresses, names and descriptions, fifty to a page. When there are more, a second text says which page of how many it is |
+| `read_resource(uri, offset)` | The text, at most 40,000 characters. A second text names the next offset when there is more. Binary content is base64 |
+| `list_prompts()` | A JSON array of prompts with their arguments, without `word_2` to `word_50` |
+| `get_prompt(name, arguments)` | JSON with the `messages` of the prompt filled in |
 
 The prompts `release`, `audit`, `handoff` and `swarm` carry one document of the home each, name the related ones and
 link their templates. A prompt whose document the home does not hold is not listed and not answered. Each takes an
@@ -98,20 +104,24 @@ The server greets a caller with the `instructions` of its home's sidecar, else w
 
 One watcher in the server looks at the homes last asked for every 15 seconds. When one changed, the server reads it
 again and reports changed lists to the listening clients that name this home; clients of other homes hear nothing. Other
-clients of the home see a `notice` with the time of the change in later answers of the doctrine tools. The home a render
-makes to ask whether the server serves the brain is answered and not watched.
+clients of the home are told the time of the change in later answers: as `agentihooks/notice` in the metadata of a
+doctrine read, whose text stays what the home holds, and as a part of its own in the answer of the `read_resource` tool.
+The home a render makes to ask whether the server serves the brain is answered and not watched.
 
 ### A brief from a model
 
-`doctrine_brief` is not served unless `AGENTIHOOKS_DOCTRINE_SAMPLER` names a model; see
-[Configuration](../reference/configuration.md). `borrow_caller_model` asks the calling client for its model and is
-refused by a client that lends none. The shared server keeps no session by default, so it refuses every caller there
-until `MCP_STATELESS_HTTP` is `false`.
+`doctrine://brief{?q}` is listed and read only where `AGENTIHOOKS_DOCTRINE_SAMPLER` names a model gateway; see
+[Configuration](../reference/configuration.md). The shared server keeps no session by default, so it refuses every
+caller there until `MCP_STATELESS_HTTP` is `false`. Where that setting is `borrow_caller_model` instead, the gateway
+resource is absent and the prompt `brief`, with the one argument `q`, is listed and filled in its place: it returns
+the brief instruction and the three closest sections for the caller's own model to answer in its own turn. With no
+sampler configured, neither the resource nor the prompt is listed. A read of the address that no gateway serves is
+refused with its reason: the setting to set, or the prompt to get.
 
 ## Limits and visibility
 
 - An answer of a tool is cut at 80,000 characters and says so. Lists come in pages of 1,000, those of
-  `resource_list` in pages of fifty.
+  the `list_resources` tool in pages of fifty.
 - Each caller may send 20 requests a second, with a burst of 200.
 - A failed request leaves its method, component, kind of failure and duration in the hooks log, never an argument or
   a message.
@@ -139,7 +149,7 @@ until `MCP_STATELESS_HTTP` is `false`.
 - `enforcement_clear` with neither an id nor a tag asks the user first. Any answer but a yes clears nothing. A client
   that cannot ask is refused with `needs the operator; refused`, and so is a client on a protocol older than
   2026-07-28 while the server keeps no session. Every swarm pane is such a client.
-- `doctrine_read`, the generated `read_resource` tool and `connector_status` tell the client to keep an answer over
+- The generated `read_resource` tool and `connector_status` tell the client to keep an answer over
   8,000 characters out of the context: Claude Code writes it to a file and shows where.
 
 ### Versions and old names

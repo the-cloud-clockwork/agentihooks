@@ -481,10 +481,13 @@ def _grace_held(judging: _Reaping, agent: AgentRecord) -> bool:
 
 
 def _claim_unwritten(judging: _Reaping, agent: AgentRecord) -> bool:
-    """True when only the empty claimant of its pass row would end a starting, never launched agent that still holds
-    its Redis claim: the hub admitted it after the pass read that row and before its ledger claim write landed."""
+    """True when only the claimant of its pass row, empty or a former holder, would end an agent that the claim store
+    names now: it took the task over after the pass read that row. Only a starting agent and one launched since the
+    pass began can be that new."""
     row = judging.rows.get(agent.task)
-    if agent.state != "starting" or agent.launched_at or not row or row.get("claimed_by"):
+    unlaunched = agent.state == "starting" and not agent.launched_at
+    launched_since = agent.state != tick.SUSPECT and agent.launched_at >= judging.now_ms
+    if not row or not (unlaunched or launched_since):
         return False
     if tick._ended(agent, {agent.task: {**row, "claimed_by": agent.name}}):
         return False
@@ -506,7 +509,7 @@ def _reap_admitted(judging: _Reaping, agent: AgentRecord) -> list[str]:
     ):
         return []
     with agent_reads.live():
-        if tick._ended(agent, judging.rows):
+        if tick._ended(agent, judging.rows) and not _claim_unwritten(judging, agent):
             return tick.timing.timed(_stop_ended, judging, agent)
     if agent.name not in judging.live:
         return []

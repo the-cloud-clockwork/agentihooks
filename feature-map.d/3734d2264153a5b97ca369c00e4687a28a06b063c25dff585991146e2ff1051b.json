@@ -1,0 +1,13 @@
+{
+  "id": "new-home-transcript",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-agent-on-new-home-kept",
+  "behaviour": "The first session on a home that never held one passes its launch check: a transcript folder that does not exist yet is judged by the nearest folder above it that exists. An empty path, a folder that cannot be written, a full disk, a file in the way and a broken link still fail.",
+  "seam": "transcript_ready of the hive launch check with a path two levels below an empty home",
+  "tests": [
+    "tests/hive/test_join_checks.py::test_transcript_probe_passes_a_folder_claude_has_not_made_yet",
+    "tests/hive/test_join_checks.py::test_transcript_probe_refuses_a_folder_that_takes_no_file",
+    "tests/hive/test_join_checks.py::test_transcript_probe_refuses_an_empty_path_a_file_and_a_broken_link",
+    "tests/hive/test_join_checks.py::test_the_new_home_check_fails_once_the_probe_refuses_a_new_home_or_passes_everything"
+  ]
+}

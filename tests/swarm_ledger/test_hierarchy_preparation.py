@@ -62,3 +62,30 @@ def test_an_intervening_writer_survives_when_its_relation_is_reversed(
     document = prepared_repo.get_document(SLUG)
     assert next(task for task in document["tasks"] if task["id"] == "t1")["description"] == "Another writer"
     assert rows(prepared_repo) == hierarchy.project(document)
+
+
+@pytest.mark.feature("ledger-writer-fragments-after-lock")
+@pytest.mark.parametrize("drifted", [False, True])
+def test_a_write_that_changes_no_work_item_derives_no_relation_again(
+    prepared_repo: store.SQLiteLedgerRepository, monkeypatch: pytest.MonkeyPatch, drifted: bool
+) -> None:
+    derived: list[int] = []
+    project = hierarchy.project
+
+    def counted(state: dict[str, Any]) -> tuple[dict[str, Any], set[Any]]:
+        derived.append(len(state["tasks"]))
+        return project(state)
+
+    if drifted:
+        with prepared_repo.connect() as connection, connection:
+            connection.execute("DELETE FROM work_nodes WHERE ledger_slug=? AND node_id='tasks/t1'", (SLUG,))
+    monkeypatch.setattr(hierarchy, "project", counted)
+
+    assert prepared_repo.apply_ops(SLUG, ops=[{"op": "join", "id": "join", "by": "eng"}])[1] == []
+
+    assert derived == []
+    document = prepared_repo.get_document(SLUG)
+    assert rows(prepared_repo) == project(document)
+    assert run(prepared_repo, "task_update", item="tasks/t2", fields={"depends_on": []})[1] == []
+    assert len(derived) == 1
+    assert rows(prepared_repo) == project(prepared_repo.get_document(SLUG))

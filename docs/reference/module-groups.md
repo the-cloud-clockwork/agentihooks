@@ -239,11 +239,11 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Brain binding and task context
 
 - `scripts/swarm`: `brain_binding`, `brain_place`, `context_view`
-- `scripts/tick/steps`: `knowledge`
+- `scripts/tick/steps`: `knowledge`, `note_index`
 
 ### Task claims and readiness
 
-- `scripts/swarm`: `change_class`, `ci_only_sources`, `claim_hold`, `claim_lost`, `claim_order`, `coverage_ruling_check`, `dependency_branches`, `difficulty`, `done_gate`, `fresh_checks`, `fresh_proof`, `full_hive_offer_check`, `grouping`, `herdr_resume_check`, `hive_release`, `hold_expiry`, `join_answer_check`, `lab_backlog_check`, `lab_job_charge_check`, `lab_room_check`, `lab_start_check`, `landed_piece_order_check`, `prerequisite_wait`, `readiness`, `recorded_launch_check`, `records_default_check`, `release_wait`, `test_signatures`, `tests_only_proof`
+- `scripts/swarm`: `change_class`, `ci_only_sources`, `claim_hold`, `claim_lost`, `claim_order`, `coverage_ruling_check`, `dependency_branches`, `difficulty`, `done_gate`, `fresh_checks`, `fresh_proof`, `full_hive_offer_check`, `grouping`, `herdr_resume_check`, `hive_release`, `hold_expiry`, `join_answer_check`, `lab_backlog_check`, `lab_job_charge_check`, `lab_room_check`, `lab_start_check`, `landed_piece_order_check`, `prerequisite_wait`, `push_test_proof`, `readiness`, `recorded_launch_check`, `records_default_check`, `release_wait`, `test_signatures`, `tests_only_proof`
 - `scripts/tick/steps`: `claims`, `generated`, `pending_scope`, `place`, `tasks`, `territory`
 
 ### Checked waits
@@ -310,7 +310,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Swarm health findings
 
 - `scripts/swarm`: `stall_watch`
-- `scripts/swarm/health`: `__init__`, `activity`, `checks`, `compute`, `corpus`, `early_ends`, `findings`, `focus_check`, `focus_unclaimed`, `fresh_wait`, `harness_pin`, `hive_writes`, `kept`, `lab_build`, `merge_stall`, `missing_ledger`, `missing_pods`, `order_check`, `order_waiting`, `ordering_dependencies`, `pane_watch`, `prompt_backlog`, `quiet_hives`, `report`, `restore_wait`, `rows`, `slow_links`, `spawn_stall`, `stall_blockers`, `standing`, `step_starvation`, `urgent_hold`, `verdicts`
+- `scripts/swarm/health`: `__init__`, `activity`, `checks`, `compute`, `corpus`, `counted_leftovers`, `early_ends`, `findings`, `focus_check`, `focus_unclaimed`, `fresh_wait`, `harness_pin`, `hive_writes`, `kept`, `lab_build`, `merge_stall`, `missing_ledger`, `missing_pods`, `order_check`, `order_waiting`, `ordering_dependencies`, `pane_watch`, `prompt_backlog`, `quiet_hives`, `report`, `restore_wait`, `rows`, `slow_links`, `spawn_stall`, `stall_blockers`, `standing`, `step_starvation`, `urgent_hold`, `verdicts`
 
 ### Stage timing and bottleneck remedies
 
@@ -404,7 +404,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 - `scripts/hive`: `__init__`, `boot_clock`, `buckets`, `bundle_refresh`, `ceiling`, `config`, `config_inventory`, `config_probes`, `config_roles`, `daemon`, `daemon_failures`, `dispatch`, `fold`, `headroom`, `herdr_stats`, `hive_names`, `hive_state`, `linked_profiles`, `master_google`, `master_services`, `member_swarms`, `names`, `otel_presence`, `parts`, `pod_identity`, `presence`, `process_table`, `purge`, `quota_refresh`, `registry`, `repo_maintenance`, `reports`, `repositories`, `sweep`
 - `scripts/swarm`: `hive_ledger`
-- `scripts/swarm_v2/herdr`: `hive_agents`, `hive_lifecycle`, `hive_session`, `hive_view`
+- `scripts/swarm_v2/herdr`: `hive_agents`, `hive_entries`, `hive_lifecycle`, `hive_session`, `hive_view`
 
 ### Hive launches and execution events
 

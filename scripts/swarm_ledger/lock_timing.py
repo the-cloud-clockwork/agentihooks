@@ -1,3 +1,4 @@
+import gc
 import inspect
 import json
 import logging
@@ -24,6 +25,30 @@ class Stamp:
     at: str
 
 
+class Collected(threading.local):
+    """The collections this thread ran since it was first seen: count and seconds for each generation."""
+
+    def __init__(self) -> None:
+        self.since: float | None = None
+        self.done: dict[int, tuple[int, float]] = {}
+
+
+COLLECTED = Collected()
+
+
+def collection(moment: str, info: dict[str, int]) -> None:
+    with suppress(Exception):
+        since, COLLECTED.since = COLLECTED.since, None
+        if moment == "start":
+            COLLECTED.since = time.perf_counter()
+        elif since is not None:
+            count, took = COLLECTED.done.get(info["generation"], (0, 0.0))
+            COLLECTED.done[info["generation"]] = (count + 1, took + time.perf_counter() - since)
+
+
+gc.callbacks.append(collection)
+
+
 @dataclass
 class Hold:
     started: Stamp
@@ -45,6 +70,18 @@ class Hold:
     backend: dict[str, Any] | None = None
     ended: threading.Event = field(default_factory=threading.Event, repr=False)
     watcher: threading.Thread | None = None
+    collected: dict[int, tuple[int, float]] = field(default_factory=lambda: COLLECTED.done, repr=False)
+    collected_before: dict[int, tuple[int, float]] = field(default_factory=lambda: dict(COLLECTED.done), repr=False)
+
+    def collections(self) -> dict[int, dict[str, float]]:
+        """What the collector did since the hold began, in the thread that began it. Read from a copy, as a collection
+        can run between two steps of this very loop."""
+        found: dict[int, dict[str, float]] = {}
+        for generation, (count, took) in dict(self.collected).items():
+            count_before, took_before = self.collected_before.get(generation, (0, 0.0))
+            if count > count_before:
+                found[generation] = {"count": count - count_before, "wall_ms": (took - took_before) * 1000}
+        return found
 
 
 CURRENT: ContextVar[Hold | None] = ContextVar("ledger_lock_hold", default=None)
@@ -208,7 +245,7 @@ def finish(hold: Hold | None, outcome: str) -> None:
     try:
         end = sample()
         wall = end.wall - hold.started.wall
-        if wall <= 1:
+        if wall <= 0.5:
             return
         cpu = end.cpu - hold.started.cpu
         queued = (
@@ -238,6 +275,7 @@ def finish(hold: Hold | None, outcome: str) -> None:
                 "other_wait_ms": max(0.0, wall - cpu - queued) * 1000 if queued is not None else None,
                 "phases": hold.phases,
                 "statements": hold.statements,
+                "collections": hold.collections(),
                 "backend": hold.backend,
             }
         )

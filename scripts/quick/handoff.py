@@ -30,7 +30,7 @@ def resolver(folder: Path) -> Callable[[str], bool]:
     return resolves
 
 
-def accept(found: Member, document: Path | None) -> list[str]:
+def accept(found: Member, document: Path | None, reason: str = "") -> list[str]:
     """Check the handoff, keep it as the seat's handoff and mark the seat pending; the problems when refused."""
     target = paths.handoff(found.folder, found.seat.seat)
     source = target if document is None else document
@@ -45,5 +45,6 @@ def accept(found: Member, document: Path | None) -> list[str]:
         target.write_text(text)
     if found.seat.seat == MASTER:
         grace.keep(found.folder, grace.HANDED)
+        grace.keep_reason(found.folder, reason)
     registry.set_state(found.folder, found.seat.seat, registry.PENDING)
     return []

@@ -1,7 +1,7 @@
 """The project banner of a repository for a harness that does not load the ``.claude`` tree itself.
 
-Claude Code loads the rules and its project memory on its own, so there the connector says nothing. The resource and
-the tool of its provider list and read the rule files on request in every harness.
+Claude Code loads the rules and its project memory on its own, so there the connector says nothing. The
+resources of its provider list and read the rule files on request in every harness.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 from hooks.connectors.contract import Block, Cadence, Event
 
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
 
 DIGEST = "digest"
 RULES_URI = "project://rules"
+JSON = "application/json"
 MAX_CHARS = 12_000
 
 
@@ -29,51 +31,66 @@ def _root(cwd: str) -> Path | None:
 
 
 def _rules(cwd: str) -> dict[str, Path]:
-    from hooks.context.project_bridge import rule_files
+    from hooks.context.project_bridge import served_rules
 
     root = _root(cwd)
-    return rule_files(root) if root else {}
+    return served_rules(root, cwd) if root else {}
 
 
-def rules_resource() -> str:
-    """The root of the caller's repository and its rule files; the read tool gives the text of one."""
-    from fastmcp.exceptions import ResourceError
+def _folder(folder: str) -> str:
+    """The folder asked for as the caller means it, or the one the caller works in."""
+    from hooks.mcp._session import caller_folder, caller_path
 
-    from hooks.context.project_bridge import RULES
-    from hooks.mcp._session import caller_folder
-
-    try:
-        folder = caller_folder()
-    except ValueError as exc:
-        raise ResourceError(str(exc)) from exc
-    files = [(RULES / name).as_posix() for name in _rules(folder)]
-    return json.dumps({"root": str(_root(folder) or ""), "rules": files}, ensure_ascii=False)
+    return caller_path(folder) if folder else caller_folder()
 
 
-def read_rule(folder: str = "", name: str = "") -> str:
-    """Read one rule file of a repository, or list them.
+def rules_resource(folder: str = "") -> str:
+    """The root of a repository, its rule files and the address each is read at.
+
+    The files are those at the root and those of the rules folder nearest to the folder asked for.
 
     Args:
         folder: a folder in the repository; empty means the caller's own folder.
-        name: the file, such as python-files.md; empty lists the names.
     """
-    from hooks.mcp._session import caller_folder, caller_path
+    from fastmcp.exceptions import ResourceError
 
     try:
-        rules = _rules(caller_path(folder) if folder else caller_folder())
-        if not name:
-            return json.dumps({"success": True, "rules": list(rules)})
+        asked = _folder(folder)
+    except ValueError as exc:
+        raise ResourceError(str(exc)) from exc
+    root, rules = _root(asked), _rules(asked)
+    query = f"?folder={quote(asked, safe='')}" if folder else ""
+    listed = {
+        "root": str(root or ""),
+        "rules": [path.relative_to(root).as_posix() for path in rules.values()] if root else [],
+        "addresses": [f"{RULES_URI}/{quote(name, safe='')}{query}" for name in rules],
+    }
+    return json.dumps(listed, ensure_ascii=False)
+
+
+def rule_resource(name: str, folder: str = "") -> str:
+    """The text of one rule file of a repository.
+
+    Args:
+        name: the file, such as python-files.md.
+        folder: a folder in the repository; empty means the caller's own folder.
+    """
+    from fastmcp.exceptions import ResourceError
+
+    try:
+        rules = _rules(_folder(folder))
         if name not in rules:
-            return json.dumps({"success": False, "error": f"no rule {name}; there are: {', '.join(rules) or 'none'}"})
-        return json.dumps({"success": True, "name": name, "text": rules[name].read_text()}, ensure_ascii=False)
+            raise ResourceError(f"no rule {name}; there are: {', '.join(rules) or 'none'}")
+        return rules[name].read_text()
     except (OSError, ValueError) as exc:
-        return json.dumps({"success": False, "error": str(exc)})
+        raise ResourceError(str(exc)) from exc
 
 
 class ProjectRules:
     name = "project-rules"
     settings_prefix = "PROJECT_BRIDGE_"
     every = 0
+    own_scheme = True
 
     def cadence(self) -> Cadence:
         from hooks import config
@@ -133,13 +150,24 @@ class ProjectRules:
         }
 
     def provider(self) -> Provider:
+        from fastmcp.resources import ResourceSecurity
         from fastmcp.server.providers import LocalProvider
 
-        from hooks.mcp._tools import off_loop, tool
+        from hooks.mcp._tools import off_loop
+
+        def own_rules() -> str:
+            """The root of the caller's repository, its rule files and the address each is read at."""
+            return rules_resource()
 
         offered = LocalProvider()
-        tool(offered, reads=True, name="read")(read_rule)
-        offered.resource(RULES_URI, name="project_rules", mime_type="application/json")(off_loop(rules_resource))
+        security = ResourceSecurity(exempt_params={"folder", "name"})
+        offered.resource(RULES_URI, name="project_rules", mime_type=JSON)(off_loop(own_rules))
+        offered.resource(f"{RULES_URI}{{?folder}}", name="project_rules_of", mime_type=JSON, security=security)(
+            off_loop(rules_resource)
+        )
+        offered.resource(
+            f"{RULES_URI}/{{name}}{{?folder}}", name="project_rule", mime_type="text/markdown", security=security
+        )(off_loop(rule_resource))
         return offered
 
 

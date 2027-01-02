@@ -59,7 +59,7 @@ def _claude(root: Path, limit: int) -> list[str]:
 
 
 def _wrapper(command: str) -> bool:
-    path = Path(command.strip('"'))
+    path = Path(command.removesuffix(" PreToolUse").strip('"'))
     return path.is_file() and "-m hooks" in path.read_text()
 
 
@@ -161,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, help="The home an install wrote into; it holds .claude and .codex.")
     parser.add_argument("--target", action="append", choices=TARGETS, help="The harness to read; both when left out.")
     parser.add_argument(
-        "--limit", type=int, help="The limit in thousands of tokens; the one of this machine when left out."
+        "--limit", type=int, help="The limit in thousands of tokens; the shipped default when left out."
     )
     parser.add_argument(
         "--gate",
@@ -174,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
         return int(not check())
     from hooks import config
 
-    limit = config.AUTO_COMPACT_AT if args.limit is None else args.limit
+    limit = config.DEFAULT_AUTO_COMPACT_AT if args.limit is None else args.limit
     failed = False
     for target in args.target or TARGETS:
         found = faults(args.root, target, limit) or (gate(args.root, target) if args.gate else [])

@@ -146,16 +146,25 @@ def _renew(state: StateStore, lease: Lease, stopped: Event) -> None:
 
 
 @contextmanager
-def dispatch_lock(state: StateStore, name: str, holder: Holder | None = None) -> Iterator[Lease]:
-    lease = acquire(state, name, holder=holder)
+def renewed(state: StateStore, lease: Lease) -> Iterator[None]:
+    """Renew lease every RENEW_SECONDS until the block ends, however long it takes."""
     stopped = Event()
     worker = Thread(target=_renew, args=(state, lease, stopped), daemon=True)
     worker.start()
     try:
-        yield lease
+        yield
     finally:
         stopped.set()
         worker.join()
+
+
+@contextmanager
+def dispatch_lock(state: StateStore, name: str, holder: Holder | None = None) -> Iterator[Lease]:
+    lease = acquire(state, name, holder=holder)
+    try:
+        with renewed(state, lease):
+            yield lease
+    finally:
         release(state, lease)
 
 

@@ -1,0 +1,26 @@
+{
+  "id": "bundle-tests-close-on-push",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-bundle-ci-fix-can-close",
+  "behaviour": "A tests and CI fix in a repository without Proofs closes on a successful dev push that holds its commit and ran its changed tests.",
+  "seam": "fresh_proof.require and tests_only_proof.require",
+  "tests": [
+    "tests/swarm/test_tests_only_proof.py::test_bundle_duration_metadata_closes_on_its_successful_selection",
+    "tests/swarm/test_tests_only_proof.py::test_bundle_duration_metadata_needs_a_successful_select_job",
+    "tests/swarm/test_tests_only_proof.py::test_bundle_duration_metadata_needs_its_actual_consumer",
+    "tests/swarm/test_tests_only_proof.py::test_bundle_selection_does_not_prove_other_support_files",
+    "tests/swarm/test_tests_only_proof.py::test_bundle_selection_cannot_replace_changed_test_execution",
+    "tests/swarm/test_tests_only_proof.py::test_bundle_without_proofs_closes_on_executed_green_push",
+    "tests/swarm/test_tests_only_proof.py::test_bundle_descendant_push_can_prove_the_landing",
+    "tests/swarm/test_tests_only_proof.py::test_bundle_wrong_or_incomplete_push_refuses",
+    "tests/swarm/test_tests_only_proof.py::test_bundle_missing_push_refuses",
+    "tests/swarm/test_tests_only_proof.py::test_bundle_unrelated_push_refuses",
+    "tests/swarm/test_tests_only_proof.py::test_bundle_selection_without_execution_refuses",
+    "tests/swarm/test_tests_only_proof.py::test_bundle_failed_test_job_refuses",
+    "tests/swarm/test_tests_only_proof.py::test_workflow_access_error_does_not_enable_push_fallback",
+    "tests/swarm/test_tests_only_proof.py::test_agentihooks_keeps_its_report_requirement_when_workflow_read_is_missing",
+    "tests/swarm/test_tests_only_proof.py::test_bundle_runtime_file_keeps_its_session_check",
+    "tests/swarm/test_push_test_proof.py::test_a_selected_file_needs_its_own_passed_case",
+    "tests/swarm/test_push_test_proof.py::test_execution_evidence_does_not_cross_step_boundaries"
+  ]
+}

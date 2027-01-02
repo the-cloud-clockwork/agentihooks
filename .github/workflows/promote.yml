@@ -85,7 +85,31 @@ jobs:
         run: |
           bash scripts/ci_release.sh tag "$RELEASE_SHA" "$NEXT"
           bash scripts/ci_release.sh verify "$RELEASE_SHA" "$NEXT"
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$NEXT" -f "sha=$RELEASE_SHA"
+          for attempt in 0 1 2 3; do
+            if reply=$(gh api --include --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$NEXT" -f "sha=$RELEASE_SHA" 2>&1); then
+              exit 0
+            fi
+            printf '%s\n' "$reply" >&2
+            status=''
+            if [[ "$reply" =~ HTTP/[0-9.]+[[:space:]]+([0-9]{3}) ]]; then
+              status="${BASH_REMATCH[1]}"
+            elif [[ "$reply" =~ \(HTTP[[:space:]]+([0-9]{3})\) ]]; then
+              status="${BASH_REMATCH[1]}"
+            fi
+            if [[ "$status" != 5[0-9][0-9] && "$status" != 422 ]]; then
+              exit 1
+            fi
+            if found=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$NEXT" --jq .object.sha 2>&1); then
+              if [[ "$found" == "$RELEASE_SHA" ]]; then exit 0; fi
+              echo 'Release tag points to another commit' >&2
+              exit 1
+            fi
+            if [[ "$found" != *'(HTTP 404)'* || "$status" == 422 || "$attempt" == 3 ]]; then
+              printf '%s\n' "$found" >&2
+              exit 1
+            fi
+            sleep "$((5 * 2 ** attempt))"
+          done
 
       - name: Create the release with generated notes
         if: steps.promote.outputs.main != ''

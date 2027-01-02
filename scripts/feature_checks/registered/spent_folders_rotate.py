@@ -37,8 +37,10 @@ def rotates() -> bool:
             patch.object(spent_files.LedgerClient, "tasks_where", side_effect=read),
         ):
             for number in range(2):
+                at = now + number * (spent_files.EVERY_S + 1)
                 with suppress(TimeoutError):
-                    spent_files.clean(slug, now + number * (spent_files.EVERY_S + 1))
+                    spent_files.clean(slug, at)
+                os.utime(gates / spent_files.MARK, (at, at))
         expected = [names[: spent_files.ASKED], names[spent_files.ASKED :] + names[: spent_files.ASKED - 1]]
         return (
             [ids for ids, _ in observed] == expected

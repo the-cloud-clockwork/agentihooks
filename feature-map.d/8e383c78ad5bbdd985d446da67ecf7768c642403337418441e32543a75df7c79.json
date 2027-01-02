@@ -1,0 +1,11 @@
+{
+  "id": "promotion-writes-recover-server-errors",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-promote-tag-retry-5xx",
+  "behaviour": "Promotion retries pull request creation, merging and tag reference creation at most four times only after HTTP server errors. Recovery reads recognize successful writes despite lost responses, reject conflicting commits, preserve merge gates and fail immediately for other errors.",
+  "seam": "Promotion REST write contracts and the promoted package tag publication command",
+  "tests": [
+    "tests/contracts/promotion/test_promote.py::test_promotion_server_error_contracts",
+    "tests/contracts/promotion/test_release.py::test_verified_tag_publication_uses_app_rest_when_git_is_refused"
+  ]
+}

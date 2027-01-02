@@ -5,10 +5,12 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Mapping
 
 from scripts import owned_launches
 from scripts.swarm import snapshot
 from scripts.swarm.store import RedisStore, connect
+from scripts.tick import pool
 
 LOCK_MS = 30 * 60_000
 
@@ -40,11 +42,11 @@ def spawn(slug: str) -> None:
         )
 
 
-def start(store, slug, now_ms, environ):
+def start(store: RedisStore, slug: str, now_ms: int, environ: Mapping[str, str]) -> bool:
     """Launch the job when a snapshot is due and no job holds the lock; never waits for it."""
     if not snapshot.due(store, slug, now_ms, environ) or store.redis.exists(lock_key(store, slug)):
         return False
-    spawn(slug)
+    pool.hand_over("snapshot", lambda: spawn(slug))
     return True
 
 

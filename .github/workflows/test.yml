@@ -320,7 +320,7 @@ jobs:
             root="$RUNNER_TEMP/first-install-$target"
             mkdir "$root"
             env -u PYTHONPATH -u PYTHONHOME -u CLAUDE_CONFIG_DIR -u CODEX_HOME HOME="$root" "$RUNNER_TEMP/install-smoke-venv/bin/agentihooks" init --target "$target" --herdr no < /dev/null
-            env -u PYTHONPATH -u PYTHONHOME -u CLAUDE_CONFIG_DIR -u CODEX_HOME HOME="$root" "$RUNNER_TEMP/install-smoke-venv/bin/python" -I -m scripts.feature_checks.compaction_first_install --root "$root" --target "$target" --limit 600 --gate
+            env -u PYTHONPATH -u PYTHONHOME -u CLAUDE_CONFIG_DIR -u CODEX_HOME HOME="$root" "$RUNNER_TEMP/install-smoke-venv/bin/python" -I -m scripts.feature_checks.compaction_first_install --root "$root" --target "$target" --gate
           done
 
   ledger-load:
@@ -1671,19 +1671,25 @@ jobs:
           if [[ -f reused-coverage/.coverage ]]; then databases+=(reused-coverage/.coverage); fi
           python -m scripts.coverage_check "${databases[@]}"
 
-      - name: Upload coverage
+      # The steps after this one only read these files, so the upload runs beside them.
+      - name: Start the coverage upload
         if: matrix.python-version == '3.12'
-        uses: ./.github/actions/retry-upload
-        with:
-          name: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
-          path: |
+        id: start-coverage
+        continue-on-error: true
+        uses: actions/github-script@v7
+        env:
+          ARTIFACT: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
+          PATHS: |
             .coverage
             js-coverage/
             dep-inputs/
             reused-coverage/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
+          RETENTION_DAYS: "7"
+        with:
+          github-token: none
+          script: |
+            process.env.NODE = process.execPath
+            require('child_process').execFileSync('bash', ['.github/actions/retry-upload/beside.sh', 'start'], {stdio: 'inherit'})
 
       - name: Build this shard's part of the test dependency manifest
         if: matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch' && (success() || (failure() && steps.tests.outputs.status == '1' && steps.carry.outcome != 'failure'))
@@ -1784,6 +1790,27 @@ jobs:
         with:
           name: red-executed-lines-${{ matrix.python-version }}-${{ matrix.shard }}
           path: executed-lines.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Wait for the coverage upload
+        if: ${{ !cancelled() && (steps.start-coverage.outcome == 'success' || steps.start-coverage.outcome == 'failure') }}
+        id: take-coverage
+        env:
+          ARTIFACT: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
+        run: bash .github/actions/retry-upload/beside.sh take
+
+      - name: Upload coverage
+        if: ${{ !cancelled() && (steps.start-coverage.outcome == 'success' || steps.start-coverage.outcome == 'failure') && steps.take-coverage.outputs.arrived != 'true' }}
+        uses: ./.github/actions/retry-upload
+        with:
+          name: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
+          path: |
+            .coverage
+            js-coverage/
+            dep-inputs/
+            reused-coverage/
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
 

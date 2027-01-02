@@ -1,30 +1,18 @@
-"""Where the brief of a doctrine search gets its words: nowhere by default, a model gateway, or the caller's own model.
+"""Where the brief of a doctrine search gets its words: a model gateway, and nowhere by default.
+
+For the caller's own model this server writes nothing: the prompt `brief` is served in the resource's place.
 
 The key of the gateway is read at the call from the variable the settings name, and never leaves this module.
 """
 
 from __future__ import annotations
 
-import hashlib
 import os
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Protocol
 
 from fastmcp.exceptions import ToolError
-from fastmcp.server.dependencies import get_context
-from mcp.types import (
-    ClientCapabilities,
-    CreateMessageRequest,
-    CreateMessageRequestParams,
-    CreateMessageResult,
-    InputRequiredResult,
-    SamplingCapability,
-    SamplingMessage,
-    TextContent,
-)
-from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 
 PREFIX = "AGENTIHOOKS_DOCTRINE_SAMPLER"
 GATEWAY = "gateway"
@@ -32,22 +20,14 @@ BORROW = "borrow_caller_model"
 NAMED = ("URL", "MODEL", "KEY_VARIABLE")
 TOKENS = 200
 SECONDS = 30
-INPUT_KEY = "doctrine_sampling"
-REFUSED = "this client lends no model: read the documents doctrine_lookup names instead"
-UNREACHED = "the model gateway gave no usable answer: read the documents doctrine_lookup names instead"
-
-
-class Sampler(Protocol):
-    async def complete(self, system: str, prompt: str, max_tokens: int) -> str: ...
+UNSET = f"no model is configured: set {PREFIX}"
+OWN_MODEL = "this client's own model writes the brief: get prompt brief"
+UNREACHED = "the model gateway gave no usable answer: read resource doctrine://index?q=<words> instead"
 
 
 @dataclass(frozen=True)
 class NoSampler:
-    async def complete(self, system: str, prompt: str, max_tokens: int) -> str:
-        raise ToolError(f"no model is configured: set {PREFIX}")
-
-    async def sample(self, system: str, text: str) -> str:
-        return await self.complete(system, text, TOKENS)
+    reason: str = UNSET
 
 
 @dataclass(frozen=True)
@@ -90,57 +70,13 @@ class GatewaySampler:
         except Exception:
             raise ToolError(UNREACHED) from None
 
-    async def sample(self, system: str, text: str) -> str:
-        return await self.complete(system, text, TOKENS)
-
-
-class SamplingInputRequired(Exception):
-    def __init__(self, result: InputRequiredResult) -> None:
-        super().__init__("caller sampling input required")
-        self.result = result
-
-
-async def borrow_caller_model(prompt: str, system: str = "", max_tokens: int = TOKENS) -> str | InputRequiredResult:
-    ctx = get_context()
-    session = ctx.session
-    if not session.check_client_capability(ClientCapabilities(sampling=SamplingCapability())):
-        raise ToolError(REFUSED)
-    request = CreateMessageRequest(
-        params=CreateMessageRequestParams(
-            messages=[SamplingMessage(role="user", content=TextContent(type="text", text=prompt))],
-            max_tokens=max_tokens,
-            system_prompt=system,
-        )
-    )
-    context = ctx.request_context
-    if context is not None and context.protocol_version in MODERN_PROTOCOL_VERSIONS:
-        state = hashlib.sha256(request.model_dump_json(by_alias=True).encode()).hexdigest()
-        if ctx.input_responses is not None:
-            answer = ctx.input_responses.get(INPUT_KEY)
-            if (
-                ctx.request_state != state
-                or not isinstance(answer, CreateMessageResult)
-                or not isinstance(answer.content, TextContent)
-            ):
-                raise ToolError(REFUSED)
-            return answer.content.text
-        return InputRequiredResult(input_requests={INPUT_KEY: request}, request_state=state)
-    raise ToolError(REFUSED)
-
 
 @dataclass(frozen=True)
 class CallerSampler:
-    async def complete(self, system: str, prompt: str, max_tokens: int) -> str:
-        result = await borrow_caller_model(prompt, system, max_tokens)
-        if isinstance(result, InputRequiredResult):
-            raise SamplingInputRequired(result)
-        return result
-
-    async def sample(self, system: str, text: str) -> str:
-        return await self.complete(system, text, TOKENS)
+    reason: str = OWN_MODEL
 
 
-def configured(environ: Mapping[str, str]) -> Sampler:
+def configured(environ: Mapping[str, str]) -> GatewaySampler | NoSampler | CallerSampler:
     from hooks.config import sampling_settings
 
     kind = environ.get(PREFIX, "").strip().lower()
@@ -160,3 +96,21 @@ def configured(environ: Mapping[str, str]) -> Sampler:
             file=sys.stderr,
         )
     return NoSampler()
+
+
+def refusal(environ: Mapping[str, str]) -> str:
+    """Why this server writes no brief, "" where a model gateway does."""
+    chosen = configured(environ)
+    return chosen.reason if isinstance(chosen, NoSampler | CallerSampler) else ""
+
+
+def lends(environ: Mapping[str, str]) -> bool:
+    """Whether the caller's own model writes the brief, from the prompt."""
+    return isinstance(configured(environ), CallerSampler)
+
+
+async def complete(environ: Mapping[str, str], system: str, prompt: str, max_tokens: int) -> str:
+    chosen = configured(environ)
+    if isinstance(chosen, NoSampler | CallerSampler):
+        raise ToolError(chosen.reason)
+    return await chosen.complete(system, prompt, max_tokens)

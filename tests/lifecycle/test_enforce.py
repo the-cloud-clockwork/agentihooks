@@ -10,6 +10,7 @@ from hooks.lifecycle.lease import add_holder
 from hooks.lifecycle.model import Holder, Root
 from hooks.lifecycle.run import sweep
 from hooks.lifecycle.scratch_rm import refusal, remove_scratch
+from hooks.lifecycle.worktrees import registered
 
 from .conftest import age, git, process, snap
 
@@ -48,7 +49,7 @@ def test_remove_worktree_drops_branch_only_when_on_a_remote(repo):
     assert not merged.exists() and not local.exists()
     branches = git(repo.primary, "branch", "--format=%(refname:short)").split()
     assert "merged" not in branches and "local" in branches
-    assert "merged" not in git(repo.primary, "worktree", "list")
+    assert registered(repo.primary) == [repo.primary]
 
 
 def run_twice(repo, home, fresh_uptime=14_000, **kwargs):
@@ -157,7 +158,7 @@ def test_journal_finishes_an_interrupted_removal(repo, tmp_path):
     assert sorted(finish_pending(journal)) == sorted([str(half), str(task)])
     assert not half.exists() and not task.exists()
     assert journal.pending() == {}
-    assert "half" not in git(repo.primary, "worktree", "list")
+    assert registered(repo.primary) == [repo.primary]
 
 
 def test_archive_gzips_and_removes_the_original(tmp_path):
@@ -196,7 +197,7 @@ def test_scratch_rm_removes_nested_worktrees_through_git(repo, tmp_path):
     nested = repo.worktree("wt", base=tmp_path / "scratch" / "repo" / "task")
     remove_scratch(nested.parent, roots, snap(), 1)
     assert not nested.parent.exists()
-    assert "wt" not in git(repo.primary, "worktree", "list")
+    assert registered(repo.primary) == [repo.primary]
     with pytest.raises(ActionError):
         remove_scratch(tmp_path / "scratch" / "repo", roots, snap(), 1)
 

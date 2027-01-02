@@ -23,13 +23,17 @@ TO_READY = """mutation($id: ID!) {
 }"""
 
 
-def refuse(rows: Iterable[dict[str, Any]], url: str) -> None:
-    """Refuse a merge of the pull request while one of the tasks naming it is held."""
+def refuse(rows: Iterable[dict[str, Any]], url: str, now: int | None = None) -> None:
     from scripts.swarm_ledger.api.task_list import pull_links
 
+    at = _cli().now_ms() if now is None else now
     for row in rows:
-        if merge_hold.seat(row) and url in pull_links(row):
+        if url not in pull_links(row):
+            continue
+        if merge_hold.seat(row):
             raise SwarmError(HELD.format(url=url, seat=merge_hold.seat(row)))
+        if reason := merge_hold.window_refusal(row, url, at):
+            raise SwarmError(reason)
 
 
 def admitted(args: argparse.Namespace, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -71,11 +75,15 @@ def release(store: RedisStore, args: argparse.Namespace) -> dict[str, Any]:
     if not held:
         raise SwarmError(UNHELD.format(url=args.url))
     names = {seat: _by(store, args, seat) for seat in dict.fromkeys(map(merge_hold.seat, held))}
+    try:
+        bounds = merge_hold.window(getattr(args, "earliest", None), getattr(args, "latest", None))
+    except ValueError as exc:
+        raise SwarmError(str(exc)) from exc
     at, record = cli.now_ms(), dict[str, Any]()
     for row in held:
         seat = merge_hold.seat(row)
         by = names[seat]
-        record = {"seat": seat, "by": by, "at": at, "url": args.url}
+        record = {"seat": seat, "by": by, "at": at, "url": args.url, **bounds}
         author = merge_hold.SWARM if by == merge_hold.OPERATOR else by
         ledger.update_task(args.slug, row["id"], {merge_hold.FIELD: "", merge_hold.RELEASE: record}, by=author)
     return {"released": [row["id"] for row in held], **record}

@@ -36,6 +36,33 @@ def _forget(bao: openbao_kv.OpenBao, path: str, names: tuple[str, ...]) -> bool:
     return True
 
 
+def spellings(name: str) -> tuple[str, ...]:
+    """The slug of a name first, then the name itself where a login may have been kept under it."""
+    found = aicode_tokens.slug(name)
+    return tuple(dict.fromkeys((found, name) if re.fullmatch(r"[A-Za-z0-9_-]+", name) else (found,)))
+
+
+def remove(slugs: tuple[str, ...], bao: openbao_kv.OpenBao | None, environ: Mapping[str, str]) -> bool:
+    """Remove the login from OpenBao, when given, and then from this machine; its slots are left to codex_slots."""
+    tokens = tuple(f"{CODEX_TOKEN_PREFIX}{each}" for each in slugs)
+    refresh = tuple(f"{codex_login.REFRESH_PREFIX}{each}" for each in slugs)
+    if bao is not None and not _forget(bao, openbao_kv.codex_creds(environ), tokens + refresh):
+        return False
+    root = codex_login.homes()
+    homes = [root / each for each in slugs if (root / each).is_dir()]
+    for home in homes:
+        shutil.rmtree(home)
+        print(f"removed {home}")
+    if not homes:
+        print(f"no account home at {root / slugs[0]}")
+    rc = aicode_tokens.rc_file()
+    if aicode_tokens.remove_exports(rc, tokens):
+        print(f"removed {', '.join(tokens)} from {rc}\nrun: unset {' '.join(tokens)}")
+    else:
+        print(f"no export of {', '.join(tokens)} in the token block of {rc}")
+    return True
+
+
 def main(
     args: list[str],
     environ: Mapping[str, str] | None = None,
@@ -45,13 +72,10 @@ def main(
     environ = os.environ if environ is None else environ
     options = _parser().parse_args(args)
     try:
-        slug = aicode_tokens.slug(options.slug)
+        slugs = spellings(options.slug)
     except aicode_tokens.SlugError as exc:
         _fail(str(exc))
         return 2
-    slugs = tuple(dict.fromkeys((slug, options.slug) if re.fullmatch(r"[A-Za-z0-9_-]+", options.slug) else (slug,)))
-    tokens = tuple(f"{CODEX_TOKEN_PREFIX}{each}" for each in slugs)
-    refresh = tuple(f"{codex_login.REFRESH_PREFIX}{each}" for each in slugs)
     try:
         bao = cast(
             "Callable[[bool | None, Mapping[str, str], Console, Callable[..., Any] | None], openbao_kv.OpenBao | None]",
@@ -62,19 +86,8 @@ def main(
         return 1
     if bao is None:
         print("OpenBao skipped: its Codex record still holds this account")
-    elif not _forget(bao, openbao_kv.codex_creds(environ), tokens + refresh):
+    if not remove(slugs, bao, environ):
         return 1
-    home = codex_login.homes() / slug
-    if home.is_dir():
-        shutil.rmtree(home)
-        print(f"removed {home}")
-    else:
-        print(f"no account home at {home}")
-    rc = aicode_tokens.rc_file()
-    if aicode_tokens.remove_exports(rc, tokens):
-        print(f"removed {', '.join(tokens)} from {rc}\nrun: unset {' '.join(tokens)}")
-    else:
-        print(f"no export of {', '.join(tokens)} in the token block of {rc}")
     try:
         codex_slots.forget(slugs)
     except codex_router.RoutingError as exc:

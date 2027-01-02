@@ -1,0 +1,27 @@
+{
+  "id": "balance-living-logins",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-balance-shows-only-what-lives",
+  "behaviour": "A Codex login expired for more than seven days has a balance row only while a session runs on it. The renewal run signs such a login out everywhere once its renewal is refused or nothing can renew it, a machine that renews nothing removes its own copies, and each says so; a copy that is newer anywhere keeps the login. The last table line names the accounts behind its number, and an account whose read failed keeps its ERROR row.",
+  "seam": "scripts.agents_quota.refused_rows, scripts.agents_quota.render, scripts.codex_refresh.main and scripts.codex_refresh.take_over",
+  "tests": [
+    "tests/test_balance_living_logins.py::test_a_login_expired_for_over_seven_days_leaves_the_table",
+    "tests/test_balance_living_logins.py::test_the_last_line_names_each_account_behind_its_number",
+    "tests/test_balance_living_logins.py::test_an_account_whose_read_failed_keeps_its_error_row",
+    "tests/test_balance_living_logins.py::test_a_refused_login_expired_for_over_seven_days_is_removed_everywhere",
+    "tests/test_balance_living_logins.py::test_a_login_stays_within_the_seven_days_and_while_the_login_server_gives_no_refusal",
+    "tests/test_balance_living_logins.py::test_a_forced_renewal_removes_nothing",
+    "tests/test_balance_living_logins.py::test_a_login_that_openbao_holds_newer_is_not_removed",
+    "tests/test_balance_living_logins.py::test_the_openbao_store_removes_its_refused_login_too",
+    "tests/test_balance_living_logins.py::test_an_exported_token_nothing_can_renew_is_removed_after_seven_days",
+    "tests/test_balance_living_logins.py::test_a_machine_that_renews_nothing_removes_its_own_copies_only",
+    "tests/test_balance_living_logins.py::test_a_machine_that_renews_nothing_keeps_a_login_inside_the_seven_days",
+    "tests/test_codex_login_removal.py::test_an_expired_spelling_never_takes_the_living_one_along",
+    "tests/test_codex_login_removal.py::test_every_expired_spelling_leaves_together",
+    "tests/test_codex_login_removal.py::test_a_login_stays_while_openbao_holds_a_newer_one_or_cannot_be_read",
+    "tests/test_codex_login_removal.py::test_a_renewal_key_nobody_tried_keeps_the_login",
+    "tests/test_codex_login_removal.py::test_an_unauthorized_renewal_is_a_refusal_too",
+    "tests/test_codex_login_removal.py::test_the_slots_of_a_removed_login_empty_once_the_renewal_lock_is_free",
+    "tests/test_codex_login_removal.py::test_a_long_expired_duplicate_leaves_the_table_too"
+  ]
+}

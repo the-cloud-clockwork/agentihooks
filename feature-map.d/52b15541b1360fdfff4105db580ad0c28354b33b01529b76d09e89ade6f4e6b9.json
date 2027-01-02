@@ -1,0 +1,13 @@
+{
+  "id": "proof-runs-with-gate-options",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proof-runs-with-gate-options",
+  "behaviour": "A tests proof asked for with gate_options runs the named tests with every option of a unit part of the full gate except its selection, and a proof without it runs as before.",
+  "seam": "The command of the focused test action compared with the command of the unit step of the Tests workflow, both read by scripts.ci_test_plugins",
+  "tests": [
+    "tests/ci/test_pytest_plugins.py::test_a_proof_with_gate_options_runs_the_command_of_a_unit_part",
+    "tests/ci/test_pytest_plugins.py::test_a_proof_without_gate_options_runs_the_command_it_always_ran",
+    "tests/ci/test_pytest_plugins.py::test_gate_options_is_an_input_that_is_off_and_reaches_only_a_tests_proof",
+    "tests/ci/test_pytest_plugins.py::test_the_reader_refuses_a_gate_command_it_cannot_carry_over"
+  ]
+}

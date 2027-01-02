@@ -698,8 +698,8 @@ def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         "5. Fast to dev, gate at main: land it with no pull request and no merge queue in agentihooks and "
         f"agentihooks-bundle with {me} land: it rebases on origin/dev, runs the prepush check, does git push origin "
         "HEAD:dev and starts again when dev moved; a conflict or a red check stops it with the reason. "
-        "No review, full suite or coverage grade holds it; the type gate and the tests of what changed run on dev, "
-        "and a red one is yours to fix forward at once. Never a merge commit, a force push or main. Any other "
+        "No review, full suite or coverage grade holds it; the push itself starts the type gate and the tests of what "
+        "changed on dev, so start no proof there by hand; a red one is yours to fix forward at once. Never a merge commit, a force push or main. Any other "
         "repository keeps its own way in.",
         f"6. Once it is on dev, {close_landed(me, led)}. In "
         f"another repository that takes pull requests: open it, record it with {me} pr <pr url>, write a short "

@@ -1,0 +1,15 @@
+rules:
+  - id: feature-master-and-slave-refuse-shell-writes
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The master role carries the shell write condition, so a master or slave seat cannot change a tracked repository
+      file through the shell; two canary sessions of 1 January 2027 did, because the master's guards refused only the
+      edit tools. The role test keeps master among the roles it holds the shell guard for.
+    patterns:
+      - pattern: SHELL_GUARDED = $ROLES
+      - pattern-not: SHELL_GUARDED = (..., "master", ...)
+    paths:
+      include:
+        - /tests/test_package_roles.py
+        - master-and-slave-refuse-shell-writes.test.py

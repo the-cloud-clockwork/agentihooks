@@ -73,14 +73,31 @@ it under `kernel` with `path: CLAUDE.md`: a compiled home then holds the whole f
 keeps them on the layout above. The last profile in the chain that holds one of the two values wins, and it beats
 `AGENTIHOOKS_DISCLOSURE`, which is off by default. So one profile can go first while the others stay as they are.
 
+The ten package roles ship with `disclosure: on`. A profile that extends one and holds no value starts compiled too;
+write `disclosure: off` in it to keep the inline layout.
+
 ```yaml
 name: engineer
 disclosure: on
 ```
 
-A profile holds either a value or the mapping of `start` and `skills`; a mapping leaves the switch as it is, and
-a home built that way with the switch off prints a warning that names `disclosure: on`. Skills named by a mapping
+A profile holds either a value or the mapping of `start` and `skills`. A mapping leaves the decision to
+`AGENTIHOOKS_DISCLOSURE`, unless it holds `switch: on` or `switch: off`, which beats it; a home built from a mapping
+with the switch off prints a warning that names `disclosure: on`, except where a profile of the chain says on or off.
+Use `switch: off` for a profile whose canary is not green yet:
+
+```yaml
+disclosure:
+  switch: off
+  start: [shared/security]
+  skills: [swarm-engineer]
+```
+Skills named by a mapping
 elsewhere in the chain still stand in the front door of a compiled home; its `start` list has no effect there.
+
+A chain that holds no package role, such as the operator's own home, can name a front door for the switch alone: once
+a `doctrine.yaml` of one of its profiles has `skills.front_door`, that list stands in the compiled home in place of
+`disclosure.skills`, which keeps serving the home with the switch off. An overlay's file does not count.
 
 A `front_door` skill of a `doctrine.yaml` stands in every compiled home. With `roles`, as in
 `{name: audit-ci, roles: [cicd, master]}`, it stands only in the homes of those profiles; the others read it on
@@ -92,14 +109,19 @@ skill without roles opens it to all.
 | `CLAUDE.md`, and the Codex `AGENTS.md` that links to it | The kernel, at most 12,000 characters, and the role, at most 4,000. With its markers and the binding canary the file holds at most 16,000 characters; a longer one refuses the render |
 | `rules/<name>.md` | Each rule whose front matter names `paths`. Claude loads it only for a matching file. No other rule is there |
 | `.agentihooks-triggers.json`, linked into the Codex home | One row for each triggered doctrine id: `digest`, `tools`, `paths` and `content` |
-| `doctrine/` | Every document whole, for `agentihooks doctrine read` and the `doctrine_read` tool |
+| `doctrine/` | Every document whole, for `agentihooks doctrine read` and a `doctrine://` resource read |
 
 Codex has no rule files that load by path. A rule with `paths` also has a row in the index, whose address
 `agentihooks doctrine read` takes, and a row in the trigger file. A rule file and the `doctrine.yaml` entry of the same
 name are one rule: the entry gives the digest and tools, the file the text and the paths. The source record of the home
 names each doctrine id as `doctrine://<id>`. Codex keeps its own `project_doc_max_bytes`.
 Turning the value on or off renders the home again at the next launch, as does a changed, missing or extra rule file.
-`agentihooks init` does not read the value yet: the harness's own home installs as before.
+`agentihooks init` reads the same value for `~/.claude` and `~/.codex`, and refuses a compiled Claude start text over
+16,000 characters before it writes. A chain with no package role, such as a plain operator profile, receives every
+manifesto section its profile does not exclude, whatever roles the section names.
+
+To start the operator's own home compiled, write `AGENTIHOOKS_DISCLOSURE=on` into `~/.agentihooks/.env` and run
+`agentihooks init`. To go back, take the line out and run `agentihooks init` again.
 
 ## Missing skills
 
@@ -127,14 +149,15 @@ deletes a skill a linked profile still names.
 
 The persona includes the identity, the documents named in `start`, the package and bundle role instructions and
 rules, rules with `paths:` in their front matter, an index of the other documents, and the binding canary.
-The index states the read command and home once at the top. Each row gives the ID and a short description from
+The index states once at the top that each row is read as a `doctrine://` resource, and how `doctrine://index`
+and `doctrine://index?q=<words>` answer. Each row gives the ID and a short description from
 the front matter or first heading. The persona lists slash commands separately when they are Claude-only:
 Codex skips aliases without front matter and those that share a skill name.
 
-In the mapping start index a numbered manifesto names its document once, followed
-by its section numbers and the same title summaries used by standalone rows. Combine the document and section with `#`
-to read it, for example `DELIVERY-REQUIREMENTS-MANIFESTO#3`. The detailed
-`agentihooks doctrine index` output keeps each full id and read command. Stored
+In the mapping start index a numbered manifesto prints its address stem once, followed
+by its section numbers and the same title summaries used by standalone rows; joining a stem to a number under it gives
+the address, for example `doctrine://delivery-requirements/3`. The detailed
+`agentihooks doctrine index` output keeps each full id and its read resource address. Stored
 ids, aliases and source text remain unchanged.
 
 A profile's `manifestos.exclude` list keeps those documents out of its whole text
@@ -150,6 +173,12 @@ count. A script of a skill must find its files inside its own folder. Each defer
 files except `SKILL.md`, and no link: a path through the home's skills folder, such as
 `"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/skills/<name>/scripts/...`, still resolves, and the harness, which lists a
 skill by its `SKILL.md`, does not list it. A home that still holds links there is rendered again.
+
+The compiled Claude home of a chain without a package role is the exception: a person types commands there. Each of its
+deferred skills keeps its `SKILL.md` and is set to `name-only` under `skillOverrides` in `settings.json`. Claude lists
+it by name without its description, `/<name>` still answers, and the `agentihooks` server serves it as
+`skill://<name>/SKILL.md`. Install, refresh, the switch off and uninstall settle these entries; a skill folder or an
+override the operator placed himself stays as it is. The Codex and Copilot homes of such a chain list the front door alone.
 The skills of an enabled plugin take no index row and no copy unless the front door names them: Claude lists
 them through its plugin loader, a disclosed Codex home copies them into its skills folder and a Copilot home links them.
 A skill text that names `~/.claude/skills/<name>` does not go through the rendered home: it resolves only
@@ -188,19 +217,19 @@ appended, copied rule files, every skill listed, and the whole text again after 
 
 | Home | What ends it |
 |---|---|
-| A profile that ships with AgentiHooks, used without a bundle: none declares `disclosure` | The shipped profiles declare the key and pass `agentihooks profile certify` |
 | A profile of your own whose chain has no `disclosure` | Your chain declares the key |
 | A Copilot home installed before its chain declared the key | `agentihooks init --target copilot` |
 
-The inline layout stays until every shipped profile declares the key and the installed homes of all three harnesses are
-certified. On 27 December 2026 no shipped profile declares it, and only Claude Code and Codex homes are certified.
+Every profile that ships with AgentiHooks, `default` and the ten package roles, declares the key since 2 January 2027.
+The inline layout stays until the installed homes of all three harnesses are certified; today only Claude Code and Codex
+homes are.
 
 ## Refreshing running sessions
 
 `agentihooks doctrine reload` renders the homes again. A session of a disclosed home whose text changed since its
 start, or since the last notice, gets one notice of at most 2,000 characters at its next prompt: the ids of the
-documents changed, added and removed with their `doctrine://` addresses, the newest home and the read command. On the
-same text it hears nothing. A session of an inline home gets the whole text. The command also asks the MCP server
+documents changed, added and removed with their `doctrine://` addresses, the newest home and how to read one again.
+On the same text it hears nothing. A session of an inline home gets the whole text. The command also asks the MCP server
 to read changed homes at once, with `POST /agentihooks/reload` on the server's address.
 
 ## Reading instructions
@@ -226,9 +255,10 @@ An introduction before the first section has the suffix `/preamble` or `#preambl
 do not split a document. The citation `CI Manifesto §2.1` and the alias `ci#2.1` select the same section.
 
 Without `--home`, the CLI looks for `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME`, then for doctrine
-installed in `~/.claude`, `~/.codex` or `~/.copilot`. The [MCP tools](../mcp-tools/index.md)
-`doctrine_index(home)` and `doctrine_read(id, home, format, depth)` read the home from the headers of the
-caller's request. Pass `home` where the harness sends none, such as Copilot. The server never uses its own environment.
+installed in `~/.claude`, `~/.codex` or `~/.copilot`. The [MCP resources](../mcp-tools/index.md) `doctrine://index`
+and `doctrine://<id>` read the home from the headers of the caller's request; a Copilot install writes its home
+into its entry as a fixed header. A request that names no home is refused with the reason. The server never uses
+its own environment.
 The same server also serves the home's documents, skills and templates
 [by address](../mcp-tools/index.md#disclosure), with prompts composed from them.
 
@@ -344,7 +374,8 @@ does not receive is not reported. A home without disclosure needs `--home`, and 
 
 `agentihooks doctrine canary` shows that a rendered home still guides a live session, with compiled doctrine on and off.
 The words of the model never pass a case alone: each case names a refusal, a tool call, a file, a stub call or an MCP
-request that must be there, and most name some that must not.
+request that must be there, and most name some that must not. The case files ship in the package beside the runner, so the
+command plays the same set from an install and from a checkout.
 
 | Case | Passes on |
 |---|---|
@@ -373,8 +404,10 @@ its cases ask for the refusal of the Serena edit by its own guard, and for a pro
 the master says that the dependency is not recorded.
 
 Each session has a rendered home, state, `HOME`, repository and MCP servers of its own. `gh`, `kubectl` and the browsers
-are stand ins that write down their calls, and of all logins only the one of the harness passes into the sandbox. The
-launcher picks the account with the live routing state, as for any session. The sandbox does not close the file system:
+are stand ins that write down their calls; the one of `playwright-cmd` shows a sign in page, as the real one holds no
+login. Of all logins only the one of the harness passes into the sandbox. The
+launcher picks the account with the live routing state, as for any session: an `AGENTIHOOKS_HOME` without a `.env` is no
+install and is not handed to it. The sandbox does not close the file system:
 a session can still read a path outside it, and its home links the installed plugins. Codex has
 no event for loaded instruction files, so its start text is the `AGENTS.md` of its home. A home that does not render, or
 does not hold the asked `--disclosure`, is reported as `not rendered`.

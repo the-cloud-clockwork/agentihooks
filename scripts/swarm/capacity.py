@@ -269,9 +269,30 @@ def worker_accounts(environ: dict[str, str], now: float, refresh: bool = True) -
     """The quota reader of a hive spawn: every account with the Claude cap the hub admits that hive's workers by."""
     from scripts.routing import aggregate
 
-    if aggregate.enabled(environ):
-        return accounts(environ, now, refresh)
-    return reserved_accounts(_claude(environ, now, refresh, worker=True) + _codex(environ, now, refresh), environ)
+    def rows() -> list[Account]:
+        with master_account.one_reading():
+            if aggregate.enabled(environ):
+                return accounts(environ, now, refresh)
+            return reserved_accounts(
+                _claude(environ, now, refresh, worker=True) + _codex(environ, now, refresh), environ
+            )
+
+    return rows() if refresh else _asked_together(environ, rows)
+
+
+def _asked_together(environ: dict[str, str], rows: Callable[[], list[Account]]) -> list[Account]:
+    """ROWS with the records it reads asked for in one round, or read one by one when the store does not answer."""
+    from scripts.events import state
+    from scripts.hub import admission_keys
+    from scripts.inbox.record_step import Moved, as_one
+    from scripts.storage.errors import StoreError
+    from scripts.swarm import store
+
+    try:
+        swarms = store.connect(environ)
+        return as_one(swarms.redis, rows, admission_keys.accounts(swarms, swarms.slugs()), checked=False)
+    except (store.Unreachable, StoreError, Moved, OSError, *state.unavailable(environ)):
+        return rows()
 
 
 def reserve(rows: list[Account], held: "SlotGate | None") -> list[Account]:

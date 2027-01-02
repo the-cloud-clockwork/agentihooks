@@ -1,0 +1,11 @@
+{
+  "id": "default-profile-compiled-start",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-profiles-curated-long",
+  "behaviour": "The default profile says disclosure on and starts inside 16,000 characters on Claude and on Codex, whatever the environment setting says, with the shared FastMCP rule once and the agentihooks server named. No line of its text is lost: what left the start is served whole at doctrine://default/1, which the start index names.",
+  "seam": "profiles/default rendered to the native Claude and Codex homes, and a resource read from the rendered home",
+  "tests": [
+    "tests/profiles/test_default_start.py::test_the_default_profile_starts_inside_the_limit_whatever_the_setting",
+    "tests/profiles/test_default_start.py::test_every_line_of_the_default_profile_stands_once_and_the_moved_ones_are_read_whole"
+  ]
+}

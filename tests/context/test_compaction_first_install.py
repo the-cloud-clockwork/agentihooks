@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 import yaml
 
+from hooks import config
 from scripts.feature_checks import compaction_first_install as first_install
 
 pytestmark = pytest.mark.unit
@@ -47,7 +48,9 @@ def codex(root: Path, config: str = "model_auto_compact_token_limit = 600000\n[f
     wrapper = home / "agentihooks-hook.sh"
     wrapper.write_text("#!/usr/bin/env bash\nAGENTIHOOKS_TARGET=codex exec /venv/bin/python -m hooks\n")
     (home / "config.toml").write_text(config)
-    (home / "hooks.json").write_text(json.dumps({"hooks": wired(str(wrapper))}))
+    hooks = wired(str(wrapper))
+    hooks["PreToolUse"][0]["hooks"][0]["command"] += " PreToolUse"
+    (home / "hooks.json").write_text(json.dumps({"hooks": hooks}))
     return home
 
 
@@ -231,6 +234,30 @@ def test_the_command_prints_each_fault_and_fails_on_one(tmp_path: Path, capsys: 
 
 
 @pytest.mark.feature("compaction-first-install")
+def test_with_no_limit_the_command_wants_the_shipped_default_and_not_the_one_of_the_machine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def install(thousands: int) -> None:
+        window = thousands * 1000 + 33_000
+        env = {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": str(window), "DISABLE_AUTO_COMPACT": "0"}
+        claude(tmp_path, autoCompactWindow=window, env=env)
+        codex(tmp_path, f"model_auto_compact_token_limit = {thousands * 1000}\n[features]\nhooks = true\n")
+
+    shipped = config.DEFAULT_AUTO_COMPACT_AT
+    monkeypatch.setattr(config, "AUTO_COMPACT_AT", shipped - 50)
+    install(shipped)
+    assert first_install.main(["--root", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.count("reads clean") == 2
+    install(shipped - 50)
+    for target, named in (("claude", "autoCompactWindow"), ("codex", "model_auto_compact_token_limit")):
+        assert first_install.main(["--root", str(tmp_path), "--target", target]) == 1
+        assert named in capsys.readouterr().out
+    claude(tmp_path, autoCompactWindow=None)
+    assert first_install.main(["--root", str(tmp_path), "--target", "claude"]) == 1
+    assert "autoCompactWindow is None" in capsys.readouterr().out
+
+
+@pytest.mark.feature("compaction-first-install")
 def test_what_this_code_writes_into_an_empty_home_reads_clean() -> None:
     assert first_install.check()
 
@@ -247,7 +274,6 @@ def test_the_gate_run_installs_the_built_wheel_into_an_empty_home_for_each_harne
     assert 'mkdir "$root"' in run
     assert '/install-smoke-venv/bin/agentihooks" init --target "$target" --herdr no < /dev/null' in run
     assert 'HOME="$root"' in run and "-u CLAUDE_CONFIG_DIR -u CODEX_HOME" in run
-    assert (
-        '-m scripts.feature_checks.compaction_first_install --root "$root" --target "$target" --limit 600 --gate' in run
-    )
+    assert '-m scripts.feature_checks.compaction_first_install --root "$root" --target "$target" --gate' in run
+    assert "--limit" not in run
     assert "|| true" not in run and "continue-on-error" not in step

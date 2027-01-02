@@ -8,6 +8,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -15,6 +16,7 @@ import pytest
 from scripts import mcp_daemon, mcp_probe, port_owner, serena_router_daemon
 from scripts.hive import account_slots, cli
 from scripts.profiles import certify
+from tests.held_port import held_port, reserve_port
 from tests.test_mcp_export import _env
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
@@ -133,7 +135,11 @@ def test_a_start_on_a_port_taken_outside_the_container_stops_and_names_it(
     taken: Listener, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], start: str
 ) -> None:
     launched: list[object] = []
-    monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *args: launched.append(args) or 4242)
+    monkeypatch.setattr(
+        mcp_daemon,
+        "_spawn_detached",
+        lambda *args: launched.append(args) or SimpleNamespace(pid=4242, poll=lambda: None),
+    )
     monkeypatch.setattr(serena_router_daemon, "_start_pidfile", launched.append)
     assert STARTS[start]() is False
     assert launched == []
@@ -153,15 +159,13 @@ class _Starting:
 def test_a_port_taken_while_the_server_comes_up_is_named_too(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], start: str
 ) -> None:
-    with socket.socket() as free:
-        free.bind(("127.0.0.1", 0))
-        port = free.getsockname()[1]
+    port = held_port()
     _ports(monkeypatch, port)
     came: list[Listener] = []
 
     def spawn(*_: object) -> Any:
         came.append(Listener(port))
-        return 4242 if start == "mcp start" else _Starting()
+        return SimpleNamespace(pid=4242, poll=lambda: None) if start == "mcp start" else _Starting()
 
     monkeypatch.setattr(mcp_daemon, "_spawn_detached", spawn)
     monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: pid == 4242)
@@ -256,14 +260,14 @@ def _bind(family: socket.AddressFamily, address: str, port: int, *options: int) 
 
 
 @pytest.fixture
-def two_ports(home: Path, monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    with socket.socket() as one, socket.socket() as two:
-        for free in (one, two):
-            free.bind(("127.0.0.1", 0))
+def two_ports(home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[int]]:
+    """Two ports held by both options, so the hold of the home, which shares by one of them, still binds them."""
+    shared = (socket.SO_REUSEADDR, socket.SO_REUSEPORT)
+    with reserve_port(shared) as one, reserve_port(shared) as two:
         ports = [one.getsockname()[1], two.getsockname()[1]]
-    monkeypatch.setenv("MCP_PORT", str(ports[0]))
-    monkeypatch.setenv("AGENTIHOOKS_SERENA_ROUTER_PORT", str(ports[1]))
-    return ports
+        monkeypatch.setenv("MCP_PORT", str(ports[0]))
+        monkeypatch.setenv("AGENTIHOOKS_SERENA_ROUTER_PORT", str(ports[1]))
+        yield ports
 
 
 def _hold() -> "subprocess.Popen[str]":
@@ -292,13 +296,14 @@ def test_a_held_port_stays_closed_to_others_while_the_server_of_the_home_comes_a
                     assert mcp_daemon.port_open("127.0.0.1", port)
         _, said = holder.communicate("")
     assert (holder.returncode, said) == (0, ""), "it ends with the shell that started it"
-    _bind(*LOOPBACKS[0], two_ports[0])
+    _bind(*LOOPBACKS[0], two_ports[0], socket.SO_REUSEADDR)
 
 
 @pytest.mark.feature("own-servers-port-owner")
 @pytest.mark.parametrize("listening", [True, False])
 def test_a_hold_ends_with_the_name_of_a_port_that_is_taken_already(two_ports: list[int], listening: bool) -> None:
     with socket.socket() as other:
+        other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         other.bind(("127.0.0.1", two_ports[1]))
         if listening:
             other.listen()

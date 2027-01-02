@@ -117,6 +117,7 @@ def test_only_the_reap_and_spawn_steps_declare_their_effects_yet() -> None:
         "hive drain notice": frozenset({"coordination"}),
         "workflow runner": frozenset({"host"}),
         "knowledge warm": frozenset({"host"}),
+        "note index fill": frozenset({"host"}),
         "health findings": frozenset({"coordination", "host"}),
         "doc items map": frozenset({"ledger", "coordination"}),
         "step starvation": frozenset({"inbox"}),

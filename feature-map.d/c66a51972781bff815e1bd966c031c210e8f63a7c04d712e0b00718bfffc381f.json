@@ -1,0 +1,13 @@
+{
+  "id": "bundle-promotion-server-error-fresh-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-bundle-promotion-rides-out-server-error",
+  "behaviour": "A registered fresh session check runs the linked bundle promotion script offline. It passes only when one server error on the create is asked again, a pull request the failed try did create is not made twice, a refusal is not repeated, and endless errors end after three repeats within one minute. Missing bundle or executable refuses.",
+  "seam": "Loaded profile bundle and offline promotion replay",
+  "tests": [
+    "tests/swarm/test_bundle_promotion_server_error_check.py::test_bundle_promotion_server_error_check_is_registered",
+    "tests/swarm/test_bundle_promotion_server_error_check.py::test_replay_passes_on_a_bounded_repeat",
+    "tests/swarm/test_bundle_promotion_server_error_check.py::test_replay_refuses_a_lost_protection",
+    "tests/swarm/test_bundle_promotion_server_error_check.py::test_replay_refuses_a_missing_bundle_script_or_node"
+  ]
+}

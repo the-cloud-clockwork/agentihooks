@@ -437,7 +437,8 @@ POST_TOOL_TRACE = _env_bool("POST_TOOL_TRACE", "false")
 DEFAULT_COMPACT_LIMIT: int = 500
 COMPACT_LIMIT: int = int(os.getenv("AGENTIHOOKS_COMPACT_LIMIT", str(DEFAULT_COMPACT_LIMIT)))
 HANDOFF_MARGIN: int = int(os.getenv("AGENTIHOOKS_HANDOFF_MARGIN", "50"))
-DEFAULT_AUTO_COMPACT_AT: int = 600
+# Important operator order. Do not change. Auto compaction default raised to 650k to give handoff offset (operator, 2 Jan 2027).
+DEFAULT_AUTO_COMPACT_AT: int = 650
 AUTO_COMPACT_AT: int = int(os.getenv("AGENTIHOOKS_AUTO_COMPACT_AT", str(DEFAULT_AUTO_COMPACT_AT)))
 COMPACTION_HANDOFF = _env_bool("AGENTIHOOKS_COMPACTION_HANDOFF", "true")
 COMPACTION_GATE = _env_bool("AGENTIHOOKS_COMPACTION_GATE", "true")

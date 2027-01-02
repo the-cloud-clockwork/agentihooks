@@ -2,11 +2,13 @@
   "id": "plain-profile-on-demand",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-own-profile-on-demand",
-  "behaviour": "A fresh session check, plain-profile-on-demand, compiles the operator's plain profile from the loaded bundle as an install does. It passes when every hard floor on security, credentials, protected branches and safety is whole in the start text, and each rule moved off the start is absent there and read back whole by its id. A profile that loads its whole text fails.",
+  "behaviour": "A fresh session check, plain-profile-on-demand, compiles the operator's plain profile from the loaded bundle as an install does. It passes when every hard floor on security, credentials, protected branches and safety is whole in the start text, and each rule moved off the start is absent there and read back whole by its id. A profile that loads its whole text fails. A profile that says disclosure on answers by its compiled start: at most 16,000 characters, the kernel floors whole in it, and every other floor and rule read back whole by its id.",
   "seam": "fresh_proof.CHECKS over render.native_plan of the plain profile and doctrine.read",
   "tests": [
     "tests/test_plain_profile_check.py::test_the_check_fails_once_a_floor_leaves_the_start_or_the_whole_text_loads",
     "tests/test_plain_profile_check.py::test_the_check_fails_once_a_moved_rule_is_not_read_back_whole",
-    "tests/test_plain_profile_check.py::test_the_check_fails_once_a_floor_is_emptied"
+    "tests/test_plain_profile_check.py::test_the_check_fails_once_a_floor_is_emptied",
+    "tests/test_plain_profile_check.py::test_the_check_reads_a_switched_profile_and_fails_once_a_floor_leaves_its_start",
+    "tests/test_plain_profile_check.py::test_the_check_fails_once_a_switched_profile_does_not_read_a_rule_back_whole"
   ]
 }

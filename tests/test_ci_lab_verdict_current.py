@@ -16,7 +16,9 @@ from scripts import ci_lab_verdict as verdict
 from scripts.dep_manifest import _git
 from tests.ci_lab.gate_required_cases import load, materialize
 from tests.helpers.dead_jobs import with_dead_jobs
+from tests.helpers.workflow_yaml import texts_parsed_once as texts_parsed_once
 
+pytestmark = pytest.mark.usefixtures("texts_parsed_once")
 ROOT = Path(__file__).resolve().parents[1]
 ANNOUNCED = "4f007b194dde555091e7eed8a7de7b35c134736b"
 GATES = ("lint", "test-count", "type-gate")

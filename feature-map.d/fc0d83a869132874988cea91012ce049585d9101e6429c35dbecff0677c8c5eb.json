@@ -1,0 +1,11 @@
+{
+  "id": "start-index-names-no-text-printed-whole",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-shared-rule-once-per-home",
+  "behaviour": "The start index of a compiled home names no entry whose whole text the start already prints; an entry told by its digest or in part stays named, and every text keeps its address.",
+  "seam": "scripts/doctrine/compile.py compile, its kernel and its index",
+  "tests": [
+    "tests/doctrine/test_start_index_names.py::test_a_text_printed_whole_leaves_the_start_index_and_a_digest_stays",
+    "tests/doctrine/test_start_index_names.py::test_the_shared_rule_of_the_package_is_told_and_not_named"
+  ]
+}

@@ -40,6 +40,7 @@ from scripts.profiles import (
     doctrine,
     homes,
     manifestos,
+    named_skills,
     native,
     plugins,
     shipped,
@@ -255,15 +256,19 @@ def _origins(bundle: Path | None, dirs: list[tuple[str, Path]]) -> list[compiled
 
 def _disclosed(dirs: list[tuple[str, Path]], on: bool = False) -> doctrine.Disclosure | None:
     """The chain's disclosure with the skills its overlays ship among the front door ones: a profile that named one
-    would be refused whenever the overlay is not worn. A home with the switch *on* always has one."""
+    would be refused whenever the overlay is not worn. A home with the switch *on* always has one. Without a package
+    role, a front door its own doctrine file names stands there in place of the ``disclosure`` list."""
     found = doctrine.declared(dirs, on)
     if found is None:
         return None
-    doors = compiled.front_skills(_origins(_bundle(), dirs), dirs) if on else []
+    origins = _origins(_bundle(), dirs) if on else []
+    doors = compiled.front_skills(origins, dirs) if on else []
     worn = _overlays(dirs)
+    own = [(name, path) for name, path in dirs if name not in worn]
+    listed = () if compiled.without_role(dirs) and compiled.has_own_door(origins, own) else found.skills
     folders = [path / ".claude" / "skills" for name, path in dirs if name in worn]
     shipped = [manifest.parent.name for folder in folders for manifest in sorted(folder.glob("*/SKILL.md"))]
-    named = [*found.skills, *doors, *shipped]
+    named = [*listed, *doors, *shipped]
     return replace(found, skills=tuple(dict.fromkeys(named)))
 
 
@@ -425,7 +430,11 @@ def channels(name: str) -> str:
 def _mcp_servers(target: str, bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
     _i = cast("ModuleType", _install_module())
     documentation = profile_chain.role(dirs) == "documentation"
-    servers = {} if documentation else dict(_i._build_mcp_config(target)["mcpServers"])
+    servers = {
+        name: server
+        for name, server in _i._build_mcp_config(target)["mcpServers"].items()
+        if not documentation or name == "agentihooks"
+    }
     roots = [root for _, root in dirs] if documentation else _roots(bundle, dirs)
     for root in roots:
         path = _i._native_layer_path(root, target, _i._NATIVE_MCP_NAME) or _i._native_layer_path(
@@ -499,11 +508,17 @@ def _skill_folders(dst: Path, skills: Mapping[str, Path]) -> None:
         skills_cache.copy(source, dst / name)
 
 
-def _deferred_folders(dst: Path, deferred: dict[str, Path]) -> None:
-    """A folder per deferred skill that holds all its files but SKILL.md: a path through the home's skills folder still
-    resolves, and the harness, which lists a skill by its SKILL.md, lists nothing."""
+def _deferred_folders(dst: Path, deferred: Mapping[str, Path], listed: bool = False) -> None:
+    """A folder per deferred skill that holds all its files: a path through the home's skills folder still resolves.
+    Unless *listed*, it goes without SKILL.md, and the harness, which lists a skill by that file, lists nothing."""
     for name, source in deferred.items():
-        skills_cache.copy(source, dst / name, listed=False)
+        skills_cache.copy(source, dst / name, listed=listed)
+
+
+def _unlisted(claude: Path) -> set[str]:
+    """The skills outside the front door of a Claude home: no other harness lists them, whatever that home does."""
+    kept = claude / doctrine.DIR / "skills"
+    return {path.name for path in kept.iterdir()} if kept.is_dir() else set()
 
 
 def _link_commands(skills: Path, commands: Path, real: Collection[str] = ()) -> None:
@@ -600,8 +615,13 @@ def native_plan(dirs: list[tuple[str, Path]], home: Path, *, on: bool = False) -
     missing = _absent(",".join(chain), bundle, dirs, current, strict=False)
     front = tuple(skill for skill in disclosure.skills if skill not in missing)
     compiled = _plan(replace(disclosure, skills=front), bundle, dirs, _disclosure_skills(bundle, dirs, current), home)
-    lapsed = operator_rules.lapsed(bundle)
-    return replace(compiled, docs=[replace(doc, text=lapsed.drop(doc.text)) for doc in compiled.docs])
+    return _live(compiled, operator_rules.lapsed(bundle))
+
+
+def _live(plan: doctrine.Plan, lapsed: operator_rules.Lapsed) -> doctrine.Plan:
+    """The plan without the words of ended rules in what a session starts with; a document read on demand stays whole."""
+    docs = [doc if plan.placed[doc.id] == "demand" else replace(doc, text=lapsed.drop(doc.text)) for doc in plan.docs]
+    return replace(plan, docs=docs)
 
 
 def native_start(dirs: list[tuple[str, Path]]) -> Compiled | None:
@@ -649,34 +669,46 @@ def _persona(
         found = skills if skills is not None else _disclosure_skills(bundle, dirs, _stamp(bundle, dirs))
         rules = _plan(disclosure, bundle, dirs, found, preview_home or root / target)
         if preview_home is None:
-            live = replace(rules, docs=[replace(doc, text=lapsed.drop(doc.text)) for doc in rules.docs])
-            doctrine.write(root / target, live if start is None else compiled.record(live, start))
+            doctrine.write(root / target, _live(rules if start is None else compiled.record(rules, start), lapsed))
             if start is not None:
                 compiled.write(root / target, start, lapsed.drop)
             elif name := doctrine.unswitched(dirs):
                 _warn(f"profile {name}: a list of start and skills does not compile the home; write disclosure: on")
     markers = (HEADER, FOOTER)
     whole = compiled.start_text(start, markers) if start else build_persona(dirs, chain, bundle, rules, markers, later)
+    return finished(root.parent.name, whole, lapsed, start is not None)
+
+
+def finished(name: str, whole: str, lapsed: operator_rules.Lapsed, switched: bool) -> str:
+    """The start text as a home holds it, from the *whole* one between the markers; one above its limit raises."""
     text = lapsed.drop(quarantine.passages(whole))
     ending = f"\n\n{FOOTER}\n"
     text = binding.persona(text.removesuffix(ending)) + ending
-    ceiling = CEILING if start is None else START_CEILING
-    if len(text) > ceiling:
-        raise ValueError(
-            f"Profile {root.parent.name} compiled to {len(text)} characters; "
-            f"{'Claude Code limit' if start is None else 'the limit of a compiled start text'} is {ceiling}"
-        )
+    _hold(name, text, switched)
     return text
 
 
+def _hold(name: str, text: str, switched: bool) -> None:
+    """Refuse a start text above its limit."""
+    ceiling = START_CEILING if switched else CEILING
+    if len(text) > ceiling:
+        raise ValueError(
+            f"Profile {name} compiled to {len(text)} characters; "
+            f"{'the limit of a compiled start text' if switched else 'Claude Code limit'} is {ceiling}"
+        )
+
+
 def persona(name: str, scratch: Path, overlays: Sequence[str] = ()) -> str:
-    """The Claude persona the profile compiles to with the linked bundle and its overlays. Only the persona's source
-    record is written, under the scratch folder; no profile home is rendered."""
+    """The Claude persona the profile compiles to with the linked bundle and its overlays, then the marker of each
+    profile whose text a compiled start holds in its kernel. Only the persona's source record is written, under the
+    scratch folder; no profile home is rendered."""
     bundle, dirs = _bundle(), _chain(name, overlays)
     root = scratch / home_key(name, overlays) / "persona"
     root.mkdir(parents=True, exist_ok=True)
     home = profile_dir(name, overlays) or rendered_root() / home_key(name, overlays)
-    return _persona(root, "claude", bundle, dirs, None, home / "claude")
+    text = _persona(root, "claude", bundle, dirs, None, home / "claude")
+    held = compiled.unmarked(_origins(bundle, dirs), dirs) if native.switched(dirs) else []
+    return text + "".join(f"<!-- profile: {profile} -->\n" for profile in held)
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
@@ -815,16 +847,20 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), 
     if deny:
         permissions = settings["permissions"]
         permissions["deny"] = [*permissions.get("deny", []), *deny]
+    skills = _disclosure_skills(bundle, dirs, current) if doctrine.KEY in current else None
+    front = {name: path for name, path in (skills or {}).items() if name in current.get(doctrine.KEY, ())}
+    deferred = {name: path for name, path in (skills or {}).items() if name not in front}
+    by_name = compiled.KEY in current and compiled.without_role(dirs)
+    if by_name:
+        settings[named_skills.SETTING] = named_skills.merged(settings.get(named_skills.SETTING) or {}, deferred)
     _i.save_json(out / "settings.json", settings)
     _i.save_json(out / PLUGINS, current["enabled_plugins"])
-    skills = _disclosure_skills(bundle, dirs, current) if doctrine.KEY in current else None
     for subdir, keep in FEATURES:
         _relink(out / subdir, _features(subdir, keep, bundle, dirs))
-    front = {name: path for name, path in (skills or {}).items() if name in current.get(doctrine.KEY, ())}
     _skill_folders(out / "skills", _skills(bundle, dirs) if skills is None else front)
     _atomic_write(out / "CLAUDE.md", _persona(root, "claude", bundle, dirs, skills))
     if skills is not None:
-        _deferred_folders(out / "skills", {name: path for name, path in skills.items() if name not in front})
+        _deferred_folders(out / "skills", deferred, by_name)
     held = [path.name for path in (out / "skills").iterdir()]
     _claude_json(out, servers)
     shared = claude_home(_global_env())
@@ -927,18 +963,25 @@ def _codex_agents(claude_agents: Path, out: Path) -> None:
             _atomic_write(out / f"{src.stem}.toml", tomlkit.dumps(doc))
 
 
-def _codex_persona(out: Path, claude: Path, master: bool, push: bool) -> None:
+def _codex_persona(out: Path, claude: Path, master: bool, push: bool, switched: bool) -> None:
     from hooks.connectors.metadata import FILE
 
     if (claude / FILE).is_file():
         _link(out / FILE, claude / FILE)
     if master:
-        from scripts.profiles import codex_master
-
-        text = (claude / "CLAUDE.md").read_text()
-        _atomic_write(out / "AGENTS.md", codex_master.persona(text, push))
+        _atomic_write(out / "AGENTS.md", codex_master_start((claude / "CLAUDE.md").read_text(), push, switched))
     else:
         _link(out / "AGENTS.md", claude / "CLAUDE.md")
+
+
+def codex_master_start(text: str, push: bool, switched: bool) -> str:
+    """The start text of a Codex master from its Claude one; a switched one above its limit raises."""
+    from scripts.profiles import codex_master
+
+    text = codex_master.persona(text, push)
+    if switched:
+        _hold("master", text, switched)
+    return text
 
 
 def _real_skills(
@@ -952,7 +995,9 @@ def _real_skills(
 def _target_skills(out: Path, claude: Path, real: dict[str, Path], stamp: dict[str, Any]) -> None:
     if doctrine.KEY in stamp:
         _link(out / doctrine.DIR, claude / doctrine.DIR)
-    _skill_folders(out / "skills", real)
+    unlisted = _unlisted(claude)
+    _skill_folders(out / "skills", {name: path for name, path in real.items() if name not in unlisted})
+    _deferred_folders(out / "skills", {name: path for name, path in real.items() if name in unlisted})
     _link_commands(out / "skills", claude / "commands", real)
 
 
@@ -1019,7 +1064,7 @@ def render_codex(
     manifest = sources.path(root.name, "codex", root.parent)
     claude = root / "claude"
     out.mkdir()
-    _codex_persona(out, claude, master, push)
+    _codex_persona(out, claude, master, push, compiled.KEY in stamp)
     real = _real_skills(claude, below, above, stamp)
     _target_skills(out, claude, real, stamp)
     current[SKILL_DIGESTS] = _skill_digests(out, real)
@@ -1107,7 +1152,9 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = (),
     if doctrine.KEY in current:
         _link(out / doctrine.DIR, root / "claude" / doctrine.DIR)
         linked = {path.name: path for path in sorted((root / "claude" / "skills").iterdir())}
+        named = {name: linked.pop(name) for name in _unlisted(root / "claude") if (linked[name] / "SKILL.md").is_file()}
         _relink(out / "skills", {**below, **linked})
+        _deferred_folders(out / "skills", named)
     operator = copilot_home()
     for item in COPILOT_STATE:
         _link(out / item, operator / item)

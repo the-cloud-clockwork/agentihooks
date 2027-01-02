@@ -59,6 +59,7 @@ class Snapshot:
     live: frozenset[str]
     hget: Callable[[str, str], Any]
     now_ms: int
+    get: Callable[[str], Any]
 
 
 @dataclass(frozen=True)
@@ -178,7 +179,9 @@ def _green(task: dict[str, Any], pull: PullRequest | None) -> bool:
 
 
 def _hive(snap: Snapshot) -> Callable[[AgentRecord | None], bool]:
-    probe = SimpleNamespace(store=SimpleNamespace(redis=SimpleNamespace(hget=snap.hget)), now_ms=snap.now_ms)
+    probe = SimpleNamespace(
+        store=SimpleNamespace(redis=SimpleNamespace(hget=snap.hget, get=snap.get)), now_ms=snap.now_ms
+    )
     return lambda agent: bool(stall_watch._hive_live(probe, agent))  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
 
 

@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +51,17 @@ def small() -> dict[str, str]:
         HELPER: "value = 1\n",
         ORPHAN: 'echo "$1"\n',
     }
+
+
+@pytest.fixture
+def kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A store that keeps a verdict from one call to the next, as a real close has."""
+    client = StoreDouble()
+
+    def shared() -> StoreDouble:
+        return client
+
+    monkeypatch.setattr(store, "shared_client", shared)
 
 
 def answered(monkeypatch: pytest.MonkeyPatch, github: GitHub, *changed: str) -> GitHub:
@@ -109,6 +121,32 @@ def test_an_unrelated_folder_word_does_not_parse_the_source(
     tree = ci_only_sources.Tree(frozenset(sources), sources)
     assert not isinstance(tree.place(target), ci_only_sources.Held)
     assert sources["service.py"] not in parsed
+
+
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
+def test_a_chain_of_scripts_reads_each_action_and_each_command_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    action, command = "runs: {using: composite, steps: [{run: echo tidy}]}\n", "python ci/three.py"
+    sources = {
+        ".github/workflows/check.yml": WORKFLOW.replace("bash ci/proof.sh", command),
+        ".github/actions/tidy/action.yml": action,
+        "ci/one.py": "value = 1\n",
+        "ci/two.py": "COMMAND = ['python', 'ci/one.py']\n",
+        "ci/three.py": "COMMAND = ['python', 'ci/two.py']\n",
+    }
+    read: list[str] = []
+
+    def counted(original: Callable[[str], Any]) -> Callable[[str], Any]:
+        def measured(text: str) -> Any:
+            read.append(text)
+            return original(text)
+
+        return measured
+
+    for name in ("_load", "_started", "_lists_own_folder"):
+        monkeypatch.setattr(ci_only_sources, name, counted(getattr(ci_only_sources, name)))
+    placed = ci_only_sources.Tree(frozenset(sources), sources).place("ci/one.py")
+    assert placed == {ci_only_sources.Step(".github/workflows/check.yml", "check", STEP)}
+    assert [read.count(text) for text in (action, "echo tidy", command, sources["ci/one.py"])] == [1, 1, 1, 1]
 
 
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
@@ -245,13 +283,15 @@ def test_reader_classification_stops_after_a_real_runtime_consumer_is_proven(mon
 
 
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
+@pytest.mark.usefixtures("kept")
 def test_a_script_a_session_check_also_loads_is_refused_by_name_and_it_alone(
     dev: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    answered(monkeypatch, image(dev), ROUNDS, DRILL)
+    github = answered(monkeypatch, image(dev), ROUNDS, DRILL)
     for refusal in (unmarked(), marked()):
         assert NAMED in refusal and DRILL in refusal
         assert ROUNDS not in refusal
+    assert github.archives == 1
 
 
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
@@ -459,13 +499,8 @@ def test_a_github_that_does_not_answer_keeps_the_task_open_and_closes_it_later(
 
 
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
+@pytest.mark.usefixtures("kept")
 def test_a_landed_tree_is_read_once(small: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
-    client = StoreDouble()
-
-    def shared() -> StoreDouble:
-        return client
-
-    monkeypatch.setattr(store, "shared_client", shared)
     github = answered(monkeypatch, probe(small), SCRIPT)
     github.comparison = "behind"
     assert "green" in unmarked()

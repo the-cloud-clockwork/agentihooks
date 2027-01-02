@@ -1,0 +1,3 @@
+from scripts.feature_checks import push_pause_held_commit
+
+check = push_pause_held_commit.passes_held_commit

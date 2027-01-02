@@ -1615,7 +1615,6 @@ def test_unit_shards_upload_their_durations_for_the_refresh() -> None:
 def test_unit_shards_retry_coverage_upload_without_changing_the_artifact() -> None:
     _, upload = _unit_step_index(lambda s: s.get("name") == "Upload coverage")
     assert upload["uses"] == "./.github/actions/retry-upload"
-    assert upload["if"] == "matrix.python-version == '3.12'"
     assert upload["with"] == {
         "name": "coverage-${{ matrix.python-version }}-${{ matrix.shard }}",
         "path": ".coverage\njs-coverage/\ndep-inputs/\nreused-coverage/\n",
