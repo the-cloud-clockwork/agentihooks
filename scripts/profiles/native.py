@@ -220,6 +220,11 @@ class Disclosed(_Standing):
         compiled = replace(self.compiled, parts=[*parts, *own])
         start = replace(self.start, role="\n\n".join([self.start.role, *own])) if self.start else None
         text = render.native_persona(start or compiled, self.dirs, self.adapter.markers)
+        if start and target == "claude" and len(text) > render.START_CEILING:
+            raise ValueError(
+                f"the start text of {','.join(profile_chain)} holds {len(text)} characters; "
+                f"the limit of a compiled start text is {render.START_CEILING}"
+            )
         record = compiler.record(self.compiled, start) if start else self.compiled
         writer = self.adapter.write_instructions
         if target == "codex":
