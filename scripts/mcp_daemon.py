@@ -20,7 +20,9 @@ import contextlib
 import http.client
 import json
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -95,6 +97,7 @@ class DaemonState:
     transport: str = ""
     detail: str = ""
     starting: bool = False
+    process: subprocess.Popen[bytes] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -435,7 +438,9 @@ def _roll_log_if_large() -> None:
         pass
 
 
-def _spawn_detached(python: str, transport: str, cwd: str, *, start_new_session: bool = True) -> int:
+def _spawn_detached(
+    python: str, transport: str, cwd: str, *, start_new_session: bool = True
+) -> subprocess.Popen[bytes]:
     from scripts import owned_launches
 
     logfile().parent.mkdir(parents=True, exist_ok=True)
@@ -460,7 +465,54 @@ def _spawn_detached(python: str, transport: str, cwd: str, *, start_new_session:
     finally:
         log.close()
     owned_launches.claim_process(record_id, proc.pid, home=home)
-    return proc.pid
+    return proc
+
+
+def _redact_start_output(text: str) -> str:
+    values = {value for value in os.environ.values() if value}
+    for path in _env_files():
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeError):
+            continue
+        for line in lines:
+            name, separator, _ = line.strip().removeprefix("export ").partition("=")
+            if separator and (value := _scan_env_file(name.strip())):
+                values.add(value)
+    if not values:
+        return text
+    pattern = "|".join(re.escape(value) for value in sorted(values, key=len, reverse=True))
+    return re.sub(pattern, "[REDACTED]", text)
+
+
+def _start_log_tail() -> str:
+    try:
+        with logfile().open("rb") as stream:
+            size = stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, size - 65536))
+            data = stream.read(65536)
+        if size > 65536:
+            data = data.partition(b"\n")[2]
+        text = _redact_start_output(data.decode("utf-8", errors="replace"))
+    except OSError:
+        return ""
+    return "\n".join(text.splitlines()[-10:])[-4096:]
+
+
+def _ended_detail(process: subprocess.Popen[bytes] | None, message: str) -> str:
+    code = process.poll() if process is not None else None
+    cause = "exit status unavailable"
+    if code is not None:
+        if code < 0:
+            try:
+                name = signal.Signals(-code).name
+            except ValueError:
+                name = "unknown"
+            cause = f"signal {name} ({-code})"
+        else:
+            cause = f"exit code {code}"
+    tail = _start_log_tail()
+    return f"{message} ({cause})" + (f"\nLast server output:\n{tail}" if tail else "")
 
 
 def _stop_pidfile_backend() -> bool:
@@ -671,9 +723,17 @@ def await_start(state: DaemonState) -> DaemonState:
         if held := local_secret.refusal(configured_port()):
             return replace(state, starting=False, detail=held)
         pid = served_pid()
-        if pid is None:
-            log = f"journalctl --user -u {UNIT_NAME}" if state.backend == "systemd" else logfile()
-            return replace(state, starting=False, detail=f"daemon exited while it was starting — see {log}")
+        if pid is None or (state.process is not None and state.process.poll() is not None):
+            if state.backend == "systemd":
+                return replace(
+                    state,
+                    starting=False,
+                    detail=f"daemon exited while it was starting — see journalctl --user -u {UNIT_NAME}",
+                )
+            _clear_pidfile()
+            return replace(
+                state, starting=False, detail=_ended_detail(state.process, "daemon exited while it was starting")
+            )
         if healthy():
             return replace(state, running=True, starting=False, pid=pid, detail="healthz answers")
         time.sleep(0.2)
@@ -740,7 +800,8 @@ def _start_pidfile(transport: str, python: str, cwd: str, deadline: float | None
 
     host, port = configured_host(), configured_port()
     try:
-        pid = _spawn_detached(python, transport, cwd)
+        process = _spawn_detached(python, transport, cwd)
+        pid = process.pid
     except OSError as exc:
         return DaemonState(running=False, backend="pidfile", transport=transport, detail=str(exc))
 
@@ -751,13 +812,13 @@ def _start_pidfile(transport: str, python: str, cwd: str, deadline: float | None
     while time.monotonic() < deadline:
         if held := local_secret.refusal(port):
             return DaemonState(running=False, backend="pidfile", pid=pid, transport=transport, detail=held)
-        if not pid_alive(pid):
+        if process.poll() is not None or not pid_alive(pid):
             _clear_pidfile()
             return DaemonState(
                 running=False,
                 backend="pidfile",
                 transport=transport,
-                detail=f"daemon exited immediately — see {logfile()}",
+                detail=_ended_detail(process, "daemon exited immediately"),
             )
         if healthy():
             return DaemonState(running=True, backend="pidfile", pid=pid, transport=transport, detail=f"{host}:{port}")
@@ -770,6 +831,7 @@ def _start_pidfile(transport: str, python: str, cwd: str, deadline: float | None
         transport=transport,
         detail=f"healthz at {host}:{port} did not answer (pid {pid})",
         starting=True,
+        process=process,
     )
 
 

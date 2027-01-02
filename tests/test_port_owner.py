@@ -8,6 +8,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -133,7 +134,11 @@ def test_a_start_on_a_port_taken_outside_the_container_stops_and_names_it(
     taken: Listener, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], start: str
 ) -> None:
     launched: list[object] = []
-    monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *args: launched.append(args) or 4242)
+    monkeypatch.setattr(
+        mcp_daemon,
+        "_spawn_detached",
+        lambda *args: launched.append(args) or SimpleNamespace(pid=4242, poll=lambda: None),
+    )
     monkeypatch.setattr(serena_router_daemon, "_start_pidfile", launched.append)
     assert STARTS[start]() is False
     assert launched == []
@@ -161,7 +166,7 @@ def test_a_port_taken_while_the_server_comes_up_is_named_too(
 
     def spawn(*_: object) -> Any:
         came.append(Listener(port))
-        return 4242 if start == "mcp start" else _Starting()
+        return SimpleNamespace(pid=4242, poll=lambda: None) if start == "mcp start" else _Starting()
 
     monkeypatch.setattr(mcp_daemon, "_spawn_detached", spawn)
     monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: pid == 4242)

@@ -36,10 +36,10 @@ def children() -> Iterator[list[subprocess.Popen[bytes]]]:
                     child.wait(timeout=10)
 
 
-def spawn(children: list[subprocess.Popen[bytes]], *, start_new_session: bool = True) -> int:
+def spawn(children: list[subprocess.Popen[bytes]], *, start_new_session: bool = True) -> subprocess.Popen[bytes]:
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=start_new_session)
     children.append(child)
-    return child.pid
+    return child
 
 
 def dead(pid: int) -> bool:
@@ -242,7 +242,7 @@ def spawn(*args, **kwargs):
         os._exit(1)
     if {stage!r} == 'before_record':
         time.sleep(60)
-    return child.pid
+    return child
 def ensure(*args, **kwargs):
     mcp_daemon._spawn_detached(*args)
     time.sleep(60)

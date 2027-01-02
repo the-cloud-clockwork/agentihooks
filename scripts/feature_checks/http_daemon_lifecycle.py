@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import socket
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -106,10 +107,11 @@ def probe(root: Path) -> bool:
             "MCP_CATEGORIES": "doctrine,disclosure",
         }
     )
-    launch = cast(Callable[..., int], getattr(mcp_daemon, "_spawn_detached"))
+    launch = mcp_daemon._spawn_detached
 
-    def start(python: str, transport: str, cwd: str) -> int:
-        pid = launch(python, transport, cwd, start_new_session=False)
+    def start(python: str, transport: str, cwd: str) -> subprocess.Popen[bytes]:
+        process = launch(python, transport, cwd, start_new_session=False)
+        pid = process.pid
         row = _process(pid, Path("/proc"))
         if row is not None:
             owner = _process(os.getpid(), Path("/proc"))
@@ -129,7 +131,7 @@ def probe(root: Path) -> bool:
                 )
                 terminate(row, Path("/proc"))
                 raise
-        return pid
+        return process
 
     with patch.object(mcp_daemon, "_spawn_detached", side_effect=start):
         try:
