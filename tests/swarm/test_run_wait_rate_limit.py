@@ -304,6 +304,7 @@ def test_the_backoff_lives_in_the_agentihooks_home_of_a_new_user_home(github, mo
     assert json.loads((user / ".agentihooks" / "github-backoff.json").read_text()) == {"until": RESET}
 
 
+@pytest.mark.feature("github-refusal-headers-and-diagnostic-ceiling")
 def test_real_refusal_headers_override_a_plentiful_page_and_expire(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
