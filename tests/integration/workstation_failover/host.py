@@ -61,10 +61,11 @@ def dispatch_scheduler(scheduler: Scheduler, stale: lease.Lease | None = None) -
 
         fired = change(claim_due, lease=held)
         occurrences: dict[str, str] = {}
-        for entry_id, entry in document()["entries"].items():
-            if entry["state"] == "pending":
-                occurrences[json.loads(entry["payload"])["duty"]] = entry["pending"]["id"]
-                deliver(entry_id, now, held)
+        with lease.renewed(scheduler.state, held):
+            for entry_id, entry in document()["entries"].items():
+                if entry["state"] == "pending":
+                    occurrences[json.loads(entry["payload"])["duty"]] = entry["pending"]["id"]
+                    deliver(entry_id, now, held)
         lease.verify_lease(scheduler.state, held)
         current = scheduler.state.get(held.name)
         if current is None:
