@@ -6,6 +6,8 @@ CI Manifesto §2 + rules/code-is-source.md.
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from hooks.context import kubectl_mutation_guard as guard
@@ -483,3 +485,51 @@ def test_helm_deployments_remain_refused(verb: str, form: str) -> None:
     reason = check_kubectl_mutation_command(command)
     assert reason is not None, command
     assert "helm-deploy" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "helm upgrade release 'chart",
+        "helm --namespace sandbox install release 'chart",
+        "HELM --debug Rollback release '3",
+        "/usr/bin/helm install release 'chart",
+        "helm\n\n install release 'chart",
+        "helm --debug\nrollback release '3",
+        "helm list; helm upgrade release 'chart",
+        "helm list\nhelm upgrade release 'chart",
+    ],
+)
+@pytest.mark.feature("deploy-guard-reads-heredoc-text")
+def test_an_unreadable_helm_deployment_is_refused(command: str) -> None:
+    reason = check_kubectl_mutation_command(command)
+    assert reason is not None, command
+    assert "helm-deploy" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "helm template release 'chart",
+        "helm lint 'install",
+        "helm installer 'chart",
+        "myhelm install release 'chart",
+        "helm list; upgrade 'chart",
+        "helm list | install 'chart",
+        "helm list && rollback 'chart",
+        "helm --debug\n\nupgrade 'chart",
+        "helm list;\nupgrade 'chart",
+    ],
+)
+@pytest.mark.feature("deploy-guard-reads-heredoc-text")
+def test_an_unreadable_helm_command_without_a_deployment_passes(command: str) -> None:
+    assert check_kubectl_mutation_command(command) is None
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("deploy-guard-reads-heredoc-text")
+def test_a_long_unreadable_helm_line_is_read_in_linear_time() -> None:
+    command = "helm x " * 8_000 + "'"
+    started = time.perf_counter()
+    assert guard._helm_deploys(command) is False
+    assert time.perf_counter() - started < 1
