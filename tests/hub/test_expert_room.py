@@ -38,7 +38,9 @@ def test_a_worker_gets_the_last_measured_hive_room_while_an_expert_waits(
     admitted = rig.admitter.admit(SLUG, ask())
     assert admitted is not None and "held" not in admitted
     assert rig.store.claimant(SLUG, "t1") == admitted["name"]
-    assert "kept for expert" not in capsys.readouterr().err
+    assert "refused:" not in capsys.readouterr().err
+    registry.update(rig.store.redis, "hive-a", ["max-agents=1"])
+    assert rig.admitter._full("hive-a", 0) == "1 of 1 agents on the hive"
 
 
 @pytest.mark.feature("hub-admission-expert-room-reserve")

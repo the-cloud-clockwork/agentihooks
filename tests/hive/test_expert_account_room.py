@@ -7,7 +7,7 @@ from scripts.hive import registry
 from scripts.swarm import capacity, expert_lineage, offer_quota
 from scripts.swarm.store import AgentRecord
 from tests.helpers import narrow_ledger
-from tests.hive.test_hive_cap import _expert_waits
+from tests.hive.test_hive_cap import _expert_waits, _refusals, _refused_only_once_full
 from tests.hive.test_hive_cap import hives as hives
 from tests.swarm.test_events_placement import rig as rig
 from tests.swarm.test_readiness import SLUG, doc, snapshot, task
@@ -130,10 +130,12 @@ def test_legacy_expert_marks_are_cleared_without_refusing_workers(
     for _ in range(2):
         found.rig.admitter.count_waiting()
         assert found.run("hive-a") == ["empty"]
-        assert "kept for a waiting expert" not in capsys.readouterr().err
+        assert _refusals(capsys.readouterr().err) == []
         assert (
             registry.slots_kept(registry.show(found.rig.redis, "hive-a") or {}, found.wall, registry.EXPERT_ROOM) == 0
         )
+    found.works("hive-a")
+    _refused_only_once_full(found, capsys)
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
