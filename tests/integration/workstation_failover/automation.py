@@ -8,7 +8,7 @@ from typing import Any
 
 from scripts.hive import placement, registry
 from scripts.hive.launch import HiveLaunch, Selection, loaded_hives
-from scripts.packaging.automation_drill import WORKERS
+from scripts.packaging.automation_drill import SILENT_SECONDS, WORKERS
 from scripts.swarm import lease, master_move
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2.masters import MasterSeats
@@ -133,10 +133,10 @@ def main() -> None:
     from .patience import late_answers
 
     shorten_lease()
-    registry.LIVE_MS = 3000
+    registry.LIVE_MS = SILENT_SECONDS * 1000
     with late_answers() as answers:
         client, store, _, base = context()
-        config = replace(base, master_hives=["workstation", "automation"])
+        config = replace(base, master_hives=["workstation", "automation"], master_move_grace=SILENT_SECONDS)
         beat(client)
         action = sys.argv[1]
         if action == "heartbeat":

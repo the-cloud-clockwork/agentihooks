@@ -7,6 +7,7 @@ from scripts.packaging.failover_evidence import EvidenceError
 
 STAGES = ("recovery", "spare", "no-preference", "headless", "no-preference-headless", "launch", "forced")
 WORKERS = ["worker-one", "worker-two"]
+SILENT_SECONDS = 20
 
 
 def validate_stage(row: dict[str, Any], worker_cap: int) -> None:
@@ -71,7 +72,7 @@ def run(network: str, image: str, output: Path) -> None:
                 raise RuntimeError("automation: fixture hives did not register")
             time.sleep(0.1)
         drill.stop(workstation)
-        time.sleep(3.2)
+        time.sleep(SILENT_SECONDS + 0.2)
         record = drill.call("automation", "prove")
         record["isolation"] = drill.isolation(workstation)
         record["grade"] = validate(record)
