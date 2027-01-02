@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -75,3 +76,57 @@ def test_download_timeout_kills_and_reaps_the_child(capsys: pytest.CaptureFixtur
         )
     assert raised.value.stdout == b"part\n"
     assert "bytes=5" in capsys.readouterr().err
+
+
+def test_observed_archive_admission_is_inside_the_existing_pool(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import contextmanager
+
+    from scripts.ci_budget import rate_limit
+    from scripts.swarm import github_reads
+
+    events: list[str] = []
+
+    class Transfer:
+        def __init__(self) -> None:
+            events.append("queued")
+
+        def admitted(self) -> None:
+            events.append("admitted")
+
+        def run(self, command: list[str], **options: object) -> subprocess.CompletedProcess[bytes]:
+            events.append("run")
+            assert options == {"capture_output": True, "check": True, "timeout": 150, "text": False}
+            return subprocess.CompletedProcess(command, 0, stdout=b"whole archive", stderr=b"")
+
+    @contextmanager
+    def limit(resource: str) -> Iterator[None]:
+        assert resource == "github"
+        events.append("acquired")
+        yield
+        events.append("released")
+
+    monkeypatch.setattr(ci_record_download, "Transfer", Transfer)
+    monkeypatch.setattr(github_reads.pool, "limit", limit)
+    monkeypatch.setattr(github_reads, "_signed", lambda command, options: (command, options))
+    monkeypatch.setattr(github_reads, "charge", lambda *args: None)
+    result = rate_limit._run(["repos/x/actions/artifacts/1/zip"], 150, False, observe=True)
+    assert result.stdout == b"whole archive"
+    assert events == ["queued", "acquired", "admitted", "run", "released"]
+
+
+def test_only_the_planner_archive_request_opts_into_timing(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import ci_test_plan
+
+    seen: list[tuple[list[str], dict[str, object]]] = []
+
+    def api(args: list[str], **options: object) -> subprocess.CompletedProcess[bytes]:
+        seen.append((args, options))
+        return subprocess.CompletedProcess(args, 0, stdout=b"bytes")
+
+    monkeypatch.setattr(ci_test_plan, "gh_api", api)
+    assert ci_test_plan._api("repos/x") == b"bytes"
+    assert ci_test_plan._api("repos/x/actions/artifacts/1/zip") == b"bytes"
+    assert seen == [
+        (["repos/x"], {"timeout": 60}),
+        (["repos/x/actions/artifacts/1/zip"], {"timeout": ci_test_plan.RECORD_S, "observe": True}),
+    ]
