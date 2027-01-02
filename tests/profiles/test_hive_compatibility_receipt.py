@@ -238,6 +238,25 @@ def test_the_fresh_check_fails_on_a_search_by_branch_or_without_its_filters(
 
 
 @pytest.mark.feature("hive-profile-compatibility")
+@pytest.mark.parametrize(
+    "asked",
+    ["gh workflow run tests.yml", "gh run rerun 7 --job 9", "gh run rerun 7 --job 9 or gh workflow run tests.yml"],
+)
+def test_the_fresh_check_fails_when_every_refusal_asks_the_same(monkeypatch: pytest.MonkeyPatch, asked: str) -> None:
+    from scripts.ci_prepush import hive_profiles
+
+    assert hive_receipt_by_tree.asks_hive_job_alone()
+    request = hive_profiles.request
+
+    def same(branch: str, inputs: dict[str, object], stale: tuple[int, int, dict[str, object]] | None) -> str:
+        request(branch, inputs, stale)
+        return asked
+
+    monkeypatch.setattr(hive_profiles, "request", same)
+    assert not hive_receipt_by_tree.asks_hive_job_alone()
+
+
+@pytest.mark.feature("hive-profile-compatibility")
 def test_a_reusable_publication_stamp_cannot_skip_hive_verification(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
