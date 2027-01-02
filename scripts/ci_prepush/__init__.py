@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -316,6 +317,15 @@ def _size_step(root: Path, revision: str, grade: Path, own: set[str]) -> list[tu
     return [(SIZE_STEP, command)]
 
 
+def _is_agentihooks(root: Path) -> bool:
+    """Whether the checked tree is agentihooks itself, by the project name it declares; no readable name is another."""
+    try:
+        declared = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+        return declared["project"]["name"] == "agentihooks"
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def _lint_steps(root: Path) -> list[tuple[str, list[str]]]:
     held = [folder for folder in LINTED if (root / folder).is_dir()]
     if not held:
@@ -327,7 +337,7 @@ def _lint_steps(root: Path) -> list[tuple[str, list[str]]]:
         ("ruff check", [sys.executable, "-m", "ruff", "check", *held]),
         ("ruff format", [sys.executable, "-m", "ruff", "format", "--check", *held]),
     ]
-    if (root / "scripts/fastmcp_lint.py").is_file():
+    if (root / "scripts/fastmcp_lint.py").is_file() and _is_agentihooks(root):
         steps.append(("FastMCP source contract", [sys.executable, "-m", "scripts.fastmcp_lint", "--root", str(root)]))
     if (root / "scripts/ci_memory_room.py").is_file():
         steps.append(("test memory room", [sys.executable, "-m", "scripts.ci_memory_room", "--root", str(root)]))
