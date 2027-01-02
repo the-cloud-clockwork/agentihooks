@@ -9,6 +9,7 @@ import pytest
 from scripts.swarm import cli, close_outcome, ledger_client
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import ledger_workspace
+from tests import own_clock
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env as cli_env
 from tests.swarm.test_cli import run
@@ -29,10 +30,10 @@ def deadline(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
         raise Watchdog("the close never returned within the test watchdog")
 
     handler = signal.signal(signal.SIGALRM, expired)
-    timer = signal.setitimer(signal.ITIMER_REAL, 3)
+    timer = signal.setitimer(signal.ITIMER_REAL, 30)
     if steps := getattr(cli, "close_steps", None):
-        monkeypatch.setattr(steps, "STEP_SECONDS", 0.15)
-        monkeypatch.setattr(steps, "TOTAL_SECONDS", 1.0)
+        monkeypatch.setattr(steps, "STEP_SECONDS", 10.0)
+        monkeypatch.setattr(steps, "TOTAL_SECONDS", 20.0)
     try:
         yield
     finally:
@@ -53,6 +54,8 @@ def closing(env: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFix
 
 
 def never(*args: Any, **kwargs: Any) -> Any:
+    assert 0 < signal.getitimer(signal.ITIMER_REAL)[0] <= cli.close_steps.STEP_SECONDS
+    signal.setitimer(signal.ITIMER_REAL, 0.001)
     time.sleep(60)
     pytest.fail("a never answering check returned")
 
@@ -69,7 +72,6 @@ def never(*args: Any, **kwargs: Any) -> Any:
     ],
 )
 @pytest.mark.feature("done-close-bounded")
-@pytest.mark.wall_clock
 def test_an_unanswered_check_stops_and_names_its_step(
     closing: Any,
     monkeypatch: pytest.MonkeyPatch,
@@ -81,9 +83,7 @@ def test_an_unanswered_check_stops_and_names_its_step(
     store, ledger = closing
     owners = {"local": cli.done_gate, "ledger": ledger, "review": cli.review, "landing": cli.ledger_events, "cli": cli}
     monkeypatch.setattr(owners[owner], method, never)
-    started = time.monotonic()
     assert run("sw", "done", "--commit", COMMIT) == 1
-    assert time.monotonic() - started < 1
     output = capsys.readouterr()
     assert output.out == ""
     assert step in output.err and "timed out" in output.err and "retry" in output.err.lower()
@@ -201,15 +201,21 @@ def test_steps_share_a_total_deadline_and_restore_the_previous_timer(monkeypatch
     from scripts.swarm import close_steps
     from scripts.swarm.store import SwarmError
 
-    monkeypatch.setattr(close_steps, "STEP_SECONDS", 1)
-    monkeypatch.setattr(close_steps, "TOTAL_SECONDS", 0.08)
+    def second() -> None:
+        assert signal.getitimer(signal.ITIMER_REAL)[0] <= 10
+        never()
+
+    clock = [0.0]
+    own_clock.play(monkeypatch, close_steps, monotonic=lambda: clock[0])
+    monkeypatch.setattr(close_steps, "STEP_SECONDS", 15.0)
+    monkeypatch.setattr(close_steps, "TOTAL_SECONDS", 20.0)
     previous = signal.getsignal(signal.SIGALRM)
     timer = signal.getitimer(signal.ITIMER_REAL)[0]
-    with pytest.raises(SwarmError, match="second.*timed out|timed out.*second"):
+    with pytest.raises(SwarmError, match=r"second timed out within 10s \(total limit 20s\)"):
         with close_steps.bounded() as steps:
-            steps.call("first", time.sleep, 0.05)
-            steps.call("second", time.sleep, 0.05)
+            steps.call("first", clock.__setitem__, 0, 10.0)
+            steps.call("second", second)
     assert signal.getsignal(signal.SIGALRM) == previous
-    assert 0 < signal.getitimer(signal.ITIMER_REAL)[0] < timer
+    assert 0 < signal.getitimer(signal.ITIMER_REAL)[0] <= timer - 10
     with close_steps.bounded() as steps:
         assert steps.call("fresh retry", lambda: "answered") == "answered"

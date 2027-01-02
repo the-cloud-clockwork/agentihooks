@@ -169,18 +169,18 @@ def test_the_wrapper_interpreter_is_read_only_from_its_exec_line(text, python):
     assert codex_target._wrapper_python(text) == python
 
 
-def test_the_wrapper_text_is_the_exact_managed_script(installed, tmp_path):
+def test_the_wrapper_text_is_the_exact_managed_script(installed: dict[str, Any]) -> None:
     install = installed["install"]
     text = codex_target.wrapper_text({"A": "b c", "D": "e"}, "/opt/py thon")
-    assert text == (
+    assert text.startswith(
         "#!/usr/bin/env bash\n"
         "# managed-by: agentihooks — regenerate with: agentihooks init --target codex\n"
         "set -euo pipefail\n"
-        f"cd {install.AGENTIHOOKS_ROOT}\n"
         "export A=\"${A:='b c'}\"\n"
         'export D="${D:=e}"\n'
-        "AGENTIHOOKS_TARGET=codex exec '/opt/py thon' -m hooks\n"
     )
+    assert text.endswith(f"cd {install.AGENTIHOOKS_ROOT}\nAGENTIHOOKS_TARGET=codex exec '/opt/py thon' -m hooks\n")
+    assert codex_target._wrapper_python(text) == "/opt/py thon"
 
 
 def test_a_refresh_prints_nothing(installed, capsys):

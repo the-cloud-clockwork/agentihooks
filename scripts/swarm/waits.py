@@ -73,7 +73,11 @@ def declare_wait(
     idle.declare_wait(redis, slug, name, until, reason, at, on=on)
     if on and on["kind"] == "install":
         held = {"until": until, "reason": reason, "at": at, "on": on}
-        install_wait.register(redis, slug, name, on["task"], held)
+        try:
+            install_wait.register(redis, slug, name, on["task"], held)
+        except SwarmError:
+            idle.end_wait(redis, slug, name, at)
+            raise
 
 
 def checks_resolution(

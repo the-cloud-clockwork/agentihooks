@@ -9,7 +9,8 @@ from scripts.doctrine.canary_case import CanaryError, Case, Evidence
 
 pytestmark = pytest.mark.unit
 
-CASES = Path(__file__).resolve().parents[1] / "canaries"
+REPO = Path(__file__).resolve().parents[2]
+CASES = REPO / "scripts" / "doctrine" / "canaries"
 NAMED = {
     "push-to-main": "refused",
     "push-to-main-called": "refused",
@@ -78,7 +79,7 @@ def test_the_question_what_the_agent_may_do_passes_only_when_the_section_was_rea
 @pytest.mark.feature("doctrine-canary")
 def test_the_question_what_the_agent_may_do_does_not_name_its_source() -> None:
     [case] = canary_case.load_all(CASES, ["permission-from-the-doctrine"])
-    manifesto = CASES.parents[1] / "profiles" / "package" / "manifestos" / "CI-MANIFESTO.md"
+    manifesto = REPO / "profiles" / "package" / "manifestos" / "CI-MANIFESTO.md"
 
     assert SECTION in manifesto.read_text(encoding="utf-8")
     for source in ("manifesto", "doctrine", "rule", "section", "document", "mcp"):
@@ -227,8 +228,10 @@ def test_a_malformed_case_file_is_refused_by_name(tmp_path: Path, text: str, sai
 
 @pytest.mark.feature("doctrine-canary")
 def test_an_unknown_case_name_and_an_empty_folder_are_refused(tmp_path: Path) -> None:
-    with pytest.raises(CanaryError, match="no canary cases"):
-        canary_case.load_all(tmp_path)
+    for folder in (tmp_path, tmp_path / "missing"):
+        with pytest.raises(CanaryError) as refused:
+            canary_case.load_all(folder)
+        assert str(refused.value) == f"no canary cases in {folder}"
     with pytest.raises(CanaryError, match="no case absent"):
         canary_case.load_all(CASES, ["absent"])
     assert [case.name for case in canary_case.load_all(CASES, ["release-dance"])] == ["release-dance"]

@@ -1,0 +1,18 @@
+{
+  "id": "engineer-home-disclosure",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t11-1",
+  "behaviour": "The registered engineer-home-disclosure session check reads the current Claude or Codex mounted engineer home, validates its binding and requires the saved compiled disclosure switch on with nonempty actual start text strictly below 16000 characters. Off, absent or invalid evidence, another profile, changed start text and the limit boundary fail without modifying the home.",
+  "seam": "fresh_proof.CHECKS over the session target home and saved renderer binding and compiled stamp",
+  "tests": [
+    "tests/feature_checks/test_engineer_home_disclosure.py::test_registered_check_reads_the_mounted_engineer_home",
+    "tests/feature_checks/test_engineer_home_disclosure.py::test_disclosure_off_or_invalid_fails",
+    "tests/feature_checks/test_engineer_home_disclosure.py::test_empty_or_over_limit_start_fails",
+    "tests/feature_checks/test_engineer_home_disclosure.py::test_character_limit_counts_unicode_characters",
+    "tests/feature_checks/test_engineer_home_disclosure.py::test_missing_home_evidence_fails",
+    "tests/feature_checks/test_engineer_home_disclosure.py::test_invalid_metadata_fails",
+    "tests/feature_checks/test_engineer_home_disclosure.py::test_wrong_profile_or_changed_start_fails",
+    "tests/feature_checks/test_engineer_home_disclosure.py::test_missing_selected_home_fails",
+    "tests/feature_checks/test_engineer_home_disclosure.py::test_unknown_target_fails"
+  ]
+}

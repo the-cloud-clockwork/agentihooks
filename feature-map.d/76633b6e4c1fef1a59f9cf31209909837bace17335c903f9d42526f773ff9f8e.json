@@ -1,0 +1,10 @@
+{
+  "id": "merge-budget-without-float-equality",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-red-sonar-float-equality",
+  "behaviour": "The merge budget check compares no seconds for equality, which Sonar counts as new bugs S1244. A fresh session check reads the installed source and fails on each of the four comparisons Sonar named.",
+  "seam": "scripts.feature_checks.merge_budget_comparisons.close over scripts/feature_checks/merge_pass_budget.py",
+  "tests": [
+    "tests/swarm/test_waiting_fix_checks.py::test_the_merge_budget_check_fails_on_each_comparison_sonar_named"
+  ]
+}

@@ -174,6 +174,57 @@ def test_the_manifest_preserves_each_contexts_executed_lines(tmp_path):
     assert "tests/test_c.py::test_nothing" not in manifest["lines"]
 
 
+@pytest.mark.feature("manifest-coverage-source-parsing")
+def test_unexecuted_sources_are_not_read_while_building_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "ran.py"
+    source.write_text("def f():\n    return 1\n")
+    unused = tmp_path / "unused.py"
+    unused.write_text("def unused():\n    return 2\n")
+    data = CoverageData(basename=str(tmp_path / ".coverage"))
+    data.set_context("tests/test_a.py::test_f|run")
+    data.add_arcs({str(source): [(-1, 2), (2, -1)]})
+    data.touch_file(str(unused))
+    data.write()
+    read_text = Path.read_text
+
+    def read_used(path: Path, *args: Any, **kwargs: Any) -> str:
+        assert path != unused, "a source without executed lines needs no parsing"
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_used)
+    assert dep_manifest._executed(tmp_path / ".coverage", tmp_path) == (
+        {"tests/test_a.py::test_f": {"ran.py::f"}},
+        {"tests/test_a.py::test_f": {"ran.py": [2]}},
+        set(),
+    )
+
+
+@pytest.mark.feature("manifest-coverage-source-parsing")
+def test_units_inside_exception_groups_and_match_cases_keep_their_nested_scope() -> None:
+    source = (
+        "try:\n"
+        "    pass\n"
+        "except* ValueError:\n"
+        "    async def recover():\n"
+        "        match 1:\n"
+        "            case 1:\n"
+        "                class Box:\n"
+        "                    def value(self):\n"
+        "                        return 1\n"
+        "        return Box\n"
+    )
+    assert dep_manifest.line_units(source) == {
+        5: "recover",
+        6: "recover",
+        7: "recover",
+        8: "recover.Box",
+        9: "recover.Box.value",
+        10: "recover",
+    }
+
+
 def test_a_planted_change_to_one_function_invalidates_exactly_the_tests_that_ran_it(tmp_path):
     manifest = _measure(tmp_path)
     planted = [("hooks/sample.py", SOURCE, SOURCE.replace("value * 2", "value * 3"))]

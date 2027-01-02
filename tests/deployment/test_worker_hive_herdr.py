@@ -168,6 +168,56 @@ def test_herdr_has_one_small_account_free_pod_and_a_stable_ssh_identity() -> Non
     assert service["spec"]["ports"] == [{"name": "ssh", "port": 2222, "targetPort": "ssh", "protocol": "TCP"}]
 
 
+def memory(docs: list[dict[str, Any]], suffix: str = "-hive-herdr") -> tuple[str, str]:
+    sizes = resource(docs, "Deployment", suffix)["spec"]["template"]["spec"]["containers"][0]["resources"]
+    return sizes["requests"]["memory"], sizes["limits"]["memory"]
+
+
+@pytest.mark.parametrize("members", [1, 2])
+@pytest.mark.parametrize(("agents", "size"), [(14, "640Mi"), (16, "704Mi"), (20, "832Mi")])
+@pytest.mark.feature("hive-herdr-pod")
+def test_herdr_memory_grows_with_the_most_agents_its_hive_may_hold(members: int, agents: int, size: str) -> None:
+    config = values(members)
+    config["workers"]["maxAgents"] = agents
+    assert memory(documents(config)) == (size, size)
+
+
+@pytest.mark.feature("hive-herdr-pod")
+def test_herdr_memory_is_sized_by_the_values_of_each_hive() -> None:
+    config = values()
+    extra = copy.deepcopy(config["workers"])
+    extra.pop("replicas")
+    extra.update(name="second", maxAgents=10, credentialSecret={"name": "second-member", "key": "credential"})
+    extra["herdr"].update(
+        hiveCode="hive-q8r2",
+        serverSecret={"name": "second-server"},
+        clientSecret={"name": "second-client"},
+        baseMemoryMi=100,
+        memoryPerAgentMi={"request": 20, "limit": 40},
+    )
+    config["workers"]["hives"] = [extra]
+    docs = documents(config)
+    assert memory(docs) == ("256Mi", "256Mi")
+    assert memory(docs, "-hive-herdr-second") == ("300Mi", "500Mi")
+
+
+@pytest.mark.parametrize(
+    "sizes",
+    [
+        {"baseMemoryMi": 0},
+        {"memoryPerAgentMi": {"request": 0}},
+        {"memoryPerAgentMi": {"request": 32, "limit": 16}},
+    ],
+)
+@pytest.mark.feature("hive-herdr-pod")
+def test_herdr_refuses_memory_that_cannot_hold_its_agents(sizes: dict[str, Any]) -> None:
+    config = values()
+    config["workers"]["herdr"].update(sizes)
+    result = render(config)
+    assert result.returncode != 0, result.stdout
+    assert "workers.herdr needs a positive baseMemoryMi and memoryPerAgentMi" in result.stderr
+
+
 @pytest.mark.feature("hive-herdr-pod")
 def test_herdr_configures_the_records_connector_without_saved_hive_settings() -> None:
     from scripts.events.config import store_config

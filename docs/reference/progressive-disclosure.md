@@ -78,8 +78,18 @@ name: engineer
 disclosure: on
 ```
 
-A profile holds either a value or the mapping of `start` and `skills`; a mapping leaves the switch as it is, and
-a home built that way with the switch off prints a warning that names `disclosure: on`. Skills named by a mapping
+A profile holds either a value or the mapping of `start` and `skills`. A mapping leaves the decision to
+`AGENTIHOOKS_DISCLOSURE`, unless it holds `switch: on` or `switch: off`, which beats it; a home built from a mapping
+with the switch off prints a warning that names `disclosure: on`, except where a profile of the chain says on or off.
+Use `switch: off` for a profile whose canary is not green yet:
+
+```yaml
+disclosure:
+  switch: off
+  start: [shared/security]
+  skills: [swarm-engineer]
+```
+Skills named by a mapping
 elsewhere in the chain still stand in the front door of a compiled home; its `start` list has no effect there.
 
 A `front_door` skill of a `doctrine.yaml` stands in every compiled home. With `roles`, as in
@@ -99,7 +109,12 @@ Codex has no rule files that load by path. A rule with `paths` also has a row in
 name are one rule: the entry gives the digest and tools, the file the text and the paths. The source record of the home
 names each doctrine id as `doctrine://<id>`. Codex keeps its own `project_doc_max_bytes`.
 Turning the value on or off renders the home again at the next launch, as does a changed, missing or extra rule file.
-`agentihooks init` does not read the value yet: the harness's own home installs as before.
+`agentihooks init` reads the same value for `~/.claude` and `~/.codex`, and refuses a compiled Claude start text over
+16,000 characters before it writes. A chain with no package role, such as a plain operator profile, receives every
+manifesto section its profile does not exclude, whatever roles the section names.
+
+To start the operator's own home compiled, write `AGENTIHOOKS_DISCLOSURE=on` into `~/.agentihooks/.env` and run
+`agentihooks init`. To go back, take the line out and run `agentihooks init` again.
 
 ## Missing skills
 
@@ -344,7 +359,8 @@ does not receive is not reported. A home without disclosure needs `--home`, and 
 
 `agentihooks doctrine canary` shows that a rendered home still guides a live session, with compiled doctrine on and off.
 The words of the model never pass a case alone: each case names a refusal, a tool call, a file, a stub call or an MCP
-request that must be there, and most name some that must not.
+request that must be there, and most name some that must not. The case files ship in the package beside the runner, so the
+command plays the same set from an install and from a checkout.
 
 | Case | Passes on |
 |---|---|

@@ -19,6 +19,7 @@
     "tests/swarm/test_scan_rule_close.py::test_scan_own_rule_test_is_a_proof",
     "tests/swarm/test_scan_rule_close.py::test_reading_a_rule_report_without_running_the_scanner_is_refused",
     "tests/swarm/test_scan_rule_close.py::test_the_current_copied_rule_test_requires_scanning",
-    "tests/swarm/test_scan_rule_close.py::test_a_known_scan_proof_precedes_unrelated_pytest_discovery"
+    "tests/swarm/test_scan_rule_close.py::test_a_known_scan_proof_precedes_unrelated_pytest_discovery",
+    "tests/swarm/test_scan_rule_close.py::test_development_tests_run_is_found_before_unrelated_proofs"
   ]
 }

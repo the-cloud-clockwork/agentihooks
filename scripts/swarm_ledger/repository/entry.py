@@ -1,6 +1,6 @@
 import json
 import threading
-from collections.abc import Generator, Iterable
+from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from typing import Any, cast
 
@@ -43,10 +43,12 @@ class Entry:
         state: Any,
         fragments: Any = None,
         writer: dict[str, Any] | None = None,
+        bindings: list[Callable[[], None]] | None = None,
     ) -> None:
         self.generation, self._text, self.state = generation, text, state
         self.views: dict[Any, Any] = {}
         self.fragments, self.writer = fragments, writer
+        self.bindings = [] if bindings is None else bindings
         self.making, self.out = threading.Lock(), False
 
     @property
@@ -76,6 +78,9 @@ class Entry:
     def prepare(self) -> None:
         """Make the writer copy ahead of the next write when this entry is unready."""
         with self.making:
+            for binding in self.bindings:
+                binding()
+            self.bindings.clear()
             if self.unready:
                 self.writer = self.fresh()
 

@@ -107,8 +107,10 @@ def recording(patch: pytest.MonkeyPatch, writes: list[dict[str, str]]) -> None:
     written, apply = ledger_sqlite.written, replay.mutations.apply
     pending: list[tuple[Fragment, dict[str, Any]]] = []
 
-    def storing(state: dict[str, Any], previous: Fragment | None) -> tuple[Fragment, dict[str, Any]]:
-        fragment, writer = written(state, previous)
+    def storing(
+        state: dict[str, Any], previous: Fragment | None, bindings: list[Callable[[], None]] | None = None
+    ) -> tuple[Fragment, dict[str, Any]]:
+        fragment, writer = written(state, previous, bindings)
         pending.append((fragment, writer))
         return fragment, writer
 

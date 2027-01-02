@@ -29,25 +29,31 @@ def _token(identity: list[object]) -> tuple[object, ...] | str:
     return tuple(identity) if identity[0] == "index" or type(identity[1]) is str else encode(identity)
 
 
+def _occurrence(right: list[object], index: int, identity: list[object]) -> int:
+    if identity[0] == "index":
+        return 0
+    token = _token(identity)
+    return sum(1 for position in range(index) if _token(_identity(right[position], position)) == token)
+
+
 def _changed_children(
     left: list[object], right: list[object], parts: list[object]
 ) -> list[tuple[object, object, list[object], int]] | None:
-    """(old child, new child, parts, position) where equally long lists hold different objects of one identity, or
-    None when their lengths differ, an identity changed or more than CHANGED_LIMIT positions differ."""
-    if len(left) != len(right):
+    """Return bounded edits and appends with stable prefix identities, or None for a full comparison."""
+    appended = len(right) - len(left)
+    if not 0 <= appended <= CHANGED_LIMIT:
         return None
     changed: list[tuple[object, object, list[object], int]] = []
     for index, (old, new) in enumerate(zip(left, right)):
         if old is new:
             continue
         identity = _identity(new, index)
-        token = _token(identity)
-        if len(changed) == CHANGED_LIMIT or _token(_identity(old, index)) != token:
+        if len(changed) + appended == CHANGED_LIMIT or _token(_identity(old, index)) != _token(identity):
             return None
-        occurrence = 0
-        if identity[0] != "index":
-            occurrence = sum(1 for position in range(index) if _token(_identity(right[position], position)) == token)
-        changed.append((old, new, [*parts, [*identity, occurrence]], index))
+        changed.append((old, new, [*parts, [*identity, _occurrence(right, index, identity)]], index))
+    for index in range(len(left), len(right)):
+        identity = _identity(right[index], index)
+        changed.append((None, right[index], [*parts, [*identity, _occurrence(right, index, identity)]], index))
     return changed
 
 
@@ -139,7 +145,10 @@ def diff(old: object, new: object) -> tuple[dict, dict]:
             if changed is not None:
                 encoded_parent = encode(parts)
                 for old_child, new_child, child_parts, index in changed:
-                    walk(old_child, new_child, child_parts, encoded_parent, index, index, table)
+                    if index < len(cast("list[object]", left)):
+                        walk(old_child, new_child, child_parts, encoded_parent, index, index, table)
+                    else:
+                        visit(after, new_child, child_parts, encoded_parent, index, index, table)
                 return
             if type(left) is dict and _dict_paths_match(left, right):
                 _walk_dictionary(left, right, parts, table, walk, after)
