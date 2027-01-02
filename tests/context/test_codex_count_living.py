@@ -11,7 +11,7 @@ import pytest
 from hooks.context import account_sessions
 from scripts.codex_session import binding, supervisor
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("codex-count-living-servers")]
+pytestmark = pytest.mark.unit
 HERE = socket.gethostname()
 
 
@@ -33,6 +33,7 @@ def held(monkeypatch: pytest.MonkeyPatch, *raws: str) -> set[str]:
     return {account for _, account in account_sessions.managed_held()}
 
 
+@pytest.mark.feature("codex-count-living-servers")
 def test_a_record_counts_only_while_its_own_server_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     assert held(
         monkeypatch,
@@ -42,6 +43,7 @@ def test_a_record_counts_only_while_its_own_server_runs(monkeypatch: pytest.Monk
     ) == {"alive"}
 
 
+@pytest.mark.feature("codex-count-living-servers")
 def test_a_record_of_another_machine_is_left_to_the_report_of_its_hive(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -51,6 +53,7 @@ def test_a_record_of_another_machine_is_left_to_the_report_of_its_hive(
     assert account_sessions.codex_sessions_by_account(tmp_path) == {"alpha": 1}
 
 
+@pytest.mark.feature("codex-count-living-servers")
 def test_a_launch_counts_before_its_server_starts_while_its_launcher_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     assert held(
         monkeypatch,
@@ -59,6 +62,7 @@ def test_a_launch_counts_before_its_server_starts_while_its_launcher_runs(monkey
     ) == {"launching"}
 
 
+@pytest.mark.feature("codex-count-living-servers")
 def test_a_record_of_unknown_machine_or_server_identity_keeps_its_slot(monkeypatch: pytest.MonkeyPatch) -> None:
     assert held(
         monkeypatch,

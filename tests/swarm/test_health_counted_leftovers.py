@@ -13,7 +13,7 @@ from scripts.swarm.health import counted_leftovers
 from scripts.swarm.store import RedisStore
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("balance-drift-finding")]
+pytestmark = pytest.mark.unit
 SLUG, NOW, HOUR = "sw", 1_798_900_000_000, 3_600_000
 
 
@@ -38,6 +38,7 @@ def found(store: RedisStore) -> list[tuple[str, tuple[str, ...]]]:
     return [(row.subject, row.evidence) for row in rows]
 
 
+@pytest.mark.feature("balance-drift-finding")
 def test_living_records_on_known_accounts_raise_nothing(store: RedisStore) -> None:
     add(store, "live")
     add(store, "default-login", account="")
@@ -46,22 +47,26 @@ def test_living_records_on_known_accounts_raise_nothing(store: RedisStore) -> No
     assert found(store) == []
 
 
+@pytest.mark.feature("balance-drift-finding")
 def test_a_record_the_sweep_left_on_a_gone_machine_is_reported(store: RedisStore) -> None:
     add(store, "gone", host_id="pod-gone", last_transport_activity=NOW - 25 * HOUR - 1)
     add(store, "torn", raw="{not json")
     assert found(store) == [("records", ("engineer@gone on pod-gone", "1 unreadable"))]
 
 
+@pytest.mark.feature("balance-drift-finding")
 def test_a_counted_account_without_a_login_in_any_live_hive_is_reported(store: RedisStore) -> None:
     add(store, "one", account="ghost")
     add(store, "two", account="ghost")
     assert found(store) == [("ghost", ("engineer@one", "engineer@two"))]
 
 
+@pytest.mark.feature("balance-drift-finding")
 def test_nothing_is_judged_while_no_hive_is_live(store: RedisStore) -> None:
     add(store, "gone", host_id="pod-gone", account="ghost")
     assert counted_leftovers.findings(store, SLUG, [], NOW) == []
 
 
+@pytest.mark.feature("balance-drift-finding")
 def test_status_asks_this_detector() -> None:
     assert status.counted_leftovers is counted_leftovers

@@ -10,7 +10,7 @@ from tests.codex_fakes import DAY, NOW, FakeBao, access_token, jwt
 from tests.test_codex_refresh import BAO_ENV, FLAG, OPENBAO_STORE, Grant, _account, _home, _run
 from tests.test_codex_refresh import _installed_authority as _installed_authority
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("balance-living-logins")]
+pytestmark = pytest.mark.unit
 TOKEN, REFRESH = "AH_CX_TOKEN_alpha", "AH_CX_REFRESH_alpha"
 
 
@@ -24,12 +24,14 @@ def shown(environ: dict[str, str], sessions: dict[str, int]) -> list[tuple[str, 
     return [(row.account, row.state, row.sessions) for row in rows]
 
 
+@pytest.mark.feature("balance-living-logins")
 def test_a_login_expired_for_over_seven_days_leaves_the_table() -> None:
     assert shown(expired(7), {}) == [("alpha", agents_quota.EXPIRED, 0)]
     assert shown(expired(7.01), {}) == []
     assert shown(expired(40), {"alpha": 1}) == [("alpha", agents_quota.EXPIRED, 1)]
 
 
+@pytest.mark.feature("balance-living-logins")
 def test_the_last_line_names_each_account_behind_its_number() -> None:
     rows = [agents_quota.QuotaRow("claude", "alpha", "ERROR", 1, None, None, None, "log")]
     sessions = {"claude": {"alpha": 1, "other": 2}, "codex": {"default": 3, "idle": 0}}
@@ -38,6 +40,7 @@ def test_the_last_line_names_each_account_behind_its_number() -> None:
     assert table[-1] == "+5 sessions on unlisted account names: claude other 2, codex default 3"
 
 
+@pytest.mark.feature("balance-living-logins")
 def test_an_account_whose_read_failed_keeps_its_error_row() -> None:
     from scripts.claude_quota_balancer import ProbeResult, QuotaWindow
 
@@ -51,6 +54,7 @@ def block(value: str) -> Path:
     return aicode_tokens.rc_file()
 
 
+@pytest.mark.feature("balance-living-logins")
 def test_a_refused_login_expired_for_over_seven_days_is_removed_everywhere(capsys: pytest.CaptureFixture[str]) -> None:
     _account("alpha", -8)
     _account("beta", 8)
@@ -62,6 +66,7 @@ def test_a_refused_login_expired_for_over_seven_days_is_removed_everywhere(capsy
     assert "alpha: login expired 8 days ago and cannot be renewed; removing its saved copies" in capsys.readouterr().out
 
 
+@pytest.mark.feature("balance-living-logins")
 @pytest.mark.parametrize(("days", "status"), [(-6.9, 400), (-8, 0), (-8, 500)])
 def test_a_login_stays_within_the_seven_days_and_while_the_login_server_gives_no_refusal(
     days: float, status: int
@@ -74,12 +79,14 @@ def test_a_login_stays_within_the_seven_days_and_while_the_login_server_gives_no
     assert _home("alpha").exists()
 
 
+@pytest.mark.feature("balance-living-logins")
 def test_a_forced_renewal_removes_nothing() -> None:
     _account("alpha", -8)
     assert _run(["--force", "alpha"], FLAG, Grant(fail=["rt-alpha"])) == 1
     assert _home("alpha").exists()
 
 
+@pytest.mark.feature("balance-living-logins")
 def test_a_login_that_openbao_holds_newer_is_not_removed() -> None:
     _account("alpha", -8)
     bao = FakeBao({TOKEN: access_token(5), REFRESH: "rt-newer"})
@@ -87,18 +94,21 @@ def test_a_login_that_openbao_holds_newer_is_not_removed() -> None:
     assert _home("alpha").exists() and bao.data[REFRESH] == "rt-newer"
 
 
+@pytest.mark.feature("balance-living-logins")
 def test_the_openbao_store_removes_its_refused_login_too() -> None:
     bao = FakeBao({TOKEN: access_token(-8), REFRESH: "rt-alpha", "OTHER": "o"})
     assert _run([], {**FLAG, **BAO_ENV, **OPENBAO_STORE}, Grant(fail=["rt-alpha"]), bao) == 1
     assert bao.data == {"OTHER": "o"}
 
 
+@pytest.mark.feature("balance-living-logins")
 def test_an_exported_token_nothing_can_renew_is_removed_after_seven_days() -> None:
     rc = block(access_token(-8))
     assert _run([], {**FLAG, TOKEN: access_token(-8)}) == 0
     assert TOKEN not in rc.read_text()
 
 
+@pytest.mark.feature("balance-living-logins")
 @pytest.mark.parametrize("stored", [{"OTHER": "o"}, {TOKEN: access_token(-8), REFRESH: "r"}])
 def test_a_machine_that_renews_nothing_removes_its_own_copies_only(stored: dict[str, str]) -> None:
     _account("alpha", -8)
@@ -109,6 +119,7 @@ def test_a_machine_that_renews_nothing_removes_its_own_copies_only(stored: dict[
     assert bao.data == stored
 
 
+@pytest.mark.feature("balance-living-logins")
 def test_a_machine_that_renews_nothing_keeps_a_login_inside_the_seven_days() -> None:
     _account("alpha", -8)
     rc = block(access_token(-6))

@@ -18,7 +18,7 @@ from tests.codex_session.test_supervisor import root as root
 from tests.codex_session.test_supervisor import server as server
 from tests.codex_session.test_supervisor import store as store
 
-pytestmark = pytest.mark.feature("codex-count-living-servers")
+pytestmark = pytest.mark.unit
 NOW = 1_798_900_000_000
 OLD = NOW - DAY_MS - 1
 
@@ -29,6 +29,7 @@ def live(bindings: BindingStore, *members: str) -> None:
         registry.join(bindings.redis, "hive-a", member, NOW)
 
 
+@pytest.mark.feature("codex-count-living-servers")
 def test_a_tick_ends_the_records_of_machines_in_no_live_hive(bindings: BindingStore) -> None:
     agent = listed(bindings, "eng-1")
     live(bindings, "pod-live")
@@ -53,12 +54,14 @@ def test_a_tick_ends_the_records_of_machines_in_no_live_hive(bindings: BindingSt
     assert bindings.redis.hgetall(publishing) == {}
 
 
+@pytest.mark.feature("codex-count-living-servers")
 def test_a_tick_ends_no_record_while_no_hive_is_live(bindings: BindingStore) -> None:
     add(bindings, row("gone", CONNECTED, host_id="pod-gone", last_transport_activity=OLD))
     reconcile(bindings, NOW)
     assert kept(bindings) == {"gone"}
 
 
+@pytest.mark.feature("codex-count-living-servers")
 def test_a_launch_ends_a_dead_record_whose_runtime_folder_is_gone(
     store: RedisStore, server: Server, root: Path, tmp_path: Path
 ) -> None:

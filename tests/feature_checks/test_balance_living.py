@@ -7,9 +7,10 @@ from scripts import agents_quota
 from scripts.feature_checks import balance_living
 from scripts.swarm import fresh_proof
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("codex-count-living-servers")]
+pytestmark = pytest.mark.unit
 
 
+@pytest.mark.feature("codex-count-living-servers")
 def test_the_check_fails_once_dead_records_or_dead_logins_show_again(monkeypatch: pytest.MonkeyPatch) -> None:
     check = fresh_proof.CHECKS["balance-shows-the-living"]
     assert check is balance_living.living
