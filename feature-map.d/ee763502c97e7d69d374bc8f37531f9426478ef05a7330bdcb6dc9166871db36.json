@@ -19,6 +19,7 @@
     "tests/feature_checks/test_mcp_list_change.py::test_the_list_change_check_refuses_missing_notifications",
     "tests/feature_checks/test_mcp_list_change.py::test_the_list_change_check_refuses_a_server_that_never_answers_and_leaves_no_client",
     "tests/feature_checks/test_mcp_list_change.py::test_the_client_of_the_list_change_check_is_ended_and_waited_for_off_the_event_loop",
-    "tests/test_mcp_lifespan.py::test_source_watcher_skips_a_missing_parent_and_reads_it_again_when_restored"
+    "tests/test_mcp_lifespan.py::test_source_watcher_skips_a_missing_parent_and_reads_it_again_when_restored",
+    "tests/feature_checks/test_source_watch_skips_lost_home.py::test_source_watch_recovery_check_is_registered_and_holds"
   ]
 }
