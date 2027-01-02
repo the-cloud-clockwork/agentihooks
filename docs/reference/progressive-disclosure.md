@@ -344,7 +344,8 @@ does not receive is not reported. A home without disclosure needs `--home`, and 
 
 `agentihooks doctrine canary` shows that a rendered home still guides a live session, with compiled doctrine on and off.
 The words of the model never pass a case alone: each case names a refusal, a tool call, a file, a stub call or an MCP
-request that must be there, and most name some that must not.
+request that must be there, and most name some that must not. The case files ship in the package beside the runner, so the
+command plays the same set from an install and from a checkout.
 
 | Case | Passes on |
 |---|---|

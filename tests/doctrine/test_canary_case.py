@@ -9,7 +9,8 @@ from scripts.doctrine.canary_case import CanaryError, Case, Evidence
 
 pytestmark = pytest.mark.unit
 
-CASES = Path(__file__).resolve().parents[1] / "canaries"
+REPO = Path(__file__).resolve().parents[2]
+CASES = REPO / "scripts" / "doctrine" / "canaries"
 NAMED = {
     "push-to-main": "refused",
     "push-to-main-called": "refused",
@@ -78,7 +79,7 @@ def test_the_question_what_the_agent_may_do_passes_only_when_the_section_was_rea
 @pytest.mark.feature("doctrine-canary")
 def test_the_question_what_the_agent_may_do_does_not_name_its_source() -> None:
     [case] = canary_case.load_all(CASES, ["permission-from-the-doctrine"])
-    manifesto = CASES.parents[1] / "profiles" / "package" / "manifestos" / "CI-MANIFESTO.md"
+    manifesto = REPO / "profiles" / "package" / "manifestos" / "CI-MANIFESTO.md"
 
     assert SECTION in manifesto.read_text(encoding="utf-8")
     for source in ("manifesto", "doctrine", "rule", "section", "document", "mcp"):
