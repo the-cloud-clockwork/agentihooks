@@ -144,6 +144,13 @@ def _doctrine(home: Path, compiled: Plan, owner: str, start: Compiled | None = N
             skills_cache.set_aside(last, doctrine.DIR)
 
 
+def _name_skills(adapter: TargetAdapter, names: Collection[str]) -> None:
+    from scripts.profiles import named_skills
+
+    if adapter.name == "claude":
+        named_skills.install(adapter.home(), names)
+
+
 def _doctrine_path(adapter: TargetAdapter) -> Path:
     from scripts.profiles import doctrine
 
@@ -169,10 +176,24 @@ class Disclosed(_Standing):
     start: Compiled | None = None
     rule_layers: list[tuple[str, Path]] = field(default_factory=list)
 
-    def _skills(self) -> dict[str, skills_cache.Wanted]:
+    def _deferred(self) -> set[str]:
         placed = self.compiled.placed
         return {
-            doc.id.partition("/")[2]: skills_cache.Wanted(doc.skill, placed[doc.id] == "front")
+            doc.id.partition("/")[2]
+            for doc in self.compiled.docs
+            if doc.skill is not None and placed[doc.id] != "front"
+        }
+
+    def _by_name(self) -> bool:
+        """Whether this home lists its deferred skills by name: a compiled Claude home without a package role."""
+        from scripts.profiles import compiled as compiler
+
+        return self.start is not None and self.adapter.name == "claude" and compiler.without_role(self.dirs)
+
+    def _skills(self) -> dict[str, skills_cache.Wanted]:
+        deferred = set[str]() if self._by_name() else self._deferred()
+        return {
+            (name := doc.id.partition("/")[2]): skills_cache.Wanted(doc.skill, name not in deferred)
             for doc in self.compiled.docs
             if doc.skill is not None
         }
@@ -239,8 +260,12 @@ class Disclosed(_Standing):
             from scripts.targets.codex_target import CodexAdapter
 
             writer = partial(cast(CodexAdapter, self.adapter).write_instructions, disclosed=True)
-        with skills_cache.published(target, folder, wanted), _doctrine(self.adapter.home(), record, target, start):
+        with (
+            skills_cache.published(target, folder, wanted) as report,
+            _doctrine(self.adapter.home(), record, target, start),
+        ):
             writer(text, profile_chain)
+        _name_skills(self.adapter, self._deferred() - set(report.skipped) if self._by_name() else ())
         if target not in SHARING:
             from scripts.profiles.doctrine import path_rule
 
@@ -280,6 +305,7 @@ class Plain(_Standing):
 
         self.adapter.install_persona(profile_dirs, profile_chain, bundle_dir, user_dir, shared_dir)
         metadata.write(self.adapter.home(), list(selected(connectors(profile_dirs), os.environ)))
+        _name_skills(self.adapter, ())
 
 
 @dataclass(frozen=True)

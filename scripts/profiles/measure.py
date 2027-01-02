@@ -233,7 +233,7 @@ def _persona(home: Path) -> bytes:
 
 
 def static(home: Path) -> list[str]:
-    from scripts.profiles import doctrine
+    from scripts.profiles import doctrine, named_skills
 
     persona = _persona(home)
     whole = _size(persona)
@@ -258,7 +258,9 @@ def static(home: Path) -> list[str]:
         lines.extend(_inline_load(persona))
     lines.append(f"{_load_row('on demand', held)} {documents} docs")
     skills = sorted((home / "skills").glob("*/SKILL.md"))
-    described = "".join(doctrine.describe(path.read_text()) for path in skills)
+    named = named_skills.named(home)
+    names = {path: path.parent.name for path in skills}
+    described = "".join(name if name in named else doctrine.describe(path.read_text()) for path, name in names.items())
     listed = Size(len(described.encode()), len(described), len(skills))
     lines.append(f"{_load_row('skills listed', listed)} {len(skills)} skills")
     return lines

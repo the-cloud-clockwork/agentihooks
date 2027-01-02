@@ -92,6 +92,10 @@ disclosure:
 Skills named by a mapping
 elsewhere in the chain still stand in the front door of a compiled home; its `start` list has no effect there.
 
+A chain that holds no package role, such as the operator's own home, can name a front door for the switch alone: once
+a `doctrine.yaml` of one of its profiles has `skills.front_door`, that list stands in the compiled home in place of
+`disclosure.skills`, which keeps serving the home with the switch off. An overlay's file does not count.
+
 A `front_door` skill of a `doctrine.yaml` stands in every compiled home. With `roles`, as in
 `{name: audit-ci, roles: [cicd, master]}`, it stands only in the homes of those profiles; the others read it on
 request. Name the profile, `cicd`, not the swarm lane `ci`. Roles join across layers, and a layer that names the
@@ -165,6 +169,12 @@ count. A script of a skill must find its files inside its own folder. Each defer
 files except `SKILL.md`, and no link: a path through the home's skills folder, such as
 `"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/skills/<name>/scripts/...`, still resolves, and the harness, which lists a
 skill by its `SKILL.md`, does not list it. A home that still holds links there is rendered again.
+
+The compiled Claude home of a chain without a package role is the exception: a person types commands there. Each of its
+deferred skills keeps its `SKILL.md` and is set to `name-only` under `skillOverrides` in `settings.json`. Claude lists
+it by name without its description, `/<name>` still answers, and the `agentihooks` server serves it as
+`skill://<name>/SKILL.md`. Install, refresh, the switch off and uninstall settle these entries; a skill folder or an
+override the operator placed himself stays as it is. The Codex and Copilot homes of such a chain list the front door alone.
 The skills of an enabled plugin take no index row and no copy unless the front door names them: Claude lists
 them through its plugin loader, a disclosed Codex home copies them into its skills folder and a Copilot home links them.
 A skill text that names `~/.claude/skills/<name>` does not go through the rendered home: it resolves only

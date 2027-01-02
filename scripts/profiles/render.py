@@ -40,6 +40,7 @@ from scripts.profiles import (
     doctrine,
     homes,
     manifestos,
+    named_skills,
     native,
     plugins,
     shipped,
@@ -255,15 +256,19 @@ def _origins(bundle: Path | None, dirs: list[tuple[str, Path]]) -> list[compiled
 
 def _disclosed(dirs: list[tuple[str, Path]], on: bool = False) -> doctrine.Disclosure | None:
     """The chain's disclosure with the skills its overlays ship among the front door ones: a profile that named one
-    would be refused whenever the overlay is not worn. A home with the switch *on* always has one."""
+    would be refused whenever the overlay is not worn. A home with the switch *on* always has one. Without a package
+    role, a front door its own doctrine file names stands there in place of the ``disclosure`` list."""
     found = doctrine.declared(dirs, on)
     if found is None:
         return None
-    doors = compiled.front_skills(_origins(_bundle(), dirs), dirs) if on else []
+    origins = _origins(_bundle(), dirs) if on else []
+    doors = compiled.front_skills(origins, dirs) if on else []
     worn = _overlays(dirs)
+    own = [(name, path) for name, path in dirs if name not in worn]
+    listed = () if compiled.without_role(dirs) and compiled.has_own_door(origins, own) else found.skills
     folders = [path / ".claude" / "skills" for name, path in dirs if name in worn]
     shipped = [manifest.parent.name for folder in folders for manifest in sorted(folder.glob("*/SKILL.md"))]
-    named = [*found.skills, *doors, *shipped]
+    named = [*listed, *doors, *shipped]
     return replace(found, skills=tuple(dict.fromkeys(named)))
 
 
@@ -499,11 +504,17 @@ def _skill_folders(dst: Path, skills: Mapping[str, Path]) -> None:
         skills_cache.copy(source, dst / name)
 
 
-def _deferred_folders(dst: Path, deferred: dict[str, Path]) -> None:
-    """A folder per deferred skill that holds all its files but SKILL.md: a path through the home's skills folder still
-    resolves, and the harness, which lists a skill by its SKILL.md, lists nothing."""
+def _deferred_folders(dst: Path, deferred: Mapping[str, Path], listed: bool = False) -> None:
+    """A folder per deferred skill that holds all its files: a path through the home's skills folder still resolves.
+    Unless *listed*, it goes without SKILL.md, and the harness, which lists a skill by that file, lists nothing."""
     for name, source in deferred.items():
-        skills_cache.copy(source, dst / name, listed=False)
+        skills_cache.copy(source, dst / name, listed=listed)
+
+
+def _unlisted(claude: Path) -> set[str]:
+    """The skills outside the front door of a Claude home: no other harness lists them, whatever that home does."""
+    kept = claude / doctrine.DIR / "skills"
+    return {path.name for path in kept.iterdir()} if kept.is_dir() else set()
 
 
 def _link_commands(skills: Path, commands: Path, real: Collection[str] = ()) -> None:
@@ -815,16 +826,19 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), 
     if deny:
         permissions = settings["permissions"]
         permissions["deny"] = [*permissions.get("deny", []), *deny]
+    skills = _disclosure_skills(bundle, dirs, current) if doctrine.KEY in current else None
+    front = {name: path for name, path in (skills or {}).items() if name in current.get(doctrine.KEY, ())}
+    deferred = {name: path for name, path in (skills or {}).items() if name not in front}
+    by_name = compiled.KEY in current and compiled.without_role(dirs)
+    named_skills.settle(settings, (), deferred if by_name else ())
     _i.save_json(out / "settings.json", settings)
     _i.save_json(out / PLUGINS, current["enabled_plugins"])
-    skills = _disclosure_skills(bundle, dirs, current) if doctrine.KEY in current else None
     for subdir, keep in FEATURES:
         _relink(out / subdir, _features(subdir, keep, bundle, dirs))
-    front = {name: path for name, path in (skills or {}).items() if name in current.get(doctrine.KEY, ())}
     _skill_folders(out / "skills", _skills(bundle, dirs) if skills is None else front)
     _atomic_write(out / "CLAUDE.md", _persona(root, "claude", bundle, dirs, skills))
     if skills is not None:
-        _deferred_folders(out / "skills", {name: path for name, path in skills.items() if name not in front})
+        _deferred_folders(out / "skills", deferred, by_name)
     held = [path.name for path in (out / "skills").iterdir()]
     _claude_json(out, servers)
     shared = claude_home(_global_env())
@@ -952,7 +966,9 @@ def _real_skills(
 def _target_skills(out: Path, claude: Path, real: dict[str, Path], stamp: dict[str, Any]) -> None:
     if doctrine.KEY in stamp:
         _link(out / doctrine.DIR, claude / doctrine.DIR)
-    _skill_folders(out / "skills", real)
+    unlisted = _unlisted(claude)
+    _skill_folders(out / "skills", {name: path for name, path in real.items() if name not in unlisted})
+    _deferred_folders(out / "skills", {name: path for name, path in real.items() if name in unlisted})
     _link_commands(out / "skills", claude / "commands", real)
 
 
@@ -1107,7 +1123,9 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = (),
     if doctrine.KEY in current:
         _link(out / doctrine.DIR, root / "claude" / doctrine.DIR)
         linked = {path.name: path for path in sorted((root / "claude" / "skills").iterdir())}
+        named = {name: linked.pop(name) for name in _unlisted(root / "claude") if (linked[name] / "SKILL.md").is_file()}
         _relink(out / "skills", {**below, **linked})
+        _deferred_folders(out / "skills", named)
     operator = copilot_home()
     for item in COPILOT_STATE:
         _link(out / item, operator / item)

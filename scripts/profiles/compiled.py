@@ -136,10 +136,20 @@ def front_skills(found: Sequence[Origin], dirs: Dirs) -> list[str]:
     return [name for name in front.skills if not (roles := front.skill_roles[name]) or held.intersection(roles)]
 
 
-def build(found: Sequence[Origin], dirs: Dirs) -> Compiled:
+def without_role(dirs: Dirs) -> bool:
+    """Whether the chain holds no package role, as the operator's own home."""
     roles = profile_chain.PACKAGE_ROLES
-    everything = not any(path.parent == roles or (roles / name).is_dir() for name, path in dirs)
-    return compile([origin.doctrine for origin in found], _told(found, dirs), "claude", everything)
+    return not any(path.parent == roles or (roles / name).is_dir() for name, path in dirs)
+
+
+def has_own_door(found: Sequence[Origin], dirs: Dirs) -> bool:
+    """Whether a doctrine file of one of these profiles names front door skills."""
+    files = {path / sidecar.NAME for _, path in dirs}
+    return any(origin.file in files and origin.doctrine.front_door.skills for origin in found)
+
+
+def build(found: Sequence[Origin], dirs: Dirs) -> Compiled:
+    return compile([origin.doctrine for origin in found], _told(found, dirs), "claude", without_role(dirs))
 
 
 def start_text(compiled: Compiled, markers: tuple[str, str]) -> str:

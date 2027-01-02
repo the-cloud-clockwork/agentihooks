@@ -228,6 +228,8 @@ def remove_managed_keys(settings_path: Path) -> bool:
     key and entry the operator holds now is left as it is. Returns True if
     the file still carries content afterwards, False if it was removed.
     """
+    from scripts.profiles import named_skills
+
     _i = _install_module()
     if not settings_path.exists():
         return False
@@ -242,6 +244,7 @@ def remove_managed_keys(settings_path: Path) -> bool:
     _remove_recorded_settings(doc, state.pop(SETTINGS_RECORD_KEY, {}))
     _remove_owned_hooks(doc, set(state.pop(HOOK_RECORD_KEY, [])))
     _remove_owned_plugins(doc, set(state.pop(PLUGIN_RECORD_KEY, [])))
+    named_skills.settle(doc, state.pop(named_skills.KEY, []), ())
     doc.pop(_i.MANAGED_BY_KEY, None)
     _i._save_state(state)
 
