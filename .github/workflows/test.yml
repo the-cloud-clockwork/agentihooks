@@ -1794,14 +1794,14 @@ jobs:
           retention-days: 7
 
       - name: Wait for the coverage upload
-        if: ${{ !cancelled() && steps.start-coverage.outcome != 'skipped' }}
+        if: ${{ !cancelled() && (steps.start-coverage.outcome == 'success' || steps.start-coverage.outcome == 'failure') }}
         id: take-coverage
         env:
           ARTIFACT: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
         run: bash .github/actions/retry-upload/beside.sh take
 
       - name: Upload coverage
-        if: ${{ !cancelled() && steps.start-coverage.outcome != 'skipped' && steps.take-coverage.outputs.arrived != 'true' }}
+        if: ${{ !cancelled() && (steps.start-coverage.outcome == 'success' || steps.start-coverage.outcome == 'failure') && steps.take-coverage.outputs.arrived != 'true' }}
         uses: ./.github/actions/retry-upload
         with:
           name: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
