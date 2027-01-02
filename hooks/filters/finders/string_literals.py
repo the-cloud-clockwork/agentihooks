@@ -12,7 +12,11 @@ _PLACEHOLDER = re.compile(
     r"""(?<!\{)\{++(?:[\w.$!?:+*/%=<>&|,()-]|\[(?:'[^'"\]]*'|"[^'"\]]*"|[\w.:-]*)\]|\s++(?!\w)|(?<=[^\w\s])\s++)*+\}+""",
     re.ASCII,
 )
-_ESCAPE = re.compile(r"\\(?:[nrt]|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))")
+_HEX = "[0-9a-fA-F]"
+_ESCAPE = re.compile(
+    rf"\\(?:[nrt]|N\{{[^{{}}]+\}}|u\{{0*((?:10|{_HEX})?{_HEX}{{1,4}})\}}|U00((?:10|0{_HEX}){_HEX}{{4}})"
+    rf"|u({_HEX}{{4}})|x({_HEX}{{2}}))"
+)
 
 
 def _finding(text: str, start: int, end: int) -> dict:
@@ -47,9 +51,12 @@ def _python(text: str) -> list[dict]:
     return [item for item in findings if item["text"]]
 
 
+def _unescape(match: re.Match[str]) -> str:
+    return chr(int(match[match.lastindex], 16)) if match.lastindex else " "
+
+
 def _holds_word(text: str) -> bool:
-    shown = _PLACEHOLDER.sub(" ", text)
-    shown = _ESCAPE.sub(lambda match: chr(int(match[1] or match[2] or "20", 16)), shown)
+    shown = _PLACEHOLDER.sub(" ", _ESCAPE.sub(_unescape, text))
     return any(character.isalpha() for character in html.unescape(shown))
 
 
