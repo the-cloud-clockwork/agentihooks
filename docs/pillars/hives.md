@@ -709,6 +709,8 @@ the store refused until all five passed gave the list.
 | `done`, `ready`, and `park` when it retires the agent | Agent and execution records `swarm:<slug>:agents`, `executions` and `hosts`, the agent's `desired-routes` and `state-since`, and the seat exit mark `seat-of:<agent>:exit`. |
 | `ready` and `park` when it hands off | `swarm:<slug>:ready`, `restart-causes`, `transfers`, the handoff text, seat and envelope `handoff:*`, `handoff-seat:*` and `handoff-envelope:*`, and the seat recaps `seat:<seat>:recaps`. |
 | `agentihooks swarm <slug> status` | Finding verdicts `swarm:<slug>:findings`, check state `checks:*`, merge stall state `merge-stall` and `merge-stall-notice`, and `hive-placement-waits`. |
+| `done`, while it judges the landing | The answers about landed commits and finished runs, which never change: `swarm:landing-kept:<judge>:<kind>:<hash>` and `swarm:ci-only-sources:<judge>:<repo>:<commit>:<hash>`. The next try reads them there and asks GitHub nothing. Each pattern names every segment, so the settings of a swarm with such a name stay refused. |
+| `agentihooks swarm <slug> repair` | Who repairs a red Dev push round, `swarm:<slug>:dev-push:repair:<run>`. Every other `dev-push` record stays refused. |
 | `agentihooks swarm <slug> wait --on ...` | The prerequisite wait record `swarm:<slug>:prerequisite-waits`, which it clears and writes. A wait without `--on` writes only below the member's own hive key. |
 | `agentihooks swarm <slug> block` | The same claim release, agent records and seat exit mark as `done`, plus `swarm:<slug>:dev-red` and, for a stacked prerequisite or a named open dependency, `prerequisite-waits`. |
 | `agentihooks swarm <slug> trace-plan` | The intent verdict of the task's plan, `swarm:<slug>:plan-verdict:<task>`. |
