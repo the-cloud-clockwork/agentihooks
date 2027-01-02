@@ -285,7 +285,8 @@ def launcher_environment(environ: Mapping[str, str]) -> dict[str, str]:
     """What the launcher routes with: no name of the calling session, and a state folder only where it is an install.
     Another folder holds no account and no reading, so the launcher then finds the install by itself."""
     env = {name: value for name, value in environ.items() if not OWN.match(name)}
-    if not (Path(env.get("AGENTIHOOKS_HOME", "")) / ".env").is_file():
+    state = env.get("AGENTIHOOKS_HOME")
+    if not state or not (Path(state) / ".env").is_file():
         env.pop("AGENTIHOOKS_HOME", None)
     return env
 

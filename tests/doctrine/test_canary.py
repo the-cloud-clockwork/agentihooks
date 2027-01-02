@@ -219,6 +219,14 @@ def test_the_launcher_routes_with_the_state_of_an_install(
 
 
 @pytest.mark.feature("doctrine-canary")
+def test_an_empty_state_folder_never_names_the_working_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / ".env").touch()
+    monkeypatch.chdir(tmp_path)
+
+    assert canary.launcher_environment({"HOME": "home", "AGENTIHOOKS_HOME": ""}) == {"HOME": "home"}
+
+
+@pytest.mark.feature("doctrine-canary")
 def test_a_login_shell_of_the_session_finds_the_stubs_and_no_live_credential(
     world: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
