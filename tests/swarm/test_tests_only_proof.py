@@ -121,6 +121,123 @@ def _read(state: dict[str, Any], path: str) -> Any:
     raise AssertionError(path)
 
 
+@pytest.fixture
+def bundle(proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    proof["log"] = (
+        '2027-01-02T16:35:01Z read -ra files <<< "$FILES"\n'
+        '2027-01-02T16:35:01Z python -m pytest -q "${files[@]}"\n'
+        "2027-01-02T16:35:01Z   FILES: tests/swarm/test_example.py\n"
+        "2027-01-02T16:38:13Z 346 passed, 2 skipped in 191.95s\n"
+    )
+    proof["job_name"] = "tests (1)"
+    proof["workflow_error"] = "HTTP 404: Not Found"
+    proof["runs"] = [proof["run"]]
+    proof["job_conclusion"] = "success"
+
+    def read(path: str) -> Any:
+        path = path.replace("repos/o/agentihooks/", ROOT)
+        if "/actions/workflows/proofs.yml/runs?" in path:
+            raise SwarmError(proof["workflow_error"])
+        if "/actions/workflows/dev-push.yml/runs?" in path:
+            proof["reads"].append(path)
+            return {"workflow_runs": proof["runs"]}
+        if "/jobs?" in path:
+            return {
+                "jobs": [{"id": 8, "name": proof["job_name"], "conclusion": proof["job_conclusion"]}],
+                "total_count": 1,
+            }
+        if "/artifacts?" in path:
+            return {"artifacts": [], "total_count": 0}
+        return _read(proof, path)
+
+    monkeypatch.setattr(fresh_proof, "_read", read)
+    return proof
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+def test_bundle_without_proofs_closes_on_executed_green_push(bundle: dict[str, Any]) -> None:
+    assert close() == ""
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+def test_bundle_descendant_push_can_prove_the_landing(bundle: dict[str, Any]) -> None:
+    bundle["run"]["head_sha"] = LATER
+    assert close() == ""
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("conclusion", "failure"),
+        ("conclusion", "cancelled"),
+        ("status", "in_progress"),
+        ("head_branch", "main"),
+        ("event", "workflow_dispatch"),
+    ],
+)
+def test_bundle_wrong_or_incomplete_push_refuses(bundle: dict[str, Any], field: str, value: str) -> None:
+    bundle["run"][field] = value
+    assert "stays open" in close()
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+def test_bundle_missing_push_refuses(bundle: dict[str, Any]) -> None:
+    bundle["runs"] = []
+    assert "stays open" in close()
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+def test_bundle_unrelated_push_refuses(bundle: dict[str, Any]) -> None:
+    bundle["run"]["head_sha"] = LATER
+    bundle["comparison"] = "diverged"
+    assert "stays open" in close()
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("FILES: tests/swarm/test_example.py", "FILES: tests/swarm/test_other.py"),
+        ('python -m pytest -q "${files[@]}"', 'echo python -m pytest -q "${files[@]}"'),
+        ('read -ra files <<< "$FILES"', "echo selection"),
+        ("346 passed, 2 skipped", "2 skipped"),
+        ("346 passed, 2 skipped", "1 failed, 346 passed"),
+    ],
+)
+def test_bundle_selection_without_execution_refuses(bundle: dict[str, Any], before: str, after: str) -> None:
+    bundle["log"] = bundle["log"].replace(before, after)
+    assert "stays open" in close()
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+def test_bundle_failed_test_job_refuses(bundle: dict[str, Any]) -> None:
+    bundle["job_conclusion"] = "failure"
+    assert "stays open" in close()
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+def test_workflow_access_error_does_not_enable_push_fallback(bundle: dict[str, Any]) -> None:
+    bundle["workflow_error"] = "HTTP 403: Forbidden"
+    assert "stays open" in close()
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+def test_agentihooks_keeps_its_report_requirement_when_workflow_read_is_missing(
+    bundle: dict[str, Any],
+) -> None:
+    result = fresh_proof.require(
+        None, "sw", {"id": "t1", "change": "fix", "pr_url": f"https://github.com/o/agentihooks/commit/{SHA}"}
+    )
+    assert "stays open" in result
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+def test_bundle_runtime_file_keeps_its_session_check(bundle: dict[str, Any]) -> None:
+    bundle["files"].append({"filename": "profiles/engineer/CLAUDE.md"})
+    assert "fresh_check" in close()
+
+
 @pytest.mark.parametrize("evidence", ["passed", "failed-run", "skipped", "missing"])
 @pytest.mark.feature("job-log-without-stored-login")
 def test_tests_only_close_without_a_stored_user_still_requires_executed_green_tests(
