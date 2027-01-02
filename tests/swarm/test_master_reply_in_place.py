@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from scripts.profiles import render
+from scripts.profiles import doctrine, render
 from scripts.swarm import operator_mail, prompt
 from scripts.swarm_ledger import ledger_core
 from tests.test_profile_render import world as world
@@ -71,12 +71,13 @@ def test_every_installed_master_instruction_has_the_same_reply_routes(world: dic
     world["install"]._save_state({})
     out = render.render_claude("master")
     assert out is not None
-    assert_routes((out / "CLAUDE.md").read_text())
+    assert_no_conflicts((out / "CLAUDE.md").read_text())
+    assert_routes(doctrine.read(out, "rule/master-role"))
     for name in ("swarm-master", "swarm-ledger", "take-master"):
-        assert_routes((out / "skills" / name / "SKILL.md").read_text())
+        assert_routes(doctrine.read(out, f"skill/{name}"))
     names = {path.name for path in (MASTER / ".claude/skills").iterdir() if path.is_dir()}
     for name in names | {"swarm-ledger", "take-master"}:
-        directory = out / "skills" / name
+        directory = out / "doctrine" / "skills" / name
         assert (directory / "SKILL.md").is_file()
         for path in sorted(directory.rglob("*.md")):
             assert_no_conflicts(path.read_text())

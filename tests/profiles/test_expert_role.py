@@ -99,7 +99,7 @@ def _template(name: str) -> list[str]:
 
 @pytest.mark.feature("expert-role-profile")
 def test_the_expert_role_renders_alone_with_its_persona_its_rule_and_both_skills(world: dict[str, Any]) -> None:
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     world["install"]._save_state({})
     out = render.render_claude("expert")
@@ -108,11 +108,11 @@ def test_the_expert_role_renders_alone_with_its_persona_its_rule_and_both_skills
     persona = (out / "CLAUDE.md").read_text()
     assert (ROLE / "CLAUDE.md").read_text().strip() in persona
     rule = (ROLE / ".claude" / "rules" / "expert-role.md").read_text()
-    assert f"<!-- rule: expert-role.md (rule) -->\n{rule.strip()}" in persona
+    assert doctrine.read(out, "rule/expert-role") == rule
     assert json.loads((out / render.STAMP).read_text())["chain"] == ["expert"]
     assert "mcpServers" not in json.loads((out / "settings.json").read_text())
     for name in SKILLS:
-        assert copied(out / "skills" / name, _skill(name).parent)
+        assert copied(out / "doctrine" / "skills" / name, _skill(name).parent)
         assert f"{name} skill" in (ROLE / "CLAUDE.md").read_text()
     assert not (ROLE / ".claude" / ".mcp.json").exists() and not (ROLE / ".codex").exists()
 

@@ -12345,7 +12345,7 @@
       "id": "master-quota-login-guidance",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mql-texts",
-      "behaviour": "Master quota stop and wait guidance, master handoff refusals, the master login alert and the rendered master persona name agentihooks claude login --master to replenish a login slot; worker advice stays unchanged.",
+      "behaviour": "Master quota stop and wait guidance, master handoff refusals, the master login alert and the master reference of the rendered master home name agentihooks claude login --master to replenish a login slot; worker advice stays unchanged.",
       "seam": "quota_policy.render, HerdrRuntime quota refusal callers, master_prompt_stall.LOGIN_ALERT and rendered package master persona",
       "tests": [
         "tests/context/test_quota_policy.py::test_quota_exhaustion_text_uses_the_master_login_only_for_masters",
@@ -17868,8 +17868,8 @@
       "id": "package-rules-fold-into-every-role-persona",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-recon-plan-before-edit",
-      "behaviour": "Every package rule file, not only a named few, folds exactly once into the rendered persona of every swarm role, so a rule added to the package rules folder reaches the master, engineer, ci, planner and qa seats without a copy in any overlay.",
-      "seam": "scripts.profiles.render.render_claude compiling profiles/package/rules into each role CLAUDE.md",
+      "behaviour": "Every package rule file, not only a named few, is held exactly once and whole in the rendered home of every swarm role, read on demand by its id, so a rule added to the package rules folder reaches the master, engineer, ci, planner and qa seats without a copy in any overlay.",
+      "seam": "scripts.profiles.render.render_claude keeping profiles/package/rules in each role home, read through scripts.profiles.doctrine.read",
       "tests": [
         "tests/test_package_recon_rule.py::test_every_package_rule_folds_into_every_role_persona_once"
       ]

@@ -115,14 +115,14 @@ def test_role_list_covers_every_package_role_folder() -> None:
 
 @pytest.mark.parametrize("role", LISTED)
 def test_tick_pattern_rule_folds_into_every_role_persona(world: dict, role: str) -> None:
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     world["install"]._save_state({})
     out = render.render_claude(role)
     assert out is not None
-    persona = (out / "CLAUDE.md").read_text()
 
-    assert persona.count(f"<!-- rule: tick-pattern.md (rule) -->\n{RULE.read_text().strip()}") == 1
+    assert doctrine.read(out, "rule/tick-pattern") == RULE.read_text()
+    assert RULE.read_text().strip() not in (out / "CLAUDE.md").read_text()
 
 
 @pytest.mark.feature("judge-home-compiled-start")

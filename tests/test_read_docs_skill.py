@@ -134,13 +134,17 @@ def test_skill_gate():
 @pytest.mark.parametrize("role", ["master", "engineer", "cicd", "planner", "qa", "rb-other"])
 @pytest.mark.parametrize("target", ["claude", "codex"])
 def test_every_role_gets_skill_and_instruction_in_any_project(world, monkeypatch, tmp_path, role, target):
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     monkeypatch.chdir(tmp_path)
     out = render.render_claude(role) if target == "claude" else render.render_codex(role)
-    assert copied(out / "skills/read-docs", SKILL)
-    instruction = out / ("CLAUDE.md" if target == "claude" else "AGENTS.md")
-    assert "read-docs" in instruction.read_text()
+    if role == "rb-other":
+        assert copied(out / "skills/read-docs", SKILL)
+        instruction = (out / ("CLAUDE.md" if target == "claude" else "AGENTS.md")).read_text()
+    else:
+        assert copied(out / "doctrine/skills/read-docs", SKILL)
+        instruction = doctrine.read(out, "rule/agentihooks-toolbelt")
+    assert "read-docs" in instruction
 
 
 def test_candidates_rank_headings_then_page_names_and_limit_reading(lookup, index):

@@ -13,11 +13,12 @@ def test_documentation_role_has_its_own_skill_and_only_task_browser(world):
     world["install"]._save_state({})
     out = render.render_claude("documentation")
     assert "Role: Documentation" in (out / "CLAUDE.md").read_text()
-    assert (out / "skills/create-simple-docs/SKILL.md").is_file()
+    assert (out / "doctrine/skills/create-simple-docs/SKILL.md").is_file()
     config = json.loads((out / ".claude.json").read_text())
     assert set(config["mcpServers"]) == {"agentihooks", "playwright-cmd"}
     engineer = render.render_claude("engineer")
     assert not (engineer / "skills/create-simple-docs").exists()
+    assert not (engineer / "doctrine/skills/create-simple-docs").exists()
 
 
 @pytest.mark.feature("documentation-doctrine-reading-only")
@@ -46,7 +47,7 @@ def test_bundle_can_extend_documentation_destination_and_skill(world):
     out = render.render_claude("documentation")
     persona = (out / "CLAUDE.md").read_text()
     assert persona.index("Role: Documentation") < persona.index("Publish documentation in handbook")
-    assert "Write handbook pages." in (out / "skills/create-simple-docs/SKILL.md").read_text()
+    assert "Write handbook pages." in (out / "doctrine/skills/create-simple-docs/SKILL.md").read_text()
 
 
 def test_documentation_role_can_join_the_engineering_lane_and_wear_overlays(world):

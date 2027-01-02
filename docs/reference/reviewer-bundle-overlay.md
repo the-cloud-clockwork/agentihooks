@@ -37,6 +37,9 @@ allowedOverlays:
   - swarm-brain
 ```
 
+The package role says `disclosure: on`, so this profile starts compiled; add
+`disclosure: off` to keep the whole text at the start.
+
 Every profile requires its own `otel.agent_class` in `profile.yml`, using
 lowercase words joined by dashes; a parent declaration does not supply it.
 Agentihub packages use `command.yml`. Only `kind: overlay` declares none: this

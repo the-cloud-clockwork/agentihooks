@@ -228,7 +228,7 @@ def test_role_home_lists_its_own_role_skill_only(world, role):
     listed = {p.name for p in (out / "skills").iterdir()}
     assert ROLE_SKILLS[role] in listed
     assert listed & set(ROLE_SKILLS.values()) == {ROLE_SKILLS[role]}
-    assert copied(out / "skills" / ROLE_SKILLS[role], _skill(role).parent)
+    assert copied(out / "doctrine" / "skills" / ROLE_SKILLS[role], _skill(role).parent)
     assert f"{ROLE_SKILLS[role]} skill" in (ROLES / role / "CLAUDE.md").read_text()
 
 
@@ -322,11 +322,11 @@ def test_rendered_qa_persona_reads_tests_from_ci_only(world):
 
 
 def test_rendered_swarm_engineer_skill_reads_red_and_green_in_ci(world):
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     world["install"]._save_state({})
     out = render.render_claude("engineer")
-    text = " ".join((out / "skills" / "swarm-engineer" / "SKILL.md").read_text().split())
+    text = " ".join(doctrine.read(out, "skill/swarm-engineer").split())
 
     assert "lint and tests green" not in text
     assert "preflight" not in text
@@ -365,17 +365,13 @@ def _section(text: str, heading: str, until: str = "\n## ") -> str:
 
 
 def test_rendered_claude_and_codex_masters_carry_the_same_master_pool(world):
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     out = render.render_codex("package:master")
     claude = out.parent / "claude"
-    pools = {
-        home: _section(persona.read_text(), "## Master pool")
-        for home, persona in (("claude", claude / "CLAUDE.md"), ("codex", out / "AGENTS.md"))
-    }
-    skills = {
-        home: root / "skills" / "swarm-master" / "SKILL.md" for home, root in (("claude", claude), ("codex", out))
-    }
+    homes = (("claude", claude), ("codex", out))
+    pools = {home: _section(doctrine.read(root, "role.master.1"), "## Master pool") for home, root in homes}
+    skills = {home: root / "doctrine" / "skills" / "swarm-master" / "SKILL.md" for home, root in homes}
 
     assert pools["claude"] == pools["codex"]
     assert [phrase for phrase in MASTER_POOL if phrase not in " ".join(pools["claude"].split())] == []
@@ -394,15 +390,15 @@ MASTER_SCALING = (
 
 
 def test_rendered_claude_and_codex_masters_carry_the_scaling_rule(world):
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     out = render.render_codex("package:master")
     claude = out.parent / "claude"
     rules = {
-        home: " ".join(_section(persona.read_text(), "## Scaling").split())
-        for home, persona in (("claude", claude / "CLAUDE.md"), ("codex", out / "AGENTS.md"))
+        home: " ".join(_section(doctrine.read(root, "role.master.2"), "## Scaling").split())
+        for home, root in (("claude", claude), ("codex", out))
     }
-    skill = " ".join(_section((claude / "skills" / "swarm-master" / "SKILL.md").read_text(), "## Scaling").split())
+    skill = " ".join(_section(doctrine.read(claude, "skill/swarm-master"), "## Scaling").split())
 
     assert rules["claude"] == rules["codex"]
     assert [phrase for phrase in MASTER_SCALING if phrase not in rules["claude"]] == []
@@ -411,7 +407,7 @@ def test_rendered_claude_and_codex_masters_carry_the_scaling_rule(world):
 
 @pytest.mark.feature("master-quota-login-guidance")
 def test_rendered_masters_ask_through_the_inbox_for_a_master_login_slot(world: object) -> None:
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     out = render.render_codex("package:master")
     assert out is not None
@@ -419,8 +415,8 @@ def test_rendered_masters_ask_through_the_inbox_for_a_master_login_slot(world: o
         "When every master login slot is spent, ask through the inbox for a slot added with "
         "`agentihooks claude login --master`."
     )
-    for persona in (out.parent / "claude" / "CLAUDE.md", out / "AGENTS.md"):
-        assert advice in persona.read_text()
+    for home in (out.parent / "claude", out):
+        assert advice in doctrine.read(home, "role.master.1")
 
 
 def test_swarm_docs_describe_the_master_pool_for_claude_and_codex():

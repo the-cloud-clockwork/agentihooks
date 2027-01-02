@@ -74,7 +74,7 @@ def test_a_package_role_alone_starts_inside_the_limit_and_keeps_the_rest_one_rea
 
 @pytest.mark.parametrize("role", ALL_ROLES)
 def test_role_renders_with_its_role_file_and_no_bundle(world, role):
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     world["install"]._save_state({})
     out = render.render_claude(role)
@@ -82,7 +82,7 @@ def test_role_renders_with_its_role_file_and_no_bundle(world, role):
     persona = (out / "CLAUDE.md").read_text()
     assert (ROLES / role / "CLAUDE.md").read_text().strip() in persona
     rule = (ROLES / role / ".claude" / "rules" / f"{role}-role.md").read_text()
-    assert f"<!-- rule: {role}-role.md (rule) -->\n{rule.strip()}" in persona
+    assert doctrine.read(out, f"rule/{role}-role") == rule
     assert json.loads((out / render.STAMP).read_text())["chain"] == [role]
     assert "mcpServers" not in json.loads((out / "settings.json").read_text())
     assert not (ROLES / role / ".claude" / ".mcp.json").exists()

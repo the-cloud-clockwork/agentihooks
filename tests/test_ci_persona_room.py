@@ -44,7 +44,7 @@ def _checkout(root: Path, renderer: str) -> Path:
 
 def _bundle(root: Path, planted: int) -> Path:
     bundle = root / "bundle"
-    master = "name: master\nextends: [package:master]\nallowedOverlays: [brain, swarm-brain]\n"
+    master = "name: master\nextends: [package:master]\ndisclosure: off\nallowedOverlays: [brain, swarm-brain]\n"
     _write(bundle / ".claude/CLAUDE.md", "BUNDLE DIRECTIVE\n")
     _write(bundle / ".claude/rules/planted.md", "x" * planted)
     _write(bundle / "profiles/master/profile.yml", master)

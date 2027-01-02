@@ -13,6 +13,7 @@ world = render_world
 PACKAGE = Path(__file__).resolve().parents[1] / "profiles" / "package"
 ROLES = ("master", "engineer", "cicd", "planner", "qa")
 SWARM_SKILLS = ("handoff", "triage-priorities", "worktree")
+FRONT_DOOR = ("handoff", "worktree")
 RULES = ("code-intelligence.md", "delivery-tiers.md", "worktrees.md")
 
 
@@ -30,12 +31,13 @@ def test_every_role_home_lists_the_swarm_skills_once_with_no_bundle(world, role)
     listed = _listed(out)
     assert [listed.count(name) for name in SWARM_SKILLS] == [1, 1, 1]
     for name in SWARM_SKILLS:
-        assert copied(out / "skills" / name, PACKAGE / "skills" / name)
+        folder = out / "skills" if name in FRONT_DOOR else out / "doctrine" / "skills"
+        assert copied(folder / name, PACKAGE / "skills" / name)
 
 
 @pytest.mark.parametrize("role", ROLES)
 def test_every_role_home_lists_the_swarm_skills_once_with_a_bundle_copy(world, role):
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     for name in SWARM_SKILLS:
         _write(world["bundle"] / ".claude" / "skills" / name / "SKILL.md", f"---\nname: {name}\n---\n")
@@ -45,20 +47,18 @@ def test_every_role_home_lists_the_swarm_skills_once_with_a_bundle_copy(world, r
 
     listed = _listed(out)
     assert [listed.count(name) for name in SWARM_SKILLS] == [1, 1, 1]
-    persona = (out / "CLAUDE.md").read_text()
-    assert [persona.count(f"<!-- rule: {name} (rule) -->") for name in RULES] == [1, 1, 1]
+    assert [doctrine.read(out, f"rule/{Path(name).stem}") for name in RULES] == ["BUNDLE COPY\n"] * 3
 
 
 @pytest.mark.parametrize("role", ROLES)
 def test_package_rules_fold_into_every_role_persona(world, role):
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     world["install"]._save_state({})
-    persona = (render.render_claude(role) / "CLAUDE.md").read_text()
+    out = render.render_claude(role)
 
     for name in RULES:
-        rule = (PACKAGE / "rules" / name).read_text().strip()
-        assert persona.count(f"<!-- rule: {name} (rule) -->\n{rule}") == 1
+        assert doctrine.read(out, f"rule/{Path(name).stem}") == (PACKAGE / "rules" / name).read_text()
 
 
 @pytest.mark.parametrize("name", RULES)
