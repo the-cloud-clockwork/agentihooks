@@ -259,8 +259,10 @@ def test_promotion_publishes_the_verified_tag_through_the_same_app_rest_token() 
     )
     assert step["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
     commands = step["run"]
-    assert commands.index("ci_release.sh tag") < commands.index("ci_release.sh verify") < commands.index(
-        'ci_release.sh remote-tag "$RELEASE_SHA" "$NEXT"'
+    assert (
+        commands.index("ci_release.sh tag")
+        < commands.index("ci_release.sh verify")
+        < commands.index('ci_release.sh remote-tag "$RELEASE_SHA" "$NEXT"')
     )
     publication = (ROOT / "scripts/ci_release.sh").read_text().split("  remote-tag)\n", 1)[1].split("    ;;", 1)[0]
     assert '"repos/$GITHUB_REPOSITORY/git/refs"' in publication
