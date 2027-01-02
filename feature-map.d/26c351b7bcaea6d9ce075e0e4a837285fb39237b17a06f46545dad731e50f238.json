@@ -1,0 +1,11 @@
+{
+  "id": "profile-list-says-off",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t11-2",
+  "behaviour": "A profile whose disclosure key lists its start and skills can also hold switch on or off in that list. It beats AGENTIHOOKS_DISCLOSURE, its list still counts, a list without it leaves the decision to the environment, and any other value is refused.",
+  "seam": "scripts.profiles.doctrine.switch and declared",
+  "tests": [
+    "tests/test_install_operator_home.py::test_a_profile_with_a_list_can_say_off",
+    "tests/test_install_operator_home.py::test_a_switch_beside_a_list_holds_on_or_off_only"
+  ]
+}
