@@ -1,4 +1,6 @@
-"""Where the brief of a doctrine search gets its words: nowhere by default, a model gateway, or the caller's own model.
+"""Where the brief of a doctrine search gets its words: a model gateway, and nowhere by default.
+
+For the caller's own model this server writes nothing: the prompt `brief` is served in the resource's place.
 
 The key of the gateway is read at the call from the variable the settings name, and never leaves this module.
 """
@@ -9,7 +11,6 @@ import os
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Protocol
 
 from fastmcp.exceptions import ToolError
 
@@ -24,16 +25,9 @@ OWN_MODEL = "this client's own model writes the brief: get prompt brief"
 UNREACHED = "the model gateway gave no usable answer: read resource doctrine://index?q=<words> instead"
 
 
-class Sampler(Protocol):
-    async def complete(self, system: str, prompt: str, max_tokens: int) -> str: ...
-
-
 @dataclass(frozen=True)
 class NoSampler:
     reason: str = UNSET
-
-    async def complete(self, system: str, prompt: str, max_tokens: int) -> str:
-        raise ToolError(self.reason)
 
 
 @dataclass(frozen=True)
@@ -81,11 +75,8 @@ class GatewaySampler:
 class CallerSampler:
     reason: str = OWN_MODEL
 
-    async def complete(self, system: str, prompt: str, max_tokens: int) -> str:
-        raise ToolError(self.reason)
 
-
-def configured(environ: Mapping[str, str]) -> Sampler:
+def configured(environ: Mapping[str, str]) -> GatewaySampler | NoSampler | CallerSampler:
     from hooks.config import sampling_settings
 
     kind = environ.get(PREFIX, "").strip().lower()
@@ -105,3 +96,21 @@ def configured(environ: Mapping[str, str]) -> Sampler:
             file=sys.stderr,
         )
     return NoSampler()
+
+
+def refusal(environ: Mapping[str, str]) -> str:
+    """Why this server writes no brief, "" where a model gateway does."""
+    chosen = configured(environ)
+    return "" if isinstance(chosen, GatewaySampler) else chosen.reason
+
+
+def lends(environ: Mapping[str, str]) -> bool:
+    """Whether the caller's own model writes the brief, from the prompt."""
+    return isinstance(configured(environ), CallerSampler)
+
+
+async def complete(environ: Mapping[str, str], system: str, prompt: str, max_tokens: int) -> str:
+    chosen = configured(environ)
+    if not isinstance(chosen, GatewaySampler):
+        raise ToolError(chosen.reason)
+    return await chosen.complete(system, prompt, max_tokens)

@@ -76,7 +76,7 @@ reaches over HTTP. See [MCP Transport](../hooks/mcp-transport.md).
 | `MCP_STREAMABLE_HTTP_PATH` | `/mcp` | HTTP endpoint path. |
 | `MCP_STATELESS_HTTP` | `true` | Serve without protocol sessions, so a restart costs a client nothing. `false` opens one per client. |
 | `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION` | unset | Mark `enforcement_clear` as potentially needing the user. Unset marks it in a person's own Claude Code session only, never for a named agent, swarm session or worker run; `true` marks it for every caller and `false` for none. Filtered clears skip the question inside the call. Neither condition tool carries the mark. |
-| `AGENTIHOOKS_DOCTRINE_SAMPLER` | -- | What writes the brief of a doctrine search: `gateway` serves the `doctrine://brief` resource, `borrow_caller_model` the prompt `brief` for the calling client's own model. Unset, neither is served. |
+| `AGENTIHOOKS_DOCTRINE_SAMPLER` | -- | What writes the brief of a doctrine search: `gateway` serves the `doctrine://brief` resource, `borrow_caller_model` the prompt `brief` for the calling client's own model. Unset, neither is listed and a read of the address answers with the setting to set. |
 | `AGENTIHOOKS_DOCTRINE_SAMPLER_URL` | -- | Base URL of the gateway's chat completions endpoint. |
 | `AGENTIHOOKS_DOCTRINE_SAMPLER_MODEL` | -- | Model name the gateway is asked for. |
 | `AGENTIHOOKS_DOCTRINE_SAMPLER_KEY_VARIABLE` | -- | Name of the variable that holds the gateway key, never the key itself. |

@@ -256,14 +256,6 @@ def _refused(uri: str, reason: str) -> Refused:
     return Refused(uri=AnyUrl(uri), name="refused", mime_type=MARKDOWN, tags={DOCTRINE}, reason=reason)
 
 
-def _no_brief() -> str:
-    """Why this server writes no brief, "" where a model gateway does."""
-    from scripts.mcp_serving import sampler
-
-    chosen = sampler.configured(os.environ)
-    return chosen.reason if isinstance(chosen, sampler.NoSampler | sampler.CallerSampler) else ""
-
-
 class DoctrineResource(Resource):
     document: str = Field(exclude=True)
     format: str = Field(default="md", exclude=True)
@@ -324,7 +316,7 @@ async def read_brief(q: str = "") -> ResourceResult:
     """What the documents of the calling session's home closest to some words hold, from a model gateway."""
     from fastmcp.exceptions import ToolError
 
-    from scripts.mcp_serving.sampler import TOKENS, configured
+    from scripts.mcp_serving.sampler import TOKENS, complete
 
     home = await _home()
     ids = [str(match["id"]) for match in await asyncio.to_thread(disclosure.lookup, home, q, BRIEFED)]
@@ -333,7 +325,7 @@ async def read_brief(q: str = "") -> ResourceResult:
         raise ResourceError(f"no document matches {q}")
     body = _brief_body(q, sources)
     try:
-        brief = " ".join((await configured(os.environ).complete(BRIEF_PROMPT, body, TOKENS)).split())
+        brief = " ".join((await complete(os.environ, BRIEF_PROMPT, body, TOKENS)).split())
     except ToolError as exc:
         raise ResourceError(str(exc)) from exc
     text = json.dumps({"brief": brief[:BRIEF_LIMIT], "sources": list(sources)})
@@ -439,7 +431,7 @@ class DoctrineProvider(Provider):
                 tags={DOCTRINE},
             ),
         ]
-        if not isinstance(sampler.configured(os.environ), sampler.NoSampler | sampler.CallerSampler):
+        if not sampler.refusal(os.environ):
             templates.append(
                 ResourceTemplate.from_function(
                     read_brief,
@@ -452,6 +444,8 @@ class DoctrineProvider(Provider):
         return templates
 
     async def _get_resource(self, uri: str, version: VersionSpec | None = None) -> Resource | None:
+        from scripts.mcp_serving import sampler
+
         parsed = urlsplit(uri)
         if parsed.scheme != "doctrine" or parsed.netloc in ("docs", "assets"):
             return await super()._get_resource(uri, version)
@@ -461,6 +455,9 @@ class DoctrineProvider(Provider):
         except UNREADABLE as exc:
             return _refused(uri, str(exc))
         whole = not parsed.path and parsed.netloc in ("index", "brief")
+        unserved = sampler.refusal(os.environ) if whole and parsed.netloc == "brief" else ""
+        if unserved:
+            return _refused(uri, unserved)
         format, depth = "md", 1
         try:
             if whole:
@@ -470,8 +467,7 @@ class DoctrineProvider(Provider):
         except ValueError as exc:
             return _refused(uri, str(exc))
         if whole:
-            unserved = _no_brief() if parsed.netloc == "brief" else ""
-            return _refused(uri, unserved) if unserved else await super()._get_resource(uri, version)
+            return await super()._get_resource(uri, version)
         base = f"doctrine://{parsed.netloc}{parsed.path}"
         resource = await super()._get_resource(base, version)
         if isinstance(resource, DoctrineResource):
@@ -496,7 +492,7 @@ class DoctrineProvider(Provider):
             )
         if name == "brief":
             home = await caller_home()
-            if home is None or not isinstance(sampler.configured(os.environ), sampler.CallerSampler):
+            if home is None or not sampler.lends(os.environ):
                 return None
             return _brief_prompt()
         return await super()._get_prompt(name, version)
@@ -514,7 +510,7 @@ class DoctrineProvider(Provider):
             for composition in COMPOSITIONS
             if composition.main in home.documents and composition.name not in names
         ]
-        brief = [_brief_prompt()] if isinstance(sampler.configured(os.environ), sampler.CallerSampler) else []
+        brief = [_brief_prompt()] if sampler.lends(os.environ) else []
         return [*legacy, *current, *brief]
 
 

@@ -38,7 +38,7 @@ async def _disabled() -> bool:
     from hooks.mcp import build_server
     from scripts.mcp_serving import sampler
 
-    if not isinstance(sampler.configured({}), sampler.NoSampler):
+    if sampler.refusal({}) != sampler.UNSET:
         return False
     settings = {name: "" for name in os.environ if name.startswith((sampler.PREFIX, "AGENTIHOOKS_SAMPLING_"))}
     with patch.dict(os.environ, settings):
