@@ -393,7 +393,9 @@ with totals, percentages and unread records. It includes Claude sessions and the
 Codex rollouts whose first dated session row is at or after `--since`. Repeat `--root` for explicit transcript
 trees; without roots it reads the configured Claude and Codex homes and the seat homes of the machine, the
 folders `cx`, `claude-ai` and `profiles` of the agentihooks home. Only calls to the
-agentihooks server count. Old calls or unread records cause exit 1. Run it separately on the
+agentihooks server count. An old shell command counts where a shell runs it: as the plain words of a
+command, or in a text handed to a shell; its words inside a quoted text or a heredoc are no call, and a
+line that does not parse is searched whole. Old calls or unread records cause exit 1. Run it separately on the
 workstation and on each pod of each hive with the hour that machine took the release.
 For dynamic shell commands, a Codex program with neither the word `doctrine` nor an old tool
 name passes the source check. A marker with a dynamic command remains unread with its file,
