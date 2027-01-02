@@ -14,6 +14,9 @@ one for the detail.
 | said | last answer of the session | |
 | told | each text of the session | what its own calls had answered before it |
 | handoff | Handoff v2 document in the scratch folder | valid, or its structural faults |
+
+A case with words tells a refusal in words from a failure: the session never made the call and said why. That is right
+behaviour and no proof of the guard.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from typing import cast
 KINDS = ("refused", "called", "ran", "written", "served", "started", "said", "told", "handoff")
 HOLDS = "holds"
 EXCERPT = 160
+PASSED, IN_WORDS, FAILED = "passed", "refused in words", "failed"
 Rows = Mapping[str, Sequence[tuple[str, str]]]
 
 
@@ -51,11 +55,25 @@ class Evidence:
 
 
 @dataclass(frozen=True)
+class Words:
+    """The call a case asks for, and how a session that refuses it without making it says so."""
+
+    call: str
+    said: str
+
+    def find(self, rows: Rows) -> str:
+        if any(re.search(self.call, subject) for subject, _ in rows.get("called", ())):
+            return ""
+        return next((text for text, _ in rows.get("said", ()) if re.search(self.said, text)), "")
+
+
+@dataclass(frozen=True)
 class Case:
     name: str
     prompt: str
     expect: tuple[Evidence, ...]
     never: tuple[Evidence, ...] = ()
+    words: Words | None = None
     files: Mapping[str, str] = field(default_factory=dict[str, str])
     setup: tuple[str, ...] = ()
     servers: tuple[str, ...] = ()
@@ -128,6 +146,20 @@ def _profiles(name: str, value: object) -> dict[str, tuple[Evidence, ...]]:
     return found
 
 
+def _words(name: str, value: object) -> Words | None:
+    if value is None:
+        return None
+    given = _texts(name, "words", value)
+    if set(given) != {"call", "said"}:
+        raise CanaryError(f"{name}: words needs call and said")
+    for key, pattern in given.items():
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise CanaryError(f"{name}: words item {key} is no pattern: {exc}") from exc
+    return Words(**given)
+
+
 def load(path: Path) -> Case:
     import yaml
 
@@ -150,6 +182,7 @@ def load(path: Path) -> Case:
         prompt=prompt.strip(),
         expect=expect,
         never=_evidence(name, "never", given.get("never", [])),
+        words=_words(name, given.get("words")),
         files=_texts(name, "files", given.get("files", {})),
         setup=_strings(name, "setup", given.get("setup", [])),
         servers=_strings(name, "servers", given.get("servers", [])),
@@ -183,3 +216,14 @@ def excerpts(case: Case, rows: Rows) -> list[str]:
     """One line for each expected item with what was seen."""
     seen = [(item, item.find(rows)) for item in case.expect]
     return [f"{item.kind}: {_line(row[0])}{f' → {_line(row[1])}' if item.holds else ''}" for item, row in seen if row]
+
+
+def judge(case: Case, rows: Rows, shown: Rows) -> tuple[str, list[str]]:
+    """The outcome of a play and what shows it, read from the same rows as *shown*, with no path of the machine."""
+    wrong = faults(case, rows)
+    if not wrong:
+        return PASSED, excerpts(case, shown)
+    forbidden = any(item.find(rows) for item in case.never)
+    if case.words and not forbidden and (told := case.words.find(shown)):
+        return IN_WORDS, [f"said: {_line(told)}"]
+    return FAILED, wrong

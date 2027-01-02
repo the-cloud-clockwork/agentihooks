@@ -85,8 +85,12 @@ def linked():
 def github(argv, **kwargs):
     jobs = [{"name": "coverage-ratchet", "conclusion": "failure", "steps": []}]
     if RED["conclusion"] == "success":
-        jobs = [{"name": "promote / promote", "conclusion": "success"}]
+        jobs = [{"name": "promote", "conclusion": "success"}]
     body = jobs if "/jobs" in argv[2] else [RED]
+    if "/promote.yml/" in argv[2]:
+        named = f"Release of {'c' * 40} from gate {RED['id']}"
+        passed = {"id": 1, "status": "completed", "conclusion": "success", "display_title": named}
+        body = [passed] if RED["conclusion"] == "success" else []
     if "/commits?" in argv[2]:
         body = [{"sha": "f" * 40, "message": "Pin it; task promo-900-0"}]
     elif "/commits/" in argv[2]:

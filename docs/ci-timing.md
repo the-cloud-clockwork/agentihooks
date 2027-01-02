@@ -1938,7 +1938,7 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `ledger-load.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
 | `lost-runner.yml` | every ten minutes, dispatch | own events | keep: reruns a job whose runner was lost | [51523207148](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51523207148) |
 | `pages.yml` | push to `main` or `dev`, dispatch | own events | keep: publishes the docs site | [51533189406](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533189406) |
-| `promote.yml` | call | `test.yml` | keep: the only way into `main` | [51371893487](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51371893487) |
+| `promote.yml` | dispatch | `test.yml`, through `scripts/ci_gate_dispatch.py` | keep: the only way into `main` | [51371893487](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51371893487) |
 | `proofs.yml` | dispatch | a person or agent | keep: focused tests and mutation on a branch | [51531793778](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51531793778) |
 | `protected-execution.yml` | call | `dev-push.yml` and others, at `main` | keep: protects the runners | [51533722059](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533722059) |
 | `protected-execution-fixture.yml` | call | `protected-execution-proof.yml` | keep: proof of the protected executor | [51423224978](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51423224978) |

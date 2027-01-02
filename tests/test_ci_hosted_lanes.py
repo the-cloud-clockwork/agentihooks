@@ -70,6 +70,7 @@ CALLED = {
 EXCLUDED = {
     "branch-lanes.yml": "every branch push runs one short grader that must refuse and cancel lane skipping workflows at once",
     "codex-cache.yml": "main push, six hourly and manual, one short job that seeds the Codex and nats server caches, no pull request trigger",
+    "promote.yml": "the release of a green gate waits only behind another release, never behind a branch's lane",
     "proofs.yml": "each proof dispatch runs in its own focused proof group and never waits behind a Tests dispatch",
     "publish-pypi.yml": "operator release path from main",
     "swarm-image.yml": "a manual dispatch runs no job; its jobs are gated to a dev push or a published release",

@@ -737,17 +737,11 @@ def skill_folder(home: Path, name: str) -> Path:
     return native.skills_home_of(home) / name
 
 
-def read(home: Path, doc_id: str, depth: int | None = None) -> str:
-    """A doc's whole text, or a group's (a profile, a shared directive, a manifesto) joined back byte for byte; with
-    *depth*, a numbered section and its numbered children that many levels down."""
+def read(home: Path, doc_id: str) -> str:
+    """A doc's whole text, or a group's (a profile, a shared directive, a manifesto) joined back byte for byte."""
     found = record(home)
     rows = cast(list[dict[str, str]], found["docs"])
     wanted = resolve(doc_id, _known((row["id"], row["group"]) for row in rows), aliases_of(found))
-    group, _, number = wanted.rpartition("#")
-    if depth is not None:
-        if not SECTION_NUMBER.fullmatch(number) or not group:
-            raise DoctrineError(f"{doc_id} is no numbered section, so it has no depth")
-        return slicer.slice(read(home, group), number, depth)
     field = "id" if any(row["id"] == wanted for row in rows) else "group"
     return "".join(_member(home, position, row) for position, row in enumerate(rows) if row[field] == wanted)
 

@@ -183,12 +183,35 @@ def test_reused_target_and_live_agent_are_never_signalled(
     register(machine)
     end_owner(proc)
     monkeypatch.setattr(owned(), "clients", lambda *_: False)
-    process(proc, 101, 9999)
-    report = owned().sweep_owned(snapshot(proc), home, act=True, proc=proc)
-    assert "identity changed" in report["records"][0]["reason"]
     process(proc, 101, 1001, "codex")
     report = owned().sweep_owned(snapshot(proc), home, act=True, proc=proc)
     assert "live agent" in report["records"][0]["reason"]
+    process(proc, 101, 9999)
+    report = owned().sweep_owned(snapshot(proc), home, act=True, proc=proc)
+    assert "identity changed" in report["records"][0]["reason"]
+    assert report["records"][0]["action"] == "keep"
+
+
+@pytest.mark.feature("hung-search-server-ended")
+def test_a_record_whose_number_went_to_another_process_is_cleared_after_its_reason_is_logged(
+    machine: tuple[Path, Path],
+) -> None:
+    proc, home = machine
+    register(machine)
+    process(proc, 101, 9999)
+    (row,) = owned().sweep_owned(snapshot(proc), home, act=True, proc=proc)["records"]
+    assert (row["action"], row["reason"]) == ("keep", "resource identity changed")
+    assert owned().read_records(home) == []
+
+
+@pytest.mark.feature("hung-search-server-ended")
+def test_an_agent_started_from_a_worker_thread_of_the_server_protects_it(machine: tuple[Path, Path]) -> None:
+    proc, _ = machine
+    process(proc, 103, 1003, "claude")
+    worker = proc / "101/task/777"
+    worker.mkdir()
+    (worker / "children").write_text("103 ")
+    assert owned().protected_agent(101, snapshot(proc), proc) is True
 
 
 @pytest.mark.feature("codex-renewal-never-cut")
@@ -598,5 +621,6 @@ def test_the_switch_passes_no_guard(machine: tuple[Path, Path], monkeypatch: pyt
     monkeypatch.setattr(owned(), "send_signal", sent)
     for now in (100, 1000, 2000):
         report = owned().sweep_owned(snapshot(proc, now), home, act=True, proc=proc)
-        assert report["records"][0]["action"] == "keep"
+        kept = [] if guard == "reused" and now > 100 else ["keep"]
+        assert [row["action"] for row in report["records"]] == kept
     sent.assert_not_called()

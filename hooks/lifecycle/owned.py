@@ -13,9 +13,11 @@ from typing import Any, cast
 from uuid import uuid4
 
 from hooks.lifecycle.liveness import Snapshot
+from hooks.lifecycle.owned_clients import children as child_processes
 from hooks.lifecycle.owned_clients import clients as clients
 from hooks.lifecycle.owned_clients import publish_clients as publish_clients
 from hooks.lifecycle.owned_folders import (
+    CHANGED,
     FOLDER_GONE,
     Users,
     folder_registry,
@@ -114,8 +116,7 @@ def protected_agent(pid: int, snap: Snapshot, proc: Path) -> bool:
         if agent_path or commands & {"claude", "codex", "copilot", "claude.exe", "codex.exe"}:
             return True
         try:
-            children = (proc / str(child) / "task" / str(child) / "children").read_text().split()
-            pending.extend(int(value) for value in children)
+            pending.extend(child_processes(child, proc))
         except (OSError, ValueError):
             return True
     return False
@@ -174,7 +175,7 @@ def reason(record: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> tu
     status = observation(target, proc)
     row = find(target["pid"], proc)
     if row is not None and row.start_time != target["start_time"]:
-        return False, "resource identity changed"
+        return False, CHANGED
     if status != "alive":
         return False, "resource gone" if status == "gone" else "resource identity uncertain"
     if record.get("protected"):
@@ -388,7 +389,7 @@ def sweep_owned(
         report["records"].append(row)
         if row["action"] in {"term", "kill", "remove"}:
             pending.append((record, row))
-        if row["reason"] in {GONE, *ENDED}:
+        if row["reason"] in {GONE, *ENDED} or (row["reason"] == CHANGED and not is_folder(record)):
             retired.append((record, row["reason"], registry))
     report["cpu_ns"] = time.process_time_ns() - started
     audit(home, report)

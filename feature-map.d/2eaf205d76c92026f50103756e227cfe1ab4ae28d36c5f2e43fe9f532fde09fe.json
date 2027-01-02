@@ -2,14 +2,14 @@
   "id": "front-door-cpu-share",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-front-door-launch-skips-cpu-share",
-  "behaviour": "A front door master starts on its only eligible live hive above the worker CPU share. Workers, experts and backend masters retain the share refusal. Physical CPU, pod CPU, host and pod memory, disk and the physical hive cap still bind.",
+  "behaviour": "A front door master starts on its only eligible live hive above the worker CPU share. Workers, experts and backend masters retain the share refusal. Physical CPU, pod CPU, host and pod memory, disk and the cap of the workstation still bind.",
   "seam": "HiveLaunch.reserve_room and admission.room at the five minute CPU share guard",
   "live_check": ["python", "-m", "scripts.feature_checks.registered.front_door_cpu_share"],
   "tests": [
     "tests/hive/test_front_door_cpu_share.py::test_front_door_starts_on_its_only_eligible_hive_above_worker_cpu_share",
     "tests/hive/test_front_door_cpu_share.py::test_worker_expert_and_backend_master_keep_the_cpu_share_refusal",
     "tests/hive/test_front_door_cpu_share.py::test_front_door_retains_physical_resource_refusals",
-    "tests/hive/test_front_door_cpu_share.py::test_front_door_keeps_the_physical_hive_cap",
+    "tests/hive/test_front_door_cpu_share.py::test_front_door_keeps_the_physical_cap_of_the_workstation",
     "tests/hive/test_front_door_cpu_share.py::test_fresh_check_exercises_front_door_and_protected_refusals",
     "tests/hive/test_front_door_cpu_share.py::test_fresh_check_detects_a_lost_front_door_exception",
     "tests/hive/test_front_door_cpu_share.py::test_fresh_check_detects_an_exemption_leaking_to_backend_masters"

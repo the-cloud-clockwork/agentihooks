@@ -1,0 +1,17 @@
+{
+  "id": "role-texts-in-limit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-role-texts-fit",
+  "behaviour": "A fresh session check, role-texts-in-limit, compiles the roles of the master, engineer, CI, planner and slave seats from the linked bundle and passes only when each role text is at most 4,000 characters and every numbered section of the master's package and bundle profiles answers whole through the doctrine read command from a home kept in a scratch folder. One role over the limit, a section refused or cut, a master without numbered sections or no linked bundle fails it.",
+  "seam": "fresh_proof.CHECKS over scripts.profiles.compiled.build and scripts.doctrine.cli.main",
+  "tests": [
+    "tests/test_role_texts_limit_check.py::test_the_check_passes_while_every_role_fits_and_the_sections_answer",
+    "tests/test_role_texts_limit_check.py::test_the_check_fails_once_one_role_is_over_the_limit",
+    "tests/test_role_texts_limit_check.py::test_the_check_holds_the_limit_itself",
+    "tests/test_role_texts_limit_check.py::test_the_notice_of_a_held_correction_leaves_a_section_whole",
+    "tests/test_role_texts_limit_check.py::test_the_check_fails_once_a_section_of_the_master_is_refused_or_cut",
+    "tests/test_role_texts_limit_check.py::test_the_check_fails_for_a_master_without_numbered_sections",
+    "tests/test_role_texts_limit_check.py::test_the_check_names_the_sections_of_the_package_and_the_bundle",
+    "tests/test_role_texts_limit_check.py::test_the_check_fails_without_a_linked_bundle"
+  ]
+}
