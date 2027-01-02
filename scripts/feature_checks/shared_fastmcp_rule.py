@@ -44,7 +44,7 @@ def _bundle_homes() -> Iterator[compiler.Compiled]:
     private = cast(Any, render)
     bundle = cast(Path | None, private._bundle())
     for card in sorted((bundle / "profiles").glob("*/profile.yml")) if bundle else ():
-        if switch((yaml.safe_load(card.read_text()) or {}).get(KEY)):
+        if switch(cast(dict[str, object], yaml.safe_load(card.read_text()) or {}).get(KEY)):
             chain = private._chain(card.parent.name)
             yield build(private._origins(bundle, chain), chain)
 
