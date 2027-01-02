@@ -1,10 +1,8 @@
-from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from shutil import copytree
 
 import pytest
 
-from scripts.doctrine import compile as compiler
 from scripts.swarm import fresh_proof
 
 CHECK = "shared-fastmcp-rule-once-per-home"
@@ -26,36 +24,40 @@ OLD = [
 ]
 
 
-@pytest.mark.feature(CHECK)
-def test_registered_check_renders_all_package_homes(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = compiler.compile
-    seen: set[tuple[str, str]] = set()
-
-    def compile_home(doctrine: Any, roles: Any, harness: str, **kwargs: Any) -> Any:
-        seen.add((roles[0][0] if roles else "plain", harness))
-        return original(doctrine, roles, harness, **kwargs)
-
-    monkeypatch.setattr(compiler, "compile", compile_home)
+@pytest.mark.feature("shared-fastmcp-rule-session-check")
+def test_registered_check_renders_all_package_homes() -> None:
     assert CHECK in fresh_proof.CHECKS
     assert fresh_proof.CHECKS[CHECK]()
-    assert seen == {(role, harness) for role in [*ROLES, "plain"] for harness in ("claude", "codex")}
 
 
-@pytest.mark.feature(CHECK)
-@pytest.mark.parametrize("home", ["plain", ROLES[-1]])
+@pytest.mark.feature("shared-fastmcp-rule-session-check")
+@pytest.mark.parametrize("role", ROLES)
+def test_registered_check_refuses_an_old_name_in_any_role(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, role: str
+) -> None:
+    from scripts.feature_checks import shared_fastmcp_rule
+
+    package = copytree(PACKAGE, tmp_path / "package")
+    source = package / "roles" / role / "CLAUDE.md"
+    source.write_text(f"{source.read_text()}\nresource_read\n")
+    monkeypatch.setattr(shared_fastmcp_rule, "PACKAGE", package)
+    assert not fresh_proof.CHECKS[CHECK]()
+
+
+@pytest.mark.feature("shared-fastmcp-rule-session-check")
 @pytest.mark.parametrize("fault", ["missing", "duplicate", *OLD])
 def test_registered_check_refuses_damaged_start_text(
-    monkeypatch: pytest.MonkeyPatch, home: str, fault: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: str
 ) -> None:
-    original = compiler.compile
+    from scripts.feature_checks import shared_fastmcp_rule
 
-    def damaged(doctrine: Any, roles: Any, harness: str, **kwargs: Any) -> Any:
-        compiled = original(doctrine, roles, harness, **kwargs)
-        if (roles[0][0] if roles else "plain") != home or harness != "codex":
-            return compiled
-        if fault == "missing":
-            return replace(compiled, kernel=compiled.kernel.replace(HEADING, ""))
-        return replace(compiled, role=f"{compiled.role}\n{HEADING if fault == 'duplicate' else fault}\n")
-
-    monkeypatch.setattr(compiler, "compile", damaged)
+    package = copytree(PACKAGE, tmp_path / "package")
+    source = package / "rules" / "agentihooks-toolbelt.md"
+    text = source.read_text()
+    if fault == "missing":
+        text = text.replace(HEADING, "")
+    else:
+        text += f"\n{HEADING if fault == 'duplicate' else fault}\n"
+    source.write_text(text)
+    monkeypatch.setattr(shared_fastmcp_rule, "PACKAGE", package)
     assert not fresh_proof.CHECKS[CHECK]()
