@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 import yaml
 
+from scripts.ci_test_plugins import plugin_args
 from tests.coverage_grade import Measurement, Result, Unmeasured, line_map
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -210,11 +211,12 @@ def test_head_measurements_keep_gate_collection_and_crash_status() -> None:
     gate = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     unit = next(step for step in gate["jobs"]["unit"]["steps"] if step.get("name") == "Run tests")
     action = yaml.safe_load((ROOT / ".github/jobs/proofs/focused-tests/action.yml").read_text())
-    measure = next(step for step in action["runs"]["steps"] if step.get("name", "").startswith("Measure every test"))
     run = next(step for step in action["runs"]["steps"] if step.get("name") == "Run selected tests")
+    assert '"${plugins[@]}"' in run["run"]
+    carried = plugin_args(ROOT / ".github/workflows/test.yml")
     for plugin in ("anyio", "xdist.looponfail", "legacypath", "doctest", "pastebin", "junitxml"):
         assert f"-p no:{plugin}" in unit["run"]
-        assert f"-p no:{plugin}" in measure["run"]
+        assert f"no:{plugin}" in carried
     assert run.get("continue-on-error", False) is False
 
 
@@ -234,6 +236,9 @@ def test_head_node_hook_reaches_pytest_without_a_reserved_environment_write(tmp_
         "from pathlib import Path\n"
         "if sys.argv[1:3] == ['-m', 'scripts.ci_cpu_quota']:\n"
         "    print(1)\n"
+        "elif sys.argv[1:3] == ['-m', 'scripts.ci_test_plugins']:\n"
+        f"    os.chdir({str(ROOT)!r})\n"
+        "    os.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n"
         "elif sys.argv[1] == '-c':\n"
         "    Path(os.environ['OBSERVED_NODE_OPTIONS']).write_text(os.environ.get('NODE_OPTIONS', ''))\n"
         "    print('1 passed')\n"

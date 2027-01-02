@@ -244,16 +244,28 @@ def _gate_command(folder: Path, workflow: Path) -> dict[str, Any]:
     return _command(folder, step["run"], {**env, "SHARD": "4/20"}, workflow)
 
 
-def _proof_command(folder: Path, workflow: Path, gate_options: bool) -> dict[str, Any]:
+def _proof_command(folder: Path, workflow: Path, options_step: str = "") -> dict[str, Any]:
     steps = yaml.safe_load(ACTION.read_text())["runs"]["steps"]
     env = {"TEST_PATHS": " ".join(NAMED), "PROOF_REPORT_DIR": str(folder / "reports")}
-    for step in steps if gate_options else []:
-        if "inputs.gate_options" in str(step.get("if", "")):
-            options = folder.with_name("options")
-            _command(options, step["run"], {}, workflow)
-            env |= dict(line.split("=", 1) for line in (options / "env").read_text().splitlines())
+    if options_step:
+        options = folder.with_name("options")
+        step = next(step for step in steps if step.get("name") == options_step)
+        _command(options, step["run"], {}, workflow)
+        env |= dict(line.split("=", 1) for line in (options / "env").read_text().splitlines())
     run = next(step["run"] for step in steps if step.get("name") == "Run selected tests")
     return _command(folder, run, env, workflow)
+
+
+def _planted(folder: Path, change: tuple[str, str]) -> Path:
+    document = yaml.safe_load(WORKFLOW.read_text())
+    step = _gate_step(document)
+    if change[0]:
+        assert change[0] in step["run"] + step["env"]["PYTEST_ADDOPTS"]
+        step["run"] = step["run"].replace(*change)
+        step["env"]["PYTEST_ADDOPTS"] = step["env"]["PYTEST_ADDOPTS"].replace(*change)
+    workflow = folder / "test.yml"
+    workflow.write_text(yaml.safe_dump(document))
+    return workflow
 
 
 @pytest.mark.feature("proof-runs-with-gate-options")
@@ -267,15 +279,9 @@ def _proof_command(folder: Path, workflow: Path, gate_options: bool) -> dict[str
     ],
 )
 def test_a_proof_with_gate_options_runs_the_command_of_a_unit_part(tmp_path: Path, change: tuple[str, str]) -> None:
-    document = yaml.safe_load(WORKFLOW.read_text())
-    step = _gate_step(document)
-    if change[0]:
-        step["run"] = step["run"].replace(*change)
-        step["env"]["PYTEST_ADDOPTS"] = step["env"]["PYTEST_ADDOPTS"].replace(*change)
-    workflow = tmp_path / "test.yml"
-    workflow.write_text(yaml.safe_dump(document))
+    workflow = _planted(tmp_path, change)
     gate = _gate_command(tmp_path / "gate", workflow)
-    proof = _proof_command(tmp_path / "proof", workflow, gate_options=True)
+    proof = _proof_command(tmp_path / "proof", workflow, "Take the options of a unit part of the full gate")
     shard = gate["args"].index("--shard")
     assert gate["args"][shard + 1] == "4/20"
     del gate["args"][shard : shard + 2]
@@ -289,12 +295,44 @@ def test_a_proof_with_gate_options_runs_the_command_of_a_unit_part(tmp_path: Pat
 
 @pytest.mark.feature("proof-runs-with-gate-options")
 def test_a_proof_without_gate_options_runs_the_command_it_always_ran(tmp_path: Path) -> None:
-    proof = _proof_command(tmp_path / "proof", WORKFLOW, gate_options=False)
+    proof = _proof_command(tmp_path / "proof", WORKFLOW)
     plugins = _read(WORKFLOW).stdout.split()
     workers = ["-v", "-n", "3", "--dist", "loadgroup", "-p", "tests.flake_ledger"]
     assert proof["args"] == [*NAMED, *workers, *plugins, "--tb=short"]
     assert set(proof["env"].values()) == {None}
     assert "unit part" not in proof["printed"]
+
+
+COVERAGE_STEP = "Measure every test of the dev head for the optional coverage proof"
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+@pytest.mark.parametrize(
+    "change",
+    [
+        ("", ""),
+        ("--cov-context=test", "--cov-context=test --cov-branch"),
+        ("--reruns 2", "--reruns 4"),
+        ("--timeout=60", "--timeout=73"),
+        ("-p no:anyio", "-p no:parity_sentinel"),
+    ],
+)
+def test_the_coverage_loss_proof_takes_its_options_from_the_gate(tmp_path: Path, change: tuple[str, str]) -> None:
+    workflow = _planted(tmp_path, change)
+    gate = _gate_command(tmp_path / "gate", workflow)
+    proof = _proof_command(tmp_path / "proof", workflow, COVERAGE_STEP)
+    reruns = gate["args"].index("--reruns")
+    options = [gate["env"]["PYTEST_ADDOPTS"], *gate["args"][reruns : reruns + 2]]
+    assert proof["env"] == {**gate["env"], "PYTEST_ADDOPTS": " ".join(options)}
+    assert proof["args"] == _proof_command(tmp_path / "plain", workflow)["args"]
+    assert change[1] in " ".join([*options, *proof["args"]])
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_the_coverage_loss_proof_refuses_a_gate_without_a_rerun_count(tmp_path: Path) -> None:
+    workflow = _planted(tmp_path, ("--reruns 2 ", ""))
+    with pytest.raises(AssertionError, match="names no rerun count"):
+        _proof_command(tmp_path / "proof", workflow, COVERAGE_STEP)
 
 
 @pytest.mark.feature("proof-runs-with-gate-options")
