@@ -1,0 +1,11 @@
+{
+  "id": "agent-look-keeps-start-report",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agent-look-keeps-start-report",
+  "behaviour": "Running-agent verification preserves a start report saved between its read and write, and a refused hub report names its reason in its single log line.",
+  "seam": "scripts.tick.steps.observe._verify with Admission.launched called during runtime.bindings; Admission.launched refusal logging",
+  "tests": [
+    "tests/hub/test_launch_checks.py::test_verification_keeps_a_start_report_saved_after_its_agent_read",
+    "tests/hub/test_launch_checks.py::test_a_refused_launch_report_names_its_reason_once"
+  ]
+}
