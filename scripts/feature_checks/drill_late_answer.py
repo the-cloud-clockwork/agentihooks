@@ -14,7 +14,8 @@ from scripts.packaging import failover_patience as patience
 
 
 async def _answered(delay: float) -> bool:
-    now, requests = [0.0], []
+    now = [0.0]
+    requests: list[float] = []
 
     async def server(
         client: Client, subject: str, payload: bytes, timeout: float, headers: dict[str, str] | None = None
