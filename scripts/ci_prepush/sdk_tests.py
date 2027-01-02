@@ -46,7 +46,7 @@ def problems(root: Path, tests: list[str]) -> list[str]:
     """Return what the rule refuses in each of these test files, with the repair."""
     clean, found = set[str](), list[str]()
     for test in tests:
-        name, source = test.removesuffix(".py").replace("/", "."), (root / test).read_text()
+        name, source = scope.module_name(Path(test)), (root / test).read_text()
         walked = set(clean)
         if loads_heavy(root, name, walked):
             loaded = f"{heavy_import(root, name)} loads the MCP SDK while tests are collected"
