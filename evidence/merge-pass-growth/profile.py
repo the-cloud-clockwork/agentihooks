@@ -34,9 +34,7 @@ class Reads:
                 ["gh", "api", "--method", "GET", path], capture_output=True, text=True, timeout=30, check=False
             )
             if output.returncode:
-                from scripts.swarm.errors import SwarmError
-
-                raise SwarmError(output.stderr)
+                raise store.SwarmError(output.stderr)
             return json.loads(output.stdout)
         finally:
             self.seconds += time.monotonic() - began
