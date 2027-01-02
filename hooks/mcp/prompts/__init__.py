@@ -27,6 +27,7 @@ class Workflow:
     templates: tuple[str, ...] = ()
 
 
+DANCE = "the release dance itself: read resource doctrine://ci/4.1"
 WORKFLOWS = {
     "release_dance": Workflow(
         "Release this repository following its release instructions.", ("ci.4.1",), ("dev-cycle",)
@@ -85,11 +86,11 @@ def release_section() -> str:
     try:
         text = file.read_text()
     except OSError as exc:
-        raise PromptError(f"Missing repository CLAUDE.md release instructions: {location}") from exc
+        raise PromptError(f"Missing repository CLAUDE.md release instructions: {location}; {DANCE}") from exc
     lines = text.splitlines()
     start = next((i for i, line in enumerate(lines) if heading(line)[1].casefold() == "release dance"), None)
     if start is None:
-        raise PromptError(f"Missing Release dance section in repository CLAUDE.md: {location}")
+        raise PromptError(f"Missing Release dance section in repository CLAUDE.md: {location}; {DANCE}")
     level = heading(lines[start])[0]
     end = next((i for i in range(start + 1, len(lines)) if 0 < heading(lines[i])[0] <= level), len(lines))
     return "\n".join(lines[start:end])
