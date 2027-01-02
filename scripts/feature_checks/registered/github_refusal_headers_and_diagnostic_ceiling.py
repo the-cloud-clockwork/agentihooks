@@ -35,7 +35,7 @@ def named() -> bool:
                 pass
             else:
                 return False
-            if run_wait._held_until() != 1120 or len(commands) != 1:
+            if json.loads((home / "github-backoff.json").read_text())["until"] != 1120 or len(commands) != 1:
                 return False
             now[0] = 1120
             if run_wait.read(endpoint, "fresh.response")["status"] != "completed":
