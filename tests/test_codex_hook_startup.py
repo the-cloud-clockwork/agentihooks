@@ -49,6 +49,7 @@ def _run(script: Path, event: str = "PreToolUse") -> subprocess.CompletedProcess
 
 
 @pytest.mark.parametrize("missing", ["folder", "python", "package"])
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
 def test_pretool_startup_failure_names_the_cause_and_refuses(wrapper: tuple[Path, Path, Path], missing: str) -> None:
     script, root, python = wrapper
     if missing == "folder":
@@ -63,6 +64,7 @@ def test_pretool_startup_failure_names_the_cause_and_refuses(wrapper: tuple[Path
     assert "agentihooks init --target codex" in result.stderr
 
 
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
 def test_the_next_call_passes_after_the_missing_folder_is_repaired(wrapper: tuple[Path, Path, Path]) -> None:
     script, root, _ = wrapper
     root.rmdir()
@@ -73,12 +75,14 @@ def test_the_next_call_passes_after_the_missing_folder_is_repaired(wrapper: tupl
 
 
 @pytest.mark.parametrize("event", ["SessionStart", "SessionEnd", "Stop", "PostToolUse"])
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
 def test_other_events_keep_their_startup_exit_code(wrapper: tuple[Path, Path, Path], event: str) -> None:
     script, root, _ = wrapper
     root.rmdir()
     assert _run(script, event).returncode == 1
 
 
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
 def test_a_guards_own_refusal_and_words_survive(wrapper: tuple[Path, Path, Path]) -> None:
     script, root, _ = wrapper
     _package(root, "import sys\nsys.stderr.write('guard owns this refusal\\n')\nsys.exit(2)\n")
@@ -86,6 +90,7 @@ def test_a_guards_own_refusal_and_words_survive(wrapper: tuple[Path, Path, Path]
     assert (result.returncode, result.stdout, result.stderr) == (2, "", "guard owns this refusal\n")
 
 
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
 def test_a_running_hooks_other_exit_code_survives(wrapper: tuple[Path, Path, Path]) -> None:
     script, root, _ = wrapper
     _package(root, "import sys\nsys.stderr.write('runtime failure\\n')\nsys.exit(7)\n")
@@ -93,6 +98,7 @@ def test_a_running_hooks_other_exit_code_survives(wrapper: tuple[Path, Path, Pat
     assert (result.returncode, result.stderr) == (7, "runtime failure\n")
 
 
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
 def test_a_slow_hook_keeps_its_stdin_environment_and_output(wrapper: tuple[Path, Path, Path]) -> None:
     script, root, _ = wrapper
     _package(
@@ -108,6 +114,7 @@ def test_a_slow_hook_keeps_its_stdin_environment_and_output(wrapper: tuple[Path,
     assert result.stderr == ""
 
 
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
 def test_an_install_finishing_during_startup_does_not_refuse_the_call(wrapper: tuple[Path, Path, Path]) -> None:
     script, root, _ = wrapper
     root.rmdir()
@@ -120,6 +127,7 @@ def test_an_install_finishing_during_startup_does_not_refuse_the_call(wrapper: t
     assert (result.returncode, result.stdout, result.stderr) == (0, "{}\n", "")
 
 
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
 def test_only_pretool_registration_names_the_startup_contract(tmp_path: Path) -> None:
     codex_target.CodexAdapter()._write_hooks_json(tmp_path)
     hooks = json.loads((tmp_path / "hooks.json").read_text())["hooks"]
@@ -128,6 +136,7 @@ def test_only_pretool_registration_names_the_startup_contract(tmp_path: Path) ->
         assert command.endswith(" PreToolUse") == (event == "PreToolUse")
 
 
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
 def test_install_replaces_the_whole_executable_wrapper_atomically(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
