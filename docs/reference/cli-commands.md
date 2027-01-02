@@ -374,7 +374,7 @@ agentihooks doctrine index [--home <home>]
 agentihooks doctrine read <id> [--depth <n>] [--home <home>]
 agentihooks doctrine lookup <words> [--limit <n>] [--home <home>]
 agentihooks doctrine check [--home <home> | --bundle [<path>] | --profile <name>] [--json]
-agentihooks doctrine canary --profile <name> --out <dir> [--agent claude|codex] [--disclosure on|off] [--case <name>] [--tries <n>] [--report <file>]
+agentihooks doctrine canary --profile <name> --out <dir> [--agent claude|codex] [--disclosure on|off] [--case <name>] [--tries <n>] [--bundle <dir>] [--report <file>]
 agentihooks doctrine reload [--profile <name>] [--dry-run] [--clear]
 agentihooks doctrine use --since <ISO-time> [--root <transcript-root>]...
 agentihooks profile measure --static <name> [--agent claude|codex|copilot]
@@ -421,7 +421,8 @@ A harness that is not installed on the machine fails its floors, because its hom
 
 `canary` starts one live headless session for each case, through `agentihooks claude -p` or `agentihooks codex exec`, and
 exits 1 unless every case passed or ended as `refused in words`. `--tries` plays each case that many times. It spends quota of the account the launcher picks. Leave out `--agent`,
-`--disclosure` or `--case` to play all of them; repeat an option for more than one value. It runs from a checkout, where
+`--disclosure` or `--case` to play all of them; repeat an option for more than one value. `--bundle` renders the homes
+from that bundle, such as a checkout of a branch that has not landed, in place of the linked one. It runs from a checkout, where
 the cases are; [the cases](progressive-disclosure.md#live-canaries) say what each session must leave behind.
 
 ---

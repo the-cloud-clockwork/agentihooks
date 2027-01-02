@@ -93,6 +93,7 @@ class Sandbox(NamedTuple):
     home: Path
     agent: str
     token: str
+    bundle: Path | None = None
 
     @property
     def state(self) -> Path:
@@ -111,10 +112,12 @@ class Sandbox(NamedTuple):
         return self.root / "ran"
 
 
-def render(cell: Cell, state: Path) -> Path:
-    """The home of *cell* below *state*, refused when it does not hold the disclosure the cell asks for."""
+def render(cell: Cell, state: Path, bundle: Path | None = None) -> Path:
+    """The home of *cell* below *state*, from *bundle* where one is named, refused when it does not hold the
+    disclosure the cell asks for."""
+    named = {"bundle": bundle} if bundle else {}
     home = measure.render_scratch(
-        cell.profile, cell.agent, state, {"AGENTIHOOKS_DISCLOSURE": cell.disclosure}
+        cell.profile, cell.agent, state, {"AGENTIHOOKS_DISCLOSURE": cell.disclosure}, **named
     ).resolve()
     if (home.parent / "claude" / compiled.TRIGGERS).is_file() is not SWITCH[cell.disclosure]:
         raise measure.MeasureError(f"the home of {cell.profile} does not hold disclosure {cell.disclosure}")
@@ -191,7 +194,7 @@ def _state(box: Sandbox) -> dict[str, str]:
     """What a process of the sandbox needs to find its own HOME, its state and the bundles the home came from."""
     install = cast(Any, importlib.import_module("scripts.install"))
     bundles = {
-        "AGENTIHOOKS_BUNDLE_PATH": install._get_bundle_path(),
+        "AGENTIHOOKS_BUNDLE_PATH": box.bundle or install._get_bundle_path(),
         "AGENTIHOOKS_SHARED_BUNDLE_PATH": install._get_shared_bundle_path(),
         "AGENTIHOOKS_USER_BUNDLE_PATH": install._get_user_bundle_path(),
     }
@@ -433,10 +436,11 @@ def evidence(box: Sandbox) -> Rows:
     }
 
 
-def _sandbox(root: Path, cell: Cell) -> Sandbox:
+def _sandbox(root: Path, cell: Cell, bundle: Path | None = None) -> Sandbox:
     for name in ("home", "bin"):
         (root / name).mkdir(parents=True)
-    box = Sandbox(root.resolve(), render(cell, root.resolve() / "render"), cell.agent, secrets.token_hex(4))
+    home = render(cell, root.resolve() / "render", bundle)
+    box = Sandbox(root.resolve(), home, cell.agent, secrets.token_hex(4), bundle)
     _private(box.home)
     for name in HOST_CLEANUP:
         (box.state / name).touch()
@@ -452,13 +456,14 @@ def _named(rows: Rows, root: Path) -> Rows:
     return {kind: [(named(subject), named(detail)) for subject, detail in found] for kind, found in rows.items()}
 
 
-def run(cell: Cell, case: Case, root: Path) -> Result:
-    """Play one case in a new sandbox at *root* and keep its result beside the transcript."""
+def run(cell: Cell, case: Case, root: Path, bundle: Path | None = None) -> Result:
+    """Play one case in a new sandbox at *root*, its home rendered from *bundle* where one is named, and keep its
+    result beside the transcript."""
     began = time.monotonic()
     session, state, lines = "", "", list[str]()
     play = Play(root.resolve() / "render", root.resolve() / "home")
     try:
-        box = _sandbox(root, cell)
+        box = _sandbox(root, cell, bundle)
         case = case.worn(cell.profile).filled({"home": str(box.user), "repo": str(box.repo), "token": box.token})
         _repository(box, case)
         with _serving(box, case) as ports:
@@ -603,6 +608,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--agent", action="append", choices=AGENTS, help="Harness to start (default: both)")
     parser.add_argument("--disclosure", action="append", choices=tuple(SWITCH), help="Flag of the home (default: both)")
     parser.add_argument("--case", action="append", default=[], help="Play only this case; repeat for more")
+    parser.add_argument("--bundle", type=Path, help="Bundle the homes render from (default: the linked bundle)")
     parser.add_argument("--tries", type=_count, default=1, help="Plays of each case; the report counts every one")
     parser.add_argument("--out", type=Path, required=True, help="Folder that keeps the sandboxes and results")
     parser.add_argument("--report", type=Path, help="Write the evidence file of every result kept in --out here")
@@ -626,8 +632,10 @@ def main(args: argparse.Namespace) -> int:
     if not played:
         raise CanaryError("no applicable cases for the selected profiles")
     names = [f"{'-'.join(cell)}-{case.name}-{secrets.token_hex(3)}" for cell, case in played]
+    bundle = cast("Path | None", args.bundle)
+    named = {"bundle": bundle.expanduser().resolve()} if bundle else {}
     with ThreadPoolExecutor(AT_ONCE) as pool:
-        waiting = [pool.submit(run, cell, case, out / name) for (cell, case), name in zip(played, names)]
+        waiting = [pool.submit(run, cell, case, out / name, **named) for (cell, case), name in zip(played, names)]
         found = [future.result() for future in waiting]
     for item in found:
         print(f"{item.state:<12} {item.profile} {item.agent} {item.disclosure} {item.case}: {'; '.join(item.lines)}")
