@@ -1,0 +1,16 @@
+{
+  "id": "landing-asks-type-proof-for-used-code",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-land-type-proof-asks-less",
+  "behaviour": "A file dev gained that imports a landed module asks for a new type proof of the rebased tree only when it reads a name of that module whose type the landing can have changed: its own statement differs, or it reads such a name or another landed module. A function that declares what it returns counts without its body. A file whose reads cannot be told, by a star import, a module handed on or one never read, asks. A change on dev of the basedpyright settings, the lock file or the proof workflow asks whenever the landing holds Python. A changed module that a landed file imports asks as before. The fresh session check landing-asks-type-proof-for-used-code runs this over throwaway repositories.",
+  "seam": "scripts.swarm.landing.onto_dev on a temporary repository whose remote moves, with the answer of GitHub replaced, and the fresh session check landing-asks-type-proof-for-used-code",
+  "tests": [
+    "tests/swarm/test_landing_used_code.py::test_a_test_dev_gained_that_reads_nothing_the_landing_changed_asks_for_no_proof",
+    "tests/swarm/test_landing_used_code.py::test_a_test_dev_gained_that_can_read_what_the_landing_changed_asks_for_a_proof",
+    "tests/swarm/test_landing_used_code.py::test_a_name_counts_as_changed_when_its_type_can_have_changed",
+    "tests/swarm/test_landing_used_code.py::test_a_name_a_landed_module_passes_on_from_another_landed_module_counts_as_changed",
+    "tests/swarm/test_landing_used_code.py::test_what_decides_every_type_proof_asks_again_once_it_changed_on_dev",
+    "tests/swarm/test_landing_used_code.py::test_settings_that_grade_nothing_of_the_landing_ask_for_no_proof",
+    "tests/swarm/test_landing_used_code.py::test_the_used_code_check_holds_and_fails_on_a_landing_that_always_asks_or_never_does"
+  ]
+}

@@ -5,7 +5,8 @@ import io
 import os
 import subprocess
 import sys
-from contextlib import redirect_stderr
+from collections.abc import Generator
+from contextlib import contextmanager, redirect_stderr
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -19,6 +20,7 @@ SETTINGS = {
 }
 HELPER, REMOVED = "def gone() -> None: ...\n", "def other() -> None: ...\n"
 CALLER = "from helper import gone\n\ngone()\n"
+READER = "import helper\n\nhelper.gone()\n"
 
 
 def _git(root: Path, *words: str) -> str:
@@ -32,8 +34,10 @@ def _commit(root: Path, name: str, text: str) -> None:
     _git(root, "commit", "-q", "-m", name)
 
 
-def _landings(folder: Path, gained: str, text: str) -> tuple[list[str], bool]:
-    """What two landings of a caller answer after dev gained this file, and whether a third lands on a green proof."""
+def _landings(
+    folder: Path, gained: str, text: str, mine: tuple[str, str] = ("caller.py", CALLER)
+) -> tuple[list[str], bool]:
+    """What two landings of a file answer after dev gained this one, and whether a third lands on a green proof."""
     from scripts.swarm import landing, merge_queue, run_wait
     from scripts.swarm.store import SwarmError
 
@@ -46,7 +50,7 @@ def _landings(folder: Path, gained: str, text: str) -> tuple[list[str], bool]:
     _git(dev, "push", "-q", "origin", "dev")
     _git(folder, "clone", "-q", "-b", "dev", str(remote), str(work))
     _git(work, "checkout", "-q", "-b", "task")
-    _commit(work, "caller.py", CALLER)
+    _commit(work, *mine)
     _commit(dev, gained, text)
     _git(dev, "push", "-q", "origin", "dev")
     proven: list[str] = []
@@ -79,14 +83,30 @@ def _landings(folder: Path, gained: str, text: str) -> tuple[list[str], bool]:
         return answers, refusal() == ""
 
 
-def asks() -> bool:
-    """Whether a landing that calls a function dev removed is refused twice with the file and the command and lands
-    once its tree is proven, while one whose rebase brought in only text lands at once."""
+@contextmanager
+def _folder() -> Generator[Path]:
     settings = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_COUNT": str(len(SETTINGS))}
     for index, (key, value) in enumerate(SETTINGS.items()):
         settings |= {f"GIT_CONFIG_KEY_{index}": key, f"GIT_CONFIG_VALUE_{index}": value}
     with TemporaryDirectory() as folder, patch.dict(os.environ, settings):
-        refused, landed = _landings(Path(folder) / "code", "helper.py", REMOVED)
-        at_once, _ = _landings(Path(folder) / "text", "notes.md", "words\n")
+        yield Path(folder)
+
+
+def asks() -> bool:
+    """Whether a landing that calls a function dev removed is refused twice with the file and the command and lands
+    once its tree is proven, while one whose rebase brought in only text lands at once."""
+    with _folder() as folder:
+        refused, landed = _landings(folder / "code", "helper.py", REMOVED)
+        at_once, _ = _landings(folder / "text", "notes.md", "words\n")
     named = ("helper.py touches caller.py", "gh workflow run proofs.yml")
     return all(text in answer for answer in refused for text in named) and landed and at_once[0] == ""
+
+
+def spares() -> bool:
+    """Whether a landing goes at once when dev gained a test that reads nothing the landing changed, and is refused
+    when that test reads what it changed or dev changed the lock file."""
+    with _folder() as folder:
+        unused, _ = _landings(folder / "unused", "test_reader.py", READER, ("helper.py", HELPER + REMOVED))
+        used, _ = _landings(folder / "used", "test_reader.py", READER, ("helper.py", REMOVED))
+        locked, _ = _landings(folder / "locked", "uv.lock", "version = 2\n")
+    return unused[0] == "" and "test_reader.py touches helper.py" in used[0] and "uv.lock touches" in locked[0]
