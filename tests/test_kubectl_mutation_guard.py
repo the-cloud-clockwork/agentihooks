@@ -437,3 +437,44 @@ def test_malformed_allowlist_entry_blocks_nothing_extra(monkeypatch):
     monkeypatch.setenv("KUBECTL_MUTATION_GUARD_EXEC_ALLOW", "garbage-no-slash, , *")
     cmd = "kubectl exec -n agentihooks-swarm agentihooks-swarm-worker-hive-3 -- tee /etc/config.yaml"
     assert check_kubectl_mutation_command(cmd) is not None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat >> progress.md <<'NOTE'\nHelm template was checked. The later rollback is only a note.\nNOTE\n",
+        'cat >> progress.md <<"NOTE"\nhelm upgrade release chart\nNOTE\n',
+        "cat >> progress.md <<-'NOTE'\n\thelm install release chart\n\tNOTE\n",
+        "cat >> progress.md <<'NOTE'\nhelm rollback release\nNOTE\n",
+        "echo Helm template was checked before rollback",
+        "printf '%s' 'helm upgrade release chart'",
+        "# helm upgrade release chart\nprintf done",
+        "helm template chart --notes rollback",
+        "helm --namespace sandbox template chart --notes install",
+    ],
+)
+def test_helm_note_text_is_not_a_deployment(command: str) -> None:
+    assert check_kubectl_mutation_command(command) is None
+
+
+@pytest.mark.parametrize("verb", ["upgrade", "install", "rollback"])
+@pytest.mark.parametrize(
+    "form",
+    [
+        "{deploy}",
+        "bash -c '{deploy}'",
+        "bash <<'RUN'\n{deploy}\nRUN\n",
+        "ssh build-host <<'RUN'\n{deploy}\nRUN\n",
+        "ssh build-host bash -s <<'RUN'\n{deploy}\nRUN\n",
+        "cat <<'RUN' | bash\n{deploy}\nRUN\n",
+        "cat >> progress.md <<NOTE\n$({deploy})\nNOTE\n",
+        "printf ready | {deploy}",
+        "printf ready; {deploy}",
+        "printf ready && {deploy}",
+    ],
+)
+def test_helm_deployments_remain_refused(verb: str, form: str) -> None:
+    command = form.format(deploy=f"helm --namespace sandbox --kube-context lab {verb} release chart")
+    reason = check_kubectl_mutation_command(command)
+    assert reason is not None, command
+    assert "helm-deploy" in reason
