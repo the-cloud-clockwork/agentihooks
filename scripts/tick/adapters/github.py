@@ -322,10 +322,21 @@ class GitHubSourceControl:
         return self._api([path, "-X", "PATCH", "-f", "state=closed"], deadline)["state"]
 
     def rate_limit(self, *, deadline: Deadline, resource: str = "core") -> RateLimit:
-        """Read one quota bucket of the login, core REST by default or graphql, a read GitHub does not charge."""
-        deadline.live()
-        quota = self._api(["rate_limit"], deadline)["resources"][resource]
-        return RateLimit(quota["used"], quota["remaining"], quota["reset"])
+        from scripts import github_response
+
+        args = ["installation/repositories?per_page=1", "--include"]
+        if resource == "graphql":
+            args = ["graphql", "-f", "query={ rateLimit { remaining } }", "--include"]
+        try:
+            output = self._call(args, deadline)
+        except subprocess.CalledProcessError as error:
+            if not github_response.headers(error.stdout):
+                raise
+            output = error.stdout
+        found = github_response.headers(output)
+        return RateLimit(
+            int(found["x-ratelimit-used"]), int(found["x-ratelimit-remaining"]), int(found["x-ratelimit-reset"])
+        )
 
     def issues_enabled(self, *, deadline: Deadline) -> bool:
         """Read whether the repository takes issues."""
@@ -392,7 +403,6 @@ class GitHubSourceControl:
         return tuple(_workflow_run(row) for row in self._pages(path, "workflow_runs", deadline))
 
     def download(self, path: str, *, deadline: Deadline) -> bytes:
-        """Read one API resource as raw bytes under the reader the caller names, refusing a failed read."""
         result = github_reads.rest(
             github_reads.CALLER.get(CALLER),
             ["api", path],
@@ -400,6 +410,7 @@ class GitHubSourceControl:
             cwd=self.root,
             timeout=deadline.live(),
             capture_output=True,
+            quota_headers=True,
         )
         result.check_returncode()
         return result.stdout
