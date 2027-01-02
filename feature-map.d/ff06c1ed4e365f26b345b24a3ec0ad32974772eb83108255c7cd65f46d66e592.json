@@ -2,12 +2,12 @@
   "id": "profile-disclosure-mcp",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t4-1",
-  "behaviour": "The read-only doctrine tools read the home the caller's request names, refuse a call that names none, refuse redirected reads, and use the session's own home inside the session's process.",
-  "seam": "hooks.mcp.doctrine.doctrine_read and doctrine_index",
+  "behaviour": "A doctrine resource is read from the home the caller's request names, a read that names none is refused with the reason, a redirected read is refused, and the session's own home answers inside the session's process.",
+  "seam": "scripts.mcp_serving.content.DoctrineProvider and read_document",
   "tests": [
-    "tests/profiles/test_doctrine_read.py::test_the_server_serves_the_doctrine_tools_from_their_category",
-    "tests/profiles/test_doctrine_read.py::test_doctrine_read_takes_an_explicit_home_under_a_network_transport",
-    "tests/profiles/test_doctrine_read.py::test_doctrine_index_falls_back_to_the_session_home_under_stdio",
+    "tests/profiles/test_doctrine_read.py::test_the_doctrine_category_serves_the_reload_tool_and_the_four_standard_ones",
+    "tests/profiles/test_doctrine_read.py::test_a_section_is_read_from_the_home_the_request_names_under_a_network_transport",
+    "tests/profiles/test_doctrine_read.py::test_the_index_falls_back_to_the_session_home_under_stdio",
     "tests/profiles/test_doctrine_read.py::test_a_tampered_index_cannot_redirect_a_read"
   ]
 }
