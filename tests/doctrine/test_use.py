@@ -9,7 +9,7 @@ import pytest
 
 from scripts.doctrine import cli, use
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("pdo-standard-calls-count")]
+pytestmark = pytest.mark.unit
 
 SINCE = datetime(2026, 12, 1, 21, 0, tzinfo=UTC)
 BEFORE = "2026-12-01T20:59:00.000Z"
@@ -42,6 +42,7 @@ def _report(root: Path) -> dict[str, Any]:
     return use.count(use.transcripts([root], SINCE), SINCE)
 
 
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_standard_reads_are_counted_by_component(tmp_path: Path) -> None:
     _write(
         tmp_path / "projects" / "repo" / "new.jsonl",
@@ -68,18 +69,21 @@ def test_standard_reads_are_counted_by_component(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "name", ["doctrine_read", "doctrine_lookup", "doctrine_index", "doctrine_brief", "resource_list", "prompt_get"]
 )
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_a_call_to_a_reading_tool_of_our_own_counts_as_old(tmp_path: Path, name: str) -> None:
     _write(tmp_path / "projects" / "repo" / "new.jsonl", _claude(AFTER, (f"mcp__agentihooks__{name}", {"id": "x"})))
 
     assert _report(tmp_path)["calls"]["old"] == {name: 1}
 
 
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_the_reload_tool_is_no_reading_tool(tmp_path: Path) -> None:
     _write(tmp_path / "projects" / "repo" / "new.jsonl", _claude(AFTER, ("mcp__agentihooks__doctrine_reload", {})))
 
     assert _report(tmp_path)["totals"]["old"] == 0
 
 
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_the_shell_command_that_stood_for_a_reading_tool_counts_as_old(tmp_path: Path) -> None:
     _write(
         tmp_path / "projects" / "repo" / "new.jsonl",
@@ -93,6 +97,7 @@ def test_the_shell_command_that_stood_for_a_reading_tool_counts_as_old(tmp_path:
     assert _report(tmp_path)["calls"]["old"] == {"command doctrine read": 1}
 
 
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_a_session_started_before_the_moment_is_left_out(tmp_path: Path) -> None:
     _write(tmp_path / "projects" / "repo" / "old.jsonl", _claude(BEFORE, ("mcp__agentihooks__doctrine_read", {})))
 
@@ -101,6 +106,7 @@ def test_a_session_started_before_the_moment_is_left_out(tmp_path: Path) -> None
     assert (report["sessions"], report["totals"]["old"]) == (0, 0)
 
 
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_a_sub_agent_takes_the_start_of_the_session_that_ran_it(tmp_path: Path) -> None:
     project = tmp_path / "projects" / "repo"
     _write(project / "old.jsonl", _claude(BEFORE))
@@ -114,6 +120,7 @@ def test_a_sub_agent_takes_the_start_of_the_session_that_ran_it(tmp_path: Path) 
     assert report["calls"]["old"] == {"resource_read": 1}
 
 
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_codex_rollouts_are_read_and_another_server_is_not_ours(tmp_path: Path) -> None:
     _write(
         tmp_path / "sessions" / "2026" / "12" / "01" / "rollout-2026-12-01T21-05-00-thread.jsonl",
@@ -133,6 +140,7 @@ def test_codex_rollouts_are_read_and_another_server_is_not_ours(tmp_path: Path) 
     assert report["calls"]["old"] == {"command doctrine index": 1, "doctrine_lookup": 1}
 
 
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_the_command_exits_1_on_an_old_call_and_0_without(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     clean = tmp_path / "clean"
     _write(clean / "projects" / "repo" / "new.jsonl", _claude(AFTER, ("mcp__agentihooks__read_resource", {"uri": "a"})))
@@ -153,6 +161,7 @@ def test_the_command_exits_1_on_an_old_call_and_0_without(tmp_path: Path, capsys
         ("function_call", "functions.exec", "arguments"),
     ],
 )
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_real_codex_exec_rows_count_nested_calls(kind: str, name: str, field: str, tmp_path: Path) -> None:
     program = """const ignored = "tools.mcp__agentihooks__doctrine_read({})";
     // tools.mcp__agentihooks__doctrine_index({})
@@ -173,6 +182,7 @@ def test_real_codex_exec_rows_count_nested_calls(kind: str, name: str, field: st
     assert report["calls"]["old"] == {"command doctrine index": 1, "doctrine_lookup": 1}
 
 
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_unread_rows_are_reported_and_make_the_command_fail(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from scripts.doctrine import cli
 
@@ -202,6 +212,7 @@ def test_unread_rows_are_reported_and_make_the_command_fail(tmp_path: Path, caps
     assert "secret" not in output.out + output.err
 
 
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_dynamic_exec_arguments_are_unread_instead_of_clean(tmp_path: Path) -> None:
     _write(
         tmp_path / "sessions" / "2027" / "01" / "02" / "rollout-dynamic.jsonl",
@@ -223,12 +234,14 @@ def test_dynamic_exec_arguments_are_unread_instead_of_clean(tmp_path: Path) -> N
     assert report["unread"] == 1
 
 
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_missing_root_is_reported_instead_of_clean(tmp_path: Path) -> None:
     report = _report(tmp_path / "missing")
 
     assert report["unread"] == 1
 
 
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_unknown_start_is_unread_and_three_roots_are_aggregated(tmp_path: Path) -> None:
     roots = [tmp_path / place for place in ("workstation", "hive-a", "hive-b")]
     for root in roots:
@@ -245,6 +258,7 @@ def test_unknown_start_is_unread_and_three_roots_are_aggregated(tmp_path: Path) 
     assert report["unread"] == 1
 
 
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_native_reader_without_server_is_unread(tmp_path: Path) -> None:
     _write(
         tmp_path / "projects" / "repo" / "new.jsonl",
@@ -257,6 +271,7 @@ def test_native_reader_without_server_is_unread(tmp_path: Path) -> None:
     assert report["unread"] == 1
 
 
+@pytest.mark.feature("pdo-standard-calls-count")
 def test_live_check_runs_the_saved_command_and_detects_a_broken_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -265,3 +280,70 @@ def test_live_check_runs_the_saved_command_and_detects_a_broken_command(
     assert doctrine_use.check(tmp_path / "working")
     monkeypatch.setattr(cli, "main", lambda args: 0)
     assert not doctrine_use.check(tmp_path / "broken")
+
+
+@pytest.mark.parametrize(
+    "program",
+    [
+        "const alias = tools; await alias.mcp__agentihooks__doctrine_read({id: 'x'});",
+        "const {mcp__agentihooks__doctrine_read: read} = tools; await read({id: 'x'});",
+    ],
+)
+@pytest.mark.feature("pdo-standard-calls-count")
+def test_unsupported_tool_aliases_are_unread(program: str, tmp_path: Path) -> None:
+    rows = _codex(AFTER)
+    rows.append({"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "input": program}})
+    _write(tmp_path / "sessions" / "2027" / "01" / "02" / "rollout-alias.jsonl", rows)
+
+    report = _report(tmp_path)
+
+    assert report["unread"] == 1
+    assert report["unread_rows"][0]["row"] == 2
+
+
+@pytest.mark.feature("pdo-standard-calls-count")
+def test_every_legacy_shell_command_counts(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "projects" / "repo" / "new.jsonl",
+        _claude(AFTER, ("Bash", {"command": "agentihooks doctrine read x; agentihooks doctrine index"})),
+    )
+
+    report = _report(tmp_path)
+
+    assert report["totals"]["old"] == 2
+    assert report["calls"]["old"] == {"command doctrine read": 1, "command doctrine index": 1}
+
+
+@pytest.mark.feature("pdo-standard-calls-count")
+def test_unrelated_tools_do_not_require_decodable_arguments(tmp_path: Path) -> None:
+    rows = _codex(AFTER)
+    rows.extend(
+        [
+            {
+                "type": "response_item",
+                "payload": {"type": "custom_tool_call", "name": "apply_patch", "input": "raw patch"},
+            },
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "custom_tool_call",
+                    "name": "exec",
+                    "input": "await tools.mcp__agentibrain__search(args); await tools.view_image(image);",
+                },
+            },
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "custom_tool_call",
+                    "name": "exec",
+                    "input": "await tools.mcp__agentihooks__doctrine_lookup(args);",
+                },
+            },
+        ]
+    )
+    _write(tmp_path / "sessions" / "2027" / "01" / "02" / "rollout-unrelated.jsonl", rows)
+
+    report = _report(tmp_path)
+
+    assert report["unread"] == 0
+    assert report["calls"]["old"] == {"doctrine_lookup": 1}
