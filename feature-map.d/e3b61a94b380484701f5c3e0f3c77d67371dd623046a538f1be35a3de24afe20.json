@@ -1,0 +1,11 @@
+{
+  "id": "hive-remove-leaves-no-file",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-remove-leaves-no-file",
+  "behaviour": "Removing a hive deletes every tracked file in exactly its settings and manifests folders and refuses malformed names.",
+  "seam": "Hive removal antoncore deletion changeset applied to an isolated checkout with similarly named neighbours",
+  "tests": [
+    "tests/hive/test_remove_files.py::test_removal_deletes_every_hive_file_and_keeps_neighbour_bytes",
+    "tests/hive/test_remove_files.py::test_removal_refuses_empty_or_malformed_names_before_reading_the_checkout"
+  ]
+}
