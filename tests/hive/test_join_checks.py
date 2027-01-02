@@ -1,4 +1,7 @@
+import errno
 import json
+import os
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -258,11 +261,64 @@ def test_settings_probe_reads_hooks_rendered_for_the_harness(monkeypatch, tmp_pa
     assert seen == [(tmp_path, "codex")]
 
 
-def test_transcript_probe_needs_the_folder_itself(tmp_path):
+@pytest.mark.feature("new-home-transcript")
+def test_transcript_probe_passes_a_folder_claude_has_not_made_yet(tmp_path: Path) -> None:
     from scripts.hive import join_checks
 
     assert join_checks.transcript_ready(str(tmp_path)) is True
-    assert join_checks.checked(lambda: join_checks.transcript_ready(str(tmp_path / "missing"))) is False
+    assert join_checks.transcript_ready(str(tmp_path / "projects" / "session")) is True
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.feature("new-home-transcript")
+@pytest.mark.parametrize("code", [errno.EACCES, errno.ENOSPC])
+@pytest.mark.parametrize("below", ["", "projects/session"])
+def test_transcript_probe_refuses_a_folder_that_takes_no_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, code: int, below: str
+) -> None:
+    from scripts.hive import join_checks
+
+    home = tmp_path / "home"
+    home.mkdir()
+    tried: list[Path] = []
+
+    def refuse(dir: str | Path) -> None:
+        tried.append(Path(dir))
+        raise OSError(code, os.strerror(code))
+
+    monkeypatch.setattr(join_checks, "TemporaryFile", refuse)
+    assert join_checks.checked(lambda: join_checks.transcript_ready(str(home / below))) is False
+    assert tmp_path not in tried
+
+
+@pytest.mark.feature("new-home-transcript")
+def test_transcript_probe_refuses_an_empty_path_a_file_and_a_broken_link(tmp_path: Path) -> None:
+    from scripts.hive import join_checks
+
+    (tmp_path / "file").touch()
+    (tmp_path / "link").symlink_to(tmp_path / "gone")
+    for folder in ("", str(tmp_path / "file" / "session"), str(tmp_path / "link" / "session")):
+        assert join_checks.checked(lambda: join_checks.transcript_ready(folder)) is False
+
+
+@pytest.mark.feature("new-home-transcript")
+def test_the_new_home_check_fails_once_the_probe_refuses_a_new_home_or_passes_everything(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.hive import join_checks
+    from scripts.swarm import fresh_proof
+
+    def existing_only(folder: str) -> bool:
+        return os.path.isdir(folder)
+
+    def anything(folder: str) -> bool:
+        return True
+
+    check = fresh_proof.CHECKS["new-home-transcript"]
+    assert check()
+    for wrong in (existing_only, anything):
+        monkeypatch.setattr(join_checks, "transcript_ready", wrong)
+        assert not check()
 
 
 @pytest.mark.parametrize("joined,written", [(False, False), (True, False), (False, True), (True, True)])
