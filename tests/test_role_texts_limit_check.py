@@ -9,6 +9,7 @@ from hooks.context import quarantine
 from hooks.doctrine import budget
 from scripts.doctrine import cli
 from scripts.feature_checks import role_texts_limit
+from scripts.instruction_register import operator_rules
 from scripts.profiles import compiled
 from scripts.profiles.sidecar import DoctrineError
 from scripts.swarm import fresh_proof
@@ -87,6 +88,15 @@ def test_the_check_holds_the_limit_itself(
 @pytest.mark.feature("role-texts-in-limit")
 def test_the_notice_of_a_held_correction_leaves_a_section_whole(bundle: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(quarantine, "passages", lambda text: f"{text}\nA correction is held.\n")
+    assert _passes() is True
+
+
+@pytest.mark.feature("role-texts-in-limit")
+def test_the_words_of_an_ended_rule_in_a_section_keep_the_check_passing(
+    bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ended = operator_rules.Lapsed(("ended",), ("Keep each cap as it is.",))
+    monkeypatch.setattr(operator_rules, "lapsed", lambda root: ended)
     assert _passes() is True
 
 
