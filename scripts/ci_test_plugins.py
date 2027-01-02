@@ -16,7 +16,6 @@ PROOF_OPTIONS = (
     ["-p", "tests.flake_ledger"],
     ["--tb=short"],
 )
-# GitHub refuses NODE_OPTIONS in the environment file, so the proof's test step exports it under its own name.
 GATE_ENV = {
     "PYTEST_ADDOPTS": "PYTEST_ADDOPTS",
     "DEP_INPUTS_DIR": "DEP_INPUTS_DIR",
