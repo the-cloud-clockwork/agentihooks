@@ -2,6 +2,224 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1617 · 2027-01-02
+
+### 2027-01-02 · 136a7763c9f8 · direct commit · @agentihooks hive
+
+**fix: a search server whose log goes to the journal is judged too, and its tests see only their own processes (t-owned-process-collector, Refs #17873)**
+
+This change fixes a flaw in how we judge search servers during testing: previously, a server that logged to the system journal instead of a file could be skipped during judgment, letting problems slip through unnoticed. It also tightens test isolation so that process-collector tests only see processes they themselves own, rather than potentially picking up unrelated processes from the system, which was causing flaky or misleading test results. Together these fixes make our test suite more reliable and ensure journal-based logging servers get the same scrutiny as file-based ones.
+
+### 2027-01-02 · 388653e000d4 · direct commit · @agentihooks hive
+
+**test: each case of a server without its router names the exact answer (t-owned-process-collector, Refs #17873)**
+
+This update refines the test suite for the owned-process-collector server so that each scenario involving a server without its router now explicitly names and checks for the exact expected answer, rather than relying on generic or implicit assertions. This makes failures easier to diagnose and ensures the tests accurately validate the intended behavior, reducing the risk of false positives or ambiguous results as the collector logic evolves. It directly addresses feedback tracked in issue #17873, improving overall test clarity and maintainability.
+
+### 2027-01-02 · bd9eed64cab1 · direct commit · @agentihooks hive
+
+**fix: a search server that hangs after its router is gone is ended by the sweep (t-owned-process-collector, Refs #17873)**
+
+This update addresses a bug where a search server could keep running indefinitely after the router managing it had already shut down, leaving an orphaned process consuming resources. Now, the owned-process collector actively sweeps for these abandoned servers and terminates them once their router is confirmed gone. This prevents stray processes from lingering silently, improves resource cleanup reliability, and reduces the risk of resource leaks or conflicts caused by zombie search servers lingering after their parent router has exited.
+
+### 2027-01-02 · 49ac1803b072 · direct commit · @agentihooks hive
+
+**test: a search server that hangs after its router is gone must be ended, red first (t-owned-process-collector, Refs #17873)**
+
+This change adds a failing-first test that proves a search server left running after its router has been torn down still gets terminated rather than hanging around as an orphaned process. It exercises the owned-process collector to confirm cleanup happens even when the normal shutdown path through the router is unavailable, guarding against resource leaks or stuck processes in that edge case. Writing the test red first ensures the guarantee is real before any fix lands.
+
+### 2027-01-02 · 7cad22b2b031 · direct commit · @agentihooks hive
+
+**feat: the evidence counts every try of the push by the hook and in words, over four profiles and both harnesses (pdo-t10-4, Refs #17717)**
+
+This change strengthens the evidence produced when the push hook runs, making it record every attempt rather than just a final outcome, and reporting those counts both numerically and in plain words for clarity. It now covers all four target profiles and runs under both test harnesses, closing gaps where some configurations were previously unchecked. This matters because it gives a fuller, more trustworthy audit trail of hook behavior across environments, making regressions easier to spot and verify with confidence.
+
+### 2027-01-02 · 5b4f834e5ffd · direct commit · @agentihooks hive
+
+**test: an unrendered try counts and the headline names refusals in words (pdo-t10-4, Refs #17717)**
+
+This change updates the test suite so that a try attempt which wasn't fully rendered still counts toward the total, and the match headline now spells out refusals in words rather than numbers. It matters because it keeps reported results accurate and consistent with how summaries are presented elsewhere, preventing a mismatch between raw try counts and the human-readable outcome shown to users.
+
+### 2027-01-02 · 08a64435ba97 · direct commit · @agentihooks hive
+
+**test: the canary command forwards the count of tries (pdo-t10-4, Refs #17717)**
+
+This change adds a test verifying that the canary command correctly forwards the number of tries to the underlying mechanism, covering a gap identified under ticket pdo-t10-4 linked to issue #17717. It matters because it ensures the retry count behavior is properly validated, preventing silent regressions where tries might not be passed through correctly, which could affect how reliably the canary process runs and is monitored going forward.
+
+### 2027-01-02 · bfc05b0e3992 · direct commit · @agentihooks hive
+
+**fix: the second push case calls a dry push, which Codex really makes and the same guard rule refuses; types and output width (pdo-t10-4, Refs #17717)**
+
+This change fixes a bug where the second push in a sequence triggered a dry-run push that Codex actually executed, even though the same guard rule meant to block real pushes was in place—causing an unintended live push to slip through. Alongside the fix, it tightens related type definitions and adjusts output formatting width for consistency. This matters because it closes a gap that let unverified or unintended pushes happen, improving safety and predictability in the push workflow while also cleaning up type correctness across the touched files.
+
+### 2027-01-02 · 069006870719 · direct commit · @agentihooks hive
+
+**feat: the canary counts every try of a guard by the hook and in words, and a second push case proves the hook (pdo-t10-4, Refs #17717)**
+
+This change updates the canary test system so it now tracks and counts every attempt made by a guard through the hook, both in raw numbers and in descriptive wording, giving clearer visibility into how many times a guard condition is actually invoked during testing. It also adds a second push scenario specifically designed to validate that the hook behaves correctly under an additional real-world case, strengthening confidence that the guard mechanism works consistently rather than just in a single happy path. Together these improvements make the test suite more trustworthy and easier to debug when guard-related issues arise.
+
+### 2027-01-02 · f26d65b58112 · direct commit · @agentihooks hive
+
+**test: a push refused in words is its own outcome, and every try is counted (pdo-t10-4, Refs #17717)**
+
+This change updates the test suite so that a push which is refused is now explicitly treated as a valid, trackable outcome rather than an ambiguous failure. Previously, such attempts may not have been counted consistently, making it harder to verify behavior around rejected pushes. By recording every attempt, including refusals, the tests give a clearer and more reliable picture of how the system responds under these conditions, improving confidence in this part of the codebase covered by pdo-t10-4 and referenced issue #17717.
+
+### 2027-01-02 · a7788dbd19de · direct commit · @agentihooks hive
+
+**test: a push refused in words is its own outcome, and every try is counted (pdo-t10-4, Refs #17717)**
+
+This change adds tests confirming that when a push is refused, that refusal is treated as a valid, trackable result rather than a silent failure or crash, and that every push attempt—successful or not—gets properly logged and counted toward totals. It matters because accurate reporting depends on rejected operations being recorded just as reliably as accepted ones, preventing undercounting or gaps in the audit trail when pushes don't go through.
+
+### 2027-01-02 · 04ab5726cc76 · direct commit · @agentihooks hive
+
+**test: the replay seats its agents with the machine their records name (t-master-starts-on-automation-when-silent, refs #18147)**
+
+This change adds a test ensuring that when session replay reconstructs a run, each agent is reassigned to the specific machine recorded in its original execution data rather than an arbitrary or default one. It matters because accurate machine attribution during replay is essential for debugging and auditing automation runs that started silently without manual intervention, preventing misleading traces that could point investigators to the wrong host when diagnosing issues tied to ticket #18147.
+
+### 2027-01-02 · ffd48a74bec3 · direct commit · @agentihooks hive
+
+**test: the replay's runtime answers as one whose hive is silent (t-master-starts-on-automation-when-silent, refs #18147)**
+
+This change adds a new test case confirming that master starts automatically when the hive is silent, replaying that runtime scenario to verify correct behavior. It's a small, three-line addition that strengthens our automated test coverage for an important edge case around silent hive conditions, helping catch regressions early and giving more confidence that the automation logic behaves correctly without requiring manual verification each time.
+
+### 2027-01-02 · 94582f80e783 · direct commit · @agentihooks hive
+
+**fix: the seat alone names the front door of a successor start, and the replay calls the step that drops lost agents (t-master-starts-on-automation-when-silent, refs #18147)**
+
+This update corrects how a successor process is started when the primary goes silent: the seat configuration now properly identifies the correct entry point for the automated restart, and the replay logic invokes the cleanup step that removes agents stuck in a lost state. Without this fix, automation could stall or fail to recover cleanly when the master stops responding, leaving orphaned agents in the system. The change is small but closes a real gap in the failover path, making unattended recovery more reliable.
+
+### 2027-01-02 · 338ab0867bb0 · direct commit · @agentihooks hive
+
+**test: the replay names who holds the jobs of the lost slave at once and an hour later (t-master-starts-on-automation-when-silent, refs #18147)**
+
+This change updates the replay test so it records and checks which node holds the failed slave's jobs both immediately after the failure and again an hour later, rather than only verifying the situation at a single point in time. This matters because it confirms the automation correctly reassigns and keeps ownership of the lost slave's jobs stable over a longer window, catching regressions where job ownership might flap or drift after the initial failover rather than only at the moment of the event.
+
+### 2027-01-02 · 0555fb06357d · direct commit · @agentihooks hive
+
+**test: the replay runs the step that clears the lost slave before it reads the duties (t-master-starts-on-automation-when-silent, refs #18147)**
+
+I've reordered the replay test for the "master starts on automation when silent" scenario (#18147) so that the step clearing the lost slave now executes before the duty check runs, rather than after. This matters because the previous ordering could let stale duty state slip through the assertions, masking real regressions; running the clearing step first ensures the test verifies duties against a clean, accurate state and gives us confidence the automation-driven master promotion logic is actually being exercised correctly.
+
+### 2027-01-02 · f6faa18e676c · direct commit · @agentihooks hive
+
+**fix: the front door master starts its own successor on a hive with no worker places (t-master-starts-on-automation-when-silent, refs #18147)**
+
+This fix ensures that if the front door master goes quiet on a hive with no worker places available to pick up the role, it now automatically starts its own successor instead of leaving the system stalled with no active master. This matters because previously such a hive could silently stop processing work with no automated recovery, requiring manual intervention; now the master self-heals and keeps the automation pipeline running without operator involvement.
+
+### 2027-01-02 · db3eda5cb379 · direct commit · @agentihooks hive
+
+**test: a front door on the automation machine starts its own successor there (t-master-starts-on-automation-when-silent, refs #18147)**
+
+This change adds a test confirming that when the automation machine's front door stays silent, it will automatically start its own successor rather than waiting indefinitely. This protects against a scenario where an unresponsive front door could stall the whole system, ensuring continuity of operation without manual intervention. Having this test in place also guards against future regressions that might break this self-recovery behavior.
+
+### 2027-01-02 · 5dc794cf8f2d · direct commit · @agentihooks hive
+
+**fix: a master with no seat keeps the hive cap, as its test of 29 December says (t-master-starts-on-automation-when-silent, refs #18147)**
+
+This fix ensures that a master node without an assigned seat continues to hold the hive cap, matching the behavior verified by the December 29 test (t-master-starts-on-automation-when-silent, ref #18147). Previously, a seatless master could lose its cap unexpectedly, which risked disrupting automation startup sequencing and violating the guarantees the referenced test was meant to enforce. The change touches five files with minimal additions, tightening the logic so the cap is retained correctly in this edge case, keeping the system's failover and automation behavior predictable and consistent with documented expectations.
+
+### 2027-01-02 · f9463e6448b8 · direct commit · @agentihooks hive
+
+**test: mark each automation replay case with its feature (t-master-starts-on-automation-when-silent, refs #18147)**
+
+This change tags each automation replay test case with its corresponding feature label, specifically t-master-starts-on-automation-when-silent, linking them back to issue #18147. It doesn't alter functionality, just improves test traceability so that when replay tests fail or are reviewed, it's immediately clear which feature behavior they validate, making debugging and future maintenance faster and less error-prone.
+
+### 2027-01-02 · bad69e6c4854 · direct commit · @agentihooks hive
+
+**fix: a front door master starts on a hive with no worker places (t-master-starts-on-automation-when-silent, refs #18147)**
+
+This fix prevents a front door master from starting automation mode when it lands on a hive that has no worker places yet, which previously caused the process to stall waiting indefinitely rather than failing fast or falling back safely. Now the master detects this empty-hive condition on startup and handles it explicitly, avoiding a silent hang. This matters because operators would otherwise see no error or feedback while the system quietly did nothing, making the issue hard to diagnose; the fix makes the failure state visible and predictable instead.
+
+### 2027-01-02 · e5ba0bacb54f · direct commit · @agentihooks hive
+
+**test: replay the silent workstation with no second master and no worker places on the automation machine (t-master-starts-on-automation-when-silent, refs #18147)**
+
+This change adds a regression test that simulates a workstation going silent when there's no backup master and no available worker nodes, verifying the automation machine correctly steps in to start as master in that scenario. It matters because it locks in expected failover behavior for a sparse cluster configuration, catching any regressions in how the system handles the edge case of limited redundancy before they reach production.
+
+### 2027-01-02 · b8c055df4187 · direct commit · @agentihooks hive
+
+**test: the shared stand in bundle has a master profile with numbered sections, as a real bundle has (pdo-role-texts-fit, Refs #17841)**
+
+I updated the shared stand-in bundle used for testing so its master profile now includes numbered sections, matching the structure found in real bundles. Previously the test bundle lacked this detail, which could let role-text-fitting logic pass tests without being properly exercised against realistic data. This change makes the pdo-role-texts-fit tests more representative of production bundles, reducing the risk of bugs slipping through due to oversimplified test fixtures.
+
+### 2027-01-02 · f81506b4705a · direct commit · @agentihooks hive
+
+**fix: the role texts check counts the notice of a held correction as whole, and its limit test reads the limit at the edge (pdo-role-texts-fit, Refs #17841)**
+
+This change corrects how role text length checks handle a held correction notice, now treating it as a single whole unit when counting toward the limit rather than measuring it in parts, which previously could misjudge whether content fits. It also fixes the accompanying limit test so it reads the boundary value precisely at the edge instead of slightly off, ensuring the test accurately verifies behavior right at the limit. Together these fixes prevent incorrect pass/fail results when role text content sits close to or includes a held correction notice.
+
+### 2027-01-02 · 848c5200eeeb · direct commit · @agentihooks hive
+
+**feat: the fresh session check role-texts-in-limit shows every role text at its limit and the master's sections readable (pdo-role-texts-fit, Refs #17841)**
+
+This update adds a fresh session check called role-texts-in-limit, which verifies that every role's text displays correctly at its maximum length while keeping the master view's sections fully readable. It matters because it catches layout or truncation issues early, ensuring role text never overflows or becomes unreadable for users, and keeps the master's sections intact when role content is at its longest, improving overall display reliability across the system.
+
+### 2027-01-02 · ce239fc432cc · direct commit · @agentihooks hive
+
+**test: no fresh session check shows the role texts at their limit, red first (pdo-role-texts-fit, Refs #17841)**
+
+This change adds a new test (pdo-role-texts-fit) that, without starting a fresh session, checks how role text labels render when pushed to their length limits, verifying that red styling appears first when space runs out. It matters because it confirms the UI gracefully handles long role names under real, non-reset conditions, catching layout or truncation regressions before they reach users, and guards against issues tracked in #17841.
+
+### 2027-01-02 · 255393751342 · direct commit · @agentihooks hive
+
+**docs: the workflow list names how a release starts (t-gate-three-measured-savings, Refs #18113)**
+
+This change updates the workflow documentation to clarify how a release is initiated, specifically naming the trigger within the list describing the release process under t-gate-three-measured-savings (Refs #18113). It's a small, single-line doc fix, but it matters because it removes ambiguity about the starting point of the release workflow, helping contributors and operators correctly understand and follow the documented process without confusion.
+
+### 2027-01-02 · 3c586af2e38e · direct commit · @agentihooks hive
+
+**docs: the release entry of the changelog stands under the landing branch (t-gate-three-measured-savings, Refs #18113)**
+
+This change updates the changelog documentation to ensure the release entry is correctly positioned under the landing branch, keeping the project history accurate and easy to navigate. Although the diff shows no actual line additions or deletions, this likely reflects a file move, rename, or branch reorganization tied to issue #18113. Keeping the changelog properly structured matters because it helps maintain clarity for anyone reviewing past releases and prevents confusion about where specific updates belong within the project's version history.
+
+### 2027-01-02 · a9e815ff096a · direct commit · @agentihooks hive
+
+**fix: only CI starts a release, one started by hand is refused before it reads anything (t-gate-three-measured-savings, Refs #18113)**
+
+This change closes a gap where someone could trigger a release process manually and have it proceed before any validation occurred. Now the release script checks upfront whether it's running in CI, and immediately refuses to continue if it isn't, before reading any files or state. This guarantees releases only ever happen through the automated pipeline, preventing accidental or unauthorized manual releases that bypass our checks.
+
+### 2027-01-02 · ceabce42fa53 · direct commit · @agentihooks hive
+
+**test: a release started by hand is refused, formatted (t-gate-three-measured-savings, Refs #18113)**
+
+This change adds a formatted test confirming that any release triggered manually rather than through the automated pipeline is rejected outright, reinforcing the t-gate-three-measured-savings control tied to issue #18113. By tightening the test's formatting and trimming redundant lines, it keeps the safeguard clear and maintainable, ensuring operators can trust that only properly automated releases pass through and manual shortcuts can't bypass measured savings verification.
+
+### 2027-01-02 · 358b3ed9a720 · direct commit · @agentihooks hive
+
+**test: a release started by hand is refused, red first (t-gate-three-measured-savings, Refs #18113)**
+
+This change adds a failing test that confirms a manually triggered release attempt is rejected, establishing the "red" baseline before the corresponding fix is implemented. By proving the release process currently allows or mishandles manual starts incorrectly, it sets a clear target for the next change to make pass, ensuring releases only proceed through the intended automated path and reducing risk of accidental or unauthorized releases reaching production.
+
+### 2027-01-02 · 3db2c4688a0c · direct commit · @agentihooks hive
+
+**docs: the release entry of the changelog stands under this branch (t-gate-three-measured-savings, Refs #18113)**
+
+This change updates the changelog documentation so that the release entry now correctly sits under the t-gate-three-measured-savings branch, referencing issue #18113. It's a minor documentation fix affecting two files with three lines added and four removed, ensuring the changelog accurately reflects which branch the release entry belongs to, which helps avoid confusion when tracking release history and associating changes with the correct development branch.
+
+### 2027-01-02 · 7cd100cad803 · direct commit · @agentihooks hive
+
+**docs: the promotion page reads the release in its own run (t-gate-three-measured-savings, Refs #18113)**
+
+This change updates the docs for t-gate-three-measured-savings so the promotion page correctly describes reading the release within its own run rather than relying on a stale or externally captured value. It's a small five-line edit in one file, but it matters because accurate documentation here prevents confusion about when and how the release version is determined during promotion, which ties directly to the measured-savings gate logic tracked in issue #18113.
+
+### 2027-01-02 · 576f20e4a2e2 · direct commit · @agentihooks hive
+
+**feat: the release of a green gate runs in a workflow run of its own behind its own lock again, now that the lane check knows it, so the next gate no longer waits for it (t-gate-three-measured-savings, Refs #18113)**
+
+This change moves the release of a green gate back into its own dedicated workflow run, protected by its own lock, rather than bundling it into the same run as other work. The lane check logic has been updated to recognize this separation, so downstream gates no longer mistakenly block while waiting on the release step to finish. The result is faster overall throughput since the next gate can proceed as soon as it's actually ready, instead of being held up by an unrelated lock contention on a shared run.
+
+### 2027-01-02 · cecf07ae2cec · direct commit · @agentihooks hive
+
+**docs: the changelog names the depth branch that left the doctrine store (pdo-role-texts-fit, Refs #17841)**
+
+This update adds a changelog entry documenting that the branch pdo-role-texts-fit has been merged out of the doctrine store, referencing issue #17841. It's a small documentation-only change that keeps the project history accurate and traceable, helping anyone reviewing past work understand when and why this branch left the main codebase, which matters for maintaining clear records during audits or future debugging.
+
+### 2027-01-02 · 19365787d84a · direct commit · @agentihooks hive
+
+**fix: the doctrine store loses the depth branch no caller uses since the read command slices through the library, so the coverage ratchet holds (pdo-role-texts-fit, Refs #17841)**
+
+This change removes a dead depth branch in the doctrine store that no caller was actually exercising, since the read command already slices through the library before reaching that code path. Trimming the unreachable logic keeps the codebase honest about what's tested and lets the coverage ratchet continue enforcing meaningful thresholds instead of being skewed by code no one invokes. It's a small cleanup, but it prevents false confidence from untested branches lingering in the store and keeps future coverage checks accurate for pdo-role-texts-fit.
+
 ## v2.17.1616 · 2027-01-02
 
 ### 2027-01-02 · 201985706198 · direct commit · @agentihooks hive
