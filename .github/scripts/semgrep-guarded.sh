@@ -28,13 +28,13 @@ bounded() {
   return "$code"
 }
 
-late() {
-  local mode code found=1
+only_out_of_time() {
+  local mode code outcome=1
   for mode in thread outage; do
     code="$(cat "$RUNNER_TEMP/guarded-$mode.code")"
-    if [[ "$code" == 124 ]]; then found=0; elif [[ "$code" != 0 ]]; then return 1; fi
+    if [[ "$code" == 124 ]]; then outcome=0; elif [[ "$code" != 0 ]]; then return 1; fi
   done
-  return "$found"
+  return "$outcome"
 }
 
 parallel() {
@@ -54,7 +54,7 @@ parallel() {
     echo "::endgroup::"
   done
   echo "guarded scans wall time: $((SECONDS - started)) s"
-  if [[ "$status" != 0 && "${RUN_AGAIN:-}" == true ]] && late; then
+  if [[ "$status" != 0 && "${RUN_AGAIN:-}" == true ]] && only_out_of_time; then
     echo "::warning::A guarded scan ran out of time without a finding; it runs once more"
     echo "late=true" >> "$GITHUB_OUTPUT"
     status=0
