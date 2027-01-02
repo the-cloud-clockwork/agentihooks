@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 from scripts.feature_checks import automation_only_failover
@@ -33,7 +34,12 @@ def outlasted() -> bool:
         elif command[0] == "kill":
             lost[0] = now[0]
         elif command[0] == "inspect":
-            host = {"Id": "one", "Mounts": [], "State": {"Running": False}, "NetworkSettings": {"Networks": {}}}
+            host: dict[str, Any] = {
+                "Id": "one",
+                "Mounts": [],
+                "State": {"Running": False},
+                "NetworkSettings": {"Networks": {}},
+            }
             said = json.dumps([host])
         elif command[0] == "ps":
             said = "nats\ncluster\n"

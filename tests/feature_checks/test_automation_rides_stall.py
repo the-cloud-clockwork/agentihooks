@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts.feature_checks import automation_rides_stall
 from scripts.packaging import automation_drill
 from scripts.swarm import fresh_proof
 
@@ -24,4 +25,4 @@ def test_a_hive_counts_as_dead_only_after_the_longest_answer_the_drill_waits_for
 ) -> None:
     monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "integration"))
     patience = importlib.import_module("workstation_failover.patience")
-    assert automation_drill.SILENT_SECONDS > patience.ANSWER_S
+    assert automation_drill.SILENT_SECONDS > patience.ANSWER_S == automation_rides_stall.LONGEST_STALL_SECONDS

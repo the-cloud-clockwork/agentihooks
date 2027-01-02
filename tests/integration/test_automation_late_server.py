@@ -15,7 +15,7 @@ FIXTURES = Path(__file__).parent
 NETWORK = "drill"
 STALL_SECONDS = 11
 HOST = """
-import os, signal, socket, subprocess, sys
+import os, signal, socket, sys, threading
 
 host, server, stall, seconds, action = sys.argv[1:]
 sys.argv = ["automation", action]
@@ -24,20 +24,19 @@ from workstation_failover import automation
 
 owner, name = {"beat": (automation.registry, "beat"), "successor": (automation, "occupy")}.get(stall, (None, ""))
 call = getattr(owner, name) if owner else None
-left = [True]
+resume = threading.Timer(float(seconds), os.kill, (int(server), signal.SIGCONT))
+resume.daemon = True
 
 
-def frozen(*args, **more):
-    if left:
-        left.clear()
+def freeze_server_once(*args, **more):
+    if resume.ident is None:
         os.kill(int(server), signal.SIGSTOP)
-        quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
-        subprocess.Popen(["sh", "-c", f"sleep {seconds}; kill -CONT {server}"], **quiet)
+        resume.start()
     return call(*args, **more)
 
 
 if owner:
-    setattr(owner, name, frozen)
+    setattr(owner, name, freeze_server_once)
 automation.main()
 """
 
@@ -45,7 +44,8 @@ Answer = subprocess.CompletedProcess[str]
 
 
 class Hosts:
-    """Plays docker for the automation case: every host is a process of this machine, and all share one real server."""
+    """Plays docker for the automation case: every host is a process of this machine, and all share one real server.
+    The proof's own hive beats only once while it is proved, so no second beat hides how old the stall made the first."""
 
     def __init__(self, url: str, server: int, stall: str) -> None:
         self.server, self.stall = server, stall
@@ -69,6 +69,8 @@ class Hosts:
             quiet = subprocess.DEVNULL
             self.running[host] = subprocess.Popen(command, env=self.environ, stdout=quiet, stderr=quiet)
             return subprocess.CompletedProcess(args, 0, host, "")
+        if action == "prove":
+            self.running[host].send_signal(signal.SIGSTOP)
         done = subprocess.run(command, env=self.environ, text=True, capture_output=True, timeout=60)
         if action == "prove" and done.returncode == 0:
             self.slowest = json.loads(done.stdout)["slowest_answer"]
