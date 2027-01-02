@@ -71,6 +71,7 @@ def test_profile_allows_a_worker_thread_to_finish(tmp_path: Path) -> None:
     assert process.returncode == 0, log.read_text()
 
 
+@pytest.mark.feature("mcp-cpu-attribution-proof")
 def test_timeout_stops_the_batch_and_its_forked_caller(tmp_path: Path) -> None:
     import os
     import signal

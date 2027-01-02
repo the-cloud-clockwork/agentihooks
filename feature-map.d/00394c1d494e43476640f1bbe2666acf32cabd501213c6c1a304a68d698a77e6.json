@@ -1,10 +1,11 @@
 {
   "id": "mcp-cpu-attribution-proof",
   "origin": "inventory",
-  "behaviour": "CPU measurement accounting preserves float processor totals by thread, named work and caller. Sampling uses thread CPU windows rather than waiting wall time, excludes classification cost and keeps caller contexts separate. A separately selected GitHub diagnostic retains exact process and thread counters, matched overhead and explicit sampling limits.",
+  "behaviour": "CPU measurement accounting preserves float processor totals by thread, named work and caller. Sampling uses thread CPU windows rather than waiting wall time, excludes classification cost and keeps caller contexts separate. A separately selected GitHub diagnostic retains exact process and thread counters, matched overhead and explicit sampling limits. The caller fixture stops its owned process group on timeout, including forked callers.",
   "seam": "tests.mcp_cpu_profile measure and Profile; tests.test_mcp_cpu_profile",
   "tests": [
     "tests/test_mcp_cpu_profile.py::test_exclusive_cpu_accounting_preserves_thread_work_and_session_totals",
-    "tests/test_mcp_cpu_profile.py::test_profile_excludes_callback_cpu_and_keeps_contexts_separate"
+    "tests/test_mcp_cpu_profile.py::test_profile_excludes_callback_cpu_and_keeps_contexts_separate",
+    "tests/test_mcp_cpu_profile.py::test_timeout_stops_the_batch_and_its_forked_caller"
   ]
 }

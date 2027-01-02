@@ -207,12 +207,17 @@ def _client_run(url: str, home: str, session: str, warm: bool) -> None:
     asyncio.run(_client(url, home, session, warm))
 
 
+def _end_batch(signum: int, frame: FrameType | None) -> None:
+    raise SystemExit(128 + signum)
+
+
 def _batch(url: str, homes: list[str], warm: bool) -> None:
     import importlib
     import multiprocessing
 
     importlib.import_module("fastmcp.client.transports")
     workers = []
+    signal.signal(signal.SIGTERM, _end_batch)
     context = multiprocessing.get_context("fork")
     try:
         for index, home in enumerate(homes):
@@ -284,14 +289,34 @@ def _stop(process: subprocess.Popen[Any]) -> None:
         process.wait(timeout=10)
 
 
+def _signal_group(process: subprocess.Popen[Any], signum: int) -> None:
+    try:
+        os.killpg(process.pid, signum)
+    except ProcessLookupError:
+        return
+
+
+def _stop_callers(process: subprocess.Popen[Any]) -> None:
+    _signal_group(process, signal.SIGTERM)
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        _signal_group(process, signal.SIGKILL)
+        process.wait(timeout=10)
+    finally:
+        _signal_group(process, signal.SIGKILL)
+
+
 def _callers(command: list[str], env: dict[str, str], seconds: int) -> str:
-    process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    process = subprocess.Popen(
+        command, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True
+    )
     try:
         out, err = process.communicate(timeout=seconds)
         assert process.returncode == 0, err
         return out
     finally:
-        _stop(process)
+        _stop_callers(process)
 
 
 def _run(folder: Path, instrumented: bool) -> dict[str, Any]:
