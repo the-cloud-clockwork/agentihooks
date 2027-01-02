@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
@@ -18,6 +19,20 @@ def test_missing_configuration_keeps_the_local_contract(monkeypatch: pytest.Monk
     page = {"url": "http://127.0.0.1:8767/pages/local"}
     assert library.save_remote(page) is page
     publish.assert_not_called()
+
+
+@pytest.mark.feature("durable-html-pages")
+def test_search_uses_ranked_sections_and_returns_current_files(monkeypatch: pytest.MonkeyPatch) -> None:
+    matches = {"mode": "semantic", "truncated": False, "items": [{"slug": "b"}, {"slug": "removed"}, {"slug": "a"}]}
+    items = [{"kind": "file", "slug": "a"}, {"kind": "file", "slug": "b", "url": "https://example.org/a/b"}]
+    fetch = Mock(side_effect=[json.dumps(matches).encode(), json.dumps(items).encode()])
+    monkeypatch.setattr(library, "request", fetch)
+    filters = {"start": "2026-12-01", "metadata": {"repository": "studio"}}
+    assert json.loads(library.search("knobs", filters)) == [items[1], items[0]]
+    first, second = fetch.call_args_list
+    assert first.args[:2] == ("POST", "/search")
+    assert json.loads(first.args[2]) == {"query": "knobs", "filters": filters}
+    assert second.args == ("GET", "/items")
 
 
 @pytest.mark.feature("durable-html-pages")

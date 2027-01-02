@@ -98,7 +98,9 @@ def request(method: str, target: str, data: bytes = b"") -> bytes:
         env={**os.environ, "SSH_ASKPASS_REQUIRE": "never"},
     ).stdout
     proof = ".".join((signer, stamp, nonce, base64.b64encode(signature).decode()))
-    kind = "application/json" if method == "PATCH" or target == "/containers" else "application/octet-stream"
+    kind = (
+        "application/json" if method == "PATCH" or target in {"/containers", "/search"} else "application/octet-stream"
+    )
     try:
         client.request(method, target, data, {"X-Library-Auth": proof, "Content-Type": kind})
         response = client.getresponse()
@@ -206,6 +208,19 @@ def save_remote(page: html_pages.Page) -> html_pages.Page:
         return page
 
 
+def search(query: str, filters: dict[str, Any]) -> bytes:
+    payload = json.dumps({"query": query, "filters": filters}).encode()
+    ranked = json.loads(request("POST", "/search", payload))
+    if ranked["mode"] == "literal":
+        print("Semantic search unavailable. Showing title matches only.", file=sys.stderr)
+    if ranked["truncated"]:
+        print("Showing the first five results. Refine the filters for further matches.", file=sys.stderr)
+    if not ranked["items"]:
+        return b"[]"
+    catalog = {row["slug"]: row for row in json.loads(request("GET", "/items")) if row["kind"] == "file"}
+    return json.dumps([catalog[hit["slug"]] for hit in ranked["items"] if hit["slug"] in catalog]).encode()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Publish, find and organize private Anton artifacts")
     modes = parser.add_mutually_exclusive_group(required=True)
@@ -219,6 +234,8 @@ def main() -> int:
     parser.add_argument("--parent")
     parser.add_argument("--name")
     parser.add_argument("--version", type=int)
+    parser.add_argument("--start", metavar="YYYY-MM-DD")
+    parser.add_argument("--end", metavar="YYYY-MM-DD")
     parser.add_argument("--update", metavar="SLUG", help="Append a version to an existing artifact")
     parser.add_argument("--metadata", type=json.loads)
     parser.add_argument("--repository", type=Path)
@@ -238,7 +255,14 @@ def main() -> int:
         print(json.dumps([p.get("artifact_url") for p in results]))
         return int(any("artifact_url" not in p for p in results))
     if args.search is not None:
-        result = request("GET", "/items?" + urlencode({"semantic": args.search}))
+        filters = {
+            "start": args.start,
+            "end": args.end,
+            "name": args.name,
+            "container": args.parent,
+            "metadata": args.metadata or {},
+        }
+        result = search(args.search, {key: value for key, value in filters.items() if value is not None})
     elif args.upload:
         params = {
             "filename": args.upload.name,
