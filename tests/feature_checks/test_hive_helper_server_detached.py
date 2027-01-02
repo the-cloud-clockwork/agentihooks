@@ -23,10 +23,10 @@ def test_the_registered_check_passes_on_the_helper_as_it_is() -> None:
 def test_the_check_fails_once_the_server_shares_a_session_or_outlives_the_helper(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
-    started: list[subprocess.Popen[bytes]] = []
-    popen = subprocess.Popen
+    started: list[Any] = []
+    popen: Any = subprocess.Popen
 
-    def start(argv: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+    def start(argv: list[str], **kwargs: Any) -> Any:
         server = popen(argv, **{**kwargs, "start_new_session": fault != "shared session"})
         started.append(server)
         return server
