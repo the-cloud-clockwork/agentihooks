@@ -12,11 +12,13 @@ from tests.hive.test_expert_account_room import (
     test_legacy_expert_marks_are_cleared_without_refusing_workers as hive_regression,
 )
 from tests.hive.test_hive_cap import hives as hives
-from tests.hub.test_admission import rig as hub_rig
+from tests.hub import test_admission
 from tests.hub.test_expert_room import (
     test_a_worker_gets_the_last_measured_hive_room_while_an_expert_waits as hub_regression,
 )
 from tests.swarm.test_events_placement import rig as rig
+
+hub_rig = test_admission.rig
 
 
 def _change_refusal(monkeypatch: pytest.MonkeyPatch, owner: type[Any], name: str) -> None:
