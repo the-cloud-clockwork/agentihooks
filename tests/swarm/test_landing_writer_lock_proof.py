@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -16,6 +17,7 @@ RUN = "https://github.com/team/repo/actions/runs/19"
 @pytest.fixture
 def writer(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> tuple[Bench, list[dict[str, Any]], list[str]]:
     declared = {"writer-lock": {"paths": ["scripts", "tests/swarm_ledger", "pyproject.toml"]}}
+    (bench.other / ".github").mkdir()
     bench.move(".github/input-keys.json", json.dumps(declared))
     git(bench.root, "fetch", "-q", "origin", "dev")
     git(bench.root, "rebase", "-q", "origin/dev")
@@ -32,6 +34,11 @@ def writer(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> tuple[Bench, list[d
     return bench, runs, asked
 
 
+def _commit(root: Path, name: str, text: str) -> str:
+    (root / name).parent.mkdir(parents=True, exist_ok=True)
+    return commit(root, name, text)
+
+
 def _green(bench: Bench) -> dict[str, Any]:
     return {
         "head_sha": git(bench.root, "rev-parse", "HEAD"),
@@ -46,7 +53,7 @@ def _green(bench: Bench) -> dict[str, Any]:
 @pytest.mark.feature("landing-asks-writer-lock-proof")
 def test_changed_input_without_a_run_refuses_and_names_the_branch_command(writer: Any) -> None:
     bench, _, asked = writer
-    commit(bench.root, "scripts/writer.txt", "changed\n")
+    _commit(bench.root, "scripts/writer.txt", "changed\n")
     before = bench.dev()
     with pytest.raises(SwarmError, match="gh workflow run writer-lock.yml --ref engineer-test"):
         bench.land()
@@ -58,7 +65,7 @@ def test_changed_input_without_a_run_refuses_and_names_the_branch_command(writer
 @pytest.mark.feature("landing-asks-writer-lock-proof")
 def test_a_green_writer_run_for_the_same_branch_and_content_lands(writer: Any) -> None:
     bench, runs, asked = writer
-    commit(bench.root, "scripts/writer.txt", "changed\n")
+    _commit(bench.root, "scripts/writer.txt", "changed\n")
     runs.append(_green(bench))
     landed = bench.land()
     assert bench.dev() == landed["head"]
@@ -69,7 +76,7 @@ def test_a_green_writer_run_for_the_same_branch_and_content_lands(writer: Any) -
 @pytest.mark.feature("landing-asks-writer-lock-proof")
 def test_another_change_asks_for_no_writer_run(writer: Any, name: str) -> None:
     bench, _, asked = writer
-    commit(bench.root, name, "words\n")
+    _commit(bench.root, name, "words\n")
     assert bench.land()["head"] == bench.dev()
     assert asked == []
 
@@ -88,7 +95,7 @@ def test_another_change_asks_for_no_writer_run(writer: Any, name: str) -> None:
 @pytest.mark.feature("landing-asks-writer-lock-proof")
 def test_a_red_running_skipped_or_other_branch_run_refuses(writer: Any, change: dict[str, Any]) -> None:
     bench, runs, _ = writer
-    commit(bench.root, "scripts/writer.txt", "changed\n")
+    _commit(bench.root, "scripts/writer.txt", "changed\n")
     runs.append(_green(bench) | change)
     with pytest.raises(SwarmError, match="writer.lock"):
         bench.land()
@@ -97,9 +104,9 @@ def test_a_red_running_skipped_or_other_branch_run_refuses(writer: Any, change: 
 @pytest.mark.feature("landing-asks-writer-lock-proof")
 def test_an_input_change_after_the_green_run_refuses(writer: Any) -> None:
     bench, runs, _ = writer
-    commit(bench.root, "scripts/writer.txt", "first\n")
+    _commit(bench.root, "scripts/writer.txt", "first\n")
     runs.append(_green(bench))
-    commit(bench.root, "scripts/writer.txt", "second\n")
+    _commit(bench.root, "scripts/writer.txt", "second\n")
     with pytest.raises(SwarmError, match="writer.lock"):
         bench.land()
 
@@ -107,7 +114,7 @@ def test_an_input_change_after_the_green_run_refuses(writer: Any) -> None:
 @pytest.mark.feature("landing-asks-writer-lock-proof")
 def test_a_newer_red_run_does_not_reuse_an_old_green_run(writer: Any) -> None:
     bench, runs, _ = writer
-    commit(bench.root, "scripts/writer.txt", "changed\n")
+    _commit(bench.root, "scripts/writer.txt", "changed\n")
     green = _green(bench)
     runs.extend([green | {"conclusion": "failure"}, green])
     with pytest.raises(SwarmError, match=RUN):
@@ -117,7 +124,7 @@ def test_a_newer_red_run_does_not_reuse_an_old_green_run(writer: Any) -> None:
 @pytest.mark.feature("landing-asks-writer-lock-proof")
 def test_unrelated_development_content_preserves_the_green_input_proof(writer: Any) -> None:
     bench, runs, _ = writer
-    commit(bench.root, "scripts/writer.txt", "changed\n")
+    _commit(bench.root, "scripts/writer.txt", "changed\n")
     runs.append(_green(bench))
     bench.move("notes.md", "unrelated\n")
     assert bench.land()["head"] == bench.dev()
@@ -126,7 +133,7 @@ def test_unrelated_development_content_preserves_the_green_input_proof(writer: A
 @pytest.mark.feature("landing-asks-writer-lock-proof")
 def test_rebased_writer_content_requires_another_green_run(writer: Any) -> None:
     bench, runs, _ = writer
-    commit(bench.root, "scripts/writer.txt", "changed\n")
+    _commit(bench.root, "scripts/writer.txt", "changed\n")
     runs.append(_green(bench))
     bench.move("scripts/other.txt", "rebase changes writer inputs\n")
     with pytest.raises(SwarmError, match="writer.lock"):
@@ -136,7 +143,7 @@ def test_rebased_writer_content_requires_another_green_run(writer: Any) -> None:
 @pytest.mark.feature("landing-asks-writer-lock-proof")
 def test_unreadable_github_refuses_the_writer_landing(writer: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     bench, _, _ = writer
-    commit(bench.root, "scripts/writer.txt", "changed\n")
+    _commit(bench.root, "scripts/writer.txt", "changed\n")
 
     def unavailable(*args: Any) -> None:
         raise SwarmError("GitHub unavailable")
