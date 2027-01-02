@@ -78,8 +78,18 @@ name: engineer
 disclosure: on
 ```
 
-A profile holds either a value or the mapping of `start` and `skills`; a mapping leaves the switch as it is, and
-a home built that way with the switch off prints a warning that names `disclosure: on`. Skills named by a mapping
+A profile holds either a value or the mapping of `start` and `skills`. A mapping leaves the decision to
+`AGENTIHOOKS_DISCLOSURE`, unless it holds `switch: on` or `switch: off`, which beats it; a home built from a mapping
+with the switch off prints a warning that names `disclosure: on`, except where a profile of the chain says on or off.
+Use `switch: off` for a profile whose canary is not green yet:
+
+```yaml
+disclosure:
+  switch: off
+  start: [shared/security]
+  skills: [swarm-engineer]
+```
+Skills named by a mapping
 elsewhere in the chain still stand in the front door of a compiled home; its `start` list has no effect there.
 
 A `front_door` skill of a `doctrine.yaml` stands in every compiled home. With `roles`, as in
