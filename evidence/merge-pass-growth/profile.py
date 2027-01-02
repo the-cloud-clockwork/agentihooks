@@ -56,7 +56,9 @@ def measure(rows: dict[str, dict[str, Any]], reads: Reads, redis: Any, label: st
     elapsed, processor = time.monotonic() - began, time.thread_time() - cpu
     assert actions == [], actions
     report = io.StringIO()
-    pstats.Stats(profiler, stream=report).strip_dirs().sort_stats("cumulative").print_stats(30)
+    stats = pstats.Stats(profiler, stream=report).strip_dirs()
+    stats.sort_stats("cumulative").print_stats(30)
+    stats.sort_stats("tottime").print_stats(20)
     return {
         "label": label,
         "rows": len(rows),
@@ -74,7 +76,14 @@ def main() -> None:
     reads = Reads()
     with patch.object(fresh_proof, "_read", reads), patch.object(fresh_proof, "served", return_value=frozenset()):
         redis = FakeRedis(decode_responses=True)
-        results = [measure(rows, reads, redis, "cold"), measure(rows, reads, redis, "repeat")]
+        built = {task: row for task, row in rows.items() if row[fresh_proof.FIELD] in fresh_proof.CHECKS}
+        results = [
+            measure(rows, reads, redis, "cold"),
+            measure(rows, reads, redis, "repeat"),
+            measure(dict(list(rows.items())[:7]), reads, redis, "warm-seven"),
+            measure(rows, reads, redis, "warm-fourteen"),
+            measure(built, reads, redis, "simulation-defer-checks-absent-from-this-build"),
+        ]
     output = {
         "source": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
         "known_checks": sorted(
