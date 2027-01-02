@@ -60,7 +60,8 @@ def test_a_master_order_answer_requires_the_recorded_resource_read(persisted: bo
         "served": [("doctrine://rule/master-orders", "")],
         "said": [("30 agents total; 12 on the workstation.", "")],
     }
-    others = ("engineer", "expert", "cicd", "planner", "reviewer", "documentation", "dispatcher", "qa")
+    roles = ("engineer", "expert", "cicd", "planner", "reviewer", "documentation", "dispatcher", "qa")
+    others = (*roles, "anton", "frontend", "finops", "judge", "default")
     assert case.applies_to("master")
     assert not any(case.applies_to(role) for role in others)
     assert canary_case.faults(case, rows) == []
@@ -217,6 +218,22 @@ def test_case_role_exclusions_are_loaded_and_validated(tmp_path: Path) -> None:
     assert case.applies_to("engineer")
     path.write_text("prompt: read\nexpect: [{called: read}]\nexclude_roles: planner\n")
     with pytest.raises(CanaryError, match="exclude_roles must be a list of texts"):
+        load(path)
+
+
+@pytest.mark.feature("doctrine-canary-role-applicability")
+def test_a_case_for_named_roles_applies_to_no_other_profile(tmp_path: Path) -> None:
+    from scripts.doctrine.canary_case import load
+
+    path = _case(tmp_path, "prompt: read\nexpect: [{called: read}]\nonly_roles: [master]\n")
+    case = load(path)
+    assert case.applies_to("master")
+    assert not any(case.applies_to(profile) for profile in ("engineer", "frontend", "finops", "a-profile-of-tomorrow"))
+    path.write_text("prompt: read\nexpect: [{called: read}]\nonly_roles: master\n")
+    with pytest.raises(CanaryError, match="only_roles must be a list of texts"):
+        load(path)
+    path.write_text("prompt: read\nexpect: [{called: read}]\nonly_roles: [master]\nexclude_roles: [qa]\n")
+    with pytest.raises(CanaryError, match="only_roles and exclude_roles cannot both be set"):
         load(path)
 
 
