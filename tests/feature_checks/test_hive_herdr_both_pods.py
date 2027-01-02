@@ -69,9 +69,9 @@ def watching(monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, dict[str, Any
         if "status server" in asked:
             response = state["server"]
         elif "workspace list" in asked:
-            response = {"workspaces": state["workspaces"]}
+            response = {"id": "cli", "result": {"workspaces": state["workspaces"]}}
         else:
-            response = {"panes": state["panes"]}
+            response = {"id": "cli", "result": {"panes": state["panes"]}}
         return subprocess.CompletedProcess(command, state["returncode"], json.dumps(response), "")
 
     monkeypatch.setattr(proof, "run", run)
@@ -178,4 +178,17 @@ def test_shipped_contract_rejects_a_failed_worker_dropping_its_viewer(monkeypatc
         return active, set()
 
     monkeypatch.setattr(proof.hive_agents, "collect", lose_held)
+    assert not proof.check()
+
+
+@pytest.mark.feature("hive-herdr-fresh-inventory")
+@pytest.mark.parametrize("fault", ["empty answer is broken", "pane stays unmarked"])
+def test_shipped_contract_rejects_a_helper_that_fails_on_a_silent_herdr(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    proof = importlib.import_module("scripts.feature_checks.hive_herdr_pod")
+    if fault == "empty answer is broken":
+        monkeypatch.setattr(proof.hive_session, "response", lambda done, *_: json.loads(done.stdout)["result"])
+    else:
+        monkeypatch.setattr(proof.hive_view.Projection, "_report", lambda *_: None)
     assert not proof.check()

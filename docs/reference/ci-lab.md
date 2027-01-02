@@ -3313,7 +3313,7 @@ own, since `dev` still reaches it. The pass prints `received <head> on dev, its 
 A head a gate waits for, under the `named` field or a `green` one, does not wait for the mutation units of the grade
 before it. It starts its whole grade as soon as every unit the required check of the grade holding the `dev` place
 folds has ended (`named_heads.waits`), since a promotion under `lab.whole_grade_required` waits only thirty minutes
-for the whole grade of its head: on 1 January 2027 that required check ended after 23 to 25 minutes and the mutation
+for the whole grade of its head: on 1 January 2027 that required check ended after 19 to 25 minutes and the mutation
 units held the place 15 and 37 minutes longer. When the grade before it is one of a head a gate run named, it is not
 replaced and loses no unit (`named_heads.keeps`): the lane names the new grade, and the jobs of the earlier head take
 the lag of `Queue.demote` in the dev push class, so they lease after every other job of that class and each still ends

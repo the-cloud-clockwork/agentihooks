@@ -440,6 +440,48 @@ def test_the_container_env_carries_the_langfuse_settings_to_sshd_sessions(tmp_pa
     assert sourced.stdout == "fixture-langfuse-public|fixture-langfuse-private|https://langfuse.example.test"
 
 
+@pytest.mark.feature("landing-grade-service-address")
+def test_ssh_commands_load_the_scheduler_address_without_changing_the_push_remote(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dotenv import dotenv_values
+
+    scheduler = "https://scheduler.example.test:9108"
+    remote = "https://remote.example.test:8790/owner/repository.git"
+    monkeypatch.setenv("CI_LAB_URL", scheduler)
+    monkeypatch.setenv("AGENTIHOOKS_LAB_REMOTE", remote)
+    monkeypatch.setenv("CI_LAB_URL_OTHER", "https://unrelated.example.test")
+    result, _, home, _ = startup(tmp_path)
+    assert result.returncode == 0, result.stderr
+    saved = dotenv_values(home / "hive-container.env")
+    assert saved.get("CI_LAB_URL") == scheduler
+    assert saved.get("AGENTIHOOKS_LAB_REMOTE") == remote
+    assert "CI_LAB_URL_OTHER" not in saved
+    loaded = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import hooks.config; import os, sys; "
+            "assert os.environ.get('CI_LAB_URL') == sys.argv[1]; "
+            "assert os.environ.get('AGENTIHOOKS_LAB_REMOTE') == sys.argv[2]",
+            scheduler,
+            remote,
+        ],
+        env={
+            "HOME": str(tmp_path / "home"),
+            "AGENTIHOOKS_HOME": str(home),
+            "PATH": os.defpath,
+            "PYTHONPATH": str(ROOT),
+        },
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert loaded.returncode == 0, loaded.stderr
+
+
 @pytest.mark.feature("brain-settings-handed-on")
 def test_the_container_env_carries_brain_clients_to_sshd_sessions(tmp_path, monkeypatch):
     from dotenv import dotenv_values

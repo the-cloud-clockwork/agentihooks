@@ -35,21 +35,28 @@ def binary() -> str | None:
     return shutil.which("herdr") or shutil.which("herdr", path=str(Path.home() / ".local" / "bin"))
 
 
+def read_reply(args: list[str], code: int, out: str, err: str) -> dict[str, Any]:
+    if code == 0 and not out.strip():
+        return {}
+    command = f"herdr {' '.join(args[:2])}"
+    try:
+        reply = json.loads(out or err)
+    except ValueError as exc:
+        raise HerdrError(f"{command}: {(err or out).strip()}") from exc
+    if not isinstance(reply, dict):
+        raise HerdrError(f"{command}: the answer is not an object")
+    if code != 0 or "error" in reply:
+        message = reply.get("error", {}).get("message", "") if isinstance(reply.get("error"), dict) else ""
+        raise HerdrError(f"{command}: {message or err.strip()}")
+    return reply.get("result", {})
+
+
 def _cli(args: list[str], environ: dict[str, str]) -> dict[str, Any]:
     exe = binary()
     if exe is None:
         raise HerdrError("herdr is not installed")
     done = subprocess.run([exe, *args], capture_output=True, text=True, env=environ, timeout=30)
-    if done.returncode == 0 and not done.stdout.strip():
-        return {}
-    try:
-        reply = json.loads(done.stdout or done.stderr)
-    except ValueError as exc:
-        raise HerdrError(f"herdr {' '.join(args[:2])}: {(done.stderr or done.stdout).strip()}") from exc
-    if done.returncode != 0 or "error" in reply:
-        message = reply.get("error", {}).get("message", "") if isinstance(reply.get("error"), dict) else ""
-        raise HerdrError(f"herdr {' '.join(args[:2])}: {message or done.stderr.strip()}")
-    return reply.get("result", {})
+    return read_reply(args, done.returncode, done.stdout, done.stderr)
 
 
 def server_running(environ: dict[str, str]) -> bool:

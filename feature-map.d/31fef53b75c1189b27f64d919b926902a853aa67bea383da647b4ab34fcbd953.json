@@ -2,11 +2,12 @@
   "id": "shipped-guards-judged",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-shipped-guards-renewed",
-  "behaviour": "No guard the package ships ends by silence. Each row of the package's table of ends is renewed past 31 December 2026, for seven days from a day that is not still to come, or says in ended why the guard ended. The pull request guard keeps its forced end.",
+  "behaviour": "No guard the package ships ends by silence. Each row of the package's table of ends is renewed past 4 January 2027, for seven days from a day that is not still to come, or says in ended why the guard ended. The pull request guard keeps its forced end.",
   "seam": "hooks.context.conditions shipped_ends, profiles/package/condition-ends.json, scripts.feature_checks.shipped_guards answered",
   "tests": [
     "tests/feature_checks/test_shipped_guards_renewed.py::test_the_registered_check_reads_the_shipped_table",
     "tests/feature_checks/test_shipped_guards_renewed.py::test_a_guard_that_ends_with_no_word_is_named",
+    "tests/feature_checks/test_shipped_guards_renewed.py::test_every_shipped_guard_that_goes_on_lasts_past_the_fourth_of_january",
     "tests/hooks/test_condition_ends.py::test_no_shipped_condition_is_renewed_from_a_day_to_come"
   ]
 }

@@ -265,5 +265,8 @@ step restarted_status 0 client --machine hdr01 status server --json
 step restarted_qualify 0 qualify hdr01 attempt-second
 step restarted_workspace_list 0 client --machine hdr01 workspace list
 check member_server_gone "member=$member_pid" "$(kill -0 "$member_pid" 2>/dev/null && echo no || echo yes)"
+helper_python="$(command -v "$proof_python")"
+step hive_helper 0 env -i HOME="$proof_root/client" USER="$proof_user" PATH="$proof_root/client/bin:$remote_path" \
+    TERM=dumb "$helper_python" "$proof_repo/tests/integration/herdr_remote/hive_helper_proof.py" "$target"
 echo "results: $results failures: $failures"
 [[ "$failures" == 0 ]]
