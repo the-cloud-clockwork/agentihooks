@@ -1,6 +1,6 @@
 {
   "id": "operator-home-names-other-skills",
-  "origin": "operator",
+  "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-plain-home-build-inside-limit",
   "behaviour": "A compiled Claude home of a chain with no package role, such as the operator's own, keeps every skill outside its front door whole and lists it by name only through skillOverrides, so each typed command still answers. The names follow every install and refresh, leave with the switch and at an uninstall, and never replace a skill or an override the operator placed himself. A front door the profile names in its own doctrine.yaml replaces its disclosure skills list while the switch is on. Role homes, Codex and Copilot homes list their front door alone. The size table counts such a skill by its name.",
   "seam": "scripts.profiles.render.render_claude, render_codex and render_copilot, scripts.profiles.native.Disclosed.install_persona, scripts.profiles.named_skills.settle, scripts.profiles.measure.static",
