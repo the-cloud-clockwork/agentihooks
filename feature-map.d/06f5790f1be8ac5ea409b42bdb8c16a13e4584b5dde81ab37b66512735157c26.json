@@ -2,7 +2,7 @@
   "id": "mcp-server-lint",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t9-1",
-  "behaviour": "The lint of the shared MCP server names a blocking registration, a reach into a private manager, an import of the old server, instructions or a docstring opening over their limit, a reading tool without the read only hint, and a server that takes duplicate names or shows error details; the shipped server has none. The push check holds agentihooks alone to these rules, and no other project that holds a script of the same name.",
+  "behaviour": "The lint of the shared MCP server names a blocking registration, a reach into a private manager, an import of the old server, instructions or a docstring opening over their limit, a reading tool without the read only hint, and a server that takes duplicate names or shows error details; the shipped server has none. The push check holds agentihooks to these rules and leaves out another project that has a script of the same name.",
   "seam": "python -m scripts.mcp_lint over the built server; python -m scripts.fastmcp_lint AST gate over MCP, memory, Serena router and inbox sources in prepush and CI lint, or over an explicit service directory with test trees excluded",
   "tests": [
     "tests/test_mcp_lint.py::test_an_import_of_the_old_server_is_a_fault",

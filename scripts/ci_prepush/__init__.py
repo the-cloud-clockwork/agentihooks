@@ -318,7 +318,7 @@ def _size_step(root: Path, revision: str, grade: Path, own: set[str]) -> list[tu
 
 
 def _is_agentihooks(root: Path) -> bool:
-    """Whether the checked tree is agentihooks itself, by the project name it declares; no readable name is another."""
+    """Whether ``pyproject.toml`` names the project agentihooks; a tree with no readable name is not it."""
     try:
         declared = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
         return declared["project"]["name"] == "agentihooks"
