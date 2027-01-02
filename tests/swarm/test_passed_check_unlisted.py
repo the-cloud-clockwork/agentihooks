@@ -134,7 +134,8 @@ def test_a_fix_that_names_no_check_stays_refused_whatever_its_receipt_says(
 @pytest.mark.feature("passed-check-closes-unlisted")
 def test_the_locked_rule_asks_nobody_about_a_passed_receipt(waiting: Closing) -> None:
     receive(waiting.store)
-    assert fresh_proof.UNBUILT in ledger_tasks.fresh_refusal(LARGE, TASK)
+    with fresh_proof.landings_kept({}):
+        assert f"{fresh_proof.UNBUILT}{fresh_proof.UNSURE}" in ledger_tasks.fresh_refusal(LARGE, TASK)
     assert waiting.reads == []
 
 
