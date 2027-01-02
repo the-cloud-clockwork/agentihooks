@@ -101,6 +101,18 @@ What covers live re-emphasis now, at a fraction of the token cost:
   into that checkout, reaches every profile with no operator `init`; see
   [`agentihooks doctrine reload`](../reference/cli-commands.md#agentihooks-doctrine-reload).
 
+## Doctrine on demand
+
+A profile with `disclosure` starts a session with a short kernel, its role text and an index of everything else. The rest
+reaches the session when it is needed:
+
+- The first tool call that matches a trigger of a section brings the section's digest and its read command.
+- `doctrine_read` of the [MCP server](../reference/mcp-server.md#disclosure) and `agentihooks doctrine read` answer any
+  section by its address, such as `doctrine://ci/3.1`.
+
+[Doctrine](../reference/doctrine.md) describes the files, layers, budgets and addresses;
+[Progressive disclosure](../reference/progressive-disclosure.md) how a profile turns it on.
+
 ## The Brain
 
 What the fleet learned reaches a session through a [context connector](../reference/connectors.md). The package
@@ -282,5 +294,6 @@ CONTEXT_AUDIT_THRESHOLD_PCT=70
 
 > **Note:** `priority:` frontmatter on rule files no longer affects anything.
 > It ordered rules against the context-refresh injection budget, which was
-> removed 2026-07-20. Rule files are now loaded in full at position zero by the
-> harness; there is no budget to rank them against.
+> removed 2026-07-20. A home with doctrine on demand loads its kernel and role text
+> at the start, each within its [budget](../reference/doctrine.md#budgets), and the
+> rest on request; any other home loads its rule files in full at position zero.

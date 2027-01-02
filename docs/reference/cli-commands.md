@@ -417,7 +417,7 @@ the cases are; [the cases](progressive-disclosure.md#live-canaries) say what eac
 
 ## `agentihooks recall`
 
-Read and build the recall archive of ledgers and swarms. The read commands print the same JSON as the [recall MCP tools](../mcp-tools/index.md#recall) and exit 1 when the answer is `"success": false`.
+Read and build the recall archive of ledgers and swarms. The read commands print the same JSON as the [recall MCP tools](mcp-server.md#recall) and exit 1 when the answer is `"success": false`.
 
 ```bash
 agentihooks recall search "merge queue" --scope all --kind task --since 2d   # ranked hits
@@ -1942,7 +1942,7 @@ reads and writes nothing. `mcp-json`, the default, is what `export` prints.
 
 `tags` prints the tags the calling session holds, one a line: `role:<name>`, `connector:<name>` for each connector of its
 home, `swarm` inside a swarm, and `master`, `ci` or `doctor` where its lane, role or swarm is one. The shared server shows a component that carries such a tag only to the sessions that
-hold it; see [Limits and visibility](../mcp-tools/index.md#limits-and-visibility).
+hold it; see [Limits and visibility](mcp-server.md#limits-and-visibility).
 
 ### `status` and its exit codes
 

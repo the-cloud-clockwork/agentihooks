@@ -8,7 +8,7 @@ nav_order: 5
 # MCP Transport
 {: .no_toc }
 
-One `agentihooks` MCP server runs per machine and Claude Code and Codex sessions connect to it over HTTP. See [Codex MCP registration](../reference/CODEX-COMPAT.md#7-mcp-registration).
+One `agentihooks` MCP server runs per machine and Claude Code and Codex sessions connect to it over HTTP. The [MCP server reference](../reference/mcp-server.md) names its categories, tags and versions. See [Codex MCP registration](../reference/CODEX-COMPAT.md#7-mcp-registration).
 
 1. TOC
 {:toc}

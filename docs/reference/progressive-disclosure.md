@@ -226,11 +226,11 @@ An introduction before the first section has the suffix `/preamble` or `#preambl
 do not split a document. The citation `CI Manifesto §2.1` and the alias `ci#2.1` select the same section.
 
 Without `--home`, the CLI looks for `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME`, then for doctrine
-installed in `~/.claude`, `~/.codex` or `~/.copilot`. The [MCP tools](../mcp-tools/index.md)
+installed in `~/.claude`, `~/.codex` or `~/.copilot`. The [MCP tools](mcp-server.md)
 `doctrine_index(home)` and `doctrine_read(id, home, format, depth)` read the home from the headers of the
 caller's request. Pass `home` where the harness sends none, such as Copilot. The server never uses its own environment.
 The same server also serves the home's documents, skills and templates
-[by address](../mcp-tools/index.md#disclosure), with prompts composed from them.
+[by address](mcp-server.md#disclosure), with prompts composed from them.
 
 When two manifestos answer the same citation, `read` refuses it and names every candidate ID. An exact ID always
 works.
@@ -256,9 +256,9 @@ sections:
 
 | Field | Meaning |
 |---|---|
-| `instructions` | Text for a doctrine server's instructions, kept in the home's record; a later layer replaces it. No server reads it yet |
+| `instructions` | Text for a doctrine server's instructions, kept in the home's record; a later layer replaces it. The MCP server greets a caller of the home with it |
 | `digest` | One line that says what the section asks |
-| `triggers` | [Tool matchers](../mcp-tools/index.md) in the grammar conditions and enforcements use |
+| `triggers` | [Tool matchers](../hooks/conditions.md#matcher-grammar) in the grammar conditions and enforcements use |
 | `enforcements` | Enforcement IDs, condition names or hook module names that hold the section |
 | `assets` | Files inside the layer, copied to `doctrine/assets/` in the home; the record names each copy. No command prints them yet |
 

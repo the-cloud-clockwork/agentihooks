@@ -40,7 +40,7 @@ These variables control how `agentihooks init` installs and configures Claude Co
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AGENTIHOOKS_HOME` | `~/.agentihooks` | Root directory for all runtime data: logs, memory, state. Set to a shared mount for Kubernetes deployments. |
-| `MCP_CATEGORIES` | `all` | Comma-separated list of MCP tool categories to load. The values are listed under [Filtering categories](../mcp-tools/index.md#filtering-categories). |
+| `MCP_CATEGORIES` | `all` | Comma-separated list of MCP tool categories to load. The values are listed under [Filtering categories](mcp-server.md#filtering-categories). |
 | `ALLOWED_TOOLS` | -- | Legacy: comma-separated list of specific tool names. Takes precedence over category filtering after categories are loaded. |
 | `ENABLE_TOOL_SEARCH` | `true` | Set in the `env` block of `settings.json`. Makes all MCP tools lazy-loaded on demand -- shown as "(loaded on-demand)" in `/context`. Eliminates approximately 79K token upfront cost from MCP tool schemas. |
 

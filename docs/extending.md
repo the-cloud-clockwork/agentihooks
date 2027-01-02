@@ -79,7 +79,7 @@ class MyServiceClient:
 
 ### 4. Add documentation
 
-Create `docs/mcp-tools/<category>.md` following the per-category template. Update the tables in `docs/mcp-tools/index.md` and `docs/reference/configuration.md`.
+Add a row to the [categories](reference/mcp-server.md#categories) of `docs/reference/mcp-server.md` and the name to its [valid values](reference/mcp-server.md#filtering-categories).
 
 ### 5. Test
 

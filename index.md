@@ -354,7 +354,7 @@ rm -rf ~/.agentihooks
 | **[Retrace a rewritten task]({{ site.baseurl }}/docs/pillars/swarm/#retrace-a-plan-after-rewriting-a-task)** | Task text changes, plan verdict reuse, gate configuration and stale verdict recovery |
 | **[Cost Management]({{ site.baseurl }}/docs/cost-management/)** | Output filtering, read dedup, lazy loading, rate limit display |
 | **[Hook System]({{ site.baseurl }}/docs/hooks/)** | All 10 hook events, broadcast system, lifecycle reference |
-| **[MCP Tools]({{ site.baseurl }}/docs/mcp-tools/)** | MCP tools across 3 categories (channels, enforcement, conditions) |
+| **[MCP server]({{ site.baseurl }}/docs/reference/mcp-server.html)** | The shared MCP server: categories, caller identity, tags, versions and registration |
 | **[Reference]({{ site.baseurl }}/docs/reference/)** | CLI commands, configuration variables, env vars |
 | **[Research]({{ site.baseurl }}/docs/research/)** | Dated evaluations behind design choices, each with its verdict, measurements and the commands to rerun it |
 | **[Developer account login]({{ site.baseurl }}/docs/reference/account-login.html)** | Claude and Codex login, token storage, OpenBao keys and refresh authority |

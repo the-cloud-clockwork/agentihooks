@@ -1,15 +1,72 @@
 ---
-title: Doctrine budgets
+title: Doctrine
 parent: Reference
 ---
 
-# Doctrine budgets
+# Doctrine
 
-Text a session loads is paid for in every session, so each kind of doctrine text has a budget.
+Doctrine is the text that tells an agent its rules: shared directives, profiles, rules, manifestos and skills. This page
+describes the file that declares it, the layers it is merged from, its budgets, its addresses and its commands.
 [Progressive disclosure](progressive-disclosure.md) describes how the texts reach a session.
+
+## Schema
+
+A layer describes its doctrine in a `doctrine.yaml` beside its rules. The file is optional. An unknown key refuses the
+render.
+
+| Key | Holds |
+|---|---|
+| `version` | The form of the file. Only `1` is known |
+| `instructions` | The greeting of the MCP server for a caller of the home |
+| `documents` | Documents by id, each with `title`, `path`, `roles` and `cite`, the name a citation uses |
+| `sections` | Sections by id, such as `dev.4.1`; the fields stand below |
+| `kernel` | Entries of the text every session starts with: `text`, or `path` with an optional `heading`, and `level` and `roles` |
+| `rules` | Rules by id, with the fields of a section |
+| `templates` | Files to fill in, each with `path` and `kind` |
+| `front_door` | The `kernel`, `rules`, `templates` and `skills` a compiled home starts with. A skill may be limited with `roles` |
+| `skills` | The older place of the same list: `skills: {front_door: [...]}` |
+
+`documents`, `sections`, `kernel`, `rules` and `templates` are a mapping by id, or a list whose entries each hold an `id`.
+
+| Field of a section or rule | Meaning |
+|---|---|
+| `digest` | One line that says what the section asks. Every level but `request` needs one |
+| `level` | When the text is told; see below. `request` when left out |
+| `roles` | The roles that receive it. Left out, those of its document |
+| `document`, `title`, `heading` | The document it belongs to, its title and the heading it is cut from |
+| `text`, `path` | The text itself, or the file that holds it |
+| `triggers` | [Tool matchers](../hooks/conditions.md#matcher-grammar) as a list, or a mapping of `tools`, `paths` and `content` |
+| `paths` | File patterns, added to those of `triggers` |
+| `enforcements` | The guards, enforcement ids or conditions that hold it |
+| `assets` | Files of the layer served beside it |
+| `version` | A note on the version of the text: text, a number or a date |
+| `supersedes` | Ids this section replaces, kept in the record of the home |
+| `compiled_only` | `true` places the digest only in a [compiled home](progressive-disclosure.md#compiled-homes) |
+| `file`, `disclosure`, `enforced_by` | Other names of `path`, `level` and `enforcements`. Both names with different values are refused |
+
+| Level | When a session gets the section |
+|---|---|
+| `always` | At the start, as a digest in the kernel of a compiled home. A section with `paths` waits for a matching file instead |
+| `role` | At the start, as a digest in the role text of a compiled home |
+| `trigger` | As a digest with the first tool call that matches |
+| `request` | Only when it is read |
+
+## Layers
+
+Each layer is a folder that may hold a `doctrine.yaml`. They are merged in this order, and a later one wins:
+
+1. The package that ships with AgentiHooks.
+2. The root bundle, then the shared bundle, then the user bundle.
+3. Each profile of the chain, linked ones and overlays included.
+
+- An entry with the same id replaces the earlier entry whole; fields are not mixed.
+- The `front_door` lists are joined. A skill that one layer names without roles is open to every role.
+- The last layer with `instructions` gives the greeting.
+- A `path` or asset outside the folder of its layer, or one that is missing, refuses the render.
 
 ## Budgets
 
+Text a session loads is paid for in every session, so each kind has a budget.
 Sizes are UTF-16 units, the way Claude Code counts characters. The limits live in `hooks/doctrine/budget.py`.
 
 | Kind | Limit | Held to it at a write |
@@ -58,3 +115,29 @@ paths and content patterns stand in the `doctrine://index` resource and in the a
 An entry under `kernel` holds its `text`, or names a `path` and a `heading` and takes that part of the file word for word.
 With a `path` alone it takes the whole file. A profile `CLAUDE.md` selected this way is kept word for word in the kernel and omitted from role text; a heading or inline text leaves its role source in place. The doctrine check recognizes a request from that same file as already present in the kernel. A manifesto is refused here, since its text stays on demand. An `always`
 section with the id of a kernel entry does not print its digest again.
+
+## Addresses
+
+The [MCP server](mcp-server.md#disclosure) serves the doctrine of the caller's home by address. `agentihooks doctrine read`
+takes the id alone.
+
+| Address | Answers |
+|---|---|
+| `doctrine://index` | Every document and section as JSON |
+| `doctrine://manifesto/{name}`, `doctrine://rule/{name}` | One manifesto or rule |
+| `doctrine://{doc}/{section}{?format,depth}` | One numbered section, such as `doctrine://ci/3.1?depth=0` |
+| `doctrine://docs/{id*}{?offset,limit,etag}` | A document, a group or a citation. A `#` in the id is written `%23` |
+| `doctrine://assets/<document id>/<asset>` | A file the section names under `assets` |
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `agentihooks doctrine index` | Lists what the home keeps on demand |
+| `agentihooks doctrine read <id>` | Prints a document, a group or a cited section |
+| `agentihooks doctrine lookup <words>` | Ranks the documents of the home for the words |
+| `agentihooks doctrine check` | Exits 1 on a size over budget or on doctrine its sources do not hold |
+| `agentihooks doctrine canary` | Plays live sessions in rendered homes and judges each |
+| `agentihooks doctrine reload` | Renders every profile home again and tells running sessions what changed. `agentihooks refresh-rules` is its old name |
+
+The [CLI reference](cli-commands.md#agentihooks-doctrine) lists their options.
