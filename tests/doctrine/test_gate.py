@@ -325,3 +325,22 @@ def test_whole_kernel_sources_do_not_hide_changed_or_additional_copies(
         outputs["kernel"] += "\n" + floor[:500]
     built = gate.Compiled(outputs, {"shared/floor": floor})
     assert any(item.kind == "duplicate" for item in gate.check(policy, [], built))
+
+
+@pytest.mark.feature("engineer-disclosure-rollout")
+@pytest.mark.parametrize("output", ["kernel", "role", "trigger"])
+def test_short_whole_kernel_floors_still_refuse_an_additional_loaded_copy(tmp_path: Path, output: str) -> None:
+    from dataclasses import replace
+
+    from hooks.doctrine import slicer
+
+    policy, _ = _kernel_floor_policy(tmp_path, False)
+    entry = policy.kernel["shared/floor"]
+    assert entry.path is not None
+    entry.path.write_text("## Required floor\n\nNever expose credentials.\n")
+    floor = slicer.kernel_text(entry)
+    policy = replace(policy, sections={"shared/floor": replace(policy.sections["shared/floor"], text=floor)})
+    outputs = {"kernel": floor}
+    outputs[output] = outputs.get(output, "") + "\n" + floor
+    built = gate.Compiled(outputs, {"shared/floor": floor})
+    assert any(item.kind == "duplicate" for item in gate.check(policy, [], built))
