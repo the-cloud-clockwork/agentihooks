@@ -18,6 +18,10 @@ def _hget(tools: Tools, deadline: Deadline, name: str, key: str) -> Any:
     return tools.coordination.store_read("redis.hget", (name, key), {}, deadline=deadline)
 
 
+def _get(tools: Tools, deadline: Deadline, name: str) -> Any:
+    return tools.coordination.store_read("redis.get", (name,), {}, deadline=deadline)
+
+
 def _master_loop(cli: Any, get: Get) -> list[str]:
     """Send the master seat this window's duties when the window is due, from the pass ledger, pull view, agents and
     the live agents step's live set, and mark the window sent once the store holds its item."""
@@ -37,6 +41,7 @@ def _master_loop(cli: Any, get: Get) -> list[str]:
         frozenset(get("box")["live"]),
         partial(_hget, tools, deadline),
         now,
+        partial(_get, tools, deadline),
     )
     found = master_loop.digest(snap)
     before = master_loop.remembered(tools.coordination.marked(master_loop.TOLD, deadline=deadline))
