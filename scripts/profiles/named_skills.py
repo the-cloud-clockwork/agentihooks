@@ -18,16 +18,14 @@ NAME_ONLY = "name-only"
 KEY = skills_cache.NAMED
 
 
-def settle(settings: dict[str, Any], written: Collection[str], names: Iterable[str]) -> list[str]:
-    """Put *names* into the settings in place of the ones *written* before; the names that now stand there are ours."""
-    held = cast(dict[str, str], settings.get(SETTING) or {})
-    his = {name: value for name, value in held.items() if name not in written or value != NAME_ONLY}
-    ours = sorted(set(names) - set(his))
-    if found := {**his, **dict.fromkeys(ours, NAME_ONLY)}:
-        settings[SETTING] = found
-    else:
-        settings.pop(SETTING, None)
-    return ours
+def others(held: Mapping[str, str], written: Collection[str]) -> dict[str, str]:
+    """The overrides of a home without the names agentihooks wrote there."""
+    return {name: value for name, value in held.items() if name not in written or value != NAME_ONLY}
+
+
+def merged(held: Mapping[str, str], names: Iterable[str]) -> dict[str, str]:
+    """The overrides with *names* by name only; a skill that has a value keeps it."""
+    return {**dict.fromkeys(sorted(names), NAME_ONLY), **held}
 
 
 def named(home: Path) -> set[str]:
@@ -39,19 +37,21 @@ def named(home: Path) -> set[str]:
     return {name for name, value in (settings.get(SETTING) or {}).items() if value == NAME_ONLY}
 
 
-def install(home: Path, names: Iterable[str]) -> None:
-    """Settle the settings of a harness's own home and record what was written there."""
+def install(home: Path, names: Collection[str]) -> None:
+    """Bring the overrides of a harness's own home in line with *names* and record which of them stand there."""
     from scripts.targets._common import install_module
 
     _i: Any = install_module()
     path = home / "settings.json"
-    settings: dict[str, Any] = _i.load_json(path) if path.is_file() else {}
+    held: dict[str, Any] = _i.load_json(path) if path.is_file() else {}
     state: dict[str, Any] = _i._load_state()
-    before = dict(settings)
     written = cast(list[str], state.get(KEY) or [])
-    ours = settle(settings, written, names)
-    if settings != before:
-        _i.save_json(path, settings)
-    if ours != written:
+    before = cast(dict[str, str], held.get(SETTING) or {})
+    his = others(before, written)
+    found = merged(his, names)
+    if found != before:
+        rest = {key: value for key, value in held.items() if key != SETTING}
+        _i.save_json(path, {**rest, **({SETTING: found} if found else {})})
+    if (ours := sorted(set(names) - his.keys())) != written:
         state[KEY] = ours
         _i._save_state(state)
