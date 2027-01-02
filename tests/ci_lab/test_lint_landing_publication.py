@@ -122,7 +122,7 @@ def test_unserved_grade_is_requested_twice_then_refused_by_name(tmp_path: Path) 
         for attempt in (1, 2):
             with pytest.raises(SwarmError, match="pending.*unserved"):
                 lint_landing.check(tmp_path, "probe")
-            assert refs[-1] == f"refs/grade/lint-landing/{BASE}/{HEAD}/retry-{attempt}"
+            assert refs[-1] == f"refs/grade/lint-landing/{BASE}/{HEAD}-retry-{attempt}"
         with pytest.raises(SwarmError, match="unserved.*twice"):
             lint_landing.check(tmp_path, "probe")
     assert len(refs) == 2
@@ -155,7 +155,7 @@ def test_a_numbered_lint_request_actually_regrades_unserved_units(lab: Callable[
     first = run.grade(HEAD_A)
     assert first.posted["lint"] == ["completed", "failure"]
     assert run.store.get(item.kind, item.key) is None
-    retry_ref = "refs/grade/lint-landing/base/head/retry-1"
+    retry_ref = "refs/grade/lint-landing/base/head-retry-1"
     run.push(HEAD_A, lane="engineer-1", event="notice", ref=retry_ref)
     run.tick(2000)
     again = run.engine.grade(f"{first.run}-2000")
