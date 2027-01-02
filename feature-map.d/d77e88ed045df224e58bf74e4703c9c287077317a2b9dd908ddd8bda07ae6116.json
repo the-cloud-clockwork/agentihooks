@@ -6,6 +6,7 @@
   "seam": "scripts.events.nats_replicas.opening and heard, called by nats_replicas.create, scripts.events.nats._create_sealed, provision_state, provision_queue and _bound, scripts.events.nats_names.existing_stream and scripts.events.nats_state.ScopedStateStore and scripts.events.nats.NatsBus",
   "tests": [
     "tests/events/test_first_write_new_store.py::test_a_create_is_asked_again_only_while_a_peer_is_offline",
+    "tests/events/test_first_write_new_store.py::test_a_server_whose_routes_fell_is_refused_in_the_words_the_opening_reads",
     "tests/events/test_first_write_new_store.py::test_a_bus_opens_though_its_lab_consumer_is_between_leaders",
     "tests/events/test_first_write_new_store.py::test_opening_ends_at_the_first_ask_the_server_refused_this_login",
     "tests/events/test_first_write_new_store.py::test_opening_stops_retrying_at_its_deadline",
