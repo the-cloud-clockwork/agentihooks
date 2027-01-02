@@ -2,6 +2,7 @@ import json
 import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, cast
 
@@ -138,3 +139,47 @@ def test_a_three_quarter_second_hold_is_reported_once(monkeypatch: pytest.Monkey
     found.commit()
     assert len(records) == 1
     assert records[0]["wall_ms"] == pytest.approx(750)
+
+
+@pytest.mark.feature("ledger-writer-fragments-after-lock")
+def test_a_later_commit_is_visible_while_an_earlier_writer_prepares_its_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = STORE(tmp_path / sqlite.DATABASE)
+    assert repo.create("ledger", CONTENT, "swarm")
+    repo._prepare("ledger")
+    entered, resume = threading.Event(), threading.Event()
+    owner = 0
+    binding = tracked.bound
+
+    def paused(fragment: Any) -> object:
+        if threading.get_ident() == owner and not entered.is_set():
+            entered.set()
+            assert resume.wait(10)
+        return binding(fragment)
+
+    def first_write() -> Any:
+        nonlocal owner
+        owner = threading.get_ident()
+        return repo.apply_ops("ledger", ops=[{"op": "add", "id": "first", "thread": "chat", "text": "first"}])
+
+    monkeypatch.setattr(tracked, "bound", paused)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(first_write)
+        try:
+            assert entered.wait(5)
+            observed = STORE(repo.path).get_document("ledger")
+            assert [row["id"] for row in observed["chat"]] == ["first"]
+            later = pool.submit(
+                repo.apply_ops, "ledger", ops=[{"op": "add", "id": "later", "thread": "chat", "text": "later"}]
+            )
+            newest, rejected = later.result(timeout=3)
+            assert not rejected
+            assert [row["id"] for row in newest["chat"]] == ["first", "later"]
+        finally:
+            resume.set()
+        older, rejected = first.result(timeout=3)
+    assert not rejected
+    assert older["_meta"]["rev"] < newest["_meta"]["rev"]
+    assert repo.get_document("ledger") == newest
+    assert repo.current("ledger").writer == newest
