@@ -254,23 +254,43 @@ def _longest(text: str, index: Mapping[str, list[tuple[str, int]]], outputs: Map
     return best
 
 
-def _duplicates(doctrine: Doctrine, compiled: Compiled) -> Iterator[Finding]:
-    digests = sorted((_plain(section.digest) for section in _entries(doctrine).values()), key=len, reverse=True)
-    outputs = {name: _plain(text) for name, text in compiled.outputs.items()}
-    for digest in filter(None, digests):
-        outputs = {name: text.replace(digest, "\0") for name, text in outputs.items()}
+def _duplicate_index(outputs: Mapping[str, str]) -> dict[str, list[tuple[str, int]]]:
     index: dict[str, list[tuple[str, int]]] = {}
     for name, text in outputs.items():
         for start in range(0, len(text) - BLOCK + 1, BLOCK):
             index.setdefault(text[start : start + BLOCK], []).append((name, start))
-    whole = slicer.whole_paths(doctrine.kernel.values())
-    entries = _entries(doctrine)
+    return index
+
+
+def _mask_digests(text: str, digests: Sequence[str]) -> str:
+    for digest in digests:
+        text = text.replace(digest, "\0")
+    return text
+
+
+def _duplicates(doctrine: Doctrine, compiled: Compiled) -> Iterator[Finding]:
+    digests = sorted(
+        filter(None, (_plain(section.digest) for section in _entries(doctrine).values())), key=len, reverse=True
+    )
+    outputs = {name: _mask_digests(_plain(text), digests) for name, text in compiled.outputs.items()}
+    indexed = _duplicate_index(outputs)
+    sources = {
+        index.canonical(entry.id): _plain(slicer.kernel_text(entry))
+        for entry in doctrine.kernel.values()
+        if entry.path is not None and not entry.text
+    }
+    kernel = _plain(compiled.outputs.get("kernel", ""))
     for key, request in compiled.requests.items():
-        section = entries.get(key)
-        owned = bool(section and not section.text and section.path is not None and section.path.resolve() in whole)
-        for name, run in _longest(_plain(request), index, outputs).items():
-            if owned and name == "kernel":
-                continue
+        compared, locations = outputs, indexed
+        text = _plain(request)
+        source = sources.get(index.canonical(key), "")
+        if source and source in text:
+            if kernel.count(source) != 1:
+                yield Finding("duplicate", key, f"the kernel must hold {key} unchanged exactly once")
+            else:
+                compared = outputs | {"kernel": _mask_digests(kernel.replace(source, "\0", 1), digests)}
+                locations = _duplicate_index(compared)
+        for name, run in _longest(text, locations, compared).items():
             message = f"the {name} output and {key} share {len(run)} characters: {run[:60].strip()}"
             yield Finding("duplicate", key, message, soft=key.startswith("skill/"))
 
