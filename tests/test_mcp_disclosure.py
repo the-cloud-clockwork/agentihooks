@@ -496,6 +496,7 @@ async def test_a_changed_home_is_served_anew_with_a_notice_and_reported_once(
         monkeypatch.setattr(server, f"notify_{kind}_changed", tell)
     async with caller(server, home) as client:
         before = await _read(client, "doctrine://docs/rule/one")
+        unchanged = mcp_client.texts(await client.call_tool_mcp("read_resource", {"uri": "doctrine://docs/rule/one"}))
         assert await refresh(server) is False
         write_home(home, {"rule/one": "new text", "rule/two": "added"}, instructions="Greeting three.")
         listed = [
@@ -504,10 +505,15 @@ async def test_a_changed_home_is_served_anew_with_a_notice_and_reported_once(
         assert await refresh(server) is True
         assert await refresh(server) is False
         after = await _read(client, "doctrine://docs/rule/one")
+        index = await _read(client, "doctrine://index")
+        changed = mcp_client.texts(await client.call_tool_mcp("read_resource", {"uri": "doctrine://docs/rule/one"}))
     assert "agentihooks/notice" not in (before.meta or {})
     notice = after.meta["agentihooks/notice"]
     assert "changed on disk at" in notice
-    assert after.text == f"new text\n\n[{notice}]"
+    assert after.text == "new text"
+    assert index.meta["agentihooks/notice"] == notice and "notice" not in json.loads(index.text)
+    assert unchanged == ["0123456789" * 3]
+    assert changed == ["new text", f"[{notice}]"]
     assert listed == [
         "doctrine://index",
         "doctrine://docs/rule/one",
@@ -561,8 +567,7 @@ async def test_one_watcher_runs_while_the_server_serves_and_none_when_it_is_only
         index.write_text(whole)
         (home / "doctrine" / "docs" / "000.md").write_text("changed under the watcher")
         await asyncio.wait_for(heard.wait(), timeout=10)
-        text = await read_text(first, "doctrine://docs/rule/one")
-        assert text.startswith("changed under the watcher\n\n[this home changed on disk at ")
+        assert await read_text(first, "doctrine://docs/rule/one") == "changed under the watcher"
     assert _watchers() == 0
 
 

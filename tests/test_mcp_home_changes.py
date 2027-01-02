@@ -65,8 +65,7 @@ async def test_ten_sessions_on_two_homes_and_only_those_of_the_changed_home_hear
                 stream = client.listen(tools_list_changed=True, prompts_list_changed=True, resources_list_changed=True)
                 readers.append(asyncio.create_task(_heard(await running.enter_async_context(stream), told)))
         write_home(homes[0], {"rule/one": "new text"})
-        read = await read_text(clients[homes[0]], "doctrine://docs/rule/one")
-        assert read.startswith("new text\n\n[this home changed on disk at ")
+        assert await read_text(clients[homes[0]], "doctrine://docs/rule/one") == "new text"
         assert await refresh(server) is True
         await _until(lambda: all(len(told) == KINDS for told in heard[homes[0]]))
         await asyncio.sleep(0.2)
