@@ -78,6 +78,23 @@ def test_a_server_used_while_open() -> None:
     server.server_close()
 
 
+def test_a_closed_server_asked_in_an_assert() -> None:
+    server = HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    # ruleid: test-port-let-go-before-use
+    port = server.server_port
+    server.server_close()
+    assert subprocess.call(["client", f"http://127.0.0.1:{port}"]) == 1
+
+
+def test_the_port_of_a_closed_server_stays_out_of_the_log(log: str) -> None:
+    server = HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    # ok: test-port-let-go-before-use
+    port = server.server_address[1]
+    server.server_close()
+    for leak in (f":{port}", "key"):
+        assert leak not in log
+
+
 def returned() -> socket.socket:
     hold = socket.socket()
     # ok: test-port-let-go-before-use
