@@ -32,7 +32,9 @@ class Recorder:
 
     def __call__(self, caller: str, args: list[str], **options: object) -> subprocess.CompletedProcess[str]:
         self.calls.append((caller, args, options))
-        return subprocess.CompletedProcess(["gh", *args], 0, json.dumps(self.answers.pop(0)), "")
+        answer = self.answers.pop(0)
+        output = answer if isinstance(answer, str) and answer.startswith("HTTP/") else json.dumps(answer)
+        return subprocess.CompletedProcess(["gh", *args], 0, output, "")
 
 
 def _provider(
@@ -364,28 +366,29 @@ def test_github_close_issue_patches_its_state(monkeypatch: pytest.MonkeyPatch, t
 
 
 def test_github_rate_limit_reads_the_core_quota(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    core = {"used": 40, "remaining": 4960, "reset": 1700}
-    provider, recorder = _provider(monkeypatch, tmp_path, [{"resources": {"core": core, "search": {}}}])
-
+    headers = (
+        "HTTP/2.0 200 OK\r\nx-ratelimit-used: 40\r\nx-ratelimit-remaining: 4960\r\nx-ratelimit-reset: 1700\r\n\r\n{}"
+    )
+    provider, recorder = _provider(monkeypatch, tmp_path, [headers])
     assert provider.rate_limit(deadline=_deadline()) == port.RateLimit(40, 4960, 1700)
-    assert recorder.calls[0][1] == ["api", "rate_limit"]
+    assert recorder.calls[0][1] == ["api", "installation/repositories?per_page=1", "--include"]
 
 
 def test_github_calls_run_through_subprocess_run_as_it_stands_at_call_time(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
-    body = {"resources": {"core": {"used": 1, "remaining": 2, "reset": 3}}}
     seen: list[list[str]] = []
 
     def run(command: list[str], **options: object) -> subprocess.CompletedProcess[str]:
         seen.append(command)
-        return subprocess.CompletedProcess(command, 0, json.dumps(body), "")
+        output = "HTTP/2.0 200 OK\r\nx-ratelimit-used: 1\r\nx-ratelimit-remaining: 2\r\nx-ratelimit-reset: 3\r\n\r\n{}"
+        return subprocess.CompletedProcess(command, 0, output, "")
 
     monkeypatch.setattr(subprocess, "run", run)
     provider = github.GitHubSourceControl("owner/project", tmp_path, "dev")
     assert provider.rate_limit(deadline=_deadline()) == port.RateLimit(1, 2, 3)
-    assert seen == [["gh", "api", "rate_limit"]]
+    assert seen == [["gh", "api", "installation/repositories?per_page=1", "--include"]]
 
 
 @pytest.mark.feature("swarm-tick-source-control-port")

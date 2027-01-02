@@ -318,7 +318,7 @@ def test_a_read_below_the_reserve_is_refused_naming_the_reset(monkeypatch, capsy
     assert status == 3
     execute.assert_not_called()
     read.assert_called_once_with(
-        "https://api.github.com/rate_limit",
+        "https://api.github.com/installation/repositories?per_page=1",
         headers={"Authorization": "Bearer fixture", "Accept": "application/vnd.github+json"},
         timeout=10,
     )
