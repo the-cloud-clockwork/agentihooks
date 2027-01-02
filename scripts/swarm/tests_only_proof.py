@@ -1016,7 +1016,7 @@ def _scan_candidate(repo: str, workflow: str, run: dict[str, Any], read: Callabl
 
 def _scan_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
     shown = 0
-    for name in (".github/workflows/semgrep.yml", ".github/workflows/proofs.yml"):
+    for name in (".github/workflows/test.yml", ".github/workflows/semgrep.yml", ".github/workflows/proofs.yml"):
         for workflow, run in itertools.islice(_finished_runs(repo, sha, name, read), 20):
             if run["conclusion"] != "success" or not _scan_candidate(repo, workflow, run, read):
                 continue
