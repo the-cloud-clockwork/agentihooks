@@ -89,11 +89,13 @@ jobs:
           cp evidence/merge-pass-growth/profile.py "$RUNNER_TEMP/merge-profile.py"
           cp evidence/merge-pass-growth/samples.json "$RUNNER_TEMP/merge-samples.json"
           cp evidence/merge-pass-growth/requirements.txt "$RUNNER_TEMP/merge-requirements.txt"
+          cp evidence/merge-pass-growth/ledger_profile.py "$RUNNER_TEMP/merge-ledger-profile.py"
           git fetch --no-tags --depth=1 origin "$PROFILE_SOURCE"
           git checkout --detach FETCH_HEAD
       - name: Install isolated diagnostic dependencies
         run: python -m pip install -e '.[dev,all]' -r "$RUNNER_TEMP/merge-requirements.txt"
       - name: Profile the supplied landed fix samples with GitHub reads only
+        if: inputs.tests != 'ledger'
         env:
           GH_TOKEN: ${{ github.token }}
           AGENTIHOOKS_HOME: ${{ runner.temp }}/isolated-merge-home
@@ -101,6 +103,14 @@ jobs:
         run: |
           export GH_CONFIG_DIR="$HOME/.config/gh"
           python "$RUNNER_TEMP/merge-profile.py" "$RUNNER_TEMP/merge-samples.json" merge-pass-profile.json
+      - name: Profile refused closures in an isolated ledger
+        if: inputs.tests == 'ledger'
+        env:
+          AGENTIHOOKS_HOME: ${{ runner.temp }}/isolated-merge-home
+          XDG_CONFIG_HOME: ${{ runner.temp }}/isolated-merge-config
+        run: |
+          export GH_CONFIG_DIR="$HOME/.config/gh"
+          python "$RUNNER_TEMP/merge-ledger-profile.py" "$RUNNER_TEMP/merge-ledger" merge-pass-profile.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
