@@ -1,12 +1,15 @@
 """The fresh session check that the role texts fit their limit and the master's numbered sections can be read."""
 
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
+from hooks.context import quarantine
 from hooks.doctrine import budget
 from scripts.doctrine import cli
 from scripts.feature_checks import role_texts_limit
+from scripts.profiles import compiled
 from scripts.profiles.sidecar import DoctrineError
 from scripts.swarm import fresh_proof
 from tests.test_bundle_rules_guard import loaded_bundle
@@ -68,10 +71,18 @@ def test_the_check_fails_once_one_role_is_over_the_limit(bundle: Path, role: str
 
 
 @pytest.mark.feature("role-texts-in-limit")
-def test_the_check_holds_the_limit_itself(bundle: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("scripts.doctrine.compile._check", lambda *asked: None)
-    _profile(bundle, "engineer", "x" * budget.ROLE)
-    assert _passes() is False
+@pytest.mark.parametrize(("size", "passes"), [(budget.ROLE, True), (budget.ROLE + 1, False), (0, False)])
+def test_the_check_holds_the_limit_itself(
+    bundle: Path, monkeypatch: pytest.MonkeyPatch, size: int, passes: bool
+) -> None:
+    monkeypatch.setattr(compiled, "build", lambda found, dirs: Mock(role="x" * size))
+    assert _passes() is passes
+
+
+@pytest.mark.feature("role-texts-in-limit")
+def test_the_notice_of_a_held_correction_leaves_a_section_whole(bundle: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(quarantine, "passages", lambda text: f"{text}\nA correction is held.\n")
+    assert _passes() is True
 
 
 @pytest.mark.feature("role-texts-in-limit")

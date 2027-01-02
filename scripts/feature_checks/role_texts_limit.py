@@ -56,18 +56,21 @@ def _told(home: Path, name: str) -> str:
 
 
 def _answers(bundle: Path, chain: Chain) -> bool:
-    """Whether a home of the chain, kept in a scratch folder, has numbered sections and gives each whole."""
+    """Whether a home of the chain, kept in a scratch folder, has numbered sections and gives each whole, with the
+    notice of a held correction where a home writes one."""
+    from hooks.context import quarantine
     from scripts.instruction_register import operator_rules
     from scripts.profiles import doctrine, render
 
-    sections, ended = _numbered(bundle, chain), operator_rules.lapsed(bundle)
+    ended = operator_rules.lapsed(bundle)
+    sections = {name: quarantine.passages(ended.drop(text)) for name, text in _numbered(bundle, chain).items()}
     with tempfile.TemporaryDirectory() as scratch:
         home = Path(scratch)
         plan = render.native_plan(chain, home, on=True)
         if plan is None:
             return False
         doctrine.write(home, plan)
-        return bool(sections) and all(_told(home, name) == ended.drop(text) for name, text in sections.items())
+        return bool(sections) and all(_told(home, name) == text for name, text in sections.items())
 
 
 def readable() -> bool:
