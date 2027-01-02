@@ -6396,6 +6396,19 @@
       ]
     },
     {
+      "id": "unreported-start-keeps-its-claim",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-start-report-timeout-frees-claim",
+      "behaviour": "An agent the hub admitted onto another hive, whose launch report has no answer yet, keeps its claim: the tick verify step leaves its home unjudged instead of expecting the controller's own default home, and still judges its profile, model, effort, account and hooks.",
+      "seam": "scripts.swarm.live_binding.compare and scripts.tick.steps.observe._verify through it",
+      "tests": [
+        "tests/swarm/test_live_binding.py::test_tick_keeps_a_started_agent_whose_launch_report_got_no_answer",
+        "tests/swarm/test_live_binding.py::test_an_unreported_start_still_differs_on_what_its_record_holds",
+        "tests/swarm/test_live_binding.py::test_an_unreported_start_on_this_hive_still_expects_the_profile_home",
+        "tests/swarm/test_unreported_start.py::test_the_unreported_start_check_fails_once_the_controllers_own_home_is_expected"
+      ]
+    },
+    {
       "id": "hive-listed-agent-no-local-process-fact",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-binding-no-process",
