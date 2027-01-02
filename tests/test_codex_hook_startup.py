@@ -154,4 +154,6 @@ def test_install_replaces_the_whole_executable_wrapper_atomically(
     codex_target.CodexAdapter()._write_hooks_json(tmp_path)
     assert (script, 0o755) in writes
     assert script.stat().st_mode & 0o111
-    assert script.read_text() == codex_target.wrapper_text({}, str(codex_target._install_module()._detect_venv() or sys.executable))
+    assert script.read_text() == codex_target.wrapper_text(
+        {}, str(codex_target._install_module()._detect_venv() or sys.executable)
+    )
