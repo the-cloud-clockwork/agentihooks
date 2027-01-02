@@ -49,6 +49,10 @@ def _records() -> list[str]:
     ]
 
 
+def _no_other_hive(harness: str) -> dict[str, int]:
+    return {}
+
+
 def living() -> bool:
     """Whether only the record of a running server counts and only the login that expired lately has a row."""
     from hooks.context import account_sessions
@@ -60,7 +64,7 @@ def living() -> bool:
     with (
         TemporaryDirectory() as empty,
         patch.object(binding, "transport_records", _records),
-        patch.object(account_sessions, "hive_held", lambda harness: dict[str, int]()),
+        patch.object(account_sessions, "hive_held", _no_other_hive),
         patch.object(account_sessions, "_LAST_HELD", set[tuple[str, str]]()),
         patch.dict(os.environ, {"AGENTIHOOKS_RUNTIME_BACKEND": "local"}),
     ):

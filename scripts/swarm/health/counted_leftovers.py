@@ -1,7 +1,7 @@
 """Findings for Codex sessions the balance table would count with nothing living behind them: a connection record the
 sweep left on a machine that is gone, and a counted account no live hive holds a login for."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from hooks.context.account_sessions import API_ACCOUNT, CODEX_DEFAULT
@@ -43,7 +43,7 @@ def _left(records: list[binding.TransportRecord], unreadable: int, live: set[str
     ]
 
 
-def _without_login(records: list[binding.TransportRecord], hives: list[Mapping[str, Any]]) -> list[Finding]:
+def _without_login(records: list[binding.TransportRecord], hives: Sequence[Mapping[str, Any]]) -> list[Finding]:
     logins = {account_key(slot["account"]) for hive in hives for slot in hive["slots"] if slot["harness"] == "codex"}
     agents: dict[str, list[str]] = {}
     for record in records:

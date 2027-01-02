@@ -8,7 +8,7 @@ import pytest
 
 from scripts.codex_session import supervisor
 from scripts.codex_session.binding import CONNECTED, ENDPOINTS, EXITED, PUBLISHING, STARTING, BindingStore
-from scripts.hive import registry
+from scripts.hive import hive_state, registry
 from scripts.swarm.store import RedisStore
 from tests.codex_session import test_supervisor as launches
 from tests.codex_session.fakes import Clock, Server
@@ -24,6 +24,7 @@ OLD = NOW - DAY_MS - 1
 
 
 def live(bindings: BindingStore, *members: str) -> None:
+    hive_state.indexed(bindings.redis, "hive-a", True)
     registry.beat(bindings.redis, "hive-a", {"heartbeat_at": NOW, "beat_at": NOW})
     for member in members:
         registry.join(bindings.redis, "hive-a", member, NOW)

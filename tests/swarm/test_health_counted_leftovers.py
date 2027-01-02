@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from scripts.codex_session.binding import CONNECTED, ENDPOINTS, EXITED, RECORDS, TransportRecord
-from scripts.hive import registry
+from scripts.hive import hive_state, registry
 from scripts.swarm import status
 from scripts.swarm.health import counted_leftovers
 from scripts.swarm.store import RedisStore
@@ -21,6 +21,7 @@ SLUG, NOW, HOUR = "sw", 1_798_900_000_000, 3_600_000
 def store() -> RedisStore:
     found: Any = RedisStore(StoreDouble())
     fields = {"heartbeat_at": NOW, "beat_at": NOW, "slots": [{"harness": "codex", "account": "my-alpha"}]}
+    hive_state.indexed(found.redis, "hive-a", True)
     registry.beat(found.redis, "hive-a", fields)
     registry.join(found.redis, "hive-a", "pod-live", NOW)
     return found
