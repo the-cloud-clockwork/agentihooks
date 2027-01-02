@@ -64,7 +64,14 @@ def _holds(component: FastMCPComponent, held: frozenset[str]) -> bool:
 
 async def allowed(component: FastMCPComponent) -> bool:
     """Whether the current caller may see the component; one that holds no tag sees those that ask for none."""
-    return _holds(component, frozenset()) or _holds(component, await session_tags())
+    tags = await session_tags()
+    if (
+        isinstance(component, Tool)
+        and "role:documentation" in tags
+        and component.name not in {"list_resources", "read_resource", "list_prompts", "get_prompt"}
+    ):
+        return False
+    return _holds(component, frozenset()) or _holds(component, tags)
 
 
 def another_brain(name: str, home: Path | None, *kinds: str) -> bool:

@@ -430,7 +430,11 @@ def channels(name: str) -> str:
 def _mcp_servers(target: str, bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
     _i = cast("ModuleType", _install_module())
     documentation = profile_chain.role(dirs) == "documentation"
-    servers = {} if documentation else dict(_i._build_mcp_config(target)["mcpServers"])
+    servers = {
+        name: server
+        for name, server in _i._build_mcp_config(target)["mcpServers"].items()
+        if not documentation or name == "agentihooks"
+    }
     roots = [root for _, root in dirs] if documentation else _roots(bundle, dirs)
     for root in roots:
         path = _i._native_layer_path(root, target, _i._NATIVE_MCP_NAME) or _i._native_layer_path(
