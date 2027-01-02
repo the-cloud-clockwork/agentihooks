@@ -54,11 +54,6 @@ _WHOLE_CMD_PATTERNS: list[tuple[re.Pattern, str, str]] = [
         "kubectl autoscale (HPA is a behavior config — put it in the chart)",
     ),
     (
-        re.compile(r"\bhelm\s+(?:[^\n;|&]*?\s)?(?:install|upgrade|rollback)\b", _RE_FLAGS),
-        "helm-deploy",
-        "helm install/upgrade/rollback (deploys go through git + ArgoCD)",
-    ),
-    (
         re.compile(r"\bargocd\s+app\s+sync\b[^\n;|&]*?--local\b", _RE_FLAGS),
         "argocd-sync-local",
         "argocd app sync --local (bypasses git as source of truth)",
@@ -490,6 +485,39 @@ def _log_service_pod_programs(command: str, session_id: str, tool: str) -> None:
             print(f"service pod program not logged: {error}", file=sys.stderr)
 
 
+def _ssh_input_scripts(command: str) -> list[str]:
+    from tree_sitter import Parser, QueryCursor
+
+    from hooks.context._strip import _BASH, _COMMANDS, _feeds, _printed, _tokens
+
+    root = Parser(_BASH).parse(command.encode("utf-8", "surrogatepass")).root_node
+    scripts: list[str] = []
+    for node in QueryCursor(_COMMANDS).captures(root).get("command", []):
+        parent = node.parent
+        while parent is not None and parent.type not in {"heredoc_body", "raw_string", "string", "comment"}:
+            parent = parent.parent
+        tokens = _tokens(node)
+        if parent is None and tokens and os.path.basename(tokens[0]) == "ssh":
+            scripts.extend(_printed(_feeds(node)))
+    return scripts
+
+
+def _helm_deploys(command: str) -> bool:
+    from hooks.context.shell_commands import _command, commands
+
+    if "helm" not in command.lower():
+        return False
+    try:
+        for text in [command, *_ssh_input_scripts(command)]:
+            for tokens in commands(text):
+                words, _ = _command([tokens[0].lower(), *tokens[1:]])
+                if len(words) > 1 and words[0] == "helm" and words[1].lower() in {"install", "upgrade", "rollback"}:
+                    return True
+    except ValueError:
+        return bool(re.search(r"\bhelm\s+(?:[^\n;|&]*?\s)?(?:install|upgrade|rollback)\b", command, _RE_FLAGS))
+    return False
+
+
 def check_kubectl_mutation_command(command: str) -> Optional[str]:
     """Return a rejection message if `command` is a forbidden mutation.
 
@@ -504,6 +532,9 @@ def check_kubectl_mutation_command(command: str) -> Optional[str]:
     """
     if not command:
         return None
+
+    if _helm_deploys(command):
+        return _violation("helm-deploy", "helm install/upgrade/rollback (deploys go through git + ArgoCD)")
 
     stripped = _strip_quoted_strings(command)
 

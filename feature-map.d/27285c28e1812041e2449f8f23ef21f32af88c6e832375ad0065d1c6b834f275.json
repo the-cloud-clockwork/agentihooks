@@ -6,6 +6,9 @@
   "seam": "hooks.context.kubectl_mutation_guard.check_kubectl_mutation_command called with the complete tool command",
   "tests": [
     "tests/test_kubectl_mutation_guard.py::test_helm_note_text_is_not_a_deployment",
-    "tests/test_kubectl_mutation_guard.py::test_helm_deployments_remain_refused"
+    "tests/test_kubectl_mutation_guard.py::test_helm_deployments_remain_refused",
+    "tests/feature_checks/test_deploy_guard_reads_heredoc_text.py::test_fresh_check_accepts_notes_and_refuses_deployments",
+    "tests/feature_checks/test_deploy_guard_reads_heredoc_text.py::test_fresh_check_detects_a_note_refusal",
+    "tests/feature_checks/test_deploy_guard_reads_heredoc_text.py::test_fresh_check_detects_a_lost_deployment_refusal"
   ]
 }
