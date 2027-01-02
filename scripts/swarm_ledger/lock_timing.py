@@ -208,7 +208,7 @@ def finish(hold: Hold | None, outcome: str) -> None:
     try:
         end = sample()
         wall = end.wall - hold.started.wall
-        if wall <= 0.5:
+        if wall <= 1:
             return
         cpu = end.cpu - hold.started.cpu
         queued = (

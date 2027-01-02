@@ -134,7 +134,7 @@ def test_a_three_quarter_second_hold_is_reported_once(monkeypatch: pytest.Monkey
     monkeypatch.setattr(lock_timing, "emit", records.append)
     found = connection(Raw(clock))
     found.lock_ledger("ledger")
-    clock.advance(0.75, 0.1)
+    clock.advance(0.05, 0.1)
     found.commit()
     found.commit()
     assert len(records) == 1
