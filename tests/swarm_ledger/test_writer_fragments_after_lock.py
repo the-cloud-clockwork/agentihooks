@@ -33,19 +33,18 @@ ADD = {
 
 
 def seeded(path: Path, sizes: dict[str, int]) -> Any:
-    tasks = [{**CONTENT["tasks"][0], "title": f"task {index}"} for index in range(sizes["tasks"])]
     repo = STORE(path)
-    assert repo.create("ledger", {**CONTENT, "tasks": tasks}, "swarm")
+    assert repo.create("ledger", CONTENT, "swarm")
     state = repo.get_document("ledger")
+    meta, first = state.pop("_meta"), state["tasks"][0]
+    state["tasks"] = [{**first, "id": f"t{index + 1}", "title": f"task {index}"} for index in range(sizes["tasks"])]
     member = {"role": "member", "joined_at": 1, "last_seen": 1, "claims": [], "handled_rev": 1}
-    state["_meta"]["members"] = {f"agent-{index}": dict(member) for index in range(sizes["members"])}
-    state["_meta"]["join_history"] = {f"agent-{index}": [index + 1] for index in range(sizes["join_history"])}
-    state["_meta"]["stamps"] = {
-        f"tasks/old-{index}": {"rev": 1, "at": 1, "by": "swarm"} for index in range(sizes["stamps"])
-    }
-    repo.import_document("ledger", state, replace=True)
+    meta["members"] = {f"agent-{index}": dict(member) for index in range(sizes["members"])}
+    meta["join_history"] = {f"agent-{index}": [index + 1] for index in range(sizes["join_history"])}
+    meta["stamps"] = {f"tasks/old-{index}": {"rev": 1, "at": 1, "by": "swarm"} for index in range(sizes["stamps"])}
+    assert repo.create_document("ledger", state, meta, replace=True)
     repo.apply_ops("ledger", ops=[JOIN], copy_state=False)
-    return STORE(path)
+    return repo
 
 
 @pytest.fixture(scope="module")
