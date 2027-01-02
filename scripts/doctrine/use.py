@@ -30,6 +30,7 @@ OWN_READER = re.compile(r"doctrine_(?!reload$)\w+|resource_(?:list|read)|prompt_
 OWN_COMMAND = re.compile(r"\bagentihooks\s+doctrine\s+(read|index|lookup)\b")
 PLAIN_WORDS = frozenset({"command_name", "word"})
 QUOTED = "\0"
+PRINTERS = frozenset({"echo", "printf"})
 READER_MARKER = re.compile(
     r"\bdoctrine\b|doctrine_(?!reload\b)\w+|resource_(?:list|read)|prompt_get|project_rules_read"
 )
@@ -271,10 +272,11 @@ def _bash() -> Parser:
 
 def _old_commands(line: str) -> Iterator[str]:
     """Each old doctrine command a shell line runs: the plain words of a command, or of a text a shell of the line
-    runs. The words inside a quoted text or a heredoc are no call. A text that does not parse is searched whole."""
+    runs. The words inside a quoted text or a heredoc, or printed by echo or printf, are no call. A text that does
+    not parse is searched whole."""
     for text in (line, *shell_texts(line)):
         for words in _run_words(text):
-            yield from (found[1] for found in OWN_COMMAND.finditer(words))
+            yield from (match[1] for match in OWN_COMMAND.finditer(words))
 
 
 def _run_words(text: str) -> Iterator[str]:
@@ -286,7 +288,7 @@ def _run_words(text: str) -> Iterator[str]:
     while pending:
         node = pending.pop()
         pending.extend(node.named_children)
-        if node.type == "command":
+        if node.type == "command" and _text(node.child_by_field_name("name")) not in PRINTERS:
             yield " ".join(_text(part) if part.type in PLAIN_WORDS else QUOTED for part in node.named_children)
 
 
