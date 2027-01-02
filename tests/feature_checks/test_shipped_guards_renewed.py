@@ -29,8 +29,6 @@ def test_every_shipped_guard_that_goes_on_lasts_past_the_fourth_of_january() -> 
     fourth = ttl.to_ms("2027-01-04")
     assert fourth is not None
     assert [name for name, row in rows.items() if not row.get("ended") and ttl.standing_end(row) <= fourth] == []
-    intent = rows["intent_gate.py"]
-    assert intent["ended"] and ttl.standing_end(intent) == fourth
 
 
 @pytest.mark.feature("shipped-guards-judged")

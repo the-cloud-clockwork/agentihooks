@@ -168,6 +168,12 @@ end on 31 December, each with its reason in `condition-ends.json`; the others
 were renewed for seven days. The figures are in
 [the issue](https://github.com/the-cloud-clockwork/agentihooks/issues/17461).
 
+On 2 January 2027 the kept ones were judged again and renewed to 9 January. Of
+the 49 refusals of `intent_gate` then on record none was shown to be right; it
+stays as the last refusal before a task closes with less than its plan. The
+figures are in
+[the issue](https://github.com/the-cloud-clockwork/agentihooks/issues/18144).
+
 | Condition | Effect | Live evidence | Mark |
 |---|---|---|---|
 | `bias` | Sends back a judge case that argues for an outcome, up to its round limit | Played on 25 December: a case that called its own outcome obviously right was sent back | works |
