@@ -820,22 +820,19 @@ def test_a_held_commit_does_not_carry_a_new_one_to_another_branch_past_the_pause
 
 
 @pytest.mark.feature("push-pause-passes-held-commit")
-def test_the_registered_pause_check_passes_and_fails_once_a_held_commit_waits(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.swarm import fresh_proof
+def test_a_command_that_commits_before_its_push_still_waits(published: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GIT_COMMITTER_DATE")
+    _git(published, "push", "-q", "origin", "HEAD:work")
+    _stamp(published)
 
-    check = fresh_proof.CHECKS["push-pause-held-commit"]
-    assert check()
-
-    monkeypatch.setattr(prepush_guard, "_held", lambda *_: False)
-    assert not check()
-
-
-@pytest.mark.feature("push-pause-passes-held-commit")
-def test_the_registered_pause_check_fails_once_a_new_commit_goes_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.swarm import fresh_proof
-
-    monkeypatch.setattr(prepush_guard, "_held", lambda *_: True)
-    assert not fresh_proof.CHECKS["push-pause-held-commit"]()
+    for command in ("git push origin HEAD", f"cd {published} && git push origin HEAD 2>&1 | tail -3"):
+        check_prepush(_bash(command, published))
+    for command in (
+        "git commit --allow-empty -m next && git push origin HEAD",
+        "git push origin HEAD; git commit --allow-empty -m next; git push origin HEAD",
+    ):
+        with pytest.raises(BlockAction, match="the last push to work was "):
+            check_prepush(_bash(command, published))
 
 
 @pytest.mark.feature("guards-read-set-variables")

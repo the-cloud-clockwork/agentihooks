@@ -133,7 +133,9 @@ rebase, a 13 second check and a 3 second push, while `dev` took a push every 50 
 The push guard also refuses a passed `git push` to a branch whose last push
 from this clone is younger than `AGENTIHOOKS_PUSH_SPACING_S` seconds (default
 300; `0` turns it off), in every repository it guards. A push to `dev` is never
-spaced: it cancels no run, and the next push always goes. The time comes from the
+spaced: it cancels no run, and the next push always goes. A push whose commit the
+remote branch already holds, as after the stop hook pushed it, is not spaced
+either: it sends nothing. The time comes from the
 `update by push` entries in the remote tracking reflog of the remote the push
 names, or of `@{push}` for a bare `git push`, so the check costs no GitHub
 call. Over the 24 hours to 2026-10-24T23:28Z measured on issue 6909, successful

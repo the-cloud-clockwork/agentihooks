@@ -8,7 +8,8 @@
     "tests/context/test_prepush_guard.py::test_a_refused_push_leaves_the_allowed_second_where_it_was",
     "tests/context/test_prepush_guard.py::test_a_commit_the_stop_hook_already_pushed_passes_and_the_next_one_waits_from_that_push",
     "tests/context/test_prepush_guard.py::test_a_held_commit_does_not_carry_a_new_one_to_another_branch_past_the_pause",
-    "tests/context/test_prepush_guard.py::test_the_registered_pause_check_passes_and_fails_once_a_held_commit_waits",
-    "tests/context/test_prepush_guard.py::test_the_registered_pause_check_fails_once_a_new_commit_goes_at_once"
+    "tests/context/test_prepush_guard.py::test_a_command_that_commits_before_its_push_still_waits",
+    "tests/feature_checks/test_push_pause_held_commit.py::test_the_registered_pause_check_passes",
+    "tests/feature_checks/test_push_pause_held_commit.py::test_the_pause_check_fails_once_every_push_waits_or_none_does"
   ]
 }
