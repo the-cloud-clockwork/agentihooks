@@ -1,0 +1,12 @@
+{
+  "id": "manifest-coverage-source-parsing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-parts-dependency-list-shorter",
+  "behaviour": "Building a unit part's dependency manifest skips reading sources with no executed coverage lines. Unit names still preserve nested function and class scopes inside exception groups and match cases, and the complete dependency record remains equivalent to the recorded coverage.",
+  "seam": "scripts.dep_manifest._executed and line_units",
+  "tests": [
+    "tests/test_dep_manifest.py::test_unexecuted_sources_are_not_read_while_building_the_manifest",
+    "tests/test_dep_manifest.py::test_units_inside_exception_groups_and_match_cases_keep_their_nested_scope",
+    "tests/test_dep_manifest.py::test_merged_shard_parts_equal_one_build_over_the_coverage_of_every_shard"
+  ]
+}
