@@ -1088,7 +1088,7 @@ def test_a_delivery_that_outlasts_the_lease_keeps_it_by_renewal(monkeypatch: pyt
     def slow(entry_id: str, dispatched_at: float, held: lease.Lease) -> None:
         now[0] += 12
         beats.due.release()
-        beats.renewed.acquire(timeout=5)
+        assert beats.renewed.acquire(timeout=30), "the lease was not renewed during the delivery"
         deliver(entry_id, dispatched_at, held)
 
     monkeypatch.setattr(host, "time", clock)

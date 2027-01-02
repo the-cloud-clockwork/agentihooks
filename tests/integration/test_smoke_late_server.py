@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[2]
 AGENT = ROOT / "tests/integration/hive_launch/agent.py"
 STABILITY = ROOT / "scripts/packaging/stability-smoke.sh"
 STEP = """
-import importlib.util, os, signal, subprocess, sys
+import importlib.util, os, signal, subprocess, sys, time
+from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("agent", sys.argv[2])
 agent = importlib.util.module_from_spec(spec)
@@ -26,10 +27,17 @@ opened = agent.connect
 server, seconds = int(sys.argv[3]), sys.argv[4]
 
 
+def stopped():
+    states = [path.read_text().rpartition(")")[2].split()[0] for path in Path(f"/proc/{server}/task").glob("*/stat")]
+    return set(states) == {"T"}
+
+
 def frozen():
     store = opened()
     store.redis.set(agent.READY, "ready")
     os.kill(server, signal.SIGSTOP)
+    while not stopped():
+        time.sleep(0.01)
     if seconds:
         subprocess.Popen(["sh", "-c", f"sleep {seconds}; kill -CONT {server}"])
     return store
