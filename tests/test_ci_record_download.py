@@ -10,6 +10,8 @@ import pytest
 
 from scripts import ci_record_download
 
+pytestmark = pytest.mark.feature("test-record-client-timing")
+
 
 def test_download_reports_admission_and_byte_times_without_changing_bytes(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
