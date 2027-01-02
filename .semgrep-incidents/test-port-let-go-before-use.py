@@ -1,5 +1,6 @@
 import socket
 import subprocess
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from scripts.swarm.seat_words_smoke import free_port
 from tests.held_port import held_port, reserve_port
@@ -50,6 +51,31 @@ def test_two_at_once() -> None:
 def test_a_picker_of_the_product() -> None:
     # ruleid: test-port-let-go-before-use
     subprocess.run(["server", str(free_port())], check=True)
+
+
+def closed_server() -> str:
+    server = HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    # ruleid: test-port-let-go-before-use
+    port = server.server_address[1]
+    server.server_close()
+    return f"http://127.0.0.1:{port}"
+
+
+def test_a_server_opened_again() -> None:
+    server = HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    # ruleid: test-port-let-go-before-use
+    port = server.server_port
+    server.server_close()
+    again = HTTPServer(("127.0.0.1", port), BaseHTTPRequestHandler)
+    again.server_close()
+
+
+def test_a_server_used_while_open() -> None:
+    server = HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    # ok: test-port-let-go-before-use
+    port = server.server_address[1]
+    subprocess.run(["client", str(port)], check=True)
+    server.server_close()
 
 
 def returned() -> socket.socket:
