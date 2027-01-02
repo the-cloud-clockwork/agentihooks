@@ -6,7 +6,8 @@ from typing import Any
 TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT\S+Z\s*")
 SUMMARY = re.compile(r"(?:=+ )?[1-9]\d* passed(?:, \d+ (?:skipped|xfailed|xpassed|warnings?))* in .+")
 READ_FILES = 'read -ra files <<< "$FILES"'
-PYTEST = 'python -m pytest -q "${files[@]}"'
+PYTEST = {'python -m pytest -q "${files[@]}"', 'python -m pytest -v "${files[@]}"'}
+PASSED = re.compile(r"^(tests/[^:\n]+\.py)::[^\n]+? PASSED(?: |$)", re.MULTILINE)
 
 
 class MissingWorkflow(Exception):
@@ -15,18 +16,19 @@ class MissingWorkflow(Exception):
 
 def _selected(text: str) -> set[str]:
     lines = [TIMESTAMP.sub("", line).strip() for line in text.splitlines()]
-    selected: set[str] = set()
+    executed: set[str] = set()
     for block in "\n".join(lines).split("##[group]"):
         setup, ended, output = block.partition("##[endgroup]")
         commands = setup.splitlines()
-        if not ended or READ_FILES not in commands or PYTEST not in commands:
+        if not ended or READ_FILES not in commands or not PYTEST.intersection(commands):
             continue
         if not any(SUMMARY.fullmatch(line) for line in output.splitlines()):
             continue
-        for line in commands:
-            if line.startswith("FILES: "):
-                selected.update(line.removeprefix("FILES: ").split())
-    return selected
+        selected = {
+            path for line in commands if line.startswith("FILES: ") for path in line.removeprefix("FILES: ").split()
+        }
+        executed.update(selected.intersection(PASSED.findall(output)))
+    return executed
 
 
 def missing(

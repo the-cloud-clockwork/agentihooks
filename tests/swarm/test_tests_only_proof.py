@@ -129,6 +129,7 @@ def bundle(proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, 
         '2027-01-02T16:35:01Z python -m pytest -q "${files[@]}"\n'
         "2027-01-02T16:35:01Z   FILES: tests/swarm/test_example.py\n"
         "2027-01-02T16:35:01Z ##[endgroup]\n"
+        "2027-01-02T16:38:13Z tests/swarm/test_example.py::test_pass PASSED [100%]\n"
         "2027-01-02T16:38:13Z 346 passed, 2 skipped in 191.95s\n"
     )
     proof["job_name"] = "tests (1)"
