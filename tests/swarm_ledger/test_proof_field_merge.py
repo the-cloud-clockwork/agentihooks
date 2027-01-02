@@ -11,7 +11,7 @@ from scripts.swarm_ledger.api import schemas
 from scripts.swarm_ledger.ledger_core import Context
 from tests.swarm_ledger.test_task_kinds import SLUG, make_ledger
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("proof-field-kept")]
+pytestmark = pytest.mark.unit
 LINK = "https://github.com/o/r/issues/7"
 HOLDER, SLAVE = "engineer@a1b2c3-0001", "slave@a1b2c3-0003"
 SAVED = {"command": "c", "output": "o", "evidence": "e"}
@@ -46,6 +46,7 @@ def update(task: Fields, by: str, /, **op: Any) -> str:
     return "; ".join(ctx.refused)
 
 
+@pytest.mark.feature("proof-field-kept")
 def test_two_proof_fields_set_one_after_the_other_are_both_kept(monkeypatch: pytest.MonkeyPatch) -> None:
     make_ledger([{"task": "t1", "title": "restart the cache", "lane": "eng", "kind": "ops"}])
     task_set(monkeypatch, "proof.output=o")
@@ -55,6 +56,7 @@ def test_two_proof_fields_set_one_after_the_other_are_both_kept(monkeypatch: pyt
     assert stored()["proof"] == {"command": "c", "output": "again"}
 
 
+@pytest.mark.feature("proof-field-kept")
 def test_a_whole_proof_replaces_the_saved_one(monkeypatch: pytest.MonkeyPatch) -> None:
     make_ledger([{"task": "t1", "title": "restart the cache", "lane": "eng", "kind": "ops"}])
     task_set(monkeypatch, "proof.output=o", "proof.evidence=e")
@@ -64,6 +66,7 @@ def test_a_whole_proof_replaces_the_saved_one(monkeypatch: pytest.MonkeyPatch) -
     assert stored()["proof"] == {"command": "c"}
 
 
+@pytest.mark.feature("proof-field-kept")
 def test_a_close_that_names_the_last_missing_field_is_judged_on_the_whole_proof(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -81,6 +84,7 @@ def test_a_close_that_names_the_last_missing_field_is_judged_on_the_whole_proof(
     assert judged[0]["proof"] == {"command": "c", "output": "o"}
 
 
+@pytest.mark.feature("proof-field-kept")
 def test_a_close_by_one_field_ends_done_and_its_checks_read_the_whole_proof() -> None:
     task = {"id": "t1", "title": "a", "lane": "eng", "kind": "ops", "state": "claimed", "proof": {"output": "o"}}
     close = {"fields": {"state": "done", "proof": {"command": "c"}}, "merge": ["proof"]}
@@ -90,6 +94,7 @@ def test_a_close_by_one_field_ends_done_and_its_checks_read_the_whole_proof() ->
     assert (task["state"], task["proof"]) == ("done", {"command": "c", "output": "o"})
 
 
+@pytest.mark.feature("proof-field-kept")
 def test_a_refuted_close_takes_a_named_field_and_still_refuses_a_sent_judge() -> None:
     said = {"id": "c1", "by": SLAVE, "at": 1, "text": f"Cause refuted: {LINK}"}
     task = {"id": "t1", "title": "a", "lane": "eng", "kind": "troubleshoot", "state": "claimed", "comments": [said]}
@@ -110,6 +115,7 @@ def test_a_refuted_close_takes_a_named_field_and_still_refuses_a_sent_judge() ->
         {"fields": {"state": "open"}, "merge": ["proof"]},
     ],
 )
+@pytest.mark.feature("proof-field-kept")
 def test_a_marker_that_names_no_sent_proof_is_refused(op: Fields) -> None:
     with pytest.raises(ValueError, match="merge"):
         update({"id": "t1", "proof": dict(SAVED)}, HOLDER, **op)
