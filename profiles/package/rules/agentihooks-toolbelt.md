@@ -13,7 +13,7 @@ The agentihooks MCP server is FastMCP. All it serves is one of four components. 
 
 Mandatory:
 
-1. One address at a time, only what the next step needs.
+1. Before the first change a rule covers, read its address. One address at a time, only what the next step needs.
 2. Use the resource and prompt reading of your harness; where it has none, the server's `list_resources`, `read_resource`, `list_prompts`, `get_prompt`.
 3. A long text comes in pieces: read on from the offset it names.
 4. An address is not found: ask the index. Never guess one.
