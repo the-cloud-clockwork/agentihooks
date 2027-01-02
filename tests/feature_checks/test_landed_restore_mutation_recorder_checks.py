@@ -1,6 +1,10 @@
 """The session checks a landed restore, mutation copy and recorder repair close on: each holds on the code as it is and
 fails once its behaviour is taken back."""
 
+import asyncio
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from hooks.mcp import _library, doctrine
@@ -36,6 +40,27 @@ def test_the_restore_check_fails_once_repeated_ids_wait_or_a_window_passes(
     check = holding("restore-repeated-ids-at-once", restored_store_copies.repeated)
     changed(monkeypatch, backup_jetstream, name, old, new)
     assert check() is False
+
+
+@pytest.mark.feature("landed-restore-mutation-recorder-checks")
+def test_the_restore_check_holds_while_another_thread_sleeps_beside_the_restore(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    played, slept = restored_store_copies._played, list[float]()
+
+    async def asleep() -> float:
+        began = time.monotonic()
+        await asyncio.sleep(0.05)
+        return time.monotonic() - began
+
+    def beside(stand_in: restored_store_copies._Server, parts: dict[str, bytes]) -> str:
+        with ThreadPoolExecutor(1) as other:
+            slept.append(other.submit(asyncio.run, asleep()).result())
+        return played(stand_in, parts)
+
+    monkeypatch.setattr(restored_store_copies, "_played", beside)
+    assert restored_store_copies.repeated() is True
+    assert min(slept) > 0.04
 
 
 @pytest.mark.feature("landed-restore-mutation-recorder-checks")
