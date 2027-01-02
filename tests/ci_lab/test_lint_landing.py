@@ -232,7 +232,7 @@ def test_missing_evidence_requests_the_exact_promoted_base_without_a_relay(repos
         patch.dict("os.environ", {"CI_LAB_URL": "http://lab:8800"}),
         patch("scripts.swarm.publish.lab_grades", return_value=[]),
         patch("scripts.ci_lab.lint_landing.request") as requested,
-        pytest.raises(SwarmError, match="pending"),
+        pytest.raises(SwarmError, match=f"pending at http://lab:9108/grades/{head}#lint"),
     ):
         lint_landing.check(root, "fixture")
     requested.assert_called_once_with(root, head, base)

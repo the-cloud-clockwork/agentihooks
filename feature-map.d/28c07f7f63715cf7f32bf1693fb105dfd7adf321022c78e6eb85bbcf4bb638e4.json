@@ -1,0 +1,15 @@
+{
+  "id": "lab-lint-wait-ends-with-lint",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lint-wait-ends-with-lint",
+  "behaviour": "An explicitly scoped lab lint wait ends when the exact commit lint completes, even with queued mutation. Failed lint ends the wait immediately; absent, running or wrong commit lint holds it. Bare grade waits still need the whole grade and automatic push handling preserves a scoped wait.",
+  "seam": "scripts.swarm.lab_wait.resolution through the tick wait completion and inbox notice",
+  "tests": [
+    "tests/swarm/test_lab_wait.py::test_a_lint_wait_ends_without_waiting_for_queued_mutation",
+    "tests/swarm/test_lab_wait.py::test_unproven_lint_keeps_the_wait_open",
+    "tests/swarm/test_lab_wait.py::test_a_bare_grade_wait_still_needs_the_whole_grade",
+    "tests/swarm/test_lab_wait.py::test_lint_wait_scope_is_accepted_and_removed_from_the_http_address",
+    "tests/swarm/test_lab_wait.py::test_the_registered_lint_wait_fresh_check_observes_the_reader",
+    "tests/swarm/test_pr_wait.py::test_a_scoped_lint_wait_is_preserved_when_the_push_is_seen"
+  ]
+}

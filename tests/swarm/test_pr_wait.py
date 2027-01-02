@@ -669,6 +669,17 @@ def test_a_live_lab_wait_on_the_grade_covers_the_push(store: RedisStore) -> None
     assert (pr_wait.read(store.redis, "sw", ME) or {})["pushed_head"] == SHA
 
 
+@pytest.mark.feature("lab-lint-wait-ends-with-lint")
+def test_a_scoped_lint_wait_is_preserved_when_the_push_is_seen(store: RedisStore) -> None:
+    target = f"{GRADE}#lint"
+    idle.declare_wait(store.redis, "sw", ME, 10_000_000, "", 1, on={"kind": "lab", "target": target})
+    grade_mark(store)
+    assert enforce(store, UNPULLED, {}, grade=lambda head: GRADE) == []
+    held = idle.wait(store.redis, "sw", ME) or {}
+    assert held["until"] == 10_000_000
+    assert held["on"] == {"kind": "lab", "target": target}
+
+
 def test_a_push_without_a_grade_head_never_asks_the_lab(store: RedisStore) -> None:
     mark(store, repo="o/r", branch="b")
     assert enforce(store, UNPULLED, {}, grade=lambda head: pytest.fail("asked the lab")) == []

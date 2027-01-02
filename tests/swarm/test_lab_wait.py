@@ -364,3 +364,60 @@ def test_a_grade_document_without_a_grades_list_is_refused(monkeypatch: pytest.M
     monkeypatch.setattr(lab_wait, "urlopen", lambda url, timeout: Reply(body))
     with pytest.raises(ValueError, match="^lab grades document carries no grades$"):
         lab_wait.grades(GRADE)
+
+
+@pytest.mark.feature("lab-lint-wait-ends-with-lint")
+@pytest.mark.parametrize("conclusion", ["success", "failure", "cancelled"])
+def test_a_lint_wait_ends_without_waiting_for_queued_mutation(
+    tick: Any,
+    lab: dict[str, Any],
+    conclusion: str,  # noqa: F811
+) -> None:
+    target = f"{GRADE}#lint"
+    planted = grade(None, {"lint": conclusion})
+    planted["head"] = SHA
+    planted["checks"]["mutation"] = {"status": "queued", "conclusion": None}
+    lab["grades"] = [planted]
+    idle.declare_wait(tick.store.redis, "sw", ME, 10_000_000, "", 1, on=waits.on("lab", target))
+    result = "green" if conclusion == "success" else "red; failed lint"
+    outcome = f"lab grade {target}, now {result}"
+    assert tick.end() == [f"ended the wait of {ME}: {outcome}"]
+    assert idle.wait(tick.store.redis, "sw", ME) is None
+    assert tick.told() == [notice(outcome)]
+
+
+@pytest.mark.feature("lab-lint-wait-ends-with-lint")
+@pytest.mark.parametrize("kind", ["missing", "running", "wrong-head", "wrong-graded-commit"])
+def test_unproven_lint_keeps_the_wait_open(lab: dict[str, Any], kind: str) -> None:
+    planted = grade("success", {"lint": "success"})
+    planted["head"] = SHA
+    if kind == "missing":
+        planted["checks"] = {}
+    elif kind == "running":
+        planted["checks"]["lint"] = {"status": "in_progress", "conclusion": None}
+    elif kind == "wrong-head":
+        planted["head"] = "b" * 40
+    else:
+        planted["graded_commit"] = "b" * 40
+    lab["grades"] = [planted]
+    assert lab_wait.resolution(f"{GRADE}#lint") == ""
+
+
+@pytest.mark.feature("lab-lint-wait-ends-with-lint")
+def test_a_bare_grade_wait_still_needs_the_whole_grade(lab: dict[str, Any]) -> None:
+    lab["grades"] = [{"head": SHA, **grade(None, {"lint": "success"})}]
+    assert lab_wait.resolution(GRADE) == ""
+
+
+@pytest.mark.feature("lab-lint-wait-ends-with-lint")
+def test_lint_wait_scope_is_accepted_and_removed_from_the_http_address() -> None:
+    target = f"{GRADE}#lint"
+    assert waits.target_problem("lab", target, "", {}, None) == ""
+    assert lab_wait.address(target) == f"http://lab.ci:9108/grades/{SHA}"
+
+
+@pytest.mark.feature("lab-lint-wait-ends-with-lint")
+def test_the_registered_lint_wait_fresh_check_observes_the_reader() -> None:
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["lab-lint-wait-ends-with-lint"]()
