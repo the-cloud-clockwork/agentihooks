@@ -3,7 +3,7 @@ import ast
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, cast
@@ -219,9 +219,11 @@ def _cases(context: list[ast.AST], constants: dict[str, ast.AST]) -> int:
     return cases
 
 
-def _functions(body: list[ast.stmt], prefix: str, inherited: list[ast.AST]):
+def _functions(
+    body: list[ast.stmt], prefix: str, inherited: list[ast.AST]
+) -> Iterator[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef, list[ast.AST]]]:
     # Module and class statements carry pytestmark and stored marks, so they disable every test below them.
-    context = [*inherited, *(node for node in body if not isinstance(node, DEFINITIONS))]
+    context: list[ast.AST] = [*inherited, *(node for node in body if not isinstance(node, DEFINITIONS))]
     for node in body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             yield f"{prefix}{node.name}", node, [*context, *node.decorator_list]
