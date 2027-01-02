@@ -259,7 +259,7 @@ def landing(task: dict[str, Any], proven: dict[str, Any], pull: str | None, comm
     direct = bool(COMMIT_LINK.fullmatch(recorded))
     if commit:
         return (recorded if linked and not direct else ""), commit
-    if linked and direct and not pull and gated(proven):
+    if ledger_kinds.kind(task) in DIRECT and direct and not pull and gated(proven):
         return "", recorded
     return pull or recorded, "" if pull or recorded else _fixing_commit(proven)
 

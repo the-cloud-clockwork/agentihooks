@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.inbox.exits import COUNT_OPENING
 from scripts.inbox.store import CLOSED, InboxError, Item
+from scripts.storage.errors import NotPermitted
 from scripts.swarm import github_reads, gitlab_pull, idle, merge_queue, outage, pull_head, run_wait, stack, timing
 from scripts.swarm.health import stall_blockers
 from scripts.swarm.naming import lane_of
@@ -520,7 +521,8 @@ def _keep_merged(cache: Any, found: dict[str, PullRequest | None]) -> None:
         return
     for url, pull in found.items():
         if pull is not None and pull.state == "MERGED":
-            cache.set(_merged_key(url), json.dumps(asdict(pull)), ex=MERGED_VIEW_TTL_S)
+            with contextlib.suppress(NotPermitted):
+                cache.set(_merged_key(url), json.dumps(asdict(pull)), ex=MERGED_VIEW_TTL_S)
 
 
 def _count_views(pulls: int, kept: int) -> None:
@@ -703,7 +705,8 @@ def _workflow_gates(data: dict[str, Any], source: SourceControl, cache: Any) -> 
             files = _gate_files({"object": node})
             gates[tree] = {"gated": declares_gate({"object": node}), "workflows": [name for name in files if name]}
             if cache is not None:
-                cache.set(f"{PREFIX}:workflow-gate-files:{tree}", json.dumps(gates[tree]), ex=SENT_TTL_S)
+                with contextlib.suppress(NotPermitted):
+                    cache.set(f"{PREFIX}:workflow-gate-files:{tree}", json.dumps(gates[tree]), ex=SENT_TTL_S)
     return gates
 
 

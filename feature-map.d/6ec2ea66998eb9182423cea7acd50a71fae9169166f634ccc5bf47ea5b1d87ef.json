@@ -1,0 +1,15 @@
+{
+  "id": "credential-guard-literal-path",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-secret-guard-says-what-passes",
+  "behaviour": "A refusal of an unknown path that may name a process environment file explains the literal path spelling for ordinary reads in one line, preserving refusals and avoiding variable lookup.",
+  "seam": "hooks.context.credential_guard.decide on one Bash command payload",
+  "tests": [
+    "tests/test_credential_guard_literal_path.py::test_unknown_paths_and_process_environment_reads_stay_refused",
+    "tests/test_credential_guard_literal_path.py::test_ordinary_literal_paths_pass",
+    "tests/test_credential_guard_literal_path.py::test_the_command_is_classified_without_looking_up_the_variable",
+    "tests/test_credential_guard_literal_path.py::test_refusal_names_a_literal_spelling_that_passes",
+    "tests/test_secret_guard_literal_path_check.py::test_registered_check_observes_literal_guidance_and_preserved_decisions",
+    "tests/test_secret_guard_literal_path_check.py::test_check_rejects_missing_guidance_or_incorrect_decisions"
+  ]
+}

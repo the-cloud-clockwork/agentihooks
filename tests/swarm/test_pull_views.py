@@ -735,6 +735,82 @@ def landed(head: str) -> dict[str, Any]:
     return {**resource(head, "MERGED"), "mergedAt": "2026-10-21T10:00:00Z"}
 
 
+@pytest.mark.feature("hive-status-survives-refused-cache")
+@pytest.mark.parametrize("kind", ["merged-pull-view", "workflow-gate-files"])
+def test_a_refused_cache_write_keeps_the_batched_pull_readable(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    from scripts.storage.errors import NotPermitted
+    from scripts.swarm import github_reads
+    from tests.store_double import StoreDouble
+
+    monkeypatch.setattr(github_reads, "snapshot", lambda endpoint, now, fetch, ttl: fetch())
+    cache = StoreDouble()
+    attempted: list[str] = []
+    url = "https://github.com/o/r/pull/1"
+    raw = landed("h1") if kind == "merged-pull-view" else gated_pull("h1", "tree1")
+    queries: list[str] = []
+
+    def run(command: list[str], **kwargs: Any) -> SimpleNamespace:
+        query = command[-1]
+        queries.append(query)
+        data = {"nodes": [{"id": "tree1", "entries": []}]} if "nodes(ids:" in query else {"p0": raw}
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"data": data}))
+
+    def refused(key: str, *args: Any, **kwargs: Any) -> None:
+        attempted.append(key)
+        raise NotPermitted("cache write refused")
+
+    monkeypatch.setattr(cache, "set", refused)
+    expected = views([url], run)[url]
+    queries.clear()
+    first = views([url], run, cache)[url]
+    second = views([url], run, cache)[url]
+
+    assert first == second == expected
+    assert first is not None
+    assert len(queries) == (2 if kind == "merged-pull-view" else 4)
+    assert attempted == [f"{PREFIX}:{kind}:{url if kind == 'merged-pull-view' else 'tree1'}"] * 2
+    assert list(cache.scan_iter()) == []
+
+
+@pytest.mark.feature("hive-status-survives-refused-cache")
+@pytest.mark.parametrize("kind", ["merged-pull-view", "workflow-gate-files"])
+@pytest.mark.parametrize("error_type", [RuntimeError, ValueError])
+def test_other_cache_write_errors_still_end_the_batched_read(
+    monkeypatch: pytest.MonkeyPatch, kind: str, error_type: type[Exception]
+) -> None:
+    from tests.store_double import StoreDouble
+
+    cache = StoreDouble()
+    url = "https://github.com/o/r/pull/1"
+    raw = landed("h1") if kind == "merged-pull-view" else gated_pull("h1", "tree1")
+
+    def run(command: list[str], **kwargs: Any) -> SimpleNamespace:
+        data = {"nodes": [{"id": "tree1", "entries": []}]} if "nodes(ids:" in command[-1] else {"p0": raw}
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"data": data}))
+
+    def refused(*args: Any, **kwargs: Any) -> None:
+        raise error_type("cache unavailable")
+
+    monkeypatch.setattr(cache, "set", refused)
+    with pytest.raises(error_type, match="cache unavailable"):
+        views([url], run, cache)
+
+
+@pytest.mark.feature("hive-status-survives-refused-cache")
+def test_a_refused_cache_read_still_ends_the_batched_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.storage.errors import NotPermitted
+    from tests.store_double import StoreDouble
+
+    cache = StoreDouble()
+
+    def refused(*args: Any, **kwargs: Any) -> None:
+        raise NotPermitted("record read refused")
+
+    monkeypatch.setattr(cache, "mget", refused)
+    with pytest.raises(NotPermitted, match="record read refused"):
+        views(["https://github.com/o/r/pull/1"], answering({}, []), cache)
+
+
 @pytest.mark.feature("tick-view-merged-pull-cache")
 def test_a_new_process_reads_only_the_pull_requests_not_kept_merged(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path

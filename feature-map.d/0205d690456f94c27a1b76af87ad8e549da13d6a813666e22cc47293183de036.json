@@ -1,0 +1,14 @@
+{
+  "id": "hive-status-survives-refused-cache",
+  "origin": "regression",
+  "behaviour": "A batched pull request read returns fetched answers when a hive login may not write either optional cache, while other store errors still raise.",
+  "seam": "scripts.swarm.ledger_events.views with refused merged-view and workflow-tree cache writes",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-status-survives-refused-cache",
+  "tests": [
+    "tests/swarm/test_pull_views.py::test_a_refused_cache_write_keeps_the_batched_pull_readable",
+    "tests/swarm/test_pull_views.py::test_other_cache_write_errors_still_end_the_batched_read",
+    "tests/swarm/test_pull_views.py::test_a_refused_cache_read_still_ends_the_batched_read",
+    "tests/swarm/test_fresh_proof.py::test_the_hive_status_cache_check_is_registered_and_passes",
+    "tests/swarm/test_fresh_proof.py::test_the_hive_status_cache_check_rejects_either_unhandled_cache_write"
+  ]
+}

@@ -624,14 +624,20 @@ def unmanifest(
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> list[str]:
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", plan.release):
+        raise auth.HiveError("hive removal requires a whole valid release name")
     template = create_github.read(run, plan.repo, create_render.TEMPLATE_PATH, plan.base)
     written = create_render.paths(template, plan.release)
-    prefixed = [pattern.format(release=PREFIXED.format(label=plan.release)) for pattern in MANIFESTS]
+    owned = [
+        pattern.format(release=release)
+        for release in (plan.release, PREFIXED.format(label=plan.release))
+        for pattern in MANIFESTS
+    ]
     tree = create_github.gh(run, ["api", f"repos/{plan.repo}/git/trees/{plan.base}?recursive=1", "--jq", TREE])
     paths = [
         path
         for path in tree.splitlines()
-        if path in written or any(path == own or own.endswith("/") and path.startswith(own) for own in prefixed)
+        if path in written or any(path == own or own.endswith("/") and path.startswith(own) for own in owned)
     ]
     if not paths:
         return [f"{plan.repo} {plan.base} holds no manifests of hive {plan.label}"]
