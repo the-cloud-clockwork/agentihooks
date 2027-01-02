@@ -51,6 +51,12 @@ def _import_names(source: str, pattern: re.Pattern[str] = _IMPORT) -> set[str]:
     return names
 
 
+def imports_one_of(source: str, modules: set[str]) -> bool:
+    """Return whether the source imports one of these modules or anything below it, at its top or inside a function."""
+    within = tuple(f"{module}." for module in modules)
+    return any(f"{name}.".startswith(within) for name in _import_names(source, _ANY_IMPORT))
+
+
 @cache
 def _module_level_imports(path: Path) -> frozenset[str]:
     names = _import_names(path.read_text())
@@ -67,6 +73,14 @@ def loads_heavy(root: Path, name: str, seen: set[str]) -> bool:
     path = _module_file(root, name)
     parents = {name.rsplit(".", i)[0] for i in range(1, name.count(".") + 1)}
     return path is not None and any(loads_heavy(root, dep, seen) for dep in parents | _module_level_imports(path))
+
+
+def heavy_import(root: Path, name: str) -> str:
+    """Return the package or import of the named module that loads the MCP SDK with it, or nothing when none does."""
+    path = _module_file(root, name)
+    parents = {name.rsplit(".", i)[0] for i in range(1, name.count(".") + 1)}
+    loaded = sorted(parents | _module_level_imports(path)) if path else []
+    return next((dep for dep in loaded if loads_heavy(root, dep, set())), "")
 
 
 @cache

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from scripts import ci_prepush, collection_imports
+from scripts.ci_prepush import sdk_tests
 from tests.test_ci_prepush import _commit, _git, repo
 
 __all__ = ["repo"]
@@ -114,8 +115,30 @@ def test_a_changed_module_that_starts_to_load_the_sdk_is_refused_by_the_standing
 
 
 @pytest.mark.feature("prepush-sdk-tests")
+def test_only_the_tests_that_import_the_changed_module_or_below_it_straight_or_through_a_helper_are_read(
+    checked: Path,
+) -> None:
+    files = {
+        "scripts/pack/__init__.py": "import mcp\n",
+        "scripts/pack/leaf.py": "LEAF = 1\n",
+        "scripts/package.py": "P = 1\n",
+        "tests/new/helpers.py": "from scripts.pack import mcp\n",
+        "tests/new/test_helped.py": "from tests.new.helpers import mcp\n",
+        "tests/new/test_below.py": "def test_below():\n    from scripts.pack.leaf import LEAF\n",
+        "tests/new/test_beside.py": "from scripts.package import P\n",
+        "tests/new/test_words.py": "NOTE = 'from scripts.pack import mcp'\n",
+    }
+    _commit(checked, files, "pack")
+
+    assert sdk_tests.asked(checked, ["scripts/pack/__init__.py"]) == [
+        "tests/new/test_below.py",
+        "tests/new/test_helped.py",
+    ]
+
+
+@pytest.mark.feature("prepush-sdk-tests")
 def test_a_changed_module_that_cannot_load_the_sdk_reads_no_test(
-    checked: Path, only_sdk: Execute, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    checked: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.ci_mutation import scope
 
@@ -123,9 +146,9 @@ def test_a_changed_module_that_cannot_load_the_sdk_reads_no_test(
         raise AssertionError("the tests folder was read")
 
     monkeypatch.setattr(scope, "read_tests", refuse)
-    _commit(checked, {"scripts/plain.py": "VALUE = 2\n"}, "plain")
-    assert ci_prepush.run(checked, "base", only_sdk) == 0
-    assert "MCP SDK in tests: 0 files, 0 problems\n" in capsys.readouterr().out
+    monkeypatch.chdir(checked)
+    assert sdk_tests.main(["scripts/plain.py"]) == 0
+    assert capsys.readouterr().out == "MCP SDK in tests: 0 files, 0 problems\n"
 
 
 @pytest.mark.feature("prepush-sdk-tests")

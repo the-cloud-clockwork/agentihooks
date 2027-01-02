@@ -62,6 +62,7 @@ HOLDS: dict[str, HoldSpec] = {
     "_docs_words_step": HoldSpec("_docs_words_step", RED_PER_LANDING, DOWN, GITHUB),
     "_wall_clock_step": HoldSpec("_wall_clock_step", RED_PER_LANDING, DOWN, GITHUB),
     "_runner_classes_step": HoldSpec("_runner_classes_step", RED_PER_LANDING, DOWN, GITHUB),
+    "_sdk_tests_step": HoldSpec("_sdk_tests_step", RED_PER_LANDING, DOWN, GITHUB),
     "protection_refusal": HoldSpec("protection_refusal", RED_PER_LANDING, DOWN, GITHUB),
     "order-expert": HoldSpec("order-expert", RED_PER_LANDING, DOWN, GITHUB),
     "build-land": HoldSpec("build-land", RED_PER_LANDING, DOWN, GITHUB),

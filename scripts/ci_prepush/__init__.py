@@ -66,6 +66,8 @@ WALL_CLOCK_GRADER = "scripts/ci_wall_clock.py"
 WALL_CLOCK_HOLD = "_wall_clock_step"
 RUNNER_CLASSES_GRADER = "scripts/ci_runner_classes.py"
 RUNNER_CLASSES_HOLD = "_runner_classes_step"
+SDK_TESTS_GRADER = "scripts/ci_prepush/sdk_tests.py"
+SDK_TESTS_HOLD = "_sdk_tests_step"
 EXECUTOR_SOURCES = (
     ".github/workflows/protected-execution.yml",
     ".github/workflows/trusted-actors.json",
@@ -572,6 +574,18 @@ def _runner_classes_step(root: Path, own: set[str]) -> list[tuple[str, list[str]
     return [("runner policy", [sys.executable, "-m", "scripts.ci_runner_classes"])]
 
 
+def _sdk_tests_step(root: Path, own: set[str]) -> list[tuple[str, list[str]]]:
+    """Return the step that refuses a test file which loads the MCP SDK while tests are collected, or none when the
+    branch adds or changes no Python file of the linted folders, the repository holds no such check or the hold is
+    retired. The whole test run still reads every test file. Its number is the red dev push runs per landing, which can
+    be red for any cause, not only such a file."""
+    sources = sorted(name for name in own if name.startswith(LINTED) and name.endswith(".py"))
+    names = [name for name in sources if (root / name).is_file()]
+    if not names or not (root / SDK_TESTS_GRADER).is_file() or not hold_expiry.live(_redis(), SDK_TESTS_HOLD):
+        return []
+    return [("test files that load the MCP SDK", [sys.executable, "-m", "scripts.ci_prepush.sdk_tests", *names])]
+
+
 def _fresh_checks_command(root: Path, base: str, branch: str) -> list[str]:
     """Return the command that asks GitHub for the green run of the test of each changed list, the fresh session checks
     among them, or nothing when the push changes none, dev holds HEAD already or the repository holds no such check or
@@ -702,6 +716,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     steps.extend(_docs_words_step(root, merge_base, grade))
     steps.extend(_wall_clock_step(root, own))
     steps.extend(_runner_classes_step(root, own))
+    steps.extend(_sdk_tests_step(root, own))
     from hooks.context.local_test_guard import local_tests_allowed
 
     if not local_tests_allowed():

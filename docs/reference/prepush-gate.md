@@ -16,8 +16,9 @@ coordination module, removes a Python file or changes a contributor page, the [m
 changes a file the list of allowed dead code counts, the [dead code list stage](#dead-code-list-stage), for a push that
 changes a module under `hooks` or `scripts`, the [patched names stage](#patched-names-stage), for a
 push that touches a public page, the [public page words stage](#public-page-words-stage), for a push that adds or
-changes a test file, the [wall clock markers stage](#wall-clock-markers-stage) and, for a push that changes the
-protected executor or what renders it, the [runner policy stage](#runner-policy-stage). The strict type gate and the touched tests run only with
+changes a test file, the [wall clock markers stage](#wall-clock-markers-stage), for a push that changes the
+protected executor or what renders it, the [runner policy stage](#runner-policy-stage) and, for a push that adds or
+changes a Python file, the [MCP SDK in tests stage](#mcp-sdk-in-tests-stage). The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
 commit with `--branch` set to the branch it pushes and, until `dev` holds the
@@ -728,6 +729,36 @@ The check took 0.6 seconds on 29 December. It runs for a push that changes one o
 | `.github/workflows/trusted-actors.json` | The actors the rendered runner names |
 
 Every other push leaves the stage out, and so does a repository without `scripts/ci_runner_classes.py`.
+
+The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
+landing, and is judged and left out in the same way.
+
+## MCP SDK in tests stage
+
+The whole test run refuses a test file that loads the MCP SDK while tests are collected, and a test that loads it
+outside the shared `mcp-sdk` worker. This stage asks the same functions, those of `scripts/collection_imports.py`,
+before the push. It reads sources and runs no test:
+
+```bash
+python -m scripts.ci_prepush.sdk_tests <changed Python files>
+```
+
+```text
+MCP SDK in tests: 1 files, 1 problems
+::error::tests/test_reads.py: scripts.served loads the MCP SDK while tests are collected; import it inside the test and mark the test with @pytest.mark.xdist_group("mcp-sdk")
+```
+
+It grades these test files:
+
+- those the branch adds, changes or renames;
+- those that import a module the branch changes, straight or through a helper file under `tests`, when that module can load the SDK itself. Any other module cannot bring
+  the SDK to a test, so the `tests` folder is not read for it.
+
+On 2 January a push of every file under `hooks/mcp` took 2.5 seconds, and one without such a module half a second.
+
+A test that reaches the changed module only through another module of ours is left to the whole test run. The stage is
+left out of a push that adds or changes no Python file under `hooks`, `scripts` or `tests` and of a repository without
+`scripts/ci_prepush/sdk_tests.py`.
 
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
 landing, and is judged and left out in the same way.

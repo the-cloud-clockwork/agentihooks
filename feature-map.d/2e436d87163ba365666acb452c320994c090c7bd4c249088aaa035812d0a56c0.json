@@ -10,6 +10,7 @@
     "tests/test_ci_prepush_sdk_tests.py::test_an_import_inside_a_marked_test_passes",
     "tests/test_ci_prepush_sdk_tests.py::test_every_offending_file_is_named_and_a_clean_one_beside_it_is_not",
     "tests/test_ci_prepush_sdk_tests.py::test_a_changed_module_that_starts_to_load_the_sdk_is_refused_by_the_standing_test_that_imports_it",
+    "tests/test_ci_prepush_sdk_tests.py::test_only_the_tests_that_import_the_changed_module_or_below_it_straight_or_through_a_helper_are_read",
     "tests/test_ci_prepush_sdk_tests.py::test_a_changed_module_that_cannot_load_the_sdk_reads_no_test",
     "tests/test_ci_prepush_sdk_tests.py::test_the_step_reads_the_python_files_the_push_adds_changes_or_renames",
     "tests/test_ci_prepush_sdk_tests.py::test_a_push_without_a_python_file_gets_no_step_and_reads_no_hold",
