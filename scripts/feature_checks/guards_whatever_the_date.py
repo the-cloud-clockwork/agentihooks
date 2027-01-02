@@ -6,7 +6,7 @@ import json
 import socket
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,7 +30,7 @@ def _runner() -> Any:
 
 
 @contextmanager
-def clock_ahead() -> Iterator[None]:
+def clock_ahead() -> Generator[None]:
     """Run the block with the clock at AHEAD_S."""
     real = time.time
     time.time = lambda: AHEAD_S
