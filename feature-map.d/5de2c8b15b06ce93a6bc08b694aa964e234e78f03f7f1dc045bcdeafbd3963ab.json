@@ -9,7 +9,7 @@
     "tests/test_docs_mcp_server.py::test_the_server_page_names_every_category_and_folder",
     "tests/test_docs_mcp_server.py::test_the_server_page_names_every_caller_header",
     "tests/test_docs_mcp_server.py::test_the_server_page_names_every_tag",
-    "tests/test_docs_mcp_server.py::test_the_server_page_states_versions_and_topology",
+    "tests/test_docs_mcp_server.py::test_the_server_page_states_versions_topology_and_limits",
     "tests/test_docs_mcp_server.py::test_the_doctrine_page_names_schema_layers_budgets_addresses_and_commands",
     "tests/test_docs_mcp_server.py::test_the_connector_page_names_every_method_of_the_protocol",
     "tests/test_docs_mcp_server.py::test_the_context_and_transport_pages_follow_the_code",

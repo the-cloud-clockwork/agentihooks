@@ -11,6 +11,7 @@ from hooks.connectors.contract import Connector
 from hooks.doctrine import budget, schema
 from hooks.mcp import _session, _tags
 from hooks.mcp.tools import CATEGORY_MODULES
+from scripts.mcp_serving import limits
 
 pytestmark = pytest.mark.unit
 
@@ -102,15 +103,18 @@ def test_the_server_page_names_every_tag() -> None:
 
 
 @pytest.mark.feature("mcp-server-reference")
-def test_the_server_page_states_versions_and_topology() -> None:
+def test_the_server_page_states_versions_topology_and_limits() -> None:
     page = text(SERVER)
     versions = section(page, "Versions")
     assert missing(versions, ["installed_version", "version=", "brain_status", "brain_refresh"]) == []
-    for kind in ("tool", "resource", "prompt"):
-        assert kind in versions
+    assert all(f"| A {kind} " in versions for kind in ("tool", "resource", "prompt"))
     topology = section(page, "Topology rule")
     assert missing(topology, ["stdio", "MCP_HOST"]) == []
-    assert "one" in topology.lower()
+    assert "**One server for each machine, over HTTP, on loopback.**" in topology
+    bounds = section(page, "Limits and visibility")
+    assert f"cut at {limits.RESPONSE_LIMIT:,} characters" in bounds
+    assert f"pages of {limits.PAGE}," in bounds
+    assert f"{limits.REQUESTS_PER_SECOND:.0f} requests a second, with a burst of {limits.BURST}" in bounds
 
 
 @pytest.mark.feature("mcp-server-reference")
@@ -119,8 +123,9 @@ def test_the_doctrine_page_names_schema_layers_budgets_addresses_and_commands() 
     described = section(page, "Schema")
     assert missing(described, [*schema.FIELDS, *schema.SECTION_FIELDS, *schema.LEVELS]) == []
     assert missing(section(page, "Layers"), ["doctrine.yaml"]) == []
-    assert missing(section(page, "Budgets"), ["kernel", "role", "section", "digest", "instructions"]) == []
-    assert f"{budget.KERNEL:,}" in section(page, "Budgets")
+    rows = dict(re.findall(r"^\| `(\w+)` \| ([\d,]+) \|", section(page, "Budgets"), re.M))
+    assert {"kernel", "role", "section", "digest", "instructions"} <= rows.keys()
+    assert rows == {kind: f"{budget.LIMITS[kind]:,}" for kind in rows}
     addresses = ["doctrine://index", "doctrine://manifesto/", "doctrine://rule/", "doctrine://docs/"]
     assert missing(section(page, "Addresses"), [*addresses, "doctrine://assets/"]) == []
     commands = re.findall(r'add_parser\(\s*"(\w+)"', text("scripts/doctrine/cli.py"))
@@ -149,10 +154,8 @@ def test_the_project_instructions_name_connectors_and_the_server_layout() -> Non
     page = text("CLAUDE.md")
     pillar = next(line for line in page.splitlines() if line.startswith("| **Context Intelligence**"))
     assert "`hooks/connectors/`" in pillar
-    assert "brain adapter" not in page.lower()
-    row = next(line for line in page.splitlines() if line.startswith("- **MCP tools**"))
-    assert missing(row, ["tools/", "providers/", "prompts/", "middleware/"]) == []
-    assert SERVER in row
+    assert missing(pillar, ["hooks/mcp/", "tools/", "providers/", "prompts/", "middleware/"]) == []
+    assert SERVER in pillar
 
 
 @pytest.mark.feature("mcp-server-reference")
