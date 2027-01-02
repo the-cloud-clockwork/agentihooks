@@ -775,7 +775,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.tests-plan.outputs.matrix) }}
+      matrix: {leg: [1, 2, 3, 4]}
     steps:
       - uses: actions/checkout@v4
         with:
