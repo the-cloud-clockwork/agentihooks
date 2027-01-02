@@ -19,6 +19,7 @@ from fastmcp.tools.tool_transform import forward
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field
 
+from hooks.mcp.doctrine import ALWAYS_LOAD
 from hooks.mcp.prompts import WORDS
 
 if TYPE_CHECKING:
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 
 ROWS = 50
 PIECE = 40_000
+LOADED = frozenset({"list_resources", "read_resource"})
 
 
 async def _bounded(bound: Callable[[str], list[str]], **arguments: Any) -> ToolResult:
@@ -113,6 +115,7 @@ def _with_bounds(tool: Tool) -> Tool:
         description=inspect.getdoc(bounded),
         annotations=ToolAnnotations(read_only_hint=True),
         output_schema=None,
+        meta={**(tool.meta or {}), **(ALWAYS_LOAD if tool.name in LOADED else {})},
     )
 
 

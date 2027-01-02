@@ -82,7 +82,7 @@ doctrine is shown and protects no secret.
 | `doctrine_brief(words)` | `brief`: at most 400 characters on the three closest documents, and their ids as `sources` |
 
 A client that cannot browse resources or prompts uses the four tools FastMCP makes from them. They go through the same
-visibility as the resources and prompts, are marked read only and name an unknown address or prompt in their error.
+visibility as the resources and prompts, are marked read only and name an unknown address or prompt in their error. Claude Code always loads the first two.
 
 | Tool | Returns |
 |------|---------|
