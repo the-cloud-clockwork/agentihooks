@@ -76,17 +76,17 @@ def measured(patch: pytest.MonkeyPatch, target: Any, delay: float = 0.0) -> dict
 @pytest.mark.feature("ledger-writer-fragments-after-lock")
 @pytest.mark.parametrize("operation", [ADD, {**JOIN, "id": "join-again"}], ids=["add", "join"])
 def test_current_size_writer_holds_under_half_a_second(
-    repo: Any, monkeypatch: pytest.MonkeyPatch, operation: dict[str, Any], record_property: Callable[..., None]
+    repo: Any, monkeypatch: pytest.MonkeyPatch, operation: dict[str, Any]
 ) -> None:
     repo._prepare("ledger")
     held = Held(monkeypatch, repo)
     parts = measured(monkeypatch, held)
     state, rejected = repo.apply_ops("ledger", ops=[operation], copy_state=False)
     result = {"tasks": TASKS, "held_s": held.seconds, **parts}
-    record_property("writer_components", json.dumps(result))
     assert not rejected
     assert STORE(repo.path).get_document("ledger") == state
     assert held.seconds <= 0.5, result
+    assert parts["fragment_held_s"] == 0.0, result
 
 
 @pytest.mark.feature("ledger-writer-fragments-after-lock")
