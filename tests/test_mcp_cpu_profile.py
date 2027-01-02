@@ -40,6 +40,35 @@ def test_profile_excludes_callback_cpu_and_keeps_contexts_separate(monkeypatch: 
     assert by_session == pytest.approx({"one": 1.0, "two": 0.3})
 
 
+def test_profile_allows_a_worker_thread_to_finish(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    script = "\n".join(
+        [
+            "import faulthandler, threading",
+            "from tests.mcp_cpu_profile import Profile",
+            "faulthandler.dump_traceback_later(2)",
+            "profile = Profile()",
+            "threading.setprofile_all_threads(profile.event)",
+            "worker = threading.Thread(target=lambda: None)",
+            "worker.start()",
+            "worker.join(timeout=3)",
+            "threading.setprofile_all_threads(None)",
+            "assert not worker.is_alive()",
+        ]
+    )
+    log = tmp_path / "thread-teardown.log"
+    with log.open("w") as output:
+        process = subprocess.Popen([sys.executable, "-c", script], stdout=output, stderr=output)
+        try:
+            process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=10)
+    assert process.returncode == 0, log.read_text()
+
+
 @pytest.mark.timeout(420)
 def test_measured_server_cpu_idle_then_ten_sessions(tmp_path: Path) -> None:
     import os
