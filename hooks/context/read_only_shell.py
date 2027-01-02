@@ -990,11 +990,15 @@ def _known_word(word: str, values: dict[str, str]) -> str:
     pattern = r"\$(?:\{([A-Za-z_][A-Za-z_0-9]*)\}|([A-Za-z_][A-Za-z_0-9]*))"
     if "\\" in word or word.startswith("'") or ("'" in word and not word.startswith('"')):
         return word
+    if "$(" in word or "`" in word:
+        return word
     quoted = word.startswith('"') and word.endswith('"')
     value = word[1:-1] if quoted else word
     if not quoted and '"' in value:
         return word
     expanded = re.sub(pattern, lambda match: values.get(match[1] or match[2], match[0]), value)
+    if expanded == value:
+        return word
     return shlex.quote(expanded) if quoted else expanded
 
 
