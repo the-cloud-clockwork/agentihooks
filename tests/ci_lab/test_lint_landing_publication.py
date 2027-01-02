@@ -8,10 +8,9 @@ from unittest.mock import patch
 import pytest
 
 from scripts.ci_lab import lint_landing, outcomes, scheduler
-from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.grade_state import Flags, Slot, State
+from scripts.ci_lab.retry import Policy
 from scripts.swarm.store import SwarmError
-
 from tests.ci_lab.test_scheduler import HEAD_A, Run, pull_plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
 
