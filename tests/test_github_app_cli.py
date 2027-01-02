@@ -494,3 +494,23 @@ def test_the_reserve_samples_a_real_answer_instead_of_the_quota_page(monkeypatch
     read = _budget(monkeypatch, 0)
     assert github_app_cli.budget("fixture") == (0, 5000, 1)
     assert read.call_args.args[0] == "https://api.github.com/installation/repositories?per_page=1"
+
+
+@pytest.mark.feature("github-refusal-headers-and-diagnostic-ceiling")
+def test_a_cached_real_reserve_refusal_ends_at_its_named_reset(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    now = [1000.0]
+    monkeypatch.setattr(github_app_cli.time, "time", lambda: now[0])
+    replies = [
+        Mock(headers={"X-RateLimit-Remaining": "0", "X-RateLimit-Limit": "6300", "X-RateLimit-Reset": "1120"}),
+        Mock(headers={"X-RateLimit-Remaining": "6299", "X-RateLimit-Limit": "6300", "X-RateLimit-Reset": "4720"}),
+    ]
+    read = Mock(side_effect=replies)
+    monkeypatch.setattr(github_app_cli.requests, "get", read)
+    assert github_app_cli.reserve_refusal(["gh", "api", "repos/o/r"], "fixture") is not None
+    now[0] = 1119
+    assert github_app_cli.reserve_refusal(["gh", "api", "repos/o/r"], "fixture") is not None
+    assert read.call_count == 1
+    now[0] = 1120
+    assert github_app_cli.reserve_refusal(["gh", "api", "repos/o/r"], "fixture") is None
+    assert read.call_count == 2
