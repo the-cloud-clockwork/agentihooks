@@ -23,6 +23,10 @@ from hooks.doctrine.schema import (
 from scripts.targets import _common
 
 T = TypeVar("T", bound=Document | Section | KernelEntry | TemplateEntry)
+READ_FIRST = (
+    "A row only names a document: say what a rule holds, what to do or what is allowed, or just do it, "
+    "only after reading it."
+)
 MCP_POINTER = f"Read a row with read resource at its doctrine:// address, its name in place of the {index.MARK}"
 
 
@@ -160,7 +164,9 @@ def compile(
         for section in sections
         if section.level == "always" and not section.paths and section.id not in floors
     )
-    kernel.extend(part for part in (discovery, MCP_POINTER) if part)
+    if discovery:
+        kernel.extend((READ_FIRST, discovery))
+    kernel.append(MCP_POINTER)
     whole = slicer.whole_paths(kernel_entries.values())
     role_sources = [
         (name, source.read_bytes().decode() if isinstance(source, Path) else source)
