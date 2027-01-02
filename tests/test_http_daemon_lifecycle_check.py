@@ -101,9 +101,9 @@ def test_probe_ends_every_server_it_started(
 @pytest.mark.parametrize(
     ("before", "end", "passes"),
     [
-        pytest.param("time.sleep(6)", None, True, id="late"),
+        pytest.param(f"time.sleep({mcp_daemon.PORT_WAIT_SECONDS + 2})", None, True, id="late"),
         pytest.param("time.sleep(60)", 1, False, id="silent"),
-        pytest.param("time.sleep(5); os._exit(3)", None, False, id="dies"),
+        pytest.param(f"time.sleep({mcp_daemon.PORT_WAIT_SECONDS + 4}); os._exit(3)", None, False, id="dies"),
     ],
 )
 def test_probe_waits_for_a_start_that_outlasts_the_port_wait(
