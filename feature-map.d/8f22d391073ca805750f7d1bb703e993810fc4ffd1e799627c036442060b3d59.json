@@ -9,6 +9,5 @@
     "tests/swarm/test_bundle_cancelled_promotion_check.py::test_replay_checks_loaded_script_and_rejects_lost_protections",
     "tests/swarm/test_bundle_cancelled_promotion_check.py::test_replay_refuses_missing_bundle_script_or_node",
     "tests/swarm/test_bundle_cancelled_promotion_check.py::test_replay_timeout_and_missing_success_output_refuse"
-  ],
-  "live_check": "scripts/feature_checks/registered/bundle_cancelled_promotion.py"
+  ]
 }
