@@ -3574,6 +3574,9 @@ On dev, `python -m scripts.ci_lab.static_gates --root .` lists the gate steps of
 | `semgrep/charts` | The `charts` job of `semgrep.yml` |
 | `test-count` | The `test-count` job of `test.yml` |
 
+A job whose steps equal those of an earlier job of its workflow, such as `scan-again` and `gates-again`, is
+that job run once more and lists no gate.
+
 The `type-gate` gate step carries `TYPE_GATE_DIRECT_IMPORTERS: "1"` in its own step env, so this
 gate and the lab unit `discover` builds from it grade only a pull request's changed files and
 their direct importers. A separate `type-gate-tree` job grades the whole tree against its own

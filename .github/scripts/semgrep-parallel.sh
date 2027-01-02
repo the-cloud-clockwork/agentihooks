@@ -200,7 +200,12 @@ parallel() {
     unset "running[$pid]"
   done
   for code in "${codes[@]}"; do
-    [[ "$code" == 0 ]] || return 1
+    [[ "$code" == 0 || "$code" == 124 && "${RUN_AGAIN:-}" == true ]] || return 1
+  done
+  for mode in "${!codes[@]}"; do
+    [[ "${codes[$mode]}" == 124 ]] || continue
+    echo "::warning::The $mode scan ran out of time without a finding; it runs once more"
+    echo "$mode=true" >> "$GITHUB_OUTPUT"
   done
 }
 
