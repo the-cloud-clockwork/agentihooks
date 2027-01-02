@@ -1,0 +1,21 @@
+{
+  "id": "mcp-server-reference",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t11-5",
+  "behaviour": "The MCP server reference replaces the MCP tools pages and names every category, folder, caller header and tag of the server, its version, the version policy of components and the topology rule. The doctrine reference names every sidecar field, level, layer, budget, address and command. The connector, context and transport pages and the project instructions follow the code, one changelog fragment holds the breaking entry, and no docs link into these pages is dead.",
+  "seam": "docs/reference/mcp-server.md, docs/reference/doctrine.md and CLAUDE.md against hooks.mcp, hooks.doctrine and hooks.connectors",
+  "tests": [
+    "tests/test_docs_mcp_server.py::test_the_server_page_replaces_the_tools_pages",
+    "tests/test_docs_mcp_server.py::test_the_server_page_names_every_category_and_folder",
+    "tests/test_docs_mcp_server.py::test_the_server_page_names_every_caller_header",
+    "tests/test_docs_mcp_server.py::test_the_server_page_names_every_tag",
+    "tests/test_docs_mcp_server.py::test_the_server_page_states_versions_and_topology",
+    "tests/test_docs_mcp_server.py::test_the_doctrine_page_names_schema_layers_budgets_addresses_and_commands",
+    "tests/test_docs_mcp_server.py::test_the_connector_page_names_every_method_of_the_protocol",
+    "tests/test_docs_mcp_server.py::test_the_context_and_transport_pages_follow_the_code",
+    "tests/test_docs_mcp_server.py::test_the_project_instructions_name_connectors_and_the_server_layout",
+    "tests/test_docs_mcp_server.py::test_one_fragment_holds_the_breaking_entry",
+    "tests/test_docs_mcp_server.py::test_no_link_of_the_docs_into_these_pages_is_dead",
+    "tests/test_docs_mcp_server.py::test_a_dead_link_or_anchor_is_found"
+  ]
+}
