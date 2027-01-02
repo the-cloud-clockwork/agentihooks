@@ -8,6 +8,7 @@
     "tests/test_mcp_limits.py::test_an_answer_over_the_limit_comes_back_cut_and_says_so",
     "tests/test_mcp_limits.py::test_one_caller_over_its_rate_is_refused_and_another_is_not",
     "tests/test_mcp_limits.py::test_a_failure_is_logged_without_its_message_or_arguments_and_masked_to_the_caller",
+    "tests/test_mcp_limits.py::test_a_failed_list_request_is_logged_with_no_component",
     "tests/test_mcp_limits.py::test_a_culture_refusal_still_names_what_is_missing"
   ]
 }

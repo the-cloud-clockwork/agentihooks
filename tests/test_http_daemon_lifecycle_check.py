@@ -141,6 +141,18 @@ def test_probe_waits_for_a_start_that_outlasts_the_port_wait(
 
 
 @pytest.mark.feature("http-daemon-proof-cleanup")
+@pytest.mark.parametrize(("answers", "alive", "late"), [([False, True], True, True), ([], False, False)])
+def test_a_late_server_counts_only_when_it_answers_while_it_lives(
+    monkeypatch: pytest.MonkeyPatch, answers: list[bool], alive: bool, late: bool
+) -> None:
+    left = iter(answers)
+    monkeypatch.setattr(mcp_daemon, "healthy", lambda: next(left))
+    monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: alive)
+    assert check.answers_late(1) is late
+    assert list(left) == []
+
+
+@pytest.mark.feature("http-daemon-proof-cleanup")
 @pytest.mark.parametrize("record", ["missing", "wrong_start", "wrong_boot", "unreadable"])
 def test_cleanup_preserves_processes_without_matching_launch_identity(
     tmp_path: Path, children: list[subprocess.Popen[bytes]], record: str

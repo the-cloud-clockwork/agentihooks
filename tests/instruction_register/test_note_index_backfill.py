@@ -3,7 +3,7 @@ from collections.abc import Sequence
 
 import pytest
 
-from scripts.inbox.seats import SeatMemory
+from scripts.inbox.seats import LEARNED_WRITE_ATTEMPTS, SeatMemory
 from scripts.instruction_register import swarm
 from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker
 from scripts.instruction_register.model import Candidate, Instruction, Vector
@@ -117,4 +117,45 @@ def test_retirement_during_embedding_does_not_restore_the_vector(
     monkeypatch.setattr(GatewayEmbedder, "embed", retire)
     assert swarm.fill_notes(memory, "probe") == ()
     assert "retired" in memory.learned(SEAT)[0]
+    assert "1" not in RedisVectorStore(memory.redis).references(note_namespace(SEAT))
+
+
+@pytest.mark.feature("note-write-bounded-index")
+def test_a_note_list_changed_during_the_write_is_read_again_and_indexed(
+    notes: tuple[SeatMemory, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory, _ = notes
+    original, writes = RedisVectorStore.put, list[str]()
+
+    def put(self: RedisVectorStore, namespace: str, instruction: Instruction, vector: Vector) -> None:
+        writes.append(instruction.ref)
+        if writes == ["1"]:
+            memory.retire(SEAT, 2, "writer", "no longer applies", 200)
+        original(self, namespace, instruction, vector)
+
+    monkeypatch.setattr(RedisVectorStore, "put", put)
+    assert swarm.fill_notes(memory, "probe") == ()
+    assert writes[:3] == ["1", "1", "3"]
+    indexed = RedisVectorStore(memory.redis).references(note_namespace(SEAT))
+    assert "1" in indexed and "2" not in indexed
+
+
+@pytest.mark.feature("note-write-bounded-index")
+def test_a_note_list_that_keeps_changing_leaves_the_note_unindexed_and_says_so(
+    notes: tuple[SeatMemory, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory, _ = notes
+    original, attempts = RedisVectorStore.put, list[int]()
+
+    def put(self: RedisVectorStore, namespace: str, instruction: Instruction, vector: Vector) -> None:
+        if instruction.ref == "1":
+            attempts.append(1)
+            memory.retire(SEAT, 1 + len(attempts), "writer", "no longer applies", 200)
+        original(self, namespace, instruction, vector)
+
+    monkeypatch.setattr(RedisVectorStore, "put", put)
+    (failed,) = swarm.fill_notes(memory, "probe")
+    assert failed.instruction.ref == "1" and failed.failed_stages == ("store",)
+    assert "kept changing" in failed.reason
+    assert len(attempts) == LEARNED_WRITE_ATTEMPTS
     assert "1" not in RedisVectorStore(memory.redis).references(note_namespace(SEAT))
