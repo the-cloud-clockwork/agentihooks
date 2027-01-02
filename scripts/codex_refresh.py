@@ -358,7 +358,7 @@ def _newer(mine: str, theirs: str) -> bool:
 def _take(slug: str, access: str, refresh: str, exported: str, now: float) -> bool:
     """Put a pair from OpenBao over each older copy this machine keeps of that login."""
     home, env_name = codex_login.homes() / slug, f"{CODEX_TOKEN_PREFIX}{slug}"
-    tokens = cast("Callable[[Path], dict[str, Any]]", codex_login._tokens)(home)
+    tokens = codex_login._tokens(home)  # pyright: ignore[reportPrivateUsage]
     fresh = {"access_token": access, "refresh_token": refresh}
     done: list[bool] = []
     if _newer(str(tokens.get("access_token") or ""), access):
