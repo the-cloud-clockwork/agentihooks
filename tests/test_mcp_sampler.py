@@ -1,6 +1,7 @@
 """The optional brief of a doctrine search: hidden by default, bounded, and silent about what opens its gateway."""
 
 import json
+import re
 import sys
 import urllib.request
 from pathlib import Path
@@ -202,6 +203,25 @@ async def test_the_brief_resource_is_listed_for_the_gateway_kind_only(
         if not present:
             with pytest.raises(MCPError):
                 await client.read_resource("doctrine://brief?q=landing")
+
+
+@pytest.mark.feature("mcp-doctrine-brief")
+@pytest.mark.parametrize(
+    ("settings", "reason"),
+    [
+        ({}, f"no model is configured: set {SETTING}"),
+        ({SETTING: "borrow_caller_model"}, "this client's own model writes the brief: get prompt brief"),
+    ],
+)
+async def test_a_brief_address_no_gateway_serves_is_refused_with_its_reason(
+    home: Path, monkeypatch: pytest.MonkeyPatch, settings: dict[str, str], reason: str
+) -> None:
+    from mcp.shared.exceptions import MCPError
+
+    server = _server(monkeypatch, settings)
+    async with caller(server, home) as client:
+        with pytest.raises(MCPError, match=re.escape(reason)):
+            await client.read_resource("doctrine://brief?q=landing")
 
 
 @pytest.mark.feature("mcp-doctrine-brief")
