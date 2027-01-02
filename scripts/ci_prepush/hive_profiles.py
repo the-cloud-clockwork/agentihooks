@@ -84,7 +84,11 @@ def verify(root: Path) -> bool:
                     print(f"Pinned hive profiles passed: {', '.join(sorted(names))}")
                     return True
                 previous = receipt.get("inputs")
-                if stale is None and isinstance(previous, dict) and matches(receipt, tree, previous):
+                if (
+                    stale is None
+                    and isinstance(previous, dict)
+                    and matches(receipt, tree, cast(dict[str, Any], previous))
+                ):
                     stale = (run, job["id"], cast(dict[str, Any], previous))
     refresh = request(branch, inputs, stale)
     print(
