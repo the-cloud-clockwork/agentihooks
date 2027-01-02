@@ -180,12 +180,8 @@ async def inspect(root: Path) -> bool:
         for name, sources in SOURCES.items():
             if not await verify(client, name, sources):
                 return False
-        listed = await client.call_tool("project_rules_read")
-        if not any(
-            json.loads(text) == {"success": True, "rules": ["workflow.md"]}
-            for row in listed.content
-            if (text := getattr(row, "text", "")).startswith("{")
-        ):
+        (rule,) = await client.read_resource("project://rules/workflow.md")
+        if getattr(rule, "text", "") != "Use this repository's workflow.\n":
             return False
     return True
 

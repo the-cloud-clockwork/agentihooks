@@ -24,15 +24,17 @@ from tree_sitter import Language, Node, Parser
 from hooks.observability import transcript
 
 SERVER = "agentihooks"
-OWN_READER = re.compile(r"doctrine_(?!reload$)\w+|resource_(?:list|read)|prompt_get")
+OWN_READER = re.compile(r"doctrine_(?!reload$)\w+|resource_(?:list|read)|prompt_get|project_rules_read")
 OWN_COMMAND = re.compile(r"\bagentihooks\s+doctrine\s+(read|index|lookup)\b")
-READER_MARKER = re.compile(r"\bdoctrine\b|doctrine_(?!reload\b)\w+|resource_(?:list|read)|prompt_get")
+READER_MARKER = re.compile(
+    r"\bdoctrine\b|doctrine_(?!reload\b)\w+|resource_(?:list|read)|prompt_get|project_rules_read"
+)
 LISTS = frozenset({"list_resources", "ListMcpResourcesTool", "list_mcp_resources"})
 READS = frozenset({"read_resource", "ReadMcpResourceTool", "read_mcp_resource"})
 TEMPLATE_LISTS = frozenset({"list_mcp_resource_templates", "list_resource_templates", "ListMcpResourceTemplatesTool"})
 PROMPTS = frozenset({"list_prompts", "get_prompt"})
 SHELLS = frozenset({"Bash", "shell", "exec_command", "local_shell_call"})
-TEMPLATED = ("doctrine://docs/", "doctrine://assets/")
+TEMPLATED = ("doctrine://docs/", "doctrine://assets/", "project://rules/")
 SUBAGENTS = "subagents"
 CODEX_CALLS = frozenset({"function_call", "local_shell_call", "custom_tool_call"})
 PATTERNS = (

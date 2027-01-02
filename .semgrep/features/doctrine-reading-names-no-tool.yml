@@ -3,10 +3,10 @@ rules:
     languages: [generic]
     severity: ERROR
     message: >-
-      The four doctrine tools (doctrine_read, doctrine_lookup, doctrine_index, doctrine_brief) and the three MCP
-      bridge copies (resource_list, resource_read, prompt_get) left the agentihooks server; what they did is
-      answered by resources of doctrine://. No text under hooks/, scripts/, profiles/ or docs/ names one of these
-      seven as a live tool: every text says "read resource <doctrine:// address>" instead. scripts/doctrine/use.py
+      The four doctrine tools (doctrine_read, doctrine_lookup, doctrine_index, doctrine_brief), the three MCP
+      bridge copies (resource_list, resource_read, prompt_get) and project_rules_read left the agentihooks server;
+      what they did is answered by resources of doctrine:// and project://. No text under hooks/, scripts/,
+      profiles/ or docs/ names one of these eight as a live tool: every text says "read resource <address>" instead. scripts/doctrine/use.py
       counts a past session's calls to these retired names in old transcripts, by name, and stays excluded, and so
       does scripts/feature_checks/skills_provider_transforms.py, the live check that holds their absence.
     paths:
@@ -19,7 +19,7 @@ rules:
       exclude:
         - /scripts/doctrine/use.py
         - /scripts/feature_checks/skills_provider_transforms.py
-    pattern-regex: '(?:^|[^A-Za-z0-9])(?:doctrine_read|doctrine_lookup|doctrine_index|doctrine_brief|resource_list|resource_read|prompt_get)(?![A-Za-z0-9_])'
+    pattern-regex: '(?:^|[^A-Za-z0-9])(?:doctrine_read|doctrine_lookup|doctrine_index|doctrine_brief|resource_list|resource_read|prompt_get|project_rules_read)(?![A-Za-z0-9_])'
   - id: feature-doctrine-command-spelling-limited
     languages: [generic]
     severity: ERROR

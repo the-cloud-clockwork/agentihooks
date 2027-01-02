@@ -187,8 +187,9 @@ A connector that has both serves its `provider`. For a proxy that needs a fixed 
 for its first caller, so a server that is away delays no other.
 
 Everything they offer is served under the connector's name, with an underscore for each dash: the tool `forecast` of
-`weather` is `weather_forecast`, its resource `sky://today` is `sky://weather/today`. Only callers whose home names the
-connector can list, read or call it.
+`weather` is `weather_forecast`, its resource `sky://today` is `sky://weather/today`. A connector that offers resources
+alone, in a scheme of its own, sets `own_scheme = True` and keeps its addresses as written, as `project-rules` does with
+`project://rules`. Only callers whose home names the connector can list, read or call it.
 
 ## The brain
 
@@ -258,8 +259,9 @@ connector off there is no banner and no link.
 | `PROJECT_BRIDGE_MAX_BYTES` | Characters the connector may say at once; `0`, the default, means 12,000 |
 
 In every harness the shared MCP server lists the rule files of the caller's repository as the resource `project://rules`,
-served under the connector's name as `project://project_rules/rules`, and the tool `project_rules_read` reads one by
-name. `connector_status` names the repository's root, the number of rules, the memory file and both settings of the
+with the address of each: read resource `project://rules/<name>`, such as `project://rules/python-files.md`, for the
+text of one. Both take another repository as `?folder=<path>`, percent encoded: `project://rules?folder=%2Fsrc%2Fapp`.
+`connector_status` names the repository's root, the number of rules, the memory file and both settings of the
 process that answers.
 
 [agentibrain-kernel](https://github.com/The-Cloud-Clockwork/agentibrain-kernel/tree/dev) is the second reference, on its
