@@ -78,7 +78,7 @@ def pretool(payload: dict[str, Any]) -> dict[str, Any] | None:
         mail = str(cwd / command.paths["--mail"])
         report = str(cwd / command.paths["--report"])
         _, values = progress_email.file_values(store, command.repo, mail, report)
-    reference = secrets.token_urlsafe(32) if supports_arg_mutation() else ""
+    reference = secrets.token_hex(32) if supports_arg_mutation() else ""
     progress_email.issue_reading(
         store,
         {
