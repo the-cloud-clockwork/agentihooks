@@ -1,0 +1,11 @@
+{
+  "id": "bundle-image-gws-kept",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-bundle-gws-image-refuse",
+  "behaviour": "The gws install of the loaded bundle stops in one line and writes nothing where the image carries gws, and goes on to its pinned download where it does not. A fresh session check plays both machines without a network.",
+  "seam": "scripts.feature_checks.bundle_dependencies.gws_kept over the loaded bundle's gws install",
+  "tests": [
+    "tests/swarm/test_waiting_fix_checks.py::test_the_gws_check_fails_once_the_install_forgets_the_image",
+    "tests/swarm/test_waiting_fix_checks.py::test_a_bundle_without_the_dependency_passes_neither_check"
+  ]
+}

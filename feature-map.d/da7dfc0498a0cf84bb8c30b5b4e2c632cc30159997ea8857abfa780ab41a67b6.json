@@ -1,0 +1,10 @@
+{
+  "id": "protected-grader-quick-authority",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-grader-holds-quick-authority",
+  "behaviour": "The installed protected grader refuses a gate whose base condition reads the quick lab authority job once the head drops that read, and takes the unchanged gate. A fresh session check fails when the dropped read is taken.",
+  "seam": "scripts.gate_protected._lab_problems through scripts.feature_checks.protected_grader_quick_authority.refused",
+  "tests": [
+    "tests/swarm/test_waiting_fix_checks.py::test_the_grader_check_fails_once_a_dropped_quick_read_is_taken"
+  ]
+}

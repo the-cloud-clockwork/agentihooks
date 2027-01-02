@@ -1,0 +1,10 @@
+{
+  "id": "long-wait-gate-settable",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-long-wait-gate-settable",
+  "behaviour": "The swarm set command takes long-wait-gate with deny, log only and skip, the rule follows each, and it is enforced while nobody set it. A fresh session check fails when the command does not know the gate or its default is another.",
+  "seam": "scripts.swarm.cli.gate_mode and scripts.gates.catalog.defaults through scripts.feature_checks.long_wait_setting.settable",
+  "tests": [
+    "tests/swarm/test_waiting_fix_checks.py::test_the_long_wait_check_fails_once_the_command_or_the_default_is_gone"
+  ]
+}

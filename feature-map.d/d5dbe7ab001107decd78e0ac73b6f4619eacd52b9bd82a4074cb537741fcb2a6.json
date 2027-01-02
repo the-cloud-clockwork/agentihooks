@@ -4,7 +4,7 @@
   "operator_words": "the swarm should never do any fucking thing on windows drive we can be runnign directly on linux",
   "ordered_at": "2026-12-31",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-beat-starts-no-claude",
-  "behaviour": "Hive heartbeat authentication retains the last Claude Code answer while the plain login file time size and inode are unchanged. Service start and changed metadata ask once. A missing login starts no Claude process. Failed questions retry no sooner than ten minutes. Signed in, signed out and API token answers preserve the interactive unrouted row. Session admission checks still ask Claude directly. A fresh check watches the installed user hive service for at least one minute and three completed beats without a Claude descendant.",
+  "behaviour": "Hive heartbeat authentication retains the last Claude Code answer while the plain login file time size and inode are unchanged. Service start and changed metadata ask once. A missing login starts no Claude process. Failed questions retry no sooner than ten minutes. Signed in, signed out and API token answers preserve the interactive unrouted row. Session admission checks still ask Claude directly. A fresh check watches the installed user hive service for at least one minute and three completed beats without a Claude descendant. In a pod without systemd the check finds the service by its command, agentihooks hive run.",
   "seam": "scripts.hive.daemon.claude_signed_in and scripts.feature_checks.hive_beat_no_claude.check",
   "live_check": [
     "python",
@@ -24,7 +24,9 @@
     "tests/hive/test_beat_no_claude_check.py::test_missing_installed_service_is_not_a_pass",
     "tests/hive/test_beat_no_claude_check.py::test_descendants_are_read_from_every_service_thread_and_no_other_parent",
     "tests/hive/test_beat_no_claude_check.py::test_a_descendant_exiting_during_traversal_does_not_hide_the_service",
-    "tests/hive/test_heartbeat_login.py::test_missing_login_discards_old_answer"
+    "tests/hive/test_heartbeat_login.py::test_missing_login_discards_old_answer",
+    "tests/hive/test_beat_no_claude_check.py::test_a_pod_without_systemd_names_its_service_by_the_command",
+    "tests/hive/test_beat_no_claude_check.py::test_a_machine_with_systemd_still_asks_it_for_the_service"
   ],
   "semgrep_rule": "hive-beat-no-claude"
 }
