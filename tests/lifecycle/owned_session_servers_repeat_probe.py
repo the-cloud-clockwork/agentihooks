@@ -31,7 +31,9 @@ def test_twenty_consecutive_whole_file_passes_under_load() -> None:
             print(f"Whole file pass {attempt}/20 with two live load workers: exit {result.returncode}", flush=True)
             print(result.stdout, flush=True)
             print(result.stderr, flush=True)
-            assert result.returncode == 0, f"First failure on whole file pass {attempt}: {result.stdout}\n{result.stderr}"
+            assert result.returncode == 0, (
+                f"First failure on whole file pass {attempt}: {result.stdout}\n{result.stderr}"
+            )
     finally:
         for worker in workers:
             worker.terminate()
